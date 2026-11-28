@@ -575,7 +575,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Also rough each flat area at its height plus the Z allowance, so stock between the step-down levels does not stay on top of it</source>
+        <source>Where a flat area lies between two step-down levels, also cut the stock left over it at its height plus the Z allowance, only over the flat; the step-down levels stay where the step down puts them</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

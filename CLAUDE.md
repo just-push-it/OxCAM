@@ -24,6 +24,17 @@ comment's thread once the fix is pushed, so it is easy to see what has been addr
 Reply in the thread (`gh api repos/<owner>/<repo>/pulls/<pr>/comments/<id>/replies -f body=...`),
 not as a new PR comment.
 
+## Bump `kToolpathRevision` when toolpaths change
+
+Projects save their generated toolpaths (`cache/toolpaths.json`) under a key of the inputs, the
+program version and `kToolpathRevision`
+([Generate.hpp](libs/document/include/ocam/document/Generate.hpp)). A change that makes any
+strategy cut differently from the same inputs (a fix, a new default, a different ordering or
+link) must bump it in the same PR and add a line to the list above it; otherwise reopened
+projects keep showing the old toolpaths until a parameter changes. While iterating between
+commits the key does not change from build to build: use **Regenerate Toolpaths** to see a
+new build's output.
+
 ## The output is exactly what the user sees (ADR-0004)
 
 OxCAM's output drives machine tools. **Every speed and feed in a toolpath or G-code program

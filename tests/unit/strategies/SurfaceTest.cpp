@@ -478,48 +478,52 @@ TEST_CASE("Z-level roughing keeps the stock allowance", "[strategies][surface]")
 }
 
 TEST_CASE("Z-level roughing adds levels at flat areas", "[strategies][surface]") {
-    // A boss whose top (10) lies between two step-down levels from the stock top (11): without
-    // its own level the boss top would keep almost a whole step instead of the allowance.
+    // A boss whose top (10, 10.5 with the allowance) lies between two step-down levels from the
+    // stock top (14.5, step 3.5: levels at 11 and 7.5): without its own level the boss top would
+    // keep half a step instead of the allowance.
     const auto boss =
         heightMesh([](double x, double y) { return x * x + y * y <= 100.0 ? 10.0 : 0.0; }, -15, 15,
                    -15, 15, 150, -1);
     Harness h(tooling::makeFlatEndMill(1, 8.0, 25.0, 60.0));
     ZLevelRoughParams p;
-    p.stepDown = 1.0;
+    p.stepDown = 3.5;
+    p.fineStepDown = 0.0;
     p.stockToLeaveXY = 0.5;
     p.stockToLeaveZ = 0.5;
     const geom2d::Regions stock{{geom2d::Polyline::rectangle({-15, -15}, {15, 15}), {}}};
-    auto overBoss = [](const toolpath::Toolpath& tp, double z) {
+    auto cutsAt = [](const toolpath::Toolpath& tp, double z, double minR, double maxR) {
         for (const Vec3& q : feedPoints(tp)) {
-            if (std::abs(q.z() - z) < 1e-6 && q.head<2>().norm() < 5.0) {
+            if (std::abs(q.z() - z) < 1e-6 && q.head<2>().norm() >= minR &&
+                q.head<2>().norm() < maxR) {
                 return true;
             }
         }
         return false;
     };
-    const auto tp = zLevelRough(boss, stock, 11.0, 0.5, p, h.context());
-    CHECK(overBoss(tp, 10.5));
-    // The levels end on the flat and are evenly spaced below it, never more than a step apart.
-    std::set<double> levels;
-    for (const auto& m : tp.moves) {
-        if (m.feedClass == FeedClass::Cut) {
-            levels.insert(std::round(m.end.z() * 1000.0) / 1000.0);
+    auto cutLevels = [](const toolpath::Toolpath& tp) {
+        std::set<double> levels;
+        for (const auto& m : tp.moves) {
+            if (m.feedClass == FeedClass::Cut) {
+                levels.insert(std::round(m.end.z() * 1000.0) / 1000.0);
+            }
         }
-    }
-    REQUIRE(levels.size() >= 2);
-    CHECK(*levels.rbegin() == 10.5);
-    CHECK(*levels.begin() == 0.5);
-    double previous = 11.0;
-    for (auto it = levels.rbegin(); it != levels.rend(); ++it) {
-        CHECK(previous - *it <= 1.0 + 1e-3);
-        previous = *it;
-    }
-    // A whole level: the open stock around the boss is entered in air, without ramps or helixes.
+        return levels;
+    };
+    const auto tp = zLevelRough(boss, stock, 14.5, 0.5, p, h.context());
+    // Over the boss, inward from the air cleared around it (the passes end about a stepover
+    // from the centre, which keeps a nub too small for the clearing to take or report).
+    CHECK(cutsAt(tp, 10.5, 0.0, 6.0));
+    // The step-down levels stay where the step down puts them (11, 7.5, 4 and the bottom); the
+    // flat adds one level, cutting only over the boss (not the open stock around it).
+    CHECK(cutLevels(tp) == std::set<double>{0.5, 4.0, 7.5, 10.5, 11.0});
+    CHECK_FALSE(cutsAt(tp, 10.5, 16.0, 1e9));
+    // The flat's level is entered from the air cleared around the boss: no ramps or helixes.
     CHECK(std::none_of(tp.moves.begin(), tp.moves.end(),
                        [](const toolpath::Move& m) { return m.feedClass == FeedClass::Ramp; }));
     p.flatAreaLevels = false;
-    const auto plain = zLevelRough(boss, stock, 11.0, 0.5, p, h.context());
-    CHECK_FALSE(overBoss(plain, 10.5));
+    const auto plain = zLevelRough(boss, stock, 14.5, 0.5, p, h.context());
+    CHECK_FALSE(cutsAt(plain, 10.5, 0.0, 1e9));
+    CHECK(cutLevels(plain) == std::set<double>{0.5, 4.0, 7.5, 11.0});
 }
 
 TEST_CASE("Z-level roughing enters open sides in air and pockets by a helix",
