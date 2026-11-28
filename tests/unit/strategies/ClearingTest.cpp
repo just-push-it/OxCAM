@@ -15,12 +15,14 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
 #include <numbers>
 #include <optional>
 #include <set>
+#include <sstream>
 
 using namespace ocam;
 using namespace ocam::strategies;
@@ -790,6 +792,16 @@ TEST_CASE("Z-level roughing keeps the engagement within the limit",
         const Replay rp = replay(tp, 5.0, 5.0, material, {Vec2(-30, -20), Vec2(30, 20)}, r);
         INFO(leads << " entries near the boss; largest at " << rp.at.transpose() << " on move "
                    << rp.move << ", left " << rp.leftover << " mm2");
+        // The moves around the largest engagement, to see what cut there where a platform's
+        // rounding takes the passes another way.
+        std::ostringstream around;
+        for (std::size_t k = rp.move > 6 ? rp.move - 6 : 0;
+             k < std::min(tp.moves.size(), rp.move + 3); ++k) {
+            const toolpath::Move& m = tp.moves[k];
+            around << k << ' ' << toString(m.feedClass) << (m.isArc() ? " arc " : " line ")
+                   << m.end.transpose() << '\n';
+        }
+        INFO(around.str());
         // 23 entries before, 13 after (the rest where the fronts end at the boss's flanks).
         CHECK(leads < 18);
         CHECK(rp.largest <= limit);
