@@ -800,8 +800,13 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
         ctx.cancel.throwIfCancelled();
         if (!cutPaths.empty()) {
             remaining = geom2d::subtract(remaining, geom2d::sweep(cutPaths, r, clip), clip);
-            remaining =
-                dropFilms(geom2d::offset(geom2d::offset(remaining, -noise, clip), noise, clip));
+            // Strips thinner than the noise go too, standing like the films.
+            const Regions opened =
+                geom2d::offset(geom2d::offset(remaining, -noise, clip), noise, clip);
+            for (Region& strip : geom2d::subtract(remaining, opened, clip)) {
+                dropped.push_back(std::move(strip));
+            }
+            remaining = dropFilms(opened);
             cutPaths.clear();
         }
         if (remaining.empty()) {
@@ -858,7 +863,8 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
             const Regions one{piece};
             const Regions reach = geom2d::offset(one, r + 2.0 * cell, clip);
             std::vector<std::vector<Vec2>> found;
-            if (byLoops && !in.forbidden.empty()) {
+            // (Loops a stepover less a cell apart: none when that is no spacing at all.)
+            if (byLoops && !in.forbidden.empty() && ae - cell > tol) {
                 // The piece's farthest point from the part, to a cell.
                 geom2d::Aabb2 both = piece.bounds();
                 for (const Region& f : in.forbidden) {

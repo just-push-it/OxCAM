@@ -248,7 +248,7 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Level by level"),
     QT_TRANSLATE_NOOP("Strategies", "Area by area"),
     QT_TRANSLATE_NOOP("Strategies", "Extra levels at flat areas"),
-    QT_TRANSLATE_NOOP("Strategies", "Where a flat area lies between two step-down levels, also cut the stock left over it at its height plus the Z allowance, only over the flat; the step-down levels stay where the step down puts them"),
+    QT_TRANSLATE_NOOP("Strategies", "Where a flat area lies between two step-down levels, also cut a partial level at its height plus the Z allowance, taking what the step-down level under it cannot reach (the stock over the flat, the stair beside sloped walls); the step-down levels stay where the step down puts them"),
     QT_TRANSLATE_NOOP("Strategies", "Rough only material left by earlier operations of the setup (simulated)"),
     QT_TRANSLATE_NOOP("Strategies", "3D parallel finishing"),
     QT_TRANSLATE_NOOP("Strategies", "Finishes 3D surfaces with parallel passes that follow the surface; best on shallow and gently curved areas."),

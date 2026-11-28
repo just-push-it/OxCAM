@@ -732,20 +732,24 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     const bool useFine = zp.fineStepDown > 0.0 && zp.fineStepDown < zp.stepDown - 1e-9;
     double segmentTop = topZ;
     for (const Level& coarse : coarseLevels) {
-        // The partial levels above this step-down level, highest first: the fine ones evenly
-        // spaced at most the fine step down apart, and the flats' (a fine one a hair from a
-        // flat's gives way to it).
+        // The partial levels above this step-down level, highest first: the flats', and the fine
+        // ones evenly spaced at most the fine step down apart between the step-down levels and
+        // the flats (so none comes a hair from a flat, and none further than the fine step from
+        // the next).
         std::vector<Level> partial;
-        for (const double z : flatHeights) {
+        std::vector<double> breaks{segmentTop};
+        for (const double z : flatHeights) { // highest first
             if (z < segmentTop - 1e-6 && z > coarse.z + 1e-6) {
                 partial.push_back({z, true, true});
+                breaks.push_back(z);
             }
         }
+        breaks.push_back(coarse.z);
         if (useFine) {
-            const std::vector<double> zs = depthLevels(segmentTop, coarse.z, zp.fineStepDown);
-            for (std::size_t k = 0; k + 1 < zs.size(); ++k) {
-                if (std::none_of(flatHeights.begin(), flatHeights.end(),
-                                 [&](double flat) { return std::abs(flat - zs[k]) <= merge; })) {
+            for (std::size_t m = 0; m + 1 < breaks.size(); ++m) {
+                const std::vector<double> zs =
+                    depthLevels(breaks[m], breaks[m + 1], zp.fineStepDown);
+                for (std::size_t k = 0; k + 1 < zs.size(); ++k) {
                     partial.push_back({zs[k], false, true});
                 }
             }

@@ -103,8 +103,12 @@ cutting); the 1/4" rest at the same fine step finds nothing left to take.
 step-down levels keeps up to a step down of stock over it. Each flat no step-down level lands
 on (or lies a hair under) gets a partial level at its height plus the Z allowance, built and
 ordered exactly like a fine level: it takes only what the level under it cannot reach (the stock
-over the flat), from the step-down level above in one go, entered from the air cleared beside
-it. A fine level a hair from a flat's gives way to it. The first version (2026-11-27 and before)
+over the flat, and at that height the stair beside sloped walls, as a fine level would), from
+the step-down level above in one go, entered from the air cleared beside it. The fine levels
+are spaced evenly between the step-down levels and the flats' (at most the fine step down
+apart, none a hair from a flat; dropping the fine level a hair from a flat left a gap of up to
+the merge window, 2% of the step down, over the fine step, and keeping it cost the
+maintainer's part 400 moves, a whole level beside each flat). The first version (2026-11-27 and before)
 split the range at every flat and spaced whole levels evenly in each part so that one landed on
 each flat. On the maintainer's part with a dozen flats (top face, pocket floors, ledges,
 counterbores) that gave a crowd of unevenly spaced levels, each cutting the whole area, none

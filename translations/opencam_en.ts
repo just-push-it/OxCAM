@@ -575,7 +575,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Where a flat area lies between two step-down levels, also cut the stock left over it at its height plus the Z allowance, only over the flat; the step-down levels stay where the step down puts them</source>
+        <source>Where a flat area lies between two step-down levels, also cut a partial level at its height plus the Z allowance, taking what the step-down level under it cannot reach (the stock over the flat, the stair beside sloped walls); the step-down levels stay where the step down puts them</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

@@ -1240,6 +1240,9 @@ ClearingReport clearLevelMedial(toolpath::PathBuilder& b, const LevelClearing& i
     if (!report.leftover.empty()) {
         ++report.stalled;
     }
+    // All of it stands, reported or not (the pieces no helix fits in, too): the levels under
+    // it keep clear of it.
+    report.uncut = remaining;
     return report;
 }
 
