@@ -346,7 +346,10 @@ TEST_CASE("5-axis ball finishing keeps the 3-axis ball centres", "[strategies][m
     p.axis.lead = degToRad(15.0);
     p.axis.maxTilt = degToRad(60.0);
     const toolpath::Toolpath tp5 = multiAxisFinish(part, 0.0, p, h.context());
-    const toolpath::Toolpath tp3 = parallelFinish(part, 0.0, p.pattern, h.context());
+    // The pattern without the 3-axis leads (DL-0093), as 5-axis finishing runs it.
+    ParallelParams pattern = p.pattern;
+    pattern.leads = FinishLeads{0.0, 0.0, 0.0, 0.0};
+    const toolpath::Toolpath tp3 = parallelFinish(part, 0.0, pattern, h.context());
     REQUIRE(tp5.moves.size() == tp3.moves.size());
     REQUIRE(toolpath::isMultiAxis(tp5));
     const double r = 3.0;

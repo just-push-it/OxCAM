@@ -8,6 +8,7 @@
 // See docs/design-log/0080.
 
 #include "Internal.hpp"
+#include "Leads.hpp"
 #include "ocam/strategies/Surface.hpp"
 
 #include <tbb/blocked_range.h>
@@ -567,6 +568,22 @@ toolpath::Toolpath pencilFinish(const geom3d::Mesh& part, const PencilParams& p,
     const double retract =
         std::max(ctx.heights.retract, bounds.max.z() + allowance + ctx.heights.feedClearance);
     const double linkMax = std::max(2.5 * p.stepover, 2.0 * h);
+    // Leads (DL-0093): down on to a pass entered from above, off it before a retract, fitted to
+    // the surface; a pass along a corner has no air side, so the lead-out turns whichever way
+    // fits the larger arc.
+    detail::FinishLeadFitter leads(detail::finishLeadSizes(p.leads, 2.0 * r, false), tipAt, 1e-6,
+                                   0.5 * h);
+    std::optional<detail::LeadEnd> exitAt; // the pass just cut, until its next move is known
+    const auto leave = [&] {
+        if (exitAt) {
+            const detail::LeadShape shape = leads.out(*exitAt, true);
+            detail::leaveByLead(b, *exitAt, shape, ctx.feeds.lead, tol);
+            exitAt.reset();
+        }
+    };
+    const auto leftOf = [](const Vec2& t) {
+        return Vec2(-t.y(), t.x());
+    };
     const auto nearestEnd = [](const Piece& piece, const Vec2& from) {
         double best = std::numeric_limits<double>::infinity();
         for (const Vec3& q : piece.points) {
@@ -683,17 +700,23 @@ toolpath::Toolpath pencilFinish(const geom3d::Mesh& part, const PencilParams& p,
                     }
                 } else {
                     // From above: the reference tool may have left a lot in the corner.
+                    leave();
                     b.retractTo(retract);
-                    b.rapidAbove(start.head<2>(), retract, retract);
-                    b.feed(start, FeedClass::Plunge, ctx.feeds.plunge);
+                    const auto [dir, slope] = detail::passDirection(piece.points, false);
+                    const detail::LeadEnd e{start, dir, leftOf(dir), slope};
+                    detail::enterByLead(b, e, leads.in(e), retract, retract, ctx.feeds, tol);
                 }
                 for (std::size_t k = 1; k < piece.points.size(); ++k) {
                     b.feed(piece.points[k], FeedClass::Cut, ctx.feeds.cut);
                 }
+                const auto [dir, slope] = detail::passDirection(piece.points, true);
+                exitAt = detail::LeadEnd{piece.points.back(), dir, leftOf(dir), slope};
                 first = false;
             }
         }
     }
+    leave();
+    leads.warn(tp.warnings);
     b.retractTo(ctx.heights.clearance);
     ctx.progress.report(1.0, "Pencil passes");
     return tp;
@@ -727,6 +750,7 @@ PencilParams pencilParams(const Json& values, const tooling::Tool& tool,
     }
     p.stockToLeave = r.number("stock_to_leave");
     p.resolution = r.number("resolution");
+    p.leads = finishLeads(r, false);
     return p;
 }
 

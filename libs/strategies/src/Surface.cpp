@@ -3,11 +3,13 @@
 //
 // 3D finishing on drop-cutter: parallel (raster) lines and waterline contours. Stock to leave
 // uses an offset tool (radius and corner radius grown by the allowance, tip lowered by it), so
-// the real tool stays the allowance away from the part. See docs/design-log/0017.
+// the real tool stays the allowance away from the part. See docs/design-log/0017; the leads on
+// to and off the passes, docs/design-log/0093.
 
 #include "ocam/strategies/Surface.hpp"
 
 #include "Internal.hpp"
+#include "Leads.hpp"
 
 #include <ocam/geom2d/PathOps.hpp>
 
@@ -16,12 +18,33 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <string_view>
 
 namespace ocam::strategies {
 namespace {
 
 using toolpath::FeedClass;
+
+/// The air side of a constant-Z loop travelling along `t`: the part is on the right of a climb
+/// pass, on the left of a conventional one.
+Vec2 airSide(const Vec2& t, CutDirection direction) {
+    const Vec2 left(-t.y(), t.x());
+    return direction == CutDirection::Climb ? left : Vec2(-left);
+}
+
+/// A constant-Z loop's lead ends at height z: where it starts, and where it ends (closed: back at
+/// the start, along its last segment).
+detail::LeadEnd loopStart(const geom2d::Polyline& path, double z, CutDirection direction) {
+    const Vec2 s = path.vertices().front().p;
+    const Vec2 t = detail::startTangentOf(path);
+    return {Vec3(s.x(), s.y(), z), t, airSide(t, direction)};
+}
+detail::LeadEnd loopEnd(const geom2d::Polyline& path, double z, CutDirection direction) {
+    const Vec2 e = path.isClosed() ? path.vertices().front().p : path.vertices().back().p;
+    const Vec2 t = detail::endTangent(path);
+    return {Vec3(e.x(), e.y(), z), t, airSide(t, direction)};
+}
 
 std::vector<Vec3> simplify(const std::vector<Vec3>& pts, double tol) {
     return detail::simplify3d(pts, tol);
@@ -106,6 +129,21 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
     const double retract =
         std::max(ctx.heights.retract, bounds.max.z() + allowance + ctx.heights.feedClearance);
     bool first = true;
+    // Leads (DL-0093): down on to each run entered from above, off the run before a retract,
+    // fitted to the surface. The lead-out turns towards the lines cut before it (the way the
+    // lines advance, back), or the other way where that fits a larger arc.
+    detail::FinishLeadFitter leads(
+        detail::finishLeadSizes(p.leads, 2.0 * r, false),
+        [&](const Vec2& xy) { return dc.drop(xy, floorZ - allowance) + allowance; }, 1e-6, step);
+    const Vec2 cutSide = fromRaster(Vec2(0.0, -1.0));
+    std::optional<detail::LeadEnd> exitAt; // the run just cut, until its next move is known
+    const auto leave = [&] {
+        if (exitAt) {
+            const detail::LeadShape shape = leads.out(*exitAt, true);
+            detail::leaveByLead(b, *exitAt, shape, ctx.feeds.lead, tol);
+            exitAt.reset();
+        }
+    };
     // A link from `from` to `to` that stays inside the boundary.
     const auto linkInside = [&](const Vec2& from, const Vec2& to) {
         if (p.boundary.empty()) {
@@ -141,15 +179,19 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
                 b.feed(q, FeedClass::Cut, ctx.feeds.cut);
             }
         } else {
-            // Plunge at feed from the retract height: roughing may have left steps above
-            // the surface.
+            // Down at feed from the retract height (roughing may have left steps above the
+            // surface), on to the run by its vertical lead-in.
+            leave();
             b.retractTo(retract);
-            b.rapidAbove(s.head<2>(), retract, retract);
-            b.feed(s, FeedClass::Plunge, ctx.feeds.plunge);
+            const auto [dir, slope] = detail::passDirection(run, false);
+            const detail::LeadEnd e{s, dir, cutSide, slope};
+            detail::enterByLead(b, e, leads.in(e), retract, retract, ctx.feeds, tol);
         }
         for (std::size_t q = 1; q < run.size(); ++q) {
             b.feed(run[q], FeedClass::Cut, ctx.feeds.cut);
         }
+        const auto [dir, slope] = detail::passDirection(run, true);
+        exitAt = detail::LeadEnd{run.back(), dir, cutSide, slope};
         first = false;
     };
     if (!p.byArea) {
@@ -170,6 +212,8 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
             }
             ctx.progress.report(static_cast<double>(k + 1) / lines, "Parallel finishing");
         }
+        leave();
+        leads.warn(tp.warnings);
         b.retractTo(ctx.heights.clearance);
         return tp;
     }
@@ -275,6 +319,8 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
         ctx.progress.report(std::min(1.0, static_cast<double>(count + 1) / areas.size()),
                             "Parallel finishing");
     }
+    leave();
+    leads.warn(tp.warnings);
     b.retractTo(ctx.heights.clearance);
     return tp;
 }
@@ -309,6 +355,10 @@ toolpath::Toolpath waterline(const geom3d::Mesh& part, const WaterlineParams& p,
     const double retract =
         std::max(ctx.heights.retract, bounds.max.z() + allowance + ctx.heights.feedClearance);
     const double tol = std::max(ctx.chordTolerance, 1e-3);
+    // Leads (DL-0093) on to and off each loop from its air side, fitted to the surface.
+    detail::FinishLeadFitter leads(
+        detail::finishLeadSizes(p.leads, 2.0 * r, true),
+        [&](const Vec2& xy) { return dc.drop(xy, floor) + allowance; }, 1e-6, res);
     bool any = false;
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
@@ -335,11 +385,13 @@ toolpath::Toolpath waterline(const geom3d::Mesh& part, const WaterlineParams& p,
                 const geom2d::Polyline path =
                     piece.isClosed() ? geom2d::restartAtNearest(piece, b.position().head<2>())
                                      : piece;
-                const Vec2 s = path.vertices().front().p;
                 b.retractTo(retract);
-                b.rapidAbove(s, retract, retract);
-                b.feed(Vec3(s.x(), s.y(), z), FeedClass::Plunge, ctx.feeds.plunge);
+                const detail::LeadEnd in = loopStart(path, z, p.direction);
+                detail::enterByLead(b, in, leads.in(in), retract, retract, ctx.feeds, tol);
                 b.follow(path, z, FeedClass::Cut, ctx.feeds.cut);
+                detail::LeadEnd out = loopEnd(path, z, p.direction);
+                const detail::LeadShape shape = leads.out(out, false);
+                detail::leaveByLead(b, out, shape, ctx.feeds.lead, tol);
                 any = true;
             }
         }
@@ -348,6 +400,7 @@ toolpath::Toolpath waterline(const geom3d::Mesh& part, const WaterlineParams& p,
     if (!any) {
         tp.warnings.push_back("no part surface between the top and bottom heights");
     }
+    leads.warn(tp.warnings);
     b.retractTo(ctx.heights.clearance);
     return tp;
 }
@@ -533,6 +586,19 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
         std::max(ctx.heights.retract, bounds.max.z() + allowance + ctx.heights.feedClearance);
     const double linkMax = std::max({2.0 * dzMax, 4.0 * sMax, r});
     bool atDepth = false;
+    // Leads (DL-0093) on to the loops entered from above and off them before a retract, from
+    // their air side, fitted to the surface.
+    detail::FinishLeadFitter leads(
+        detail::finishLeadSizes(p.leads, 2.0 * r, true),
+        [&](const Vec2& xy) { return dc.drop(xy, floor) + allowance; }, 1e-6, res);
+    std::optional<detail::LeadEnd> exitAt; // the loop just cut, until its next move is known
+    const auto leave = [&] {
+        if (exitAt) {
+            const detail::LeadShape shape = leads.out(*exitAt, false);
+            detail::leaveByLead(b, *exitAt, shape, ctx.feeds.lead, tol);
+            exitAt.reset();
+        }
+    };
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
         const double z = levels[li];
@@ -575,15 +641,25 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
                            ctx.feeds.cut);
                 }
             } else {
+                // By rapid to just above where the lead-in starts (over the surface there, as
+                // its fit checked), down at feed and on along it.
+                leave();
                 b.retractTo(retract);
-                b.rapidAbove(s, retract, std::min(retract, z + ctx.heights.feedClearance));
-                b.feed(Vec3(s.x(), s.y(), z), FeedClass::Plunge, ctx.feeds.plunge);
+                const detail::LeadEnd in = loopStart(bestPath, z, p.direction);
+                const detail::LeadShape shape = leads.in(in);
+                const double top = detail::leadInStart(in, shape).z();
+                detail::enterByLead(b, in, shape, retract,
+                                    std::min(retract, top + ctx.heights.feedClearance), ctx.feeds,
+                                    tol);
             }
             b.follow(bestPath, z, FeedClass::Cut, ctx.feeds.cut);
+            exitAt = loopEnd(bestPath, z, p.direction);
             atDepth = true;
         }
         ctx.progress.report(static_cast<double>(li + 1) / levels.size(), "Contour finishing");
     }
+    leave();
+    leads.warn(tp.warnings);
     b.retractTo(ctx.heights.clearance);
     return tp;
 }
@@ -601,6 +677,7 @@ ParallelParams parallelParams(const Json& values, const tooling::Tool& /*tool*/,
     p.sampleStep = r.number("sample_step");
     p.stockToLeave = r.number("stock_to_leave");
     p.zigzag = r.choice("pattern") != "one_way";
+    p.leads = finishLeads(r, false);
     return p;
 }
 
@@ -612,6 +689,7 @@ WaterlineParams waterlineParams(const Json& values, const tooling::CuttingPreset
     p.resolution = r.number("resolution");
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
+    p.leads = finishLeads(r, true);
     return p;
 }
 
@@ -625,6 +703,7 @@ ContourFinishParams contourFinishParams(const Json& values) {
     p.resolution = r.number("resolution");
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
+    p.leads = finishLeads(r, true);
     return p;
 }
 

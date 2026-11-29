@@ -1,0 +1,140 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Leads on to and off a cut, shared by the strategies that use them: a horizontal quarter arc
+// (with an optional straight line beyond it) and a vertical quarter arc that sweeps the tool
+// down on to the lead from above, or up off it. See docs/design-log/0093.
+
+#pragma once
+
+#include "ocam/strategies/Common.hpp"
+#include "ocam/strategies/Strategies.hpp"
+
+#include <ocam/toolpath/PathBuilder.hpp>
+
+#include <functional>
+#include <vector>
+
+namespace ocam::strategies::detail {
+
+/// One end of a cut, for its leads.
+struct LeadEnd {
+    Vec3 at = Vec3::Zero();       ///< Where the cut starts (lead-in) or ends (lead-out).
+    Vec2 tangent = Vec2::UnitX(); ///< Unit plan direction of travel there.
+    /// Unit plan direction across `tangent` the horizontal arc turns towards (the air side).
+    Vec2 side = Vec2::UnitY();
+    /// Angle of the cut's direction at `at` above the horizontal [rad] (3D passes): a lead that
+    /// meets the cut comes down along it where it descends (lead-in) and leaves along it where
+    /// it rises (lead-out), so it does not dig into the slope.
+    double slope = 0.0;
+};
+
+/// The sizes of one lead [mm]; 0 leaves that piece out.
+struct LeadShape {
+    /// Quarter arc turning towards `side` in the plane of the cut's direction and the side:
+    /// horizontal, at the cut's height, unless the cut slopes there.
+    double arc = 0.0;
+    double line = 0.0; ///< Straight line along `side` beyond the arc (with an arc only).
+    /// Arc in the vertical plane of the lead's direction where it meets the rest: from where
+    /// the tool goes straight down, on to it (lead-in); off it to where the tool goes straight
+    /// up (lead-out).
+    double vertical = 0.0;
+};
+
+/// A piece of a lead: a line, or an arc of `sweep` [rad] about `axis` (right-handed) through
+/// `centre`: a horizontal arc about +Z or -Z, a vertical one about a horizontal axis.
+struct LeadPiece {
+    Vec3 from = Vec3::Zero();
+    Vec3 to = Vec3::Zero();
+    Vec3 centre = Vec3::Zero();
+    Vec3 axis = Vec3::UnitZ();
+    double sweep = 0.0;  ///< 0: a line.
+    bool chords = false; ///< Not in the XY plane: output as lines within the tolerance.
+
+    Vec3 at(double u) const; ///< The point a share u in [0, 1] along it.
+};
+
+/// The pieces of a lead-in, from where it starts to e.at, and of a lead-out, from e.at to where
+/// it ends. Empty for a shape with no pieces.
+std::vector<LeadPiece> leadInPieces(const LeadEnd& e, const LeadShape& s);
+std::vector<LeadPiece> leadOutPieces(const LeadEnd& e, const LeadShape& s);
+
+/// Where the tool may be: true when the tool at this point (its tip on a 3D pass, its centre's
+/// plan position on a 2D contour) cuts nothing it must not.
+using LeadClear = std::function<bool(const Vec3&)>;
+
+/// True when `clear` holds at points along a lead-in's (`in`) or a lead-out's pieces: at least 12
+/// on each arc and 4 on each line, at most `step` apart, leaving out e.at itself (on the cut,
+/// where the lead meets it).
+bool leadFits(const std::vector<LeadPiece>& pieces, bool in, const LeadClear& clear, double step);
+
+/// The largest of `wanted` and its halves (halved at most four times, not below `min`) for
+/// which `fits` holds; 0 when none does, or when `wanted` is 0.
+double fitLead(double wanted, double min, const std::function<bool(double)>& fits);
+
+/// Where a lead-in starts: the top of its vertical arc, else the start of its line or its
+/// horizontal arc, else e.at.
+Vec3 leadInStart(const LeadEnd& e, const LeadShape& s);
+
+/// Down to a lead-in and along it to e.at: by rapid to above where it starts (across at
+/// `safeZ`, down to `rapidZ` but never below the lead's start), straight down to its start at
+/// the plunge feed where that is lower, then the lead at the lead feed (ADR-0004: both the
+/// user's own feeds). Horizontal arcs are arcs; vertical ones lines within `tolerance` (the
+/// smoothing makes the ones in the XZ and YZ planes arcs again, DL-0032).
+void enterByLead(toolpath::PathBuilder& b, const LeadEnd& e, const LeadShape& s, double safeZ,
+                 double rapidZ, const Feeds& feeds, double tolerance);
+
+/// From e.at, where the tool is, along the lead-out at the lead feed.
+void leaveByLead(toolpath::PathBuilder& b, const LeadEnd& e, const LeadShape& s, double leadFeed,
+                 double tolerance);
+
+/// The unit plan direction and the slope (above the horizontal) of a 3D pass where it starts
+/// (or ends, `atEnd`): along its first (last) stretch that moves in plan.
+std::pair<Vec2, double> passDirection(const std::vector<Vec3>& pass, bool atEnd);
+
+/// Unit tangents where a polyline starts and ends (closed: along the segment back to the start),
+/// on its first and last segments that have a length.
+Vec2 startTangentOf(const geom2d::Polyline& path);
+Vec2 endTangent(const geom2d::Polyline& path);
+
+/// A 3D finishing operation's lead sizes for its tool: the ones set, the others from the tool
+/// (kVerticalLeadShare, kContourLeadShare of its diameter).
+struct FinishLeadSizes {
+    double horizontalIn = 0.0;
+    double verticalIn = 0.0;
+    double horizontalOut = 0.0;
+    double verticalOut = 0.0;
+};
+/// `horizontalIn`: the passes are constant-Z loops with an air side (else none).
+FinishLeadSizes finishLeadSizes(const FinishLeads& leads, double toolDiameter, bool horizontalIn);
+
+/// The leads of a 3D finishing pass on a drop-cutter surface: each fitted (DL-0093) so it stays
+/// above the surface (`tipAt`, the tool tip's height with the allowance) less `slack`, shrunk
+/// where it does not fit and left out where it still does not, with a warning (once each).
+class FinishLeadFitter {
+public:
+    FinishLeadFitter(const FinishLeadSizes& sizes, std::function<double(const Vec2&)> tipAt,
+                     double slack, double step);
+
+    /// The lead-in on to `e`: its horizontal arc (from e.side), then its vertical arc.
+    LeadShape in(const LeadEnd& e);
+    /// The lead-out off `e`: its horizontal arc (turning towards e.side, else the other way when
+    /// `eitherSide`, whichever fits larger), then its vertical arc. The side it turns to goes
+    /// into e.side.
+    LeadShape out(LeadEnd& e, bool eitherSide);
+    /// Warnings for the leads left out, for the toolpath.
+    void warn(std::vector<std::string>& warnings) const;
+
+private:
+    bool clearAt(const Vec3& q) const;
+    FinishLeadSizes sizes_;
+    std::function<double(const Vec2&)> tipAt_;
+    double slack_;
+    double step_;
+    bool removedHorizontalIn_ = false;
+    bool removedIn_ = false;
+    bool removedHorizontalOut_ = false;
+    bool removedOut_ = false;
+};
+
+} // namespace ocam::strategies::detail

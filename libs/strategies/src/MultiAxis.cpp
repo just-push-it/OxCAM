@@ -519,7 +519,11 @@ toolpath::Toolpath multiAxisFinish(const geom3d::Mesh& part, double floorZ,
     ProgressRange patternRange(ctx.progress, 0.0, 0.6);
     const Context patternCtx{ctx.tool,           ctx.feeds,  ctx.heights,
                              ctx.chordTolerance, ctx.cancel, patternRange};
-    const toolpath::Toolpath tp3 = parallelFinish(part, floorZ, p.pattern, patternCtx);
+    // The pattern without leads: they belong to 3-axis finishing (DL-0093), not to a tilting
+    // tool.
+    ParallelParams pattern = p.pattern;
+    pattern.leads = FinishLeads{0.0, 0.0, 0.0, 0.0};
+    const toolpath::Toolpath tp3 = parallelFinish(part, floorZ, pattern, patternCtx);
     toolpath::Toolpath tp = tp3;
     tp.strategy = "multiaxis_finish";
     if (tp3.moves.empty()) {

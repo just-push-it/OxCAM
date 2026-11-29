@@ -392,6 +392,9 @@ TEST_CASE("forbidden regions and waterline around a boss", "[strategies][surface
     p.bottomZ = 5.0;
     p.stepDown = 2.0;
     p.resolution = 0.25;
+    // No leads: the height field's stair-stepped rim cuts into any lead that leaves a loop
+    // tangentially at one of its steps (the leads: "waterline leads on to and off each loop").
+    p.leads = FinishLeads{0.0, 0.0, 0.0, 0.0};
     const auto tp = waterline(boss, p, h.context());
     CHECK(tp.warnings.empty());
     int points = 0;
@@ -794,16 +797,24 @@ TEST_CASE("contour finishing spaces its levels by the cusp height", "[strategies
     CHECK(arcs >= radius.size());
     // No gouge beyond the smoothing tolerance: within that sideways of every feed point (an arc
     // may stand that far from the points it replaces), a ball 5 um smaller dropped there stays
-    // at or below the point.
+    // at or below the point. The leads are fitted to the surface at their samples (DL-0093):
+    // between them, where one leaves a loop over this nearly level top, within 0.1 um.
     const DropCutter dc(boss, Cutter::torus(R - 0.005, R - 0.005));
-    for (const Vec3& q : feedPoints(tp)) {
-        double lowest = dc.drop(q.head<2>(), -100.0);
-        for (int k = 0; k < 8; ++k) {
-            const double a = kPi / 4.0 * k;
-            lowest = std::min(
-                lowest, dc.drop(q.head<2>() + smoothing * Vec2(std::cos(a), std::sin(a)), -100.0));
+    for (const auto& run : toolpath::sampleRuns(tp, 0.002)) {
+        if (run.feedClass == FeedClass::Rapid) {
+            continue;
         }
-        CHECK(lowest <= q.z() + 1e-6);
+        const bool lead = run.feedClass == FeedClass::LeadIn || run.feedClass == FeedClass::LeadOut;
+        for (const Vec3& q : run.points) {
+            double lowest = dc.drop(q.head<2>(), -100.0);
+            for (int k = 0; k < 8; ++k) {
+                const double a = kPi / 4.0 * k;
+                lowest = std::min(
+                    lowest,
+                    dc.drop(q.head<2>() + smoothing * Vec2(std::cos(a), std::sin(a)), -100.0));
+            }
+            CHECK(lowest <= q.z() + (lead ? 1e-4 : 1e-6));
+        }
     }
 }
 
@@ -1160,12 +1171,15 @@ TEST_CASE("waterline and contour finishing stay inside their containment",
         CHECK(ratio > 0.3);
         CHECK(ratio < 0.6);
     };
+    // The cut lengths compared without the leads, which every contained piece adds.
+    const FinishLeads noLeads{0.0, 0.0, 0.0, 0.0};
     SECTION("waterline") {
         WaterlineParams p;
         p.topZ = 8.0;
         p.bottomZ = 4.0;
         p.stepDown = 2.0;
         p.resolution = 0.25;
+        p.leads = noLeads;
         const auto all = waterline(boss, p, h.context());
         p.boundary = half;
         check(all, waterline(boss, p, h.context()));
@@ -1176,6 +1190,7 @@ TEST_CASE("waterline and contour finishing stay inside their containment",
         p.topZ = 8.0;
         p.bottomZ = 5.0;
         p.resolution = 0.25;
+        p.leads = noLeads;
         const auto all = contourFinish(boss, p, h.context());
         p.boundary = half;
         const auto contained = contourFinish(boss, p, h.context());
@@ -1311,7 +1326,7 @@ private:
 /// Points along a toolpath's cutting moves, at most 0.25 mm apart, their ends included.
 std::vector<Vec3> cutPoints(const toolpath::Toolpath& tp) {
     std::vector<Vec3> pts;
-    for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+    for (const auto& run : toolpath::sampleRuns(tp, 0.002)) {
         if (run.feedClass == FeedClass::Cut) {
             for (std::size_t k = 0; k + 1 < run.points.size(); ++k) {
                 const Vec3& p = run.points[k];
@@ -1477,11 +1492,12 @@ TEST_CASE("steep and shallow finishing covers the dome within the scallop height
     p.resolution = 0.25;
     const auto tp = steepShallowFinish(part, p, h.context());
     dumpToolpath("steep_shallow_dome", tp);
+    INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
     CHECK(tp.warnings.empty());
 
     // Both kinds of passes: runs at one height (steep) and runs that follow the surface.
     std::size_t level = 0, sloped = 0;
-    for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+    for (const auto& run : toolpath::sampleRuns(tp, 0.002)) {
         if (run.feedClass != FeedClass::Cut || run.points.size() < 3) {
             continue;
         }
@@ -1584,4 +1600,274 @@ TEST_CASE("steep and shallow areas split at the threshold", "[strategies][surfac
     CHECK_FALSE(inShallow(Vec2(ring + 0.5, 0)));
     CHECK_FALSE(inShallow(Vec2(0, 27.0)));
     CHECK(inShallow(Vec2(34.0, 0)));
+}
+
+// -- Leads (DL-0093) ---------------------------------------------------------------------------
+
+namespace {
+
+/// What checkFinishLeads found.
+struct FinishLeadCount {
+    int in = 0;                  ///< Lead-ins.
+    int out = 0;                 ///< Lead-outs.
+    std::vector<double> inDrops; ///< How far each lead-in comes down.
+    std::vector<double> outRises;
+};
+
+/// The leads of a 3D finishing toolpath (DL-0093): every lead move at the lead feed and never
+/// below where the tool touches the part (`tipAt`, its tip's height there); each lead-in comes
+/// only down, from straight above (a rapid, or a plunge at the plunge feed), on to a pass; each
+/// lead-out goes only up, off a pass, then the tool rapids up.
+FinishLeadCount checkFinishLeads(const toolpath::Toolpath& tp, const Harness& h,
+                                 const std::function<double(const Vec2&)>& tipAt) {
+    FinishLeadCount count;
+    std::vector<Vec3> from;
+    Vec3 pos = tp.start;
+    for (const auto& m : tp.moves) {
+        from.push_back(pos);
+        pos = m.end;
+    }
+    const auto& mv = tp.moves;
+    for (std::size_t k = 0; k < mv.size(); ++k) {
+        const auto& m = mv[k];
+        const bool in = m.feedClass == FeedClass::LeadIn;
+        if (!in && m.feedClass != FeedClass::LeadOut) {
+            continue;
+        }
+        CHECK(m.feedRate == h.feeds.lead);
+        const auto pts =
+            m.isArc() ? toolpath::sampleArc(from[k], m, 0.002) : std::vector<Vec3>{from[k], m.end};
+        for (const Vec3& q : pts) {
+            INFO("lead point " << q.transpose());
+            CHECK(q.z() >= tipAt(q.head<2>()) - 1e-4);
+        }
+        CHECK((in ? m.end.z() <= from[k].z() + 1e-12 : m.end.z() >= from[k].z() - 1e-12));
+        const bool first = k == 0 || mv[k - 1].feedClass != m.feedClass;
+        const bool last = k + 1 == mv.size() || mv[k + 1].feedClass != m.feedClass;
+        if (in && first) {
+            REQUIRE(k > 0);
+            const auto& before = mv[k - 1];
+            CHECK((before.kind == MoveKind::Rapid || before.feedClass == FeedClass::Plunge));
+            CHECK((before.end.head<2>() - from[k - 1].head<2>()).norm() < 1e-9);
+            if (before.feedClass == FeedClass::Plunge) {
+                CHECK(before.feedRate == h.feeds.plunge);
+            }
+            std::size_t e = k;
+            while (e + 1 < mv.size() && mv[e + 1].feedClass == FeedClass::LeadIn) {
+                ++e;
+            }
+            REQUIRE(e + 1 < mv.size());
+            CHECK(
+                (mv[e + 1].feedClass == FeedClass::Cut || mv[e + 1].feedClass == FeedClass::Link));
+            ++count.in;
+            count.inDrops.push_back(from[k].z() - mv[e].end.z());
+        }
+        if (!in && last) {
+            std::size_t s = k;
+            while (s > 0 && mv[s - 1].feedClass == FeedClass::LeadOut) {
+                --s;
+            }
+            REQUIRE(s > 0);
+            CHECK(mv[s - 1].feedClass == FeedClass::Cut);
+            if (k + 1 < mv.size()) {
+                CHECK(mv[k + 1].kind == MoveKind::Rapid);
+                CHECK(mv[k + 1].end.z() > m.end.z());
+            }
+            ++count.out;
+            count.outRises.push_back(m.end.z() - from[s].z());
+        }
+    }
+    return count;
+}
+
+bool hasLeads(const toolpath::Toolpath& tp) {
+    return std::any_of(tp.moves.begin(), tp.moves.end(), [](const toolpath::Move& m) {
+        return m.feedClass == FeedClass::LeadIn || m.feedClass == FeedClass::LeadOut;
+    });
+}
+
+} // namespace
+
+TEST_CASE("waterline leads on to and off each loop", "[strategies][surface][leads]") {
+    // A spherical cap 12 high: round loops around it, the air outside.
+    const auto part = heightMesh(dome(18.0, 6.0, 0.0), -25, 25, -25, 25, 100, -5);
+    Harness h(tooling::makeBallEndMill(1, 6.0, 20.0, 50.0));
+    const DropCutter dc(part, Cutter(h.tool));
+    const auto tipAt = [&](const Vec2& xy) {
+        return dc.drop(xy, -100.0);
+    };
+    WaterlineParams p;
+    p.topZ = 10.0;
+    p.bottomZ = 2.0;
+    p.stepDown = 2.0; // levels 8, 6, 4 and 2
+    p.resolution = 0.25;
+
+    SECTION("by default: a horizontal and a vertical arc in and out, sized from the tool") {
+        const auto tp = waterline(part, p, h.context());
+        INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
+        CHECK(tp.warnings.empty());
+        const FinishLeadCount leads = checkFinishLeads(tp, h, tipAt);
+        CHECK(leads.in == 4);
+        CHECK(leads.out == 4);
+        for (const double d : leads.inDrops) {
+            CHECK_THAT(d, WithinAbs(3.0, 1e-9)); // half the tool's diameter
+        }
+        for (const double d : leads.outRises) {
+            CHECK_THAT(d, WithinAbs(3.0, 1e-9));
+        }
+        // Each lead-in's horizontal arc ends where the loop starts, tangent to it.
+        int arcs = 0;
+        for (std::size_t k = 1; k < tp.moves.size(); ++k) {
+            const auto& m = tp.moves[k - 1];
+            if (m.feedClass == FeedClass::LeadIn && m.isArc() &&
+                tp.moves[k].feedClass == FeedClass::Cut) {
+                const Vec2 radial = (m.end - m.center).head<2>();
+                CHECK_THAT(radial.norm(), WithinAbs(3.0, 1e-9));
+                const Vec2 next = (tp.moves[k].end - m.end).head<2>().normalized();
+                CHECK(std::abs(radial.normalized().dot(next)) < 0.1);
+                ++arcs;
+            }
+        }
+        CHECK(arcs == 4);
+    }
+    SECTION("0 turns them off: straight down on to each loop and straight up") {
+        p.leads = FinishLeads{0.0, 0.0, 0.0, 0.0};
+        const auto tp = waterline(part, p, h.context());
+        CHECK_FALSE(hasLeads(tp));
+        int plunges = 0;
+        for (const auto& m : tp.moves) {
+            if (m.feedClass == FeedClass::Plunge) {
+                CHECK((std::abs(m.end.z() - 8.0) < 1e-9 || std::abs(m.end.z() - 6.0) < 1e-9 ||
+                       std::abs(m.end.z() - 4.0) < 1e-9 || std::abs(m.end.z() - 2.0) < 1e-9));
+                ++plunges;
+            }
+        }
+        CHECK(plunges == 4);
+    }
+    SECTION("each lead its own size") {
+        p.leads = FinishLeads{0.0, 1.0, 2.0, 0.5};
+        const auto tp = waterline(part, p, h.context());
+        const FinishLeadCount leads = checkFinishLeads(tp, h, tipAt);
+        REQUIRE(leads.in == 4);
+        for (const double d : leads.inDrops) {
+            CHECK_THAT(d, WithinAbs(1.0, 1e-9));
+        }
+        for (const double d : leads.outRises) {
+            CHECK_THAT(d, WithinAbs(0.5, 1e-9));
+        }
+        for (const auto& m : tp.moves) {
+            if (m.isArc() && m.feedClass == FeedClass::LeadIn) {
+                FAIL("no horizontal lead-in arc");
+            }
+        }
+    }
+}
+
+TEST_CASE("contour, parallel, pencil and steep and shallow finishing lead on and off",
+          "[strategies][surface][pencil][steep][leads]") {
+    const auto part = heightMesh(dome(18.0, 6.0, 0.0), -25, 25, -25, 25, 100, -5);
+    Harness h(tooling::makeBallEndMill(1, 6.0, 20.0, 50.0));
+    const DropCutter dc(part, Cutter(h.tool));
+    const auto tipAt = [&](const Vec2& xy) {
+        return dc.drop(xy, -100.0);
+    };
+    SECTION("contour finishing") {
+        ContourFinishParams p;
+        p.scallopHeight = 0.05;
+        p.maxStepDown = 1.0;
+        p.topZ = 10.0;
+        p.bottomZ = 2.0;
+        p.resolution = 0.25;
+        const auto tp = contourFinish(part, p, h.context());
+        INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
+        CHECK(tp.warnings.empty());
+        const FinishLeadCount leads = checkFinishLeads(tp, h, tipAt);
+        // Down from level to level along the surface: on at the top, off at the bottom.
+        CHECK(leads.in == 1);
+        CHECK(leads.out == 1);
+        CHECK_THAT(leads.inDrops.front(), WithinAbs(3.0, 1e-9));
+        p.leads = FinishLeads{0.0, 0.0, 0.0, 0.0};
+        CHECK_FALSE(hasLeads(contourFinish(part, p, h.context())));
+    }
+    SECTION("parallel finishing, one way: on to and off every pass") {
+        ParallelParams p;
+        p.stepover = 3.0;
+        p.zigzag = false;
+        p.boundary = {{geom2d::Polyline::rectangle(Vec2(-12, -12), Vec2(12, 12)), {}}};
+        const auto tp = parallelFinish(part, 0.0, p, h.context());
+        INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
+        CHECK(tp.warnings.empty());
+        const FinishLeadCount leads = checkFinishLeads(tp, h, tipAt);
+        CHECK(leads.in >= 8); // a pass every 3 across 24
+        CHECK(leads.out == leads.in);
+        p.leads = FinishLeads{0.0, 0.0, 0.0, 0.0};
+        CHECK_FALSE(hasLeads(parallelFinish(part, 0.0, p, h.context())));
+    }
+    SECTION("steep and shallow finishing") {
+        SteepShallowParams p;
+        p.thresholdAngle = degToRad(40.0);
+        p.stepDown = 1.0;
+        p.stepover = 2.0;
+        p.topZ = 12.0;
+        p.bottomZ = 0.0;
+        p.resolution = 0.25;
+        const auto tp = steepShallowFinish(part, p, h.context());
+        const FinishLeadCount leads = checkFinishLeads(tp, h, tipAt);
+        CHECK(leads.in > 2);
+        CHECK(leads.out > 2);
+        p.leads = FinishLeads{0.0, 0.0, 0.0, 0.0};
+        CHECK_FALSE(hasLeads(steepShallowFinish(part, p, h.context())));
+    }
+    SECTION("pencil finishing") {
+        // A channel 20 wide along Y, its floor edges filleted with a radius of 3.
+        const auto channel = sweptProfile(filletChannel(10.0, 30.0, 3.0, 15.0, 10.0), 0.0, 60.0);
+        Harness hp(tooling::makeBallEndMill(1, 4.0, 20.0, 50.0));
+        const DropCutter dcp(channel, Cutter(hp.tool));
+        PencilParams p;
+        p.referenceRadius = 6.0;
+        const auto tp = pencilFinish(channel, p, hp.context());
+        const FinishLeadCount leads =
+            checkFinishLeads(tp, hp, [&](const Vec2& xy) { return dcp.drop(xy, -100.0); });
+        CHECK(leads.in > 0);
+        CHECK(leads.out > 0);
+        p.leads = FinishLeads{0.0, 0.0, 0.0, 0.0};
+        CHECK_FALSE(hasLeads(pencilFinish(channel, p, hp.context())));
+    }
+}
+
+TEST_CASE("a 3D lead that does not fit is left out, with a warning",
+          "[strategies][surface][leads]") {
+    // A valley along Y, its flanks at 45 degrees: parallel passes along X start at its bottom
+    // and climb the flank. Coming down on to the start from behind would cut into the other
+    // flank at any size, so each pass is entered straight down; the lead-outs, on the flank's
+    // plane, fit.
+    const auto valley = heightMesh([](double x, double) { return 10.0 + std::abs(x - 10.0); }, 0,
+                                   20, -10, 10, 80, -5);
+    Harness h(tooling::makeBallEndMill(1, 6.0, 20.0, 50.0));
+    const DropCutter dc(valley, Cutter(h.tool));
+    const auto tipAt = [&](const Vec2& xy) {
+        return dc.drop(xy, -100.0);
+    };
+    ParallelParams p;
+    p.stepover = 2.0;
+    p.zigzag = false;
+    p.boundary = {{geom2d::Polyline::rectangle(Vec2(10, -4), Vec2(14, 4)), {}}};
+    const auto tp = parallelFinish(valley, 0.0, p, h.context());
+    REQUIRE(tp.warnings.size() == 1);
+    CHECK(tp.warnings.front() == "vertical lead-in removed where it would gouge the part");
+    const FinishLeadCount leads = checkFinishLeads(tp, h, tipAt);
+    CHECK(leads.in == 0);
+    CHECK(leads.out >= 4); // a pass every 2 across 8
+    for (const double d : leads.outRises) {
+        CHECK(d > 3.0); // up the flank on the arc, then the vertical arc
+    }
+    int plunges = 0;
+    for (const auto& m : tp.moves) {
+        if (m.feedClass == FeedClass::Plunge) {
+            CHECK_THAT(m.end.x(), WithinAbs(10.0, 1e-9)); // straight down on to the start
+            CHECK(m.feedRate == h.feeds.plunge);
+            ++plunges;
+        }
+    }
+    CHECK(plunges == leads.out);
 }

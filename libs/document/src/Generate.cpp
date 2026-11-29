@@ -2621,7 +2621,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 "preset or in the operation's speeds and feeds",
                 plunge ? "plunges"
                 : ramp ? "ramps in"
-                : lead ? "leads on or off the wall"
+                : lead ? "leads on or off the cut"
                        : "cuts",
                 plunge ? "plunge feed"
                 : ramp ? "ramp feed"

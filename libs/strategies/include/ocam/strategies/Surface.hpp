@@ -113,6 +113,8 @@ struct ParallelParams {
     bool byArea = false;
     /// Tool-centre area to cover; empty = the part's XY bounds.
     geom2d::Regions boundary;
+    /// On to the passes where they start from above and off them before a retract (DL-0093).
+    FinishLeads leads;
 };
 
 /// Raster finishing: parallel lines whose points are dropped onto the part.
@@ -130,6 +132,7 @@ struct WaterlineParams {
     CutDirection direction = CutDirection::Climb;
     /// Tool-centre containment: the passes are clipped to it; empty = everywhere.
     geom2d::Regions boundary;
+    FinishLeads leads; ///< On to and off each loop (DL-0093).
 };
 
 /// Constant-Z contours around the part at each level (steep-wall finishing).
@@ -149,6 +152,8 @@ struct ContourFinishParams {
     /// Tool-centre containment (selected faces, rest stock): the passes are clipped to it;
     /// empty = everywhere.
     geom2d::Regions boundary;
+    /// On to the loops entered from above and off them before a retract (DL-0093).
+    FinishLeads leads;
 };
 
 /// Constant-Z contours around the part, the levels spaced by the wall's slope so the cusp
@@ -259,6 +264,8 @@ struct PencilParams {
     double resolution = 0.0; ///< Height-field spacing; 0 = automatic.
     /// Tool-centre containment (selected faces, rest stock); empty = everywhere.
     geom2d::Regions boundary;
+    /// On to the passes entered from above and off them before a retract (DL-0093).
+    FinishLeads leads;
 };
 
 /// The concave corners of the part, found as creases in the reference tool's cutter-location
@@ -302,6 +309,7 @@ struct SteepShallowParams {
     bool steepFirst = true;
     /// Tool-centre containment (selected faces, rest stock); empty = everywhere.
     geom2d::Regions boundary;
+    FinishLeads leads; ///< Of both kinds of passes (DL-0093).
 };
 
 /// The tool-centre areas where the part under the tool is shallower than `thresholdAngle`

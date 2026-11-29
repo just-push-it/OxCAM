@@ -126,6 +126,21 @@ const char* const kPassAngle = "Direction of the passes, measured from the X axi
 const char* const kLeadRadius =
     "Radius of the arcs that lead on to and off the wall; 0 = straight on. While not set, it "
     "follows the tool's size";
+const char* const kVerticalLeadIn =
+    "Radius of the arc in the vertical plane that sweeps the tool down on to the start of the "
+    "cut from above, so it does not plunge there; 0 = straight down. While not set, it follows "
+    "the tool's size";
+const char* const kVerticalLeadOut =
+    "Radius of the arc in the vertical plane that lifts the tool off the end of the cut, so it "
+    "leaves no mark there; 0 = straight up. While not set, it follows the tool's size";
+const char* const kHorizontalLeadIn =
+    "Radius of the arc that brings the tool on to the start of each loop from the air beside it, "
+    "at the loop's height, after the vertical lead-in; 0 = none. While not set, it follows the "
+    "tool's size";
+const char* const kHorizontalLeadOut =
+    "Radius of the arc that turns the tool sideways off the end of each pass, level (rising with "
+    "a pass that climbs there), before the vertical lead-out; 0 = none. While not set, it "
+    "follows the tool's size";
 const char* const kResolution =
     "Spacing of the height map of the part the passes are computed on: smaller follows small "
     "details and takes longer; 0 = from the tool size";
@@ -150,6 +165,38 @@ ParamDef whenAbove(ParamDef d, std::string key, double above) {
 ParamDef flag(std::string key, std::string label, bool def, std::string help = {}) {
     return {std::move(key), std::move(label), ParamKind::Boolean, def ? 1.0 : 0.0, 0.0, 1.0, {}, {},
             std::move(help)};
+}
+
+/// The vertical lead-in and lead-out (DL-0093): lengths taken from the tool while not set.
+ParamDef verticalLeadIn() {
+    return fromTool(
+        length("vertical_lead_in", "Vertical lead-in radius", 0.0, 0.0, 1000.0, kVerticalLeadIn),
+        [](const tooling::Tool& t) { return kVerticalLeadShare * toolDiameter(t); });
+}
+ParamDef verticalLeadOut() {
+    return fromTool(
+        length("vertical_lead_out", "Vertical lead-out radius", 0.0, 0.0, 1000.0, kVerticalLeadOut),
+        [](const tooling::Tool& t) { return kVerticalLeadShare * toolDiameter(t); });
+}
+
+/// A 3D finishing operation's leads (DL-0093): a horizontal lead-in on constant-Z loops
+/// (`horizontalIn`), a vertical lead-in, a horizontal and a vertical lead-out.
+std::vector<ParamDef> finishLeadParams(bool horizontalIn) {
+    const auto share = [](const tooling::Tool& t) {
+        return kContourLeadShare * toolDiameter(t);
+    };
+    std::vector<ParamDef> params;
+    if (horizontalIn) {
+        params.push_back(fromTool(length("lead_in_radius", "Horizontal lead-in radius", 0.0, 0.0,
+                                         1000.0, kHorizontalLeadIn),
+                                  share));
+    }
+    params.push_back(verticalLeadIn());
+    params.push_back(fromTool(length("lead_out_radius", "Horizontal lead-out radius", 0.0, 0.0,
+                                     1000.0, kHorizontalLeadOut),
+                              share));
+    params.push_back(verticalLeadOut());
+    return params;
 }
 
 /// Arc output, on the milling operations whose paths it changes (toolpath::fitArcs on, arcs as
@@ -279,6 +326,8 @@ std::vector<StrategyInfo> buildStrategies() {
                    [](const tooling::Tool& t) { return kContourLeadShare * toolDiameter(t); }),
           length("lead_length", "Lead line length", 0.0, 0.0, 100.0,
                  "Straight approach before the lead arc"),
+          when(verticalLeadIn(), "compensation", {"computer"}),
+          when(verticalLeadOut(), "compensation", {"computer"}),
           choice("direction", "Direction", kDirections, "climb", kDirection),
           choice("compensation", "Compensation",
                  {{"computer", "In computer"}, {"control", "In control (G41/G42)"}}, "computer",
@@ -364,6 +413,7 @@ std::vector<StrategyInfo> buildStrategies() {
                  "it rather than the fragile tip"),
           fromTool(length("lead_radius", "Lead radius", 0.0, 0.0, 1000.0, kLeadRadius),
                    [](const tooling::Tool& t) { return kChamferLeadShare * toolDiameter(t); }),
+          verticalLeadIn(), verticalLeadOut(),
           choice("direction", "Direction", kDirections, "climb", kDirection)}});
     all.push_back(
         {"trace2d",
@@ -1133,6 +1183,13 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
     // rasters), plunge roughing (plunges), the hole operations (circles by nature), turning
     // and the multi-axis ones (straight moves with a turning tool axis).
     for (const char* id :
+         {"parallel3d", "waterline3d", "contour3d", "pencil3d", "steep_shallow3d"}) {
+        const std::string_view kind(id);
+        auto leads = finishLeadParams(kind != "parallel3d" && kind != "pencil3d");
+        auto& params = find(id).params;
+        params.insert(params.end(), leads.begin(), leads.end());
+    }
+    for (const char* id :
          {"pocket2d", "contour2d", "chamfer2d", "trace2d", "zlevel_rough", "flat3d", "parallel3d",
           "waterline3d", "contour3d", "pencil3d", "steep_shallow3d"}) {
         auto smoothing = smoothingParams();
@@ -1464,6 +1521,12 @@ ContourParams contourParams(const Json& values, const tooling::Tool& /*tool*/,
         p.leadRadius = r.number("lead_radius");
     }
     p.leadLength = r.number("lead_length");
+    if (r.isSet("vertical_lead_in")) {
+        p.verticalLeadIn = r.number("vertical_lead_in");
+    }
+    if (r.isSet("vertical_lead_out")) {
+        p.verticalLeadOut = r.number("vertical_lead_out");
+    }
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
     p.compensation = r.choice("compensation") == "control" ? CompensationMode::Control
@@ -1507,9 +1570,32 @@ ChamferParams chamferParams(const Json& values) {
     if (r.isSet("lead_radius")) {
         p.leadRadius = r.number("lead_radius");
     }
+    if (r.isSet("vertical_lead_in")) {
+        p.verticalLeadIn = r.number("vertical_lead_in");
+    }
+    if (r.isSet("vertical_lead_out")) {
+        p.verticalLeadOut = r.number("vertical_lead_out");
+    }
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
     return p;
+}
+
+FinishLeads finishLeads(const ParamReader& r, bool horizontalIn) {
+    FinishLeads l;
+    if (horizontalIn && r.isSet("lead_in_radius")) {
+        l.horizontalIn = r.number("lead_in_radius");
+    }
+    if (r.isSet("vertical_lead_in")) {
+        l.verticalIn = r.number("vertical_lead_in");
+    }
+    if (r.isSet("lead_out_radius")) {
+        l.horizontalOut = r.number("lead_out_radius");
+    }
+    if (r.isSet("vertical_lead_out")) {
+        l.verticalOut = r.number("vertical_lead_out");
+    }
+    return l;
 }
 
 TraceParams traceParams(const Json& values, const tooling::CuttingPreset* preset) {
