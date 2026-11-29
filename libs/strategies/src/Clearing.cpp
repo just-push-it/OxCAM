@@ -602,6 +602,10 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
     }
     CellGrid grid(box, cell);
     grid.fill(remaining, true, tol);
+    // The films dropped above still stand: links and hops read this grid, and across them as
+    // air a link at depth, or a rapid at the feed clearance under a film's top, went through
+    // one. (The films dropped between passes stand on it as well; no pass is made for either.)
+    grid.fill(dropped, true, tol);
     // Allowed positions stay half a cell inside the area, so the tool never crosses its edge;
     // passes along the edge (walls) run a cell and a half inside it, where they are allowed
     // (a cell inside was tried: on the grid's edge, half the points failed).
