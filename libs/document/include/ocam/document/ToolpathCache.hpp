@@ -47,6 +47,10 @@ public:
     void finish(const Uuid& operationId, const std::string& key, Path path);
     std::size_t size() const;
     void clear();
+    /// Drops every toolpath stored for the operation, so the next lookup generates it again
+    /// (Regenerate Toolpaths: the key does not change between builds of one version and
+    /// revision, so the stored toolpath came back as it was).
+    void forget(const Uuid& operationId);
 
     /// The entries whose key is the operation's current one (operation -> key), as saved in the
     /// project archive.

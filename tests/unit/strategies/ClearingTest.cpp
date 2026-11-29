@@ -15,12 +15,14 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
 #include <numbers>
 #include <optional>
 #include <set>
+#include <sstream>
 
 using namespace ocam;
 using namespace ocam::strategies;
@@ -194,6 +196,50 @@ TEST_CASE("engagement angle of a straight cut", "[strategies][clearing]") {
           Approx(engagementAngle(1.2, 3.0)).margin(0.06));
     CHECK(material.touches(Vec2(10.0, 0.0), 3.0));
     CHECK_FALSE(material.touches(Vec2(10.0, -2.0), 3.0));
+}
+
+TEST_CASE("rapids keep clear of a film standing between the grid's rows",
+          "[strategies][clearing][links]") {
+    Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    const Context ctx = h.context();
+    const double r = 3.0;
+    const double cell = clearingCell(r);
+    const geom2d::Aabb2 grid{Vec2(-34, -24), Vec2(34, 24)};
+    LevelClearing in;
+    in.area = box(-30, -20, 30, 20).front();
+    in.toolRadius = r;
+    in.z = 0.0;
+    in.approachZ = 10.0;
+    in.retract = 20.0;
+    // A film thinner than a cell across the way from (-7, 0) to (7, 0), between two columns of
+    // cell centres: filled as it is, it sets no cell.
+    const double centre = grid.min.x() + (std::floor((0.0 - grid.min.x()) / cell) + 0.5) * cell;
+    const geom2d::Regions film = box(centre + 0.3 * cell, -20, centre + 0.6 * cell, 20);
+    CellGrid raw(grid, cell);
+    raw.fill(film, true, 0.001);
+    CHECK_FALSE(raw.anyWithin(Vec2(centre + 0.45 * cell, 0.0), cell));
+    // Grown by three quarters of a cell, as clearLevel stands its films, it sets the cells it
+    // lies in. Too far for a link at depth (5 mm at most), the tool goes by a rapid at the feed
+    // clearance without the film, over the film's column with it.
+    CellGrid films(grid, cell);
+    films.fill(geom2d::offset(film, 0.75 * cell, {0.001}), true, 0.001);
+    const CellGrid material(grid, cell); // nothing else
+    const auto highest = [&](double maxLink, const CellGrid* standing) {
+        toolpath::Toolpath tp;
+        tp.start = Vec3(-7.0, 0.0, 0.0);
+        toolpath::PathBuilder b(tp);
+        const LevelLinks links(in, material, grid, cell, -0.5 * cell, maxLink, ctx, standing);
+        links.moveTo(b, Vec2(7.0, 0.0));
+        double z = tp.start.z();
+        for (const toolpath::Move& m : tp.moves) {
+            z = std::max(z, m.end.z());
+        }
+        return z;
+    };
+    CHECK(highest(5.0, nullptr) < in.approachZ - 1e-9);
+    CHECK(highest(5.0, &films) >= in.approachZ - 1e-9);
+    // At depth the link crosses it (at the cutting feed it cuts a film).
+    CHECK(highest(30.0, &films) == Approx(0.0));
 }
 
 TEST_CASE("links between passes stay as low as is safe", "[strategies][clearing][links]") {
@@ -790,6 +836,16 @@ TEST_CASE("Z-level roughing keeps the engagement within the limit",
         const Replay rp = replay(tp, 5.0, 5.0, material, {Vec2(-30, -20), Vec2(30, 20)}, r);
         INFO(leads << " entries near the boss; largest at " << rp.at.transpose() << " on move "
                    << rp.move << ", left " << rp.leftover << " mm2");
+        // The moves around the largest engagement, to see what cut there where a platform's
+        // rounding takes the passes another way.
+        std::ostringstream around;
+        for (std::size_t k = rp.move > 6 ? rp.move - 6 : 0;
+             k < std::min(tp.moves.size(), rp.move + 3); ++k) {
+            const toolpath::Move& m = tp.moves[k];
+            around << k << ' ' << toString(m.feedClass) << (m.isArc() ? " arc " : " line ")
+                   << m.end.transpose() << '\n';
+        }
+        INFO(around.str());
         // 23 entries before, 13 after (the rest where the fronts end at the boss's flanks).
         CHECK(leads < 18);
         CHECK(rp.largest <= limit);

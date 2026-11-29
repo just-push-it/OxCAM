@@ -685,24 +685,25 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     const HeightField field = computeHeightField(dc, area, res, floor, ctx.cancel);
 
     toolpath::Toolpath tp = beginToolpath(ctx, "zlevel_rough", area.min);
-    // Step-down levels. With flat area levels, every flat (its height plus the Z allowance) gets
-    // a level of its own: the range is split at the flats and each part gets evenly spaced
-    // levels ending on its flat, so no flat keeps up to a step of extra stock and every level
-    // is still a whole level (open areas entered from outside the stock).
+    // Step-down levels: evenly spaced from the top, at most the step down apart, wherever the
+    // flats are. Between them come partial levels (`fine`): the fine step down's, and with flat
+    // area levels one at every flat (its height plus the Z allowance) that no step-down level
+    // lands on. A partial level takes only what the level under it cannot reach (the stock over
+    // a flat, the stair on a sloped wall), from the step-down level above in one go.
     struct Level {
         double z = 0.0;
         bool onFlat = false;
-        /// A fine level (between the step-down levels): it takes only the stair the level below
-        /// leaves on sloped and rounded walls.
+        /// A partial level (between the step-down levels): it takes only the material the level
+        /// below cannot reach (the stock over a flat, the stair on sloped and rounded walls).
         bool fine = false;
-        std::size_t coarseBelow = 0; ///< For a fine level: the step-down level under it.
+        std::size_t coarseBelow = 0; ///< For a partial level: the step-down level under it.
     };
-    std::vector<double> flatHeights;
+    // Levels a hair apart are one (a flat a hair under a level keeps a hair more).
+    const double merge = std::max(0.01, 0.02 * zp.stepDown);
+    std::vector<double> flatHeights; // highest first
     if (zp.flatAreaLevels) {
         for (const FlatLevel& flat : flatLevels(part, degToRad(0.5), std::max(tol, 0.001), tol)) {
             const double z = flat.z + zp.stockToLeaveZ;
-            // Flats a hair apart share the higher level (the lower one keeps a hair more).
-            const double merge = std::max(0.01, 0.02 * zp.stepDown);
             if (z < topZ - 1e-6 && z > bottomZ + 1e-6 &&
                 (flatHeights.empty() || flatHeights.back() - z > merge)) {
                 flatHeights.push_back(z); // flatLevels() lists the highest first
@@ -710,33 +711,55 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         }
     }
     std::vector<Level> coarseLevels;
-    double segmentTop = topZ;
-    for (std::size_t k = 0; k <= flatHeights.size(); ++k) {
-        const bool onFlat = k < flatHeights.size();
-        const double segmentBottom = onFlat ? flatHeights[k] : bottomZ;
-        for (const double z : depthLevels(segmentTop, segmentBottom, zp.stepDown)) {
-            coarseLevels.push_back({z, onFlat && std::abs(z - segmentBottom) < 1e-9});
-        }
-        segmentTop = segmentBottom;
+    for (const double z : depthLevels(topZ, bottomZ, zp.stepDown)) {
+        Level coarse{z};
+        // A step-down level on a flat, or a hair above it: the flat needs no level of its own.
+        // (Below it, the flat is out of the level's reach.)
+        std::erase_if(flatHeights, [&](double flat) {
+            if (z >= flat - 1e-6 && z - flat <= merge) {
+                coarse.onFlat = coarse.onFlat || std::abs(z - flat) < 1e-6;
+                return true;
+            }
+            return false;
+        });
+        coarseLevels.push_back(coarse);
     }
     if (coarseLevels.empty()) {
         tp.warnings.push_back("nothing to cut: the top is at or below the bottom");
         return tp;
     }
-    // Fine levels: above each step-down level, evenly spaced at most the fine step down apart.
     std::vector<Level> levels;
     const bool useFine = zp.fineStepDown > 0.0 && zp.fineStepDown < zp.stepDown - 1e-9;
-    segmentTop = topZ;
+    double segmentTop = topZ;
     for (const Level& coarse : coarseLevels) {
-        if (useFine) {
-            const std::vector<double> zs = depthLevels(segmentTop, coarse.z, zp.fineStepDown);
-            for (std::size_t k = 0; k + 1 < zs.size(); ++k) {
-                Level fine;
-                fine.z = zs[k];
-                fine.fine = true;
-                fine.coarseBelow = levels.size() + (zs.size() - 1 - k); // the coarse one, below
-                levels.push_back(fine);
+        // The partial levels above this step-down level, highest first: the flats', and the fine
+        // ones evenly spaced at most the fine step down apart between the step-down levels and
+        // the flats (so none comes a hair from a flat, and none further than the fine step from
+        // the next).
+        std::vector<Level> partial;
+        std::vector<double> breaks{segmentTop};
+        for (const double z : flatHeights) { // highest first
+            if (z < segmentTop - 1e-6 && z > coarse.z + 1e-6) {
+                partial.push_back({z, true, true});
+                breaks.push_back(z);
             }
+        }
+        breaks.push_back(coarse.z);
+        if (useFine) {
+            for (std::size_t m = 0; m + 1 < breaks.size(); ++m) {
+                const std::vector<double> zs =
+                    depthLevels(breaks[m], breaks[m + 1], zp.fineStepDown);
+                for (std::size_t k = 0; k + 1 < zs.size(); ++k) {
+                    partial.push_back({zs[k], false, true});
+                }
+            }
+        }
+        std::sort(partial.begin(), partial.end(),
+                  [](const Level& x, const Level& y) { return x.z > y.z; });
+        const std::size_t coarseAt = levels.size() + partial.size();
+        for (Level& level : partial) {
+            level.coarseBelow = coarseAt;
+            levels.push_back(level);
         }
         levels.push_back(coarse);
         segmentTop = coarse.z;
@@ -891,6 +914,8 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     };
     std::vector<Item> items;
     std::vector<int> itemsLeft(plans.size(), 0); // per plan, not cut yet
+    // Per plan, the material its clearings left standing (ClearingReport::uncut): not cut.
+    std::vector<Regions> uncut(plans.size());
     for (const std::size_t pi : order) {
         const Plan& plan = plans[pi];
         if (plan.material.empty()) {
@@ -1056,6 +1081,13 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         in.z = z;
         in.approachZ = approachZ;
         in.retract = retract;
+        // In rest roughing the in-process stock over the part's allowance (and the slack the
+        // part zone keeps) is nobody's material, of any height: entries beside the part come
+        // down from the retract height (a rapid to the approach height beside the dome grazed
+        // the stair the rough left, 0.09 mm deep).
+        if (zp.material) {
+            in.nearPartZ = retract;
+        }
         in.climb = climb;
         in.entry = zp.entry;
         in.rampAngle = zp.rampAngle;
@@ -1082,15 +1114,22 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         }
         // What this piece reached is cleared; the level's whole material once all of its
         // pieces are done.
-        const Regions reached =
-            geom2d::intersect(material, geom2d::offset({item.piece}, r + rim, clip), clip);
+        // Less what it left standing (wedges too small to chase, say): a later level's rapid
+        // at the feed clearance, under the level above when the step is the smaller, ran into
+        // one beside the dome's rest roughing.
+        uncut[item.plan] = geom2d::unite(uncut[item.plan], report.uncut, clip);
+        const Regions reached = geom2d::subtract(
+            geom2d::intersect(material, geom2d::offset({item.piece}, r + rim, clip), clip),
+            uncut[item.plan], clip);
         const bool levelDone = --itemsLeft[item.plan] == 0;
+        const Regions whole =
+            levelDone ? geom2d::subtract(material, uncut[item.plan], clip) : Regions{};
         if (zp.material) {
-            restCuts.push_back({z, plan.zAbove, levelDone ? material : reached});
+            restCuts.push_back({z, plan.zAbove, levelDone ? whole : reached});
         } else {
             cleared.emplace_back(z, reached);
             if (levelDone) {
-                cleared.emplace_back(z, material);
+                cleared.emplace_back(z, whole);
             }
         }
         b.retractTo(retract);

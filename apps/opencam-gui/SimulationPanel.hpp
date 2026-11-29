@@ -74,6 +74,12 @@ public:
     bool preparing() const noexcept { return prepareRunning_ || !prepareQueue_.empty(); }
     /// The document changed: the shown simulation may no longer match it.
     void markStale();
+    /// The setup's toolpaths are being generated again (Regenerate Toolpaths): forgets its
+    /// simulations and those of the setups whose stock comes from it, and empties the local
+    /// cache. Their key is the toolpaths' input keys, which do not change between builds, so
+    /// they would replay the toolpaths generated before. Simulations already running are not
+    /// kept when done.
+    void forgetSimulations(const Uuid& setupId);
     /// Removes the simulation from the view.
     void closeSimulation();
     /// Shows the end of the last operation with the comparison colours.
@@ -208,6 +214,11 @@ private:
         std::shared_ptr<const document::SetupSimulation> sim;
     };
     std::deque<Recent> recent_;
+    /// Per setup, the epoch its simulations were last forgotten at (forgetSimulations).
+    std::map<Uuid, std::uint64_t> forgottenAt_;
+    /// Whether the setup's simulations were forgotten after `epoch` (a result begun then is of
+    /// the old toolpaths).
+    bool forgottenSince(const Uuid& setupId, std::uint64_t epoch) const;
     /// Whole-setup simulations being worked out (the user's, preparations, and the setups a
     /// stock comes from), so each is worked out once.
     std::shared_ptr<InFlightSimulations> inFlight_;

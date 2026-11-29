@@ -535,8 +535,10 @@ std::vector<StrategyInfo> buildStrategies() {
            1.0,
            {},
            {},
-           "Also rough each flat area at its height plus the Z allowance, so stock between the "
-           "step-down levels does not stay on top of it"},
+           "Where a flat area lies between two step-down levels, also cut a partial level at "
+           "its height plus the Z allowance, taking what the step-down level under it cannot "
+           "reach (the stock over the flat, the stair beside sloped walls); the step-down "
+           "levels stay where the step down puts them"},
           {"rest_machining",
            "Rest machining",
            ParamKind::Boolean,
