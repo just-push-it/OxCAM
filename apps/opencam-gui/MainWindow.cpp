@@ -499,6 +499,7 @@ void MainWindow::createActions() {
         a->setCheckable(true);
         a->setChecked(mode == toolpathMode_);
         pathsGroup->addAction(a);
+        toolpathModeActions_[mode] = a;
         // One key can toggle the toolpaths, or step through the modes.
         commands_.add(QString::fromLatin1(pathModes[mode].id), viewCategory,
                       tr("Toolpaths: %1").arg(tr(pathModes[mode].text)), a,
@@ -785,6 +786,21 @@ void MainWindow::createToolBar() {
     previewAction_->setIconText(tr("In-Process"));
     transparentStockAction_->setIconText(tr("Transparent"));
     section(tr("Stock"), {actionButton(previewAction_), actionButton(transparentStockAction_)});
+    // The View > Toolpaths modes: which operations' toolpaths the view draws.
+    const char* const modeNames[] = {QT_TR_NOOP("All"), QT_TR_NOOP("Selected"),
+                                     QT_TR_NOOP("Hidden")};
+    const char* const modeTips[] = {
+        QT_TR_NOOP("Show the toolpaths of every operation in the setup"),
+        QT_TR_NOOP("Show the toolpath of the selected operation only"),
+        QT_TR_NOOP("Hide all toolpaths")};
+    std::vector<QWidget*> modeButtons;
+    for (std::size_t mode = 0; mode < toolpathModeActions_.size(); ++mode) {
+        QAction* a = toolpathModeActions_[mode];
+        a->setIconText(tr(modeNames[mode]));
+        a->setToolTip(formatToolTip(tr(modeTips[mode]), a->text()));
+        modeButtons.push_back(actionButton(a));
+    }
+    section(tr("Toolpath Display"), modeButtons);
     const auto [row, entry, separator] = section(tr("Pinned"), {});
     pinnedRow_ = row;
     pinnedSection_ = {entry, separator};

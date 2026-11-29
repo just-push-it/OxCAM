@@ -11,6 +11,7 @@
 
 #include <QMainWindow>
 #include <QPointer>
+#include <array>
 #include <deque>
 #include <filesystem>
 #include <map>
@@ -220,6 +221,8 @@ private:
     /// Toolpaths shown in the view: 0 = every operation of the setup, 1 = the selected
     /// operation only, 2 = none.
     int toolpathMode_ = 0;
+    /// The View > Toolpaths modes, also shown as the toolbar's Toolpath Display section.
+    std::array<QAction*, 3> toolpathModeActions_{};
     QAction* previewAction_ = nullptr;
     QAction* transparentStockAction_ = nullptr;
     QTimer* previewTimer_ = nullptr;
