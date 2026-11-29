@@ -93,7 +93,9 @@ needed rules for how long to look, which starts to give up on, and when to retry
 ends (roll-out) by the rule above; the idle tail after the last cut is dropped.
 
 **Starts.** After each trace the remaining material is recomputed (polygons less the trace's
-sweep, at 0.01 mm). The material worth an entry is what an allowed position reaches, less films
+sweep, at 0.01 mm, the outline then simplified to 0.005 mm: kept exact, it gained the vertices of
+every trace's sweep, and the polygon operations on all of it each round were nearly all the
+generation time, 4 min for the island scenario). The material worth an entry is what an allowed position reaches, less films
 under two cells and pieces under r²/20; its fronts are the loops of tool centres just clear of it
 (offset by r + 3 cells, from an outline simplified to 0.02 mm: the exact outline, with a bump at
 every step of every trace, made this offset most of the generation time), inside the area, in the
@@ -204,17 +206,31 @@ OpenCASCADE 7.6 and replaying each level on a 0.1 mm height map of the part, whi
 the levels' shared columns, so its idle lengths are not meaningful): traced 47.5° largest against
 the 36.9° limit, 610 mm over the limit plus 2°, 981 mm² within reach left (it warns of 989 mm²),
 281 lifts, 1514 s; constant 42°, 0.2 mm, 51 mm² in small pieces (no warning), 206 lifts, 1630 s.
-Generation took 7 min and 13 min.
+Generation took 7 min and 13 min; with the performance work below, 24 s for this clearing
+(36.5° largest, nothing over the limit plus 2°, 72 mm² left in pieces under the entry threshold,
+200 lifts, 1741 s).
+
+**Performance.** Profiled by sampling stacks. In order of what they took:
+
+1. The remaining material's outline, simplified after each trace (above): the island scenario
+   from 264 s to 6 s, the titanium part from 13 min to 44 s.
+2. The engagement read from a table of the ring's points (no sines and cosines per sample), with
+   the grid's lookup inlined, and the ring round a step's start read once for all the headings
+   tried there (each heading's front half is then a difference of sums): the scenarios from
+   2–8 s to 1–5 s.
+3. The helix's place in a closed area found on a rough outline (14 offsets at 0.05 mm instead of
+   24 of the exact area): the titanium part from 60 s to 24 s.
+
+The scenarios now take 1–5 s each (the traced clearing 2–90 s).
 
 ## Known limitations
 
 - Experimental: not the default, no document-level tests yet, the patent gate is open.
 - The bound is held on the grid; the replay (a different grid) reads up to about 2° more at
   single points.
-- Generation is slower than the traced clearing on large or narrow areas: every step searches
-  headings on the grid, and a ring-shaped pocket or a narrow gap is taken in hundreds of slices,
-  each recomputing the material's polygons (4 min for the island scenario, 13 min for the
-  titanium part).
+- The material's polygons are still recomputed whole after each trace; a ring-shaped pocket or
+  a narrow gap is taken in hundreds of slices. Local updates (only near the last trace) would be
+  the next step if generation time matters again.
 - An open front that ends against the part on both sides (a boss next to the stock's side, the
   ring round it cut through early) is a U: climbing never turns back, so each pass ends at one
   arm and the next starts at the other, with a lift between them when they are further apart than

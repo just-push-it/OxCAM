@@ -87,15 +87,6 @@ void CellGrid::fill(const geom2d::Regions& regions, bool value, double chordTole
     }
 }
 
-bool CellGrid::at(const Vec2& p) const {
-    const int i = static_cast<int>(std::floor((p.x() - origin_.x()) / cell_));
-    const int j = static_cast<int>(std::floor((p.y() - origin_.y()) / cell_));
-    if (i < 0 || j < 0 || i >= nx_ || j >= ny_) {
-        return false;
-    }
-    return bits_[static_cast<std::size_t>(j) * nx_ + i] != 0;
-}
-
 double CellGrid::contactAngle(const Vec2& centre, double radius, const Vec2& direction) const {
     const double rr = radius + 0.5 * cell_;
     const double heading = std::atan2(direction.y(), direction.x());

@@ -16,6 +16,7 @@
 #include <ocam/toolpath/PathBuilder.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -30,7 +31,14 @@ public:
     /// Sets every cell whose centre lies in the regions to `value`.
     void fill(const geom2d::Regions& regions, bool value, double chordTolerance);
     /// False outside the grid.
-    bool at(const Vec2& p) const;
+    bool at(const Vec2& p) const {
+        const int i = static_cast<int>(std::floor((p.x() - origin_.x()) / cell_));
+        const int j = static_cast<int>(std::floor((p.y() - origin_.y()) / cell_));
+        if (i < 0 || j < 0 || i >= nx_ || j >= ny_) {
+            return false;
+        }
+        return bits_[static_cast<std::size_t>(j) * nx_ + i] != 0;
+    }
     double cell() const noexcept { return cell_; }
 
     /// The part of the circle of `radius` around `centre` ahead of the motion (the half facing

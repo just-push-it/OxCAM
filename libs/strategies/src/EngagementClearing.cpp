@@ -160,7 +160,6 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     const double r = in.toolRadius;
     const double ae = in.stepover;
     const double z = in.z;
-    const double noise = std::max(10.0 * tol, 0.01);
     const Regions whole{in.area};
     const bool dbg = std::getenv("OCAM_CLEARING_DEBUG") != nullptr;
     ClearingReport report;
@@ -214,17 +213,44 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // the grid is placed to within a cell, and read half a cell out a turn into the material
     // measured up to 4° under what an exact replay found; a cell out errs the other way.
     const double ring = r + cell;
+    // The ring's points, every 0.5° round the full circle (computed once: sampling with sines
+    // and cosines was most of the time left once the polygons were kept small).
+    constexpr int kRing = 720;
+    constexpr int kHalf = kRing / 4; // 90°
+    std::vector<Vec2> ringOffsets(kRing);
+    for (int k = 0; k < kRing; ++k) {
+        ringOffsets[static_cast<std::size_t>(k)] = ring * unit(kTwoPi * k / kRing);
+    }
+    const auto ringIndex = [&](const Vec2& d) {
+        const int k = static_cast<int>(std::lround(std::atan2(d.y(), d.x()) / kTwoPi * kRing));
+        return ((k % kRing) + kRing) % kRing;
+    };
+    // The ring round the point a step starts from is read once for all the headings tried
+    // there: its occupancy, summed (twice round, so any half circle is one difference).
+    Vec2 cachedAt(std::numeric_limits<double>::quiet_NaN(), 0.0);
+    std::vector<int> cachedSum(2 * kRing + 1, 0);
+    const auto readRing = [&](const Vec2& c) {
+        cachedAt = c;
+        for (int k = 0; k < 2 * kRing; ++k) {
+            cachedSum[static_cast<std::size_t>(k) + 1] =
+                cachedSum[static_cast<std::size_t>(k)] +
+                (grid.at(c + ringOffsets[static_cast<std::size_t>(k % kRing)]) ? 1 : 0);
+        }
+    };
     const auto engagement = [&](const Vec2& c, const Vec2& d) {
-        const double heading = std::atan2(d.y(), d.x());
-        constexpr int n = 360; // over the half circle
+        const int from = (ringIndex(d) - kHalf + kRing) % kRing; // the front half: 181 samples
         int on = 0;
-        for (int k = 0; k <= n; ++k) {
-            const double a = heading - 0.5 * std::numbers::pi + std::numbers::pi * k / n;
-            if (grid.at(c + ring * unit(a))) {
-                ++on;
+        if (c == cachedAt) {
+            on = cachedSum[static_cast<std::size_t>(from + 2 * kHalf + 1)] -
+                 cachedSum[static_cast<std::size_t>(from)];
+        } else {
+            for (int k = from; k <= from + 2 * kHalf; ++k) {
+                if (grid.at(c + ringOffsets[static_cast<std::size_t>(k % kRing)])) {
+                    ++on;
+                }
             }
         }
-        return std::numbers::pi * on / n;
+        return std::numbers::pi * on / (2 * kHalf);
     };
     std::optional<Vec2> watch; // debugging aid: OCAM_CE_WATCH="x,y" prints the steps near it
     if (const char* w = std::getenv("OCAM_CE_WATCH")) {
@@ -306,6 +332,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                     break;
                 }
             }
+            readRing(p);
             // From the deepest turn into the material toward the furthest away; the first
             // heading within the limit, refined toward the material by bisection.
             const int samples = 16;
@@ -434,9 +461,13 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         double lo = 0.0;
         double hi = 0.5 * std::max(box.max.x() - box.min.x(), box.max.y() - box.min.y());
         Regions deepest;
-        for (int it = 0; it < 24; ++it) {
+        // On a rough outline (the deepest point to a few hundredths: 24 offsets of the exact
+        // area were most of the time left on a large part).
+        const geom2d::ClipOptions rough{std::max(tol, 0.05)};
+        const Regions outline = simplified(whole, 0.02, coarse.chordTolerance);
+        for (int it = 0; it < 14; ++it) {
             const double mid = 0.5 * (lo + hi);
-            Regions shrunk = geom2d::offset(whole, -mid, clip);
+            Regions shrunk = geom2d::offset(outline, -mid, rough);
             std::erase_if(shrunk, [](const Region& piece) { return piece.area() < 1e-6; });
             if (shrunk.empty()) {
                 hi = mid;
@@ -498,8 +529,12 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             for (auto& path : cutPaths) {
                 path = simplify(path, 0.5 * coarse.chordTolerance);
             }
-            remaining = geom2d::subtract(remaining, geom2d::sweep(cutPaths, r, coarse), coarse);
-            remaining = geom2d::offset(geom2d::offset(remaining, -noise, coarse), noise, coarse);
+            // Simplified after each trace, the outline does not grow with every trace's sweep:
+            // without it, the polygon operations on the whole of it each round were nearly all
+            // the time spent (the grid, not these polygons, decides the engagement).
+            remaining =
+                simplified(geom2d::subtract(remaining, geom2d::sweep(cutPaths, r, coarse), coarse),
+                           0.5 * coarse.chordTolerance, coarse.chordTolerance);
             std::erase_if(remaining, [](const Region& piece) { return piece.area() < 1e-3; });
             cutPaths.clear();
         }
