@@ -90,6 +90,8 @@ struct LevelClearing {
     std::optional<double> helixRadius; ///< [mm]; unset: kHelixRadiusShare r.
     /// Medial-axis clearing: open areas (air to start from) by circles too, instead of traced.
     bool medialOpenAreas = false;
+    /// Experimental constant-engagement clearing (`clearLevelEngagement`) for every area.
+    bool constantEngagement = false;
     /// Medial-axis clearing: the lines across the circles' backs (out of the material) rise
     /// this far above the level and come back down where they meet material again; 0: at depth.
     double linkLift = 0.0;
@@ -167,5 +169,14 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
 /// areas are traced (`clearLevel`) unless `medialOpenAreas` is set.
 ClearingReport clearLevelMedial(toolpath::PathBuilder& b, const LevelClearing& in,
                                 const Context& ctx);
+
+/// Experimental (DL-0093): clears the area by following the remaining material, each step in
+/// the direction furthest into it whose engagement angle, measured on a grid of the material,
+/// stays within that of a straight cut one stepover wide. The tool spirals round what is left
+/// without leaving it; each trace ends where the tool has cut nothing for a while, and the next
+/// starts at the nearest front of the material still within reach, until none is. A closed area
+/// starts with a helix at its point furthest from the edge.
+ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearing& in,
+                                    const Context& ctx);
 
 } // namespace ocam::strategies::detail

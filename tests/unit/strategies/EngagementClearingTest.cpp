@@ -1,0 +1,555 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Constant-engagement clearing (experimental, DL-0093): a set of scenarios, each roughed and
+// replayed on an independent 0.05 mm grid of the level's material. The replay measures the
+// engagement of every feed move at the level, the material left that some tool position could
+// have reached, and the time the tool spends not cutting. `[.benchmark]` prints the same table
+// for the traced clearing, for comparison.
+
+#include "Clearing.hpp"
+#include "StrategyTestUtil.hpp"
+
+#include <ocam/geom3d/Mesh.hpp>
+#include <ocam/strategies/Surface.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <functional>
+#include <numbers>
+#include <string>
+
+using namespace ocam;
+using namespace ocam::strategies;
+using namespace ocam::strategies::detail;
+using namespace ocam::strategies::testing;
+using toolpath::FeedClass;
+using toolpath::MoveKind;
+
+namespace {
+
+constexpr double kPi = std::numbers::pi;
+
+geom2d::Regions box(double x0, double y0, double x1, double y1) {
+    return {{geom2d::Polyline::rectangle({x0, y0}, {x1, y1}), {}}};
+}
+
+/// Closed mesh of the solid under z = f(x, y) over a rectangle, down to zBottom.
+geom3d::Mesh heightMesh(const std::function<double(double, double)>& f, double x0, double x1,
+                        double y0, double y1, int n, double zBottom) {
+    geom3d::Mesh m;
+    auto idx = [&](int i, int j) {
+        return static_cast<std::uint32_t>(j * (n + 1) + i);
+    };
+    for (int j = 0; j <= n; ++j) {
+        for (int i = 0; i <= n; ++i) {
+            const double x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * j / n;
+            m.vertices.emplace_back(x, y, f(x, y));
+        }
+    }
+    for (int j = 0; j < n; ++j) {
+        for (int i = 0; i < n; ++i) {
+            m.triangles.push_back({idx(i, j), idx(i + 1, j), idx(i + 1, j + 1)});
+            m.triangles.push_back({idx(i, j), idx(i + 1, j + 1), idx(i, j + 1)});
+        }
+    }
+    std::vector<std::uint32_t> top, bottom;
+    for (int i = 0; i < n; ++i) {
+        top.push_back(idx(i, 0));
+    }
+    for (int j = 0; j < n; ++j) {
+        top.push_back(idx(n, j));
+    }
+    for (int i = n; i > 0; --i) {
+        top.push_back(idx(i, n));
+    }
+    for (int j = n; j > 0; --j) {
+        top.push_back(idx(0, j));
+    }
+    for (const auto t : top) {
+        const Vec3 v = m.vertices[t];
+        bottom.push_back(static_cast<std::uint32_t>(m.vertices.size()));
+        m.vertices.emplace_back(v.x(), v.y(), zBottom);
+    }
+    const auto c = static_cast<std::uint32_t>(m.vertices.size());
+    m.vertices.emplace_back(0.5 * (x0 + x1), 0.5 * (y0 + y1), zBottom);
+    const std::size_t k = top.size();
+    for (std::size_t s = 0; s < k; ++s) {
+        const auto a = top[s], b = top[(s + 1) % k], ab = bottom[s], bb = bottom[(s + 1) % k];
+        m.triangles.push_back({a, ab, bb});
+        m.triangles.push_back({a, bb, b});
+        m.triangles.push_back({c, bb, ab});
+    }
+    return m;
+}
+
+/// A part standing on a floor at z = 0: the part's footprint (`inside`) rises to z = 10.
+struct Scenario {
+    std::string name;
+    std::function<bool(double, double)> inside; ///< The part's footprint (a boss).
+    geom2d::Regions stock;
+    double x0, x1, y0, y1; ///< Mesh extent (beyond the stock).
+    double toolDiameter = 6.0;
+    double stepoverRatio = 0.25;
+    /// The part's footprint as polygons, for the replay (material = stock less this).
+    geom2d::Regions footprint;
+    /// Material the limit does not let the tool take is left, and reported.
+    bool tooNarrow = false;
+};
+
+struct Metrics {
+    double largest = 0.0;    ///< Largest engagement of a feed move at the level [rad].
+    Vec2 at = Vec2::Zero();  ///< Where.
+    std::string what;        ///< The move it is on, and the two before it.
+    double overLength = 0.0; ///< Feed length over the limit plus 2° [mm].
+    double cutLength = 0.0;  ///< Feed length at the level removing material [mm].
+    double nearTarget = 0.0; ///< Of that, within 10° below the limit [mm].
+    double idle = 0.0;       ///< Feed moves at the level removing nothing [mm].
+    double links = 0.0;      ///< Of those, `Link` moves [mm].
+    double reachLeft = 0.0;  ///< Material left that some allowed position reaches [mm²].
+    int lifts = 0;           ///< Rapids that rise above the level.
+    double time = 0.0;       ///< Estimate: feeds as set, rapids at 10 m/min [s].
+    double seconds = 0.0;    ///< Generation time.
+    // For the picture (OCAM_BENCH_SVG=<dir>).
+    std::vector<std::pair<FeedClass, std::vector<Vec2>>> paths;
+    std::vector<Vec2> overAt;
+    std::vector<Vec2> leftAt;
+};
+
+Metrics replay(const toolpath::Toolpath& tp, double z, const geom2d::Regions& material,
+               const geom2d::Regions& reach, const geom2d::Aabb2& extent, double radius,
+               double limit) {
+    const char* cellEnv = std::getenv("OCAM_REPLAY_CELL"); // debugging aid
+    const double h = cellEnv ? std::atof(cellEnv) : 0.05;
+    geom2d::Aabb2 grown = extent;
+    grown.min -= Vec2::Constant(3.0 * radius + 5.0);
+    grown.max += Vec2::Constant(3.0 * radius + 5.0);
+    CellGrid grid(grown, h);
+    grid.fill(material, true, 0.001);
+    Metrics out;
+    Vec3 from = tp.start;
+    double sinceEntry = std::numeric_limits<double>::infinity();
+    for (std::size_t index = 0; index < tp.moves.size(); ++index) {
+        const auto& m = tp.moves[index];
+        const double len3 = (m.end - from).norm();
+        if (m.kind == MoveKind::Rapid) {
+            out.time += len3 / (10000.0 / 60.0);
+            if (m.end.z() > from.z() + 1e-6) {
+                ++out.lifts;
+            }
+        } else if (m.feedRate > 0.0) {
+            out.time += len3 / m.feedRate; // arcs approximated by chords (a slight underestimate)
+        }
+        if (m.feedClass == FeedClass::Plunge || m.feedClass == FeedClass::Ramp) {
+            sinceEntry = 0.0;
+        }
+        const bool atZ = std::abs(from.z() - z) < 1e-6 && std::abs(m.end.z() - z) < 1e-6;
+        const bool inSlab = m.end.z() > z - 1e-6 && m.end.z() <= z + 10.0 + 1e-6;
+        if (inSlab && m.kind != MoveKind::Rapid) {
+            std::vector<Vec2> pts;
+            if (m.isArc()) {
+                const Vec2 c = m.center.head<2>();
+                const double rr = (from.head<2>() - c).norm();
+                const double a0 = std::atan2(from.y() - c.y(), from.x() - c.x());
+                double a1 = std::atan2(m.end.y() - c.y(), m.end.x() - c.x());
+                if (m.kind == MoveKind::ArcCCW) {
+                    while (a1 <= a0 + 1e-12) {
+                        a1 += 2.0 * kPi;
+                    }
+                } else {
+                    while (a1 >= a0 - 1e-12) {
+                        a1 -= 2.0 * kPi;
+                    }
+                }
+                const int n = std::max(2, static_cast<int>(std::abs(a1 - a0) * rr / 0.05));
+                for (int s = 1; s <= n; ++s) {
+                    const double a = a0 + (a1 - a0) * s / n;
+                    pts.push_back(c + rr * Vec2(std::cos(a), std::sin(a)));
+                }
+            } else {
+                const double len = (m.end - from).head<2>().norm();
+                const int n = std::max(1, static_cast<int>(len / 0.05));
+                for (int s = 1; s <= n; ++s) {
+                    pts.push_back(from.head<2>() + (m.end - from).head<2>() * (double(s) / n));
+                }
+            }
+            Vec2 prev = from.head<2>();
+            if (atZ) {
+                std::vector<Vec2> drawn{prev};
+                drawn.insert(drawn.end(), pts.begin(), pts.end());
+                out.paths.emplace_back(m.feedClass, std::move(drawn));
+            }
+            for (const Vec2& q : pts) {
+                const double step = (q - prev).norm();
+                sinceEntry += step;
+                if (atZ && step > 1e-9) {
+                    const bool cuts = grid.anyWithin(q, radius);
+                    if (cuts) {
+                        out.cutLength += step;
+                        if (sinceEntry > 2.0 * radius) {
+                            const double angle =
+                                grid.contactAngle(q, radius, (q - prev).normalized());
+                            if (angle > out.largest) {
+                                out.largest = angle;
+                                out.at = q;
+                                const auto name = [](const toolpath::Move& mv) {
+                                    return std::string(toolpath::toString(mv.feedClass)) +
+                                           (mv.isArc() ? " arc" : " line");
+                                };
+                                out.what =
+                                    "move " + std::to_string(index) + " " + name(m) +
+                                    (index > 0 ? ", after " + name(tp.moves[index - 1]) : "") +
+                                    (index > 1 ? ", " + name(tp.moves[index - 2]) : "");
+                            }
+                            if (angle > limit + degToRad(2.0)) {
+                                out.overLength += step;
+                                out.overAt.push_back(q);
+                            }
+                            if (angle >= limit - degToRad(10.0)) {
+                                out.nearTarget += step;
+                            }
+                        }
+                    } else {
+                        out.idle += step;
+                        if (m.feedClass == FeedClass::Link) {
+                            out.links += step;
+                        }
+                    }
+                }
+                grid.clearDisk(q, radius);
+                prev = q;
+            }
+        }
+        from = m.end;
+    }
+    // What is left that a tool position could have reached.
+    for (double x = extent.min.x(); x <= extent.max.x(); x += h) {
+        for (double y = extent.min.y(); y <= extent.max.y(); y += h) {
+            const Vec2 q(x, y);
+            if (grid.at(q) && std::any_of(reach.begin(), reach.end(), [&](const auto& region) {
+                    return region.contains(q, 1e-6);
+                })) {
+                out.reachLeft += h * h;
+                out.leftAt.push_back(q);
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<Scenario> scenarios() {
+    std::vector<Scenario> all;
+    const auto poly = [](std::vector<Vec2> pts) {
+        return geom2d::Regions{{geom2d::Polyline::fromPoints(std::move(pts), true), {}}};
+    };
+    // An L-shaped boss in square stock: an open area with a 90° inside corner.
+    all.push_back({"L boss (open, inside corner)",
+                   [](double x, double y) {
+                       return (x >= -10 && x <= 10 && y >= -10 && y <= 0) ||
+                              (x >= -10 && x <= 0 && y >= -10 && y <= 10);
+                   },
+                   box(-18, -18, 18, 18), -20, 20, -20, 20, 6.0, 0.25,
+                   poly({{-10, -10}, {10, -10}, {10, 0}, {0, 0}, {0, 10}, {-10, 10}})});
+    // A round boss half a millimetre from the stock's side.
+    all.push_back({"round boss near the side",
+                   [](double x, double y) { return x * x + (y - 12.0) * (y - 12.0) <= 56.25; },
+                   box(-30, -20, 30, 20),
+                   -36,
+                   36,
+                   -26,
+                   26,
+                   6.0,
+                   0.25,
+                   {{geom2d::Polyline::circle({0.0, 12.0}, 7.5), {}}}});
+    // A square pocket: a closed area, entered by a helix.
+    {
+        Scenario s{"square pocket (closed)",
+                   [](double x, double y) { return !(std::abs(x) <= 12.0 && std::abs(y) <= 12.0); },
+                   box(-20, -20, 20, 20),
+                   -20,
+                   20,
+                   -20,
+                   20,
+                   6.0,
+                   0.25,
+                   {}};
+        s.footprint = geom2d::subtract(box(-30, -30, 30, 30), box(-12, -12, 12, 12), {0.001});
+        all.push_back(std::move(s));
+    }
+    // A closed slot 2.1 D wide: the fronts meet the walls early.
+    {
+        Scenario s{"closed slot 2.1 D wide",
+                   [](double x, double y) { return !(std::abs(x) <= 20.0 && std::abs(y) <= 6.3); },
+                   box(-26, -14, 26, 14),
+                   -26,
+                   26,
+                   -14,
+                   14,
+                   6.0,
+                   0.3,
+                   {}};
+        s.footprint = geom2d::subtract(box(-40, -40, 40, 40), box(-20, -6.3, 20, 6.3), {0.001});
+        all.push_back(std::move(s));
+    }
+    // A pocket with an island: a ring.
+    {
+        geom2d::Polyline hole = geom2d::Polyline::circle({0, 0}, 5.0);
+        hole.reverse();
+        Scenario s{"pocket round an island",
+                   [](double x, double y) {
+                       const double d = std::hypot(x, y);
+                       return d >= 16.0 || d <= 5.0;
+                   },
+                   box(-20, -20, 20, 20),
+                   -20,
+                   20,
+                   -20,
+                   20,
+                   6.0,
+                   0.25,
+                   {}};
+        s.footprint = geom2d::subtract(box(-30, -30, 30, 30),
+                                       {{geom2d::Polyline::circle({0, 0}, 16.0), {hole}}}, {0.001});
+        all.push_back(std::move(s));
+    }
+    // A five-pointed star boss: sharp convex tips and sharp inside corners.
+    {
+        std::vector<Vec2> star;
+        for (int k = 0; k < 10; ++k) {
+            const double a = kPi / 2 + k * kPi / 5;
+            const double rr = k % 2 == 0 ? 14.0 : 6.0;
+            star.emplace_back(rr * std::cos(a), rr * std::sin(a));
+        }
+        const geom2d::Regions fp = poly(star);
+        all.push_back({"star boss (sharp corners)",
+                       [fp](double x, double y) {
+                           return std::any_of(fp.begin(), fp.end(), [&](const auto& r) {
+                               return r.contains(Vec2(x, y), 1e-9);
+                           });
+                       },
+                       box(-22, -22, 22, 22), -24, 24, -24, 24, 6.0, 0.25, fp});
+    }
+    // A boss that nearly fills the stock: narrow channels between it and the stock's sides.
+    all.push_back({"boss filling the stock (thin bands)",
+                   [](double x, double y) { return std::abs(x) <= 16.5 && std::abs(y) <= 10.0; },
+                   box(-20, -14, 20, 14), -24, 24, -18, 18, 6.0, 0.4, box(-16.5, -10, 16.5, 10)});
+    // A triangular pocket: acute inside corners.
+    {
+        const geom2d::Regions tri = poly({{-16, -12}, {16, -12}, {0, 16}});
+        Scenario s{"triangular pocket (acute corners)",
+                   [tri](double x, double y) {
+                       return !std::any_of(tri.begin(), tri.end(), [&](const auto& r) {
+                           return r.contains(Vec2(x, y), 1e-9);
+                       });
+                   },
+                   box(-22, -18, 22, 22),
+                   -22,
+                   22,
+                   -18,
+                   22,
+                   6.0,
+                   0.25,
+                   {}};
+        s.footprint = geom2d::subtract(box(-40, -40, 40, 40), tri, {0.001});
+        all.push_back(std::move(s));
+    }
+    // Two bosses with a narrow gap between them.
+    // Two bosses with a channel 1.6 D wide between them (the tool's centre has a little over
+    // half its radius to move across it).
+    all.push_back({"two bosses, a 1.6 D gap",
+                   [](double x, double y) {
+                       return (std::abs(x + 10.8) <= 6.0 && std::abs(y) <= 9.0) ||
+                              (std::abs(x - 10.8) <= 6.0 && std::abs(y) <= 9.0);
+                   },
+                   box(-24, -16, 24, 16), -26, 26, -18, 18, 6.0, 0.3,
+                   geom2d::unite(box(-16.8, -9, -4.8, 9), box(4.8, -9, 16.8, 9), {0.001})});
+    // The same at 1.3 D: the tool's centre has a millimetre to move across the channel, and any
+    // way into it is close to a full slot. The channel is left and reported, not slotted.
+    {
+        Scenario s{"two bosses, a 1.3 D gap (too narrow)",
+                   [](double x, double y) {
+                       return (std::abs(x + 9.9) <= 6.0 && std::abs(y) <= 9.0) ||
+                              (std::abs(x - 9.9) <= 6.0 && std::abs(y) <= 9.0);
+                   },
+                   box(-24, -16, 24, 16),
+                   -26,
+                   26,
+                   -18,
+                   18,
+                   6.0,
+                   0.3,
+                   geom2d::unite(box(-15.9, -9, -3.9, 9), box(3.9, -9, 15.9, 9), {0.001})};
+        s.tooNarrow = true;
+        all.push_back(std::move(s));
+    }
+    return all;
+}
+
+struct Run {
+    toolpath::Toolpath tp;
+    Metrics m;
+};
+
+void draw(const Scenario& s, const char* engine, const Run& r, const geom2d::Regions& material);
+
+Run run(const Scenario& s, bool constantEngagement) {
+    Harness h(tooling::makeFlatEndMill(1, s.toolDiameter, 25.0, 60.0));
+    const double r = 0.5 * s.toolDiameter;
+    ZLevelRoughParams p;
+    p.stepDown = 5.0;
+    p.stockToLeaveXY = 0.0;
+    p.stockToLeaveZ = 0.0;
+    p.flatAreaLevels = false;
+    p.fineStepDown = 0.0;
+    p.stepoverRatio = s.stepoverRatio;
+    p.constantEngagement = constantEngagement;
+    const int n = static_cast<int>(std::ceil(std::max(s.x1 - s.x0, s.y1 - s.y0) / 0.2));
+    const auto part = heightMesh([&](double x, double y) { return s.inside(x, y) ? 10.0 : 0.0; },
+                                 s.x0, s.x1, s.y0, s.y1, n, -1);
+    const auto t0 = std::chrono::steady_clock::now();
+    Run out;
+    out.tp = zLevelRough(part, s.stock, 10.0, 0.0, p, h.context());
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    // The material at the level (z = 5): the stock less the footprint grown by the mesh's
+    // facet (0.2 mm cells: the drop cutter sees the footprint up to a cell wider).
+    const geom2d::ClipOptions clip{0.001};
+    const geom2d::Regions grownPart = geom2d::offset(s.footprint, 0.35, clip);
+    const geom2d::Regions material = geom2d::subtract(s.stock, grownPart, clip);
+    // Reachable: within the tool's radius (less the replay's cell) of a position clear of the
+    // part.
+    geom2d::Aabb2 ext;
+    for (const auto& region : s.stock) {
+        ext.extend(region.bounds());
+    }
+    const geom2d::Regions everywhere =
+        box(ext.min.x() - 3 * r, ext.min.y() - 3 * r, ext.max.x() + 3 * r, ext.max.y() + 3 * r);
+    const geom2d::Regions centres =
+        geom2d::subtract(everywhere, geom2d::offset(grownPart, r + 0.25, clip), clip);
+    const geom2d::Regions reach =
+        geom2d::intersect(material, geom2d::offset(centres, r - 0.3, clip), clip);
+    const double ae = s.stepoverRatio * s.toolDiameter;
+    out.m = replay(out.tp, 5.0, material, reach, ext, r, engagementAngle(ae, r));
+    out.m.seconds = seconds;
+    draw(s, constantEngagement ? "constant" : "traced", out, material);
+    return out;
+}
+
+void draw(const Scenario& s, const char* engine, const Run& r, const geom2d::Regions& material) {
+    const char* dir = std::getenv("OCAM_BENCH_SVG");
+    if (dir == nullptr) {
+        return;
+    }
+    std::string name = s.name + "_" + engine;
+    for (char& c : name) {
+        if (!std::isalnum(static_cast<unsigned char>(c))) {
+            c = '_';
+        }
+    }
+    std::ofstream f(std::string(dir) + "/" + name + ".svg");
+    const double k = 20.0; // px per mm
+    const double x0 = s.x0, y1 = s.y1;
+    const auto X = [&](const Vec2& p) {
+        return (p.x() - x0) * k;
+    };
+    const auto Y = [&](const Vec2& p) {
+        return (y1 - p.y()) * k;
+    };
+    f << "<svg xmlns='http://www.w3.org/2000/svg' width='" << (s.x1 - s.x0) * k << "' height='"
+      << (s.y1 - s.y0) * k << "'><rect width='100%' height='100%' fill='white'/>\n";
+    for (const auto& region : material) {
+        f << "<path fill='#e8e2d0' fill-rule='evenodd' stroke='#b0a890' stroke-width='1' d='";
+        std::vector<const geom2d::Polyline*> loops{&region.outer};
+        for (const auto& hole : region.holes) {
+            loops.push_back(&hole);
+        }
+        for (const auto* loop : loops) {
+            const auto pts = loop->discretize(0.01);
+            for (std::size_t i = 0; i < pts.size(); ++i) {
+                f << (i ? "L" : "M") << X(pts[i]) << ' ' << Y(pts[i]);
+            }
+            f << 'Z';
+        }
+        f << "'/>\n";
+    }
+    for (const Vec2& q : r.m.leftAt) {
+        f << "<rect x='" << X(q) - 1 << "' y='" << Y(q) - 1
+          << "' width='2' height='2' fill='black'/>";
+    }
+    for (const auto& [cls, pts] : r.m.paths) {
+        const char* colour = cls == FeedClass::Cut      ? "#c0392b"
+                             : cls == FeedClass::LeadIn ? "#27ae60"
+                             : cls == FeedClass::Link   ? "#2980b9"
+                                                        : "#8e44ad";
+        f << "<polyline fill='none' stroke='" << colour << "' stroke-width='1' points='";
+        for (const Vec2& q : pts) {
+            f << X(q) << ',' << Y(q) << ' ';
+        }
+        f << "'/>\n";
+    }
+    for (const Vec2& q : r.m.overAt) {
+        f << "<circle cx='" << X(q) << "' cy='" << Y(q) << "' r='3' fill='magenta'/>";
+    }
+    f << "</svg>\n";
+}
+
+void print(const Scenario& s, const char* engine, const Run& r, double limit) {
+    std::printf("    worst at (%.2f, %.2f) %s\n", r.m.at.x(), r.m.at.y(), r.m.what.c_str());
+    std::printf("%-36s %-9s max %5.1f° (limit %4.1f°) over %5.1f mm  near %3.0f%%  idle %6.1f mm "
+                "(links %5.1f)  lifts %3d  left %6.2f mm²  est %6.1f s  gen %5.1f s\n",
+                s.name.c_str(), engine, radToDeg(r.m.largest), radToDeg(limit), r.m.overLength,
+                r.m.cutLength > 0 ? 100.0 * r.m.nearTarget / r.m.cutLength : 0.0, r.m.idle,
+                r.m.links, r.m.lifts, r.m.reachLeft, r.m.time, r.m.seconds);
+    std::fflush(stdout);
+}
+
+} // namespace
+
+TEST_CASE("constant-engagement clearing: never over the limit, nothing left within reach",
+          "[strategies][clearing][engagement]") {
+    for (const Scenario& s : scenarios()) {
+        DYNAMIC_SECTION(s.name) {
+            const Run r = run(s, true);
+            const double limit =
+                engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
+            print(s, "constant", r, limit);
+            INFO("warnings: " << (r.tp.warnings.empty() ? "" : r.tp.warnings.front()));
+            INFO("largest at " << r.m.at.transpose());
+            // The replay's grid (0.05 mm) and the strategy's differ: a sample can read a degree
+            // or two more than the strategy measured.
+            CHECK(r.m.largest <= limit + degToRad(3.0));
+            CHECK(r.m.overLength < 1.0);
+            if (s.tooNarrow) {
+                // Left, and said so: the warning names where.
+                CHECK(r.m.reachLeft > 2.0);
+                CHECK(std::any_of(r.tp.warnings.begin(), r.tp.warnings.end(),
+                                  [](const std::string& w) {
+                                      return w.find("could not take") != std::string::npos;
+                                  }));
+            } else {
+                CHECK(r.m.reachLeft < 2.0);
+            }
+        }
+    }
+}
+
+TEST_CASE("clearing benchmark: traced against constant engagement", "[.benchmark]") {
+    for (const Scenario& s : scenarios()) {
+        const double limit =
+            engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
+        // OCAM_BENCH_ONLY=traced or =constant runs one of the two.
+        const char* only = std::getenv("OCAM_BENCH_ONLY");
+        if (only == nullptr || std::string(only) == "traced") {
+            print(s, "traced", run(s, false), limit);
+        }
+        if (only == nullptr || std::string(only) == "constant") {
+            print(s, "constant", run(s, true), limit);
+        }
+    }
+}

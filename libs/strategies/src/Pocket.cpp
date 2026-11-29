@@ -1062,13 +1062,15 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         in.helixRadius = zp.helixRadius;
         in.medialOpenAreas = zp.medialOpenAreas;
         in.linkLift = zp.linkLift;
+        in.constantEngagement = zp.constantEngagement;
         if (std::getenv("OCAM_CLEARING_DEBUG") != nullptr) {
             std::fprintf(
                 stderr, "DBG item z %.3f top %.3f material %.1f piece %.1f air %.1f cleared %.1f\n",
                 z, plan.columnTop, geom2d::totalArea(material), item.piece.area(),
                 geom2d::totalArea(air), geom2d::totalArea(above));
         }
-        const ClearingReport report = clearLevelMedial(b, in, ctx);
+        const ClearingReport report =
+            in.constantEngagement ? clearLevelEngagement(b, in, ctx) : clearLevelMedial(b, in, ctx);
         cutAnything = cutAnything || report.cutAnything;
         stalled += report.stalled;
         leftoverArea += report.leftoverArea;
