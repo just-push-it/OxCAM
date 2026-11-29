@@ -605,7 +605,9 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
     // The films dropped above still stand: links and hops read this grid, and across them as
     // air a link at depth, or a rapid at the feed clearance under a film's top, went through
     // one. (The films dropped between passes stand on it as well; no pass is made for either.)
-    grid.fill(dropped, true, tol);
+    // Grown by three quarters of a cell, so every cell a film lies in is set: the grid samples
+    // cell centres, and a film thinner than a cell between two rows of them set none.
+    grid.fill(geom2d::offset(dropped, 0.75 * cell, clip), true, tol);
     // Allowed positions stay half a cell inside the area, so the tool never crosses its edge;
     // passes along the edge (walls) run a cell and a half inside it, where they are allowed
     // (a cell inside was tried: on the grid's edge, half the points failed).

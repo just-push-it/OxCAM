@@ -130,8 +130,12 @@ public:
         entries_.clear();
     }
 
-    Result run(const std::string& key, const Compute& compute, CancelToken& cancel,
-               ProgressSink& progress) {
+    /// Runs `compute` for `key`, or waits for the run of it begun in the same epoch
+    /// (simulationEpoch at the caller's start): a run begun before the toolpaths were
+    /// generated again is never joined, even when it registers after forgetAll().
+    Result run(const std::string& inputKey, std::uint64_t epoch, const Compute& compute,
+               CancelToken& cancel, ProgressSink& progress) {
+        const std::string key = inputKey + '#' + std::to_string(epoch);
         for (;;) {
             std::shared_ptr<Entry> entry;
             bool mine = false;
@@ -326,7 +330,7 @@ void useStockSources(document::SimulationOptions& options,
             }
         }
         auto sim = context->inFlight->run(
-            key,
+            key, context->epoch,
             [&](CancelToken& c, ProgressSink& p) {
                 return simulateOrRead(*context->doc, source.id, o, key, simulationCacheFile(key),
                                       context->epoch, c, p);
@@ -772,7 +776,7 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
                 auto compute = [&](CancelToken& c, ProgressSink& p) {
                     return simulateOrRead(*doc, setupId, options, key, cacheFile, epoch, c, p);
                 };
-                result->sim = whole ? inFlight->run(key, compute, *cancel, progress)
+                result->sim = whole ? inFlight->run(key, epoch, compute, *cancel, progress)
                                     : compute(*cancel, progress);
             } catch (const OperationCancelled&) {
                 // superseded or cancelled
@@ -916,7 +920,7 @@ void SimulationPanel::startNextPrepare() {
                 try {
                     AtomicProgress progress(progressValue);
                     result->sim = inFlight->run(
-                        key,
+                        key, epoch,
                         [&](CancelToken& c, ProgressSink& p) {
                             return simulateOrRead(*doc, setupId, options, key, cacheFile, epoch, c,
                                                   p);
