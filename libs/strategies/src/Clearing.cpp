@@ -799,7 +799,11 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
     for (int pass = 0; pass < 5000; ++pass) {
         ctx.cancel.throwIfCancelled();
         if (!cutPaths.empty()) {
-            remaining = geom2d::subtract(remaining, geom2d::sweep(cutPaths, r, clip), clip);
+            // What the pass swept is cut, the strips and films dropped before included (a pass
+            // beside one takes it with the material it cuts).
+            const Regions swept = geom2d::sweep(cutPaths, r, clip);
+            remaining = geom2d::subtract(remaining, swept, clip);
+            dropped = geom2d::subtract(dropped, swept, clip);
             // Strips thinner than the noise go too, standing like the films.
             const Regions opened =
                 geom2d::offset(geom2d::offset(remaining, -noise, clip), noise, clip);
@@ -1485,8 +1489,8 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
             break;
         }
     }
-    report.uncut = geom2d::unite(
-        dropped, geom2d::subtract(remaining, geom2d::sweep(cutPaths, r, clip), clip), clip);
+    const Regions swept = geom2d::sweep(cutPaths, r, clip);
+    report.uncut = geom2d::subtract(geom2d::unite(dropped, remaining, clip), swept, clip);
     return report;
 }
 
