@@ -396,6 +396,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     };
 
     std::vector<std::vector<Vec2>> cutPaths;
+    // The tool's direction at the end of its last move at depth: a link from there turns
+    // tangent out of it (LevelLinks).
+    std::optional<Vec2> heading;
     const auto emit = [&](const Trace& t) {
         if (t.pts.size() < 2) {
             return;
@@ -412,9 +415,15 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         }
         report.cutAnything = true;
         cutPaths.push_back(t.pts);
+        const Vec2 last = t.pts.back() - t.pts[t.pts.size() - 2];
+        heading = last.norm() > 1e-9 ? std::optional<Vec2>(last.normalized()) : std::nullopt;
     };
-    const auto goTo = [&](const Vec2& e) {
-        const std::vector<Vec2> way = links.moveTo(b, e);
+    // To `e`, where the tool leaves in direction `into`: at depth a turn, a straight and a turn
+    // tangent to the tool's heading and to `into` where that is clear (LevelLinks), else the
+    // lowest way that is safe.
+    const auto goTo = [&](const Vec2& e, const std::optional<Vec2>& into) {
+        const bool atDepth = std::abs(b.position().z() - z) < 1e-9;
+        const std::vector<Vec2> way = links.moveTo(b, e, atDepth ? heading : std::nullopt, into);
         for (const Vec2& q : resample(way, ds)) {
             grid.clearDisk(q, r);
         }
@@ -654,7 +663,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         }
         // Linked or lifted to the start of the entry arc, along the arc to the front, and on.
         const std::vector<Vec2> arc = entryArc(best->p, best->t);
-        goTo(arc.front());
+        goTo(arc.front(), arc.size() >= 2 ? std::optional<Vec2>((arc[1] - arc[0]).normalized())
+                                          : std::optional<Vec2>(best->t));
         if (arc.size() >= 2) {
             b.follow(geom2d::fitArcs(arc, false, 2.0 * tol), z, FeedClass::LeadIn, ctx.feeds.lead);
             for (const Vec2& q : resample(arc, ds)) {
@@ -673,6 +683,13 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         emit(t);
     }
 
+    // What stands at the end (pieces too small or thin to enter, material the traces could not
+    // take): reported as uncut, so the levels under it keep their links and rapids clear of it.
+    if (!cutPaths.empty()) {
+        remaining = geom2d::subtract(remaining, geom2d::sweep(cutPaths, r, coarse), coarse);
+        cutPaths.clear();
+    }
+    report.uncut = remaining;
     // What the traces could not take (reported, as for the traced clearing).
     {
         Regions left =

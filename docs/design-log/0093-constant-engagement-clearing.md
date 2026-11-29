@@ -114,8 +114,14 @@ there less a cell; the trace starts at the helix's end, along it, and spirals ou
 of 0.3 r fits the area is left and reported (as DL-0018). A plunge entry plunges, and nothing
 can follow within the limit (as DL-0018).
 
+**Links.** A link at depth is given the tool's heading at the end of its last cut and the
+entry arc's direction, so `LevelLinks` turns it tangent out of the one and into the other where
+that is clear (DL-0018).
+
 **End.** The level ends when no material worth an entry is left, or no start is left. What is
-left within reach is reported as DL-0018 does (pieces over r²/2).
+left within reach is reported as DL-0018 does (pieces over r²/2), and all that stands (those,
+and the pieces and films not worth an entry) goes in `ClearingReport::uncut`, so the levels under
+it keep their links and rapids clear of it.
 
 ## Sources
 
@@ -180,35 +186,36 @@ over the limit).
 
 Measured with `[.benchmark]` (Ø6 flat end mill, the levels at z = 5 replayed as above; the
 estimate takes the feeds as set and rapids at 10 m/min). Traced is the default clearing (DL-0018,
-DL-0031), constant this one:
+DL-0031, as of main's 3D roughing rework of 2026-11-29: loops parallel to the part, films dropped,
+tangent links), constant this one:
 
-| Scenario (limit) | Largest | Over limit + 2° | Left | Lifts | Estimate |
+| Scenario (limit) | Largest | Over limit + 2° | Left [mm²] | Lifts | Estimate [s] |
 |---|---|---|---|---|---|
-| L boss (60°) | 71° / 60° | 4.0 / 0 mm | 0 / 0 | 19 / 11 | 111.5 / 95.4 s |
-| Round boss by the side (60°) | 70.5° / 60° | 11.1 / 0 mm | 0 / 0 | 40 / 44 | 228.7 / 240.3 s |
-| Square pocket (60°) | 79.5° / 59.5° | 29.7 / 0 mm | 0 / 0 | 3 / 15 | 87.1 / 100.7 s |
-| Closed slot 2.1 D (66.4°) | 75° / 65.5° | 11.4 / 0 mm | 0 / 0 | 3 / 12 | 91.4 / 98.9 s |
-| Pocket round an island (60°) | 67° / 60° | 55.9 / 0 mm | 107 / 0 mm² | 4 / 8 | 102.6 / 157.4 s |
-| Star (60°) | 70° / 60° | 19.4 / 0 mm | 0 / 0 | 44 / 13 | 197.2 / 168.4 s |
-| Boss filling the stock (78.5°) | 79° / 76.5° | 0 / 0 mm | 0 / 0 | 3 / 3 | 29.5 / 29.4 s |
-| Triangular pocket (60°) | 66.5° / 59.5° | 27.4 / 0 mm | 6.7 / 0 mm² | 7 / 7 | 76.4 / 89.9 s |
-| Two bosses 1.6 D apart (66.4°) | 88° / 66.5° | 11.3 / 0 mm | 0 / 0 | 51 / 9 | 181.4 / 111.3 s |
-| Two bosses 1.3 D apart (66.4°) | 97.5° / 66° | 18.0 / 0 mm | 0 / 0 | 108 / 9 | 344.6 / 134.7 s |
+| L boss (60.0°) | 70.5° / 59.5° | 17.1 / 0 mm | 0 / 0 | 19 / 12 | 124.2 / 93.3 |
+| Round boss by the side (60.0°) | 65° / 60° | 6.5 / 0 mm | 0 / 0 | 59 / 45 | 277.4 / 242.1 |
+| Square pocket (60.0°) | 79.5° / 59.5° | 29.7 / 0 mm | 0 / 0 | 3 / 14 | 87.1 / 100.2 |
+| Closed slot 2.1 D (66.4°) | 75° / 65.5° | 11.4 / 0 mm | 0 / 0 | 3 / 6 | 91.4 / 85.9 |
+| Pocket round an island (60.0°) | 67° / 60° | 55.9 / 0 mm | 107.4 / 0 | 4 / 3 | 102.6 / 166.6 |
+| Star (60.0°) | 74.5° / 59.5° | 68.3 / 0 mm | 0 / 0 | 71 / 10 | 257.3 / 168.2 |
+| Boss filling the stock (78.5°) | 76° / 77° | 0 / 0 mm | 0 / 0 | 3 / 3 | 36.4 / 29.4 |
+| Triangular pocket (60.0°) | 66.5° / 59.5° | 27.4 / 0 mm | 6.7 / 0 | 7 / 8 | 76.4 / 92.3 |
+| Two bosses 1.6 D apart (66.4°) | 92.5° / 65.5° | 22.2 / 0 mm | 0 / 0 | 8 / 7 | 125.1 / 110.9 |
+| Two bosses 1.3 D apart (66.4°) | 98° / 65.5° | 21.6 / 0 mm | 0 / 0 | 35 / 10 | 163.1 / 136 |
 
-Where this clearing takes longer it is mostly doing what the traced one did not: the island's
+Where this clearing takes longer it is mostly doing what the traced one does not: the island's
 ring is taken in slices across it instead of overloading the tool or leaving 107 mm², the closed
 areas' corners come in under the limit. Where the traced one lifted between slices of a narrow
 gap, this one links at depth.
 
 The maintainer's titanium test part (114 × 54 × 36 mm, Ø12.7 flat end mill, 10% stepover, 12 mm
-step down, 0.3 mm allowances, a box 2 mm over the part; a scratch harness reading the STEP with
-OpenCASCADE 7.6 and replaying each level on a 0.1 mm height map of the part, which does not model
-the levels' shared columns, so its idle lengths are not meaningful): traced 47.5° largest against
-the 36.9° limit, 610 mm over the limit plus 2°, 981 mm² within reach left (it warns of 989 mm²),
-281 lifts, 1514 s; constant 42°, 0.2 mm, 51 mm² in small pieces (no warning), 206 lifts, 1630 s.
-Generation took 7 min and 13 min; with the performance work below, 24 s for this clearing
-(36.5° largest, nothing over the limit plus 2°, 72 mm² left in pieces under the entry threshold,
-200 lifts, 1741 s).
+step down, 0.3 mm allowances, flat and fine levels off, a box 2 mm over the part: not the
+maintainer's own project settings; a scratch harness reading the STEP with OpenCASCADE 7.6 and
+replaying each level on a 0.1 mm height map of the part, which does not model the levels' shared
+columns, so its idle lengths are not meaningful), after main's rework: traced 47.5° largest
+against the 36.9° limit, 675 mm over the limit plus 2° (all at the top level), 964 mm² within
+reach left (it warns of 989 mm²), 128 lifts, 1291 s, 226 s to generate; constant 36.5°, nothing
+over, 72 mm² in pieces under the entry threshold (no warning), 200 lifts, 1741 s, 17 s to
+generate.
 
 **Performance.** Profiled by sampling stacks. In order of what they took:
 
