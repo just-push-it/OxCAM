@@ -94,8 +94,9 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // 17: 3D roughing entries just off the material are fed down from the approach height; 18: 3D
 // roughing cuts open areas on loops parallel to the part and partial levels only over flats;
 // 19: 3D roughing's experimental constant-engagement clearing (DL-0093) reports what it leaves
-// standing, links tangent and ends a trace where no material worth cutting is left
-inline constexpr int kToolpathRevision = 19;
+// standing, links tangent and ends a trace where no material worth cutting is left; 20: it keeps
+// the material on the cutting side and links at depth up to eight stepovers
+inline constexpr int kToolpathRevision = 20;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

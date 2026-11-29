@@ -64,6 +64,17 @@ What made the bound hold on an independent replay (each found with it):
   end). Cutting at a steady engagement is not affected.
 - **The limit is θ\* − 2°**, for what remains of the two grids' difference.
 
+**On the cutting side.** Climbing, the engaged arc starts beside the tool on the side of the
+finished wall and runs forward from there: a step is within the limit only when all the material
+in its front half lies within that window (from the side to the limit's angle, a sample or two of
+the grid's noise allowed), not just when the total is under the limit. Material outside it (the
+far side of a band the tool is crossing, material ahead on the other side) means the tool is
+crossing it or cutting conventionally. Measured by the total alone, a band narrower than the tool
+never brought the engagement to the limit: on the maintainer's titanium part (1/2" end mill, half
+its diameter stepover) the level over the rim's top face, a band narrower than the tool, was cut
+in small circles all along it, the tool turning across the band and back again. It is now cut in
+one pass along it.
+
 **Two grids.** The engagement is read on all the material a tool position can touch, the rim
 along the walls included (above); whether a trace still has work is judged on a second grid of
 the same cells holding only the material worth cutting (less that rim), and cutting clears both.
@@ -110,9 +121,11 @@ cutting direction, checked clear on the grid. A closed front starts at its point
 tool; an open one (a front that runs into a wall) at its start, so the trace runs the whole front
 and meets any dead end last (taking the nearest point of an open front restarted next to the dead
 end again and again). The cost of a start is its distance when a link at depth reaches it, else
-its distance plus the longest link (a lift). Links at depth (`LevelLinks` of DL-0018) go up to four
-stepovers or two diameters, whichever is longer: at the 10% stepovers this clearing is meant for,
-four stepovers is a few millimetres, and a lift costs about as much as a 27 mm link (DL-0018). A
+its distance plus the longest link (a lift). Links at depth (`LevelLinks` of DL-0018) go up to eight
+stepovers (as the traced clearing's) or two diameters, whichever is longer: the passes all go one
+way, so the way back to the next pass across what was just cleared is long, and at four tool radii
+the passes across a pocket's lobes on the titanium part each ended in a hop (111 lifts in all,
+21 now; the traced clearing 22). A
 start whose trace removes nothing is not tried again.
 
 **Closed areas** (no tool centre clear of the material): a helix (or a ramp on a circle) at the
@@ -198,16 +211,16 @@ tangent links), constant this one:
 
 | Scenario (limit) | Largest | Over limit + 2° | Left [mm²] | Lifts | Estimate [s] |
 |---|---|---|---|---|---|
-| L boss (60.0°) | 70.5° / 59.5° | 17.1 / 0 mm | 0 / 0 | 19 / 12 | 124.2 / 92.8 |
-| Round boss by the side (60.0°) | 65° / 59.5° | 6.5 / 0 mm | 0 / 0 | 59 / 53 | 277.4 / 246.7 |
-| Square pocket (60.0°) | 79.5° / 59.5° | 29.7 / 0 mm | 0 / 0 | 3 / 4 | 87.1 / 77.6 |
-| Closed slot 2.1 D (66.4°) | 75° / 66.5° | 11.4 / 0 mm | 0 / 0 | 3 / 4 | 91.4 / 79.3 |
-| Pocket round an island (60.0°) | 67° / 60.5° | 55.9 / 0 mm | 107.4 / 0 | 4 / 4 | 102.6 / 155.7 |
-| Star (60.0°) | 74.5° / 59.5° | 68.3 / 0 mm | 0 / 0 | 71 / 13 | 257.3 / 165 |
-| Boss filling the stock (78.5°) | 76° / 77° | 0 / 0 mm | 0 / 0 | 3 / 3 | 36.4 / 29.2 |
-| Triangular pocket (60.0°) | 66.5° / 59.5° | 27.4 / 0 mm | 6.7 / 0 | 7 / 5 | 76.4 / 78.3 |
-| Two bosses 1.6 D apart (66.4°) | 92.5° / 65.5° | 22.2 / 0 mm | 0 / 0 | 8 / 10 | 125.1 / 103.8 |
-| Two bosses 1.3 D apart (66.4°) | 98° / 66° | 21.6 / 0 mm | 0 / 0 | 35 / 8 | 163.1 / 131.7 |
+| L boss (60.0°) | 70.5° / 59° | 17.1 / 0 mm | 0 / 0 | 19 / 12 | 124.2 / 91.9 |
+| Round boss by the side (60.0°) | 65° / 60° | 6.5 / 0 mm | 0 / 0 | 59 / 52 | 277.4 / 229.1 |
+| Square pocket (60.0°) | 79.5° / 59.5° | 29.7 / 0 mm | 0 / 0 | 3 / 4 | 87.1 / 77.7 |
+| Closed slot 2.1 D (66.4°) | 75° / 66° | 11.4 / 0 mm | 0 / 0 | 3 / 4 | 91.4 / 79.5 |
+| Pocket round an island (60.0°) | 67° / 60° | 55.9 / 0 mm | 107.4 / 0 | 4 / 4 | 102.6 / 156.3 |
+| Star (60.0°) | 74.5° / 60° | 68.3 / 0 mm | 0 / 0 | 71 / 13 | 257.3 / 166.6 |
+| Boss filling the stock (78.5°) | 76° / 77° | 0 / 0 mm | 0 / 0 | 3 / 3 | 36.4 / 28.4 |
+| Triangular pocket (60.0°) | 66.5° / 62.5° | 27.4 / 0 mm | 6.7 / 0 | 7 / 5 | 76.4 / 80.5 |
+| Two bosses 1.6 D apart (66.4°) | 92.5° / 65.5° | 22.2 / 0 mm | 0 / 0 | 8 / 8 | 125.1 / 106.8 |
+| Two bosses 1.3 D apart (66.4°) | 98° / 66.5° | 21.6 / 0 mm | 0 / 0 | 35 / 10 | 163.1 / 134.1 |
 
 Where this clearing takes longer it is mostly doing what the traced one does not: the island's
 ring is taken in slices across it instead of overloading the tool or leaving 107 mm², the closed

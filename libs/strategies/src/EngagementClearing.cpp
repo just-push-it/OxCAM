@@ -213,10 +213,10 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // a corner of material without zigzagging along an edge.
     const double maxTurn = std::min(degToRad(45.0), ds / (0.25 * r));
     const double sense = in.climb ? -1.0 : 1.0; // turning into the material (it is on the right)
-    // Links at depth up to four stepovers (DL-0018), or two diameters where the stepover is
-    // small: at the 10% stepovers this clearing runs at, four stepovers is a few millimetres, and
-    // a lift (retract, rapid, feed down) costs about as much as a link of 27 mm (DL-0018).
-    const double maxLink = std::max(4.0 * ae, 4.0 * r);
+    // Links at depth up to eight stepovers (as the traced clearing's, DL-0018), or two diameters
+    // where the stepover is small: the passes all go one way, so the way back to the next pass
+    // across what was just cleared is long, and every hop over it shows as a lift.
+    const double maxLink = std::max(8.0 * ae, 4.0 * r);
     const LevelLinks links(in, grid, box, cell, -0.5 * cell, maxLink, ctx);
 
     // The engagement at `c` facing `d`: the part of the front half of a circle a cell outside the
@@ -248,20 +248,36 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 (grid.at(c + ringOffsets[static_cast<std::size_t>(k % kRing)]) ? 1 : 0);
         }
     };
-    const auto engagement = [&](const Vec2& c, const Vec2& d) {
-        const int from = (ringIndex(d) - kHalf + kRing) % kRing; // the front half: 181 samples
-        int on = 0;
+    // Material samples on the ring round `c` from index `k0` to `k1` (inclusive, k0 <= k1 <
+    // k0 + kRing).
+    const auto countOn = [&](const Vec2& c, int k0, int k1) {
         if (c == cachedAt) {
-            on = cachedSum[static_cast<std::size_t>(from + 2 * kHalf + 1)] -
-                 cachedSum[static_cast<std::size_t>(from)];
-        } else {
-            for (int k = from; k <= from + 2 * kHalf; ++k) {
-                if (grid.at(c + ringOffsets[static_cast<std::size_t>(k % kRing)])) {
-                    ++on;
-                }
+            return cachedSum[static_cast<std::size_t>(k1 + 1)] -
+                   cachedSum[static_cast<std::size_t>(k0)];
+        }
+        int on = 0;
+        for (int k = k0; k <= k1; ++k) {
+            if (grid.at(c + ringOffsets[static_cast<std::size_t>(k % kRing)])) {
+                ++on;
             }
         }
-        return std::numbers::pi * on / (2 * kHalf);
+        return on;
+    };
+    const auto engagement = [&](const Vec2& c, const Vec2& d) {
+        const int from = (ringIndex(d) - kHalf + kRing) % kRing; // the front half: 181 samples
+        return std::numbers::pi * countOn(c, from, from + 2 * kHalf) / (2 * kHalf);
+    };
+    // Climbing, the engaged arc starts beside the tool on the side of the finished wall (the
+    // right) and runs forward from there: material in the front half outside that window (past
+    // the limit from the side: the far side of a band the tool is crossing, material ahead on
+    // the other side) means the tool is crossing it or cutting conventionally. Measured by the
+    // total alone, a band narrower than the tool never brought the engagement to the limit, and
+    // the tool turned across it and back again in small circles all along it.
+    const int window = static_cast<int>(std::ceil((thetaMax + degToRad(1.0)) / kTwoPi * kRing));
+    const auto offSide = [&](const Vec2& c, const Vec2& d) {
+        const int from = (ringIndex(d) - kHalf + kRing) % kRing;
+        return in.climb ? countOn(c, from + window + 1, from + 2 * kHalf)
+                        : countOn(c, from, from + 2 * kHalf - window - 1);
     };
     std::optional<Vec2> watch; // debugging aid: OCAM_CE_WATCH="x,y" prints the steps near it
     if (const char* w = std::getenv("OCAM_CE_WATCH")) {
@@ -278,6 +294,10 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // is worth that much where the engagement changes fast along the path (entering an acute
     // corner a step read 28° to 58°, and an exact replay 66° at its end).
     const auto within = [&](const Vec2& a, const Vec2& d, const Vec2& p) {
+        // A sample or two off the side is the grid's noise.
+        if (offSide(a, d) > 2 || offSide(p, d) > 2) {
+            return false;
+        }
         const double e0 = engagement(a, d);
         const double e1 = engagement(p, d);
         const double margin = std::abs(e1 - e0) * cell / std::max((p - a).norm(), cell);
@@ -288,7 +308,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             return true;
         }
         for (const double u : {0.25, 0.5, 0.75}) {
-            if (engagement(a + u * (p - a), d) + margin > thetaMax) {
+            const Vec2 q = a + u * (p - a);
+            if (engagement(q, d) + margin > thetaMax || offSide(q, d) > 2) {
                 return false;
             }
         }
