@@ -176,18 +176,45 @@ over θ\* + 2°, and under 2 mm² of material that some allowed position reaches
 `OCAM_BENCH_SVG=<dir>` draws each run (material, cuts, leads, links, what is left, samples
 over the limit).
 
-<!-- RESULTS -->
+Measured with `[.benchmark]` (Ø6 flat end mill, the levels at z = 5 replayed as above; the
+estimate takes the feeds as set and rapids at 10 m/min). Traced is the default clearing (DL-0018,
+DL-0031), constant this one:
+
+| Scenario (limit) | Largest | Over limit + 2° | Left | Lifts | Estimate |
+|---|---|---|---|---|---|
+| L boss (60°) | 71° / 60° | 4.0 / 0 mm | 0 / 0 | 19 / 11 | 111.5 / 95.4 s |
+| Round boss by the side (60°) | 70.5° / 60° | 11.1 / 0 mm | 0 / 0 | 40 / 44 | 228.7 / 240.3 s |
+| Square pocket (60°) | 79.5° / 59.5° | 29.7 / 0 mm | 0 / 0 | 3 / 15 | 87.1 / 100.7 s |
+| Closed slot 2.1 D (66.4°) | 75° / 65.5° | 11.4 / 0 mm | 0 / 0 | 3 / 12 | 91.4 / 98.9 s |
+| Pocket round an island (60°) | 67° / 60° | 55.9 / 0 mm | 107 / 0 mm² | 4 / 8 | 102.6 / 157.4 s |
+| Star (60°) | 70° / 60° | 19.4 / 0 mm | 0 / 0 | 44 / 13 | 197.2 / 168.4 s |
+| Boss filling the stock (78.5°) | 79° / 76.5° | 0 / 0 mm | 0 / 0 | 3 / 3 | 29.5 / 29.4 s |
+| Triangular pocket (60°) | 66.5° / 59.5° | 27.4 / 0 mm | 6.7 / 0 mm² | 7 / 7 | 76.4 / 89.9 s |
+| Two bosses 1.6 D apart (66.4°) | 88° / 66.5° | 11.3 / 0 mm | 0 / 0 | 51 / 9 | 181.4 / 111.3 s |
+| Two bosses 1.3 D apart (66.4°) | 97.5° / 66° | 18.0 / 0 mm | 0 / 0 | 108 / 9 | 344.6 / 134.7 s |
+
+Where this clearing takes longer it is mostly doing what the traced one did not: the island's
+ring is taken in slices across it instead of overloading the tool or leaving 107 mm², the closed
+areas' corners come in under the limit. Where the traced one lifted between slices of a narrow
+gap, this one links at depth.
+
+The maintainer's titanium test part (114 × 54 × 36 mm, Ø12.7 flat end mill, 10% stepover, 12 mm
+step down, 0.3 mm allowances, a box 2 mm over the part; a scratch harness reading the STEP with
+OpenCASCADE 7.6 and replaying each level on a 0.1 mm height map of the part, which does not model
+the levels' shared columns, so its idle lengths are not meaningful): traced 47.5° largest against
+the 36.9° limit, 610 mm over the limit plus 2°, 981 mm² within reach left (it warns of 989 mm²),
+281 lifts, 1514 s; constant 42°, 0.2 mm, 51 mm² in small pieces (no warning), 206 lifts, 1630 s.
+Generation took 7 min and 13 min.
 
 ## Known limitations
 
 - Experimental: not the default, no document-level tests yet, the patent gate is open.
 - The bound is held on the grid; the replay (a different grid) reads up to about 2° more at
   single points.
-- Channels barely wider than the tool (1.3 D, the centre free to move a millimetre across) cannot
-  be entered within the limit; the engine nibbles at their ends and reports the rest.
 - Generation is slower than the traced clearing on large or narrow areas: every step searches
-  headings on the grid, and a ring-shaped pocket (the island scenario) is taken in hundreds of
-  slices across the ring, each recomputing the material's polygons.
+  headings on the grid, and a ring-shaped pocket or a narrow gap is taken in hundreds of slices,
+  each recomputing the material's polygons (4 min for the island scenario, 13 min for the
+  titanium part).
 - An open front that ends against the part on both sides (a boss next to the stock's side, the
   ring round it cut through early) is a U: climbing never turns back, so each pass ends at one
   arm and the next starts at the other, with a lift between them when they are further apart than
