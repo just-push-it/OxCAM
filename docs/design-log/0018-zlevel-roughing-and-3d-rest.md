@@ -165,6 +165,13 @@ Four more changes go with it:
 - Links at depth go up to eight stepovers (four before): the passes all go one way (climb),
   so the way back across a corner just cleared to the start of its next loop is 10 to 20 mm,
   and at four the tool lifted there.
+- A loop clipped open (to the stock) is joined again at its own start point. Clipping cuts a
+  closed loop there too, so each loop round a boss came as two halves meeting at one point.
+  The tool cut one half to that point, then went straight on into the other half (the nearest
+  piece) before the loop outside it was cut there. On macOS (arm64: fused multiply-adds, its
+  own libm) the round-boss test went to 1.641 rad against a 1.621 limit; on Windows, with the
+  stock moved 0.2 mm, to 1.623. Joined, the worst over stock moves of ±0.4 mm is 1.536, and
+  the titanium part's rough went from 1529 moves and 254 s to 1479 moves and 244 s.
 
 Tried and dropped: rounding the passes' inside corners (no visible change), rounding the area's
 sharp corners (more entries from the air, 1712 moves against 1343) and the loops' inward bends

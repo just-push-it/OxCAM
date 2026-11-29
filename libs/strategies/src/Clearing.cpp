@@ -893,11 +893,30 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
                 // the tool stays down from one to the next; one loop a pass went from corner
                 // to corner, lifting between them, pass after pass.
                 for (int k = 1; k <= count; ++k) {
-                    for (auto& p : geom2d::clipPaths(
-                             geom2d::clipPaths(
-                                 loopsOf(geom2d::offset(in.forbidden, hi + r - k * width, clip)),
-                                 reach, true, clip),
-                             inside, true, clip)) {
+                    std::vector<std::vector<Vec2>> cut = geom2d::clipPaths(
+                        geom2d::clipPaths(
+                            loopsOf(geom2d::offset(in.forbidden, hi + r - k * width, clip)), reach,
+                            true, clip),
+                        inside, true, clip);
+                    // A closed loop clipped open comes back cut at its own start as well: the
+                    // piece ending there and the one starting there are one pass. Apart, the
+                    // tool cut one half up to the start and went on into the other half, ready
+                    // or not (the nearest piece), before the loop outside it there (a slot's
+                    // engagement at the start of the loops round a boss).
+                    for (bool joined = true; joined;) {
+                        joined = false;
+                        for (std::size_t i = 0; i < cut.size() && !joined; ++i) {
+                            for (std::size_t j = 0; j < cut.size(); ++j) {
+                                if (i != j && (cut[i].back() - cut[j].front()).norm() < tol) {
+                                    cut[i].insert(cut[i].end(), cut[j].begin() + 1, cut[j].end());
+                                    cut.erase(cut.begin() + static_cast<std::ptrdiff_t>(j));
+                                    joined = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    for (auto& p : cut) {
                         if (pathLength(p) >= 10.0 * tol) {
                             found.push_back(std::move(p));
                             gaps.push_back(k > 1 ? width : 0.0);
