@@ -105,6 +105,8 @@ struct LevelClearing {
     bool medialOpenAreas = false;
     /// Experimental constant-engagement clearing (`clearLevelEngagement`) for every area.
     bool constantEngagement = false;
+    /// Radius of the arcs into and out of each cut (constant engagement) [mm]; 0: none.
+    double leadRadius = 0.0;
     /// Medial-axis clearing: the lines across the circles' backs (out of the material) rise
     /// this far above the level and come back down where they meet material again; 0: at depth.
     double linkLift = 0.0;

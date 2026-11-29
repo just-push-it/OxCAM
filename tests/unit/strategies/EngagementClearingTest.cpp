@@ -434,6 +434,7 @@ Run run(const Scenario& s, bool constantEngagement) {
     p.fineStepDown = 0.0;
     p.stepoverRatio = s.stepoverRatio;
     p.constantEngagement = constantEngagement;
+    p.leadRadius = 1.27; // the parameter's default
     const int n = static_cast<int>(std::ceil(std::max(s.x1 - s.x0, s.y1 - s.y0) / 0.2));
     const auto part = heightMesh([&](double x, double y) { return s.inside(x, y) ? 10.0 : 0.0; },
                                  s.x0, s.x1, s.y0, s.y1, n, -1);

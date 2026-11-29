@@ -636,6 +636,7 @@ ZLevelRoughParams zLevelParams(const char* strategy, const Json& values, const t
     ZLevelRoughParams p;
     p.medialOpenAreas = r.choice("open_areas") == "medial";
     p.constantEngagement = r.choice("clearing_method") == "constant_engagement";
+    p.leadRadius = r.number("lead_radius");
     p.linkLift = r.number("link_lift");
     p.fineStepDown = r.number("fine_step_down");
     p.stepDown = presetStepDown(preset);

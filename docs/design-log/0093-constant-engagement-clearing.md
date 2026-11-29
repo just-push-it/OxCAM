@@ -45,7 +45,10 @@ reaches θ\*), and it holds the limit as a hard bound everywhere else: at the st
 corners, next to leftover material, where an analytic offset would assume a boundary that is not
 there.
 
-What made the bound hold on an independent replay (each found with it):
+What made the bound hold on an independent replay (each found with it; material off the cutting
+side is counted on the second grid below, the material worth cutting: the film along a wall, met
+ahead in an inside corner, is contact but next to no depth of cut, and counted it stopped the
+wall pass at every inside corner):
 
 - **The grid holds all the material a tool position can touch**, up to the part's allowance.
   DL-0018 takes the material less the forbidden area shrunk by r less two cells; in an acute
@@ -74,6 +77,33 @@ never brought the engagement to the limit: on the maintainer's titanium part (1/
 its diameter stepover) the level over the rim's top face, a band narrower than the tool, was cut
 in small circles all along it, the tool turning across the band and back again. It is now cut in
 one pass along it.
+
+**Leads and links.** Each cut is entered along a quarter arc tangent to it from the cleared
+side and left along one turning off to the cleared side (lead-out, at the lead feed like the
+lead-in), both of the operation's lead radius (`lead_radius`, 0.05" by default; half that where
+it does not fit; 0: none) and both held to the limit like any step. A link at depth is given the
+tool's heading at the end of the lead-out and the entry's direction, so `LevelLinks` turns it
+tangent out of the one and into the other where that is clear (an arc, a straight and an arc).
+With leads of a tool radius the turns of a link wound into loops between a lead-out and the next
+entry arc; at 0.05" they do not.
+
+**Walls.** After the traces, a last pass runs along the edge of the area (at the allowance) round
+every loop of it that has material within the tool's reach anywhere along it: the films and the
+wedges the traces leave at the walls (pieces too thin or small to be worth an entry), taken in one
+contour with a lead in and out, round the outside corners and into the inside ones as far as the
+tool goes. Each step is held to the limit (a thicker piece against the wall stops the pass there,
+with a lead-out, and it goes on past it). Pieces of a loop were first run apart, each with its
+own entry and link: in a pocket the way across from one piece to the next crosses the part at the
+lobes and bumps and went over the retract height, so a loop is now run all the way round (37 full
+retracts on the titanium part to 18). The pass costs time: on the titanium part (1/2" end mill,
+half its diameter stepover) the estimate went from 393 s to 547 s, a contour round every wall at
+every level (the traced clearing 489 s, which leaves the films).
+
+**Smooth steps.** Where going straight on is within the limit and the heading chosen is within
+1.5° of it, the tool goes straight on: chosen on the grid, the heading wandered by fractions of a
+degree step to step, and the path showed it as jitter. (Smoothing a trace afterwards and cutting
+it again was tried and dropped: a point kept where its smoothed one was refused had been checked
+against the material as it stood when it was traced, and the square pocket's spiral cut 68°.)
 
 **Two grids.** The engagement is read on all the material a tool position can touch, the rim
 along the walls included (above); whether a trace still has work is judged on a second grid of
@@ -211,16 +241,16 @@ tangent links), constant this one:
 
 | Scenario (limit) | Largest | Over limit + 2° | Left [mm²] | Lifts | Estimate [s] |
 |---|---|---|---|---|---|
-| L boss (60.0°) | 70.5° / 59° | 17.1 / 0 mm | 0 / 0 | 19 / 12 | 124.2 / 91.9 |
-| Round boss by the side (60.0°) | 65° / 60° | 6.5 / 0 mm | 0 / 0 | 59 / 52 | 277.4 / 229.1 |
-| Square pocket (60.0°) | 79.5° / 59.5° | 29.7 / 0 mm | 0 / 0 | 3 / 4 | 87.1 / 77.7 |
-| Closed slot 2.1 D (66.4°) | 75° / 66° | 11.4 / 0 mm | 0 / 0 | 3 / 4 | 91.4 / 79.5 |
-| Pocket round an island (60.0°) | 67° / 60° | 55.9 / 0 mm | 107.4 / 0 | 4 / 4 | 102.6 / 156.3 |
-| Star (60.0°) | 74.5° / 60° | 68.3 / 0 mm | 0 / 0 | 71 / 13 | 257.3 / 166.6 |
-| Boss filling the stock (78.5°) | 76° / 77° | 0 / 0 mm | 0 / 0 | 3 / 3 | 36.4 / 28.4 |
-| Triangular pocket (60.0°) | 66.5° / 62.5° | 27.4 / 0 mm | 6.7 / 0 | 7 / 5 | 76.4 / 80.5 |
-| Two bosses 1.6 D apart (66.4°) | 92.5° / 65.5° | 22.2 / 0 mm | 0 / 0 | 8 / 8 | 125.1 / 106.8 |
-| Two bosses 1.3 D apart (66.4°) | 98° / 66.5° | 21.6 / 0 mm | 0 / 0 | 35 / 10 | 163.1 / 134.1 |
+| L boss (60.0°) | 70.5° / 59° | 17.1 / 0 mm | 0 / 0 | 19 / 13 | 124.2 / 105.2 |
+| Round boss by the side (60.0°) | 65° / 60° | 6.5 / 0 mm | 0 / 0 | 59 / 51 | 277.4 / 234.7 |
+| Square pocket (60.0°) | 79.5° / 60° | 29.7 / 0 mm | 0 / 0 | 3 / 6 | 87.1 / 88 |
+| Closed slot 2.1 D (66.4°) | 75° / 66° | 11.4 / 0 mm | 0 / 0 | 3 / 6 | 91.4 / 89.8 |
+| Pocket round an island (60.0°) | 67° / 59.5° | 55.9 / 0 mm | 107.4 / 0 | 4 / 7 | 102.6 / 175.7 |
+| Star (60.0°) | 74.5° / 59.5° | 68.3 / 0 mm | 0 / 0 | 71 / 19 | 257.3 / 184.2 |
+| Boss filling the stock (78.5°) | 76° / 76.5° | 0 / 0 mm | 0 / 0 | 3 / 4 | 36.4 / 42.5 |
+| Triangular pocket (60.0°) | 66.5° / 59° | 27.4 / 0 mm | 6.7 / 0 | 7 / 5 | 76.4 / 88.2 |
+| Two bosses 1.6 D apart (66.4°) | 92.5° / 65.5° | 22.2 / 0 mm | 0 / 0 | 8 / 6 | 125.1 / 123.4 |
+| Two bosses 1.3 D apart (66.4°) | 98° / 65.5° | 21.6 / 0 mm | 0 / 0 | 35 / 9 | 163.1 / 152.9 |
 
 Where this clearing takes longer it is mostly doing what the traced one does not: the island's
 ring is taken in slices across it instead of overloading the tool or leaving 107 mm², the closed

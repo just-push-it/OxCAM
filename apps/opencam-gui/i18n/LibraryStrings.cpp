@@ -239,6 +239,7 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Constant engagement (experimental): the tool follows the remaining material, turned as far into it as keeps the engagement within that of a straight cut at the stepover, and spirals round what is left. Open areas start from the air, closed ones from the entry"),
     QT_TRANSLATE_NOOP("Strategies", "Traced passes and circles"),
     QT_TRANSLATE_NOOP("Strategies", "Constant engagement (experimental)"),
+    QT_TRANSLATE_NOOP("Strategies", "Radius of the arcs that bring the tool into each cut and take it out again, tangent to the cut; smaller where one this size does not fit; 0 = none"),
     QT_TRANSLATE_NOOP("Strategies", "Open areas"),
     QT_TRANSLATE_NOOP("Strategies", "Closed areas (pockets, slots) are cleared on the largest circles that fit along their medial axis. Areas with air to start from (the outside of a part): traced passes from the air inward, or the same circles, started by a helix"),
     QT_TRANSLATE_NOOP("Strategies", "Traced passes"),

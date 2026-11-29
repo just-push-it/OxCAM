@@ -1095,6 +1095,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         in.medialOpenAreas = zp.medialOpenAreas;
         in.linkLift = zp.linkLift;
         in.constantEngagement = zp.constantEngagement;
+        in.leadRadius = zp.leadRadius;
         if (std::getenv("OCAM_CLEARING_DEBUG") != nullptr) {
             std::fprintf(
                 stderr, "DBG item z %.3f top %.3f material %.1f piece %.1f air %.1f cleared %.1f\n",
