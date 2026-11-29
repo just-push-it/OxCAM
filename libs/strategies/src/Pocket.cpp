@@ -1034,6 +1034,29 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     };
     for (std::size_t n = 0; n < items.size(); ++n) {
         ctx.cancel.throwIfCancelled();
+        if (zp.constantEngagement && n > 0) {
+            // Among the pieces of this level still to cut, the nearest to the tool next: in the
+            // order the pieces happened to come, the rapids between a level's pieces crossed
+            // the part again and again (seven of 50 to 125 mm on the titanium part).
+            const Vec2 here = b.position().head<2>();
+            const auto distance = [&](const Item& candidate) {
+                double best = std::numeric_limits<double>::infinity();
+                for (const Vec2& q : candidate.piece.outer.discretize(0.5)) {
+                    best = std::min(best, (q - here).norm());
+                }
+                return best;
+            };
+            std::size_t nearest = n;
+            double nearestDistance = distance(items[n]);
+            for (std::size_t k = n + 1; k < items.size() && items[k].plan == items[n].plan; ++k) {
+                const double d = distance(items[k]);
+                if (d < nearestDistance) {
+                    nearestDistance = d;
+                    nearest = k;
+                }
+            }
+            std::swap(items[n], items[nearest]);
+        }
         const Item& item = items[n];
         const Plan& plan = plans[item.plan];
         const double z = plan.z;

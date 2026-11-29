@@ -217,11 +217,30 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // a corner of material without zigzagging along an edge.
     const double maxTurn = std::min(degToRad(45.0), ds / (0.25 * r));
     const double sense = in.climb ? -1.0 : 1.0; // turning into the material (it is on the right)
-    // Links at depth up to eight stepovers (as the traced clearing's, DL-0018), or two diameters
-    // where the stepover is small: the passes all go one way, so the way back to the next pass
-    // across what was just cleared is long, and every hop over it shows as a lift.
-    const double maxLink = std::max(8.0 * ae, 4.0 * r);
-    const LevelLinks links(in, grid, box, cell, -0.5 * cell, maxLink, ctx);
+    // Getting from one cut to the next is decided on time: a way at depth cutting nothing (at the
+    // cutting feed, round what stands in the way) against a lift (up, across and down at rapid,
+    // the last of the way down at the plunge feed). The rapid rate is the one the time estimate
+    // assumes (toolpath::MachineLimits): it only chooses between the two, no feed comes from it.
+    constexpr double kPlanningRapid = 10000.0 / 60.0;
+    const double liftHeight = std::max(in.retract - z, 0.0);
+    const auto liftTime = [&](double across) {
+        return (2.0 * liftHeight + across) / kPlanningRapid +
+               (ctx.feeds.plunge > 0.0 ? ctx.heights.feedClearance / ctx.feeds.plunge : 0.0);
+    };
+    // The longest way at depth worth taking to a point `across` away: as long as a lift there
+    // takes, and half as long again (the estimate's lift has no acceleration in it, and a lift is
+    // a rapid next to the part). With no cutting feed
+    // set, eight stepovers or two diameters (DL-0018).
+    const auto linkBudget = [&](double across) {
+        return ctx.feeds.cut > 0.0 ? 1.5 * liftTime(across) * ctx.feeds.cut
+                                   : std::max(8.0 * ae, 4.0 * r);
+    };
+    const double maxLink = 400.0; // of `links`: the budget is given per move
+    // (Their area is the area itself, not the half cell inside it the traces keep to: the pass
+    // along the walls runs on that inner edge, which a grid of it holds only half of, and every
+    // move to or from the pass lifted.)
+    const LevelLinks links(in, grid, box, cell, 0.0, maxLink, ctx);
+    const LevelLinks lifter(in, grid, box, cell, 0.0, 0.0, ctx); // never at depth
 
     // The engagement at `c` facing `d`: the part of the front half of a circle a cell outside the
     // tool that lies on material, in 0.5° samples. A cell out rather than half a cell: an edge on
@@ -306,9 +325,12 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // engagement's change over a cell of travel: the grid places an edge to within a cell, which
     // is worth that much where the engagement changes fast along the path (entering an acute
     // corner a step read 28° to 58°, and an exact replay 66° at its end).
-    const auto within = [&](const Vec2& a, const Vec2& d, const Vec2& p) {
+    // `side`: the material must also lie on the cutting side (a trace choosing its heading; not
+    // the pass along a wall, whose way is given: stock ahead of it past a bend of the wall is its
+    // to take, and held to the side it stopped and started again at every bend).
+    const auto within = [&](const Vec2& a, const Vec2& d, const Vec2& p, bool side = true) {
         // A sample or two off the side is the grid's noise.
-        if (offSide(a, d) > 2 || offSide(p, d) > 2) {
+        if (side && (offSide(a, d) > 2 || offSide(p, d) > 2)) {
             return false;
         }
         const double e0 = engagement(a, d);
@@ -322,7 +344,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         }
         for (const double u : {0.25, 0.5, 0.75}) {
             const Vec2 q = a + u * (p - a);
-            if (engagement(q, d) + margin > thetaMax || offSide(q, d) > 2) {
+            if (engagement(q, d) + margin > thetaMax || (side && offSide(q, d) > 2)) {
                 return false;
             }
         }
@@ -526,24 +548,115 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     const auto goTo = [&](const Vec2& e, const std::optional<Vec2>& into) {
         const bool atDepth = std::abs(b.position().z() - z) < 1e-9;
         const Vec2 here = b.position().head<2>();
-        // At depth the link turns tangent out of the tool's heading (the lead-out's end) and
-        // into the entry's direction where that is clear (LevelLinks: an arc, a straight and
-        // an arc), so the tool does not stop and turn at either end.
-        const std::vector<Vec2> way = links.moveTo(b, e, atDepth ? heading : std::nullopt, into);
-        if (dbg && atDepth && way.empty()) {
+        const auto swept = [&](const std::vector<Vec2>& way) {
+            for (const Vec2& q : resample(way, ds)) {
+                cutDisk(q);
+            }
+            if (way.size() >= 2) {
+                cutPaths.push_back(way);
+            }
+        };
+        // At depth, when a clear way is no longer than a lift is worth: it turns tangent out of
+        // the tool's heading (the lead-out's end) and into the entry's direction where that is
+        // clear (LevelLinks: an arc, a straight and an arc).
+        if (atDepth && (e - here).norm() <= 2.0 * ds) {
+            // Where the tool stands, to a step or two (the next cut starts where the last one
+            // ended): it feeds over. Standing against the material it has just cut, no way from
+            // there counts as clear, and it retracted and fed down the level's depth on the spot.
+            if ((e - here).norm() > 1e-9) {
+                b.feed(Vec3(e.x(), e.y(), z), FeedClass::Link, ctx.feeds.cut);
+                swept({here, e});
+            }
+            cutDisk(e);
+            return;
+        }
+        if (atDepth) {
+            const double budget = linkBudget((e - here).norm());
+            if ((e - here).norm() <= budget &&
+                (links.clearLine(here, e) || !links.clearWay(here, e, budget).empty())) {
+                swept(links.moveTo(b, e, heading, into));
+                cutDisk(e);
+                return;
+            }
+        }
+        // Straight over, cutting, where every step of the way is within the limit like any step
+        // of a trace (the next cut starts a little way along the same material). Tried on the
+        // grids and taken back when `keep` is not set or a step fails.
+        const auto cutOver = [&](const Vec2& from, const Vec2& to, bool keep) {
+            const std::vector<Vec2> over = resample({from, to}, ds);
+            bool ok = true;
+            std::vector<std::uint32_t> workLog;
+            std::vector<std::uint32_t> gridLog;
+            for (std::size_t k = 1; k < over.size() && ok; ++k) {
+                const Vec2 d = over[k] - over[k - 1];
+                ok = allowed.at(over[k]) && within(over[k - 1], d.normalized(), over[k]);
+                cutDisk(over[k], &workLog, &gridLog);
+            }
+            if (!ok || !keep) {
+                ++gridVersion;
+                grid.restore(gridLog);
+                work.restore(workLog);
+            }
+            return ok;
+        };
+        if (atDepth && (e - here).norm() <= linkBudget((e - here).norm()) &&
+            cutOver(here, e, true)) {
+            b.feed(Vec3(e.x(), e.y(), z), FeedClass::Cut, ctx.feeds.cut);
+            cutPaths.push_back({here, e});
+            return;
+        }
+        // A lift. The tool comes down at rapid to the feed clearance only where it keeps that
+        // clearance from everything to the side (DL-0018), and an entry is by its nature next to
+        // the material: so it comes down at the nearest such point with a clear way at depth to
+        // the entry, and feeds over (a feed straight down the level's depth at the entry took
+        // 13 s of the titanium part's 102).
+        std::optional<Vec2> down;
+        bool cutting = false; // the way over from there cuts (within the limit)
+        for (const bool allowCut : {false, true}) {
+            for (double rho = 0.0; rho <= 4.0 * r && !down; rho += 0.25 * r) {
+                const int n = rho > 0.0 ? 16 : 1;
+                for (int k = 0; k < n && !down; ++k) {
+                    const Vec2 d = e + rho * unit(kTwoPi * k / n);
+                    if (!lifter.clearLine(d, d, true)) {
+                        continue;
+                    }
+                    if (rho == 0.0 || links.clearLine(d, e) ||
+                        (allowCut && allowed.at(d) && cutOver(d, e, false))) {
+                        down = d;
+                        cutting = allowCut && rho > 0.0 && !links.clearLine(d, e);
+                    }
+                }
+            }
+        }
+        if (dbg && atDepth && (e - here).norm() < 4.0 * r) {
+            const Vec2 back = here - (e - here).normalized() * 1.0;
             std::fprintf(stderr,
-                         "DBG ce lift from (%.2f, %.2f) to (%.2f, %.2f): %.1f mm, straight %d, "
-                         "around %d, material within r-cell here %d there %d\n",
+                         "DBG ce   short lift: line %d, way(budget %.0f) %zu, way(200) %zu, "
+                         "here free %d, e free %d, step back free %d, e allowed %d\n",
+                         int(links.clearLine(here, e)), linkBudget((e - here).norm()),
+                         links.clearWay(here, e, linkBudget((e - here).norm())).size(),
+                         links.clearWay(here, e, 200.0).size(), int(links.clearLine(here, here)),
+                         int(links.clearLine(e, e)), int(links.clearLine(back, back)),
+                         int(allowed.at(e)));
+            std::fprintf(stderr,
+                         "DBG ce   e: in area %d, standing %d, overhead %d, material within "
+                         "r-cell %d, within r-cell/2 %d\n",
+                         int(in.area.contains(e, tol)), int(anyContains(in.standing, e, tol)),
+                         int(anyContains(in.overhead, e, tol)), int(grid.anyWithin(e, r - cell)),
+                         int(grid.anyWithin(e, r - 0.5 * cell)));
+        }
+        if (dbg) {
+            std::fprintf(stderr,
+                         "DBG ce lift from (%.2f, %.2f) to (%.2f, %.2f): %.1f mm, down %s\n",
                          here.x(), here.y(), e.x(), e.y(), (e - here).norm(),
-                         int(links.clearLine(here, e)),
-                         int(!links.clearWay(here, e, maxLink).empty()),
-                         int(grid.anyWithin(here, r - cell)), int(grid.anyWithin(e, r - cell)));
+                         down ? ((*down - e).norm() > 1e-9 ? "beside" : "at it") : "fed");
         }
-        for (const Vec2& q : resample(way, ds)) {
-            cutDisk(q);
-        }
-        if (way.size() >= 2) {
-            cutPaths.push_back(way);
+        lifter.moveTo(b, down.value_or(e));
+        if (down && (*down - e).norm() > 1e-9) {
+            const std::vector<Vec2> over{*down, e};
+            b.follow(Polyline::fromPoints(over, false), z,
+                     cutting ? FeedClass::Cut : FeedClass::Link, ctx.feeds.cut);
+            swept(over);
         }
         cutDisk(e);
     };
@@ -714,10 +827,11 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 const std::size_t j = std::min(i + 1, front.size() - 1);
                 const Vec2 t = (front[j] - q).norm() > 1e-12 ? Vec2((front[j] - q).normalized())
                                                              : Vec2(1.0, 0.0);
-                // A link at depth costs its length; a lift costs about a link of four stepovers.
+                // The time to get there: at depth (as the crow flies) or by a lift.
                 const double d = (q - here).norm();
-                const bool linkable = atDepth && d <= maxLink;
-                candidates.push_back(Start{q, t, linkable ? d : d + maxLink});
+                const double lift = liftTime(d);
+                const double link = ctx.feeds.cut > 0.0 ? d / ctx.feeds.cut : d;
+                candidates.push_back(Start{q, t, atDepth ? std::min(link, lift) : lift});
                 if (!closed) {
                     break;
                 }
@@ -742,7 +856,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 continue;
             }
             // Not under material above the level unless the tool can get there at depth.
-            const bool linkable = atDepth && (q - here).norm() <= maxLink;
+            const bool linkable = atDepth && (q - here).norm() <= linkBudget((q - here).norm());
             if (!linkable && anyContains(in.overhead, q, tol)) {
                 ++underOverhead;
                 continue;
@@ -818,7 +932,11 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // wall), the pass stops there with a lead-out and goes on past it.
     if (report.cutAnything) {
         std::vector<std::vector<Vec2>> loops;
-        for (const Region& region : inside) {
+        // A cell inside the area's edge: any point of the pass then lies in a cell the links'
+        // grid of the area holds (on the traces' own edge, half a cell in, a point's cell could
+        // read as outside, and a move to it lifted and fed down the level's depth).
+        const Regions wallEdge = geom2d::offset(whole, -cell, clip);
+        for (const Region& region : wallEdge) {
             std::vector<const Polyline*> boundary{&region.outer};
             for (const Polyline& hole : region.holes) {
                 boundary.push_back(&hole);
@@ -862,11 +980,32 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                     }
                 }
             }
-            // A loop with material anywhere along it is run all the way round: between pieces the
-            // tool stays on the wall (the clean stretches are a pass at the allowance), where a
-            // way across from one piece to the next can cross the part (a pocket's lobes and
-            // bumps), and then went over the retract height.
-            std::fill(wide.begin(), wide.end(), char{1});
+            // A gap between two stretches is run through along the wall when that takes no
+            // longer than a lift (the tool keeps moving, at the allowance).
+            {
+                const std::size_t gapMax = static_cast<std::size_t>(linkBudget(0.0) / ds);
+                std::size_t first = 0;
+                while (first < n && !wide[first]) {
+                    ++first;
+                }
+                for (std::size_t j = 0; j < n && first < n;) {
+                    const std::size_t i = (first + j) % n;
+                    if (wide[i]) {
+                        ++j;
+                        continue;
+                    }
+                    std::size_t len = 0;
+                    while (len < n && !wide[(i + len) % n]) {
+                        ++len;
+                    }
+                    if (len <= gapMax) {
+                        for (std::size_t k = 0; k < len; ++k) {
+                            wide[(i + k) % n] = 1;
+                        }
+                    }
+                    j += len;
+                }
+            }
             if (std::all_of(wide.begin(), wide.end(), [](char c) { return c != 0; })) {
                 runs.push_back({loop}); // all the way round
                 continue;
@@ -970,7 +1109,14 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 }
                 // (On the area's edge by construction: the allowed positions' grid, read in
                 // cells, put half of these points outside it.)
-                if (within(seg.back(), d.normalized(), q)) {
+                // At a bend of the wall the tool turns on the spot: the engagement there is also
+                // read facing the way on (facing the way in alone, a wedge in a corner of the
+                // pocket read 74° and cut 97°).
+                const Vec2 on = i + 1 < pts.size() && (pts[i + 1] - q).norm() > 1e-9
+                                    ? Vec2((pts[i + 1] - q).normalized())
+                                    : Vec2(d.normalized());
+                if (within(seg.back(), d.normalized(), q, false) && engagement(q, on) <= thetaMax &&
+                    engagement(seg.back(), on) <= thetaMax) {
                     cutDisk(q);
                     seg.push_back(q);
                 } else {
