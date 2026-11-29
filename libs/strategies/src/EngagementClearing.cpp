@@ -185,6 +185,17 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // out it read 5° under what was cut).
     CellGrid grid(box, cell);
     grid.fill(geom2d::intersect(in.material, geom2d::offset(whole, r, clip), clip), true, tol);
+    // The material worth cutting (less that rim), on a grid of the same cells: what decides
+    // whether a trace still has work. Judged on the engagement's grid, the rim along a wall
+    // kept a trace sliding round a pocket's walls after its corner was done, and it ended far
+    // from the corner's next pass.
+    CellGrid work(box, cell);
+    work.fill(remaining, true, tol);
+    // Cutting clears both.
+    const auto cutDisk = [&](const Vec2& q, std::vector<std::uint32_t>* log = nullptr) {
+        grid.clearDisk(q, r);
+        work.clearDisk(q, r, log);
+    };
     CellGrid allowed(box, cell);
     const Regions inside = geom2d::offset(whole, -0.5 * cell, clip);
     allowed.fill(inside, true, tol);
@@ -325,7 +336,15 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             // the material is done here. Before the first cut the tool is still closing in on
             // it from the entry (a tool radius at most).
             const auto engages = [&](double a) {
-                return engagement(p + ds * unit(a), unit(a)) > 0.0;
+                const Vec2 d = unit(a);
+                const Vec2 c = p + ds * d;
+                const int from = (ringIndex(d) - kHalf + kRing) % kRing;
+                for (int k = from; k <= from + 2 * kHalf; ++k) {
+                    if (work.at(c + ringOffsets[static_cast<std::size_t>(k % kRing)])) {
+                        return true;
+                    }
+                }
+                return false;
             };
             if (!engages(h + sense * maxTurn) && !engages(h)) {
                 if (out.cut || travelled > r) {
@@ -374,7 +393,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             h = *chosen;
             const Vec2 q = p + ds * unit(h);
             const std::size_t before = log.size();
-            grid.clearDisk(q, r, &log);
+            cutDisk(q, &log);
             const std::size_t removed = log.size() - before;
             out.pts.push_back(q);
             p = q;
@@ -423,14 +442,24 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // lowest way that is safe.
     const auto goTo = [&](const Vec2& e, const std::optional<Vec2>& into) {
         const bool atDepth = std::abs(b.position().z() - z) < 1e-9;
+        const Vec2 here = b.position().head<2>();
         const std::vector<Vec2> way = links.moveTo(b, e, atDepth ? heading : std::nullopt, into);
+        if (dbg && atDepth && way.empty()) {
+            std::fprintf(stderr,
+                         "DBG ce lift from (%.2f, %.2f) to (%.2f, %.2f): %.1f mm, straight %d, "
+                         "around %d, material within r-cell here %d there %d\n",
+                         here.x(), here.y(), e.x(), e.y(), (e - here).norm(),
+                         int(links.clearLine(here, e)),
+                         int(!links.clearWay(here, e, maxLink).empty()),
+                         int(grid.anyWithin(here, r - cell)), int(grid.anyWithin(e, r - cell)));
+        }
         for (const Vec2& q : resample(way, ds)) {
-            grid.clearDisk(q, r);
+            cutDisk(q);
         }
         if (way.size() >= 2) {
             cutPaths.push_back(way);
         }
-        grid.clearDisk(e, r);
+        cutDisk(e);
     };
 
     // The entry to a front at `p0` (a tool position just clear of the material) heading `t`
@@ -493,7 +522,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         if (in.entry == EntryKind::Plunge) {
             b.rapidAbove(c, in.retract, in.approachZ);
             b.feed(Vec3(c.x(), c.y(), z), FeedClass::Plunge, ctx.feeds.plunge);
-            grid.clearDisk(c, r);
+            cutDisk(c);
             cutPaths.push_back({c, c});
             report.cutAnything = true;
             return std::make_pair(c, 0.0);
@@ -518,7 +547,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         std::vector<Vec2> swept = circle.discretize(tol);
         swept.push_back(swept.front());
         for (const Vec2& q : resample(swept, ds)) {
-            grid.clearDisk(q, r);
+            cutDisk(q);
         }
         cutPaths.push_back(swept);
         report.cutAnything = true;
@@ -632,6 +661,15 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             best = c;
             break;
         }
+        if (dbg && best) {
+            std::fprintf(stderr, "DBG ce start (%.2f, %.2f) cost %.1f of %zu:", best->p.x(),
+                         best->p.y(), best->cost, candidates.size());
+            for (std::size_t k = 0; k < std::min<std::size_t>(candidates.size(), 6); ++k) {
+                std::fprintf(stderr, " (%.1f, %.1f)%.1f", candidates[k].p.x(), candidates[k].p.y(),
+                             candidates[k].cost);
+            }
+            std::fprintf(stderr, "\n");
+        }
         if (!best && dbg) {
             std::fprintf(stderr,
                          "DBG ce no start: %zu fronts, %zu candidates (%d not allowed, %d not "
@@ -668,7 +706,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         if (arc.size() >= 2) {
             b.follow(geom2d::fitArcs(arc, false, 2.0 * tol), z, FeedClass::LeadIn, ctx.feeds.lead);
             for (const Vec2& q : resample(arc, ds)) {
-                grid.clearDisk(q, r);
+                cutDisk(q);
             }
             cutPaths.push_back(arc);
         }

@@ -64,6 +64,13 @@ What made the bound hold on an independent replay (each found with it):
   end). Cutting at a steady engagement is not affected.
 - **The limit is θ\* − 2°**, for what remains of the two grids' difference.
 
+**Two grids.** The engagement is read on all the material a tool position can touch, the rim
+along the walls included (above); whether a trace still has work is judged on a second grid of
+the same cells holding only the material worth cutting (less that rim), and cutting clears both.
+Judged on the first, the rim along a pocket's walls kept a trace sliding round them after its
+corner was done: it ended far from the corner's next pass and lifted back (14 lifts in the
+square pocket, 4 now; 100 s to 78 s).
+
 **One turning rule.** The heading may turn into the material only by the turn limit a step (a
 turn of radius r/4: the path turns, it does not zigzag on the grid's noise) but away from it by
 up to 60° (turning away only lowers the engagement: an inside corner of the material becomes a
@@ -191,16 +198,16 @@ tangent links), constant this one:
 
 | Scenario (limit) | Largest | Over limit + 2° | Left [mm²] | Lifts | Estimate [s] |
 |---|---|---|---|---|---|
-| L boss (60.0°) | 70.5° / 59.5° | 17.1 / 0 mm | 0 / 0 | 19 / 12 | 124.2 / 93.3 |
-| Round boss by the side (60.0°) | 65° / 60° | 6.5 / 0 mm | 0 / 0 | 59 / 45 | 277.4 / 242.1 |
-| Square pocket (60.0°) | 79.5° / 59.5° | 29.7 / 0 mm | 0 / 0 | 3 / 14 | 87.1 / 100.2 |
-| Closed slot 2.1 D (66.4°) | 75° / 65.5° | 11.4 / 0 mm | 0 / 0 | 3 / 6 | 91.4 / 85.9 |
-| Pocket round an island (60.0°) | 67° / 60° | 55.9 / 0 mm | 107.4 / 0 | 4 / 3 | 102.6 / 166.6 |
-| Star (60.0°) | 74.5° / 59.5° | 68.3 / 0 mm | 0 / 0 | 71 / 10 | 257.3 / 168.2 |
-| Boss filling the stock (78.5°) | 76° / 77° | 0 / 0 mm | 0 / 0 | 3 / 3 | 36.4 / 29.4 |
-| Triangular pocket (60.0°) | 66.5° / 59.5° | 27.4 / 0 mm | 6.7 / 0 | 7 / 8 | 76.4 / 92.3 |
-| Two bosses 1.6 D apart (66.4°) | 92.5° / 65.5° | 22.2 / 0 mm | 0 / 0 | 8 / 7 | 125.1 / 110.9 |
-| Two bosses 1.3 D apart (66.4°) | 98° / 65.5° | 21.6 / 0 mm | 0 / 0 | 35 / 10 | 163.1 / 136 |
+| L boss (60.0°) | 70.5° / 59.5° | 17.1 / 0 mm | 0 / 0 | 19 / 12 | 124.2 / 92.8 |
+| Round boss by the side (60.0°) | 65° / 59.5° | 6.5 / 0 mm | 0 / 0 | 59 / 53 | 277.4 / 246.7 |
+| Square pocket (60.0°) | 79.5° / 59.5° | 29.7 / 0 mm | 0 / 0 | 3 / 4 | 87.1 / 77.6 |
+| Closed slot 2.1 D (66.4°) | 75° / 66.5° | 11.4 / 0 mm | 0 / 0 | 3 / 4 | 91.4 / 79.3 |
+| Pocket round an island (60.0°) | 67° / 60.5° | 55.9 / 0 mm | 107.4 / 0 | 4 / 4 | 102.6 / 155.7 |
+| Star (60.0°) | 74.5° / 59.5° | 68.3 / 0 mm | 0 / 0 | 71 / 13 | 257.3 / 165 |
+| Boss filling the stock (78.5°) | 76° / 77° | 0 / 0 mm | 0 / 0 | 3 / 3 | 36.4 / 29.2 |
+| Triangular pocket (60.0°) | 66.5° / 59.5° | 27.4 / 0 mm | 6.7 / 0 | 7 / 5 | 76.4 / 78.3 |
+| Two bosses 1.6 D apart (66.4°) | 92.5° / 65.5° | 22.2 / 0 mm | 0 / 0 | 8 / 10 | 125.1 / 103.8 |
+| Two bosses 1.3 D apart (66.4°) | 98° / 66° | 21.6 / 0 mm | 0 / 0 | 35 / 8 | 163.1 / 131.7 |
 
 Where this clearing takes longer it is mostly doing what the traced one does not: the island's
 ring is taken in slices across it instead of overloading the tool or leaving 107 mm², the closed

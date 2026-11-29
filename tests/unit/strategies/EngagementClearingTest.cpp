@@ -161,6 +161,10 @@ Metrics replay(const toolpath::Toolpath& tp, double z, const geom2d::Regions& ma
             out.time += len3 / (10000.0 / 60.0);
             if (m.end.z() > from.z() + 1e-6) {
                 ++out.lifts;
+                if (std::getenv("OCAM_BENCH_LIFTS") != nullptr) { // debugging aid
+                    std::printf("    lift at (%.2f, %.2f, %.2f) to z %.2f\n", from.x(), from.y(),
+                                from.z(), m.end.z());
+                }
             }
         } else if (m.feedRate > 0.0) {
             out.time += len3 / m.feedRate; // arcs approximated by chords (a slight underestimate)
