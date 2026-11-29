@@ -124,9 +124,12 @@ public:
     /// `material`: the level's material left (updated by the caller as it cuts); `box`, `cell`:
     /// its grid's. The tool goes in `in.area` and `in.travel` grown by `edge` (the clearing's
     /// own margin at the area's edge; negative: inside it), less `in.overhead` and
-    /// `in.standing`.
+    /// `in.standing`. `films`, when given: material the passes leave standing (films too thin
+    /// to chase), on a grid of the same cells that cutting does not clear, which rapids keep
+    /// clear of as of the material (a feed at depth may cross one: it cuts a film).
     LevelLinks(const LevelClearing& in, const CellGrid& material, const geom2d::Aabb2& box,
-               double cell, double edge, double maxLink, const Context& ctx);
+               double cell, double edge, double maxLink, const Context& ctx,
+               const CellGrid* films = nullptr);
 
     /// Moves the tool to `e` as above. Returns the way at depth (empty when it lifted). Given
     /// the tool's heading (`from`) and the direction it leaves `e` in (`into`), a way at depth
@@ -144,9 +147,12 @@ public:
 
 private:
     bool clearAt(const Vec2& p) const;
+    /// Material, or a film left standing, within `d` of `p`: what a rapid keeps clear of.
+    bool standingWithin(const Vec2& p, double d) const;
 
     const LevelClearing& in_;
     const CellGrid& material_;
+    const CellGrid* films_;
     CellGrid linkable_;
     CellGrid rapidable_; ///< As linkable_, the feed clearance off the forbidden area.
     geom2d::Regions hopArea_;

@@ -267,8 +267,9 @@ double clearingCell(double toolRadius) {
 // -------------------------------------------------------------------------------- LevelLinks
 
 LevelLinks::LevelLinks(const LevelClearing& in, const CellGrid& material, const geom2d::Aabb2& box,
-                       double cell, double edge, double maxLink, const Context& ctx)
-    : in_(in), material_(material),
+                       double cell, double edge, double maxLink, const Context& ctx,
+                       const CellGrid* films)
+    : in_(in), material_(material), films_(films),
       // Whole cells wider than the material's grid, so the two grids' cells coincide.
       linkable_({box.min - Vec2::Constant(std::ceil(2.0 * in.toolRadius / cell) * cell),
                  box.max + Vec2::Constant(std::ceil(2.0 * in.toolRadius / cell) * cell)},
@@ -292,6 +293,10 @@ LevelLinks::LevelLinks(const LevelClearing& in, const CellGrid& material, const 
         in.overhead, clip);
 }
 
+bool LevelLinks::standingWithin(const Vec2& p, double d) const {
+    return material_.anyWithin(p, d) || (films_ != nullptr && films_->anyWithin(p, d));
+}
+
 bool LevelLinks::clearAt(const Vec2& p) const {
     // A cell short of the radius: the tool's own cut leaves the material's edge within a cell
     // of it (the grid's resolution), and next to that edge it cuts nothing.
@@ -312,7 +317,9 @@ bool LevelLinks::clearLine(const Vec2& a, const Vec2& c, bool rapid) const {
         if (!area.at(p)) {
             return false;
         }
-        if ((k % every == 0 || k == n) && material_.anyWithin(p, reach)) {
+        // A rapid keeps clear of the films left standing too; a feed at depth cuts one.
+        if ((k % every == 0 || k == n) &&
+            (rapid ? standingWithin(p, reach) : material_.anyWithin(p, reach))) {
             return false;
         }
     }
@@ -508,7 +515,7 @@ std::vector<Vec2> LevelLinks::moveTo(toolpath::PathBuilder& b, const Vec2& e,
     // on the dome, 0.97 mm deep in the simulation). So is one under material above the level
     // (`overhead`, `standing`), and one near the part from `nearPartZ`.
     if (b.position().z() > feedFrom + 1e-9 && linkable_.at(e) && !nearPart(e, e) &&
-        !material_.anyWithin(e, in_.toolRadius + ctx_.heights.feedClearance)) {
+        !standingWithin(e, in_.toolRadius + ctx_.heights.feedClearance)) {
         b.rapid(Vec3(e.x(), e.y(), feedFrom));
     }
     b.feed(Vec3(e.x(), e.y(), z), FeedClass::Plunge, ctx_.feeds.plunge);
@@ -602,12 +609,20 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
     }
     CellGrid grid(box, cell);
     grid.fill(remaining, true, tol);
-    // The films dropped above still stand: links and hops read this grid, and across them as
-    // air a link at depth, or a rapid at the feed clearance under a film's top, went through
-    // one. (The films dropped between passes stand on it as well; no pass is made for either.)
-    // Grown by three quarters of a cell, so every cell a film lies in is set: the grid samples
-    // cell centres, and a film thinner than a cell between two rows of them set none.
-    grid.fill(geom2d::offset(dropped, 0.75 * cell, clip), true, tol);
+    // The films dropped (above and between passes) still stand, on a grid of their own that
+    // only the links read and cutting does not clear: as air, a rapid at the feed clearance
+    // under a film's top went through one. (Links at depth may cross one at the cutting feed,
+    // which cuts it: lifting over every film added 12 rapids and 5 plunges to the titanium
+    // part's rough.) The material's grid would not
+    // do: a film dropped between passes lies at the edge of what the tool swept, where cutting
+    // had cleared its cells, and the passes are traced on it. Grown by three quarters of a
+    // cell, so every cell a film lies in is set: the grid samples cell centres, and a film
+    // thinner than a cell between two rows of them set none.
+    CellGrid standingFilms(box, cell);
+    const auto filmsStand = [&](const Regions& films) {
+        standingFilms.fill(geom2d::offset(films, 0.75 * cell, clip), true, tol);
+    };
+    filmsStand(dropped);
     // Allowed positions stay half a cell inside the area, so the tool never crosses its edge;
     // passes along the edge (walls) run a cell and a half inside it, where they are allowed
     // (a cell inside was tried: on the grid's edge, half the points failed).
@@ -755,7 +770,7 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
     };
     // Moves the tool to an entry point: at depth through clear area when close, else by the
     // lowest hop that is safe and a feed down (LevelLinks).
-    const LevelLinks links(in, grid, box, cell, -0.5 * cell, maxLink, ctx);
+    const LevelLinks links(in, grid, box, cell, -0.5 * cell, maxLink, ctx, &standingFilms);
     const auto goTo = [&](const Vec2& e, const Vec2& into) {
         const std::vector<Vec2> way = links.moveTo(b, e, heading, into);
         for (const Vec2& p : resample(way, ds)) {
@@ -812,6 +827,7 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
             const Regions swept = geom2d::sweep(cutPaths, r, clip);
             remaining = geom2d::subtract(remaining, swept, clip);
             dropped = geom2d::subtract(dropped, swept, clip);
+            const std::size_t kept = dropped.size();
             // Strips thinner than the noise go too, standing like the films.
             const Regions opened =
                 geom2d::offset(geom2d::offset(remaining, -noise, clip), noise, clip);
@@ -819,6 +835,7 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
                 dropped.push_back(std::move(strip));
             }
             remaining = dropFilms(opened, std::numeric_limits<double>::infinity());
+            filmsStand(Regions(dropped.begin() + static_cast<std::ptrdiff_t>(kept), dropped.end()));
             cutPaths.clear();
         }
         if (remaining.empty()) {
