@@ -87,6 +87,14 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Multiple step downs</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cut the depth in levels, each at most the step down deeper than the last. Off: one pass at the full depth</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Pass angle</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5136,6 +5144,18 @@ The offset is added to the reference along the WCS Z.</source>
     </message>
     <message>
         <source>Choose a preset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Step down</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Choose a cutting preset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Depth of each level, from the cutting preset&apos;s axial depth (ap) until changed here for this operation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

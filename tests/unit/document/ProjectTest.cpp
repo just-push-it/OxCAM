@@ -231,6 +231,30 @@ TEST_CASE("older files' step parameters become preset overrides", "[document][io
     }
 }
 
+TEST_CASE("older files' 2D operations keep their step downs", "[document][io]") {
+    // Facing and 2D pockets (the sample's first two operations) step down only when asked now:
+    // a file written since says so either way; an older one stepped down, and still does.
+    Project p = testing::sampleProject();
+    p.setups.front().operations.at(1).parameters["multiple_step_downs"] = true;
+    Json doc = toJson(p);
+    Json& ops = doc.at("setups").at(0).at("operations");
+    CHECK(ops.at(0).at("parameters").at("multiple_step_downs") == false); // unset: written off
+    CHECK(ops.at(1).at("parameters").at("multiple_step_downs") == true);
+    const Project back = projectFromJson(doc);
+    CHECK(back == p); // off as written is unset again
+    for (Json& op : ops) {
+        op.at("parameters").erase("multiple_step_downs");
+    }
+    const Project older = projectFromJson(doc);
+    for (const Operation& op : older.setups.front().operations) {
+        CHECK(op.parameters.at("multiple_step_downs") == true);
+    }
+    // Operations without the option (drilling) are left alone.
+    const Operation& drill = older.setups.at(1).operations.front();
+    CHECK(drill.type == "drill");
+    CHECK_FALSE(drill.parameters.contains("multiple_step_downs"));
+}
+
 TEST_CASE("older files' plunge feed shares become feed rates", "[document][io]") {
     Project p = testing::sampleProject();
     Json doc = toJson(p);

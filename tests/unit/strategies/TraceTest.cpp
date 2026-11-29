@@ -372,17 +372,20 @@ TEST_CASE("trace parameters: what does not apply does not count", "[strategies][
     tooling::CuttingPreset preset;
     preset.axialDepth = 0.4;
     preset.rampAngle = degToRad(7.0);
-    SECTION("defaults: on the line, plunging, the preset's step down") {
+    SECTION("defaults: on the line, plunging, the full depth at once") {
         const TraceParams p = traceParams(Json::object(), &preset);
         CHECK(p.side == TraceSide::On);
         CHECK(p.entry == EntryKind::Plunge);
         CHECK(p.depth > 0.0);
-        CHECK(p.stepDown == 0.4);
+        CHECK(p.stepDown == 0.0);
+        CHECK(traceParams(Json{{"multiple_step_downs", true}}, &preset).stepDown == 0.4);
     }
     SECTION("no depth needs no step down; with one, a preset without ap is refused") {
         tooling::CuttingPreset none;
-        CHECK_NOTHROW(traceParams(Json{{"depth", 0.0}}, &none));
-        CHECK_THROWS_AS(traceParams(Json{{"depth", 1.0}}, &none), Error);
+        CHECK_NOTHROW(traceParams(Json{{"depth", 0.0}, {"multiple_step_downs", true}}, &none));
+        CHECK_THROWS_AS(traceParams(Json{{"depth", 1.0}, {"multiple_step_downs", true}}, &none),
+                        Error);
+        CHECK_NOTHROW(traceParams(Json{{"depth", 1.0}}, &none)); // one level
     }
     SECTION("an offset and passes count only beside the line") {
         const Json on{{"offset", 3.0}, {"passes", 4}};

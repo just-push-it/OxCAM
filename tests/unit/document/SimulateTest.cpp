@@ -96,9 +96,9 @@ TEST_CASE("simulate the block fixture: face, pocket and contour", "[document][si
             p.findSetup(setupId)->operations.push_back(op);
         };
         add("facing", {}, Json::object());
-        add("pocket2d", {faceAtHeight(doc, modelId, kHeight - kPocketDepth)}, Json::object(),
-            testing::stepDown(5.0));
-        add("contour2d", {faceAtHeight(doc, modelId, 0.0)}, Json::object(),
+        add("pocket2d", {faceAtHeight(doc, modelId, kHeight - kPocketDepth)},
+            Json{{"multiple_step_downs", true}}, testing::stepDown(5.0));
+        add("contour2d", {faceAtHeight(doc, modelId, 0.0)}, Json{{"multiple_step_downs", true}},
             testing::stepDown(10.0));
     });
 
@@ -172,7 +172,10 @@ TEST_CASE("contour tabs stand in the simulated stock", "[document][simulate][tab
             op.toolId = tool.id;
             op.presetId = tool.presets.front().id;
             op.geometry = {faceAtHeight(doc, modelId, 0.0)};
-            op.parameters = Json{{"tabs", tabs}, {"tab_width", 5.0}, {"tab_height", 3.0}};
+            op.parameters = Json{{"tabs", tabs},
+                                 {"tab_width", 5.0},
+                                 {"tab_height", 3.0},
+                                 {"multiple_step_downs", true}};
             op.presetOverrides = testing::stepDown(10.0);
             p.findSetup(setupId)->operations.push_back(op);
         }
@@ -264,12 +267,14 @@ TEST_CASE("rest pocketing clears what a larger tool left", "[document][simulate]
         };
         const ShapeRef floor = faceAtHeight(doc, modelId, kHeight - kPocketDepth);
         add("Face", "facing", face, {}, Json::object());
-        add("Rough", "pocket2d", big, {floor}, Json::object(), testing::stepDown(5.0));
-        restId =
-            add("Rest", "pocket2d", small, {floor},
-                Json{{"rest_machining", true}, {"rest_resolution", 0.2}}, testing::stepDown(5.0));
-        add("Profile", "contour2d", face, {faceAtHeight(doc, modelId, 0.0)}, Json::object(),
-            testing::stepDown(10.0));
+        add("Rough", "pocket2d", big, {floor}, Json{{"multiple_step_downs", true}},
+            testing::stepDown(5.0));
+        restId = add(
+            "Rest", "pocket2d", small, {floor},
+            Json{{"rest_machining", true}, {"rest_resolution", 0.2}, {"multiple_step_downs", true}},
+            testing::stepDown(5.0));
+        add("Profile", "contour2d", face, {faceAtHeight(doc, modelId, 0.0)},
+            Json{{"multiple_step_downs", true}}, testing::stepDown(10.0));
     });
     const Setup& setup = *doc.project().findSetup(setupId);
     const Operation& restOp = *doc.project().findOperation(restId);
