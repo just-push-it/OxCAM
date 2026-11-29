@@ -99,8 +99,6 @@ struct Scenario {
     double stepoverRatio = 0.25;
     /// The part's footprint as polygons, for the replay (material = stock less this).
     geom2d::Regions footprint;
-    /// Material the limit does not let the tool take is left, and reported.
-    bool tooNarrow = false;
 };
 
 struct Metrics {
@@ -393,10 +391,10 @@ std::vector<Scenario> scenarios() {
                    },
                    box(-24, -16, 24, 16), -26, 26, -18, 18, 6.0, 0.3,
                    geom2d::unite(box(-16.8, -9, -4.8, 9), box(4.8, -9, 16.8, 9), {0.001})});
-    // The same at 1.3 D: the tool's centre has a millimetre to move across the channel, and any
-    // way into it is close to a full slot. The channel is left and reported, not slotted.
+    // The same at 1.3 D: the tool's centre has a millimetre to move across the channel; it is
+    // taken in slices across it, within the limit.
     {
-        Scenario s{"two bosses, a 1.3 D gap (too narrow)",
+        Scenario s{"two bosses, a 1.3 D gap",
                    [](double x, double y) {
                        return (std::abs(x + 9.9) <= 6.0 && std::abs(y) <= 9.0) ||
                               (std::abs(x - 9.9) <= 6.0 && std::abs(y) <= 9.0);
@@ -409,7 +407,6 @@ std::vector<Scenario> scenarios() {
                    6.0,
                    0.3,
                    geom2d::unite(box(-15.9, -9, -3.9, 9), box(3.9, -9, 15.9, 9), {0.001})};
-        s.tooNarrow = true;
         all.push_back(std::move(s));
     }
     return all;
@@ -458,8 +455,16 @@ Run run(const Scenario& s, bool constantEngagement) {
         geom2d::subtract(everywhere, geom2d::offset(grownPart, r + 0.25, clip), clip);
     const geom2d::Regions reach =
         geom2d::intersect(material, geom2d::offset(centres, r - 0.3, clip), clip);
+    // The engagement is replayed on the material a tool can touch at all (centred clear of the
+    // part as drawn): read on a ring outside the tool, material it can never touch (behind the
+    // walls of an acute corner, the strategy's allowance zone) added up to 15° along walls.
+    const geom2d::Regions touchable = geom2d::intersect(
+        material,
+        geom2d::offset(geom2d::subtract(everywhere, geom2d::offset(s.footprint, r, clip), clip), r,
+                       clip),
+        clip);
     const double ae = s.stepoverRatio * s.toolDiameter;
-    out.m = replay(out.tp, 5.0, material, reach, ext, r, engagementAngle(ae, r));
+    out.m = replay(out.tp, 5.0, touchable, reach, ext, r, engagementAngle(ae, r));
     out.m.seconds = seconds;
     draw(s, constantEngagement ? "constant" : "traced", out, material);
     return out;
@@ -549,16 +554,7 @@ TEST_CASE("constant-engagement clearing: never over the limit, nothing left with
             // or two more than the strategy measured.
             CHECK(r.m.largest <= limit + degToRad(3.0));
             CHECK(r.m.overLength < 1.0);
-            if (s.tooNarrow) {
-                // Left, and said so: the warning names where.
-                CHECK(r.m.reachLeft > 2.0);
-                CHECK(std::any_of(r.tp.warnings.begin(), r.tp.warnings.end(),
-                                  [](const std::string& w) {
-                                      return w.find("could not take") != std::string::npos;
-                                  }));
-            } else {
-                CHECK(r.m.reachLeft < 2.0);
-            }
+            CHECK(r.m.reachLeft < 2.0);
         }
     }
 }
