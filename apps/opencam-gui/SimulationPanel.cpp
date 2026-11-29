@@ -39,6 +39,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <mutex>
+#include <set>
 #include <tuple>
 
 namespace ocam::gui {
@@ -2126,6 +2127,43 @@ void SimulationPanel::markStale() {
     if (sim_ && !stale_) {
         stale_ = true;
         updateStatus();
+    }
+}
+
+void SimulationPanel::forgetSimulations(const Uuid& setupId) {
+    auto doc = snapshot_();
+    if (!doc) {
+        return;
+    }
+    std::set<Uuid> affected{setupId};
+    for (const document::Setup& s : doc->project().setups) {
+        const std::vector<const document::Setup*> sources =
+            document::stockSources(doc->project(), s);
+        if (std::any_of(sources.begin(), sources.end(),
+                        [&](const document::Setup* from) { return from->id == setupId; })) {
+            affected.insert(s.id);
+        }
+    }
+    for (const Uuid& id : affected) {
+        if (const document::Setup* s = doc->project().findSetup(id)) {
+            const std::filesystem::path file =
+                simulationCacheFile(document::simulationInputKey(*doc, *s, baseOptions()));
+            std::error_code ec;
+            if (!file.empty()) {
+                std::filesystem::remove(file, ec);
+            }
+        }
+    }
+    std::erase_if(recent_, [&](const Recent& r) { return affected.contains(r.setupId); });
+    if (simRunning_ && affected.contains(simRunSetup_)) {
+        cancelSimulation();
+    }
+    if (prepareRunning_ && affected.contains(prepareSetup_) && prepareCancel_) {
+        prepareCancel_->requestCancel();
+    }
+    if (sim_ && affected.contains(sim_->setupId)) {
+        simKey_.clear(); // no longer valid: Simulate works it out again
+        markStale();
     }
 }
 

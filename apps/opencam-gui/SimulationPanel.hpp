@@ -74,6 +74,11 @@ public:
     bool preparing() const noexcept { return prepareRunning_ || !prepareQueue_.empty(); }
     /// The document changed: the shown simulation may no longer match it.
     void markStale();
+    /// The setup's toolpaths are being generated again (Regenerate Toolpaths): forgets its
+    /// simulations, and those of the setups whose stock comes from it, here and in the local
+    /// cache. Their key is the toolpaths' input keys, which do not change between builds, so
+    /// they would replay the toolpaths generated before.
+    void forgetSimulations(const Uuid& setupId);
     /// Removes the simulation from the view.
     void closeSimulation();
     /// Shows the end of the last operation with the comparison colours.

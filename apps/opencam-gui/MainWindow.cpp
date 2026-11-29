@@ -31,6 +31,7 @@
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/document/ToolpathCache.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Version.hpp>
@@ -2036,8 +2037,13 @@ void MainWindow::duplicateOperation(const Uuid& operationId) {
 void MainWindow::regenerateToolpaths(const Uuid& setupId) {
     if (const document::Setup* s = doc_->project().findSetup(setupId)) {
         for (const auto& op : s->operations) {
-            toolpaths_.erase(op.id); // the cache key no longer matches: regenerate
+            // Generated again, not looked up: the document's cache (and the one saved with the
+            // project) holds the toolpath under the same key, and handed it back unchanged.
+            doc_->toolpathCache().forget(op.id);
+            toolpaths_.erase(op.id);
         }
+        // So are the simulations, kept under the same keys: they replayed the old toolpaths.
+        simPanel_->forgetSimulations(setupId);
     }
     updateToolpaths();
     refreshToolpathDisplay();

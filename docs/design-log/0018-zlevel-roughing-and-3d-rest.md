@@ -124,9 +124,10 @@ grid cell), each with its own approach, lead-in and link, four passes in a row; 
 pass had taken all there was along a piece, the rest of the piece was entered again from the
 air, a little further along each time, six times, each entry cutting nothing. Now pieces a pass
 leaves thinner than a cell throughout are dropped from what the next passes chase, and a piece
-is left as soon as no point along the rest of it touches material. A level's own material is
+is left as soon as no point along the rest of it touches material. A level's own material was
 kept whole however thin: a fine level's stair on a steep round is a film from the start (two
-cells, as for the leftover report, dropped two of the rounded edge test's fine levels). On the part the rough went from 1641 to 1379 moves and 259 s to 237 s,
+cells, as for the leftover report, dropped two of the rounded edge test's fine levels). Since
+2026-11-29 a level's own films (under one cell) are dropped too (below). On the part the rough went from 1641 to 1379 moves and 259 s to 237 s,
 with the corners cut in three passes and two entries.
 
 **Passes parallel to the part** (2026-11-28). On the same part the passes around the outside
@@ -154,8 +155,9 @@ Four more changes go with it:
   which a loop along the wall cannot enter within the limit) the level goes on with the passes
   along the material, which take it from its open side.
 - Pieces left between passes smaller than half the tool radius squared (the reportLeftover
-  threshold: the wedges an inside corner keeps for finishing) are no longer chased: four passes
-  of entries crossing a corner's finished passes went after a few square millimetres.
+  threshold: the wedges an inside corner keeps for finishing) were no longer chased: four passes
+  of entries crossing a corner's finished passes went after a few square millimetres. Taken
+  back on 2026-11-29 (below): such a wedge stood the full height of its level's slab.
 - A path ends a step past its last cut (it ran up to two stepovers on into the clear), and a
   link at depth, given the tool's heading and the lead-in's, is an arc, a straight and an arc
   tangent to both (half a tool radius, else a quarter; no turn past a half circle; at most a
@@ -179,6 +181,35 @@ sharp corners (more entries from the air, 1712 moves against 1343) and the loops
 (one loop a pass: 1889 moves, 293 s): the loops go all the way round the part where the old
 passes took the thin sides in one pass along the stock's edge, and the links at depth are
 longer. The maintainer chose this version in the GUI.
+
+**Corners in one sweep** (2026-11-29). The maintainer still saw stock left in the titanium
+part's corners, each corner cut differently, and short strokes in and out of them: "just run the
+tool along the contour". Five causes, each fixed where it was:
+- The small-piece rule above dropped a wedge under half the tool radius squared that stood the
+  full height of its level's slab against the wall (10.5 mm in the corners). Only films (thinner
+  than a cell throughout) are dropped now, as before that rule.
+- The last loop ran on the area's very edge, where clipping to the area dropped it or cut it into
+  scraps, and the band along the wall went to the passes along the material. It now runs a cell
+  and a half inside the edge, as the wall passes do (`depth` is measured to there).
+- On a pass the tracer turned at most 25 degrees a step, so at a sharp corner of the wall every
+  way it could turn ran into the wall: the path ended there and the rest was entered again past
+  the corner (in and out, a feed back to the material and a lift). On the pass, its own corners
+  are now followed however sharp (the engagement and the area are still checked). Smoothing
+  leaves the points taken on the pass where they are: it rounded the corner off again, and the
+  material in it went to passes that came back for it, each rounding it off the same way.
+- A pass that took no more than a film along its way (under half a cell thick on average over
+  its length, links and lead-in included) counts as no progress: passes came back on the same
+  way up to five times, each for a hundredth of a square millimetre.
+- A level's own films are dropped too (above, they were kept whole): the flat's level just over
+  the floor of the lobes' notches had nothing but films 0.06 mm thick on average, each taken by
+  a plunge, a cut of one or two millimetres and a lift, in three corners of the four.
+
+A pass of loops still cannot go into a notch's inside corner within the limit: at the corner
+the tool stands in the band the loop before left along both walls. So each corner takes its
+loops, then one sweep along the wall from its open side through the corner. On the
+maintainer's project (31.75 mm step down) the rough went from 668 moves and 145 s to 530 and
+140 s, the four corners alike (38 to 42 moves each); with a 12.7 mm step down from 1254 moves
+and 249 s to 1043 and 246 s. What each corner's sweep leaves is under 0.1 mm².
 
 The dome's simulation test then found two rapids in the rest rough cutting 0.09 mm. The loops
 put entries right beside the part. There the approach height (the feed clearance over the top

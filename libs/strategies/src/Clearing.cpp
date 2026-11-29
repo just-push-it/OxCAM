@@ -541,20 +541,17 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
     // stay whole. What is dropped stays standing: it goes in the report (`uncut`), so the levels
     // under it keep their links and rapids clear of it.
     Regions dropped;
-    const auto dropFilms = [&](Regions regions) {
-        // And the wedges a pass leaves in an inside corner of the part, too small to matter at
-        // roughing (as reportLeftover has it): chased, each took an entry, a lead-in and a link
-        // of its own, pass after pass, crossing the corner's finished passes.
-        std::erase_if(regions, [&](const Region& piece) {
-            if (piece.area() < 0.5 * r * r) {
-                dropped.push_back(piece);
-                return true;
-            }
-            return false;
-        });
+    // (Not small pieces as such: a wedge under half the tool radius squared, dropped, stood the
+    // full height of the level's slab against the wall, 10.5 mm at the titanium part's corners,
+    // where the passes before happened to leave one.)
+    // `longest`: only films shorter than that (half the outline) are dropped.
+    const auto dropFilms = [&](Regions regions, double longest) {
         const Regions body =
             geom2d::offset(geom2d::offset(regions, -0.5 * cell, clip), 0.5 * cell, clip);
         std::erase_if(regions, [&](const Region& piece) {
+            if (0.5 * piece.outer.length() >= longest) {
+                return false;
+            }
             const geom2d::Aabb2 bp = piece.bounds();
             for (const Region& thick : body) {
                 const geom2d::Aabb2 bb = thick.bounds();
@@ -569,11 +566,16 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
         });
         return regions;
     };
-    // (The level's own material is kept whole, thin or not: a fine level's stair on a steep
-    // round is a film from the start, and taking it is what the level is for.)
+    // The level's own films too, when shorter than the tool is wide (the tool standing in one
+    // place covers one): a flat's level over the titanium part's walls had nothing but films 3
+    // to 5 mm long in the corners between its lobes, 0.06 mm thick on average, each taken by a
+    // plunge, a cut a millimetre or two long and a lift (and three corners of the four, by the
+    // noise in a film's thickness). Longer ones stay: a fine level's stair on a steep round is
+    // a film from the start, a ring round the part, and taking it is what the level is for.
     Regions remaining = geom2d::subtract(
         geom2d::intersect(in.material, geom2d::offset(whole, r, clip), clip), partMaterial, clip);
     std::erase_if(remaining, [](const Region& piece) { return piece.area() < 1e-3; });
+    remaining = dropFilms(std::move(remaining), 2.0 * r);
     if (remaining.empty()) {
         report.uncut = dropped;
         return report;
@@ -810,7 +812,7 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
             for (Region& strip : geom2d::subtract(remaining, opened, clip)) {
                 dropped.push_back(std::move(strip));
             }
-            remaining = dropFilms(opened);
+            remaining = dropFilms(opened, std::numeric_limits<double>::infinity());
             cutPaths.clear();
         }
         if (remaining.empty()) {
@@ -887,9 +889,14 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
                 // The loops left to the part evenly apart (the pass's own cut a stepover less a
                 // cell at most, as the passes along the material): a loop taking what a stepover
                 // short of the piece's depth left went all the way round the part for a sliver.
-                // (The material reaches the part, a tool radius inside `forbidden`.)
+                // (The material reaches the part, a tool radius inside `forbidden`.) The last
+                // loop runs along the wall a cell and a half inside the area, as the wall passes
+                // do: on the area's very edge, clipping to the area dropped it or cut it into
+                // scraps, and the band it should have taken along the wall was left to passes
+                // along the material, in short stuck pieces (the titanium part's corners).
                 const double most = ae - cell;
-                const double depth = hi + r;
+                const double wallInset = 1.5 * cell;
+                const double depth = hi + r - wallInset;
                 const int count = static_cast<int>(std::ceil(depth / most - 1e-6));
                 const double width = depth / count;
                 // All of them at once: where the piece has corners apart (the stock's corners
@@ -1176,6 +1183,8 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
             };
             struct Trace {
                 std::vector<Vec2> actual;
+                /// Per point of `actual`: taken on the pass itself (smoothing leaves it there).
+                std::vector<bool> exact;
                 std::size_t seg = 0;
                 bool arrived = false;
                 bool cut = false;         ///< The tool met material somewhere along it.
@@ -1189,6 +1198,7 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
                                    const std::optional<Vec2>& from) {
                 Trace out;
                 out.actual.push_back(start);
+                out.exact.push_back(false);
                 Vec2 a = start;
                 std::size_t seg = i;
                 {
@@ -1239,11 +1249,21 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
                     const Vec2 desired =
                         (aim - a).norm() > 1e-9 ? Vec2((aim - a).normalized()) : tangentAt(target);
                     std::optional<Vec2> next;
+                    bool exactly = false;
+                    // On the pass, its own corners are followed however sharp: the turn limit
+                    // keeps a tool held off the pass from zigzagging, but on it, held to 25
+                    // degrees a step at a corner of the wall, every way the tool could turn ran
+                    // into the wall and the path ended there, to be entered again past the
+                    // corner (in and out, a feed back to the material and a lift, at each
+                    // corner of the titanium part).
+                    const bool onIt = lateral < 0.5 * ds;
                     if (!leadingIn && toPass.norm() > 0.25 * ds && toPass.norm() <= 1.5 * ds &&
                         allowed.at(onPass) && moveWithin(a, onPass) &&
-                        (turnLimited(toPass.normalized(), previous) - toPass.normalized()).norm() <
-                            1e-9) {
+                        (onIt ||
+                         (turnLimited(toPass.normalized(), previous) - toPass.normalized()).norm() <
+                             1e-9)) {
                         next = onPass;
+                        exactly = true;
                     } else {
                         next = step(a, desired, normalAt(target), previous);
                     }
@@ -1278,6 +1298,7 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
                     travelled += ds;
                     grid.clearDisk(*next, r, log);
                     out.actual.push_back(*next);
+                    out.exact.push_back(exactly);
                     a = *next;
                     // Leading in, the tool's place along the pass stays the start: the nearest
                     // part of the pass may be a later one, across the area (a loop around the
@@ -1323,8 +1344,10 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
             // material as it was before the path was cut; the path is then cut for real.
             // Headings come in steps of 2.5 degrees, and a pass held off by the limit follows
             // the bumps of the material edge the pass before it left: smoothing here keeps
-            // the bumps from growing pass to pass.
-            const auto smoothAndCut = [&](std::vector<Vec2> pts) {
+            // the bumps from growing pass to pass. Points taken on the pass itself stay: smoothed,
+            // a corner of the wall followed exactly was rounded off again, and the material in
+            // it left to passes that came back for it, each rounding it off the same way.
+            const auto smoothAndCut = [&](std::vector<Vec2> pts, const std::vector<bool>& exact) {
                 if (pts.size() >= 5) {
                     std::vector<Vec2> smoothed = pts;
                     for (std::size_t k = 2; k + 2 < pts.size(); ++k) {
@@ -1333,7 +1356,8 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
                     }
                     // Checked and cut in order, so each point sees the cut before it.
                     for (std::size_t k = 1; k < pts.size(); ++k) {
-                        const Vec2 q = k + 2 < pts.size() && k >= 2 ? smoothed[k] : pts[k];
+                        const Vec2 q =
+                            k + 2 < pts.size() && k >= 2 && !exact[k] ? smoothed[k] : pts[k];
                         const Vec2 dir = (q - pts[k - 1]).norm() > 1e-9
                                              ? Vec2((q - pts[k - 1]).normalized())
                                              : Vec2(1.0, 0.0);
@@ -1356,8 +1380,9 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
                 // the link, which now turns the tool round from where it leaves the material.
                 if (t.cut && t.lastCut + 2 < t.actual.size()) {
                     t.actual.resize(t.lastCut + 2);
+                    t.exact.resize(t.lastCut + 2);
                 }
-                t.actual = smoothAndCut(std::move(t.actual));
+                t.actual = smoothAndCut(std::move(t.actual), t.exact);
                 heading.reset();
                 if (t.actual.size() >= 2) {
                     // The way to the material (the lead-in) is shown and posted as such.
@@ -1478,9 +1503,18 @@ ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, con
             std::fprintf(stderr, "DBG pass %d worst accepted engagement %.1f deg (limit %.1f)\n",
                          pass, radToDeg(worstAccepted), radToDeg(thetaMax));
         }
-        // No progress (material the passes cannot take): stop rather than loop forever.
+        // No progress (material the passes cannot take): stop rather than loop forever. A pass
+        // that took no more than a film along its way (under half a cell thick on average) made
+        // none either: passes at the titanium part's corners came back again and again on
+        // the same way for what the one before could not reach, each taking a hundredth of a
+        // square millimetre.
         const Regions after = geom2d::subtract(remaining, geom2d::sweep(cutPaths, r, clip), clip);
-        if (areaBefore - geom2d::totalArea(after) < 1e-3) {
+        double cutLength = 0.0;
+        for (const auto& path : cutPaths) {
+            cutLength += pathLength(path);
+        }
+        const double taken = areaBefore - geom2d::totalArea(after);
+        if (taken < 1e-3 || (pass > 0 && taken < 0.5 * cell * cutLength)) {
             if (byLoops) {
                 byLoops = false;
                 continue;

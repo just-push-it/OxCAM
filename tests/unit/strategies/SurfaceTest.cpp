@@ -707,7 +707,10 @@ TEST_CASE("Z-level roughing takes the stairs off a rounded edge with fine levels
     INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
     CHECK(tp.warnings.empty());
     const auto zs = between(tp);
-    CHECK(zs.size() >= 5); // fine levels down the round (those above it have nothing)
+    // Fine levels down the round (those above it have nothing). On the round's steep foot the
+    // bands of the levels at 5 and 6 are films under a grid cell (0.09 mm), in short pieces on
+    // this mesh, and are not chased, as films anywhere else.
+    CHECK(zs.size() >= 4);
     // At each fine level the tool comes as close to the round as its allowance lets it: the
     // stair left there is the fine step at most.
     for (const double z : zs) {
