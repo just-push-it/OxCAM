@@ -91,6 +91,11 @@ void ToolpathCache::clear() {
     entries_.clear();
 }
 
+void ToolpathCache::forget(const Uuid& operationId) {
+    const std::scoped_lock lock(mutex_);
+    entries_.erase(operationId);
+}
+
 Json ToolpathCache::toJson(const std::map<Uuid, std::string>& current) const {
     Json entries = Json::array();
     for (const auto& [id, key] : current) {

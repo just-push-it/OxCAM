@@ -39,6 +39,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <mutex>
+#include <set>
 #include <tuple>
 
 namespace ocam::gui {
@@ -59,6 +60,13 @@ std::filesystem::path simulationCacheDir() {
     return std::filesystem::path(base.toStdU16String()) / "simulations";
 }
 
+/// Raised when toolpaths are generated again (forgetSimulations): simulations begun before are
+/// of the old toolpaths, and are neither kept nor written to the cache.
+std::atomic<std::uint64_t> simulationEpoch{0};
+/// Held while a simulation is written to the cache and while the cache is emptied, so a write
+/// checked against the epoch cannot land after the cache was emptied.
+std::mutex simulationCacheMutex;
+
 /// The cache's size limit: the least recently used simulations go beyond it.
 constexpr std::uintmax_t kSimulationCacheBytes = 4ULL * 1024 * 1024 * 1024;
 
@@ -68,11 +76,13 @@ std::filesystem::path simulationCacheFile(const std::string& key) {
 }
 
 /// A whole setup's simulation: read from the cache file when it holds this key, else simulated
-/// and written there (`file` empty: no cache). Runs on a worker thread.
+/// and written there (`file` empty: no cache) unless the toolpaths were generated again since
+/// `epoch`. Runs on a worker thread.
 std::shared_ptr<const document::SetupSimulation>
 simulateOrRead(const document::Document& doc, const Uuid& setupId,
                const document::SimulationOptions& options, const std::string& key,
-               const std::filesystem::path& file, CancelToken& cancel, ProgressSink& progress) {
+               const std::filesystem::path& file, std::uint64_t epoch, CancelToken& cancel,
+               ProgressSink& progress) {
     namespace fs = std::filesystem;
     const document::Setup* setup = doc.project().findSetup(setupId);
     std::error_code ec;
@@ -90,11 +100,14 @@ simulateOrRead(const document::Document& doc, const Uuid& setupId,
     auto sim = std::make_shared<const document::SetupSimulation>(
         document::simulateSetup(doc, setupId, options, cancel, progress));
     if (!file.empty()) {
-        try {
-            fs::create_directories(file.parent_path(), ec);
-            writeFileAtomic(file, document::encodeSimulation(*sim, key));
-        } catch (const std::exception&) {
-            // a full disk or a read-only folder: just not cached
+        const std::scoped_lock lock(simulationCacheMutex);
+        if (simulationEpoch.load() == epoch) {
+            try {
+                fs::create_directories(file.parent_path(), ec);
+                writeFileAtomic(file, document::encodeSimulation(*sim, key));
+            } catch (const std::exception&) {
+                // a full disk or a read-only folder: just not cached
+            }
         }
     }
     return sim;
@@ -110,8 +123,19 @@ public:
     using Result = std::shared_ptr<const document::SetupSimulation>;
     using Compute = std::function<Result(CancelToken&, ProgressSink&)>;
 
-    Result run(const std::string& key, const Compute& compute, CancelToken& cancel,
-               ProgressSink& progress) {
+    /// The runs in flight are no longer joined: a run asked for from now on starts afresh
+    /// (those running finish for whoever already waits on them).
+    void forgetAll() {
+        std::lock_guard lock(mutex_);
+        entries_.clear();
+    }
+
+    /// Runs `compute` for `key`, or waits for the run of it begun in the same epoch
+    /// (simulationEpoch at the caller's start): a run begun before the toolpaths were
+    /// generated again is never joined, even when it registers after forgetAll().
+    Result run(const std::string& inputKey, std::uint64_t epoch, const Compute& compute,
+               CancelToken& cancel, ProgressSink& progress) {
+        const std::string key = inputKey + '#' + std::to_string(epoch);
         for (;;) {
             std::shared_ptr<Entry> entry;
             bool mine = false;
@@ -273,6 +297,7 @@ toolpathsFrom(ToolpathMap paths) {
 /// their recent whole simulations and the GUI's toolpaths. `simulated` collects the ones worked
 /// out on the way.
 struct StockSourceContext {
+    std::uint64_t epoch = 0; ///< simulationEpoch when the simulation began
     std::shared_ptr<const document::Document> doc;
     std::shared_ptr<InFlightSimulations> inFlight;
     std::vector<std::pair<std::string, std::shared_ptr<const document::SetupSimulation>>> recent;
@@ -305,10 +330,10 @@ void useStockSources(document::SimulationOptions& options,
             }
         }
         auto sim = context->inFlight->run(
-            key,
+            key, context->epoch,
             [&](CancelToken& c, ProgressSink& p) {
-                return simulateOrRead(*context->doc, source.id, o, key, simulationCacheFile(key), c,
-                                      p);
+                return simulateOrRead(*context->doc, source.id, o, key, simulationCacheFile(key),
+                                      context->epoch, c, p);
             },
             cancel, progress);
         std::lock_guard lock(context->mutex);
@@ -745,13 +770,13 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
         lastOperation ? std::filesystem::path() : simulationCacheFile(key);
     runInBackground(
         [doc, setupId, options, cancel, result, progressValue, key, cacheFile, inFlight = inFlight_,
-         whole = !lastOperation] {
+         whole = !lastOperation, epoch = context->epoch] {
             try {
                 AtomicProgress progress(progressValue);
                 auto compute = [&](CancelToken& c, ProgressSink& p) {
-                    return simulateOrRead(*doc, setupId, options, key, cacheFile, c, p);
+                    return simulateOrRead(*doc, setupId, options, key, cacheFile, epoch, c, p);
                 };
-                result->sim = whole ? inFlight->run(key, compute, *cancel, progress)
+                result->sim = whole ? inFlight->run(key, epoch, compute, *cancel, progress)
                                     : compute(*cancel, progress);
             } catch (const OperationCancelled&) {
                 // superseded or cancelled
@@ -763,6 +788,9 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
             rememberSources(*context);
             if (cancel != simCancel_) {
                 return; // superseded by a newer run
+            }
+            if (forgottenSince(setupId, context->epoch)) {
+                result->sim.reset(); // of toolpaths generated again since
             }
             if (result->sim) {
                 remember({setupId, lastOperation, key, result->sim});
@@ -799,6 +827,7 @@ SimulationPanel::simulationOptions(const std::shared_ptr<const document::Documen
         }
     }
     context = std::make_shared<StockSourceContext>();
+    context->epoch = simulationEpoch.load();
     context->doc = doc;
     context->inFlight = inFlight_;
     const std::vector<const document::Setup*> sources =
@@ -821,6 +850,10 @@ SimulationPanel::simulationOptions(const std::shared_ptr<const document::Documen
 
 void SimulationPanel::rememberSources(StockSourceContext& context) {
     std::lock_guard lock(context.mutex);
+    if (context.epoch != simulationEpoch.load()) {
+        context.simulated.clear(); // begun before toolpaths were generated again
+        return;
+    }
     for (auto& [setupId, key, sim] : context.simulated) {
         if (sim) {
             remember({setupId, std::nullopt, key, sim});
@@ -883,13 +916,14 @@ void SimulationPanel::startNextPrepare() {
         const std::filesystem::path cacheFile = simulationCacheFile(key);
         runInBackground(
             [doc, setupId, options, cancel, result, progressValue, key, cacheFile,
-             inFlight = inFlight_] {
+             inFlight = inFlight_, epoch = context->epoch] {
                 try {
                     AtomicProgress progress(progressValue);
                     result->sim = inFlight->run(
-                        key,
+                        key, epoch,
                         [&](CancelToken& c, ProgressSink& p) {
-                            return simulateOrRead(*doc, setupId, options, key, cacheFile, c, p);
+                            return simulateOrRead(*doc, setupId, options, key, cacheFile, epoch, c,
+                                                  p);
                         },
                         *cancel, progress);
                 } catch (const std::exception&) {
@@ -902,6 +936,9 @@ void SimulationPanel::startNextPrepare() {
                     return;
                 }
                 prepareRunning_ = false;
+                if (forgottenSince(setupId, context->epoch)) {
+                    result->sim.reset(); // of toolpaths generated again since
+                }
                 if (result->sim) {
                     remember({setupId, std::nullopt, key, result->sim});
                 }
@@ -2127,6 +2164,60 @@ void SimulationPanel::markStale() {
         stale_ = true;
         updateStatus();
     }
+}
+
+void SimulationPanel::forgetSimulations(const Uuid& setupId) {
+    auto doc = snapshot_();
+    if (!doc) {
+        return;
+    }
+    std::set<Uuid> affected{setupId};
+    for (const document::Setup& s : doc->project().setups) {
+        const std::vector<const document::Setup*> sources =
+            document::stockSources(doc->project(), s);
+        if (std::any_of(sources.begin(), sources.end(),
+                        [&](const document::Setup* from) { return from->id == setupId; })) {
+            affected.insert(s.id);
+        }
+    }
+    // The whole local cache goes: its files are named by key alone, so one setup's under other
+    // options (another resolution) cannot be told apart, and what made the toolpaths come out
+    // differently (a build that cuts differently under the same revision) holds for every
+    // simulation in it. Simulations begun before are not kept or written (the epoch).
+    std::uint64_t epoch = 0;
+    {
+        const std::scoped_lock lock(simulationCacheMutex);
+        epoch = ++simulationEpoch;
+        const std::filesystem::path dir = simulationCacheDir();
+        std::error_code ec;
+        if (!dir.empty() && std::filesystem::is_directory(dir, ec)) {
+            for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+                if (entry.path().extension() == ".oxsim") {
+                    std::filesystem::remove(entry.path(), ec);
+                }
+            }
+        }
+    }
+    for (const Uuid& id : affected) {
+        forgottenAt_[id] = epoch;
+    }
+    inFlight_->forgetAll();
+    std::erase_if(recent_, [&](const Recent& r) { return affected.contains(r.setupId); });
+    if (simRunning_ && affected.contains(simRunSetup_)) {
+        cancelSimulation();
+    }
+    if (prepareRunning_ && affected.contains(prepareSetup_) && prepareCancel_) {
+        prepareCancel_->requestCancel();
+    }
+    if (sim_ && affected.contains(sim_->setupId)) {
+        simKey_.clear(); // no longer valid: Simulate works it out again
+        markStale();
+    }
+}
+
+bool SimulationPanel::forgottenSince(const Uuid& setupId, std::uint64_t epoch) const {
+    const auto it = forgottenAt_.find(setupId);
+    return it != forgottenAt_.end() && it->second > epoch;
 }
 
 bool SimulationPanel::simulationValid(const document::Document& doc,

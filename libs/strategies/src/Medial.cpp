@@ -364,13 +364,22 @@ ClearingReport clearLevelMedial(toolpath::PathBuilder& b, const LevelClearing& i
         report.cutAnything = true;
         dumpPath('T', pts);
     };
+    // The strips the noise opening takes out of `remaining` without a cut, less what later cuts
+    // sweep: they stand (ClearingReport::uncut).
+    Regions discarded;
     const auto settle = [&] {
         if (cutPaths.empty()) {
             return;
         }
-        remaining = geom2d::subtract(remaining, geom2d::sweep(cutPaths, r, clip), clip);
+        const Regions swept = geom2d::sweep(cutPaths, r, clip);
+        remaining = geom2d::subtract(remaining, swept, clip);
+        if (!discarded.empty()) {
+            discarded = geom2d::subtract(discarded, swept, clip);
+        }
         cutPaths.clear();
-        remaining = geom2d::offset(geom2d::offset(remaining, -noise, clip), noise, clip);
+        const Regions opened = geom2d::offset(geom2d::offset(remaining, -noise, clip), noise, clip);
+        discarded = geom2d::unite(discarded, geom2d::subtract(remaining, opened, clip), clip);
+        remaining = opened;
         std::erase_if(remaining, [](const Region& piece) { return piece.area() < 1e-3; });
         const double eps = std::min(0.01, 0.25 * cell);
         for (Region& region : remaining) {
@@ -1240,6 +1249,9 @@ ClearingReport clearLevelMedial(toolpath::PathBuilder& b, const LevelClearing& i
     if (!report.leftover.empty()) {
         ++report.stalled;
     }
+    // All of it stands, reported or not (the pieces no helix fits in, too): the levels under
+    // it keep clear of it.
+    report.uncut = geom2d::unite(remaining, discarded, clip);
     return report;
 }
 

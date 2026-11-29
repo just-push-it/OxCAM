@@ -176,8 +176,11 @@ struct ZLevelRoughParams {
     /// With `material`: material within this distance outside the part and its allowance is
     /// ignored (the in-process stock's ray spacing: its cells reach past the true surface).
     double materialSlack = 0.0;
-    /// Spaces the levels so one lands on each flat area (its height plus the Z allowance), so
-    /// flats keep just the allowance.
+    /// Adds a partial level at each flat area (its height plus the Z allowance) that no
+    /// step-down level lands on, so flats keep just the allowance. Like a fine level it takes
+    /// what the step-down level under it cannot reach: the stock over the flat, and at that
+    /// height the stair beside sloped walls. The step-down levels stay where the step down
+    /// puts them.
     bool flatAreaLevels = true;
     /// Cut each area (the pieces of material standing over one another through the levels)
     /// through all its levels before the next, instead of level by level.

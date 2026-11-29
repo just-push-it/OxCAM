@@ -99,6 +99,137 @@ fine levels take the top edge's radius down to stairs of 1.18 mm (3400 mm³ more
 1/2", which the contour and flat operations no longer have to take; 112 s to 147 s of
 cutting); the 1/4" rest at the same fine step finds nothing left to take.
 
+**Flat area levels** (`flat_levels`, on by default). A flat (a face facing up) between two
+step-down levels keeps up to a step down of stock over it. Each flat no step-down level lands
+on (or lies a hair under) gets a partial level at its height plus the Z allowance, built and
+ordered exactly like a fine level: it takes only what the level under it cannot reach (the stock
+over the flat, and at that height the stair beside sloped walls, as a fine level would), from
+the step-down level above in one go, entered from the air cleared beside it. The fine levels
+are spaced evenly between the step-down levels and the flats' (at most the fine step down
+apart, none a hair from a flat; dropping the fine level a hair from a flat left a gap of up to
+the merge window, 2% of the step down, over the fine step, and keeping it cost the
+maintainer's part 400 moves, a whole level beside each flat). The first version (2026-11-27 and before)
+split the range at every flat and spaced whole levels evenly in each part so that one landed on
+each flat. On the maintainer's part with a dozen flats (top face, pocket floors, ledges,
+counterbores) that gave a crowd of unevenly spaced levels, each cutting the whole area, none
+where the step down put them; the maintainer turned the option off and kept the stock over the
+top face instead. Now the step-down levels are the same with the option on or off.
+
+**No passes after nothing** (2026-11-27). On the maintainer's titanium part (1/2" end mill,
+6.35 mm stepover, rest roughing) every inside corner of the four corner notches showed a fan
+of short strokes, at the step-down levels and at the floor's level alike. Two causes in the
+open-area passes (Clearing.cpp): (1) after the body of a corner was cut, passes went on chasing
+films 0.06 to 0.1 mm thick along the notch's wall (under 1 mm² each, thinner than the 0.2 mm
+grid cell), each with its own approach, lead-in and link, four passes in a row; (2) once a
+pass had taken all there was along a piece, the rest of the piece was entered again from the
+air, a little further along each time, six times, each entry cutting nothing. Now pieces a pass
+leaves thinner than a cell throughout are dropped from what the next passes chase, and a piece
+is left as soon as no point along the rest of it touches material. A level's own material was
+kept whole however thin: a fine level's stair on a steep round is a film from the start (two
+cells, as for the leftover report, dropped two of the rounded edge test's fine levels). Since
+2026-11-29 a level's own films (under one cell) are dropped too (below). On the part the rough went from 1641 to 1379 moves and 259 s to 237 s,
+with the corners cut in three passes and two entries.
+
+**Passes parallel to the part** (2026-11-28). On the same part the passes around the outside
+were jagged: the maintainer asked for smooth passes and transitions there. The open-area passes
+followed the material's own outline a stepover in. After the first loop around the stock the
+material left around the part's outside was four lobes in the corners, and passes along their
+outlines followed every corner the passes before had left and the area's points at the part's
+inside corners, ended against the area's edge, and were each entered from the air with a
+straight lead and a straight link. Now each piece of material is cut along curves at a fixed
+distance from the part (`forbidden` offset outward, the offset of the finished part grown out),
+cut outside in: the piece's farthest material is found to a cell (by offsets, bisected), and
+the passes are spaced evenly between it and the part, at most a stepover less a cell apart (a
+loop a full stepover short of the depth went all the way round the part for a sliver). The
+far loops are the stock's corners, arcs around the part; nearer ones run all the way round it.
+A pass makes all of a piece's loops at once and the tool takes the nearest one that is ready:
+the tool on it, facing along it, is within half way between the limit and a slot everywhere
+(where the loop outside it is not cut yet the tool there is buried). So each corner is cut
+down to the part before the tool moves on to the next; one loop a pass went from corner to
+corner pass after pass, lifting between them (the test of a round boss in square stock
+staying down failed).
+Where no such curve reaches the piece (in a pocket, walls on all sides) the passes follow the
+material as before. The tracer, the engagement limit and the lead-ins are unchanged.
+Four more changes go with it:
+- When a pass of loops makes no way (the band along the part wrapped round an inside corner,
+  which a loop along the wall cannot enter within the limit) the level goes on with the passes
+  along the material, which take it from its open side.
+- Pieces left between passes smaller than half the tool radius squared (the reportLeftover
+  threshold: the wedges an inside corner keeps for finishing) were no longer chased: four passes
+  of entries crossing a corner's finished passes went after a few square millimetres. Taken
+  back on 2026-11-29 (below): such a wedge stood the full height of its level's slab.
+- A path ends a step past its last cut (it ran up to two stepovers on into the clear), and a
+  link at depth, given the tool's heading and the lead-in's, is an arc, a straight and an arc
+  tangent to both (half a tool radius, else a quarter; no turn past a half circle; at most a
+  half circle longer than the straight way) when that is clear, else straight as before. A
+  curve is checked as any link, and also kept in the area itself: `travel` holds centres over
+  a fine level's allowance, and a turn through it gouged the part in the fine-level test.
+- Links at depth go up to eight stepovers (four before): the passes all go one way (climb),
+  so the way back across a corner just cleared to the start of its next loop is 10 to 20 mm,
+  and at four the tool lifted there.
+- A loop clipped open (to the stock) is joined again at its own start point. Clipping cuts a
+  closed loop there too, so each loop round a boss came as two halves meeting at one point.
+  The tool cut one half to that point, then went straight on into the other half (the nearest
+  piece) before the loop outside it was cut there. On macOS (arm64: fused multiply-adds, its
+  own libm) the round-boss test went to 1.641 rad against a 1.621 limit; on Windows, with the
+  stock moved 0.2 mm, to 1.623. Joined, the worst over stock moves of ±0.4 mm is 1.536, and
+  the titanium part's rough went from 1529 moves and 254 s to 1479 moves and 244 s.
+
+Tried and dropped: rounding the passes' inside corners (no visible change), rounding the area's
+sharp corners (more entries from the air, 1712 moves against 1343) and the loops' inward bends
+(more moves). On the part the rough went from 1380 moves and 237 s to 1497 moves and 249 s
+(one loop a pass: 1889 moves, 293 s): the loops go all the way round the part where the old
+passes took the thin sides in one pass along the stock's edge, and the links at depth are
+longer. The maintainer chose this version in the GUI.
+
+**Corners in one sweep** (2026-11-29). The maintainer still saw stock left in the titanium
+part's corners, each corner cut differently, and short strokes in and out of them: "just run the
+tool along the contour". Five causes, each fixed where it was:
+- The small-piece rule above dropped a wedge under half the tool radius squared that stood the
+  full height of its level's slab against the wall (10.5 mm in the corners). Only films (thinner
+  than a cell throughout) are dropped now, as before that rule.
+- The last loop ran on the area's very edge, where clipping to the area dropped it or cut it into
+  scraps, and the band along the wall went to the passes along the material. It now runs a cell
+  and a half inside the edge, as the wall passes do (`depth` is measured to there).
+- On a pass the tracer turned at most 25 degrees a step, so at a sharp corner of the wall every
+  way it could turn ran into the wall: the path ended there and the rest was entered again past
+  the corner (in and out, a feed back to the material and a lift). On the pass, its own corners
+  are now followed however sharp (the engagement and the area are still checked). Smoothing
+  leaves the points taken on the pass where they are: it rounded the corner off again, and the
+  material in it went to passes that came back for it, each rounding it off the same way.
+- A pass that took no more than a film along its way (under half a cell thick on average over
+  its length, links and lead-in included) counts as no progress: passes came back on the same
+  way up to five times, each for a hundredth of a square millimetre.
+- A level's own films are dropped too (above, they were kept whole): the flat's level just over
+  the floor of the lobes' notches had nothing but films 0.06 mm thick on average, each taken by
+  a plunge, a cut of one or two millimetres and a lift, in three corners of the four.
+
+A pass of loops still cannot go into a notch's inside corner within the limit: at the corner
+the tool stands in the band the loop before left along both walls. So each corner takes its
+loops, then one sweep along the wall from its open side through the corner. On the
+maintainer's project (31.75 mm step down) the rough went from 668 moves and 145 s to 530 and
+140 s, the four corners alike (38 to 42 moves each); with a 12.7 mm step down from 1254 moves
+and 249 s to 1043 and 246 s. What each corner's sweep leaves is under 0.1 mm².
+
+The dome's simulation test then found two rapids in the rest rough cutting 0.09 mm. The loops
+put entries right beside the part. There the approach height (the feed clearance over the top
+of the level's column, the level above in rest roughing) lies under the stair the rough left
+over the part's allowance and the part zone's slack, which rest roughing counts as nobody's
+material. In rest roughing an entry or hop within the feed clearance of the allowance now comes
+down from the retract height (`nearPartZ`); 3D roughing from the stock is unchanged (its
+column tops are over everything). Two things go with it:
+- What a level leaves standing (the wedges and films dropped above, material the passes could
+  not take) is reported
+  (`ClearingReport::uncut`). It is not counted as cut, so the levels under it keep their links
+  and rapids clear of it.
+- An entry under material above the level (`overhead`, `standing`) is fed down from where the
+  tool is, not rapid to the feed clearance.
+The rest rough on the dome went from 1386 moves and 17 plunges to nearly three times as many
+of both (removing the same volume). The levels are
+the step down's evenly from the top (the flats no longer split them), so the rough's levels
+(2.818 mm apart) and the rest's (1 mm) no longer line up and nearly every rest level holds a
+ring of stair.
+
 The first version gave every fine level the whole band, one fine step deep each, top down. On
 the maintainer's second setup (the flange's back, rest roughing, 19 mm step down, extra levels
 at flat areas off, the fine step at its default) the 9 mm of stock over the back face lay in
@@ -425,6 +556,10 @@ lower bound z_min + lo(d_min) are skipped. X/Y rays and multi-span tools keep th
   air`:** a low round boss in a wide stock, one step-down level at the bottom, fine levels
   1 mm apart: only the fine level just above the face (and its allowance) cuts over the face,
   with no helix or ramp, from the stock and in rest roughing alike.
+- **Strategy test `Z-level roughing adds levels at flat areas`:** a boss whose top lies between
+  two step-down levels: with flat area levels the levels are the step-down ones plus one at
+  the boss top and its allowance, cutting only over the boss and entered from the air; without,
+  the step-down levels alone.
 - **Strategy test `Z-level roughing takes the stairs off a rounded edge with fine levels`:** a
   round boss with a radius of 6 on its top edge and a step down taller than the boss: without
   fine levels nothing is cut between the top and the base; with a fine step of 1 every fine
