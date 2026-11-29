@@ -122,11 +122,32 @@ struct Metrics {
     std::vector<Vec2> leftAt;
 };
 
+/// The engagement on `grid` at `c` facing `d`: the part of the front half of the circle `ring`
+/// outside the tool that lies on material (0.5° samples).
+double engagementOn(const CellGrid& grid, const Vec2& c, double radius, double ring,
+                    const Vec2& d) {
+    const double heading = std::atan2(d.y(), d.x());
+    constexpr int n = 360;
+    int on = 0;
+    for (int k = 0; k <= n; ++k) {
+        const double a = heading - 0.5 * kPi + kPi * k / n;
+        if (grid.at(c + (radius + ring) * Vec2(std::cos(a), std::sin(a)))) {
+            ++on;
+        }
+    }
+    return kPi * on / n;
+}
+
 Metrics replay(const toolpath::Toolpath& tp, double z, const geom2d::Regions& material,
                const geom2d::Regions& reach, const geom2d::Aabb2& extent, double radius,
                double limit) {
     const char* cellEnv = std::getenv("OCAM_REPLAY_CELL"); // debugging aid
     const double h = cellEnv ? std::atof(cellEnv) : 0.05;
+    const char* ringEnv = std::getenv("OCAM_REPLAY_RING"); // debugging aid
+    // The engagement is read 0.1 mm outside the tool: films thinner than that (the walls'
+    // allowance zone as the replay's part and the strategy's differ, scallops) touch the tool
+    // but are not a radial depth of cut; read 0.025 mm out they added up to 10° at a narrow gap.
+    const double ring = ringEnv ? std::atof(ringEnv) : 0.1;
     geom2d::Aabb2 grown = extent;
     grown.min -= Vec2::Constant(3.0 * radius + 5.0);
     grown.max += Vec2::Constant(3.0 * radius + 5.0);
@@ -194,7 +215,7 @@ Metrics replay(const toolpath::Toolpath& tp, double z, const geom2d::Regions& ma
                         out.cutLength += step;
                         if (sinceEntry > 2.0 * radius) {
                             const double angle =
-                                grid.contactAngle(q, radius, (q - prev).normalized());
+                                engagementOn(grid, q, radius, ring, (q - prev).normalized());
                             if (angle > out.largest) {
                                 out.largest = angle;
                                 out.at = q;
@@ -202,8 +223,11 @@ Metrics replay(const toolpath::Toolpath& tp, double z, const geom2d::Regions& ma
                                     return std::string(toolpath::toString(mv.feedClass)) +
                                            (mv.isArc() ? " arc" : " line");
                                 };
+                                char span[96];
+                                std::snprintf(span, sizeof span, " (%.2f, %.2f) to (%.2f, %.2f)",
+                                              from.x(), from.y(), m.end.x(), m.end.y());
                                 out.what =
-                                    "move " + std::to_string(index) + " " + name(m) +
+                                    "move " + std::to_string(index) + " " + name(m) + span +
                                     (index > 0 ? ", after " + name(tp.moves[index - 1]) : "") +
                                     (index > 1 ? ", " + name(tp.moves[index - 2]) : "");
                             }

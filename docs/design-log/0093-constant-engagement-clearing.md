@@ -34,20 +34,32 @@ the lead-in and the transitions (ibid.).
 **Measured on the in-process material.** The field is not solved analytically: the material is
 the remaining stock on a grid (cells r/32, capped at 0.15 mm, as DL-0018), cut as the tool
 moves, and the engagement at a position is measured on it, in the manner of pixel-based
-engagement control (Dumitrache & Borangiu 2012): the part of the circle half a cell outside the
-tool, on the half facing the motion, that lies on material (`CellGrid::contactAngle`). Each step
-(r/10, at most 0.5 mm) takes the heading furthest into the material for which the engagement at
-both ends of the step, facing the step, is within the limit; the headings are searched from the
-deepest turn the turn limit allows (a turn of radius r/4) toward the cleared side, and the first
-heading within the limit is refined by bisection. That is the field's direction wherever there is
+engagement control (Dumitrache & Borangiu 2012): the part of the front half (facing the motion)
+of a circle one cell outside the tool that lies on material, in 0.5° samples. Each step (r/10,
+at most 0.5 mm) takes the heading furthest into the material for which the engagement is within
+the limit at both ends of the step, facing the step; the headings are searched from the deepest
+turn the turn limit allows (a turn of radius r/4) toward the cleared side, and the first heading
+within the limit is refined by bisection. That is the field's direction wherever there is
 material to hug (Jacsó's construction gives exactly the heading at which the measured engagement
 reaches θ\*), and it holds the limit as a hard bound everywhere else: at the start of a cut, at
 corners, next to leftover material, where an analytic offset would assume a boundary that is not
 there.
 
-The limit used is the angle of a cut one grid cell narrower than ae: the grid places an edge to
-within a cell, worth about 2° at 60°; held to the angle of ae itself, an independent replay on a
-0.1 mm grid read up to 4° over.
+What made the bound hold on an independent replay (each found with it):
+
+- **The grid holds all the material a tool position can touch**, up to the part's allowance.
+  DL-0018 takes the material less the forbidden area shrunk by r less two cells; in an acute
+  corner of a pocket that closes the corner, the stock there counts as part, and the tool met it
+  at 89° where the grid read 58°. (The traced clearing builds its grid the same way.)
+- **The ring is a cell outside the tool**, not half a cell: the grid places an edge to within a
+  cell, and half a cell out a turn into the material read up to 4° under an exact replay.
+- **A turning step's end is also checked facing its end tangent** (the path is cut as arcs, whose
+  direction at the end is turned half the step's turn past the chord).
+- **Where the engagement changes across a step, or comes within 10° of the limit, its quarter
+  points are checked too**: passing the tip of a corner of material a step read 66° at its start,
+  45° at its end and cut 72° between them.
+- **The limit is θ\* − 2°.** With all the above, a replay on a 0.05 mm grid still read up to
+  3–6° more than the grid here where a lead-in meets material in a tight place.
 
 **Behaviour that follows from the rule.**
 
@@ -66,15 +78,21 @@ within a cell, worth about 2° at 60°; held to the angle of ae itself, an indep
   up to 45° while it is more than a stepover off.
 - A trace ends when the tool has cut nothing for 1.5 ae + π r/4 (the idle tail is dropped).
 
-**Starts.** After each trace the remaining material is recomputed exactly (polygons less the
-trace's sweep), and the next trace starts on a front: the loops of tool centres just clear of the
-remaining material (offset by r + 1.5 cells), inside the area, in the cutting direction. A closed
+**Starts.** After each trace the remaining material is recomputed (polygons less the trace's
+sweep, at 0.01 mm), and the next trace starts on a front: the loops of tool centres just clear of
+the remaining material (offset by r + 3 cells, from an outline simplified to 0.02 mm: the exact
+outline, with a bump at every step of every trace, made this offset most of the generation time),
+inside the area, in the cutting direction, and checked clear on the grid. A closed
 front starts at its point nearest the tool; an open one (a front that runs into a wall) at its
 start, so that the trace runs the whole front and meets any dead end last. Taking the nearest
 point of an open front instead restarted next to the dead end again and again. The cost of a
-start is its distance when a link at depth reaches it (four stepovers at most, `LevelLinks` of
-DL-0018), else its distance plus four stepovers (a lift). A start whose trace removes nothing is
-not tried again. A corner of material that ends traces in dead ends is thus taken in passes
+start is its distance when a link at depth reaches it, else its distance plus the longest link (a
+lift). Links at depth (`LevelLinks` of DL-0018) go up to four stepovers or two diameters,
+whichever is longer: at the 10% stepovers this clearing is meant for, four stepovers is a few
+millimetres, and a lift costs about as much as a 27 mm link (DL-0018). A start whose trace
+removes nothing is not tried again, nor one next to a start that took next to nothing before (a
+dead end the tool cannot get into; else the same few cells were nibbled at by trace after
+trace). A corner of material that ends traces in dead ends is thus taken in passes
 parallel to its front, each from the front's start at one wall to the other, with a link back
 through the cleared area between them: the trochoidal picture, without trochoids being planned.
 
@@ -132,13 +150,17 @@ DL-0018 does.
 ## Correctness and tests
 
 `EngagementClearingTest.cpp`, "constant-engagement clearing: never over the limit, nothing left
-within reach": nine scenarios (an L-shaped boss, a round boss half a millimetre from the stock's
+within reach": ten scenarios (an L-shaped boss, a round boss half a millimetre from the stock's
 side, a square pocket, a closed slot 2.1 D wide, a pocket round an island, a star with sharp
 corners, a boss filling the stock with thin bands, a triangular pocket with acute corners, two
-bosses 1.3 D apart), each roughed and replayed on an independent 0.1 mm grid of the level's
-material: the largest engagement of any feed move at the level (after 2r from a helix or ramp)
-is within θ\* + 3° (the two grids' difference), under a millimetre of feed is over θ\* + 2°,
-and under 2 mm² of material that some allowed position reaches is left.
+bosses 1.6 D apart, the same 1.3 D apart), each roughed and replayed on an independent 0.05 mm
+grid of the level's material. The replay reads the engagement of every feed move at the level
+(after 2r from a helix or ramp) on a ring 0.1 mm outside the tool: films thinner than that touch
+the tool but are no radial depth (read 0.025 mm out, they added up to 10° at a narrow gap, where
+the replay's part and the strategy's differ by about that). Checked: the largest engagement is
+within θ\* + 3° (the replay's own error), under a millimetre of feed is over θ\* + 2°, and under
+2 mm² of material that some allowed position reaches is left; in the 1.3 D channel material is
+left and the warning says where.
 
 `[.benchmark]` (run by hand) prints the same measurements for the traced clearing and this one;
 `OCAM_BENCH_SVG=<dir>` draws each run (material, cuts, leads, links, what is left, samples
@@ -149,8 +171,18 @@ over the limit).
 ## Known limitations
 
 - Experimental: not the default, no document-level tests yet, the patent gate is open.
-- Generation is slower than the traced clearing on large areas: every step searches headings on
-  the grid.
+- The bound is held on the grid. On the replay it holds to within 3° (the replay's own reading),
+  with the remaining samples over that at single points where a lead-in meets material in a
+  tight place.
+- Channels barely wider than the tool (1.3 D, the centre free to move a millimetre across) cannot
+  be entered within the limit; the engine nibbles at their ends and reports the rest.
+- Generation is slower than the traced clearing on large or narrow areas: every step searches
+  headings on the grid, and a ring-shaped pocket (the island scenario) is taken in hundreds of
+  slices across the ring, each recomputing the material's polygons.
+- An open front that ends against the part on both sides (a boss next to the stock's side, the
+  ring round it cut through early) is a U: climbing never turns back, so each pass ends at one
+  arm and the next starts at the other, with a lift between them when they are further apart than
+  a link.
 - Thin bands at walls left between the last loop round a boss and the wall are taken by
   separate traces in the other direction (climbing keeps the material on the right, so the band
   at the wall is on the wrong side of the loops round the boss).

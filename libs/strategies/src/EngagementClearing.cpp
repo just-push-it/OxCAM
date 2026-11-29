@@ -195,7 +195,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // allows, and below it only where there is less to take (a thin band at a wall, the tip of a
     // corner). (Read on a ring a cell outside the tool, the measured angle is the larger, so the
     // cut is a little narrower than that.)
-    const double thetaMax = engagementAngle(ae, r);
+    // The tool is held 2° under it: an independent replay on a finer grid still read up to 3° to
+    // 6° more than the grid here where a lead-in meets material in a tight place.
+    const double thetaMax = engagementAngle(ae, r) - degToRad(2.0);
     const double ds = std::max(cell, std::min(0.5, 0.1 * r));
     // The tightest turn: a radius of a quarter of the tool's, so the tool wraps round the tip of
     // a corner of material without zigzagging along an edge.
@@ -255,8 +257,24 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             watch = Vec2(wx, wy);
         }
     }
+    // Within the limit at both ends of a step, and at its quarter points where the engagement
+    // changes across it or comes near the limit: passing the tip of a corner of material, a step
+    // read 66° at its start and 45° at its end and cut 72° between them.
     const auto within = [&](const Vec2& a, const Vec2& d, const Vec2& p) {
-        return engagement(a, d) <= thetaMax && engagement(p, d) <= thetaMax;
+        const double e0 = engagement(a, d);
+        const double e1 = engagement(p, d);
+        if (e0 > thetaMax || e1 > thetaMax) {
+            return false;
+        }
+        if (std::abs(e1 - e0) < degToRad(5.0) && std::max(e0, e1) < thetaMax - degToRad(10.0)) {
+            return true;
+        }
+        for (const double u : {0.25, 0.5, 0.75}) {
+            if (engagement(a + u * (p - a), d) > thetaMax) {
+                return false;
+            }
+        }
+        return true;
     };
 
     // One trace: from `start` (the tool there, at depth), heading `heading0`, the tool follows
@@ -495,6 +513,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     const Regions frontArea = geom2d::offset(whole, -cell, coarse);
     std::vector<Vec2> failed;      // starts not to try again
     std::vector<Vec2> smallStarts; // starts whose trace took next to nothing
+    int retries = 0;
+    double reachAtRetry = std::numeric_limits<double>::infinity();
     bool closedEntered = false;
     const char* roundsEnv = std::getenv("OCAM_CE_MAX_ROUNDS"); // debugging aid
     const int maxRounds = roundsEnv ? std::atoi(roundsEnv) : 20000;
@@ -582,6 +602,16 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             }
             best = c;
             break;
+        }
+        // No start left but material within reach: the starts given up on are tried again (the
+        // last wedge between two fronts that meet is often taken only once its neighbours are
+        // gone), as long as the try before took something; three times at most.
+        if (!best && !failed.empty() && retries < 3 && geom2d::totalArea(reach) < reachAtRetry) {
+            reachAtRetry = geom2d::totalArea(reach);
+            failed.clear();
+            smallStarts.clear();
+            ++retries;
+            continue;
         }
         if (!best) {
             if (!closedEntered && report.cutAnything == false) {
