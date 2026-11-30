@@ -76,6 +76,12 @@ vendor's feature or product.
   OpenCASCADE is used only in `libs/cad`, and Qt only in `apps/opencam-gui`.
 - Long-running kernels take an `ocam::CancelToken&` and an `ocam::ProgressSink&`, and keep
   no global mutable state.
+- **No test code in the shipped programs** ([ADR-0009](docs/adr/0009-no-test-code-in-release-binaries.md)).
+  `apps/` and `libs/` hold no test hooks, test-only command-line options, test-only
+  environment variables or public methods only tests call. GUI checks go in `tests/gui`
+  (`oxcam-gui-test`), and what they need inside a window goes in a friend probe in
+  `tests/gui/probes`. Helpers only tests use go in `tests/support`. Developer diagnostics go
+  behind the `OCAM_DEV_TRACES` CMake option. The `release.*` tests check the programs for it.
 - Every behavior change needs a test. Golden-file updates (`OCAM_UPDATE_GOLDEN=1`) need
   explicit reviewer approval.
 
