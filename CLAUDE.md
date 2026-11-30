@@ -35,6 +35,20 @@ projects keep showing the old toolpaths until a parameter changes. While iterati
 commits the key does not change from build to build: use **Regenerate Toolpaths** to see a
 new build's output.
 
+## No test code in the shipped programs (ADR-0009)
+
+Test code never goes in `apps/` or `libs/`: they are linked into what users install. See
+[docs/adr/0009-no-test-code-in-release-binaries.md](docs/adr/0009-no-test-code-in-release-binaries.md).
+
+- **GUI checks:** a new check is an option of `oxcam-gui-test` (`tests/gui/main.cpp`), never of
+  `oxcam-gui`. When it needs something inside a window, add a method to that class's probe in
+  `tests/gui/probes` (the class has `friend class test::XProbe;`). Do not add a public method
+  to the class for it, and do not call something a test hook in the product.
+- **Library helpers only tests use** go in `tests/support`. **Diagnostics** go behind
+  `#if OCAM_DEV_TRACES`. No environment variable may change what a release program computes.
+- When you move test code out of a program, add its marker texts to `OCAM_TEST_CODE_MARKERS`
+  in [tests/CMakeLists.txt](tests/CMakeLists.txt), so the `release.*` tests keep it out.
+
 ## The output is exactly what the user sees (ADR-0004)
 
 OxCAM's output drives machine tools. **Every speed and feed in a toolpath or G-code program
