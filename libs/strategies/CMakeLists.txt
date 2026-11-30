@@ -38,3 +38,7 @@ ocam_add_library(strategies
         ocam::toolpath
     PRIVATE_DEPS
         TBB::tbb)
+
+# Debug traces (OCAM_CLEARING_DEBUG, OCAM_CE_WATCH) are for developers: the shipped build has
+# none, so nothing in the environment changes what a release program prints or does.
+target_compile_definitions(ocam_strategies PRIVATE OCAM_DEV_TRACES=$<BOOL:${OCAM_DEV_TRACES}>)
