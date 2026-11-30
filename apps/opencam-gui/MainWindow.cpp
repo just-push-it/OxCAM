@@ -1896,17 +1896,20 @@ void MainWindow::openToolLibraryWindow(bool project,
                              if (!op) {
                                  return;
                              }
-                             for (const auto& t : tools) {
-                                 if (!PropertyPanel::toolSuitsOperation(op->type, t)) {
+                             for (const auto& picked : tools) {
+                                 // The project's tool of that id: the copy, or the one the
+                                 // project already had (which it keeps).
+                                 const tooling::Tool* t = p.tools.findTool(picked.id);
+                                 if (!t || !PropertyPanel::toolSuitsOperation(op->type, *t)) {
                                      continue;
                                  }
-                                 op->toolId = t.id;
+                                 op->toolId = t->id;
                                  op->presetId.reset();
                                  // The tool's first preset until another is chosen.
-                                 if (!t.presets.empty()) {
-                                     op->presetId = t.presets.front().id;
+                                 if (!t->presets.empty()) {
+                                     op->presetId = t->presets.front().id;
                                  }
-                                 chosen = QString::fromStdString(t.name);
+                                 chosen = QString::fromStdString(t->name);
                                  break;
                              }
                          });

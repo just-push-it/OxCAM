@@ -232,9 +232,10 @@ bool ToolLibraryDialog::maybeSave() {
 }
 
 bool ToolLibraryDialog::finishEditing() {
-    // Name edits commit when the field loses focus: take a pending one now.
-    if (libraryName_ && libraryName_->hasFocus()) {
-        lib_.name = libraryName_->text().trimmed().toStdString();
+    // Fields commit when they lose focus (editingFinished): a field being typed in (a tool's or
+    // holder's name, say, when Escape closes the window) commits now.
+    if (QWidget* focused = QApplication::focusWidget(); focused && isAncestorOf(focused)) {
+        focused->clearFocus();
     }
     return mode_ != Mode::LibraryFile || maybeSave();
 }

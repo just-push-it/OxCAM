@@ -529,7 +529,9 @@ void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
             fail(QStringLiteral("the tool library window does not show the project's tools"));
         }
         if (dialog) {
-            dialog->grab().save(png);
+            if (!dialog->grab().save(png)) {
+                fail(QStringLiteral("the tool library window could not be saved to ") + png);
+            }
             dialog->reject();
         }
     });

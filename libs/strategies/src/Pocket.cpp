@@ -911,6 +911,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     struct Item {
         std::size_t plan = 0;
         Region piece;
+        std::size_t area = 0; ///< Area by area: the area it belongs to (else all the same).
     };
     std::vector<Item> items;
     std::vector<int> itemsLeft(plans.size(), 0); // per plan, not cut yet
@@ -972,6 +973,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         std::vector<Item> ordered;
         ordered.reserve(items.size());
         for (const std::size_t i : byGroup) {
+            items[i].area = rank[find(i)];
             ordered.push_back(std::move(items[i]));
         }
         items = std::move(ordered);
@@ -1046,7 +1048,10 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
             };
             std::size_t nearest = n;
             double nearestDistance = distance(items[n]);
-            for (std::size_t k = n + 1; k < items.size() && items[k].plan == items[n].plan; ++k) {
+            // (Within its area too: area by area, the next area waits for this one's levels.)
+            for (std::size_t k = n + 1; k < items.size() && items[k].plan == items[n].plan &&
+                                        items[k].area == items[n].area;
+                 ++k) {
                 const double d = distance(items[k]);
                 if (d < nearestDistance) {
                     nearestDistance = d;
