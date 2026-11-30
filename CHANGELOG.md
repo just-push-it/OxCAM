@@ -23,8 +23,8 @@ every program.
 
 - 2D contour and chamfer now have vertical lead-in/out arcs
 - 3D finishing strategies now have lead-in/out arcs on their passes
-- New 3D Roughing algorithm which eliminates over engagement, reduces generation time, reduces
-  cycle time, and generates more consistent results
+- New 3D Roughing algorithm which eliminates over engagement, reduces generation time, usually
+  reduces cycle time, and generates more consistent results
 - Facing, 2D pocket, 2D contour and 2D trace now cut in a single pass unless "Multiple step
   downs" is turned on (operations in older projects keep stepping down)
 
