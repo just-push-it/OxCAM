@@ -41,6 +41,9 @@ product code from programs and libraries of their own:
   compiled only with the CMake option `OCAM_DEV_TRACES` (off by default). No environment
   variable changes what a release program computes.
 - **Developer tools** (`oxcam-i18n-strings`) are built with the tests and never installed.
+- **The test memory cap** is compiled only into test programs (`oxcam-gui-test` and the Catch2
+  programs). Tests of a shipped program (the `cli.*` tests) run it through the launcher
+  `oxcam-capped-run` (`tests/support/capped-run`), which caps it from outside.
 
 ### The check
 
