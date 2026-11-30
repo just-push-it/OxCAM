@@ -2063,10 +2063,14 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                     [store, field, presetValue](double v) { store(field, presetValue, v); });
             form->addRow(label, s);
         };
-        addLength(turning ? tr("Depth of cut (ap)") : tr("Axial depth (ap)"),
-                  tr("The step down: the depth of each level or pass, from the tool's cutting "
-                     "preset"),
-                  &document::PresetOverrides::axialDepth, preset.axialDepth);
+        // The 2D operations show their step down under "Multiple step downs", only when it is on.
+        const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+        if (!info || !info->find(strategies::kMultipleStepDownsKey)) {
+            addLength(turning ? tr("Depth of cut (ap)") : tr("Axial depth (ap)"),
+                      tr("The step down: the depth of each level or pass, from the tool's "
+                         "cutting preset"),
+                      &document::PresetOverrides::axialDepth, preset.axialDepth);
+        }
         if (!turning) {
             addLength(tr("Radial depth (ae)"),
                       tr("The stepover: the width of each pass, from the tool's cutting preset"),
@@ -3799,6 +3803,10 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 selectedTool);
             editor->setObjectName(QStringLiteral("param_") + QString::fromStdString(key));
             settings->addRow(trStrategy(def.label), editor);
+            if (key == strategies::kMultipleStepDownsKey &&
+                strategies::ParamReader(*info, op.parameters).flag(key)) {
+                buildStepDown(settings, op, selectedTool);
+            }
         }
     }
     buildPostOptions(settings, op, setup);
@@ -3814,6 +3822,34 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     form->addRow(tr("Toolpath"), statusLabel_);
     statusOperation_ = id;
     refreshToolpathStatus();
+}
+
+void PropertyPanel::buildStepDown(QFormLayout* form, const document::Operation& op,
+                                  const tooling::Tool* tool) {
+    // The step down is the cutting preset's axial depth (ap) until the operation changes it.
+    const tooling::CuttingPreset* preset =
+        tool && op.presetId ? tool->findPreset(*op.presetId) : nullptr;
+    if (!preset) {
+        form->addRow(tr("Step down"), new QLabel(tr("Choose a cutting preset")));
+        return;
+    }
+    const double presetValue = preset->axialDepth;
+    auto* s = new LengthSpinBox(op.presetOverrides.axialDepth.value_or(presetValue), unit_, 0.0);
+    s->setObjectName(QStringLiteral("param_step_down"));
+    s->setToolTip(tr("Depth of each level, from the cutting preset's axial depth (ap) until "
+                     "changed here for this operation"));
+    const Uuid id = op.id;
+    connect(s, &LengthSpinBox::mmChanged, this, [this, id, presetValue](double v) {
+        commit("Change step down", [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                o->presetOverrides.axialDepth =
+                    std::abs(v - presetValue) <= 1e-9 * std::max(1.0, std::abs(presetValue))
+                        ? std::nullopt
+                        : std::optional(v);
+            }
+        });
+    });
+    form->addRow(tr("Step down"), s);
 }
 
 void PropertyPanel::buildTransferPickOff(QFormLayout* form, const document::Operation& op,

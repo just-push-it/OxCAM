@@ -1123,7 +1123,12 @@ QString MainWindow::toolpathStatus(const Uuid& operationId) const {
     if (!e.path) {
         return {};
     }
-    const toolpath::Stats stats = toolpath::computeStats(*e.path);
+    // Rapids at the rate of the setup's machine, where it says one.
+    const document::Setup* owner = nullptr;
+    doc_->project().findOperation(operationId, &owner);
+    const toolpath::Stats stats =
+        toolpath::computeStats(*e.path, owner ? document::machineLimitsFor(doc_->project(), *owner)
+                                              : toolpath::MachineLimits{});
     const int seconds = static_cast<int>(std::lround(stats.totalTime));
     QString text = tr("%1 moves, feed length %2, estimated %3:%4")
                        .arg(stats.moveCount)

@@ -73,9 +73,9 @@ inline constexpr double kChamferLeadShare = 0.25; ///< Chamfer lead arc radius, 
 inline constexpr double kThreadLeadShare = 0.5;   ///< External thread milling lead arc, of D.
 inline constexpr double kPeckShare = 1.0;         ///< Peck depth, of D.
 inline constexpr double kPlungePitchShare = 0.5;  ///< Plunge spacing along a row, of D.
-inline constexpr double kVerticalLeadShare = 0.5; ///< Vertical lead arc radius, of D (DL-0093).
+inline constexpr double kVerticalLeadShare = 0.5; ///< Vertical lead arc radius, of D (DL-0094).
 
-/// The leads of a 3D finishing operation's passes (DL-0093) [mm], each 0 = none; unset: from the
+/// The leads of a 3D finishing operation's passes (DL-0094) [mm], each 0 = none; unset: from the
 /// tool, kVerticalLeadShare D for the vertical arcs and kContourLeadShare D for the horizontal
 /// ones. Each is fitted to the surface: shrunk where it would cut into it, left out (with a
 /// warning) where it still would.
@@ -131,7 +131,7 @@ struct ContourParams {
     std::optional<double> leadRadius;
     double leadLength = 0.0; ///< Straight approach before the lead arc [mm].
     /// Vertical arcs before the lead-in, down on to it from above, and after the lead-out, up
-    /// off it (DL-0093) [mm], 0 = straight down or up; unset: kVerticalLeadShare D. None with
+    /// off it (DL-0094) [mm], 0 = straight down or up; unset: kVerticalLeadShare D. None with
     /// compensation in control, which must start on a straight move in the plane.
     std::optional<double> verticalLeadIn;
     std::optional<double> verticalLeadOut;
@@ -335,6 +335,10 @@ toolpath::Toolpath plungeRough(const geom2d::Regions& area, double topZ, double 
 /// radial depth (ae), which an operation may change for itself (document::PresetOverrides);
 /// an error names the preset when it has none.
 double presetStepDown(const tooling::CuttingPreset* preset);
+/// The step down of a strategy with kMultipleStepDownsKey: presetStepDown when it is on and
+/// applies, else 0 (one level).
+double stepDownOf(const StrategyInfo& info, const Json& values,
+                  const tooling::CuttingPreset* preset);
 double presetStepover(const tooling::CuttingPreset* preset);
 /// ae as a fraction of the tool's diameter, at most 1.
 double presetStepoverRatio(const tooling::CuttingPreset* preset, const tooling::Tool& tool);
@@ -354,7 +358,7 @@ ChamferParams chamferParams(const Json& values);
 /// A 3D finishing operation's leads (lead_in_radius where `horizontalIn`, vertical_lead_in,
 /// lead_out_radius, vertical_lead_out): the ones set; the others stay unset (from the tool).
 FinishLeads finishLeads(const ParamReader& reader, bool horizontalIn);
-/// The step down is the preset's (presetStepDown) only when there is a depth to step down.
+/// The step down (stepDownOf) only applies with a depth to step down.
 TraceParams traceParams(const Json& values, const tooling::CuttingPreset* preset);
 /// Whether a trace keeps its depth below the part's surface (its "follow_surface").
 bool traceFollowsSurface(const Json& values);

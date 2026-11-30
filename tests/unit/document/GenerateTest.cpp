@@ -1032,7 +1032,7 @@ TEST_CASE("contour from edge loops and simulating up to an operation", "[documen
                      cad::signatureOf(model, cad::SubShapeType::Vertex, corner)};
     });
     const auto started = f.generate(contour);
-    // The lead-in's last move (after its vertical arc, DL-0093) ends where the loop starts.
+    // The lead-in's last move (after its vertical arc, DL-0094) ends where the loop starts.
     const auto cut = std::find_if(started.moves.begin(), started.moves.end(), [](const auto& m) {
         return m.feedClass == toolpath::FeedClass::Cut;
     });
@@ -1613,7 +1613,8 @@ TEST_CASE("a 2D trace along selected edges, open and closed", "[document][genera
     };
     SECTION("the open L: on its edges, at the depth below them, in levels of the step down") {
         const auto tp = f.generate(
-            f.addOperation("trace2d", ell, Json{{"depth", 0.6}}, testing::stepDown(0.25)));
+            f.addOperation("trace2d", ell, Json{{"depth", 0.6}, {"multiple_step_downs", true}},
+                           testing::stepDown(0.25)));
         CHECK(tp.strategy == "trace2d");
         CHECK(tp.warnings.empty());
         std::set<long long> levels;

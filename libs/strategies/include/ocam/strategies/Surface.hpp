@@ -113,7 +113,7 @@ struct ParallelParams {
     bool byArea = false;
     /// Tool-centre area to cover; empty = the part's XY bounds.
     geom2d::Regions boundary;
-    /// On to the passes where they start from above and off them before a retract (DL-0093).
+    /// On to the passes where they start from above and off them before a retract (DL-0094).
     FinishLeads leads;
 };
 
@@ -132,7 +132,7 @@ struct WaterlineParams {
     CutDirection direction = CutDirection::Climb;
     /// Tool-centre containment: the passes are clipped to it; empty = everywhere.
     geom2d::Regions boundary;
-    FinishLeads leads; ///< On to and off each loop (DL-0093).
+    FinishLeads leads; ///< On to and off each loop (DL-0094).
 };
 
 /// Constant-Z contours around the part at each level (steep-wall finishing).
@@ -152,7 +152,7 @@ struct ContourFinishParams {
     /// Tool-centre containment (selected faces, rest stock): the passes are clipped to it;
     /// empty = everywhere.
     geom2d::Regions boundary;
-    /// On to the loops entered from above and off them before a retract (DL-0093).
+    /// On to the loops entered from above and off them before a retract (DL-0094).
     FinishLeads leads;
 };
 
@@ -193,6 +193,11 @@ struct ZLevelRoughParams {
     /// Areas with air to start from (the outside of a part) on circles too, instead of traced
     /// passes from the air inward (DL-0031).
     bool medialOpenAreas = false;
+    /// Experimental (DL-0093): every area cleared by following the material at constant
+    /// engagement instead of the traced passes and medial circles.
+    bool constantEngagement = false;
+    /// Constant engagement: radius of the arcs into and out of each cut [mm]; 0: none.
+    double leadRadius = 0.0;
     /// Where the circles cross their backs straight (out of the material), the crossing rises
     /// this far above the level and comes back down where it meets material again; 0: at depth.
     double linkLift = 0.0;
@@ -264,7 +269,7 @@ struct PencilParams {
     double resolution = 0.0; ///< Height-field spacing; 0 = automatic.
     /// Tool-centre containment (selected faces, rest stock); empty = everywhere.
     geom2d::Regions boundary;
-    /// On to the passes entered from above and off them before a retract (DL-0093).
+    /// On to the passes entered from above and off them before a retract (DL-0094).
     FinishLeads leads;
 };
 
@@ -309,7 +314,7 @@ struct SteepShallowParams {
     bool steepFirst = true;
     /// Tool-centre containment (selected faces, rest stock); empty = everywhere.
     geom2d::Regions boundary;
-    FinishLeads leads; ///< Of both kinds of passes (DL-0093).
+    FinishLeads leads; ///< Of both kinds of passes (DL-0094).
 };
 
 /// The tool-centre areas where the part under the tool is shallower than `thresholdAngle`

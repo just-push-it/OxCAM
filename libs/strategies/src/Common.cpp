@@ -149,6 +149,9 @@ const char* const kSampleStep =
     "0 = from the tool size";
 const char* const kRampAngle =
     "Angle of the ramp or helix entry; the cutting preset's ramp angle when not set here";
+const char* const kMultipleStepDowns =
+    "Cut the depth in levels, each at most the step down deeper than the last. Off: one pass at "
+    "the full depth";
 
 /// `d`, shown only when parameter `key` has one of `values` ("on"/"off" for a flag).
 ParamDef when(ParamDef d, std::string key, std::vector<std::string> values) {
@@ -166,8 +169,13 @@ ParamDef flag(std::string key, std::string label, bool def, std::string help = {
     return {std::move(key), std::move(label), ParamKind::Boolean, def ? 1.0 : 0.0, 0.0, 1.0, {}, {},
             std::move(help)};
 }
+/// The 2D operations' choice of levels: off, the full depth at once.
+ParamDef multipleStepDowns() {
+    return flag(std::string(kMultipleStepDownsKey), "Multiple step downs", false,
+                kMultipleStepDowns);
+}
 
-/// The vertical lead-in and lead-out (DL-0093): lengths taken from the tool while not set.
+/// The vertical lead-in and lead-out (DL-0094): lengths taken from the tool while not set.
 ParamDef verticalLeadIn() {
     return fromTool(
         length("vertical_lead_in", "Vertical lead-in radius", 0.0, 0.0, 1000.0, kVerticalLeadIn),
@@ -179,7 +187,7 @@ ParamDef verticalLeadOut() {
         [](const tooling::Tool& t) { return kVerticalLeadShare * toolDiameter(t); });
 }
 
-/// A 3D finishing operation's leads (DL-0093): a horizontal lead-in on constant-Z loops
+/// A 3D finishing operation's leads (DL-0094): a horizontal lead-in on constant-Z loops
 /// (`horizontalIn`), a vertical lead-in, a horizontal and a vertical lead-out.
 std::vector<ParamDef> finishLeadParams(bool horizontalIn) {
     const auto share = [](const tooling::Tool& t) {
@@ -227,16 +235,17 @@ std::vector<ParamDef> restParams(std::string what) {
 
 std::vector<StrategyInfo> buildStrategies() {
     std::vector<StrategyInfo> all;
-    all.push_back({"facing",
-                   "Facing",
-                   {length("stock_to_leave", "Stock to leave (Z)", 0.0, 0.0, 100.0,
-                           "Material left on the faced surface for a finishing pass"),
-                    angle("angle", "Pass angle", 0.0, -360.0, 360.0, kPassAngle),
-                    choice("pattern", "Pattern", {{"zigzag", "Zig-zag"}, {"one_way", "One way"}},
-                           "zigzag", kPattern),
-                    length("overrun", "Overrun past edge", 2.0, 0.0, 100.0,
-                           "How far the tool edge travels past the stock outline, so the edges are "
-                           "faced cleanly")}});
+    all.push_back(
+        {"facing",
+         "Facing",
+         {length("stock_to_leave", "Stock to leave (Z)", 0.0, 0.0, 100.0,
+                 "Material left on the faced surface for a finishing pass"),
+          multipleStepDowns(), angle("angle", "Pass angle", 0.0, -360.0, 360.0, kPassAngle),
+          choice("pattern", "Pattern", {{"zigzag", "Zig-zag"}, {"one_way", "One way"}}, "zigzag",
+                 kPattern),
+          length("overrun", "Overrun past edge", 2.0, 0.0, 100.0,
+                 "How far the tool edge travels past the stock outline, so the edges are "
+                 "faced cleanly")}});
     all.push_back(
         {"plunge_rough",
          "Plunge roughing",
@@ -269,6 +278,7 @@ std::vector<StrategyInfo> buildStrategies() {
          "2D pocket",
          {length("stock_to_leave_xy", "Stock to leave (XY)", 0.0, 0.0, 100.0, kLeaveWalls),
           length("stock_to_leave_z", "Stock to leave (Z)", 0.0, 0.0, 100.0, kLeaveFloors),
+          multipleStepDowns(),
           choice("entry", "Entry",
                  {{"helix", "Helix (circular)"}, {"ramp", "Ramp along path"}, {"plunge", "Plunge"}},
                  "helix", kEntry),
@@ -301,6 +311,7 @@ std::vector<StrategyInfo> buildStrategies() {
          {length("stock_to_leave_xy", "Stock to leave (XY)", 0.0, -10.0, 100.0,
                  "Material left on the wall; negative cuts past the outline"),
           length("stock_to_leave_z", "Stock to leave (Z)", 0.0, 0.0, 100.0, kLeaveFloors),
+          multipleStepDowns(),
           {"passes",
            "Radial passes",
            ParamKind::Integer,
@@ -420,8 +431,8 @@ std::vector<StrategyInfo> buildStrategies() {
          "2D trace",
          {length("depth", "Depth", 0.2, 0.0, 1000.0,
                  "How deep the tool tip goes below the selected edges (their lowest point), or "
-                 "below the surface when following it; 0 = on them. Deeper than the step down "
-                 "(the cutting preset's axial depth ap) goes in levels"),
+                 "below the surface when following it; 0 = on them"),
+          whenAbove(multipleStepDowns(), "depth", 0.0),
           choice(
               "side", "Tool position",
               {{"on", "On the line"}, {"left", "Left of the line"}, {"right", "Right of the line"}},
@@ -548,11 +559,27 @@ std::vector<StrategyInfo> buildStrategies() {
                         }),
                "entry", {"helix"}),
           choice("direction", "Direction", kDirections, "climb", kDirection),
-          choice("open_areas", "Open areas",
-                 {{"traced", "Traced passes"}, {"medial", "Circles too"}}, "traced",
-                 "Closed areas (pockets, slots) are cleared on the largest circles that fit along "
-                 "their medial axis. Areas with air to start from (the outside of a part): "
-                 "traced passes from the air inward, or the same circles, started by a helix"),
+          choice("clearing_method", "Clearing",
+                 {{"traced", "Traced passes and circles"},
+                  {"constant_engagement", "Constant engagement (experimental)"}},
+                 "traced",
+                 "Constant engagement (experimental): the tool follows the remaining material, "
+                 "turned as far into it as keeps the engagement within that of a straight cut "
+                 "at the stepover, and spirals round what is left. Open areas start from the "
+                 "air, closed ones from the entry"),
+          when(length("lead_radius", "Lead radius", 1.27, 0.0, 100.0,
+                      "Radius of the arcs that bring the tool into each cut and take it out "
+                      "again, tangent to the cut; smaller where one this size does not fit; 0 = "
+                      "none"),
+               "clearing_method", {"constant_engagement"}),
+          when(
+              choice(
+                  "open_areas", "Open areas",
+                  {{"traced", "Traced passes"}, {"medial", "Circles too"}}, "traced",
+                  "Closed areas (pockets, slots) are cleared on the largest circles that fit along "
+                  "their medial axis. Areas with air to start from (the outside of a part): "
+                  "traced passes from the air inward, or the same circles, started by a helix"),
+              "clearing_method", {"traced"}),
           length("link_lift", "Linking move lift height", 0.1, 0.0, 10.0,
                  "Where the circles leave the material and the tool cuts straight across to the "
                  "next one, it rises this far above the level for the crossing and comes back "
@@ -1447,6 +1474,15 @@ double presetStepover(const tooling::CuttingPreset* preset) {
     return preset->radialDepth;
 }
 
+double stepDownOf(const StrategyInfo& info, const Json& values,
+                  const tooling::CuttingPreset* preset) {
+    const ParamDef* d = info.find(kMultipleStepDownsKey);
+    if (!d || !info.applies(*d, values) || !ParamReader(info, values).flag(kMultipleStepDownsKey)) {
+        return 0.0;
+    }
+    return presetStepDown(preset);
+}
+
 double presetStepoverRatio(const tooling::CuttingPreset* preset, const tooling::Tool& tool) {
     const double ae = presetStepover(preset);
     if (tool.mill.diameter <= 0.0) {
@@ -1460,7 +1496,7 @@ FacingParams facingParams(const Json& values, const tooling::Tool& tool,
     const ParamReader r(*findStrategy("facing"), values);
     FacingParams p;
     p.stepoverRatio = presetStepoverRatio(preset, tool);
-    p.stepDown = presetStepDown(preset);
+    p.stepDown = stepDownOf(*findStrategy("facing"), values, preset);
     p.stockToLeave = r.number("stock_to_leave");
     p.angle = r.number("angle");
     p.pattern = r.choice("pattern") == "one_way" ? FacingPattern::OneWay : FacingPattern::ZigZag;
@@ -1473,7 +1509,7 @@ PocketParams pocketParams(const Json& values, const tooling::Tool& tool,
     const ParamReader r(*findStrategy("pocket2d"), values);
     PocketParams p;
     p.stepoverRatio = presetStepoverRatio(preset, tool);
-    p.stepDown = presetStepDown(preset);
+    p.stepDown = stepDownOf(*findStrategy("pocket2d"), values, preset);
     p.stockToLeaveXY = r.number("stock_to_leave_xy");
     p.stockToLeaveZ = r.number("stock_to_leave_z");
     const std::string entry = r.choice("entry");
@@ -1513,7 +1549,7 @@ ContourParams contourParams(const Json& values, const tooling::Tool& /*tool*/,
     ContourParams p; // the side is each outline's (flipped per outline, else automatic)
     p.stockToLeaveXY = r.number("stock_to_leave_xy");
     p.stockToLeaveZ = r.number("stock_to_leave_z");
-    p.stepDown = presetStepDown(preset);
+    p.stepDown = stepDownOf(*findStrategy("contour2d"), values, preset);
     p.passes = r.integer("passes");
     p.passSpacing = r.number("pass_spacing");
     p.springPass = r.flag("spring_pass");
@@ -1603,9 +1639,7 @@ TraceParams traceParams(const Json& values, const tooling::CuttingPreset* preset
     const StrategyInfo& info = *findStrategy("trace2d");
     TraceParams p;
     p.depth = r.number("depth");
-    if (p.depth > 0.0) {
-        p.stepDown = presetStepDown(preset);
-    }
+    p.stepDown = stepDownOf(info, values, preset); // only with a depth to step down
     const std::string side = r.choice("side");
     p.side = side == "left" ? TraceSide::Left : side == "right" ? TraceSide::Right : TraceSide::On;
     // What does not apply (hidden in the panel) does not change the path either.

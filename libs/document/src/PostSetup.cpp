@@ -231,6 +231,14 @@ const machine::Machine& machineFor(const Project& project, const Setup& setup) {
     throw userError(machineProblem(project, setup));
 }
 
+toolpath::MachineLimits machineLimitsFor(const Project& project, const Setup& setup) {
+    toolpath::MachineLimits limits;
+    if (const machine::Machine* m = findMachineFor(project, setup); m && m->rapidRate > 0.0) {
+        limits.rapidRate = m->rapidRate;
+    }
+    return limits;
+}
+
 const post::PostScript& defaultPostFor(const machine::Machine& machine) {
     if (machine.isLathe()) {
         return post::builtinPost("fanuc-generic-lathe");

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Leads on to and off a cut (docs/design-log/0093).
+// Leads on to and off a cut (docs/design-log/0094).
 
 #include "Leads.hpp"
 

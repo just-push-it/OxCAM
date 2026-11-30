@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // 2D contour with tangent arc lead-in/out (docs/design-log/0008) and vertical ones beyond them
-// (docs/design-log/0093), and holding tabs (docs/design-log/0080).
+// (docs/design-log/0094), and holding tabs (docs/design-log/0080).
 
 #include "Internal.hpp"
 #include "Leads.hpp"
@@ -283,7 +283,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
         }
     }
     const double leadRadius = p.leadRadius.value_or(kContourLeadShare * d);
-    // Vertical leads (DL-0093): none with compensation in control, which starts on a straight
+    // Vertical leads (DL-0094): none with compensation in control, which starts on a straight
     // move in the plane.
     const double verticalIn =
         inControl ? 0.0 : std::max(0.0, p.verticalLeadIn.value_or(kVerticalLeadShare * d));

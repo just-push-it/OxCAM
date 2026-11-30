@@ -41,6 +41,25 @@ the cutter with the remaining material, and constant-engagement offsetting (pass
 engagement of the stepover, pulled away at corners). It does not reproduce any vendor's
 algorithm, and it uses neutral naming only ("engagement-limited roughing").
 
+## Addendum 2026-11-29: constant-engagement following (DL-0093, experimental)
+
+An experimental, opt-in clearing method for the same strategy (`clearing_method` =
+`constant_engagement`; the default is unchanged). The tool follows the remaining material, each
+step in the heading furthest into it whose engagement, measured on a grid of the in-process
+material, stays within the angle of a straight cut one stepover wide. Traces start on the fronts
+of the remaining material and end at dead ends or after cutting nothing for a while; closed areas
+start from a helix. Nothing adjusts feeds.
+
+It is built from the published sources listed in DL-0093: the feed-direction field of the fast
+constant engagement offsetting method (Jacsó, Matyasi, Szalay 2019; Jacsó, Szalay 2020), the
+engagement angle as the control variable (Ibaraki et al. 2004; Uddin et al. 2006), and
+engagement measured on a raster of the stock (Dumitrache, Borangiu 2012). It falls in the same
+high-risk category as the method above and is covered by the maintainer's decision only. No
+patent search was made for it (that is the review group's, per the patent review gate).
+**Before merge** the branch needs the `needs-patent-review` label and the review group's
+decision; before any public release, the same gate as stated above (counsel sign-off, or a
+documented prior-art and claim review that closes this record). The addendum adds no stricter gate.
+
 ## Prior art
 
 | Reference | Year | What it discloses |
@@ -48,6 +67,9 @@ algorithm, and it uses neutral naming only ("engagement-limited roughing").
 | J.A. Stori, P.K. Wright, "Constant engagement tool path generation for convex geometries", *Journal of Manufacturing Systems* 19(3) | 2000 | Offsetting passes so the cutter's engagement stays constant, and the corner problem |
 | G. Elber, E. Cohen, S. Drake, "MATHSM: medial axis transform toward high speed machining of pockets", *Computer-Aided Design* 37 | 2005 | Pocket tool paths that avoid full-width engagement |
 | M. Held, *On the Computational Geometry of Pocket Machining*, LNCS 500 | 1991 | Contour-parallel offset pocketing |
+| S. Ibaraki et al., "Constant engagement tool path generation for two-dimensional end milling", Proc. 2004 JUSFA | 2004 | Moving each point of an offset pass along its normal until the engagement angle is the target |
+| A. Dumitrache, T. Borangiu, *Eng. Appl. Artif. Intell.* 25(6) | 2012 | Tool paths built step by step on a raster of the stock, the engagement held at a bound |
+| A. Jacsó, G. Matyasi, T. Szalay, *Int. J. Adv. Manuf. Technol.* 103 | 2019 | The feed direction for a target engagement from the cutter's contact point; its streamlines as constant-engagement paths |
 
 ## Search summary
 

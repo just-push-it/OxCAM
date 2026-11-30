@@ -4,7 +4,7 @@
 // 3D finishing on drop-cutter: parallel (raster) lines and waterline contours. Stock to leave
 // uses an offset tool (radius and corner radius grown by the allowance, tip lowered by it), so
 // the real tool stays the allowance away from the part. See docs/design-log/0017; the leads on
-// to and off the passes, docs/design-log/0093.
+// to and off the passes, docs/design-log/0094.
 
 #include "ocam/strategies/Surface.hpp"
 
@@ -129,7 +129,7 @@ toolpath::Toolpath parallelFinish(const geom3d::Mesh& part, double floorZ, const
     const double retract =
         std::max(ctx.heights.retract, bounds.max.z() + allowance + ctx.heights.feedClearance);
     bool first = true;
-    // Leads (DL-0093): down on to each run entered from above, off the run before a retract,
+    // Leads (DL-0094): down on to each run entered from above, off the run before a retract,
     // fitted to the surface. The lead-out turns towards the lines cut before it (the way the
     // lines advance, back), or the other way where that fits a larger arc.
     detail::FinishLeadFitter leads(
@@ -355,7 +355,7 @@ toolpath::Toolpath waterline(const geom3d::Mesh& part, const WaterlineParams& p,
     const double retract =
         std::max(ctx.heights.retract, bounds.max.z() + allowance + ctx.heights.feedClearance);
     const double tol = std::max(ctx.chordTolerance, 1e-3);
-    // Leads (DL-0093) on to and off each loop from its air side, fitted to the surface.
+    // Leads (DL-0094) on to and off each loop from its air side, fitted to the surface.
     detail::FinishLeadFitter leads(
         detail::finishLeadSizes(p.leads, 2.0 * r, true),
         [&](const Vec2& xy) { return dc.drop(xy, floor) + allowance; }, 1e-6, res);
@@ -586,7 +586,7 @@ toolpath::Toolpath contourFinish(const geom3d::Mesh& part, const ContourFinishPa
         std::max(ctx.heights.retract, bounds.max.z() + allowance + ctx.heights.feedClearance);
     const double linkMax = std::max({2.0 * dzMax, 4.0 * sMax, r});
     bool atDepth = false;
-    // Leads (DL-0093) on to the loops entered from above and off them before a retract, from
+    // Leads (DL-0094) on to the loops entered from above and off them before a retract, from
     // their air side, fitted to the surface.
     detail::FinishLeadFitter leads(
         detail::finishLeadSizes(p.leads, 2.0 * r, true),
@@ -714,6 +714,11 @@ ZLevelRoughParams zLevelParams(const char* strategy, const Json& values, const t
     const ParamReader r(*findStrategy(strategy), values);
     ZLevelRoughParams p;
     p.medialOpenAreas = r.choice("open_areas") == "medial";
+    p.constantEngagement = r.choice("clearing_method") == "constant_engagement";
+    // (Only where it is used: the traced clearing ignores the key, whatever a project kept.)
+    if (p.constantEngagement) {
+        p.leadRadius = r.number("lead_radius");
+    }
     p.linkLift = r.number("link_lift");
     p.fineStepDown = r.number("fine_step_down");
     p.stepDown = presetStepDown(preset);

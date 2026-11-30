@@ -74,23 +74,28 @@ TEST_CASE("parameter reader: defaults, ranges and conversions", "[strategies][pa
     CHECK(ocam::strategies::strategies().size() == 37);
 
     // The step down and stepover are the preset's axial and radial depth (a "step_down"
-    // parameter is not one); the ramp angle is the preset's where unset.
+    // parameter is not one); the ramp angle is the preset's where unset. A 2D operation steps
+    // down only with "multiple_step_downs" on, else it cuts its depth at once.
     tooling::Tool tool = tooling::makeFlatEndMill(1, 10, 22, 72);
     tooling::CuttingPreset preset;
     preset.axialDepth = 3.0;
     preset.radialDepth = 4.0;
     preset.rampAngle = degToRad(3.0);
-    const PocketParams pp = pocketParams(Json::object(), tool, &preset);
+    const Json levels{{"multiple_step_downs", true}};
+    const PocketParams pp = pocketParams(levels, tool, &preset);
     CHECK(pp.stepDown == 3.0);
+    CHECK(pocketParams(Json::object(), tool, &preset).stepDown == 0.0);
     CHECK_THAT(pp.stepoverRatio, WithinRel(0.4, 1e-12));
     CHECK_THAT(pp.rampAngle, WithinRel(degToRad(3.0), 1e-12));
-    CHECK(pocketParams(Json{{"step_down", 1.0}}, tool, &preset).stepDown == 3.0);
+    CHECK(pocketParams(Json{{"step_down", 1.0}, {"multiple_step_downs", true}}, tool, &preset)
+              .stepDown == 3.0);
     CHECK(presetStepDown(&preset) == 3.0);
     CHECK(presetStepover(&preset) == 4.0);
     preset.radialDepth = 12.0; // wider than the tool: one diameter
     CHECK(presetStepoverRatio(&preset, tool) == 1.0);
     preset.axialDepth = 0.0;
-    CHECK_THROWS_AS(pocketParams(Json::object(), tool, &preset), Error);
+    CHECK_THROWS_AS(pocketParams(levels, tool, &preset), Error);
+    CHECK_NOTHROW(pocketParams(Json::object(), tool, &preset)); // one level needs no ap
     CHECK_THROWS_AS(presetStepDown(nullptr), Error);
 }
 
@@ -752,7 +757,7 @@ TEST_CASE("parameters show only where they do something", "[strategies][params]"
     }
 }
 
-// -- Vertical leads (DL-0093) ------------------------------------------------------------------
+// -- Vertical leads (DL-0094) ------------------------------------------------------------------
 
 namespace {
 

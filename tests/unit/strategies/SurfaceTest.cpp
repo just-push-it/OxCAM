@@ -797,7 +797,7 @@ TEST_CASE("contour finishing spaces its levels by the cusp height", "[strategies
     CHECK(arcs >= radius.size());
     // No gouge beyond the smoothing tolerance: within that sideways of every feed point (an arc
     // may stand that far from the points it replaces), a ball 5 um smaller dropped there stays
-    // at or below the point. The leads are fitted to the surface at their samples (DL-0093):
+    // at or below the point. The leads are fitted to the surface at their samples (DL-0094):
     // between them, where one leaves a loop over this nearly level top, within 0.1 um.
     const DropCutter dc(boss, Cutter::torus(R - 0.005, R - 0.005));
     for (const auto& run : toolpath::sampleRuns(tp, 0.002)) {
@@ -1602,7 +1602,7 @@ TEST_CASE("steep and shallow areas split at the threshold", "[strategies][surfac
     CHECK(inShallow(Vec2(34.0, 0)));
 }
 
-// -- Leads (DL-0093) ---------------------------------------------------------------------------
+// -- Leads (DL-0094) ---------------------------------------------------------------------------
 
 namespace {
 
@@ -1614,7 +1614,7 @@ struct FinishLeadCount {
     std::vector<double> outRises;
 };
 
-/// The leads of a 3D finishing toolpath (DL-0093): every lead move at the lead feed and never
+/// The leads of a 3D finishing toolpath (DL-0094): every lead move at the lead feed and never
 /// below where the tool touches the part (`tipAt`, its tip's height there); each lead-in comes
 /// only down, from straight above (a rapid, or a plunge at the plunge feed), on to a pass; each
 /// lead-out goes only up, off a pass, then the tool rapids up.

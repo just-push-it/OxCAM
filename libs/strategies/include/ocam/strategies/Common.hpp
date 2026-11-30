@@ -53,6 +53,10 @@ struct Context {
     double chordTolerance = 0.002; ///< Geometry discretization / arc fitting tolerance [mm].
     CancelToken& cancel;
     ProgressSink& progress;
+    /// The machine's rapid traverse [mm/s], where the setup has a machine that says it; 0: not
+    /// known. Only for weighing one way of getting somewhere against another on time (a lift
+    /// against a way at depth): no feed or speed in a toolpath comes from it (ADR-0004).
+    double rapidRate = 0.0;
 };
 
 /// Starts a toolpath with the tool, spindle and coolant filled in and the tool at clearance
@@ -127,6 +131,10 @@ struct StrategyInfo {
     /// Whether a parameter matters for these values (defaults where unset): its condition holds.
     bool applies(const ParamDef& def, const Json& values) const;
 };
+
+/// The 2D operations (facing, 2D pocket, contour and trace) cut their depth at once unless this
+/// flag is on; then in levels a step down apart (stepDownOf, presetStepDown).
+inline constexpr std::string_view kMultipleStepDownsKey = "multiple_step_downs";
 
 const std::vector<StrategyInfo>& strategies();
 const StrategyInfo* findStrategy(std::string_view id);

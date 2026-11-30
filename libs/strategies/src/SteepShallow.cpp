@@ -109,8 +109,8 @@ toolpath::Toolpath steepShallowFinish(const geom3d::Mesh& part, const SteepShall
     // The steep areas: waterline levels a step down apart, or contour finishing's cusp-spaced
     // levels; the shallow ones: parallel passes. Same tool, same feeds (ADR-0004).
     const auto steepPasses = [&](ProgressSink& progress) {
-        const Context sub{ctx.tool,           ctx.feeds,  ctx.heights,
-                          ctx.chordTolerance, ctx.cancel, progress};
+        const Context sub{ctx.tool,   ctx.feeds, ctx.heights,  ctx.chordTolerance,
+                          ctx.cancel, progress,  ctx.rapidRate};
         if (steepZone.empty()) {
             return toolpath::Toolpath{};
         }
@@ -165,8 +165,8 @@ toolpath::Toolpath steepShallowFinish(const geom3d::Mesh& part, const SteepShall
         return waterline(part, wp, sub);
     };
     const auto shallowPasses = [&](ProgressSink& progress) {
-        const Context sub{ctx.tool,           ctx.feeds,  ctx.heights,
-                          ctx.chordTolerance, ctx.cancel, progress};
+        const Context sub{ctx.tool,   ctx.feeds, ctx.heights,  ctx.chordTolerance,
+                          ctx.cancel, progress,  ctx.rapidRate};
         if (shallowZone.empty()) {
             return toolpath::Toolpath{};
         }

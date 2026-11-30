@@ -1034,6 +1034,27 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     };
     for (std::size_t n = 0; n < items.size(); ++n) {
         ctx.cancel.throwIfCancelled();
+        if (zp.constantEngagement && n > 0) {
+            // Among the pieces of this level still to cut, the nearest to the tool next: in the
+            // order the pieces happened to come, the rapids between a level's pieces crossed
+            // the part again and again (seven of 50 to 125 mm on the titanium part).
+            const Vec2 here = b.position().head<2>();
+            const auto distance = [&](const Item& candidate) {
+                return candidate.piece.contains(here, tol)
+                           ? 0.0
+                           : geom2d::closestPoint(candidate.piece.outer, here).distance;
+            };
+            std::size_t nearest = n;
+            double nearestDistance = distance(items[n]);
+            for (std::size_t k = n + 1; k < items.size() && items[k].plan == items[n].plan; ++k) {
+                const double d = distance(items[k]);
+                if (d < nearestDistance) {
+                    nearestDistance = d;
+                    nearest = k;
+                }
+            }
+            std::swap(items[n], items[nearest]);
+        }
         const Item& item = items[n];
         const Plan& plan = plans[item.plan];
         const double z = plan.z;
@@ -1094,13 +1115,16 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         in.helixRadius = zp.helixRadius;
         in.medialOpenAreas = zp.medialOpenAreas;
         in.linkLift = zp.linkLift;
+        in.constantEngagement = zp.constantEngagement;
+        in.leadRadius = zp.leadRadius;
         if (std::getenv("OCAM_CLEARING_DEBUG") != nullptr) {
             std::fprintf(
                 stderr, "DBG item z %.3f top %.3f material %.1f piece %.1f air %.1f cleared %.1f\n",
                 z, plan.columnTop, geom2d::totalArea(material), item.piece.area(),
                 geom2d::totalArea(air), geom2d::totalArea(above));
         }
-        const ClearingReport report = clearLevelMedial(b, in, ctx);
+        const ClearingReport report =
+            in.constantEngagement ? clearLevelEngagement(b, in, ctx) : clearLevelMedial(b, in, ctx);
         cutAnything = cutAnything || report.cutAnything;
         stalled += report.stalled;
         leftoverArea += report.leftoverArea;

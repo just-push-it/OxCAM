@@ -14,6 +14,7 @@
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Progress.hpp>
 #include <ocam/machine/Machine.hpp>
+#include <ocam/strategies/Common.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 
@@ -25,6 +26,23 @@
 #include <fstream>
 
 using namespace ocam;
+
+/// Saves a fixture project. The fixtures were made when the 2D operations always stepped down
+/// (DL-0029); they keep doing so, with "multiple_step_downs" on.
+void saveFixture(document::Document& doc, const std::filesystem::path& file) {
+    doc.modify("Multiple step downs", [](document::Project& p) {
+        for (document::Setup& s : p.setups) {
+            for (document::Operation& op : s.operations) {
+                const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+                if (info && info->find(strategies::kMultipleStepDownsKey) &&
+                    op.parameters.is_object()) {
+                    op.parameters[std::string(strategies::kMultipleStepDownsKey)] = true;
+                }
+            }
+        }
+    });
+    doc.save(file);
+}
 
 namespace {
 
@@ -160,7 +178,7 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
                 s.turret.push_back({t->id, std::nullopt, std::nullopt, std::nullopt});
             }
         });
-        doc.save(out / "turret_project.ocam");
+        saveFixture(doc, out / "turret_project.ocam");
         std::printf("wrote %s\n", (out / "turret_project.ocam").string().c_str());
 
         // The same with something in the way: a tool riding along in station 2 reaching for the
@@ -173,7 +191,7 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
                 {p.tools.tools[1].id, std::nullopt, Vec2(210.0, -80.0), std::nullopt});
             p.tools.tools[2].number = 2;
         });
-        doc.save(out / "turret_collisions_project.ocam");
+        saveFixture(doc, out / "turret_collisions_project.ocam");
         std::printf("wrote %s\n", (out / "turret_collisions_project.ocam").string().c_str());
     }
 
@@ -209,7 +227,7 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
                 s.turret.push_back({t->id, std::nullopt, std::nullopt, std::nullopt});
             }
         });
-        doc.save(out / "turret_blocks_project.ocam");
+        saveFixture(doc, out / "turret_blocks_project.ocam");
         std::printf("wrote %s\n", (out / "turret_blocks_project.ocam").string().c_str());
     }
 
@@ -244,7 +262,7 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
                 s.turret.push_back({extra.id, std::nullopt, std::nullopt, std::nullopt});
             }
         });
-        doc.save(out / "turret_full_project.ocam");
+        saveFixture(doc, out / "turret_full_project.ocam");
         std::printf("wrote %s\n", (out / "turret_full_project.ocam").string().c_str());
     }
 
@@ -256,7 +274,7 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
                 s.machine = "generic-lathe-turret";
             }
         });
-        doc.save(out / "turret_live_project.ocam");
+        saveFixture(doc, out / "turret_live_project.ocam");
         std::printf("wrote %s\n", (out / "turret_live_project.ocam").string().c_str());
     }
 
@@ -284,7 +302,7 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
             addOperation(s, "Finish", "turn_finish", tools.turn);
             s.turret.push_back({tools.drill.id, std::nullopt, std::nullopt, std::nullopt});
         });
-        doc.save(out / "turret_tailstock_project.ocam");
+        saveFixture(doc, out / "turret_tailstock_project.ocam");
         std::printf("wrote %s\n", (out / "turret_tailstock_project.ocam").string().c_str());
     }
 
@@ -327,7 +345,7 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
             addOperation(two, "Rough the back", "turn_rough", tools.turn, 1.5);
             addOperation(two, "Finish the back", "turn_finish", tools.turn);
         });
-        doc.save(out / "turret_sub_project.ocam");
+        saveFixture(doc, out / "turret_sub_project.ocam");
         std::printf("wrote %s\n", (out / "turret_sub_project.ocam").string().c_str());
     }
 }

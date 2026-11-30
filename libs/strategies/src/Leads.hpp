@@ -3,7 +3,7 @@
 //
 // Leads on to and off a cut, shared by the strategies that use them: a horizontal quarter arc
 // (with an optional straight line beyond it) and a vertical quarter arc that sweeps the tool
-// down on to the lead from above, or up off it. See docs/design-log/0093.
+// down on to the lead from above, or up off it. See docs/design-log/0094.
 
 #pragma once
 
@@ -108,7 +108,7 @@ struct FinishLeadSizes {
 /// `horizontalIn`: the passes are constant-Z loops with an air side (else none).
 FinishLeadSizes finishLeadSizes(const FinishLeads& leads, double toolDiameter, bool horizontalIn);
 
-/// The leads of a 3D finishing pass on a drop-cutter surface: each fitted (DL-0093) so it stays
+/// The leads of a 3D finishing pass on a drop-cutter surface: each fitted (DL-0094) so it stays
 /// above the surface (`tipAt`, the tool tip's height with the allowance) less `slack`, shrunk
 /// where it does not fit and left out where it still does not, with a warning (once each).
 class FinishLeadFitter {

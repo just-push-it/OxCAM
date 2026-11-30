@@ -1,9 +1,9 @@
-# DL-0093: Vertical leads, and leads on 3D finishing
+# DL-0094: Vertical leads, and leads on 3D finishing
 
 - **Status:** implemented
 - **Module:** libs/strategies (`Leads.hpp`/`Leads.cpp`: the shared lead builder; `contour` in
   `Contour.cpp`, `chamfer`; `parallelFinish`, `waterline`, `contourFinish` in `Surface.cpp`;
-  `pencilFinish`; `steepShallowFinish`), libs/document (`kToolpathRevision` 19)
+  `pencilFinish`; `steepShallowFinish`), libs/document (`kToolpathRevision` 27)
 - **Patent gate:** low (citation only); tangent arc leads in a horizontal or a vertical plane are
   standard machining practice
 - **Author(s):** OxCAM contributors

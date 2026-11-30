@@ -568,7 +568,7 @@ toolpath::Toolpath pencilFinish(const geom3d::Mesh& part, const PencilParams& p,
     const double retract =
         std::max(ctx.heights.retract, bounds.max.z() + allowance + ctx.heights.feedClearance);
     const double linkMax = std::max(2.5 * p.stepover, 2.0 * h);
-    // Leads (DL-0093): down on to a pass entered from above, off it before a retract, fitted to
+    // Leads (DL-0094): down on to a pass entered from above, off it before a retract, fitted to
     // the surface; a pass along a corner has no air side, so the lead-out turns whichever way
     // fits the larger arc.
     detail::FinishLeadFitter leads(detail::finishLeadSizes(p.leads, 2.0 * r, false), tipAt, 1e-6,

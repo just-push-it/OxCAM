@@ -571,6 +571,22 @@ double rotaryStockRadius(const Document& doc, const Setup& setup, const geom3d::
     return r + (st.size == StockSize::Part ? 0.0 : st.offsetSide);
 }
 
+/// Whether the operation's strategy weighs lifts against ways at depth on time, with the
+/// machine's rapid rate (3D roughing's constant-engagement clearing, DL-0093).
+bool plansTravelOnTime(const Operation& op) {
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    if (!info || std::none_of(info->params.begin(), info->params.end(),
+                              [](const auto& d) { return d.key == "clearing_method"; })) {
+        return false;
+    }
+    try {
+        return strategies::ParamReader(*info, op.parameters).choice("clearing_method") ==
+               "constant_engagement";
+    } catch (const Error&) {
+        return false; // invalid parameters fail at generation; keys just have to be stable
+    }
+}
+
 bool restRequested(const Operation& op) {
     const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
     if (!info || std::none_of(info->params.begin(), info->params.end(),
@@ -1463,8 +1479,8 @@ toolpath::Toolpath wrappedOnLathe(const Document& doc, const Setup& setup, const
         throw userError("the stock does not reach the part: nothing to wrap a pocket into");
     }
     params.stockRadiusAt = lw.radiusAt;
-    const strategies::Context radial{ctx.tool,           ctx.feeds,  lw.heights,
-                                     ctx.chordTolerance, ctx.cancel, ctx.progress};
+    const strategies::Context radial{ctx.tool,   ctx.feeds,    lw.heights,   ctx.chordTolerance,
+                                     ctx.cancel, ctx.progress, ctx.rapidRate};
     toolpath::Toolpath tp =
         strategies::rotaryPocket(part, stockRadius, pb.min.x(), pb.max.x(), params, radial);
     tp = toolpath::transformed(tp, swapped);
@@ -1561,8 +1577,8 @@ toolpath::Toolpath wrappedContour(const Document& doc, const Setup& setup, const
     } else {
         stockRadius = rotaryStockRadius(doc, setup, part);
     }
-    const strategies::Context radial{ctx.tool,           ctx.feeds,  heights,
-                                     ctx.chordTolerance, ctx.cancel, ctx.progress};
+    const strategies::Context radial{ctx.tool,   ctx.feeds,    heights,      ctx.chordTolerance,
+                                     ctx.cancel, ctx.progress, ctx.rapidRate};
     toolpath::Toolpath tp = strategies::rotaryContour(curves, slots, stockRadius, pb.min.x(),
                                                       pb.max.x(), params, radial);
     if (onLathe) {
@@ -1843,7 +1859,10 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     heights.clearance = hv.clearance;
     // The strategies enter each level just above the material (feedClearance); the feed height
     // applies where the tool comes down into the operation's top (feedFromFeedHeight below).
-    const Context ctx{*tool, strategies::feedsFor(*tool, preset), heights, 0.002, cancel, progress};
+    // (With the machine's rapid rate, for the strategies that weigh a lift against a way at
+    // depth on time; toolpathInputKey has it for those.)
+    const Context ctx{*tool,    strategies::feedsFor(*tool, preset), heights, 0.002, cancel,
+                      progress, machineFor(project, setup).rapidRate};
     double entryTop = hv.top.value_or(stock.top); // where entries come down into the material
     const bool onLathe = machineFor(project, setup).isLathe();
     const bool liveAround = onLathe && liveGoesAround(op, *tool);
@@ -1898,8 +1917,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             params.restOpening = 0.6 * s->resolution();
         }
         ProgressRange cutRange(progress, restStock ? 0.5 : 0.0, 1.0);
-        const Context cutCtx{ctx.tool,           ctx.feeds, ctx.heights,
-                             ctx.chordTolerance, cancel,    cutRange};
+        const Context cutCtx{ctx.tool, ctx.feeds, ctx.heights,  ctx.chordTolerance,
+                             cancel,   cutRange,  ctx.rapidRate};
         tp = strategies::pocket(floor.regions, hv.top.value_or(stock.top),
                                 hv.bottom.value_or(floor.z), params, cutCtx);
         if (restStock) {
@@ -2146,8 +2165,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                              cancel, simRange, operationFrame(op));
         }
         ProgressRange cutRange(progress, rest ? 0.5 : 0.0, 1.0);
-        const Context cutCtx{ctx.tool,           ctx.feeds, ctx.heights,
-                             ctx.chordTolerance, cancel,    cutRange};
+        const Context cutCtx{ctx.tool, ctx.feeds, ctx.heights,  ctx.chordTolerance,
+                             cancel,   cutRange,  ctx.rapidRate};
         const double r = tool->mill.diameter / 2.0;
         if (op.type == "zlevel_rough") {
             strategies::ZLevelRoughParams zp =
@@ -3042,6 +3061,11 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         }
     }
     h.update(fmt::format("opencam {} toolpaths r{}|", kVersionString, kToolpathRevision));
+    // The machine's rapid rate, for the one clearing that plans its travel with it (DL-0093);
+    // no other toolpath depends on it, so no other key changes with it.
+    if (plansTravelOnTime(op)) {
+        h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));
+    }
     h.update(dumpJson(toJson(subset)));
     return Sha256::toHex(h.finish());
 }
