@@ -23,7 +23,6 @@ struct Cache {
     std::map<std::string, cad::Model> models;
     std::map<std::pair<std::string, double>, std::shared_ptr<const geom3d::Mesh>> meshes;
     std::filesystem::path folder;
-    StepCacheCounts counts;
 };
 
 Cache& cache() {
@@ -43,7 +42,6 @@ cad::Model modelLocked(Cache& c, const StepFile& file, std::string_view sourceNa
     CancelToken cancel;
     NullProgress progress;
     cad::Model model = cad::Model::importStepData(*file.bytes, sourceName, cancel, progress);
-    ++c.counts.modelsRead;
     c.models.emplace(file.sha256, model);
     return model;
 }
@@ -96,7 +94,6 @@ std::shared_ptr<const geom3d::Mesh> stepMesh(const StepFile& file, double tolera
             try {
                 mesh = std::make_shared<const geom3d::Mesh>(
                     geom3d::readStl(readFileBytes(onDisk), sourceName));
-                ++c.counts.meshesFromDisk;
             } catch (const Error&) {
                 mesh.reset(); // made again below
             }
@@ -108,7 +105,6 @@ std::shared_ptr<const geom3d::Mesh> stepMesh(const StepFile& file, double tolera
         // whether it was made now or read back.
         const std::string bytes = geom3d::writeStl(cad::tessellate(model, {tolerance, 0.5}));
         mesh = std::make_shared<const geom3d::Mesh>(geom3d::readStl(bytes, sourceName));
-        ++c.counts.meshesMade;
         if (!onDisk.empty()) {
             try {
                 std::error_code ec;
@@ -127,20 +123,6 @@ void setStepMeshCacheFolder(const std::filesystem::path& folder) {
     Cache& c = cache();
     const std::lock_guard lock(c.mutex);
     c.folder = folder;
-}
-
-StepCacheCounts stepCacheCounts() {
-    Cache& c = cache();
-    const std::lock_guard lock(c.mutex);
-    return c.counts;
-}
-
-void clearStepCache() {
-    Cache& c = cache();
-    const std::lock_guard lock(c.mutex);
-    c.models.clear();
-    c.meshes.clear();
-    c.counts = {};
 }
 
 } // namespace ocam::document

@@ -12,7 +12,6 @@
 #include <ocam/cad/Model.hpp>
 #include <ocam/geom3d/Mesh.hpp>
 
-#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -50,16 +49,5 @@ std::shared_ptr<const geom3d::Mesh> stepMesh(const StepFile& file, double tolera
 /// Keeps meshes on disk too, as <sha256>-<tolerance>.stl in `folder` (created when needed); an
 /// empty path turns it off (the default). Unreadable cache files are made again.
 void setStepMeshCacheFolder(const std::filesystem::path& folder);
-
-/// What the cache did, for tests and timing: models read from STEP, meshes tessellated, meshes
-/// read from the disk cache.
-struct StepCacheCounts {
-    std::size_t modelsRead = 0;
-    std::size_t meshesMade = 0;
-    std::size_t meshesFromDisk = 0;
-};
-StepCacheCounts stepCacheCounts();
-/// Forgets every model and mesh held in memory (tests).
-void clearStepCache();
 
 } // namespace ocam::document
