@@ -302,22 +302,6 @@ WorkholdingDatum datumFromJson(const Json& j);
 /// Drops the templates no setup uses.
 void removeUnusedWorkholdings(Project& project);
 
-/// A vise template from its parts and their bounding boxes (template coordinates): the fixed jaw
-/// on the base and a moving jaw travelling along `axis` (a self-centring vise: a moving jaw and
-/// an opposite jaw linked to it), datums on the jaw faces and tops, one jaw holding, the mount
-/// at the bottom centre of all the parts. Used for samples, tests and as a start in the editor;
-/// nullopt (with the reason in `why`) when the jaws are missing or the moving jaw is not on the
-/// `axis` side.
-struct ViseParts {
-    std::vector<std::pair<WorkholdingPart, geom3d::Aabb3>> parts;
-    Uuid fixedJaw; ///< Self-centring: the opposite jaw.
-    Uuid movingJaw;
-    bool selfCentring = false;
-};
-std::optional<WorkholdingTemplate> viseTemplate(const std::string& name, const ViseParts& vise,
-                                                const Vec3& axis, const Vec3& up, double maxOpening,
-                                                std::string* why = nullptr);
-
 // -- Setting up common workholding by its type (the editor's setup wizard) ---------------------
 
 /// The common kinds of workholding the setup wizard knows. Others are set up by hand (members,

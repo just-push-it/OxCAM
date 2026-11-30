@@ -5,8 +5,8 @@
 - **Module:** libs/document (`WorkholdingTemplate`, `WorkholdingPart`, `WorkholdingMember`,
   `WorkholdingDatum`, `StockHolding`, `SetupWorkholding` in `Project.hpp`; `Workholding.hpp`:
   file format, `datumAt`, `memberTravels`, `poseWorkholding`, `setupWorkholdingPose`,
-  `pickedDatum`, `viseTemplate`; `withPlacedWorkholding` in `PostSetup.hpp`;
-  `fixtureBodiesInWcs`, `latheBodies` in `Generate.hpp`; `solidPartsFrom` in
+  `pickedDatum`; `withPlacedWorkholding` in `PostSetup.hpp`; `viseTemplate` for the fixtures
+  and tests in `tests/support`; `fixtureBodiesInWcs`, `latheBodies` in `Generate.hpp`; `solidPartsFrom` in
   `MachineImport.hpp`), libs/strategies (`TurnGeometry::backStop`), libs/cad
   (`datumGeometry`, `pointOnFace` in `Datum.hpp`, on `cad::subShapeGeometry`;
   `Model::exportStepData`, `cad::compound`), libs/sim (`checkFixtures` in `FixtureCheck.hpp`;
