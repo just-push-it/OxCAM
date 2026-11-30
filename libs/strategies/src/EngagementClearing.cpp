@@ -169,7 +169,10 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     geom2d::Aabb2 box = in.area.bounds();
     box.min -= Vec2::Constant(r + 1.0);
     box.max += Vec2::Constant(r + 1.0);
-    const double cell = clearingCell(r);
+    // The grid's cell: the tool's (DL-0018), and a twelfth of the stepover at most, so the
+    // engagement of a thin cut is read as finely as a thick one's (at a tenth of the diameter the
+    // tool's cell is an eighth of the cut, and entries into corners read 10° under).
+    const double cell = std::clamp(std::min(clearingCell(r), ae / 12.0), 0.03, 0.15);
     // The material any allowed position reaches, less a rim of two cells (the part and its
     // allowance lie beyond it: the grid's resolution). Taken as the material less the forbidden
     // area shrunk by the same (as DL-0018 does), the acute corners of a pocket were closed: the
@@ -758,6 +761,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
 
     // Material within reach of some allowed position, and where fronts may start.
     const Regions reachable = geom2d::offset(whole, r - 2.0 * cell, coarse);
+    // What a start or a slice must take to be worth its link and lead-in.
+    const double minTake = 0.3;
+    const Regions wellInside = geom2d::offset(whole, r - 6.0 * cell, coarse);
     const Regions frontArea = geom2d::offset(whole, -cell, coarse);
     std::vector<Vec2> failed; // starts whose trace took nothing: not tried again
     bool closedEntered = false;
@@ -779,10 +785,14 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             cutPaths.clear();
         }
         // The material some allowed position reaches and worth an entry: less films under two
-        // cells (the in-process stock's resolution at the allowance) and specks under r²/20.
+        // cells (the in-process stock's resolution at the allowance) and specks under 0.3 mm²
+        // (at r²/20 the crescents a thin cut leaves between passes on a face stood).
+        // (A film away from the edge of what the tool reaches is no artefact of the allowance:
+        // the web two cuts meeting leave between them stands the level's full height.)
         Regions reach = geom2d::intersect(remaining, reachable, coarse);
-        reach = geom2d::offset(geom2d::offset(reach, -cell, coarse), cell, coarse);
-        std::erase_if(reach, [&](const Region& piece) { return piece.area() < 0.05 * r * r; });
+        reach = geom2d::unite(geom2d::offset(geom2d::offset(reach, -cell, coarse), cell, coarse),
+                              geom2d::intersect(reach, wellInside, coarse), coarse);
+        std::erase_if(reach, [&](const Region& piece) { return piece.area() < 0.3; });
         if (reach.empty()) {
             break;
         }
@@ -815,8 +825,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             // last.
             for (std::size_t i = 0; i + (closed ? 1 : 0) < front.size(); ++i) {
                 const Vec2 q = front[i];
-                if (std::any_of(failed.begin(), failed.end(),
-                                [&](const Vec2& f) { return (f - q).norm() < 2.0 * ds; })) {
+                if (std::any_of(failed.begin(), failed.end(), [&](const Vec2& f) {
+                        return (f - q).norm() < std::max(2.0 * ds, 0.25 * r);
+                    })) {
                     continue;
                 }
                 // An open front from its first point the tool can be brought to (allowed, and
@@ -902,6 +913,25 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             }
             break;
         }
+        // Tried first on the grids alone: a start whose trace takes next to nothing (under the
+        // 0.3 mm² a piece must have to be entered) costs no move, and is not tried again, nor one
+        // within a quarter of the tool's radius of it: at a wedge against a wall each entry took
+        // less than the one before (447 cells, 291, 134, 79, 22, 10, 7, 4, 1), each with its link
+        // and lead-in. What is left there is the pass along the wall's.
+        {
+            const Trace probe = trace(best->p, std::atan2(best->t.y(), best->t.x()));
+            ++gridVersion;
+            grid.restore(probe.gridLog);
+            work.restore(probe.workLog);
+            if (!probe.cut || probe.removedCells * cell * cell < minTake) {
+                if (dbg) {
+                    std::fprintf(stderr, "DBG ce start (%.2f, %.2f) takes %.0f cells: left\n",
+                                 best->p.x(), best->p.y(), probe.removedCells);
+                }
+                failed.push_back(best->p);
+                continue;
+            }
+        }
         // Linked or lifted to the start of the entry arc, along the arc to the front, and on.
         const std::vector<Vec2> arc = entryArc(best->p, best->t);
         goTo(arc.front(), arc.size() >= 2 ? std::optional<Vec2>((arc[1] - arc[0]).normalized())
@@ -917,9 +947,6 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         if (dbg) {
             std::fprintf(stderr, "DBG ce trace from (%.2f, %.2f): %zu pts, cut %d, %.0f cells\n",
                          best->p.x(), best->p.y(), t.pts.size(), int(t.cut), t.removedCells);
-        }
-        if (!t.cut || t.removedCells < 2.0) {
-            failed.push_back(best->p);
         }
         emit(t);
     }
@@ -1081,6 +1108,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             // Along the run: entered where the tool is clear of the material, stopped where a
             // step is not within the limit.
             std::vector<Vec2> seg;
+            std::size_t segEnd = 0; // the index in `pts` of the stretch's last point
+            int slices = 0;
             for (std::size_t i = 0; i < pts.size(); ++i) {
                 const Vec2& q = pts[i];
                 if (seg.empty()) {
@@ -1101,9 +1130,15 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                         cutPaths.push_back(arc);
                     }
                     seg.push_back(q);
+                    segEnd = i;
                     continue;
                 }
                 const Vec2 d = q - seg.back();
+                // (A step of a hundredth of a millimetre at a vertex of the edge read as a jump
+                // in the engagement along the path, and stopped the pass.)
+                if (d.norm() < 0.5 * ds && i + 1 < pts.size()) {
+                    continue;
+                }
                 if (d.norm() < 1e-9) {
                     continue;
                 }
@@ -1119,6 +1154,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                     engagement(seg.back(), on) <= thetaMax) {
                     cutDisk(q);
                     seg.push_back(q);
+                    segEnd = i;
                 } else {
                     if (dbg) {
                         std::fprintf(
@@ -1130,8 +1166,32 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                             offSide(seg.back(), d.normalized()), offSide(q, d.normalized()),
                             seg.size());
                     }
+                    // More stands ahead than the pass may take: a slice of it is traced off from
+                    // here (by the traces' rule: as far into it as the limit allows, round it and
+                    // on), and the pass comes in again where it stopped, until it gets by.
+                    Trace slice = trace(seg.back(), std::atan2(d.y(), d.x()));
+                    if (dbg) {
+                        std::fprintf(stderr, "DBG ce   slice: %zu pts, cut %d, %.0f cells\n",
+                                     slice.pts.size(), int(slice.cut), slice.removedCells);
+                    }
+                    if (slice.cut && slice.removedCells * cell * cell >= minTake && slices < 200) {
+                        ++slices;
+                        if (seg.size() >= 2) {
+                            b.follow(geom2d::fitArcs(seg, false, 2.0 * tol), z, FeedClass::Cut,
+                                     ctx.feeds.cut);
+                            cutPaths.push_back(seg);
+                        }
+                        emit(slice);
+                        seg.clear();
+                        i = segEnd - 1; // in again at the stretch's last point (`++i`)
+                        continue;
+                    }
+                    ++gridVersion;
+                    grid.restore(slice.gridLog);
+                    work.restore(slice.workLog);
                     emitWall(seg);
                     seg.clear();
+                    slices = 0;
                 }
             }
             emitWall(seg);

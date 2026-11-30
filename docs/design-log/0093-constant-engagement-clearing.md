@@ -99,6 +99,19 @@ retracts on the titanium part to 18). The pass costs time: on the titanium part 
 half its diameter stepover) the estimate went from 393 s to 547 s, a contour round every wall at
 every level (the traced clearing 489 s, which leaves the films).
 
+The pass was then cut down to what it is for. It runs only along the stretches of each loop with
+material within the tool's reach (widened by a tool radius each way for the way in and out), and
+a gap between two stretches is run through along the wall when that takes no longer than a lift
+(below). It runs a cell inside the area's edge, so each of its points lies in a cell the links'
+grid of the area holds (on the edge itself a point's cell could read as outside, and the move to
+it lifted and fed down the level's depth). At a bend of the wall the tool turns on the spot, so
+the engagement there is also read facing the way on (facing the way in alone, a wedge in a corner
+of a pocket read 74° and cut 97°). Steps under half the trace's step are passed over (at a vertex
+of the edge two points 0.01 mm apart read as a jump in the engagement along the path and stopped
+the pass). Where more stands ahead than the pass may take, a slice of it is traced off from there
+by the traces' own rule, and the pass comes in again where it stopped; a slice that would take
+under 0.3 mm² is not cut, and the pass stops there with a lead-out and goes on past it as before.
+
 **Smooth steps.** Where going straight on is within the limit and the heading chosen is within
 1.5° of it, the tool goes straight on: chosen on the grid, the heading wandered by fractions of a
 degree step to step, and the path showed it as jitter. (Smoothing a trace afterwards and cutting
@@ -144,7 +157,10 @@ ends (roll-out) by the rule above; the idle tail after the last cut is dropped.
 sweep, at 0.01 mm, the outline then simplified to 0.005 mm: kept exact, it gained the vertices of
 every trace's sweep, and the polygon operations on all of it each round were nearly all the
 generation time, 4 min for the island scenario). The material worth an entry is what an allowed position reaches, less films
-under two cells and pieces under r²/20; its fronts are the loops of tool centres just clear of it
+under two cells within six cells of the edge of what the tool reaches (the in-process stock's
+resolution at the allowance; a film further in is the web two cuts meeting leave between them,
+standing the level's full height, and counts) and pieces under 0.3 mm² (at r²/20 the crescents a
+thin cut leaves between passes on a face stood); its fronts are the loops of tool centres just clear of it
 (offset by r + 3 cells, from an outline simplified to 0.02 mm: the exact outline, with a bump at
 every step of every trace, made this offset most of the generation time), inside the area, in the
 cutting direction, checked clear on the grid. A closed front starts at its point nearest the
@@ -156,17 +172,39 @@ stepovers (as the traced clearing's) or two diameters, whichever is longer: the 
 way, so the way back to the next pass across what was just cleared is long, and at four tool radii
 the passes across a pocket's lobes on the titanium part each ended in a hop (111 lifts in all,
 21 now; the traced clearing 22). A
-start whose trace removes nothing is not tried again.
+start is tried on the grids first and undone: one whose trace would take under 0.3 mm² costs no
+move and is not tried again, nor one within a quarter of the tool's radius of it (at a wedge
+against a wall each entry took less than the one before: 447 cells, 291, 134, 79, 22, 10, 7, 4, 1,
+each with its link and lead-in; what is left there is the wall pass's).
+
+**Travel on time.** Getting from one cut to the next is decided on time, not on a length: a way
+at depth cutting nothing (`LevelLinks`: straight, or an arc, a straight and an arc, or round what
+stands in the way) at the cutting feed, against a lift (up, across and down at rapid, the last
+of the way down at the plunge feed). The rapid rate assumed is the time estimate's default
+(10 m/min): the machine's own is not known to a strategy. A lift is taken only when it is the
+faster by that count; the candidates for the next start are ranked by the same cost. Nothing here
+changes a feed (ADR-0004): a way at depth is at the cutting feed as set.
+
+- A move of up to two steps is fed directly (the next cut starting where the last ended read as
+  a lift: the tool touches the stock there, so no way is clear).
+- A short way through material that is within the limit is cut (a cutting link) instead of
+  lifting over it.
+- A lift comes down at rapid at the nearest point clear of the stock for a rapid, with a clear or
+  within-limit way from there to the entry at depth, and only the feed clearance is fed: coming
+  down on the entry itself, next to the material, was fed from the top of the stock (11 feed
+  plunges of the level's depth on the titanium part, 20 s of 93 s).
+- Within a level, the pieces of the area are taken nearest first from where the tool is (they
+  were taken in the order the area's polygons came in).
+
+**Cells.** The grid's cell is the clearing's (DL-0018) or a twelfth of the stepover where that is
+smaller, between 0.03 and 0.15 mm: at a tenth of the diameter the limit is 37°, and a cell of the
+default size was 5° of it.
 
 **Closed areas** (no tool centre clear of the material): a helix (or a ramp on a circle) at the
 point of the area furthest from its edge, of the helix radius (0.8 r by default) or the room
 there less a cell; the trace starts at the helix's end, along it, and spirals out. Where no helix
 of 0.3 r fits the area is left and reported (as DL-0018). A plunge entry plunges, and nothing
 can follow within the limit (as DL-0018).
-
-**Links.** A link at depth is given the tool's heading at the end of its last cut and the
-entry arc's direction, so `LevelLinks` turns it tangent out of the one and into the other where
-that is clear (DL-0018).
 
 **End.** The level ends when no material worth an entry is left, or no start is left. What is
 left within reach is reported as DL-0018 does (pieces over r²/2), and all that stands (those,
@@ -241,16 +279,16 @@ tangent links), constant this one:
 
 | Scenario (limit) | Largest | Over limit + 2° | Left [mm²] | Lifts | Estimate [s] |
 |---|---|---|---|---|---|
-| L boss (60.0°) | 70.5° / 59° | 17.1 / 0 mm | 0 / 0 | 19 / 13 | 124.2 / 105.2 |
-| Round boss by the side (60.0°) | 65° / 60° | 6.5 / 0 mm | 0 / 0 | 59 / 51 | 277.4 / 234.7 |
-| Square pocket (60.0°) | 79.5° / 60° | 29.7 / 0 mm | 0 / 0 | 3 / 6 | 87.1 / 88 |
-| Closed slot 2.1 D (66.4°) | 75° / 66° | 11.4 / 0 mm | 0 / 0 | 3 / 6 | 91.4 / 89.8 |
-| Pocket round an island (60.0°) | 67° / 59.5° | 55.9 / 0 mm | 107.4 / 0 | 4 / 7 | 102.6 / 175.7 |
-| Star (60.0°) | 74.5° / 59.5° | 68.3 / 0 mm | 0 / 0 | 71 / 19 | 257.3 / 184.2 |
-| Boss filling the stock (78.5°) | 76° / 76.5° | 0 / 0 mm | 0 / 0 | 3 / 4 | 36.4 / 42.5 |
-| Triangular pocket (60.0°) | 66.5° / 59° | 27.4 / 0 mm | 6.7 / 0 | 7 / 5 | 76.4 / 88.2 |
-| Two bosses 1.6 D apart (66.4°) | 92.5° / 65.5° | 22.2 / 0 mm | 0 / 0 | 8 / 6 | 125.1 / 123.4 |
-| Two bosses 1.3 D apart (66.4°) | 98° / 65.5° | 21.6 / 0 mm | 0 / 0 | 35 / 9 | 163.1 / 152.9 |
+| L boss (60.0°) | 70.5° / 59.5° | 17.1 / 0 mm | 0 / 0 | 19 / 18 | 124.2 / 97.1 |
+| Round boss by the side (60.0°) | 65° / 59.5° | 6.5 / 0 mm | 0 / 0 | 59 / 53 | 277.4 / 211.7 |
+| Square pocket (60.0°) | 79.5° / 60° | 29.7 / 0 mm | 0 / 0 | 3 / 7 | 87.1 / 85.6 |
+| Closed slot 2.1 D (66.4°) | 75° / 65.5° | 11.4 / 0 mm | 0 / 0 | 3 / 6 | 91.4 / 83.2 |
+| Pocket round an island (60.0°) | 67° / 60° | 55.9 / 0 mm | 107.4 / 0 | 4 / 6 | 102.6 / 159.4 |
+| Star (60.0°) | 74.5° / 59.5° | 68.3 / 0 mm | 0 / 0 | 71 / 24 | 257.3 / 165.9 |
+| Boss filling the stock (78.5°) | 76° / 76.5° | 0 / 0 mm | 0 / 0 | 3 / 3 | 36.4 / 28.3 |
+| Triangular pocket (60.0°) | 66.5° / 62° | 27.4 / 0 mm | 6.7 / 0 | 7 / 7 | 76.4 / 78.4 |
+| Two bosses 1.6 D apart (66.4°) | 92.5° / 65° | 22.2 / 0 mm | 0 / 0 | 8 / 13 | 125.1 / 118.8 |
+| Two bosses 1.3 D apart (66.4°) | 98° / 65.5° | 21.6 / 0 mm | 0 / 0 | 35 / 13 | 163.1 / 142.0 |
 
 Where this clearing takes longer it is mostly doing what the traced one does not: the island's
 ring is taken in slices across it instead of overloading the tool or leaving 107 mm², the closed
@@ -266,6 +304,32 @@ against the 36.9° limit, 675 mm over the limit plus 2° (all at the top level),
 reach left (it warns of 989 mm²), 128 lifts, 1291 s, 226 s to generate; constant 36.5°, nothing
 over, 72 mm² in pieces under the entry threshold (no warning), 200 lifts, 1741 s, 17 s to
 generate.
+
+The same part at the maintainer's benchmark settings (Ø12.7 flat end mill, 50% stepover, 110 in/min
+cutting feed, 31.75 mm step down to 19.05 mm below the part's top, 0.508 mm allowances, a 4° helix,
+flat levels on; lead feed as the cutting feed, ramp at half and plunge at a quarter of it, and
+rapids at 10 m/min, which are this harness's assumptions; box stock flush with the part's sides and
+1 mm over its top), in a second scratch harness that cuts a 0.1 mm height map of the stock with
+every move in order and reads the engagement of every feed move on the stock as it stands (so the
+levels' shared columns, the links and the entries are all in it), timing each move by its class.
+The par given for the part is 80 s:
+
+| | Traced | Constant |
+|---|---|---|
+| Time | 92.7 s | 71.0 s |
+| Cutting / ways at depth / leads | 39.9 / 10.4 / 1.4 s | 32.1 / 14.8 / 3.7 s |
+| Ramp / plunge / rapid | 13.7 / 19.7 / 7.6 s | 13.7 / 0.8 / 5.8 s |
+| Feed plunges over 2 mm | 11 (229 mm, 19.6 s) | 0 |
+| Full retracts / hops | 12 / 2 | 11 / 0 |
+| Largest engagement (limit 90°) | 180.5° | 89.5° |
+| Feed over the limit + 2° | 56.3 mm | 0 mm |
+| Left over what the tool reaches | 3 mm³ | 51 mm³ (hairlines on 3 mm²) |
+
+At a 12.7 mm step down: traced 136.2 s, constant 113.4 s. At a quarter of the diameter stepover
+(limit 60°): constant 111.1 s, 59° at most, nothing over. At a tenth of the diameter stepover
+(limit 36.9°): traced 295.9 s, constant 252.3 s with 0.8 mm of feed over the limit plus 2° (43°
+at most, on links grazing a corner) and 427 mm³ left on 23 mm², all of it crescents up to 0.4 mm
+thick in the sharp inside corners of the pocket's wall (below).
 
 **Performance.** Profiled by sampling stacks. In order of what they took:
 
@@ -296,3 +360,12 @@ The scenarios now take 1–5 s each (the traced clearing 2–90 s).
   separate traces in the other direction (climbing keeps the material on the right, so the band
   at the wall is on the wrong side of the loops round the boss).
 - Fine levels and rest roughing use the same engine but have not been measured.
+- A sharp inside corner of the area (the tool touching the part on both sides) is not finished at
+  small stepovers: at the corner the tool's arc of contact is the angle between the two walls'
+  normals however thin the cut, so under a limit below that the wall pass stops short and a
+  crescent stands (0.4 mm at a 37° limit on the titanium part). The traced clearing has the same
+  place over its limit instead. It is left for the finish.
+- The passes all go one way, so each is followed by a way back across what was cleared, at the
+  cutting feed (a fifth of the time on the titanium part at 50% stepover, more at small ones). A
+  feed for those moves would have to be a parameter the user sets (ADR-0004); there is none yet.
+- The rapid rate the travel is planned with is the estimate's default, not the machine's.
