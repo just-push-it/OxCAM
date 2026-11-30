@@ -6134,6 +6134,26 @@
         <source>Restore Built-in Colors</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>System (light or dark mode)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The colours of OxCAM&apos;s windows: as the system&apos;s light or dark mode, or always light or always dark. The 3D view keeps the colours set on the View page.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Theme</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ocam::gui::ProjectTree</name>

@@ -91,12 +91,15 @@
 //   --toolpath-data-long <png>      with --smoke-test: list a toolpath of 500000 moves
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
+//   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
+//   --expect-interface <look>       exit 0 when the interface shows light or dark, then exit
 //   --project-view-test <png>       with --smoke-test: the tree's run times, the tool picker,
 //                                   the tool library window (saved), F5 at operation 1's start
 //   --write-library-strings <file> write the libraries' texts for lupdate, then exit
 //
 // Without a file (and without test hooks) the start hub opens.
 
+#include "Appearance.hpp"
 #include "ComboLists.hpp"
 #include "CuttingPresetDialog.hpp"
 #include "HolderEditorCheck.hpp"
@@ -1254,6 +1257,18 @@ int main(int argc, char** argv) {
                        "tool library window (saved to <file>) and F5 on operation 1."),
         QStringLiteral("file"));
     parser.addOption(projectView);
+    const QCommandLineOption colorScheme(
+        QStringLiteral("color-scheme"),
+        QStringLiteral(
+            "Choose the theme (system, light or dark) as Preferences does, and keep it."),
+        QStringLiteral("scheme"));
+    parser.addOption(colorScheme);
+    const QCommandLineOption expectDark(
+        QStringLiteral("expect-interface"),
+        QStringLiteral("Exit 0 when the interface shows <look> (light or dark) once the theme is "
+                       "applied, 13 otherwise."),
+        QStringLiteral("look"));
+    parser.addOption(expectDark);
     const QCommandLineOption toolpathIssues(
         QStringLiteral("toolpath-issues-test"),
         QStringLiteral("With --select-operation, exit 0 when the box at the top of the operation's "
@@ -1622,6 +1637,20 @@ int main(int argc, char** argv) {
     ocam::gui::migrateOperationDefaults();
     ocam::gui::installTranslations();
     ocam::gui::installToolTipFormatting(app);
+    if (parser.isSet(colorScheme)) {
+        const QString value = parser.value(colorScheme);
+        ocam::gui::setChosenColorScheme(
+            value == QLatin1String("dark")    ? ocam::gui::ColorSchemeChoice::Dark
+            : value == QLatin1String("light") ? ocam::gui::ColorSchemeChoice::Light
+                                              : ocam::gui::ColorSchemeChoice::System);
+    }
+    ocam::gui::applyColorScheme(ocam::gui::chosenColorScheme());
+    if (parser.isSet(expectDark)) {
+        // The theme took: the interface is dark (or light) as chosen.
+        const bool dark = ocam::gui::darkInterface();
+        std::printf("interface: %s\n", dark ? "dark" : "light");
+        return dark == (parser.value(expectDark) == QLatin1String("dark")) ? 0 : 13;
+    }
 
     if (parser.isSet(checkHolderEditor)) {
         return ocam::gui::checkHolderEditor(parser.value(checkHolderEditor));

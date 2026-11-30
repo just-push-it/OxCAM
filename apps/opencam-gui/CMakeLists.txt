@@ -57,6 +57,8 @@ ocam_add_executable(oxcam-gui
         SimPrs.hpp
         SimulationPanel.cpp
         SimulationPanel.hpp
+        Appearance.cpp
+        Appearance.hpp
         StartHub.cpp
         StartHub.hpp
         ToolLibrariesDialog.cpp
@@ -385,6 +387,15 @@ if(OCAM_BUILD_TESTS)
                 --project-view-test ${PROJECT_BINARY_DIR}/project_view_tools.png)
     # The box at the top of the operation's page: hidden on a clean toolpath, the reason when
     # it could not be generated.
+    # The theme: chosen light or dark, the interface shows it, whatever the platform's mode.
+    add_test(NAME gui.theme_dark
+        COMMAND oxcam-gui --settings-dir ${PROJECT_BINARY_DIR}/test-settings-theme
+                --color-scheme dark --expect-interface dark)
+    add_test(NAME gui.theme_light
+        COMMAND oxcam-gui --settings-dir ${PROJECT_BINARY_DIR}/test-settings-theme
+                --color-scheme light --expect-interface light)
+    set_tests_properties(gui.theme_dark gui.theme_light PROPERTIES LABELS gui TIMEOUT 60
+        RUN_SERIAL ON)
     add_test(NAME gui.toolpath_issues_none
         COMMAND oxcam-gui --settings-dir ${PROJECT_BINARY_DIR}/test-settings
                 --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-operation 1
