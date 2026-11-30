@@ -6165,6 +6165,10 @@
         <source>Setups</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Estimated run time of the setup&apos;s operations: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ocam::gui::PropertyPanel</name>

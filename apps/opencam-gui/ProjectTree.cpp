@@ -19,7 +19,8 @@ namespace {
 constexpr int kKindRole = Qt::UserRole;
 constexpr int kIdRole = Qt::UserRole + 1;
 constexpr int kGroupRole = Qt::UserRole + 2;
-constexpr int kNameRole = Qt::UserRole + 3; ///< An operation's name, without its time.
+constexpr int kNameRole = Qt::UserRole + 3; ///< An operation's or setup's name, without its time.
+constexpr int kSecondsRole = Qt::UserRole + 4; ///< An operation's estimated time [s], when known.
 
 QString qs(const std::string& s) {
     return QString::fromStdString(s);
@@ -179,11 +180,37 @@ void ProjectTree::updateStates(bool withInfo) {
         if (id && info_ && withInfo) {
             const OperationInfo info = info_(*id);
             const QString name = (*it)->data(0, kNameRole).toString();
+            (*it)->setData(0, kSecondsRole, info.seconds ? QVariant(*info.seconds) : QVariant());
             (*it)->setText(
                 0, info.seconds ? QStringLiteral("%1 (%2)").arg(name, formatRunTime(*info.seconds))
                                 : name);
             (*it)->setToolTip(0, info.tooltip);
             (*it)->setToolTip(1, info.tooltip);
+        }
+    }
+    if (withInfo) {
+        // A setup: the total of its operations' times ("OP1 - In Vise (1:39)"), of those that
+        // have a toolpath.
+        for (QTreeWidgetItemIterator it(this); *it; ++it) {
+            if (static_cast<Selection::Kind>((*it)->data(0, kKindRole).toInt()) !=
+                Selection::Kind::Setup) {
+                continue;
+            }
+            double total = 0.0;
+            bool any = false;
+            for (int i = 0; i < (*it)->childCount(); ++i) {
+                const QVariant seconds = (*it)->child(i)->data(0, kSecondsRole);
+                if (seconds.isValid()) {
+                    total += seconds.toDouble();
+                    any = true;
+                }
+            }
+            const QString name = (*it)->data(0, kNameRole).toString();
+            (*it)->setText(0,
+                           any ? QStringLiteral("%1 (%2)").arg(name, formatRunTime(total)) : name);
+            (*it)->setToolTip(0, any ? tr("Estimated run time of the setup's operations: %1")
+                                           .arg(formatRunTime(total))
+                                     : QString());
         }
     }
     if (generating && !spin_->isActive()) {
@@ -256,6 +283,7 @@ void ProjectTree::rebuild(const document::Project& project) {
     for (const auto& s : project.setups) {
         auto* setupItem = addItem(setups, qs(s.name), Selection::Kind::Setup, s.id,
                                   qs(document::workOffsetName(project, s, s.workOffset)));
+        setupItem->setData(0, kNameRole, qs(s.name));
         for (const auto& op : s.operations) {
             QString detail;
             if (op.toolId) {
