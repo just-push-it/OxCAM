@@ -190,17 +190,8 @@ struct ZLevelRoughParams {
     /// Cut each area (the pieces of material standing over one another through the levels)
     /// through all its levels before the next, instead of level by level.
     bool byArea = false;
-    /// Areas with air to start from (the outside of a part) on circles too, instead of traced
-    /// passes from the air inward (DL-0031).
-    bool medialOpenAreas = false;
-    /// Experimental (DL-0093): every area cleared by following the material at constant
-    /// engagement instead of the traced passes and medial circles.
-    bool constantEngagement = false;
-    /// Constant engagement: radius of the arcs into and out of each cut [mm]; 0: none.
+    /// Radius of the arcs into and out of each cut [mm]; 0: none.
     double leadRadius = 0.0;
-    /// Where the circles cross their backs straight (out of the material), the crossing rises
-    /// this far above the level and comes back down where it meets material again; 0: at depth.
-    double linkLift = 0.0;
     /// Fine levels this far apart (0: none) between the step-down levels, each taking only the
     /// band next to sloped and rounded walls that the level under it cannot reach, so the stairs
     /// left there are at most about this tall. (The operation's parameter defaults to 1.25 mm.)
@@ -208,9 +199,8 @@ struct ZLevelRoughParams {
 };
 
 /// Roughing by levels, leaving stock-to-leave on the part, the cutter's engagement kept within
-/// that of a cut one stepover wide (IP-0004): each closed area on the largest circles that fit
-/// along its medial axis, joined by bi-tangents (MATHSM, DL-0031); open areas by traced passes
-/// from the air inward (DL-0018) unless `medialOpenAreas`.
+/// that of a cut one stepover wide (IP-0004): each level's areas are cleared by following the
+/// remaining material at constant engagement (DL-0093).
 toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const geom2d::Regions& stockOutline,
                                double topZ, double bottomZ, const ZLevelRoughParams& params,
                                const Context& ctx);

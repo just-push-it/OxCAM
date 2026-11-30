@@ -47,10 +47,6 @@ public:
     using ViewPicksFn = std::function<std::vector<ViewPick>()>;
     void setViewPicksProvider(ViewPicksFn fn) { viewPicks_ = std::move(fn); }
 
-    /// Supplies a status text for an operation's toolpath (generating, error, statistics).
-    using ToolpathStatusFn = std::function<QString(const Uuid&)>;
-    void setToolpathStatusProvider(ToolpathStatusFn fn) { toolpathStatus_ = std::move(fn); }
-
     /// Stops picking an operation's geometry.
     void stopGeometryPick();
     /// True while picking a 2D contour's geometry (edges come as whole outlines).
@@ -65,8 +61,21 @@ public:
     void cancelPick();
     bool waitingForPick() const noexcept { return pending_.has_value() || wcsPick_.has_value(); }
 
-    /// Updates the toolpath status line of the operation page, if shown.
-    void refreshToolpathStatus();
+    /// What is wrong with an operation's toolpath: why it could not be generated, or its
+    /// warnings. Shown in a box at the top of the operation's page.
+    struct ToolpathIssues {
+        QString error;
+        QStringList warnings;
+    };
+    using ToolpathIssuesFn = std::function<ToolpathIssues(const Uuid&)>;
+    void setToolpathIssuesProvider(ToolpathIssuesFn fn) { toolpathIssues_ = std::move(fn); }
+    /// Updates the operation page's box (a toolpath finished generating).
+    void refreshToolpathIssues();
+
+    /// Whether an operation of `operationType` lists `tool` in its tool picker: turning
+    /// operations turning tools, probing operations probes, a bar pull a puller, the others
+    /// milling tools.
+    static bool toolSuitsOperation(const std::string& operationType, const tooling::Tool& tool);
 
     /// Rebuilds the editor for `selection` from the current project.
     void showSelection(const Selection& selection);
@@ -84,6 +93,9 @@ signals:
     /// origin, which may be on them).
     void workholdingPickingRequested(bool on);
     void editProjectToolsRequested();
+    /// The operation's tool picker's "Select from library…": the tool library window opens, its
+    /// tool is copied into the project for the operation.
+    void libraryToolRequested(const ocam::Uuid& operationId);
     /// Open the machine library. Emitted after the setup page's Machine list has returned from
     /// its signal: the library's Use for the setup rebuilds the page, the list with it.
     void manageMachinesRequested();
@@ -132,6 +144,9 @@ private:
     /// ("HB10A1 (reversed)").
     QString jawEntryName(const document::WorkholdingTemplate& set, const std::string& option) const;
     QVBoxLayout* pageLayout_ = nullptr; ///< The page newForm made, for its sections.
+    ToolpathIssuesFn toolpathIssues_;
+    QLabel* issuesBox_ = nullptr; ///< The operation page's toolpath error or warnings.
+    Uuid issuesOperation_;
     std::map<QString, bool> sectionOpen_;
     /// Tabs under the rows of the page newForm made (its rows so far stay above them): the tabs
     /// of addTab, each a page of its own that scrolls. The tab last chosen for `key` is shown
@@ -239,9 +254,6 @@ private:
     std::vector<document::ShapeRef> picked(cad::SubShapeType type) const;
     /// Lets the current page shrink to the dock's width (no horizontal scrolling).
     void compactPage();
-    ToolpathStatusFn toolpathStatus_;
-    QLabel* statusLabel_ = nullptr;
-    Uuid statusOperation_;
     Selection selection_;
     LengthUnit unit_ = LengthUnit::Millimeter; ///< The project's display unit.
 };

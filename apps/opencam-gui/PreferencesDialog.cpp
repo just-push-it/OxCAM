@@ -3,6 +3,7 @@
 
 #include "PreferencesDialog.hpp"
 
+#include "Appearance.hpp"
 #include "OperationDefaults.hpp"
 #include "ParamEditors.hpp"
 #include "SimulationPanel.hpp"
@@ -157,6 +158,16 @@ QWidget* PreferencesDialog::buildGeneral() {
     language_->setToolTip(tr("The language of OxCAM's menus, dialogs and tooltips. Takes "
                              "effect the next time OxCAM starts."));
     form->addRow(tr("Language"), language_);
+    theme_ = new QComboBox;
+    theme_->setObjectName(QStringLiteral("preferencesTheme"));
+    theme_->addItem(tr("System (light or dark mode)"), static_cast<int>(ColorSchemeChoice::System));
+    theme_->addItem(tr("Light"), static_cast<int>(ColorSchemeChoice::Light));
+    theme_->addItem(tr("Dark"), static_cast<int>(ColorSchemeChoice::Dark));
+    theme_->setCurrentIndex(std::max(0, theme_->findData(static_cast<int>(chosenColorScheme()))));
+    theme_->setToolTip(tr("The colours of OxCAM's windows: as the system's light or dark mode, "
+                          "or always light or always dark. The 3D view keeps the colours set "
+                          "on the View page."));
+    form->addRow(tr("Theme"), theme_);
     hub_ = new QCheckBox(tr("Show the start hub when OxCAM starts"));
     hub_->setChecked(StartHub::showAtStartup());
     hub_->setToolTip(tr("The start hub offers new and recent projects, STEP import, tips and "
@@ -719,6 +730,11 @@ void PreferencesDialog::accept() {
     setPreferredUnit(displayUnit());
     QSettings().setValue(QStringLiteral("showStartHub"), hub_->isChecked());
     setChosenLanguage(language_->currentData().toString());
+    const auto theme = static_cast<ColorSchemeChoice>(theme_->currentData().toInt());
+    if (theme != chosenColorScheme()) {
+        setChosenColorScheme(theme);
+        applyColorScheme(theme);
+    }
     if (library_->currentIndex() > 0) {
         ToolLibraries::setDefaultFile(toPath(library_->currentData().toString()));
     }

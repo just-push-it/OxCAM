@@ -1,7 +1,10 @@
-# DL-0093: Constant-engagement clearing (experimental)
+# DL-0093: Constant-engagement clearing
 
-- **Status:** experimental, opt-in (`zlevel_rough` parameter `clearing_method` =
-  `constant_engagement`; the default stays `traced`, DL-0018 and DL-0031)
+- **Status:** implemented; the only clearing of the 3D roughing operation (`zlevel_rough`).
+  It was first an experimental, opt-in choice (`clearing_method` = `constant_engagement`)
+  beside the traced passes of DL-0018 and the medial circles of DL-0031; on the maintainer's
+  decision (2026-11-30) it replaced both, their code and parameters (`clearing_method`,
+  `open_areas`, `link_lift`) removed. Projects that kept those parameters load without them.
 - **Module:** libs/strategies (`clearLevelEngagement`, src/EngagementClearing.cpp)
 - **Patent gate:** IP-0004 (engagement-controlled clearing, high risk; proceeding on the
   maintainer's decision, not cleared by counsel). Needs `needs-patent-review` before merge.
@@ -279,7 +282,8 @@ over θ\* + 2°, and under 2 mm² of material that some allowed position reaches
 rapids at 1 m/min and at 60 m/min; the fast one lifts more and links less (37 lifts and 78 mm of
 links against 3 and 283 mm), both within the limit with nothing left.
 
-`[.benchmark]` (run by hand) prints the same measurements for the traced clearing and this one;
+`[.benchmark]` (run by hand) prints the same measurements for every scenario (it compared the
+traced clearing too while it was there; the comparisons below are from then);
 `OCAM_BENCH_SVG=<dir>` draws each run (material, cuts, leads, links, what is left, samples
 over the limit).
 

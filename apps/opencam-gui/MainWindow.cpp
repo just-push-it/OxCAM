@@ -171,6 +171,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
             &MainWindow::showFittingsLibrary);
     connect(turretWindow_->panel(), &PropertyPanel::editProjectToolsRequested, this,
             &MainWindow::editProjectTools);
+    connect(turretWindow_->panel(), &PropertyPanel::libraryToolRequested, this,
+            &MainWindow::chooseLibraryTool);
 
     connect(tree_, &ProjectTree::currentSelectionChanged, this, [this](const Selection& s) {
         panel_->showSelection(s);
@@ -220,7 +222,23 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
                 });
             });
     tree_->setOperationState([this](const Uuid& id) { return toolpathState(id); });
+    tree_->setOperationInfo([this](const Uuid& id) { return operationInfo(id); });
+    panel_->setToolpathIssuesProvider([this](const Uuid& id) {
+        PropertyPanel::ToolpathIssues issues;
+        const auto it = toolpaths_.find(id);
+        if (it == toolpaths_.end() || it->second.pending) {
+            return issues;
+        }
+        issues.error = it->second.error;
+        if (it->second.path) {
+            for (const auto& w : it->second.path->warnings) {
+                issues.warnings << QString::fromStdString(w);
+            }
+        }
+        return issues;
+    });
     connect(panel_, &PropertyPanel::editProjectToolsRequested, this, &MainWindow::editProjectTools);
+    connect(panel_, &PropertyPanel::libraryToolRequested, this, &MainWindow::chooseLibraryTool);
     connect(panel_, &PropertyPanel::manageMachinesRequested, this, &MainWindow::showMachineLibrary);
     connect(panel_, &PropertyPanel::manageWorkholdingRequested, this,
             &MainWindow::showWorkholdingLibrary);
@@ -277,7 +295,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     cancelPick->setShortcut(QKeySequence(Qt::Key_Escape));
     connect(cancelPick, &QAction::triggered, panel_, &PropertyPanel::cancelPick);
     addAction(cancelPick);
-    panel_->setToolpathStatusProvider([this](const Uuid& id) { return toolpathStatus(id); });
     panel_->setPickedShapesProvider([this] {
         std::vector<document::ShapeRef> refs;
         for (const auto& picked : view_->selectedShapes()) {
@@ -989,7 +1006,7 @@ void MainWindow::updateToolpaths() {
             if (entry.key == key) {
                 continue;
             }
-            entry = ToolpathEntry{key, nullptr, QString(), true};
+            entry = ToolpathEntry{key, nullptr, std::nullopt, 0.0, QString(), true};
             std::erase_if(jobs_, [&](const ToolpathJob& j) { return j.operationId == op.id; });
             jobs_.push_back({op.id, setup.id, key});
         }
@@ -1027,6 +1044,8 @@ void MainWindow::startNextToolpathJob() {
 
     struct Result {
         std::shared_ptr<const toolpath::Toolpath> path;
+        std::optional<toolpath::Stats> stats;
+        double statsRapidRate = 0.0;
         QString error;
     };
     auto result = std::make_shared<Result>();
@@ -1045,6 +1064,13 @@ void MainWindow::startNextToolpathJob() {
                 // The snapshot shares the document's cache: toolpaths saved with the project
                 // or generated before come back at once.
                 result->path = document::cachedToolpath(*snapshot, *setup, *op, *cancel, progress);
+                // Rapids at the rate of the setup's machine, where it says one.
+                if (result->path) {
+                    const toolpath::MachineLimits limits =
+                        document::machineLimitsFor(snapshot->project(), *setup);
+                    result->stats = toolpath::computeStats(*result->path, limits);
+                    result->statsRapidRate = limits.rapidRate;
+                }
             } catch (const OperationCancelled&) {
                 // superseded
             } catch (const std::exception& e) {
@@ -1057,9 +1083,11 @@ void MainWindow::startNextToolpathJob() {
             if (it != toolpaths_.end() && it->second.key == job.key) {
                 it->second.pending = false;
                 it->second.path = result->path;
+                it->second.stats = result->stats;
+                it->second.statsRapidRate = result->statsRapidRate;
                 it->second.error = result->error;
                 refreshToolpathDisplay();
-                panel_->refreshToolpathStatus();
+                panel_->refreshToolpathIssues();
                 tree_->refreshStates();
                 refreshToolpathData();
             }
@@ -1108,37 +1136,68 @@ ProjectTree::OperationState MainWindow::toolpathState(const Uuid& operationId) c
     return it->second.path->warnings.empty() ? State::Ready : State::Warning;
 }
 
-QString MainWindow::toolpathStatus(const Uuid& operationId) const {
-    auto it = toolpaths_.find(operationId);
-    if (it == toolpaths_.end()) {
-        return tr("Disabled.");
-    }
-    const ToolpathEntry& e = it->second;
-    if (e.pending) {
-        return tr("Generating…");
-    }
-    if (!e.error.isEmpty()) {
-        return QStringLiteral("⚠ ") + e.error;
-    }
-    if (!e.path) {
-        return {};
-    }
-    // Rapids at the rate of the setup's machine, where it says one.
+ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) const {
+    ProjectTree::OperationInfo info;
+    const document::Project& p = doc_->project();
     const document::Setup* owner = nullptr;
-    doc_->project().findOperation(operationId, &owner);
-    const toolpath::Stats stats =
-        toolpath::computeStats(*e.path, owner ? document::machineLimitsFor(doc_->project(), *owner)
-                                              : toolpath::MachineLimits{});
-    const int seconds = static_cast<int>(std::lround(stats.totalTime));
-    QString text = tr("%1 moves, feed length %2, estimated %3:%4")
-                       .arg(stats.moveCount)
-                       .arg(formatLength(stats.cutLength, doc_->project().displayUnit))
-                       .arg(seconds / 60)
-                       .arg(seconds % 60, 2, 10, QLatin1Char('0'));
-    for (const auto& w : e.path->warnings) {
-        text += QStringLiteral("\n• ") + QString::fromStdString(w);
+    const document::Operation* op = p.findOperation(operationId, &owner);
+    if (!op) {
+        return info;
     }
-    return text;
+    const auto row = [](const QString& label, const QString& value) {
+        return QStringLiteral("<tr><td style='padding-right:10px'><b>%1</b></td><td>%2</td></tr>")
+            .arg(label.toHtmlEscaped(), value.toHtmlEscaped());
+    };
+    QString rows;
+    const strategies::StrategyInfo* strategy = strategies::findStrategy(op->type);
+    rows +=
+        row(tr("Type"), strategy ? trStrategy(strategy->label) : QString::fromStdString(op->type));
+    if (const tooling::Tool* tool = op->toolId ? p.tools.findTool(*op->toolId) : nullptr) {
+        rows += row(
+            tr("Tool"),
+            QStringLiteral("T%1  %2").arg(tool->number).arg(QString::fromStdString(tool->name)));
+        if (const tooling::CuttingPreset* preset =
+                op->presetId ? tool->findPreset(*op->presetId) : nullptr) {
+            rows += row(tr("Cutting preset"), QString::fromStdString(preset->name));
+        }
+    }
+    QString notes;
+    const auto it = toolpaths_.find(operationId);
+    if (!op->enabled || it == toolpaths_.end()) {
+        rows += row(tr("Toolpath"), tr("Disabled: no toolpath"));
+    } else if (it->second.pending) {
+        rows += row(tr("Toolpath"), tr("Generating…"));
+    } else if (!it->second.error.isEmpty()) {
+        rows += row(tr("Toolpath"), tr("Not generated"));
+        notes += QStringLiteral("<p style='color:#c0392b'>⚠ %1</p>")
+                     .arg(it->second.error.toHtmlEscaped());
+    } else if (const auto& path = it->second.path) {
+        // Rapids at the rate of the setup's machine, where it says one.
+        const toolpath::MachineLimits limits =
+            owner ? document::machineLimitsFor(p, *owner) : toolpath::MachineLimits{};
+        if (!it->second.stats || it->second.statsRapidRate != limits.rapidRate) {
+            it->second.stats = toolpath::computeStats(*path, limits);
+            it->second.statsRapidRate = limits.rapidRate;
+        }
+        const toolpath::Stats& stats = *it->second.stats;
+        info.seconds = stats.totalTime;
+        rows += row(tr("Estimated time"), formatRunTime(stats.totalTime));
+        rows += row(tr("Moves"), QString::number(stats.moveCount));
+        rows += row(tr("Feed length"), formatLength(stats.cutLength, p.displayUnit));
+        rows += row(tr("Rapid length"), formatLength(stats.rapidLength, p.displayUnit));
+        if (!path->warnings.empty()) {
+            notes += QStringLiteral("<p><b>%1</b></p><ul style='margin-left:-20px'>")
+                         .arg(tr("Warnings").toHtmlEscaped());
+            for (const auto& w : path->warnings) {
+                notes +=
+                    QStringLiteral("<li>%1</li>").arg(QString::fromStdString(w).toHtmlEscaped());
+            }
+            notes += QStringLiteral("</ul>");
+        }
+    }
+    info.tooltip = QStringLiteral("<p><b>%1</b></p><table>%2</table>%3")
+                       .arg(QString::fromStdString(op->name).toHtmlEscaped(), rows, notes);
+    return info;
 }
 
 void MainWindow::showToolpathData(const Uuid& operationId) {
@@ -1438,9 +1497,17 @@ void MainWindow::simulateCurrentSetup() {
         statusBar()->showMessage(tr("Add a setup to simulate."));
         return;
     }
+    // With one of the setup's operations selected, the simulation opens at its start.
+    std::optional<Uuid> startAt;
+    const Selection selected = tree_->selection();
+    const document::Setup* owner = nullptr;
+    if (selected.kind == Selection::Kind::Operation &&
+        doc_->project().findOperation(selected.id, &owner) && owner && owner->id == *setupId) {
+        startAt = selected.id;
+    }
     simDock_->show();
     simDock_->raise();
-    simPanel_->simulate(*setupId);
+    simPanel_->simulate(*setupId, std::nullopt, startAt);
 }
 
 bool MainWindow::simulationBusy() const noexcept {
@@ -1794,47 +1861,100 @@ void MainWindow::updateStockPreview() {
 }
 
 void MainWindow::showToolLibraries() {
-    ToolLibrariesDialog dialog([this](const std::filesystem::path& file) { editToolLibrary(file); },
-                               this);
-    dialog.exec();
-    panel_->showSelection(tree_->selection()); // library tools in the tool pickers
+    openToolLibraryWindow(false, std::nullopt);
 }
 
 void MainWindow::editToolLibrary(const std::filesystem::path& file) {
-    tooling::ToolLibrary lib;
-    lib.name = tr("My tools").toStdString();
-    try {
-        if (std::filesystem::exists(file)) {
-            lib = tooling::loadToolLibrary(file);
+    openToolLibraryWindow(false, file);
+}
+
+void MainWindow::chooseLibraryTool(const Uuid& operationId) {
+    openToolLibraryWindow(false, std::nullopt, operationId);
+}
+
+void MainWindow::openToolLibraryWindow(bool project,
+                                       const std::optional<std::filesystem::path>& file,
+                                       const std::optional<Uuid>& forOperation) {
+    ToolLibrariesDialog::ProjectHooks hooks;
+    QPointer<ToolLibrariesDialog> window;
+    // While simulating the program cannot change: the project's tools are not listed.
+    if (!simulationMode_) {
+        hooks.tools = [this] {
+            return doc_->project().tools;
+        };
+        hooks.apply = [this](const tooling::ToolLibrary& edited) {
+            doc_->modify("Edit project tools", [&](document::Project& p) { p.tools = edited; });
+        };
+        hooks.copy = [this, forOperation, &window](const std::vector<tooling::Tool>& tools,
+                                                   const std::vector<tooling::Holder>& holders) {
+            QString chosen;
+            doc_->modify(forOperation ? "Use library tool" : "Add tools to project",
+                         [&](document::Project& p) {
+                             for (const auto& h : holders) {
+                                 if (!p.tools.findHolder(h.id)) {
+                                     p.tools.holders.push_back(h);
+                                 }
+                             }
+                             for (const auto& t : tools) {
+                                 if (p.tools.findTool(t.id)) {
+                                     continue;
+                                 }
+                                 tooling::Tool copy = t;
+                                 if (const auto* clash = p.tools.findToolByNumber(copy.number);
+                                     clash && clash->id != copy.id) {
+                                     copy.number = p.tools.nextFreeNumber();
+                                 }
+                                 p.tools.tools.push_back(std::move(copy));
+                             }
+                             document::Operation* op =
+                                 forOperation ? p.findOperation(*forOperation) : nullptr;
+                             if (!op) {
+                                 return;
+                             }
+                             for (const auto& picked : tools) {
+                                 // The project's tool of that id: the copy, or the one the
+                                 // project already had (which it keeps).
+                                 const tooling::Tool* t = p.tools.findTool(picked.id);
+                                 if (!t || !PropertyPanel::toolSuitsOperation(op->type, *t)) {
+                                     continue;
+                                 }
+                                 op->toolId = t->id;
+                                 op->presetId.reset();
+                                 // The tool's first preset until another is chosen.
+                                 if (!t->presets.empty()) {
+                                     op->presetId = t->presets.front().id;
+                                 }
+                                 chosen = QString::fromStdString(t->name);
+                                 break;
+                             }
+                         });
+            if (forOperation) {
+                statusBar()->showMessage(
+                    chosen.isEmpty()
+                        ? tr("Added %n tool(s) to the project; none suits this operation", nullptr,
+                             static_cast<int>(tools.size()))
+                        : tr("The operation uses %1 now").arg(chosen));
+                if (!chosen.isEmpty() && window) {
+                    QMetaObject::invokeMethod(window, &QDialog::reject, Qt::QueuedConnection);
+                }
+            } else {
+                statusBar()->showMessage(
+                    tr("Added %n tool(s) to the project", nullptr, static_cast<int>(tools.size())));
+            }
+        };
+        if (forOperation) {
+            hooks.copyLabel = tr("Use for the operation");
         }
-    } catch (const Error& e) {
-        QMessageBox::warning(this, tr("Tool library"), QString::fromUtf8(e.what()));
-        return;
     }
-    ToolLibraryDialog dialog(lib, ToolLibraryDialog::Mode::LibraryFile, this);
-    dialog.setFile(file);
-    dialog.setAddToProjectHandler([this](const std::vector<tooling::Tool>& tools,
-                                         const std::vector<tooling::Holder>& holders) {
-        doc_->modify("Add tools to project", [&](document::Project& p) {
-            for (const auto& h : holders) {
-                if (!p.tools.findHolder(h.id)) {
-                    p.tools.holders.push_back(h);
-                }
-            }
-            for (const auto& t : tools) {
-                if (!p.tools.findTool(t.id)) {
-                    p.tools.tools.push_back(t);
-                }
-            }
-        });
-        statusBar()->showMessage(
-            tr("Added %n tool(s) to the project", nullptr, static_cast<int>(tools.size())));
-    });
+    ToolLibrariesDialog dialog(std::move(hooks), this);
+    window = &dialog;
+    if (project && !simulationMode_) {
+        dialog.selectProject();
+    } else {
+        dialog.selectLibrary(file);
+    }
     dialog.exec();
-    if (dialog.file() && *dialog.file() != file) {
-        ToolLibraries::add(*dialog.file()); // saved under a new name
-    }
-    panel_->showSelection(tree_->selection());
+    panel_->showSelection(tree_->selection()); // the project's tools in the tool pickers
 }
 
 void MainWindow::setSimulationMode(bool on) {
@@ -2272,11 +2392,7 @@ void MainWindow::showWorkholdingLibrary() {
 }
 
 void MainWindow::editProjectTools() {
-    ToolLibraryDialog dialog(doc_->project().tools, ToolLibraryDialog::Mode::ProjectTools, this);
-    if (dialog.exec() == QDialog::Accepted) {
-        const tooling::ToolLibrary edited = dialog.library();
-        doc_->modify("Edit project tools", [&](document::Project& p) { p.tools = edited; });
-    }
+    openToolLibraryWindow(true, std::nullopt);
 }
 
 } // namespace ocam::gui

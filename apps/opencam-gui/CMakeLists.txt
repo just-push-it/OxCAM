@@ -57,6 +57,8 @@ ocam_add_executable(oxcam-gui
         SimPrs.hpp
         SimulationPanel.cpp
         SimulationPanel.hpp
+        Appearance.cpp
+        Appearance.hpp
         StartHub.cpp
         StartHub.hpp
         ToolLibrariesDialog.cpp
@@ -377,8 +379,34 @@ if(OCAM_BUILD_TESTS)
         COMMAND oxcam-gui --settings-dir ${PROJECT_BINARY_DIR}/test-settings
                 --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
                 --toolpath-data-long ${PROJECT_BINARY_DIR}/toolpath_data_long.png)
+    # Run times in the project tree, project tools in the picker, the tool library window, and
+    # F5 opening the simulation at the selected operation's start.
+    add_test(NAME gui.project_view
+        COMMAND oxcam-gui --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+                --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+                --project-view-test ${PROJECT_BINARY_DIR}/project_view_tools.png)
+    # The box at the top of the operation's page: hidden on a clean toolpath, the reason when
+    # it could not be generated.
+    # The theme: chosen light or dark, the interface shows it, whatever the platform's mode.
+    add_test(NAME gui.theme_dark
+        COMMAND oxcam-gui --settings-dir ${PROJECT_BINARY_DIR}/test-settings-theme
+                --color-scheme dark --expect-interface dark)
+    add_test(NAME gui.theme_light
+        COMMAND oxcam-gui --settings-dir ${PROJECT_BINARY_DIR}/test-settings-theme
+                --color-scheme light --expect-interface light)
+    set_tests_properties(gui.theme_dark gui.theme_light PROPERTIES LABELS gui TIMEOUT 60
+        RUN_SERIAL ON)
+    add_test(NAME gui.toolpath_issues_none
+        COMMAND oxcam-gui --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+                --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-operation 1
+                --toolpath-issues-test none)
+    add_test(NAME gui.toolpath_issues_error
+        COMMAND oxcam-gui --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+                --smoke-test ${OCAM_FIXTURE_DIR}/millturn_project.ocam --select-operation 8
+                --set-choice live_axes=polar --toolpath-issues-test error)
     set_tests_properties(gui.toolpath_data_milling gui.toolpath_data_turning gui.toolpath_data_cycle
-        gui.toolpath_data_live gui.toolpath_data_refused gui.toolpath_data_long
+        gui.toolpath_data_live gui.toolpath_data_refused gui.toolpath_data_long gui.project_view
+        gui.toolpath_issues_none gui.toolpath_issues_error
         PROPERTIES LABELS gui TIMEOUT 300)
     # Threads in the stock: the shaft's at the end of its pass, and every kind of them.
     add_test(NAME gui.lathe_thread_stock

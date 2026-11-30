@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Clearing one Z level of 3D roughing with the cutter's engagement kept within a limit
-// (DL-0018, IP-0004). Passes follow the material left after the passes before them, one
-// stepover in; wherever the material would wrap around the tool more than a cut one stepover
-// wide does (inside corners), the pass pulls back toward the cleared side until the engagement
-// angle, measured on a grid of the level's material, is within the limit.
+// Clearing one Z level of 3D roughing with the cutter's engagement kept within that of a
+// straight cut one stepover wide (DL-0093, IP-0004): the tool follows the remaining material,
+// read on a grid of the level's material, and links between cuts the lowest way that is safe.
 
 #pragma once
 
@@ -101,15 +99,8 @@ struct LevelClearing {
     EntryKind entry = EntryKind::Helix; ///< Into a closed area (no air to start from).
     double rampAngle = 0.0;
     std::optional<double> helixRadius; ///< [mm]; unset: kHelixRadiusShare r.
-    /// Medial-axis clearing: open areas (air to start from) by circles too, instead of traced.
-    bool medialOpenAreas = false;
-    /// Experimental constant-engagement clearing (`clearLevelEngagement`) for every area.
-    bool constantEngagement = false;
-    /// Radius of the arcs into and out of each cut (constant engagement) [mm]; 0: none.
+    /// Radius of the arcs into and out of each cut [mm]; 0: none.
     double leadRadius = 0.0;
-    /// Medial-axis clearing: the lines across the circles' backs (out of the material) rise
-    /// this far above the level and come back down where they meet material again; 0: at depth.
-    double linkLift = 0.0;
 };
 
 /// The ways a level's clearing moves the tool from where it is to a clear point of the area
@@ -186,20 +177,7 @@ struct ClearingReport {
     geom2d::Regions uncut;
 };
 
-/// Clears an open area (one with air to start from) from the air inward, pass by pass, each
-/// pass at the stepover from the material left by the ones before, pulled back where the
-/// engagement would exceed that of a cut one stepover wide. Closed areas are
-/// `clearLevelMedial`'s.
-ClearingReport clearLevel(toolpath::PathBuilder& b, const LevelClearing& in, const Context& ctx);
-
-/// Clears the area on circles centred on its medial axis, each the largest that fits there,
-/// successive circles a crescent of at most the stepover apart and joined by their external
-/// bi-tangent (MATHSM, DL-0031); a helix down the largest circle starts a closed area. Open
-/// areas are traced (`clearLevel`) unless `medialOpenAreas` is set.
-ClearingReport clearLevelMedial(toolpath::PathBuilder& b, const LevelClearing& in,
-                                const Context& ctx);
-
-/// Experimental (DL-0093): clears the area by following the remaining material, each step in
+/// Clears the area by following the remaining material, each step in
 /// the direction furthest into it whose engagement angle, measured on a grid of the material,
 /// stays within that of a straight cut one stepover wide. The tool spirals round what is left
 /// without leaving it; each trace ends where the tool has cut nothing for a while, and the next

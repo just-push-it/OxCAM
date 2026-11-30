@@ -231,18 +231,37 @@ bool ToolLibraryDialog::maybeSave() {
     return answer == QMessageBox::Discard;
 }
 
-void ToolLibraryDialog::reject() {
-    // Name edits commit when the field loses focus: take a pending one now.
-    if (libraryName_ && libraryName_->hasFocus()) {
-        lib_.name = libraryName_->text().trimmed().toStdString();
+bool ToolLibraryDialog::finishEditing() {
+    // Fields commit when they lose focus (editingFinished): a field being typed in (a tool's or
+    // holder's name, say, when Escape closes the window) commits now.
+    if (QWidget* focused = QApplication::focusWidget(); focused && isAncestorOf(focused)) {
+        focused->clearFocus();
     }
-    if (mode_ == Mode::LibraryFile && !maybeSave()) {
+    return mode_ != Mode::LibraryFile || maybeSave();
+}
+
+void ToolLibraryDialog::reject() {
+    if (!finishEditing()) {
         return;
     }
     QDialog::reject();
 }
 
+void ToolLibraryDialog::setEmbedded() {
+    embedded_ = true;
+    setWindowFlags(Qt::Widget);
+    for (QWidget* w : std::initializer_list<QWidget*>{openButton_, buttonBox_}) {
+        if (w) {
+            w->hide();
+        }
+    }
+}
+
 void ToolLibraryDialog::keyPressEvent(QKeyEvent* event) {
+    if (embedded_ && event->key() == Qt::Key_Escape) {
+        event->ignore(); // the window it is part of closes
+        return;
+    }
     // The field has committed its value (editingFinished) before the key gets here. A focused
     // button handles Enter itself and never passes it on.
     if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
@@ -252,10 +271,11 @@ void ToolLibraryDialog::keyPressEvent(QKeyEvent* event) {
     QDialog::keyPressEvent(event);
 }
 
-void ToolLibraryDialog::setAddToProjectHandler(AddToProjectHandler handler) {
+void ToolLibraryDialog::setAddToProjectHandler(AddToProjectHandler handler, const QString& label) {
     addToProject_ = std::move(handler);
     if (copyToProject_) {
         copyToProject_->setVisible(static_cast<bool>(addToProject_));
+        copyToProject_->setText(label.isEmpty() ? tr("Copy selected to project") : label);
     }
 }
 
@@ -553,6 +573,7 @@ void ToolLibraryDialog::buildUi() {
     auto* bottom = new QHBoxLayout;
     if (mode_ == Mode::LibraryFile) {
         auto* open = new QPushButton(tr("Open..."));
+        openButton_ = open;
         auto* save = new QPushButton(tr("Save"));
         auto* saveAs = new QPushButton(tr("Save As..."));
         connect(open, &QPushButton::clicked, this, &ToolLibraryDialog::openFile);
@@ -585,6 +606,7 @@ void ToolLibraryDialog::buildUi() {
     auto* buttons = new QDialogButtonBox(mode_ == Mode::ProjectTools
                                              ? QDialogButtonBox::Ok | QDialogButtonBox::Cancel
                                              : QDialogButtonBox::Close);
+    buttonBox_ = buttons;
     connect(buttons, &QDialogButtonBox::accepted, this, [this] {
         if (!lib_.validate().empty() &&
             QMessageBox::question(this, windowTitle(),

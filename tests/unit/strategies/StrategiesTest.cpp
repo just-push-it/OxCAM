@@ -859,14 +859,17 @@ TEST_CASE("contour: vertical leads", "[strategies][contour][leads]") {
             CHECK_THAT(rise, WithinAbs(run.feedClass == FeedClass::LeadIn ? 0.0 : 5.0, 1e-9));
         }
         p.verticalLeadOut = 0.0;
-        for (const LeadRun& run : leadRuns(contour(part, 0.0, -10.0, p, h.context()))) {
+        // Named: the runs point into its moves (a temporary ended before the loop's body).
+        const auto noLeads = contour(part, 0.0, -10.0, p, h.context());
+        for (const LeadRun& run : leadRuns(noLeads)) {
             CHECK_THAT(run.to().z() - run.from().z(), WithinAbs(0.0, 1e-9));
         }
     }
     SECTION("none with compensation in control: it starts on a straight move in the plane") {
         p.compensation = CompensationMode::Control;
         p.leadLength = 5.0;
-        for (const LeadRun& run : leadRuns(contour(part, 0.0, -10.0, p, h.context()))) {
+        const auto inControl = contour(part, 0.0, -10.0, p, h.context());
+        for (const LeadRun& run : leadRuns(inControl)) {
             CHECK_THAT(run.to().z() - run.from().z(), WithinAbs(0.0, 1e-9));
         }
     }

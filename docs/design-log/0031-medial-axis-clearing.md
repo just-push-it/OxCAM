@@ -1,7 +1,9 @@
 # DL-0031: Medial-axis clearing (Z-level roughing on maximal inscribed circles)
 
-- **Status:** implemented; the method of the 3D roughing operation (`zlevel_rough`, "3D
-  roughing"). It was first a third operation type (`zlevel_medial`) beside the traced clearing
+- **Status:** superseded by [DL-0093](0093-constant-engagement-clearing.md) (2026-11-30): the
+  constant-engagement clearing replaced the medial circles, and their code (`Medial.cpp`,
+  `MedialAxis.cpp`) and parameters (`open_areas`, `link_lift`) were removed. Before that: the
+  method of the 3D roughing operation (`zlevel_rough`, "3D roughing"). It was first a third operation type (`zlevel_medial`) beside the traced clearing
   of DL-0018 and the front clearing of DL-0030; compared on the maintainer's parts it was
   chosen, the front clearing removed and the traced clearing kept for open areas only. Projects
   with `zlevel_fronts` or `zlevel_medial` operations load them as `zlevel_rough`, without the

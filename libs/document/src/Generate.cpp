@@ -572,19 +572,9 @@ double rotaryStockRadius(const Document& doc, const Setup& setup, const geom3d::
 }
 
 /// Whether the operation's strategy weighs lifts against ways at depth on time, with the
-/// machine's rapid rate (3D roughing's constant-engagement clearing, DL-0093).
+/// machine's rapid rate: 3D roughing's constant-engagement clearing (DL-0093).
 bool plansTravelOnTime(const Operation& op) {
-    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
-    if (!info || std::none_of(info->params.begin(), info->params.end(),
-                              [](const auto& d) { return d.key == "clearing_method"; })) {
-        return false;
-    }
-    try {
-        return strategies::ParamReader(*info, op.parameters).choice("clearing_method") ==
-               "constant_engagement";
-    } catch (const Error&) {
-        return false; // invalid parameters fail at generation; keys just have to be stable
-    }
+    return op.type == "zlevel_rough";
 }
 
 bool restRequested(const Operation& op) {

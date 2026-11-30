@@ -407,7 +407,8 @@ TEST_CASE("the trial roughing types load as 3D roughing", "[document][io]") {
         const auto& first = back.setups.front().operations;
         CHECK(first.at(0).type == "zlevel_rough");
         CHECK(first.at(1).type == "zlevel_rough");
-        CHECK(first.at(1).parameters.at("open_areas") == "medial"); // kept
+        // The medial circles gave way to constant engagement (DL-0093): their choice goes.
+        CHECK_FALSE(first.at(1).parameters.contains("open_areas"));
     }
     {
         // The traced clearing's "clearing" choice goes; other operations are untouched.
@@ -416,10 +417,14 @@ TEST_CASE("the trial roughing types load as 3D roughing", "[document][io]") {
         const std::string otherType = ops.at(1).at("type").get<std::string>();
         ops.at(0)["type"] = "zlevel_rough";
         ops.at(0)["parameters"]["clearing"] = "offset";
+        ops.at(0)["parameters"]["clearing_method"] = "traced";
+        ops.at(0)["parameters"]["link_lift"] = 0.1;
         const Project back = projectFromJson(d);
         const auto& first = back.setups.front().operations;
         CHECK(first.at(0).type == "zlevel_rough");
         CHECK_FALSE(first.at(0).parameters.contains("clearing"));
+        CHECK_FALSE(first.at(0).parameters.contains("clearing_method"));
+        CHECK_FALSE(first.at(0).parameters.contains("link_lift"));
         CHECK(first.at(1).type == otherType);
     }
 }

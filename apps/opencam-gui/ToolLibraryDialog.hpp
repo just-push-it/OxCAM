@@ -21,6 +21,7 @@
 #include <optional>
 
 class QComboBox;
+class QDialogButtonBox;
 class QDoubleSpinBox;
 class QFormLayout;
 class QGroupBox;
@@ -57,7 +58,15 @@ public:
     /// the holders they reference.
     using AddToProjectHandler =
         std::function<void(const std::vector<tooling::Tool>&, const std::vector<tooling::Holder>&)>;
-    void setAddToProjectHandler(AddToProjectHandler handler);
+    /// `label`, when given, names the button instead of "Copy selected to project".
+    void setAddToProjectHandler(AddToProjectHandler handler, const QString& label = {});
+
+    /// Shows the editor as a part of another window (the tool libraries window): no window
+    /// frame, no Open... or OK/Cancel/Close buttons, and Escape goes to the window.
+    void setEmbedded();
+    /// Takes a library name being typed, then, for a library file with unsaved changes, asks to
+    /// save them (Save, Discard or Cancel). False when cancelled.
+    bool finishEditing();
 
     /// Adds a tool of `type` sized for the preferred unit (10 mm or 1/2 in) and selects it.
     void addTool(tooling::ToolType type);
@@ -190,6 +199,9 @@ private:
     ToolProfileView* preview_ = nullptr;
     QLabel* issues_ = nullptr;
     QPushButton* copyToProject_ = nullptr;
+    QPushButton* openButton_ = nullptr;
+    QDialogButtonBox* buttonBox_ = nullptr;
+    bool embedded_ = false;
     QGroupBox* presetsBox_ = nullptr;
     QTabWidget* lists_ = nullptr;
     QStackedWidget* editors_ = nullptr;

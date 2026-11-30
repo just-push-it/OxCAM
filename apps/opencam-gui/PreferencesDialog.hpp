@@ -59,6 +59,7 @@ private:
     QComboBox* unit_ = nullptr;
     QComboBox* library_ = nullptr;
     QComboBox* language_ = nullptr;
+    QComboBox* theme_ = nullptr;
     QCheckBox* hub_ = nullptr;
 
     // Keyboard shortcuts: the bindings as edited (nullopt: the command's defaults).

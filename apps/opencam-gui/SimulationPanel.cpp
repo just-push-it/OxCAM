@@ -684,8 +684,10 @@ SimulationPanel::~SimulationPanel() {
     }
 }
 
-void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOperation) {
+void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOperation,
+                               std::optional<Uuid> startAt) {
     lastSetup_ = setupId;
+    startAt_ = startAt;
     auto doc = snapshot_();
     if (!doc) {
         return;
@@ -802,7 +804,7 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
             simKey_ = result->sim ? key : std::string();
             simLastOperation_ = lastOperation;
             simulationDone(result->sim, cancel->isCancelled() ? tr("Cancelled.") : result->error);
-            if (previewActive_ && previewOperation_) {
+            if (previewActive_ && previewOperation_ && !startAt_) {
                 showOperationEnd(*previewOperation_);
             }
             trimSimulationCache();
@@ -953,7 +955,7 @@ void SimulationPanel::startNextPrepare() {
                     simLastOperation_.reset();
                     simulationDone(result->sim,
                                    cancel->isCancelled() ? tr("Cancelled.") : QString());
-                    if (previewActive_ && previewOperation_) {
+                    if (previewActive_ && previewOperation_ && !startAt_) {
                         showOperationEnd(*previewOperation_);
                     }
                 }
@@ -1104,6 +1106,15 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
     }
     rebuildControls();
     showFinal();
+    if (startAt_) {
+        // F5 with an operation selected: playback starts where its toolpath does.
+        for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
+            if (sim_->operations[i].operationId == *startAt_) {
+                showPosition(static_cast<int>(i), 0);
+                break;
+            }
+        }
+    }
     updateStatus();
     emit simulationFinished(true);
 }
@@ -2246,6 +2257,7 @@ bool SimulationPanel::showOperationEnd(const Uuid& operationId) {
 }
 
 void SimulationPanel::previewOperation(const Uuid& setupId, const Uuid& operationId) {
+    startAt_.reset();
     previewActive_ = true;
     previewOperation_ = operationId;
     updateSceneShown();

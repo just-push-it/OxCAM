@@ -60,6 +60,11 @@ patent search was made for it (that is the review group's, per the patent review
 decision; before any public release, the same gate as stated above (counsel sign-off, or a
 documented prior-art and claim review that closes this record). The addendum adds no stricter gate.
 
+**2026-11-30:** on the maintainer's decision the method is no longer opt-in: it is the only
+clearing of the 3D roughing operation, the traced passes (DL-0018) and medial circles (DL-0031)
+removed. The same gate applies; this widens the exposure the record covers, from an opt-in
+choice to every 3D roughing toolpath.
+
 ## Prior art
 
 | Reference | Year | What it discloses |
