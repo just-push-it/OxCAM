@@ -1,6 +1,21 @@
 # SPDX-FileCopyrightText: OxCAM contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# Code only the tests use (comparisons, sample builders) lives here, so it is never built into
+# the programs: every ocam_* library is static and ships in them. ocam_add_test links
+# ocam_test_support; the document-level helpers are linked where they are used.
+add_library(ocam_test_support STATIC support/ToolpathCompare.cpp)
+target_include_directories(ocam_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
+target_link_libraries(ocam_test_support PUBLIC ocam::toolpath)
+ocam_set_warnings(ocam_test_support)
+ocam_enable_sanitizers(ocam_test_support)
+
+add_library(ocam_test_support_document STATIC support/ViseTemplate.cpp)
+target_include_directories(ocam_test_support_document PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
+target_link_libraries(ocam_test_support_document PUBLIC ocam::document)
+ocam_set_warnings(ocam_test_support_document)
+ocam_enable_sanitizers(ocam_test_support_document)
+
 add_subdirectory(fixtures/gen)
 add_subdirectory(unit/foundation)
 add_subdirectory(unit/geom2d)

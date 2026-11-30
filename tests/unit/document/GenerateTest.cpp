@@ -3,6 +3,7 @@
 
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
+#include "ToolpathCompare.hpp"
 
 #include <ocam/cad/Features.hpp>
 #include <ocam/document/Generate.hpp>

@@ -3,6 +3,8 @@
 
 #include "StrategyTestUtil.hpp"
 
+#include "ToolpathCompare.hpp"
+
 #include <cmath>
 
 namespace ocam::strategies::testing {
