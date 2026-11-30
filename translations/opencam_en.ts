@@ -5650,9 +5650,9 @@
     </message>
     <message numerus="yes">
         <source>Added %n tool(s) to the project; none suits this operation</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Added %n tool to the project; it does not suit this operation</numerusform>
+            <numerusform>Added %n tools to the project; none suits this operation</numerusform>
         </translation>
     </message>
     <message>
@@ -7894,9 +7894,9 @@ The offset is added to the reference along the WCS Z.</source>
     </message>
     <message numerus="yes">
         <source>%n warning(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n warning</numerusform>
+            <numerusform>%n warnings</numerusform>
         </translation>
     </message>
 </context>
@@ -8588,9 +8588,9 @@ The project changed: simulate again to update.</source>
     </message>
     <message numerus="yes">
         <source>This project — %n tool(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>This project — %n tool</numerusform>
+            <numerusform>This project — %n tools</numerusform>
         </translation>
     </message>
     <message>
