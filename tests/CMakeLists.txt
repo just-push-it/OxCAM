@@ -17,6 +17,7 @@ ocam_set_warnings(ocam_test_support_document)
 ocam_enable_sanitizers(ocam_test_support_document)
 
 add_subdirectory(fixtures/gen)
+add_subdirectory(support/capped-run)
 add_subdirectory(unit/foundation)
 add_subdirectory(unit/geom2d)
 add_subdirectory(unit/geom3d)
@@ -36,11 +37,11 @@ endif()
 # here when test code moves out of a program, so that it cannot come back.
 set(OCAM_TEST_CODE_MARKERS
     "smoke-test|screenshot-|settings-dir|check-holder-editor|list-commands|press-shortcut|write-library-strings|quiet-windows")
-# The test memory cap (tests/support/MemoryCap.cpp). oxcam-cli still has it compiled in for its
-# cli.* tests; it joins oxcam-gui here once those run it through a capped launcher.
+# The test memory cap (tests/support/MemoryCap.cpp). The shipped programs run under it only as
+# tests, through oxcam-capped-run (ocam_capped_command).
 set(OCAM_MEMORY_CAP_MARKERS "Test stopped|OCAM_MEMORY_CAP_GB")
 set(OCAM_RELEASE_MARKERS_oxcam-gui "${OCAM_TEST_CODE_MARKERS}|${OCAM_MEMORY_CAP_MARKERS}")
-set(OCAM_RELEASE_MARKERS_oxcam-cli "${OCAM_TEST_CODE_MARKERS}")
+set(OCAM_RELEASE_MARKERS_oxcam-cli "${OCAM_TEST_CODE_MARKERS}|${OCAM_MEMORY_CAP_MARKERS}")
 foreach(program oxcam-gui oxcam-cli)
     if(TARGET ${program})
         add_test(NAME release.no_test_code_${program}

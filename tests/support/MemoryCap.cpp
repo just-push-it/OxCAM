@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Caps the memory of a process that runs tests, so a runaway test fails on its own instead of
-// taking the whole machine with it. Compiled into the test programs and the apps; it takes effect
-// before main. The cap is OCAM_MEMORY_CAP_GB in the environment, or else
-// OCAM_MEMORY_CAP_DEFAULT_GB from the build; 0 means no cap. The apps build with a default of 0,
-// so only their tests are capped, never a user's session.
+// taking the whole machine with it. Compiled into the test programs only (the Catch2 programs and
+// oxcam-gui-test), never a shipped program (ADR-0009); it takes effect before main. The cap is
+// OCAM_MEMORY_CAP_GB in the environment, or else OCAM_MEMORY_CAP_DEFAULT_GB from the build; 0
+// means no cap. Tests of a shipped program run it through oxcam-capped-run
+// (tests/support/capped-run), which applies the same cap from outside; keep the two in step.
 
 #include <cstdio>
 #include <cstdlib>

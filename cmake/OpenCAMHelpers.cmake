@@ -70,11 +70,21 @@ endfunction()
 set(OCAM_TEST_MEMORY_CAP_GB 8)
 
 # ocam_add_memory_cap(<target> <default GB>)
-# Compiles the cap into a program (tests/support/MemoryCap.cpp). OCAM_MEMORY_CAP_GB in the
-# environment overrides the default; 0 means no cap.
+# Compiles the cap into a test program (tests/support/MemoryCap.cpp). OCAM_MEMORY_CAP_GB in the
+# environment overrides the default; 0 means no cap. Never use it on a shipped program
+# (ADR-0009): run those through ocam_capped_command.
 function(ocam_add_memory_cap target default_gb)
     target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/tests/support/MemoryCap.cpp)
     target_compile_definitions(${target} PRIVATE OCAM_MEMORY_CAP_DEFAULT_GB=${default_gb})
+endfunction()
+
+# ocam_capped_command(<var> <target>)
+# Sets <var> to the COMMAND of a test that runs <target> under the test memory cap, through the
+# oxcam-capped-run launcher (tests/support/capped-run), for programs that ship without the cap:
+#   ocam_capped_command(cli oxcam-cli)
+#   add_test(NAME cli.version COMMAND ${cli} --version)
+function(ocam_capped_command var target)
+    set(${var} oxcam-capped-run $<TARGET_FILE:${target}> PARENT_SCOPE)
 endfunction()
 
 # ocam_add_test(<module> SOURCES <src>... [DEPS <target>...])

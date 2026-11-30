@@ -97,4 +97,6 @@ ctest --preset <preset> -j <number of CPU threads>
 Each process running tests is capped at 8 GB (`OCAM_TEST_MEMORY_CAP_GB` in
 [cmake/OpenCAMHelpers.cmake](cmake/OpenCAMHelpers.cmake)), so a runaway test fails instead of
 taking the machine with it. Set `OCAM_MEMORY_CAP_GB` in the environment to change it for one run;
-0 means no cap. The apps are only capped when run as tests.
+0 means no cap. The test programs compile the cap in (`tests/support/MemoryCap.cpp`). The
+shipped programs never do (ADR-0009): their tests run them through the `oxcam-capped-run`
+launcher, which applies the same cap from outside (`ocam_capped_command`).
