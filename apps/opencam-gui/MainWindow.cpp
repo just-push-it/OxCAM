@@ -1510,10 +1510,6 @@ void MainWindow::simulateCurrentSetup() {
     simPanel_->simulate(*setupId, std::nullopt, startAt);
 }
 
-bool MainWindow::simulationBusy() const noexcept {
-    return simPanel_->busy();
-}
-
 void MainWindow::closeEvent(QCloseEvent* event) {
     if (maybeSave()) {
         event->accept();
@@ -1817,29 +1813,6 @@ bool MainWindow::configurePost(const Uuid& setupId, bool forPosting) {
                      [&](document::Project& p) { settings.apply(p); });
     }
     return true;
-}
-
-void MainWindow::selectFirstSetup() {
-    if (doc_ && !doc_->project().setups.empty()) {
-        tree_->select({Selection::Kind::Setup, doc_->project().setups.front().id});
-    }
-}
-
-void MainWindow::selectLastSetup() {
-    if (doc_ && !doc_->project().setups.empty()) {
-        tree_->select({Selection::Kind::Setup, doc_->project().setups.back().id});
-    }
-}
-
-void MainWindow::selectOperation(int index) {
-    if (doc_ && !doc_->project().setups.empty()) {
-        const auto& ops = doc_->project().setups.front().operations;
-        if (!ops.empty()) {
-            const auto& op = ops[static_cast<std::size_t>(
-                std::clamp(index, 0, static_cast<int>(ops.size()) - 1))];
-            tree_->select({Selection::Kind::Operation, op.id});
-        }
-    }
 }
 
 void MainWindow::updateStockPreview() {
@@ -2298,7 +2271,13 @@ void MainWindow::showMachineLibrary() {
     panel_->showSelection(tree_->selection()); // the machine list may have changed
 }
 
-SetupPlacementDialog* MainWindow::placeOnMachine(std::optional<Uuid> setupId, bool modal) {
+void MainWindow::placeOnMachine(std::optional<Uuid> setupId) {
+    if (SetupPlacementDialog* dialog = placementDialog(setupId)) {
+        dialog->exec();
+    }
+}
+
+SetupPlacementDialog* MainWindow::placementDialog(std::optional<Uuid> setupId) {
     if (!setupId) {
         setupId = currentSetupId();
     }
@@ -2322,15 +2301,16 @@ SetupPlacementDialog* MainWindow::placeOnMachine(std::optional<Uuid> setupId, bo
             }
         });
     });
-    if (modal) {
-        dialog->exec();
-        return nullptr;
-    }
-    dialog->show();
     return dialog;
 }
 
-WorkholdingSetupDialog* MainWindow::setUpWorkholding(std::optional<Uuid> setupId, bool modal) {
+void MainWindow::setUpWorkholding(std::optional<Uuid> setupId) {
+    if (WorkholdingSetupDialog* dialog = workholdingDialog(setupId)) {
+        dialog->exec();
+    }
+}
+
+WorkholdingSetupDialog* MainWindow::workholdingDialog(std::optional<Uuid> setupId) {
     if (!setupId) {
         setupId = currentSetupId();
     }
@@ -2347,11 +2327,6 @@ WorkholdingSetupDialog* MainWindow::setUpWorkholding(std::optional<Uuid> setupId
             QMessageBox::warning(this, tr("Workholding"), QString::fromUtf8(e.what()));
         }
     });
-    if (modal) {
-        dialog->exec();
-        return nullptr;
-    }
-    dialog->show();
     return dialog;
 }
 

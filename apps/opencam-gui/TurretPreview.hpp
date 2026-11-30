@@ -35,8 +35,13 @@ namespace ocam::gui {
 
 class OcctView;
 
+namespace test {
+class TurretPreviewProbe;
+}
+
 class TurretPreview : public QWidget {
     Q_OBJECT
+    friend class test::TurretPreviewProbe;
 
 public:
     explicit TurretPreview(QWidget* parent = nullptr);
@@ -47,24 +52,6 @@ public:
     void showSetup(const document::Document& doc, const std::optional<Uuid>& setupId);
     /// Highlights a station and turns the turret to it.
     void setStation(int station);
-    int station() const noexcept { return station_; }
-    /// Where the turret stands: at home (machine zero) or with the station's tool at the work.
-    void setAtWork(bool atWork);
-
-    // Test hooks.
-    OcctView* view() const noexcept { return view_; }
-    QString note() const;
-    /// The names of the parts drawn highlighted, and of those drawn.
-    std::vector<std::string> highlightedParts() const;
-    /// Each part's name and colour (0xRRGGBB), for the tests.
-    std::vector<std::pair<std::string, std::uint32_t>> partColours() const;
-    std::vector<std::string> shownParts() const;
-    /// The axes the turret stands at now.
-    const machine::AxisPosition& position() const noexcept { return position_; }
-    /// Where the highlighted station's tool tip is now (model frame), if it holds one.
-    std::optional<Vec3> tipNow() const;
-    /// Where the work's front edge is (model frame at the work's carrier's zero), if known.
-    std::optional<Vec3> workPoint() const;
 
 signals:
     /// The station was changed here (not by setStation).

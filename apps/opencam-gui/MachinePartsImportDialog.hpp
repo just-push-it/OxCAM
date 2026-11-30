@@ -23,8 +23,13 @@ class QTableWidget;
 
 namespace ocam::gui {
 
+namespace test {
+class MachinePartsImportDialogProbe;
+}
+
 class MachinePartsImportDialog : public QDialog {
     Q_OBJECT
+    friend class test::MachinePartsImportDialogProbe;
 
 public:
     /// `solids`: for workholding parts, kept as solids (no tessellation, no STL unit).
@@ -44,8 +49,6 @@ public:
     std::vector<std::string> groups() const;
     /// Millimetres per STL unit.
     double stlScale() const;
-    /// Test hook: merges at an assembly level (0 = each part on its own).
-    void setLevel(int level);
     const std::vector<document::ImportedPart>& parts() const noexcept { return parts_; }
 
 private:

@@ -132,6 +132,7 @@
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
 #include "WorkholdingWizard.hpp"
+#include "probes/Probes.hpp"
 
 #include <ocam/cad/Assembly.hpp>
 #include <ocam/cad/Datum.hpp>
@@ -197,6 +198,8 @@
 #include <map>
 #include <memory>
 #include <set>
+
+using namespace ocam::gui::test; // the probes
 
 namespace {
 
@@ -401,13 +404,13 @@ bool chooseInPopup(QComboBox* box, const QString& text) {
 }
 
 /// Lets the window work (a refresh, then its toolpath jobs) until no toolpath is being generated.
-void settleToolpaths(const ocam::gui::MainWindow& window) {
+void settleToolpaths(ocam::gui::MainWindow& window) {
     do {
         for (int i = 0; i < 5; ++i) {
             QApplication::processEvents();
             QThread::msleep(10);
         }
-    } while (window.toolpathsBusy());
+    } while (MainWindowProbe(window).toolpathsBusy());
 }
 
 /// Every row of the list against the toolpath: in its order, with its numbers and its feeds.
@@ -478,9 +481,9 @@ void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
         ++failures;
     };
     settleToolpaths(window);
-    window.selectOperation(1);
+    MainWindowProbe(window).selectOperation(1);
     QApplication::processEvents();
-    const ocam::document::Project& p = window.document()->project();
+    const ocam::document::Project& p = MainWindowProbe(window).document()->project();
     const auto* tree = window.findChild<ocam::gui::ProjectTree*>();
     const ocam::document::Operation* op = tree ? p.findOperation(tree->selection().id) : nullptr;
     const QTreeWidgetItem* item = tree ? tree->currentItem() : nullptr;
@@ -556,15 +559,15 @@ void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
         fail(QStringLiteral("Project Tools opened no tool library window"));
     }
     // F5 with the operation selected: the simulation opens at its start.
-    window.selectOperation(1);
+    MainWindowProbe(window).selectOperation(1);
     window.commands().find(QStringLiteral("setup.simulate"))->action->trigger();
     auto* poll = new QTimer(&window);
     QObject::connect(poll, &QTimer::timeout, &window, [&window, poll, failures]() mutable {
-        if (window.simulationBusy()) {
+        if (MainWindowProbe(window).simulationBusy()) {
             return;
         }
         poll->stop();
-        const auto at = window.simulationPanel()->position();
+        const auto at = SimulationPanelProbe(*MainWindowProbe(window).simulationPanel()).position();
         std::printf("simulation opens at %d:%zu\n", at.first, at.second);
         std::fflush(stdout);
         if (at.first != 1 || at.second != 0) {
@@ -596,7 +599,7 @@ int toolpathDataTest(ocam::gui::MainWindow& window, const QString& png, const QS
         }
     } else {
         const auto* tree = window.findChild<ocam::gui::ProjectTree*>();
-        const ocam::document::Document& doc = *window.document();
+        const ocam::document::Document& doc = *MainWindowProbe(window).document();
         const ocam::document::Setup* setup = nullptr;
         const ocam::document::Operation* op =
             doc.project().findOperation(tree->selection().id, &setup);
@@ -631,7 +634,7 @@ int toolpathDataTest(ocam::gui::MainWindow& window, const QString& png, const QS
         }
         // It says so while generating, if the generation takes long enough to be seen.
         bool generating = false;
-        for (int i = 0; i < 50 || window.toolpathsBusy(); ++i) {
+        for (int i = 0; i < 50 || MainWindowProbe(window).toolpathsBusy(); ++i) {
             QApplication::processEvents();
             generating = generating || dialog->message().contains(QLatin1String("Generating"));
             QThread::msleep(1);
@@ -672,7 +675,7 @@ void waitFor(int ms) {
 /// and OK takes it as one undo step. The exit code of the test.
 int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
     namespace doc = ocam::document;
-    auto* changing = const_cast<doc::Document*>(window.document());
+    auto* changing = const_cast<doc::Document*>(MainWindowProbe(window).document());
     ocam::Uuid chuckId;
     ocam::Uuid hardId;
     changing->modify("Jaws", [&](doc::Project& p) {
@@ -707,7 +710,7 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
     }
     QApplication::processEvents();
     const auto setup = [&]() -> const doc::Setup& {
-        return window.document()->project().setups.front();
+        return MainWindowProbe(window).document()->project().setups.front();
     };
     int failed = 0;
     const auto expect = [&](bool ok, const char* what) {
@@ -730,21 +733,23 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
         });
     };
     const QString oldQ = QString::fromStdString(oldName);
-    const std::string before = window.document()->undoLabel();
+    const std::string before = MainWindowProbe(window).document()->undoLabel();
 
-    auto* dialog = window.setUpWorkholding(setup().id, false);
+    auto* dialog = MainWindowProbe(window).setUpWorkholding(setup().id);
     if (!dialog) {
         std::fprintf(stderr, "no workholding dialog\n");
         return 3;
     }
     QApplication::processEvents();
-    rows("holds the stock", dialog->holdingRows());
-    rows("jaws", dialog->jawRows());
-    rows("copies", dialog->copyRows());
-    expect(has(dialog->holdingRows(), QStringLiteral("(none) |  | ")) &&
-               hasRow(dialog->holdingRows(), oldQ + QStringLiteral(" | Chuck ("),
-                      QStringLiteral(") | This project (the library's differs)")),
-           "the chuck is the project's, the library's differs");
+    rows("holds the stock", WorkholdingSetupDialogProbe(*dialog).holdingRows());
+    rows("jaws", WorkholdingSetupDialogProbe(*dialog).jawRows());
+    rows("copies", WorkholdingSetupDialogProbe(*dialog).copyRows());
+    expect(
+        has(WorkholdingSetupDialogProbe(*dialog).holdingRows(), QStringLiteral("(none) |  | ")) &&
+            hasRow(WorkholdingSetupDialogProbe(*dialog).holdingRows(),
+                   oldQ + QStringLiteral(" | Chuck ("),
+                   QStringLiteral(") | This project (the library's differs)")),
+        "the chuck is the project's, the library's differs");
     // Titled as the maintainer asked (2026-11-07): Workholding, Jaw Selection, Name.
     QStringList titles;
     for (const QGroupBox* box : dialog->findChildren<QGroupBox*>()) {
@@ -757,66 +762,79 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
                holdingList->headerItem()->text(0) == QStringLiteral("Name"),
            "titles: Workholding, Jaw Selection, Name");
     // No entry for the top jaws modelled with the chuck: it holds by a jaw set, and says so.
-    expect(dialog->jawRows().size() == 3 &&
-               has(dialog->jawRows(),
+    expect(WorkholdingSetupDialogProbe(*dialog).jawRows().size() == 3 &&
+               has(WorkholdingSetupDialogProbe(*dialog).jawRows(),
                    QStringLiteral("Step jaws (test) (OD) | Hard jaws | This project")) &&
-               has(dialog->jawRows(),
+               has(WorkholdingSetupDialogProbe(*dialog).jawRows(),
                    QStringLiteral("Soft jaws (test) | Soft jaws | This project only")),
            "every way each set goes on");
-    expect(dialog->problemText() == QStringLiteral("Choose the chuck's jaws in Jaw Selection."),
+    expect(WorkholdingSetupDialogProbe(*dialog).problemText() ==
+               QStringLiteral("Choose the chuck's jaws in Jaw Selection."),
            "no jaws chosen yet: said");
     expect(
-        has(dialog->copyRows(),
+        has(WorkholdingSetupDialogProbe(*dialog).copyRows(),
             QStringLiteral("%1 | %2 | Differs").arg(oldQ, QString::fromStdString(setup().name))) &&
-            has(dialog->copyRows(), QStringLiteral("Step jaws (test) | (none) | Same")),
+            has(WorkholdingSetupDialogProbe(*dialog).copyRows(),
+                QStringLiteral("Step jaws (test) | (none) | Same")),
         "the project's copies, who uses them, the library's");
-    expect(dialog->chooseJaws(QStringLiteral("Step jaws (test) (OD)")) && dialog->updateCopy(oldQ),
-           "a jaw set chosen, the chuck updated");
-    rows("copies after", dialog->copyRows());
-    expect(has(dialog->copyRows(), QStringLiteral("%1 | %2 | Same")
-                                       .arg(libraryName, QString::fromStdString(setup().name))) &&
-               has(dialog->copyRows(), QStringLiteral("Step jaws (test) | %1 | Same")
-                                           .arg(QString::fromStdString(setup().name))) &&
-               dialog->problemText().isEmpty(),
+    expect(
+        WorkholdingSetupDialogProbe(*dialog).chooseJaws(QStringLiteral("Step jaws (test) (OD)")) &&
+            dialog->updateCopy(oldQ),
+        "a jaw set chosen, the chuck updated");
+    rows("copies after", WorkholdingSetupDialogProbe(*dialog).copyRows());
+    expect(has(WorkholdingSetupDialogProbe(*dialog).copyRows(),
+               QStringLiteral("%1 | %2 | Same")
+                   .arg(libraryName, QString::fromStdString(setup().name))) &&
+               has(WorkholdingSetupDialogProbe(*dialog).copyRows(),
+                   QStringLiteral("Step jaws (test) | %1 | Same")
+                       .arg(QString::fromStdString(setup().name))) &&
+               WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(),
            "in the dialog: the library's chuck, the set used, held");
     expect(!setup().workholding->jawSet &&
-               window.document()->project().findWorkholding(chuckId)->name == oldName,
+               MainWindowProbe(window).document()->project().findWorkholding(chuckId)->name ==
+                   oldName,
            "the project as it was while the dialog is open");
     if (!png.isEmpty()) {
         for (int i = 0; i < 50; ++i) {
             QApplication::processEvents();
             QThread::msleep(10);
         }
-        dialog->snapshot().save(png);
+        WorkholdingSetupDialogProbe(*dialog).snapshot().save(png);
     }
     // A chuck that takes jaw sets, chosen from the library: the library's set that fits goes on.
     const bool rechosen =
-        dialog->chooseHolding(QStringLiteral("(none)")) && dialog->chooseHolding(libraryName);
+        WorkholdingSetupDialogProbe(*dialog).chooseHolding(QStringLiteral("(none)")) &&
+        WorkholdingSetupDialogProbe(*dialog).chooseHolding(libraryName);
     const auto& apart = dialog->edited().project().setups.front();
-    rows("jaws for the library's chuck", dialog->jawRows());
+    rows("jaws for the library's chuck", WorkholdingSetupDialogProbe(*dialog).jawRows());
     expect(rechosen && apart.workholding && apart.workholding->jawSet == hardId &&
-               apart.workholding->jawOption == "OD" && dialog->problemText().isEmpty(),
+               apart.workholding->jawOption == "OD" &&
+               WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(),
            "a library chuck gets the jaw set that fits");
     dialog->reject();
     QApplication::processEvents();
     expect(!setup().workholding->jawSet &&
-               window.document()->project().findWorkholding(chuckId)->name == oldName &&
-               window.document()->undoLabel() == before,
+               MainWindowProbe(window).document()->project().findWorkholding(chuckId)->name ==
+                   oldName &&
+               MainWindowProbe(window).document()->undoLabel() == before,
            "Cancel: nothing changed");
 
-    dialog = window.setUpWorkholding(setup().id, false);
+    dialog = MainWindowProbe(window).setUpWorkholding(setup().id);
     QApplication::processEvents();
-    const bool chosen = dialog && dialog->chooseJaws(QStringLiteral("Step jaws (test) (OD)")) &&
-                        dialog->updateCopy(oldQ);
+    const bool chosen =
+        dialog &&
+        WorkholdingSetupDialogProbe(*dialog).chooseJaws(QStringLiteral("Step jaws (test) (OD)")) &&
+        dialog->updateCopy(oldQ);
     if (dialog) {
         dialog->accept();
     }
     QApplication::processEvents();
-    const doc::WorkholdingTemplate* chuck = window.document()->project().findWorkholding(chuckId);
+    const doc::WorkholdingTemplate* chuck =
+        MainWindowProbe(window).document()->project().findWorkholding(chuckId);
     expect(chosen && setup().workholding->jawSet == hardId &&
                setup().workholding->jawOption == "OD" && chuck &&
                chuck->name == package->workholding.name &&
-               window.document()->undoLabel() == "Set up workholding",
+               MainWindowProbe(window).document()->undoLabel() == "Set up workholding",
            "OK: the set and the library's chuck, one undo step");
     const auto* named = window.findChild<QLabel*>(QStringLiteral("setupWorkholdingName"));
     const auto* jaws = window.findChild<QLabel*>(QStringLiteral("setupJawSetName"));
@@ -840,7 +858,7 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
     namespace doc = ocam::document;
     using ocam::Mat3;
     using ocam::Vec3;
-    ocam::gui::OcctView* view = window.view();
+    ocam::gui::OcctView* view = MainWindowProbe(window).view();
     int failed = 0;
     const auto expect = [&](bool ok, const QString& what) {
         std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
@@ -861,20 +879,20 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
     // The cube stands as the machine does; its triad names the machine's axes along the world's
     // right, back (away from the operator) and up.
     const auto cube = [&](const char* rightBackUp) {
-        expect(view->cubeAxes() == QString::fromLatin1(rightBackUp),
+        expect(OcctViewProbe(*view).cubeAxes() == QString::fromLatin1(rightBackUp),
                QStringLiteral("cube axes right, back, up: %1, wanted %2")
-                   .arg(view->cubeAxes(), QString::fromLatin1(rightBackUp)));
+                   .arg(OcctViewProbe(*view).cubeAxes(), QString::fromLatin1(rightBackUp)));
     };
-    const doc::Setup& setup = window.document()->project().setups.front();
+    const doc::Setup& setup = MainWindowProbe(window).document()->project().setups.front();
     const Mat3 wcs = setup.wcs.normalized().toParent().linear();
     waitFor(800);
 
     // A horizontal lathe: Y up, the operator at -X, the spindle's Z to the right.
     cube("Z X Y");
-    expect(view->viewUp().dot(wcs * Vec3::UnitY()) > 0.7,
-           QStringLiteral("opened with Y up: %1").arg(vec(view->viewUp())));
+    expect(OcctViewProbe(*view).viewUp().dot(wcs * Vec3::UnitY()) > 0.7,
+           QStringLiteral("opened with Y up: %1").arg(vec(OcctViewProbe(*view).viewUp())));
     if (!png.isEmpty()) {
-        view->dumpImage(png); // the 3D view: a grab of the window leaves it black
+        OcctViewProbe(*view).dumpImage(png); // the 3D view: a grab of the window leaves it black
     }
     const ocam::gui::Command* top = window.commands().find(QStringLiteral("view.top"));
     if (!top) {
@@ -883,11 +901,14 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
     }
     top->action->trigger(); // View > Standard Views > Top, as Alt+1 does
     waitFor(800);
-    along(view->viewDirection(), wcs * -Vec3::UnitY(), QStringLiteral("Top looks down"));
-    along(view->viewUp(), wcs * Vec3::UnitX(), QStringLiteral("Top has the turret up"));
+    along(OcctViewProbe(*view).viewDirection(), wcs * -Vec3::UnitY(),
+          QStringLiteral("Top looks down"));
+    along(OcctViewProbe(*view).viewUp(), wcs * Vec3::UnitX(),
+          QStringLiteral("Top has the turret up"));
     view->snapView(V3d_Yneg, false);
-    along(view->viewDirection(), wcs * Vec3::UnitX(), QStringLiteral("Front looks from the door"));
-    along(view->viewUp(), wcs * Vec3::UnitY(), QStringLiteral("Front has Y up"));
+    along(OcctViewProbe(*view).viewDirection(), wcs * Vec3::UnitX(),
+          QStringLiteral("Front looks from the door"));
+    along(OcctViewProbe(*view).viewUp(), wcs * Vec3::UnitY(), QStringLiteral("Front has Y up"));
 
     // A click on the cube's edge above its front face: the view from the front and above.
     view->update();
@@ -905,11 +926,11 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
                         Qt::NoButton, Qt::NoModifier);
     QApplication::sendEvent(view, &release);
     waitFor(1000);
-    along(view->viewDirection(), wcs * Vec3(1.0, -1.0, 0.0),
+    along(OcctViewProbe(*view).viewDirection(), wcs * Vec3(1.0, -1.0, 0.0),
           QStringLiteral("the cube's front top edge"));
 
     // The same machine as a vertical lathe: Z up. The view turns to it.
-    auto* changing = const_cast<doc::Document*>(window.document());
+    auto* changing = const_cast<doc::Document*>(MainWindowProbe(window).document());
     changing->modify("Stand it up", [&](doc::Project& p) {
         ocam::machine::Machine vtl = *ocam::machine::builtinMachine(p.setups.front().machine);
         vtl.orientation = ocam::machine::MachineOrientation{ocam::machine::AxisSense::PlusZ,
@@ -918,17 +939,18 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
     });
     waitFor(1000);
     cube("-Y X Z");
-    expect(view->viewUp().dot(wcs * Vec3::UnitZ()) > 0.7,
-           QStringLiteral("turned to Z up: %1").arg(vec(view->viewUp())));
+    expect(OcctViewProbe(*view).viewUp().dot(wcs * Vec3::UnitZ()) > 0.7,
+           QStringLiteral("turned to Z up: %1").arg(vec(OcctViewProbe(*view).viewUp())));
     if (!png.isEmpty()) {
         QString vertical = png;
         vertical.insert(vertical.lastIndexOf(QLatin1Char('.')), QStringLiteral("_vertical"));
-        view->dumpImage(vertical);
+        OcctViewProbe(*view).dumpImage(vertical);
     }
     view->snapView(V3d_Yneg, false);
-    along(view->viewDirection(), wcs * Vec3::UnitX(),
+    along(OcctViewProbe(*view).viewDirection(), wcs * Vec3::UnitX(),
           QStringLiteral("a vertical lathe's Front from the door"));
-    along(view->viewUp(), wcs * Vec3::UnitZ(), QStringLiteral("a vertical lathe's Front, Z up"));
+    along(OcctViewProbe(*view).viewUp(), wcs * Vec3::UnitZ(),
+          QStringLiteral("a vertical lathe's Front, Z up"));
 
     // No machine of its own: the generic mill, as before.
     changing->modify("No machine", [&](doc::Project& p) {
@@ -938,8 +960,10 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
     waitFor(1000);
     cube("X Y Z");
     view->snapView(V3d_Zpos, false);
-    along(view->viewDirection(), wcs * -Vec3::UnitZ(), QStringLiteral("a mill's Top looks down Z"));
-    along(view->viewUp(), wcs * Vec3::UnitY(), QStringLiteral("a mill's Top has Y up"));
+    along(OcctViewProbe(*view).viewDirection(), wcs * -Vec3::UnitZ(),
+          QStringLiteral("a mill's Top looks down Z"));
+    along(OcctViewProbe(*view).viewUp(), wcs * Vec3::UnitY(),
+          QStringLiteral("a mill's Top has Y up"));
     return failed == 0 ? 0 : 6;
 }
 
@@ -1595,8 +1619,8 @@ int main(int argc, char** argv) {
                 filter.maxDiameter = range.value(1).toDouble();
                 dialog.setToolFilter(filter);
             }
-            if (parser.isSet(selectTool) &&
-                !dialog.selectToolNumber(parser.value(selectTool).toInt())) {
+            if (parser.isSet(selectTool) && !ToolLibraryDialogProbe(dialog).selectToolNumber(
+                                                parser.value(selectTool).toInt())) {
                 std::fprintf(stderr, "no tool %s shown\n", qPrintable(parser.value(selectTool)));
                 return 2;
             }
@@ -1606,7 +1630,7 @@ int main(int argc, char** argv) {
                 dialog.addTurningHolder(parser.value(newTurningHolder) == QStringLiteral("boring"));
             }
             if (parser.isSet(showHolders)) {
-                dialog.showHolderTab();
+                ToolLibraryDialogProbe(dialog).showHolderTab();
             }
             if (parser.isSet(screenshotPresets) && !lib.tools.empty()) {
                 ocam::gui::CuttingPresetDialog presets(lib.tools.front(), 0);
@@ -1666,12 +1690,11 @@ int main(int argc, char** argv) {
     }
 
     if (parser.isSet(workholdingFolder)) {
-        ocam::gui::WorkholdingLibrary::setFolderOverride(
-            std::filesystem::path(parser.value(workholdingFolder).toStdU16String()));
+        setLibraryFolder(QStringLiteral("workholdingLibraryFolder"),
+                         parser.value(workholdingFolder));
     }
     if (parser.isSet(fittingsFolder)) {
-        ocam::gui::LatheFittingLibrary::setFolderOverride(
-            std::filesystem::path(parser.value(fittingsFolder).toStdU16String()));
+        setLibraryFolder(QStringLiteral("fittingLibraryFolder"), parser.value(fittingsFolder));
     }
     if (parser.isSet(screenshotWizard)) {
         if (!parser.isSet(workholdingStep)) {
@@ -1705,19 +1728,21 @@ int main(int argc, char** argv) {
             wizard.show();
             if (extras) {
                 // Leave the riser out and make the first jaw's two bodies one part.
-                if (!wizard.removePart(names[4]) || !wizard.mergeParts({names[1], names[2]})) {
+                if (!WorkholdingWizardProbe(wizard).removePart(names[4]) ||
+                    !WorkholdingWizardProbe(wizard).mergeParts({names[1], names[2]})) {
                     std::fprintf(stderr, "removing or merging parts failed\n");
                     return 8;
                 }
-                names = wizard.partNames();
-                if (names.size() != 3 || wizard.partModel(names[1])->info().solids != 2) {
+                names = WorkholdingWizardProbe(wizard).partNames();
+                if (names.size() != 3 ||
+                    WorkholdingWizardProbe(wizard).partModel(names[1])->info().solids != 2) {
                     std::fprintf(stderr, "the parts are not a base and two jaws\n");
                     return 8;
                 }
             }
             // The face of part `i` whose normal is `n` (exact geometry).
             auto face = [&](std::size_t i, const ocam::Vec3& n) {
-                const auto& m = *wizard.partModel(names[i]);
+                const auto& m = *WorkholdingWizardProbe(wizard).partModel(names[i]);
                 for (int f = 1; f <= ocam::cad::subShapeCount(m, ocam::cad::SubShapeType::Face);
                      ++f) {
                     const auto g = ocam::cad::datumGeometry(m, ocam::cad::SubShapeType::Face, f);
@@ -1730,7 +1755,7 @@ int main(int argc, char** argv) {
             };
             // The smallest round face of part `i` (a chuck body's bore).
             auto bore = [&](std::size_t i) {
-                const auto& m = *wizard.partModel(names[i]);
+                const auto& m = *WorkholdingWizardProbe(wizard).partModel(names[i]);
                 int best = 0;
                 double radius = 1e300;
                 for (int f = 1; f <= ocam::cad::subShapeCount(m, ocam::cad::SubShapeType::Face);
@@ -1746,14 +1771,16 @@ int main(int argc, char** argv) {
             };
             bool ok = true;
             auto clickFace = [&](std::size_t i, int f) {
-                ok = ok && wizard.clickShape(names[i], ocam::cad::SubShapeType::Face, f) &&
+                ok = ok &&
+                     WorkholdingWizardProbe(wizard).clickShape(names[i],
+                                                               ocam::cad::SubShapeType::Face, f) &&
                      wizard.next();
             };
             if (chuck) {
                 wizard.setType(ocam::document::FixtureType::Chuck);
                 ok = wizard.next(); // the kind
                 for (std::size_t i = 1; i < 4; ++i) {
-                    ok = ok && wizard.clickPart(names[i]);
+                    ok = ok && WorkholdingWizardProbe(wizard).clickPart(names[i]);
                 }
                 ok = ok && wizard.next();
                 clickFace(0, bore(0));                       // the spindle axis
@@ -1761,9 +1788,11 @@ int main(int argc, char** argv) {
                 clickFace(1, face(1, ocam::Vec3::UnitZ()));  // the jaw front
             } else {
                 wizard.setType(ocam::document::FixtureType::SelfCentringVise);
-                ok = wizard.next();                                     // the kind
-                ok = ok && wizard.clickPart(names[1]) && wizard.next(); // first jaw
-                ok = ok && wizard.clickPart(names[2]) && wizard.next(); // second jaw
+                ok = wizard.next(); // the kind
+                ok = ok && WorkholdingWizardProbe(wizard).clickPart(names[1]) &&
+                     wizard.next(); // first jaw
+                ok = ok && WorkholdingWizardProbe(wizard).clickPart(names[2]) &&
+                     wizard.next(); // second jaw
                 clickFace(1, face(1, ocam::Vec3::UnitY()));
                 clickFace(2, face(2, -ocam::Vec3::UnitY()));
                 clickFace(2, face(2, ocam::Vec3::UnitZ()));
@@ -1771,17 +1800,21 @@ int main(int argc, char** argv) {
             ok = ok && wizard.next(); // what it stands on: the bottom centre
             if (!ok) {
                 std::fprintf(stderr, "the wizard stopped at '%s': %s\n",
-                             wizard.stepTitle().toUtf8().constData(),
-                             wizard.problemText().toUtf8().constData());
+                             WorkholdingWizardProbe(wizard).stepTitle().toUtf8().constData(),
+                             WorkholdingWizardProbe(wizard).problemText().toUtf8().constData());
                 return 5;
             }
-            wizard.setTrialStock(chuck ? ocam::Vec3(32, 32, 80) : ocam::Vec3(70, 80, 30));
+            WorkholdingWizardProbe(wizard).setTrialStock(chuck ? ocam::Vec3(32, 32, 80)
+                                                               : ocam::Vec3(70, 80, 30));
             int code = 0;
             QTimer::singleShot(500, &app, [&] {
-                code = wizard.snapshot().save(parser.value(screenshotWizard)) ? 0 : 4;
+                code =
+                    WorkholdingWizardProbe(wizard).snapshot().save(parser.value(screenshotWizard))
+                        ? 0
+                        : 4;
                 if (code == 0 && !wizard.finish()) {
                     std::fprintf(stderr, "finish failed: %s\n",
-                                 wizard.problemText().toUtf8().constData());
+                                 WorkholdingWizardProbe(wizard).problemText().toUtf8().constData());
                     code = 6;
                 }
                 const auto& w = wizard.result().workholding;
@@ -1854,12 +1887,13 @@ int main(int argc, char** argv) {
                 wizard.show();
                 wizard.setType(doc::FixtureType::SelfCentringVise);
                 bool ok = wizard.next();
-                ok = ok && wizard.clickPart(names[1]) && wizard.next();
-                ok = ok && wizard.clickPart(names[2]) && wizard.next();
+                ok = ok && WorkholdingWizardProbe(wizard).clickPart(names[1]) && wizard.next();
+                ok = ok && WorkholdingWizardProbe(wizard).clickPart(names[2]) && wizard.next();
                 auto click = [&](std::size_t i, const Vec3& n) {
                     ok = ok &&
-                         wizard.clickShape(names[i], ocam::cad::SubShapeType::Face,
-                                           face(*wizard.partModel(names[i]), n)) &&
+                         WorkholdingWizardProbe(wizard).clickShape(
+                             names[i], ocam::cad::SubShapeType::Face,
+                             face(*WorkholdingWizardProbe(wizard).partModel(names[i]), n)) &&
                          wizard.next();
                 };
                 click(1, -Vec3::UnitZ()); // the first jaw's clamping face
@@ -1868,8 +1902,8 @@ int main(int argc, char** argv) {
                 ok = ok && wizard.next() && wizard.finish();
                 if (!ok) {
                     std::fprintf(stderr, "the wizard stopped at '%s': %s\n",
-                                 wizard.stepTitle().toUtf8().constData(),
-                                 wizard.problemText().toUtf8().constData());
+                                 WorkholdingWizardProbe(wizard).stepTitle().toUtf8().constData(),
+                                 WorkholdingWizardProbe(wizard).problemText().toUtf8().constData());
                     return 5;
                 }
                 built = wizard.result();
@@ -1886,7 +1920,7 @@ int main(int argc, char** argv) {
             dialog.show();
             dialog.selectTemplate(built.workholding.id);
             QApplication::processEvents();
-            const QString warning = dialog.upWarningText();
+            const QString warning = WorkholdingLibraryDialogProbe(dialog).upWarningText();
             std::printf("warning: %s\n", warning.toUtf8().constData());
             check("up +X is warned about against the jaw tops (+Y)",
                   warning.contains(QStringLiteral("Model +X")) &&
@@ -1898,26 +1932,29 @@ int main(int argc, char** argv) {
             int code = 0;
             QTimer::singleShot(500, &app, [&] {
                 // The warning and the sideways arrow.
-                const bool saved = dialog.snapshot().save(png);
+                const bool saved = WorkholdingLibraryDialogProbe(dialog).snapshot().save(png);
                 check("use the jaw tops' direction",
                       dialog.useSeatUp() &&
                           dialog.editedPackage().workholding.up.isApprox(Vec3::UnitY(), 1e-9) &&
-                          dialog.upWarningText().isEmpty());
+                          WorkholdingLibraryDialogProbe(dialog).upWarningText().isEmpty());
                 if (up) {
                     up->setCurrentIndex(0); // +X again, by hand
                 }
-                check("the warning is back for +X", !dialog.upWarningText().isEmpty());
+                check("the warning is back for +X",
+                      !WorkholdingLibraryDialogProbe(dialog).upWarningText().isEmpty());
                 const auto& jaw = built.workholding.parts[2];
-                const QString note = dialog.pickUp(jaw.name, ocam::cad::SubShapeType::Face,
-                                                   face(models.at(jaw.sha256), Vec3::UnitY()));
+                const QString note = WorkholdingLibraryDialogProbe(dialog).pickUp(
+                    jaw.name, ocam::cad::SubShapeType::Face,
+                    face(models.at(jaw.sha256), Vec3::UnitY()));
                 std::printf("picked: %s\n", note.toUtf8().constData());
                 check("picking the jaw-top face sets the model's +Y",
                       dialog.editedPackage().workholding.up.isApprox(Vec3::UnitY(), 1e-9) &&
-                          dialog.upWarningText().isEmpty());
+                          WorkholdingLibraryDialogProbe(dialog).upWarningText().isEmpty());
                 QString picked = png;
                 picked.replace(QStringLiteral(".png"), QStringLiteral("_picked.png"));
                 QTimer::singleShot(300, &app, [&, saved, picked] {
-                    const bool savedPicked = dialog.snapshot().save(picked);
+                    const bool savedPicked =
+                        WorkholdingLibraryDialogProbe(dialog).snapshot().save(picked);
                     if (failed == 0 && saved && savedPicked) {
                         std::printf("workholding up test: all ok\n");
                     }
@@ -2010,7 +2047,8 @@ int main(int argc, char** argv) {
             check("a top jaw unticked", !dialog.editedPackage().workholding.parts[1].topJaw);
             std::fflush(stdout);
             QTimer::singleShot(500, &app, [&] {
-                const bool saved = dialog.snapshot().save(parser.value(workholdingJawsTest));
+                const bool saved = WorkholdingLibraryDialogProbe(dialog).snapshot().save(
+                    parser.value(workholdingJawsTest));
                 QApplication::exit(failed == 0 && saved ? 0 : 6);
             });
             return QApplication::exec();
@@ -2038,8 +2076,10 @@ int main(int argc, char** argv) {
                     return 3;
                 }
                 const std::string first = parts.front().name;
-                dialog.newFromParts("From STEP", std::move(parts));
-                if (dialog.pickDatum(first, ocam::cad::SubShapeType::Face, 1).empty()) {
+                WorkholdingLibraryDialogProbe(dialog).newFromParts("From STEP", std::move(parts));
+                if (WorkholdingLibraryDialogProbe(dialog)
+                        .pickDatum(first, ocam::cad::SubShapeType::Face, 1)
+                        .empty()) {
                     std::fprintf(stderr, "no datum picked\n");
                     return 5;
                 }
@@ -2049,7 +2089,10 @@ int main(int argc, char** argv) {
             }
         }
         QTimer::singleShot(500, &app, [&] {
-            QApplication::exit(dialog.snapshot().save(parser.value(screenshotWorkholding)) ? 0 : 4);
+            QApplication::exit(WorkholdingLibraryDialogProbe(dialog).snapshot().save(
+                                   parser.value(screenshotWorkholding))
+                                   ? 0
+                                   : 4);
         });
         return QApplication::exec();
     }
@@ -2067,7 +2110,7 @@ int main(int argc, char** argv) {
                 cancel, progress);
             ocam::gui::MachinePartsImportDialog dialog(std::move(parts));
             if (parser.isSet(mergeLevel)) {
-                dialog.setLevel(parser.value(mergeLevel).toInt());
+                MachinePartsImportDialogProbe(dialog).setLevel(parser.value(mergeLevel).toInt());
             }
             dialog.show();
             QTimer::singleShot(500, &app, [&] {
@@ -2127,7 +2170,9 @@ int main(int argc, char** argv) {
             QApplication::processEvents();
             QThread::msleep(10);
         }
-        return dialog.snapshot().save(parser.value(screenshotFittings)) ? 0 : 4;
+        return LatheFittingsDialogProbe(dialog).snapshot().save(parser.value(screenshotFittings))
+                   ? 0
+                   : 4;
     }
     if (parser.isSet(showBuiltinsTest)) {
         // Every dialog listing OxCAM's built-in examples next to the user's own: one Show
@@ -2142,8 +2187,7 @@ int main(int argc, char** argv) {
             settings.setValue(QStringLiteral("machineLibraryFolder"), machines.path());
             settings.setValue(QStringLiteral("postLibraryFolder"), posts.path());
         }
-        ocam::gui::LatheFittingLibrary::setFolderOverride(
-            std::filesystem::path(fittings.path().toStdU16String()));
+        setLibraryFolder(QStringLiteral("fittingLibraryFolder"), fittings.path());
         const ocam::machine::Machine* example = ocam::machine::builtinMachines().front();
         ocam::machine::Machine mine = *example;
         mine.id = "my-test-machine";
@@ -2278,15 +2322,14 @@ int main(int argc, char** argv) {
         }
         std::printf("show built-ins test: %s\n", failed == 0 ? "all ok" : "WRONG");
         std::fflush(stdout);
-        ocam::gui::LatheFittingLibrary::setFolderOverride({});
+        setLibraryFolder(QStringLiteral("fittingLibraryFolder"), {});
         return failed == 0 ? 0 : 6;
     }
     if (parser.isSet(fittingsEditTest)) {
         namespace cad = ocam::cad;
         using Kind = cad::SubShapeGeometry::Kind;
         const QTemporaryDir folder;
-        ocam::gui::LatheFittingLibrary::setFolderOverride(
-            std::filesystem::path(folder.path().toStdU16String()));
+        setLibraryFolder(QStringLiteral("fittingLibraryFolder"), folder.path());
         const std::filesystem::path file(parser.value(fittingsEditTest).toStdU16String());
         const cad::Model model = cad::Model::importStep(file);
         ocam::gui::LatheFittingsDialog dialog;
@@ -2323,11 +2366,11 @@ int main(int argc, char** argv) {
         const int flat = firstOf(cad::SubShapeType::Face, Kind::Plane);
         const cad::SubShapeGeometry plane =
             cad::subShapeGeometry(model, cad::SubShapeType::Face, flat);
-        dialog.pickForTest(true, static_cast<int>(cad::SubShapeType::Face), flat);
+        dialog.pickAt(true, static_cast<int>(cad::SubShapeType::Face), flat);
         check("seat on a face",
               same(f->seat.point, plane.point) && same(f->seat.direction, -plane.direction),
               f->seat);
-        dialog.pickForTest(false, static_cast<int>(cad::SubShapeType::Face), flat);
+        dialog.pickAt(false, static_cast<int>(cad::SubShapeType::Face), flat);
         check("mount on a face",
               same(f->mount.point, plane.point) && same(f->mount.direction, plane.direction),
               f->mount);
@@ -2341,7 +2384,7 @@ int main(int argc, char** argv) {
         if (round > 0) {
             const cad::SubShapeGeometry circle =
                 cad::subShapeGeometry(model, cad::SubShapeType::Edge, round);
-            dialog.pickForTest(false, static_cast<int>(cad::SubShapeType::Edge), round);
+            dialog.pickAt(false, static_cast<int>(cad::SubShapeType::Edge), round);
             check("mount on a circular edge",
                   same(f->mount.point, circle.point) && outwards(f->mount) &&
                       std::abs(f->mount.direction.dot(circle.direction)) > 1.0 - 1e-6,
@@ -2355,15 +2398,15 @@ int main(int argc, char** argv) {
         if (bore > 0) {
             const cad::SubShapeGeometry g =
                 cad::subShapeGeometry(model, cad::SubShapeType::Face, bore);
-            dialog.pickForTest(false, static_cast<int>(cad::SubShapeType::Face), bore);
+            dialog.pickAt(false, static_cast<int>(cad::SubShapeType::Face), bore);
             check("mount on a round face, at its outer end",
                   (same(f->mount.point, g.axisStart) || same(f->mount.point, g.axisEnd)) &&
                       outwards(f->mount) && !same(g.axisStart, g.axisEnd),
                   f->mount);
             const ocam::Vec3 outer = f->mount.point;
             const ocam::Vec3 other = same(outer, g.axisStart) ? g.axisEnd : g.axisStart;
-            dialog.pickForTest(false, static_cast<int>(cad::SubShapeType::Face), bore,
-                               other + 0.1 * (outer - other));
+            dialog.pickAt(false, static_cast<int>(cad::SubShapeType::Face), bore,
+                          other + 0.1 * (outer - other));
             check("mount on a round face, at the end clicked near", same(f->mount.point, other),
                   f->mount);
         } else {
@@ -2373,7 +2416,7 @@ int main(int argc, char** argv) {
         const ocam::Vec3 kept = f->seat.direction;
         const cad::SubShapeGeometry vertex =
             cad::subShapeGeometry(model, cad::SubShapeType::Vertex, 1);
-        dialog.pickForTest(true, static_cast<int>(cad::SubShapeType::Vertex), 1);
+        dialog.pickAt(true, static_cast<int>(cad::SubShapeType::Vertex), 1);
         check("seat on a vertex",
               same(f->seat.point, vertex.point) && same(f->seat.direction, kept), f->seat);
 
@@ -2459,7 +2502,7 @@ int main(int argc, char** argv) {
                     why.toUtf8().constData());
         failed += held ? 0 : 1;
         std::fflush(stdout);
-        ocam::gui::LatheFittingLibrary::setFolderOverride({});
+        setLibraryFolder(QStringLiteral("fittingLibraryFolder"), {});
         return failed == 0 ? 0 : 4;
     }
     if (parser.isSet(screenshotHub) || parser.isSet(screenshotMachines)) {
@@ -2486,18 +2529,19 @@ int main(int argc, char** argv) {
         QTimer::singleShot(800, &app, [&] {
             if (machines) {
                 if (parser.isSet(showModel)) {
-                    machines->showModelSection();
+                    MachineLibraryDialogProbe(*machines).showModelSection();
                 }
                 for (const QString& j : parser.values(jog)) {
                     const QStringList kv = j.split(QLatin1Char('='));
                     if (kv.size() == 2) {
-                        machines->jogPreview(kv[0].trimmed().toUpper().toStdString(),
-                                             kv[1].toDouble());
+                        MachineLibraryDialogProbe(*machines).jogPreview(
+                            kv[0].trimmed().toUpper().toStdString(), kv[1].toDouble());
                     }
                 }
             }
             if (machines && parser.isSet(selectPart)) {
-                machines->selectPartByName(parser.value(selectPart).toStdString());
+                MachineLibraryDialogProbe(*machines).selectPartByName(
+                    parser.value(selectPart).toStdString());
                 if (parser.isSet(isolatePart)) {
                     machines->isolateSelected();
                 }
@@ -2511,14 +2555,15 @@ int main(int argc, char** argv) {
                         return ocam::Vec3(xyz.value(0).toDouble(), xyz.value(1).toDouble(),
                                           xyz.value(2).toDouble());
                     };
-                    const std::string result = machines->pickGaugeAt(point(0), point(1));
+                    const std::string result =
+                        MachineLibraryDialogProbe(*machines).pickGaugeAt(point(0), point(1));
                     std::printf("gauge pick: %s\n", result.c_str());
                     std::fflush(stdout);
                 }
                 if (machines && parser.isSet(pickAxis)) {
                     const QStringList spec = parser.value(pickAxis).split(QLatin1Char('@'));
                     const QStringList xyz = spec.value(1).split(QLatin1Char(','));
-                    const std::string result = machines->pickAxisAt(
+                    const std::string result = MachineLibraryDialogProbe(*machines).pickAxisAt(
                         spec.value(0).trimmed().toUpper().toStdString(),
                         ocam::Vec3(xyz.value(0).toDouble(), xyz.value(1).toDouble(),
                                    xyz.value(2).toDouble()));
@@ -2527,15 +2572,18 @@ int main(int argc, char** argv) {
                 }
                 if (machines && parser.isSet(machineStands)) {
                     const QStringList sides = parser.value(machineStands).split(QLatin1Char(','));
-                    std::printf("before: %s\n", machines->standingReport().c_str());
-                    machines->chooseStanding(sides.value(0), sides.value(1));
-                    std::printf("after: %s\n", machines->standingReport().c_str());
+                    std::printf("before: %s\n",
+                                MachineLibraryDialogProbe(*machines).standingReport().c_str());
+                    MachineLibraryDialogProbe(*machines).chooseStanding(sides.value(0),
+                                                                        sides.value(1));
+                    std::printf("after: %s\n",
+                                MachineLibraryDialogProbe(*machines).standingReport().c_str());
                     std::fflush(stdout);
                 }
                 if (machines && parser.isSet(pickPreview)) {
-                    const QSize size = machines->previewSize();
-                    const std::string picked =
-                        machines->pickPreview(QPoint(size.width() / 2, size.height() / 2));
+                    const QSize size = MachineLibraryDialogProbe(*machines).previewSize();
+                    const std::string picked = MachineLibraryDialogProbe(*machines).pickPreview(
+                        QPoint(size.width() / 2, size.height() / 2));
                     std::printf("picked: %s\n", picked.c_str());
                     std::fflush(stdout);
                     if (picked.empty() || (parser.isSet(selectPart) &&
@@ -2543,7 +2591,8 @@ int main(int argc, char** argv) {
                         code = 5;
                     }
                 }
-                const QImage image = machines ? machines->snapshot() : dialog->grab().toImage();
+                const QImage image = machines ? MachineLibraryDialogProbe(*machines).snapshot()
+                                              : dialog->grab().toImage();
                 QApplication::exit(image.save(target) ? code : 4);
             });
         });
@@ -2654,32 +2703,33 @@ int main(int argc, char** argv) {
             // Wait for background toolpath generation, let the window paint, then capture.
             auto* poll = new QTimer(&app);
             QObject::connect(poll, &QTimer::timeout, &app, [&, poll] {
-                if (window.toolpathsBusy()) {
+                if (MainWindowProbe(window).toolpathsBusy()) {
                     return;
                 }
                 if (parser.isSet(screenshotSim) && !simulated) {
                     // Simulate first, then capture once playback has drawn the final stock.
                     simulated = true;
                     if (parser.isSet(simLastSetup)) {
-                        window.selectLastSetup();
+                        MainWindowProbe(window).selectLastSetup();
                     }
                     window.simulateCurrentSetup();
                     return;
                 }
-                if (window.simulationBusy()) {
+                if (MainWindowProbe(window).simulationBusy()) {
                     return;
                 }
                 if (parser.isSet(simNewProjectTest)) {
                     poll->stop();
-                    if (!window.simulationMode()) {
+                    if (!MainWindowProbe(window).simulationMode()) {
                         std::fprintf(stderr, "not in simulation mode after simulating\n");
                         QApplication::exit(11);
                         return;
                     }
                     window.commands().find(QStringLiteral("file.new"))->action->trigger();
                     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("simulationDock"));
-                    const bool left = !window.simulationMode() && dock && !dock->isVisible() &&
-                                      !window.view()->simulationShown();
+                    const bool left =
+                        !MainWindowProbe(window).simulationMode() && dock && !dock->isVisible() &&
+                        !OcctViewProbe(*MainWindowProbe(window).view()).simulationShown();
                     std::printf("new project: simulation mode %s\n", left ? "left" : "kept");
                     std::fflush(stdout);
                     QApplication::exit(left ? 0 : 11);
@@ -2688,7 +2738,7 @@ int main(int argc, char** argv) {
                 if (parser.isSet(simPaths) && !pathsSet) {
                     pathsSet = true;
                     const QStringList parts = parser.value(simPaths).split(QLatin1Char(':'));
-                    auto* combo = window.simulationPanel()->findChild<QComboBox*>(
+                    auto* combo = MainWindowProbe(window).simulationPanel()->findChild<QComboBox*>(
                         QStringLiteral("simulationPaths"));
                     const int index =
                         combo ? combo->findText(parts.value(0), Qt::MatchFixedString) : -1;
@@ -2700,7 +2750,8 @@ int main(int argc, char** argv) {
                     }
                     combo->setCurrentIndex(index);
                     if (parts.size() > 1) {
-                        window.simulationPanel()->setTrailLengthMm(parts.value(1).toDouble());
+                        SimulationPanelProbe(*MainWindowProbe(window).simulationPanel())
+                            .setTrailLengthMm(parts.value(1).toDouble());
                     }
                     return; // The next poll waits for the frame this asked for.
                 }
@@ -2708,34 +2759,36 @@ int main(int argc, char** argv) {
                     positioned = true;
                     for (const QString& p : parser.values(machinePart)) {
                         const qsizetype eq = p.lastIndexOf(QLatin1Char('='));
-                        window.simulationPanel()->setMachinePartShown(p.left(eq).toStdString(),
-                                                                      p.mid(eq + 1).toInt() != 0);
+                        SimulationPanelProbe(*MainWindowProbe(window).simulationPanel())
+                            .setMachinePartShown(p.left(eq).toStdString(),
+                                                 p.mid(eq + 1).toInt() != 0);
                     }
                     const QStringList parts = parser.value(simPosition).split(QLatin1Char(':'));
-                    window.simulationPanel()->showPosition(
+                    MainWindowProbe(window).simulationPanel()->showPosition(
                         parts.value(0).toInt(), parts.value(1, QStringLiteral("0")).toULongLong());
                     return;
                 }
-                ocam::gui::SimulationPanel* panel = window.simulationPanel();
+                ocam::gui::SimulationPanel* panel = MainWindowProbe(window).simulationPanel();
                 if (parser.isSet(simPlay) && !played) {
                     // Play from the position shown, then pause where playback got to.
                     played = true;
-                    playFrom = panel->position();
-                    panel->resetFrameCount();
-                    panel->play();
+                    playFrom = SimulationPanelProbe(*panel).position();
+                    SimulationPanelProbe(*panel).resetFrameCount();
+                    SimulationPanelProbe(*panel).play();
                     QTimer::singleShot(static_cast<int>(parser.value(simPlay).toDouble() * 1000.0),
-                                       &app, [panel] { panel->pause(); });
+                                       &app, [panel] { SimulationPanelProbe(*panel).pause(); });
                     return;
                 }
-                if (panel->playing()) {
+                if (SimulationPanelProbe(*panel).playing()) {
                     return;
                 }
                 if (parser.isSet(simPlay)) {
-                    const auto at = panel->position();
+                    const auto at = SimulationPanelProbe(*panel).position();
                     std::printf("playback: from %d:%zu to %d:%zu, %d frames\n", playFrom.first,
-                                playFrom.second, at.first, at.second, panel->frameCount());
+                                playFrom.second, at.first, at.second,
+                                SimulationPanelProbe(*panel).frameCount());
                     std::fflush(stdout);
-                    if (at <= playFrom || panel->frameCount() < 2) {
+                    if (at <= playFrom || SimulationPanelProbe(*panel).frameCount() < 2) {
                         std::fprintf(stderr, "playback did not advance\n");
                         poll->stop();
                         QApplication::exit(8);
@@ -2753,7 +2806,7 @@ int main(int argc, char** argv) {
                     window.commands()
                         .find(QStringLiteral("view.inProcessStock"))
                         ->action->setChecked(true);
-                    window.selectOperation(0);
+                    MainWindowProbe(window).selectOperation(0);
                     if (!panel->busy()) {
                         std::fprintf(stderr, "operation 0 is not being simulated\n");
                         QApplication::exit(10);
@@ -2761,7 +2814,7 @@ int main(int argc, char** argv) {
                     }
                     auto* wait = new QTimer(&app);
                     QObject::connect(wait, &QTimer::timeout, &app, [&app, &window, panel, wait] {
-                        const double reached = panel->simulationProgress();
+                        const double reached = SimulationPanelProbe(*panel).simulationProgress();
                         if (!panel->busy()) {
                             wait->stop();
                             std::fprintf(stderr, "the simulation ended before it was checked\n");
@@ -2772,9 +2825,9 @@ int main(int argc, char** argv) {
                             return;
                         }
                         wait->stop();
-                        window.selectOperation(1);
-                        window.selectOperation(0);
-                        const double after = panel->simulationProgress();
+                        MainWindowProbe(window).selectOperation(1);
+                        MainWindowProbe(window).selectOperation(0);
+                        const double after = SimulationPanelProbe(*panel).simulationProgress();
                         std::printf("progress: %.3f before picking, %.3f after\n", reached, after);
                         std::fflush(stdout);
                         if (after < reached) {
@@ -2786,7 +2839,8 @@ int main(int argc, char** argv) {
                         QObject::connect(done, &QTimer::timeout, &app, [panel, done] {
                             if (!panel->busy()) {
                                 done->stop();
-                                QApplication::exit(panel->hasSimulation() ? 0 : 10);
+                                QApplication::exit(
+                                    SimulationPanelProbe(*panel).hasSimulation() ? 0 : 10);
                             }
                         });
                         done->start(50);
@@ -2795,10 +2849,10 @@ int main(int argc, char** argv) {
                     return;
                 }
                 if (parser.isSet(selectSetup)) {
-                    window.selectFirstSetup();
+                    MainWindowProbe(window).selectFirstSetup();
                 }
                 if (parser.isSet(selectOperation)) {
-                    window.selectOperation(parser.value(selectOperation).toInt());
+                    MainWindowProbe(window).selectOperation(parser.value(selectOperation).toInt());
                 }
                 if (parser.isSet(panelTab) && !showOperationTab(window, parser.value(panelTab))) {
                     std::fprintf(stderr, "no tab %s\n", qPrintable(parser.value(panelTab)));
@@ -2914,7 +2968,7 @@ int main(int argc, char** argv) {
                     c->action->trigger();
                 }
                 if (parser.isSet(screenshotPlacement)) {
-                    auto* dialog = window.placeOnMachine(std::nullopt, false);
+                    auto* dialog = MainWindowProbe(window).placeOnMachine();
                     if (!dialog) {
                         std::fprintf(stderr, "no setup to place\n");
                         QApplication::exit(7);
@@ -2932,19 +2986,22 @@ int main(int argc, char** argv) {
                             : mode == QStringLiteral("point") ? ocam::machine::Snap::Point
                                                               : ocam::machine::Snap::FaceCentre;
                         if (parser.isSet(placeWork)) {
-                            std::printf(
-                                "work pick: %s\n",
-                                dialog->clickWork(point(parser.value(placeWork)), snap).c_str());
+                            std::printf("work pick: %s\n",
+                                        SetupPlacementDialogProbe(*dialog)
+                                            .clickWork(point(parser.value(placeWork)), snap)
+                                            .c_str());
                         }
                         if (parser.isSet(placeOn)) {
-                            std::printf(
-                                "machine pick: %s\n",
-                                dialog->clickMachine(point(parser.value(placeOn)), snap).c_str());
+                            std::printf("machine pick: %s\n",
+                                        SetupPlacementDialogProbe(*dialog)
+                                            .clickMachine(point(parser.value(placeOn)), snap)
+                                            .c_str());
                         }
-                        std::printf("placement: %s\n", dialog->statusText().c_str());
+                        std::printf("placement: %s\n",
+                                    SetupPlacementDialogProbe(*dialog).statusText().c_str());
                         std::fflush(stdout);
-                        const bool saved =
-                            dialog->snapshot().save(parser.value(screenshotPlacement));
+                        const bool saved = SetupPlacementDialogProbe(*dialog).snapshot().save(
+                            parser.value(screenshotPlacement));
                         dialog->accept();
                         QApplication::exit(saved ? 0 : 4);
                     });
@@ -2968,20 +3025,22 @@ int main(int argc, char** argv) {
                                 break;
                             }
                         }
-                        ocam::gui::OcctView* view = window.view();
+                        ocam::gui::OcctView* view = MainWindowProbe(window).view();
                         view->snapView(V3d_Zpos, false);
                         for (const QString& text :
                              parser.value(tracePickTest).split(QLatin1Char('/'))) {
                             const QStringList c = text.split(QLatin1Char(','));
                             const ocam::Vec3 at(c.value(0).toDouble(), c.value(1).toDouble(),
                                                 c.value(2).toDouble());
-                            const QString picked = view->pickAt(view->widgetPoint(at), true);
+                            const QString picked = OcctViewProbe(*view).pickAt(
+                                OcctViewProbe(*view).widgetPoint(at), true);
                             std::printf("picked: %s\n", picked.toUtf8().constData());
                             emit view->selectionChanged(picked);
                             QCoreApplication::processEvents();
                         }
                         QTimer::singleShot(1000, &app, [&] {
-                            const auto& setup = window.document()->project().setups.front();
+                            const auto& setup =
+                                MainWindowProbe(window).document()->project().setups.front();
                             if (setup.operations.empty() ||
                                 setup.operations.back().type != "trace2d") {
                                 std::fprintf(stderr, "no trace was added\n");
@@ -2998,7 +3057,8 @@ int main(int argc, char** argv) {
                             int chains = 0;
                             int open = 0;
                             for (const auto& [model, indices] : edges) {
-                                if (const auto* m = window.document()->model(model)) {
+                                if (const auto* m =
+                                        MainWindowProbe(window).document()->model(model)) {
                                     for (const auto& chain : ocam::cad::edgeChains(
                                              *m, indices, ocam::Transform3::Identity())) {
                                         ++chains;
@@ -3027,16 +3087,16 @@ int main(int argc, char** argv) {
                                 break;
                             }
                         }
-                        ocam::gui::OcctView* view = window.view();
+                        ocam::gui::OcctView* view = MainWindowProbe(window).view();
                         view->snapView(V3d_Zpos, false);
                         // Sweep along the middle row until an edge's outline lights up.
                         int lit = 0;
                         const int y = view->height() / 2;
                         for (int x = 0; x < view->width() && lit == 0; x += 2) {
-                            lit = view->hoverAt(QPoint(x, y));
+                            lit = OcctViewProbe(*view).hoverAt(QPoint(x, y));
                         }
                         std::printf("outline edges lit: %d\n", lit);
-                        view->dumpImage(parser.value(hoverTest));
+                        OcctViewProbe(*view).dumpImage(parser.value(hoverTest));
                         if (lit == 0) {
                             QApplication::exit(6);
                             return;
@@ -3066,13 +3126,15 @@ int main(int argc, char** argv) {
                                     break;
                                 }
                             }
-                            ocam::gui::OcctView* view = window.view();
+                            ocam::gui::OcctView* view = MainWindowProbe(window).view();
                             view->snapView(V3d_Zpos, false);
-                            const QString picked = view->pickAt(view->widgetPoint(at));
+                            const QString picked =
+                                OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(at));
                             emit view->selectionChanged(picked);
                             std::printf("picked: %s\n", picked.toUtf8().constData());
                             QTimer::singleShot(1000, &app, [&] {
-                                const auto& setup = window.document()->project().setups.front();
+                                const auto& setup =
+                                    MainWindowProbe(window).document()->project().setups.front();
                                 const ocam::Vec3 x = setup.wcs.xAxis.normalized();
                                 std::printf("WCS X: %.6f %.6f %.6f\n", x.x(), x.y(), x.z());
                                 QApplication::exit(0);
@@ -3106,14 +3168,18 @@ int main(int argc, char** argv) {
                                     break;
                                 }
                             }
-                            ocam::gui::OcctView* view = window.view();
+                            ocam::gui::OcctView* view = MainWindowProbe(window).view();
                             view->snapView(V3d_Zpos, false);
-                            const QString picked = view->pickAt(view->rect().center());
+                            const QString picked =
+                                OcctViewProbe(*view).pickAt(view->rect().center());
                             emit view->selectionChanged(picked); // as a click in the view does
                             std::printf("picked: %s\n", picked.toUtf8().constData());
                             QTimer::singleShot(1500, &app, [&] {
-                                const auto& o =
-                                    window.document()->project().setups.front().originFrom;
+                                const auto& o = MainWindowProbe(window)
+                                                    .document()
+                                                    ->project()
+                                                    .setups.front()
+                                                    .originFrom;
                                 const bool shown =
                                     o && o->from == ocam::document::OriginFrom::Point && o->point &&
                                     o->point->type == ocam::cad::SubShapeType::Face;
@@ -3143,7 +3209,8 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(jawsTest)) {
                         namespace doc = ocam::document;
-                        auto* changing = const_cast<doc::Document*>(window.document());
+                        auto* changing =
+                            const_cast<doc::Document*>(MainWindowProbe(window).document());
                         ocam::Uuid hardId;
                         ocam::Uuid softId;
                         doc::WorkholdingTemplate soft;
@@ -3157,7 +3224,7 @@ int main(int argc, char** argv) {
                         });
                         QApplication::processEvents();
                         const auto& setup = [&]() -> const doc::Setup& {
-                            return window.document()->project().setups.front();
+                            return MainWindowProbe(window).document()->project().setups.front();
                         };
                         // The jaws are chosen and set in the workholding dialog (DL-0078), which
                         // edits a snapshot: OK takes it.
@@ -3197,7 +3264,8 @@ int main(int argc, char** argv) {
                             failed += passed ? 0 : 1;
                         };
                         const auto entry = [&](const QString& text) {
-                            const bool found = dialog->chooseJaws(text);
+                            const bool found =
+                                WorkholdingSetupDialogProbe(*dialog).chooseJaws(text);
                             settle();
                             return found;
                         };
@@ -3231,7 +3299,7 @@ int main(int argc, char** argv) {
                               open("wcs") && open("stock") && open("workholding") &&
                                   !section("jaws") && !open("fixtures"));
 
-                        dialog = window.setUpWorkholding(setup().id, false);
+                        dialog = MainWindowProbe(window).setUpWorkholding(setup().id);
                         settle();
                         check("hard jaws chosen",
                               dialog && entry(QStringLiteral("Step jaws (test) (OD)")) &&
@@ -3298,7 +3366,7 @@ int main(int argc, char** argv) {
                                 QApplication::processEvents();
                                 QThread::msleep(10);
                             }
-                            dialog->snapshot().save(reach);
+                            WorkholdingSetupDialogProbe(*dialog).snapshot().save(reach);
                         }
                         if (auto* position = combo("setupJawPosition")) {
                             position->setCurrentIndex(0); // Auto
@@ -3345,13 +3413,14 @@ int main(int argc, char** argv) {
                         }
 
                         // A set no setup uses leaves the project: the soft one is put back.
-                        if (!window.document()->project().findWorkholding(softId)) {
+                        if (!MainWindowProbe(window).document()->project().findWorkholding(
+                                softId)) {
                             changing->modify("Soft jaws", [&](doc::Project& p) {
                                 p.workholdings.push_back(soft);
                             });
                             settle();
                         }
-                        dialog = window.setUpWorkholding(setup().id, false);
+                        dialog = MainWindowProbe(window).setUpWorkholding(setup().id);
                         settle();
                         entry(QStringLiteral("Soft jaws (test)"));
                         for (const char* name : {"setupSoftBoreDepth", "setupSoftBoreClamp"}) {
@@ -3387,8 +3456,8 @@ int main(int argc, char** argv) {
                             QString view = parser.value(screenshotWindow);
                             view.insert(view.lastIndexOf(QLatin1Char('.')),
                                         QStringLiteral("_view"));
-                            window.view()->snapView(V3d_XposYnegZpos, false);
-                            window.view()->dumpImage(view);
+                            MainWindowProbe(window).view()->snapView(V3d_XposYnegZpos, false);
+                            OcctViewProbe(*MainWindowProbe(window).view()).dumpImage(view);
                         }
                         QApplication::exit(failed == 0 ? 0 : 6);
                         return;
@@ -3411,7 +3480,7 @@ int main(int argc, char** argv) {
                         QSettings().setValue(QStringLiteral("machineLibraryFolder"),
                                              machines.path());
                         const auto& project = [&]() -> const doc::Project& {
-                            return window.document()->project();
+                            return MainWindowProbe(window).document()->project();
                         };
                         const auto setup = [&]() -> const doc::Setup& {
                             return project().setups.front();
@@ -3462,7 +3531,8 @@ int main(int argc, char** argv) {
                         bool opened = false;
                         if (parser.isSet(setupMachineListClose)) {
                             // Manage machine library..., then Close: nothing changes.
-                            const std::string undoBefore = window.document()->undoLabel();
+                            const std::string undoBefore =
+                                MainWindowProbe(window).document()->undoLabel();
                             onOpen("ocam::gui::MachineLibraryDialog", [&](QDialog* d) {
                                 opened = true;
                                 d->reject();
@@ -3473,7 +3543,8 @@ int main(int argc, char** argv) {
                             settle();
                             check("the library opened from the list and closed, nothing changed",
                                   opened && setup().machine == before && machineList() &&
-                                      window.document()->undoLabel() == undoBefore);
+                                      MainWindowProbe(window).document()->undoLabel() ==
+                                          undoBefore);
                         } else {
                             // Manage machine library..., then Use for the setup.
                             QString useText;
@@ -3511,7 +3582,8 @@ int main(int argc, char** argv) {
                                   setup().machine == "my-test-lathe" &&
                                       project().findMachine("my-test-lathe") != nullptr);
                             check("one undo step",
-                                  window.document()->undoLabel() == "Use machine My lathe (test)");
+                                  MainWindowProbe(window).document()->undoLabel() ==
+                                      "Use machine My lathe (test)");
                             std::printf("machine list shows: %s\n",
                                         machineList() ? qPrintable(machineList()->currentText())
                                                       : "(no list)");
@@ -3586,7 +3658,7 @@ int main(int argc, char** argv) {
                                                         return m.id == "my-test-lathe";
                                                     }) == 1);
                             check("its own undo step",
-                                  window.document()->undoLabel() ==
+                                  MainWindowProbe(window).document()->undoLabel() ==
                                       "Update machine My lathe (test) from the library");
                             check("the note is gone", newerHint() == nullptr &&
                                                           updateButton() == nullptr &&
@@ -3686,8 +3758,10 @@ int main(int argc, char** argv) {
                             QApplication::processEvents();
                             QThread::msleep(10);
                         }
-                        std::printf("turret window: %s\n", qPrintable(turret->preview()->note()));
-                        for (const auto& [name, colour] : turret->preview()->partColours()) {
+                        std::printf("turret window: %s\n",
+                                    qPrintable(TurretPreviewProbe(*turret->preview()).note()));
+                        for (const auto& [name, colour] :
+                             TurretPreviewProbe(*turret->preview()).partColours()) {
                             if (name.rfind("T0", 0) == 0 || name.rfind("T1", 0) == 0) {
                                 std::printf("  %s %06X\n", name.c_str(), colour);
                             }
@@ -3697,7 +3771,8 @@ int main(int argc, char** argv) {
                             QString view = file;
                             view.insert(view.lastIndexOf(QLatin1Char('.')),
                                         QStringLiteral("_preview"));
-                            turret->preview()->view()->dumpImage(view);
+                            OcctViewProbe(*TurretPreviewProbe(*turret->preview()).view())
+                                .dumpImage(view);
                             turret->grab().save(file);
                         }
                         QApplication::exit(0);
@@ -3717,19 +3792,21 @@ int main(int argc, char** argv) {
                             parser.value(fittingsFolder).toStdU16String());
                         std::filesystem::remove_all(library);
                         std::filesystem::create_directories(library);
-                        auto* changing = const_cast<doc::Document*>(window.document());
+                        auto* changing =
+                            const_cast<doc::Document*>(MainWindowProbe(window).document());
                         doc::FittingPackage holder = doc::builtinFittings()[0];
                         holder.builtin = false;
                         holder.fitting.id = ocam::Uuid::generate();
                         holder.fitting.name = "OD holder (test)";
                         changing->useFitting(holder);
                         const auto& project = [&]() -> const doc::Project& {
-                            return window.document()->project();
+                            return MainWindowProbe(window).document()->project();
                         };
                         // The stations that hold a tool, by the project.
                         std::vector<int> withTools;
                         for (const auto& s :
-                             doc::turretLoad(*window.document(), project().setups.front(),
+                             doc::turretLoad(*MainWindowProbe(window).document(),
+                                             project().setups.front(),
                                              doc::machineFor(project(), project().setups.front()))
                                  .stations) {
                             withTools.push_back(s.station);
@@ -3793,20 +3870,21 @@ int main(int argc, char** argv) {
                                 [&](const std::string& n) { return n.rfind(start, 0) == 0; });
                         };
                         const auto print = [&](const char* when) {
-                            const auto& at = preview->position();
+                            const auto& at = TurretPreviewProbe(*preview).position();
                             std::printf("%s: station %d, X %.3f Z %.3f T %.4f; %s\n", when,
-                                        preview->station(), at.linear.x(), at.linear.z(), at.t,
-                                        preview->note().toUtf8().constData());
+                                        TurretPreviewProbe(*preview).station(), at.linear.x(),
+                                        at.linear.z(), at.t,
+                                        TurretPreviewProbe(*preview).note().toUtf8().constData());
                             std::string lit;
-                            for (const auto& n : preview->highlightedParts()) {
+                            for (const auto& n : TurretPreviewProbe(*preview).highlightedParts()) {
                                 lit += " [" + n + "]";
                             }
                             std::printf("  highlighted:%s\n", lit.c_str());
                             std::fflush(stdout);
                         };
                         const auto reaches = [&] {
-                            const auto tip = preview->tipNow();
-                            const auto work = preview->workPoint();
+                            const auto tip = TurretPreviewProbe(*preview).tipNow();
+                            const auto work = TurretPreviewProbe(*preview).workPoint();
                             if (tip && work) {
                                 std::printf("  tip %.4f %.4f %.4f, work %.4f %.4f %.4f\n", tip->x(),
                                             tip->y(), tip->z(), work->x(), work->y(), work->z());
@@ -3834,16 +3912,19 @@ int main(int argc, char** argv) {
                             QStringLiteral("Station %1 block").arg(first).toStdString();
                         check("the preview shows beside the table, on the row chosen",
                               turret->isVisible() && preview->isVisible() &&
-                                  !preview->shownParts().empty() && preview->station() == first);
-                        check("its station's block highlighted, its tool not, nothing else",
-                              has(preview->highlightedParts(), firstBlock) &&
-                                  !has(preview->highlightedParts(), firstTool) &&
-                                  has(preview->shownParts(), firstTool) &&
-                                  !has(preview->highlightedParts(), secondTool));
+                                  !TurretPreviewProbe(*preview).shownParts().empty() &&
+                                  TurretPreviewProbe(*preview).station() == first);
+                        check(
+                            "its station's block highlighted, its tool not, nothing else",
+                            has(TurretPreviewProbe(*preview).highlightedParts(), firstBlock) &&
+                                !has(TurretPreviewProbe(*preview).highlightedParts(), firstTool) &&
+                                has(TurretPreviewProbe(*preview).shownParts(), firstTool) &&
+                                !has(TurretPreviewProbe(*preview).highlightedParts(), secondTool));
                         // The tool in its own colours: what cuts gold, the rest black.
                         int toolParts = 0;
                         bool coloured = true;
-                        for (const auto& [name, colour] : preview->partColours()) {
+                        for (const auto& [name, colour] :
+                             TurretPreviewProbe(*preview).partColours()) {
                             if (name.rfind(firstTool, 0) != 0) {
                                 continue;
                             }
@@ -3856,7 +3937,7 @@ int main(int argc, char** argv) {
                         check("the tool black, what cuts gold", toolParts > 0 && coloured);
                         const auto& machine = doc::machineFor(project(), project().setups.front());
                         check("the turret turned to it",
-                              std::abs(preview->position().t -
+                              std::abs(TurretPreviewProbe(*preview).position().t -
                                        ocam::machine::stationAngle(machine, first)) < 1e-9);
                         check("its tool at the work", reaches());
                         QString file;
@@ -3865,7 +3946,7 @@ int main(int argc, char** argv) {
                             QString view = file;
                             view.insert(view.lastIndexOf(QLatin1Char('.')),
                                         QStringLiteral("_preview"));
-                            preview->view()->dumpImage(view);
+                            OcctViewProbe(*TurretPreviewProbe(*preview).view()).dumpImage(view);
                         }
                         // Another row chosen in the table: the preview follows.
                         if (QToolButton* r = row(second)) {
@@ -3873,13 +3954,14 @@ int main(int argc, char** argv) {
                         }
                         settle();
                         print("second row");
-                        check("a row chosen in the table chooses the station",
-                              preview->station() == second &&
-                                  !has(preview->highlightedParts(), secondTool) &&
-                                  !has(preview->highlightedParts(), firstBlock) &&
-                                  std::abs(preview->position().t -
-                                           ocam::machine::stationAngle(machine, second)) < 1e-9 &&
-                                  reaches());
+                        check(
+                            "a row chosen in the table chooses the station",
+                            TurretPreviewProbe(*preview).station() == second &&
+                                !has(TurretPreviewProbe(*preview).highlightedParts(), secondTool) &&
+                                !has(TurretPreviewProbe(*preview).highlightedParts(), firstBlock) &&
+                                std::abs(TurretPreviewProbe(*preview).position().t -
+                                         ocam::machine::stationAngle(machine, second)) < 1e-9 &&
+                                reaches());
                         // The preview's own station: the table marks its row.
                         if (auto* box = preview->findChild<QSpinBox*>(
                                 QStringLiteral("turretPreviewStation"))) {
@@ -3887,33 +3969,34 @@ int main(int argc, char** argv) {
                         }
                         settle();
                         check("a station chosen in the preview marks its row",
-                              turretPanel->turretStation() == first && row(first) &&
-                                  row(first)->isChecked() && !row(second)->isChecked());
+                              PropertyPanelProbe(*turretPanel).turretStation() == first &&
+                                  row(first) && row(first)->isChecked() &&
+                                  !row(second)->isChecked());
                         // At home: the axes at zero, the turret still on the station.
-                        preview->setAtWork(false);
+                        TurretPreviewProbe(*preview).setAtWork(false);
                         settle();
                         print("at home");
                         check("at home",
-                              preview->position().linear.norm() < 1e-9 &&
-                                  std::abs(preview->position().t -
+                              TurretPreviewProbe(*preview).position().linear.norm() < 1e-9 &&
+                                  std::abs(TurretPreviewProbe(*preview).position().t -
                                            ocam::machine::stationAngle(machine, first)) < 1e-9);
-                        preview->setAtWork(true);
+                        TurretPreviewProbe(*preview).setAtWork(true);
                         // Only what is near the work.
-                        const std::size_t all = preview->shownParts().size();
+                        const std::size_t all = TurretPreviewProbe(*preview).shownParts().size();
                         if (auto* whole = preview->findChild<QCheckBox*>(
                                 QStringLiteral("turretPreviewWholeMachine"))) {
                             whole->setChecked(false);
                         }
                         settle();
                         std::string nearby;
-                        for (const auto& n : preview->shownParts()) {
+                        for (const auto& n : TurretPreviewProbe(*preview).shownParts()) {
                             nearby += " [" + n + "]";
                         }
                         std::printf("near the work:%s\n", nearby.c_str());
                         check("Whole machine off leaves the turret, the spindle and the work",
-                              preview->shownParts().size() < all &&
-                                  has(preview->shownParts(), firstBlock) &&
-                                  has(preview->shownParts(), "Stock"));
+                              TurretPreviewProbe(*preview).shownParts().size() < all &&
+                                  has(TurretPreviewProbe(*preview).shownParts(), firstBlock) &&
+                                  has(TurretPreviewProbe(*preview).shownParts(), "Stock"));
                         if (auto* whole = preview->findChild<QCheckBox*>(
                                 QStringLiteral("turretPreviewWholeMachine"))) {
                             whole->setChecked(true);
@@ -3924,21 +4007,23 @@ int main(int argc, char** argv) {
                         {
                             auto* enclosure = preview->findChild<QCheckBox*>(
                                 QStringLiteral("turretPreviewEnclosure"));
-                            const bool walls = has(preview->shownParts(), "Enclosure, ");
+                            const bool walls =
+                                has(TurretPreviewProbe(*preview).shownParts(), "Enclosure, ");
                             if (enclosure) {
                                 enclosure->setChecked(false);
                             }
                             settle();
                             std::string without;
-                            for (const auto& n : preview->shownParts()) {
+                            for (const auto& n : TurretPreviewProbe(*preview).shownParts()) {
                                 without += " [" + n + "]";
                             }
                             std::printf("enclosure off:%s\n", without.c_str());
                             check("Enclosure off hides its walls and keeps the rest of the machine",
                                   enclosure && walls &&
-                                      !has(preview->shownParts(), "Enclosure, ") &&
-                                      has(preview->shownParts(), "Turret") &&
-                                      has(preview->shownParts(), "Headstock") &&
+                                      !has(TurretPreviewProbe(*preview).shownParts(),
+                                           "Enclosure, ") &&
+                                      has(TurretPreviewProbe(*preview).shownParts(), "Turret") &&
+                                      has(TurretPreviewProbe(*preview).shownParts(), "Headstock") &&
                                       !QSettings()
                                            .value(QStringLiteral("turretPreviewEnclosure"), true)
                                            .toBool());
@@ -3957,7 +4042,7 @@ int main(int argc, char** argv) {
                         settle();
                         print("block added");
                         check("a block put on a station shows on it",
-                              has(preview->highlightedParts(),
+                              has(TurretPreviewProbe(*preview).highlightedParts(),
                                   QStringLiteral("Station %1 block").arg(second).toStdString()));
                         // Closed and opened again, on other stations: the view draws each time,
                         // with one note under it (the maintainer: reopened, the preview was a
@@ -3966,7 +4051,8 @@ int main(int argc, char** argv) {
                             const QTemporaryDir shots;
                             const auto draws = [&](const QString& name) {
                                 const QString path = shots.filePath(name);
-                                if (!preview->view()->dumpImage(path)) {
+                                if (!OcctViewProbe(*TurretPreviewProbe(*preview).view())
+                                         .dumpImage(path)) {
                                     return false;
                                 }
                                 const QImage image(path);
@@ -3981,7 +4067,8 @@ int main(int argc, char** argv) {
                                 return colours.size() > 20;
                             };
                             const auto handle = [&] {
-                                return static_cast<unsigned long long>(preview->view()->winId());
+                                return static_cast<unsigned long long>(
+                                    TurretPreviewProbe(*preview).view()->winId());
                             };
                             const unsigned long long before = handle();
                             bool everyTime = true;
@@ -3998,11 +4085,13 @@ int main(int argc, char** argv) {
                                 }
                                 std::printf("reopened %d: view handle %llx (first %llx), %s\n",
                                             round + 1, handle(), before,
-                                            preview->view()->drawsIntoItsWindow()
+                                            OcctViewProbe(*TurretPreviewProbe(*preview).view())
+                                                    .drawsIntoItsWindow()
                                                 ? "drawn into"
                                                 : "NOT drawn into");
                                 everyTime = everyTime && closed && reopened &&
-                                            preview->view()->drawsIntoItsWindow() &&
+                                            OcctViewProbe(*TurretPreviewProbe(*preview).view())
+                                                .drawsIntoItsWindow() &&
                                             handle() == before &&
                                             draws(QStringLiteral("reopen%1.png").arg(round));
                             }
@@ -4068,7 +4157,8 @@ int main(int argc, char** argv) {
                         longNamed.fitting.name =
                             "JBH2 - Bolt-on OD and face holder, double, long reach (test)";
                         doc::saveFitting(library, longNamed);
-                        auto* changing = const_cast<doc::Document*>(window.document());
+                        auto* changing =
+                            const_cast<doc::Document*>(MainWindowProbe(window).document());
                         changing->modify("Stations", [&](doc::Project& p) {
                             doc::Setup& st = p.setups.front();
                             ocam::machine::Machine m = doc::machineFor(p, st);
@@ -4091,7 +4181,7 @@ int main(int argc, char** argv) {
                         }
                         settle();
                         const auto& project = [&]() -> const doc::Project& {
-                            return window.document()->project();
+                            return MainWindowProbe(window).document()->project();
                         };
                         const auto numberOf = [&](const char* name) {
                             for (const auto& t : project().tools.tools) {
@@ -4210,7 +4300,7 @@ int main(int argc, char** argv) {
                                   list("Tool", 2)->currentText().contains(QStringLiteral("CNMG")));
                         const auto load = [&] {
                             return doc::turretLoad(
-                                *window.document(), project().setups.front(),
+                                *MainWindowProbe(window).document(), project().setups.front(),
                                 doc::machineFor(project(), project().setups.front()));
                         };
                         const auto heldBy = [&](int station) -> std::string {
@@ -4239,7 +4329,8 @@ int main(int argc, char** argv) {
                         click(list("Tool", 3), QStringLiteral("(no tool)"));
                         check("a used tool not taken out", numberOf("CNMG 120404") == 3);
                         check("one undo step each",
-                              window.document()->undoLabel() == "Put a tool on a station");
+                              MainWindowProbe(window).document()->undoLabel() ==
+                                  "Put a tool on a station");
                         std::printf("station tools test: %s\n", failed == 0 ? "all ok" : "WRONG");
                         std::fflush(stdout);
                         if (parser.isSet(screenshotWindow)) {
@@ -4280,7 +4371,7 @@ int main(int argc, char** argv) {
                             return found;
                         };
                         const auto report = [&](const char* what) {
-                            const auto& project = window.document()->project();
+                            const auto& project = MainWindowProbe(window).document()->project();
                             std::printf("%s:", what);
                             for (const auto& entry : project.setups.front().turret) {
                                 const auto* tool = project.tools.findTool(entry.tool);
@@ -4355,7 +4446,7 @@ int main(int argc, char** argv) {
                             }
                         }
                         report("centre");
-                        const auto& before = window.document()->project();
+                        const auto& before = MainWindowProbe(window).document()->project();
                         const bool centreOk = before.setups.front().turretBlocks.size() == 1 &&
                                               before.fittings.size() == 2 &&
                                               before.setups.front().tailstock &&
@@ -4368,7 +4459,8 @@ int main(int argc, char** argv) {
                         unit.fitting.name = "Milling unit (test)";
                         unit.fitting.mountType = "Unit";
                         // The window follows the document's listeners; the test changes it.
-                        auto* changing = const_cast<doc::Document*>(window.document());
+                        auto* changing =
+                            const_cast<doc::Document*>(MainWindowProbe(window).document());
                         changing->useFitting(unit);
                         changing->modify("Station test", [&](doc::Project& p) {
                             doc::Setup& st = p.setups.front();
@@ -4397,8 +4489,11 @@ int main(int argc, char** argv) {
                                 two->activated(i);
                                 QApplication::processEvents();
                             }
-                            const auto& blocks =
-                                window.document()->project().setups.front().turretBlocks;
+                            const auto& blocks = MainWindowProbe(window)
+                                                     .document()
+                                                     ->project()
+                                                     .setups.front()
+                                                     .turretBlocks;
                             stationOk =
                                 stationOk && std::any_of(blocks.begin(), blocks.end(),
                                                          [&](const doc::StationBlock& b) {
@@ -4463,7 +4558,7 @@ int main(int argc, char** argv) {
                             QApplication::sendEvent(spin, &wheel);
                             QApplication::processEvents();
                         };
-                        window.view()->setFocus();
+                        MainWindowProbe(window).view()->setFocus();
                         turn();
                         std::printf("wheel unfocused: %s\n", changed ? "changed" : "unchanged");
                         if (changed) {
@@ -4485,9 +4580,10 @@ int main(int argc, char** argv) {
                         }
                     }
                     if (parser.isSet(pickTest)) {
-                        window.view()->snapView(V3d_Zpos, false);
+                        MainWindowProbe(window).view()->snapView(V3d_Zpos, false);
                         const QString picked =
-                            window.view()->pickAt(window.view()->rect().center());
+                            OcctViewProbe(*MainWindowProbe(window).view())
+                                .pickAt(MainWindowProbe(window).view()->rect().center());
                         std::printf("picked: %s\n", picked.toUtf8().constData());
                         if (!picked.startsWith(QStringLiteral("Face"))) {
                             QApplication::exit(5);
@@ -4495,21 +4591,23 @@ int main(int argc, char** argv) {
                         }
                     }
                     if (parser.isSet(screenshotSim) &&
-                        !window.view()->dumpImage(parser.value(screenshotSim))) {
+                        !OcctViewProbe(*MainWindowProbe(window).view())
+                             .dumpImage(parser.value(screenshotSim))) {
                         std::fprintf(stderr, "failed to save simulation screenshot\n");
                         QApplication::exit(4);
                         return;
                     }
                     if (parser.isSet(screenshotSim) && parser.isSet(screenshotClosedSim)) {
-                        window.simulationPanel()->closeSimulation();
-                        if (!window.view()->dumpImage(parser.value(screenshotClosedSim))) {
+                        MainWindowProbe(window).simulationPanel()->closeSimulation();
+                        if (!OcctViewProbe(*MainWindowProbe(window).view())
+                                 .dumpImage(parser.value(screenshotClosedSim))) {
                             std::fprintf(stderr, "failed to save screenshot\n");
                             QApplication::exit(4);
                             return;
                         }
                     }
-                    if (parser.isSet(screenshot) &&
-                        !window.view()->dumpImage(parser.value(screenshot))) {
+                    if (parser.isSet(screenshot) && !OcctViewProbe(*MainWindowProbe(window).view())
+                                                         .dumpImage(parser.value(screenshot))) {
                         std::fprintf(stderr, "failed to save screenshot\n");
                         QApplication::exit(4);
                         return;

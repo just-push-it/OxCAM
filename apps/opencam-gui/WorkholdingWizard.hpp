@@ -16,7 +16,6 @@
 #include <ocam/document/Workholding.hpp>
 
 #include <QDialog>
-#include <QImage>
 #include <map>
 #include <optional>
 #include <string>
@@ -37,8 +36,13 @@ namespace ocam::gui {
 
 class OcctView;
 
+namespace test {
+class WorkholdingWizardProbe;
+}
+
 class WorkholdingWizard : public QDialog {
     Q_OBJECT
+    friend class test::WorkholdingWizardProbe;
 
 public:
     /// `start`: the parts (with their files) to set up; its name and description are kept.
@@ -49,25 +53,12 @@ public:
     /// The template set up, with its part files (after the dialog was accepted).
     const document::WorkholdingPackage& result() const noexcept { return result_; }
 
-    // Test hooks: what a user does, without the mouse.
+    /// The type chosen on the first page.
     void setType(document::FixtureType type);
-    /// Clicks a part (on a parts question) or one of its faces or edges (on a pick question).
-    bool clickPart(const std::string& partName);
-    bool clickShape(const std::string& partName, cad::SubShapeType type, int index);
-    /// Removes a part, or merges parts into the first one's place (named after them).
-    bool removePart(const std::string& partName);
-    bool mergeParts(const std::vector<std::string>& partNames);
-    std::vector<std::string> partNames() const;
-    const cad::Model* partModel(const std::string& partName) const;
+    /// The Next button; false when the question is not answered yet.
     bool next();
-    /// Closes the jaws on a trial stock of this size on the last page (nullopt: the slider).
-    void setTrialStock(const std::optional<Vec3>& size);
-    QString stepTitle() const;
-    QString problemText() const;
     /// Builds the template from the answers (the Finish button); false with a problem shown.
     bool finish();
-    /// The dialog with its 3D view drawn in.
-    QImage snapshot();
 
 private:
     enum class Ask { Type, Parts, Face, Edge, Finish };

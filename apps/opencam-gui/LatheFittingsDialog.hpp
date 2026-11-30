@@ -35,29 +35,31 @@ public:
     /// The library folder (created on demand). Settings key "fittingLibraryFolder" overrides the
     /// default <app data>/fittings.
     static std::filesystem::path folder();
-    /// Uses `folder` instead of the settings' or the default one (test hooks); empty clears it.
-    static void setFolderOverride(std::filesystem::path folder);
     static std::vector<document::FittingPackage> load(std::vector<std::string>* problems = nullptr);
 };
 
+namespace test {
+class LatheFittingsDialogProbe;
+}
+
 class LatheFittingsDialog : public QDialog {
     Q_OBJECT
+    friend class test::LatheFittingsDialogProbe;
 
 public:
     explicit LatheFittingsDialog(QWidget* parent = nullptr);
 
-    /// Shows the fitting with this name (for tests); false when there is none.
+    /// Shows the fitting with this name; false when there is none.
     bool selectByName(const QString& name);
-    /// Test hooks: picks on the model as a click would. `seat` chooses which point.
+    /// Picks on the model, as a click on it does. `seat` chooses which point.
     /// `at`: where the click hit the model (its coordinates); a round face then gives the centre
     /// of its end nearest it. Without it, the end away from the fitting's middle.
-    void pickForTest(bool seat, int type, int subIndex, std::optional<Vec3> at = std::nullopt);
+    void pickAt(bool seat, int type, int subIndex, std::optional<Vec3> at = std::nullopt);
     const document::LatheFitting* current() const;
     /// A new fitting from a STEP file, as New does without asking for a file.
     void addFromFile(const std::filesystem::path& file);
     /// Saves what is shown to the library, as Save does; false with a message when it cannot.
     bool saveCurrent(QString* why = nullptr);
-    QImage snapshot();
 
 private:
     struct PointEditors {

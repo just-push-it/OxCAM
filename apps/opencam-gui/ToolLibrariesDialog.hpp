@@ -49,8 +49,6 @@ public:
     void selectProject();
     /// Shows a library file (the default library when none is given or it is not listed).
     void selectLibrary(const std::optional<std::filesystem::path>& file = std::nullopt);
-    /// The editor shown on the right (tests and screenshots).
-    ToolLibraryDialog* editor() const noexcept { return editor_; }
 
 public slots:
     /// Applies or saves the shown library's changes first (see the class comment).

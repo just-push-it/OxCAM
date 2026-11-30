@@ -4,6 +4,7 @@
 #include "HolderEditorCheck.hpp"
 
 #include "ToolLibraryDialog.hpp"
+#include "probes/Probes.hpp"
 
 #include <ocam/foundation/Units.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
@@ -94,7 +95,7 @@ void checkFilter(Check& c, ToolLibraryDialog& dialog) {
     const auto tool = [&]() -> const tooling::Tool& {
         return dialog.library().tools.front();
     };
-    dialog.selectToolNumber(1);
+    test::ToolLibraryDialogProbe(dialog).selectToolNumber(1);
     QApplication::processEvents();
     // A new insert (C, 12.7, 0 degrees, no locking style set), as an older library has it.
     c.that(c.offers("toolHolder", QStringLiteral("PCLNR 2525M 12")), "PCLNR is offered");
@@ -163,7 +164,7 @@ void checkFilter(Check& c, ToolLibraryDialog& dialog) {
     c.shot(QStringLiteral("05_fits_again"));
 
     // A grooving tool: plain holders, as before, and no locking style.
-    dialog.selectToolNumber(2);
+    test::ToolLibraryDialogProbe(dialog).selectToolNumber(2);
     QApplication::processEvents();
     c.that(c.offers("toolHolder", QStringLiteral("Turning shank")), "grooving: the plain shank");
     c.that(!c.offers("toolHolder", QStringLiteral("PCLNR")), "grooving: no ISO holder");
@@ -179,7 +180,7 @@ void checkCustom(Check& c, ToolLibraryDialog& dialog) {
     const auto tool = [&]() -> const tooling::Tool& {
         return dialog.library().tools[2];
     };
-    dialog.showHolderTab();
+    test::ToolLibraryDialogProbe(dialog).showHolderTab();
     if (auto* table = c.widget<QTableWidget>("holderTable")) {
         table->setCurrentCell(6, 0);
     }

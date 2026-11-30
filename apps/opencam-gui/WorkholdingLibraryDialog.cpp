@@ -16,9 +16,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDir>
 #include <QDoubleSpinBox>
-#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -31,7 +29,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
-#include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
@@ -987,10 +984,6 @@ void WorkholdingLibraryDialog::updateIssues() {
     use_->setEnabled(issues.isEmpty());
 }
 
-QString WorkholdingLibraryDialog::issuesText() const {
-    return issues_->text();
-}
-
 bool WorkholdingLibraryDialog::saveCurrent() {
     if (!currentItem()) {
         return false;
@@ -1058,23 +1051,6 @@ void WorkholdingLibraryDialog::newTemplate() {
         newFromPackage(std::move(start));
         showAdvanced(true);
     }
-}
-
-void WorkholdingLibraryDialog::newFromParts(const std::string& name,
-                                            std::vector<document::SolidPart> parts) {
-    Item item;
-    item.package.workholding.name = name;
-    items_.push_back(std::move(item));
-    {
-        const QSignalBlocker block(list_);
-        list_->addItem(qs(name));
-    }
-    dirty_ = false;
-    list_->setCurrentRow(static_cast<int>(items_.size()) - 1);
-    if (currentRow_ != static_cast<int>(items_.size()) - 1) {
-        onCurrentRowChanged(static_cast<int>(items_.size()) - 1);
-    }
-    addParts(std::move(parts));
 }
 
 std::pair<document::WorkholdingPackage, std::map<std::string, cad::Model>>
@@ -1170,17 +1146,6 @@ void WorkholdingLibraryDialog::showAdvanced(bool on) {
         jogForm_->setRowVisible(r, on);
     }
     QSettings().setValue(QStringLiteral("workholdingAdvanced"), on);
-}
-
-void WorkholdingLibraryDialog::setTrialStock(const std::optional<Vec3>& size) {
-    if (size) {
-        for (int k = 0; k < 3; ++k) {
-            const QSignalBlocker block(trialSize_[k]);
-            trialSize_[k]->setValue((*size)[k]);
-        }
-    }
-    trial_->setChecked(size.has_value());
-    updatePreview();
 }
 
 void WorkholdingLibraryDialog::refreshSimple() {
@@ -2041,25 +2006,6 @@ void WorkholdingLibraryDialog::previewPicked() {
     }
 }
 
-std::string WorkholdingLibraryDialog::pickDatum(const std::string& partName, cad::SubShapeType type,
-                                                int index) {
-    const std::vector<WorkholdingPart> parts = editedParts();
-    const auto it = std::find_if(parts.begin(), parts.end(),
-                                 [&](const WorkholdingPart& p) { return p.name == partName; });
-    if (it == parts.end()) {
-        return {};
-    }
-    const cad::Model* model = modelOf(it->sha256);
-    if (!model) {
-        return {};
-    }
-    WorkholdingDatum d = document::pickedDatum("", *it, *model, type, index);
-    d.name = uniqueDatumName(it->name + " datum");
-    const std::string name = d.name;
-    addDatum(d);
-    return name;
-}
-
 // -- Up ---------------------------------------------------------------------------------------
 
 void WorkholdingLibraryDialog::showUp(const Vec3& direction) {
@@ -2170,24 +2116,6 @@ bool WorkholdingLibraryDialog::useSeatUp() {
     return true;
 }
 
-QString WorkholdingLibraryDialog::upWarningText() const {
-    return seatUp_ ? upWarning_->text() : QString();
-}
-
-QString WorkholdingLibraryDialog::pickUp(const std::string& partName, cad::SubShapeType type,
-                                         int index) {
-    const std::vector<WorkholdingPart> parts = editedParts();
-    const auto it = std::find_if(parts.begin(), parts.end(),
-                                 [&](const WorkholdingPart& p) { return p.name == partName; });
-    const cad::Model* model = it == parts.end() ? nullptr : modelOf(it->sha256);
-    if (!model) {
-        return tr("No part '%1'.").arg(qs(partName));
-    }
-    const QString note = applyUpPick(*it, *model, type, index, false);
-    pickNote_->setText(note);
-    return note;
-}
-
 void WorkholdingLibraryDialog::rebuildJog() {
     while (jogForm_->rowCount() > 0) {
         jogForm_->removeRow(0);
@@ -2214,12 +2142,6 @@ void WorkholdingLibraryDialog::rebuildJog() {
     // The members' own sliders only with the Advanced section (the Opening slider moves them).
     for (int r = 0; r < jogForm_->rowCount(); ++r) {
         jogForm_->setRowVisible(r, advancedToggle_ && advancedToggle_->isChecked());
-    }
-}
-
-void WorkholdingLibraryDialog::jog(const std::string& member, double travel) {
-    if (const auto it = jog_.find(member); it != jog_.end()) {
-        it->second->setValue(static_cast<int>(std::round(travel * 10.0)));
     }
 }
 
@@ -2356,19 +2278,6 @@ void WorkholdingLibraryDialog::updatePreview() {
         preview_->fitAll();
         previewFitted_ = true;
     }
-}
-
-QImage WorkholdingLibraryDialog::snapshot() {
-    QImage image = grab().toImage();
-    const QString file = QDir::temp().filePath(QStringLiteral("oxcam-workholding-preview.png"));
-    if (preview_->dumpImage(file)) {
-        const QImage view(file);
-        QPainter painter(&image);
-        const QPoint at = preview_->mapTo(this, QPoint(0, 0));
-        painter.drawImage(QRectF(at.x(), at.y(), preview_->width(), preview_->height()), view);
-        QFile::remove(file);
-    }
-    return image;
 }
 
 void WorkholdingLibraryDialog::buildJawsUi(QVBoxLayout* into) {

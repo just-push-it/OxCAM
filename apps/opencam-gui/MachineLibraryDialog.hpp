@@ -14,7 +14,6 @@
 #include <ocam/machine/Machine.hpp>
 
 #include <QDialog>
-#include <QImage>
 #include <array>
 #include <functional>
 #include <map>
@@ -44,9 +43,13 @@ class QWidget;
 namespace ocam::gui {
 
 class OcctView;
+namespace test {
+class MachineLibraryDialogProbe;
+}
 
 class MachineLibraryDialog : public QDialog {
     Q_OBJECT
+    friend class test::MachineLibraryDialogProbe;
 
 public:
     explicit MachineLibraryDialog(QWidget* parent = nullptr);
@@ -58,31 +61,8 @@ public:
     /// Selects a machine by id (built-in or library).
     void selectMachine(const std::string& id);
 
-    /// The dialog as shown, with the 3D preview drawn in (for screenshots).
-    QImage snapshot();
-    /// Test hook: puts a machine axis of the preview at `value` (mm or degrees).
-    void jogPreview(const std::string& axis, double value);
-    /// Test hook: scrolls the editor to the machine model.
-    void showModelSection();
-    /// Test hooks: selects a part or component row by name; the selected part's name; shows only
-    /// the selected parts in the preview; clicks the preview and returns the part selected.
-    void selectPartByName(const std::string& name);
-    std::string selectedPartName() const;
+    /// Shows only the selected parts in the preview (the Isolate button).
     void isolateSelected();
-    std::string pickPreview(const QPoint& position);
-    /// Test hook: picks rotary axis `axis` on a round face at `point` (model frame at machine
-    /// zero) by clicking where it shows in the preview; returns the result line shown.
-    std::string pickAxisAt(const std::string& axis, const Vec3& point);
-    /// Test hook: picks the spindle gauge point on a round face of the spindle at `round` and
-    /// the seat face at `seat` (seen from below), both in the model frame at machine zero.
-    std::string pickGaugeAt(const Vec3& round, const Vec3& seat);
-    /// The preview's size in its own pixels (for pickPreview).
-    QSize previewSize() const;
-    /// Test hooks: chooses how the machine stands as a user would (the Up and Front lists' texts,
-    /// such as "+Y" and "+Z"), and says how the preview stands: which way is up in it and the
-    /// machine axes the view cube's triad names along the world's right, back and up.
-    void chooseStanding(const QString& up, const QString& front);
-    std::string standingReport();
 
 protected:
     void done(int result) override;

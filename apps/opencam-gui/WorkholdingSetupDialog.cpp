@@ -16,15 +16,12 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
-#include <QDir>
-#include <QFile>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMessageBox>
-#include <QPainter>
 #include <QPushButton>
 #include <QSplitter>
 #include <QTimer>
@@ -75,14 +72,6 @@ QString kindText(const WorkholdingTemplate& t) {
                           : QObject::tr("Chuck");
     }
     return {};
-}
-
-QString rowText(const QTreeWidgetItem* item, int columns) {
-    QStringList parts;
-    for (int c = 0; c < columns; ++c) {
-        parts << item->text(c);
-    }
-    return parts.join(QStringLiteral(" | "));
 }
 
 QTreeWidget* newList(const QStringList& headers, const char* name) {
@@ -990,69 +979,6 @@ void WorkholdingSetupDialog::fillPlacement() {
     note->setWordWrap(true);
     note->setVisible(!text.isEmpty());
     form->addRow(note);
-}
-
-QStringList WorkholdingSetupDialog::holdingRows() const {
-    QStringList out;
-    for (int i = 0; i < holdings_->topLevelItemCount(); ++i) {
-        out << rowText(holdings_->topLevelItem(i), 3);
-    }
-    return out;
-}
-
-QStringList WorkholdingSetupDialog::jawRows() const {
-    QStringList out;
-    if (!jawsBox_->isHidden()) {
-        for (int i = 0; i < jaws_->topLevelItemCount(); ++i) {
-            out << rowText(jaws_->topLevelItem(i), 3);
-        }
-    }
-    return out;
-}
-
-QStringList WorkholdingSetupDialog::copyRows() const {
-    QStringList out;
-    for (int i = 0; i < copies_->topLevelItemCount(); ++i) {
-        out << rowText(copies_->topLevelItem(i), 3);
-    }
-    return out;
-}
-
-bool WorkholdingSetupDialog::chooseHolding(const QString& name) {
-    for (int i = 0; i < holdings_->topLevelItemCount(); ++i) {
-        if (holdings_->topLevelItem(i)->text(0) == name) {
-            holdings_->setCurrentItem(holdings_->topLevelItem(i));
-            return true;
-        }
-    }
-    return false;
-}
-
-bool WorkholdingSetupDialog::chooseJaws(const QString& name) {
-    for (int i = 0; i < jaws_->topLevelItemCount(); ++i) {
-        if (jaws_->topLevelItem(i)->text(0) == name) {
-            jaws_->setCurrentItem(jaws_->topLevelItem(i));
-            return true;
-        }
-    }
-    return false;
-}
-
-QString WorkholdingSetupDialog::problemText() const {
-    return problem_->text();
-}
-
-QImage WorkholdingSetupDialog::snapshot() {
-    QImage image = grab().toImage();
-    const QString file = QDir::temp().filePath(QStringLiteral("oxcam-workholding-setup-view.png"));
-    if (preview_->dumpImage(file)) {
-        const QImage view(file);
-        QPainter painter(&image);
-        const QPoint at = preview_->mapTo(this, QPoint(0, 0));
-        painter.drawImage(QRectF(at.x(), at.y(), preview_->width(), preview_->height()), view);
-        QFile::remove(file);
-    }
-    return image;
 }
 
 } // namespace ocam::gui

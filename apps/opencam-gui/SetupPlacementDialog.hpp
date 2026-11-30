@@ -16,7 +16,6 @@
 #include <ocam/machine/Model.hpp>
 
 #include <QDialog>
-#include <QImage>
 #include <array>
 #include <memory>
 #include <optional>
@@ -34,8 +33,13 @@ namespace ocam::gui {
 class LengthSpinBox;
 class OcctView;
 
+namespace test {
+class SetupPlacementDialogProbe;
+}
+
 class SetupPlacementDialog : public QDialog {
     Q_OBJECT
+    friend class test::SetupPlacementDialogProbe;
 
 public:
     SetupPlacementDialog(const document::Document& doc, const Uuid& setupId, LengthUnit unit,
@@ -43,15 +47,6 @@ public:
 
     /// The placement as edited; unset = none of its own (the default placement).
     const std::optional<document::SetupPlacement>& placement() const noexcept { return placement_; }
-
-    /// Test hooks: click where a point shows, with a snap mode, and return the note shown. A
-    /// machine point is in the model frame at machine zero; a work point in the WCS.
-    std::string clickMachine(const Vec3& pointAtZero, machine::Snap snap);
-    std::string clickWork(const Vec3& pointWcs, machine::Snap snap);
-    /// The text under the view: where the work sits and why it cannot sit there.
-    std::string statusText() const;
-    /// The dialog with its 3D view (grab() leaves the view out).
-    QImage snapshot();
 
 private:
     void refresh();

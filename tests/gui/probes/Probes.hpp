@@ -1,0 +1,331 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Probes: what the GUI checks read and do in the application's windows that the application
+// itself never needs. Each probe is a friend of its class (one line in the class), wraps an
+// object of it and works on its members, so none of this is in oxcam-gui.
+
+#pragma once
+
+#include <ocam/cad/SubShape.hpp>
+#include <ocam/document/Document.hpp>
+#include <ocam/document/Workholding.hpp>
+#include <ocam/foundation/Math.hpp>
+#include <ocam/foundation/Uuid.hpp>
+#include <ocam/machine/Model.hpp>
+
+#include <QImage>
+#include <QPoint>
+#include <QSize>
+#include <QString>
+#include <QStringList>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+class QWidget;
+
+namespace ocam::cad {
+class Model;
+}
+
+namespace ocam::gui {
+
+class MachineLibraryDialog;
+class MachinePartsImportDialog;
+class MainWindow;
+class OcctView;
+class LatheFittingsDialog;
+class PropertyPanel;
+class SetupPlacementDialog;
+class SimulationPanel;
+class ToolLibraryDialog;
+class TurretPreview;
+class WorkholdingLibraryDialog;
+class WorkholdingSetupDialog;
+class WorkholdingWizard;
+
+namespace test {
+
+/// The widget as shown, with `view`'s 3D image drawn in where it sits (grab() leaves it out).
+QImage grabWithView(QWidget& widget, OcctView& view);
+
+/// Where the libraries are kept: the settings keys the application reads ("workholdingLibrary-
+/// Folder", "fittingLibraryFolder"); an empty folder removes the key.
+void setLibraryFolder(const QString& key, const QString& folder);
+
+class OcctViewProbe {
+public:
+    explicit OcctViewProbe(OcctView& view) : v_(view) {}
+
+    /// Where a point of the view frame shows in the widget (pixels).
+    QPoint widgetPoint(const Vec3& point);
+    /// The camera's direction (from the eye) and up, in the view frame; the names on the view
+    /// cube's triad along the world's right, back and up ("Z X Y" on a horizontal lathe).
+    Vec3 viewDirection() const;
+    Vec3 viewUp() const;
+    QString cubeAxes() const;
+    /// Renders the current view into an image file (PNG on Windows; PPM everywhere).
+    bool dumpImage(const QString& path);
+    /// Whether the view draws into the window it has now: false once Qt gave the widget another
+    /// native window (its top-level window closed and shown again), which it never follows.
+    bool drawsIntoItsWindow() const;
+    /// Picks at a widget position as a click would and returns what was selected (empty when
+    /// nothing). `toggle`: as a click while picking an operation's geometry, adding to the
+    /// selection or taking out of it.
+    QString pickAt(const QPoint& position, bool toggle = false);
+    /// Moves the cursor to `position` (widget pixels) and returns how many edges the outline
+    /// hover highlights besides the one under the cursor.
+    int hoverAt(const QPoint& position);
+    bool simulationShown() const;
+
+private:
+    OcctView& v_;
+};
+
+class MainWindowProbe {
+public:
+    explicit MainWindowProbe(MainWindow& window) : w_(window) {}
+
+    OcctView* view() const;
+    /// The open document.
+    const document::Document* document() const;
+    /// True while toolpaths are being generated or queued.
+    bool toolpathsBusy() const;
+    bool simulationBusy() const;
+    SimulationPanel* simulationPanel() const;
+    /// True in simulation mode: the program locked while the simulation dock shows.
+    bool simulationMode() const;
+    /// Selects the first or last setup, or an operation of the first setup (0-based, clamped),
+    /// in the project tree.
+    void selectFirstSetup();
+    void selectLastSetup();
+    void selectOperation(int index);
+    /// The dialogs of Place on machine and Set up workholding, shown (not modal); OK commits
+    /// what they hold, as it does from the menus. nullptr when the setup cannot have one.
+    SetupPlacementDialog* placeOnMachine(std::optional<Uuid> setupId = std::nullopt);
+    WorkholdingSetupDialog* setUpWorkholding(std::optional<Uuid> setupId = std::nullopt);
+
+private:
+    MainWindow& w_;
+};
+
+class MachineLibraryDialogProbe {
+public:
+    explicit MachineLibraryDialogProbe(MachineLibraryDialog& dialog) : d_(dialog) {}
+
+    /// The dialog as shown, with the 3D preview drawn in.
+    QImage snapshot();
+    /// Puts a machine axis of the preview at `value` (mm or degrees).
+    void jogPreview(const std::string& axis, double value);
+    /// Scrolls the editor to the machine model.
+    void showModelSection();
+    /// Selects a part or component row by name; the selected part's name; clicks the preview
+    /// and returns the part selected.
+    void selectPartByName(const std::string& name);
+    std::string selectedPartName() const;
+    std::string pickPreview(const QPoint& position);
+    /// Picks rotary axis `axis` on a round face at `point` (model frame at machine zero) by
+    /// clicking where it shows in the preview; returns the result line shown.
+    std::string pickAxisAt(const std::string& axis, const Vec3& point);
+    /// Picks the spindle gauge point on a round face of the spindle at `round` and the seat face
+    /// at `seat` (seen from below), both in the model frame at machine zero.
+    std::string pickGaugeAt(const Vec3& round, const Vec3& seat);
+    /// The preview's size in its own pixels (for pickPreview).
+    QSize previewSize() const;
+    /// Chooses how the machine stands as a user would (the Up and Front lists' texts, such as
+    /// "+Y" and "+Z"), and says how the preview stands: which way is up in it and the machine
+    /// axes the view cube's triad names along the world's right, back and up.
+    void chooseStanding(const QString& up, const QString& front);
+    std::string standingReport();
+
+private:
+    MachineLibraryDialog& d_;
+};
+
+class LatheFittingsDialogProbe {
+public:
+    explicit LatheFittingsDialogProbe(LatheFittingsDialog& dialog) : d_(dialog) {}
+
+    QImage snapshot();
+
+private:
+    LatheFittingsDialog& d_;
+};
+
+class WorkholdingLibraryDialogProbe {
+public:
+    explicit WorkholdingLibraryDialogProbe(WorkholdingLibraryDialog& dialog) : d_(dialog) {}
+
+    /// The dialog as shown, with the 3D preview drawn in.
+    QImage snapshot();
+    /// A new template from solid parts (as the import would give them).
+    void newFromParts(const std::string& name, std::vector<document::SolidPart> parts);
+    /// Closes the jaws on a trial stock in the preview (nullopt: the slider again).
+    void setTrialStock(const std::optional<Vec3>& size);
+    /// Picks a datum on a part's face, edge or vertex as a click in the preview would, returning
+    /// its name.
+    std::string pickDatum(const std::string& partName, cad::SubShapeType type, int index);
+    /// Moves a member in the preview.
+    void jog(const std::string& member, double travel);
+    /// The text of the issues shown.
+    QString issuesText() const;
+    /// Picks up on a part's face or edge as a click with Pick... would (a direction off the
+    /// model's axes is snapped to the nearest, as when the user says No), returning the note
+    /// shown; the warning shown when it disagrees with the jaw tops (empty: none).
+    QString pickUp(const std::string& partName, cad::SubShapeType type, int index);
+    QString upWarningText() const;
+
+private:
+    WorkholdingLibraryDialog& d_;
+};
+
+class WorkholdingWizardProbe {
+public:
+    explicit WorkholdingWizardProbe(WorkholdingWizard& wizard) : d_(wizard) {}
+
+    /// Clicks a part (on a parts question) or one of its faces or edges (on a pick question).
+    bool clickPart(const std::string& partName);
+    bool clickShape(const std::string& partName, cad::SubShapeType type, int index);
+    /// Removes a part, or merges parts into the first one's place (named after them).
+    bool removePart(const std::string& partName);
+    bool mergeParts(const std::vector<std::string>& partNames);
+    std::vector<std::string> partNames() const;
+    const cad::Model* partModel(const std::string& partName) const;
+    /// Closes the jaws on a trial stock of this size on the last page (nullopt: the slider).
+    void setTrialStock(const std::optional<Vec3>& size);
+    QString stepTitle() const;
+    QString problemText() const;
+    /// The dialog with its 3D view drawn in.
+    QImage snapshot();
+
+private:
+    WorkholdingWizard& d_;
+};
+
+class WorkholdingSetupDialogProbe {
+public:
+    explicit WorkholdingSetupDialogProbe(WorkholdingSetupDialog& dialog) : d_(dialog) {}
+
+    /// The rows of each list (name, then what it says of it, " | " between).
+    QStringList holdingRows() const;
+    QStringList jawRows() const;
+    QStringList copyRows() const;
+    /// Chooses a row by its name; false when there is none.
+    bool chooseHolding(const QString& name);
+    bool chooseJaws(const QString& name);
+    /// What is said under the view.
+    QString problemText() const;
+    /// The dialog with its 3D view drawn in.
+    QImage snapshot();
+
+private:
+    WorkholdingSetupDialog& d_;
+};
+
+class SetupPlacementDialogProbe {
+public:
+    explicit SetupPlacementDialogProbe(SetupPlacementDialog& dialog) : d_(dialog) {}
+
+    /// Clicks where a point shows, with a snap mode, and returns the note shown. A machine point
+    /// is in the model frame at machine zero; a work point in the WCS.
+    std::string clickMachine(const Vec3& pointAtZero, machine::Snap snap);
+    std::string clickWork(const Vec3& pointWcs, machine::Snap snap);
+    /// The text under the view: where the work sits and why it cannot sit there.
+    std::string statusText() const;
+    /// The dialog with its 3D view drawn in.
+    QImage snapshot();
+
+private:
+    SetupPlacementDialog& d_;
+};
+
+class MachinePartsImportDialogProbe {
+public:
+    explicit MachinePartsImportDialogProbe(MachinePartsImportDialog& dialog) : d_(dialog) {}
+
+    /// Merges at an assembly level (0 = each part on its own).
+    void setLevel(int level);
+
+private:
+    MachinePartsImportDialog& d_;
+};
+
+class TurretPreviewProbe {
+public:
+    explicit TurretPreviewProbe(TurretPreview& preview) : d_(preview) {}
+
+    OcctView* view() const;
+    int station() const;
+    /// Where the turret stands: at home (machine zero) or with the station's tool at the work.
+    void setAtWork(bool atWork);
+    QString note() const;
+    /// The names of the parts drawn highlighted, and of those drawn.
+    std::vector<std::string> highlightedParts() const;
+    std::vector<std::string> shownParts() const;
+    /// Each part's name and colour (0xRRGGBB).
+    std::vector<std::pair<std::string, std::uint32_t>> partColours() const;
+    /// The axes the turret stands at now.
+    const machine::AxisPosition& position() const;
+    /// Where the highlighted station's tool tip is now (model frame), if it holds one.
+    std::optional<Vec3> tipNow() const;
+    /// Where the work's front edge is (model frame at the work's carrier's zero), if known.
+    std::optional<Vec3> workPoint() const;
+
+private:
+    TurretPreview& d_;
+};
+
+class SimulationPanelProbe {
+public:
+    explicit SimulationPanelProbe(SimulationPanel& panel) : d_(panel) {}
+
+    /// Playback, as the play button starts and pauses it.
+    void play();
+    void pause();
+    bool playing() const;
+    /// The position shown on the controls: the operation and the moves done in it.
+    std::pair<int, std::size_t> position() const;
+    /// Stock frames shown since the count was reset (playback moves on).
+    int frameCount() const;
+    void resetFrameCount();
+    /// The trail's length in millimetres (0: all of the operation).
+    void setTrailLengthMm(double mm);
+    /// How far the simulation running has got, 0 to 1 (0 when none runs).
+    double simulationProgress() const;
+    bool hasSimulation() const;
+    /// Shows or hides a part of the simulated machine, as its check box in the list does.
+    void setMachinePartShown(const std::string& name, bool shown);
+
+private:
+    SimulationPanel& d_;
+};
+
+class ToolLibraryDialogProbe {
+public:
+    explicit ToolLibraryDialogProbe(ToolLibraryDialog& dialog) : d_(dialog) {}
+
+    /// Shows the holders tab.
+    void showHolderTab();
+    /// Selects the tool numbered `number` (when the filters show it); false when there is none.
+    bool selectToolNumber(int number);
+
+private:
+    ToolLibraryDialog& d_;
+};
+
+class PropertyPanelProbe {
+public:
+    explicit PropertyPanelProbe(PropertyPanel& panel) : d_(panel) {}
+
+    /// The station chosen in the setup's turret table.
+    int turretStation() const;
+
+private:
+    PropertyPanel& d_;
+};
+
+} // namespace test
+} // namespace ocam::gui

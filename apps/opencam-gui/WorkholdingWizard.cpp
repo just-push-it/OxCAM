@@ -14,16 +14,13 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDir>
 #include <QDoubleSpinBox>
-#include <QFile>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSlider>
@@ -745,25 +742,6 @@ bool WorkholdingWizard::next() {
     return true;
 }
 
-void WorkholdingWizard::setTrialStock(const std::optional<Vec3>& size) {
-    if (size) {
-        for (int k = 0; k < 3; ++k) {
-            const QSignalBlocker block(trialSize_[k]);
-            trialSize_[k]->setValue((*size)[k]);
-        }
-    }
-    trial_->setChecked(size.has_value()); // rebuilds
-    rebuild();
-}
-
-QString WorkholdingWizard::stepTitle() const {
-    return steps_[static_cast<std::size_t>(current_)].title;
-}
-
-QString WorkholdingWizard::problemText() const {
-    return problem_->text();
-}
-
 void WorkholdingWizard::picked() {
     const std::vector<OcctView::PickedShape> shapes = view_->selectedShapes();
     if (shapes.empty()) {
@@ -1157,61 +1135,6 @@ geom3d::Aabb3 WorkholdingWizard::trialStock() const {
             Vec3(trialSize_[0]->value(), trialSize_[1]->value(), 0)};
 }
 
-bool WorkholdingWizard::removePart(const std::string& partName) {
-    const WorkholdingPart* part = partByName(partName);
-    if (!part || start_.workholding.parts.size() < 2) {
-        return false;
-    }
-    removeParts({part->id});
-    return true;
-}
-
-bool WorkholdingWizard::mergeParts(const std::vector<std::string>& partNames) {
-    std::vector<Uuid> ids;
-    for (const std::string& name : partNames) {
-        const WorkholdingPart* part = partByName(name);
-        if (!part) {
-            return false;
-        }
-        ids.push_back(part->id);
-    }
-    const std::size_t before = start_.workholding.parts.size();
-    mergeParts(ids);
-    return start_.workholding.parts.size() + ids.size() - 1 == before;
-}
-
-std::vector<std::string> WorkholdingWizard::partNames() const {
-    std::vector<std::string> out;
-    for (const WorkholdingPart& p : start_.workholding.parts) {
-        out.push_back(p.name);
-    }
-    return out;
-}
-
-const cad::Model* WorkholdingWizard::partModel(const std::string& partName) const {
-    const WorkholdingPart* part = partByName(partName);
-    return part ? modelOf(*part) : nullptr;
-}
-
-bool WorkholdingWizard::clickPart(const std::string& partName) {
-    const WorkholdingPart* part = partByName(partName);
-    if (!part || steps_[static_cast<std::size_t>(current_)].ask != Ask::Parts) {
-        return false;
-    }
-    answerPart(*part);
-    return true;
-}
-
-bool WorkholdingWizard::clickShape(const std::string& partName, cad::SubShapeType type, int index) {
-    const WorkholdingPart* part = partByName(partName);
-    const Ask ask = steps_[static_cast<std::size_t>(current_)].ask;
-    if (!part || (ask != Ask::Face && ask != Ask::Edge)) {
-        return false;
-    }
-    answerShape(*part, type, index);
-    return answered(steps_[static_cast<std::size_t>(current_)]);
-}
-
 bool WorkholdingWizard::finish() {
     if (steps_[static_cast<std::size_t>(current_)].ask != Ask::Finish) {
         showStep(static_cast<int>(steps_.size()) - 1);
@@ -1230,19 +1153,6 @@ bool WorkholdingWizard::finish() {
     }
     accept();
     return true;
-}
-
-QImage WorkholdingWizard::snapshot() {
-    QImage image = grab().toImage();
-    const QString file = QDir::temp().filePath(QStringLiteral("oxcam-workholding-wizard.png"));
-    if (view_->dumpImage(file)) {
-        const QImage view(file);
-        QPainter painter(&image);
-        const QPoint at = view_->mapTo(this, QPoint(0, 0));
-        painter.drawImage(QRectF(at.x(), at.y(), view_->width(), view_->height()), view);
-        QFile::remove(file);
-    }
-    return image;
 }
 
 } // namespace ocam::gui

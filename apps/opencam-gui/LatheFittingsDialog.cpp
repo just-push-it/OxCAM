@@ -15,20 +15,16 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDir>
 #include <QDoubleSpinBox>
-#include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
-#include <QImage>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
-#include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
@@ -49,11 +45,6 @@ std::string ss(const QString& text) {
     return text.toStdString();
 }
 
-std::filesystem::path& folderOverride() {
-    static std::filesystem::path path;
-    return path;
-}
-
 QDoubleSpinBox* number(double lo, double hi, const QString& suffix = {}) {
     auto* box = new QDoubleSpinBox;
     box->setRange(lo, hi);
@@ -68,9 +59,6 @@ constexpr std::uint32_t kMountColour = 0x22B45A;
 } // namespace
 
 std::filesystem::path LatheFittingLibrary::folder() {
-    if (!folderOverride().empty()) {
-        return folderOverride();
-    }
     const QSettings settings;
     QString dir = settings.value(QStringLiteral("fittingLibraryFolder")).toString();
     if (dir.isEmpty()) {
@@ -81,10 +69,6 @@ std::filesystem::path LatheFittingLibrary::folder() {
     std::error_code ec;
     std::filesystem::create_directories(path, ec);
     return path;
-}
-
-void LatheFittingLibrary::setFolderOverride(std::filesystem::path folder) {
-    folderOverride() = std::move(folder);
 }
 
 std::vector<document::FittingPackage>
@@ -796,11 +780,11 @@ void LatheFittingsDialog::clicked(int part, int type, int subIndex, const Vec3& 
     if (!picking_ || currentRow_ < 0 || model_.isNull() || part != 0) {
         return;
     }
-    pickForTest(*picking_, type, subIndex, at);
+    pickAt(*picking_, type, subIndex, at);
     setPicking(std::nullopt);
 }
 
-void LatheFittingsDialog::pickForTest(bool seat, int type, int subIndex, std::optional<Vec3> at) {
+void LatheFittingsDialog::pickAt(bool seat, int type, int subIndex, std::optional<Vec3> at) {
     if (currentRow_ < 0 || model_.isNull()) {
         return;
     }
@@ -915,19 +899,6 @@ bool LatheFittingsDialog::saveCurrent(QString* why) {
         }
         return false;
     }
-}
-
-QImage LatheFittingsDialog::snapshot() {
-    QImage image = grab().toImage();
-    const QString file = QDir::temp().filePath(QStringLiteral("oxcam-fitting-preview.png"));
-    if (preview_->dumpImage(file)) {
-        const QImage view(file);
-        QPainter painter(&image);
-        const QPoint at = preview_->mapTo(this, QPoint(0, 0));
-        painter.drawImage(QRectF(at.x(), at.y(), preview_->width(), preview_->height()), view);
-        QFile::remove(file);
-    }
-    return image;
 }
 
 } // namespace ocam::gui

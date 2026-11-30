@@ -264,79 +264,16 @@ void TurretPreview::setStation(int station) {
     redraw();
 }
 
-void TurretPreview::setAtWork(bool atWork) {
-    atBox_->setCurrentIndex(atWork ? 0 : 1);
-}
-
-QString TurretPreview::note() const {
-    return note_->text();
-}
-
 bool TurretPreview::highlighted(std::size_t part) const {
     // The station's block; its tool keeps its own colours (black, the insert gold), to be seen in
     // the block.
     return stations_[part] == station_ && part < toolsFrom_;
 }
 
-std::vector<std::pair<std::string, std::uint32_t>> TurretPreview::partColours() const {
-    std::vector<std::pair<std::string, std::uint32_t>> out;
-    for (std::size_t i = 0; parts_ && i < parts_->size(); ++i) {
-        out.emplace_back((*parts_)[i].name, (*parts_)[i].colour);
-    }
-    return out;
-}
-
-std::vector<std::string> TurretPreview::highlightedParts() const {
-    std::vector<std::string> out;
-    for (std::size_t i = 0; parts_ && i < parts_->size(); ++i) {
-        if (highlighted(i)) {
-            out.push_back((*parts_)[i].name);
-        }
-    }
-    return out;
-}
-
 bool TurretPreview::drawn(std::size_t part) const {
     const machine::ModelPart& p = (*parts_)[part];
     return p.shown && (wholeMachine_->isChecked() || nearWork_[part]) &&
            (!p.enclosure || enclosure_->isChecked());
-}
-
-std::vector<std::string> TurretPreview::shownParts() const {
-    std::vector<std::string> out;
-    for (std::size_t i = 0; parts_ && i < parts_->size(); ++i) {
-        if (drawn(i)) {
-            out.push_back((*parts_)[i].name);
-        }
-    }
-    return out;
-}
-
-std::optional<Vec3> TurretPreview::tipNow() const {
-    const auto it = held_.find(station_);
-    if (!machine_ || it == held_.end() || it->second.tool.empty()) {
-        return std::nullopt;
-    }
-    // The tip goes with the slides, as latheAxes moves it.
-    machine::AxisPosition slides;
-    slides.linear = position_.linear;
-    const Vec3 moved =
-        machine::poseAt(model_, slides).carried(model_, model_.spindleCarrier).translation();
-    const Vec3 still = machine::poseAt(model_, machine::AxisPosition{})
-                           .carried(model_, model_.spindleCarrier)
-                           .translation();
-    return Vec3(it->second.tip + moved - still);
-}
-
-std::optional<Vec3> TurretPreview::workPoint() const {
-    const auto it = held_.find(station_);
-    const std::optional<Vec3>& at =
-        it != held_.end() && !it->second.across ? workCentre_ : workEdge_;
-    if (!machine_ || !at) {
-        return std::nullopt;
-    }
-    return Vec3(machine::poseAt(model_, position_).carried(model_, mount_.carrier) * mount_.wcs *
-                *at);
 }
 
 void TurretPreview::showEvent(QShowEvent* event) {

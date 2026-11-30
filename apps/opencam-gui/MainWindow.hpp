@@ -35,8 +35,13 @@ class SimulationPanel;
 class TurretWindow;
 class ToolpathDataDialog;
 
+namespace test {
+class MainWindowProbe;
+}
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
+    friend class test::MainWindowProbe;
 
 public:
     explicit MainWindow(QWidget* parent = nullptr);
@@ -46,10 +51,6 @@ public:
     /// on a worker thread; loadFinished() reports the outcome.
     void openFile(const QString& path);
 
-    OcctView* view() const noexcept { return view_; }
-    /// Test hook: the open document.
-    const document::Document* document() const noexcept { return doc_.get(); }
-
     /// Posts the current setup and shows the program (Setup > Post Process).
     void postProcessSetup();
 
@@ -57,20 +58,8 @@ public:
     /// the user saved them.
     bool configurePost(const Uuid& setupId, bool forPosting = false);
 
-    /// True while toolpaths are being generated or queued.
-    bool toolpathsBusy() const noexcept { return jobRunning_ || !jobs_.empty(); }
-
     /// Simulates the current setup and shows the result (Setup > Simulate).
     void simulateCurrentSetup();
-    bool simulationBusy() const noexcept;
-    SimulationPanel* simulationPanel() const noexcept { return simPanel_; }
-    /// True in simulation mode: the program locked while the simulation dock shows (test hook).
-    bool simulationMode() const noexcept { return simulationMode_; }
-    /// Selects the first setup in the project tree (test hook).
-    void selectFirstSetup();
-    void selectLastSetup();
-    /// Selects an operation of the first setup (test hook; 0-based, clamped).
-    void selectOperation(int index);
 
     /// The start hub (new, open, recent projects, tips); runs the chosen action.
     void showStartHub();
@@ -80,15 +69,11 @@ public:
     void showWorkholdingLibrary();
     void showFittingsLibrary();
     /// Places a setup's work on its machine (the current setup when unset): modal, the change
-    /// committed on OK. With `modal` false (test hook) the dialog is shown and returned; OK still
-    /// commits.
-    SetupPlacementDialog* placeOnMachine(std::optional<Uuid> setupId = std::nullopt,
-                                         bool modal = true);
+    /// committed on OK.
+    void placeOnMachine(std::optional<Uuid> setupId = std::nullopt);
     /// Sets up a setup's workholding (the current setup when unset): what holds the stock, its
-    /// jaws, the project's copies; modal, taken on OK. With `modal` false (test hook) the dialog is
-    /// shown and returned; OK still takes it.
-    WorkholdingSetupDialog* setUpWorkholding(std::optional<Uuid> setupId = std::nullopt,
-                                             bool modal = true);
+    /// jaws, the project's copies; modal, taken on OK.
+    void setUpWorkholding(std::optional<Uuid> setupId = std::nullopt);
     /// Edit > Preferences, on one of its pages.
     void showPreferences(int page = 0);
 
@@ -102,6 +87,10 @@ protected:
     void closeEvent(QCloseEvent* event) override;
 
 private:
+    /// The dialogs of placeOnMachine and setUpWorkholding, not yet shown (nullptr when the setup
+    /// cannot have one): they delete themselves when closed, and OK commits what they hold.
+    SetupPlacementDialog* placementDialog(std::optional<Uuid> setupId);
+    WorkholdingSetupDialog* workholdingDialog(std::optional<Uuid> setupId);
     void createActions();
     void setDocument(std::unique_ptr<document::Document> doc);
     void scheduleRefresh();

@@ -26,8 +26,13 @@ class QTabWidget;
 
 namespace ocam::gui {
 
+namespace test {
+class PropertyPanelProbe;
+}
+
 class PropertyPanel : public QScrollArea {
     Q_OBJECT
+    friend class test::PropertyPanelProbe;
 
 public:
     explicit PropertyPanel(QWidget* parent = nullptr);
@@ -121,7 +126,6 @@ public:
     /// The station chosen in the setup's turret table (its row marked), as the turret preview
     /// has it.
     void setTurretStation(int station);
-    int turretStation() const noexcept { return turretStation_; }
     /// The turret window's panel: a setup shows only its turret's table (blocks and tools on the
     /// stations); the setup page shows a summary and a button that opens that window instead.
     void setTurretOnly(bool on) noexcept { turretOnly_ = on; }

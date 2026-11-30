@@ -14,7 +14,6 @@
 #include <ocam/document/Workholding.hpp>
 
 #include <QDialog>
-#include <QImage>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -42,8 +41,13 @@ namespace ocam::gui {
 class OcctView;
 class PartTable;
 
+namespace test {
+class WorkholdingLibraryDialogProbe;
+}
+
 class WorkholdingLibraryDialog : public QDialog {
     Q_OBJECT
+    friend class test::WorkholdingLibraryDialogProbe;
 
 public:
     explicit WorkholdingLibraryDialog(QWidget* parent = nullptr);
@@ -57,25 +61,9 @@ public:
 
     /// The template as edited (with its part files).
     document::WorkholdingPackage editedPackage() const;
-    /// The dialog as shown, with the 3D preview drawn in (for screenshots).
-    QImage snapshot();
-    /// Test hooks: a new template from solid parts (as the import would give them); picks a
-    /// datum on a part's face, edge or vertex as a click in the preview would, returning its
-    /// name; moves a member in the preview; the text of the issues shown.
-    void newFromParts(const std::string& name, std::vector<document::SolidPart> parts);
-    /// Test hook: shows or hides the Advanced section (parts, members, datums, holdings).
+    /// Shows or hides the Advanced section (parts, members, datums, holdings).
     void showAdvanced(bool on);
-    /// Test hook: closes the jaws on a trial stock in the preview (nullopt: the slider again).
-    void setTrialStock(const std::optional<Vec3>& size);
-    std::string pickDatum(const std::string& partName, cad::SubShapeType type, int index);
-    void jog(const std::string& member, double travel);
-    QString issuesText() const;
-    /// Test hooks for up: picks it on a part's face or edge as a click with Pick... would (a
-    /// direction off the model's axes is snapped to the nearest, as when the user says No),
-    /// returning the note shown; the warning shown when it disagrees with the jaw tops (empty:
-    /// none); the "Use the jaw tops' direction" button.
-    QString pickUp(const std::string& partName, cad::SubShapeType type, int index);
-    QString upWarningText() const;
+    /// The "Use the jaw tops' direction" button: up as the jaw tops face.
     bool useSeatUp();
 
 protected:
