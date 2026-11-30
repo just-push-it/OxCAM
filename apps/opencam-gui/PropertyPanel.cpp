@@ -462,7 +462,6 @@ void PropertyPanel::commit(const std::string& label, const std::function<void(Pr
 }
 
 QFormLayout* PropertyPanel::newForm(const QString& title) {
-    statusLabel_ = nullptr; // owned by the page being replaced
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
     auto* heading = new QLabel(QStringLiteral("<b>%1</b>").arg(title.toHtmlEscaped()));
@@ -3639,94 +3638,55 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                                    tr("The strategy's own parameters, and the post's options "
                                       "for the operation"));
 
-    // The project's tools, then the tools of the user's libraries (default first); picking a
-    // library tool copies it, with its holder, into the project.
-    constexpr int kLibraryRole = Qt::UserRole + 1;
-    // Turning operations list turning tools, the others milling tools; the operation's own tool
-    // stays listed whatever it is (an older project's choice is not hidden).
-    const bool turningOperation = op.type.rfind("turn_", 0) == 0;
-    // Probing operations list probes, and only they do (DL-0090); a bar pull a puller, and only
-    // it (DL-0091).
     const bool probingOperation = strategies::isProbingStrategy(op.type);
-    const bool pull = op.type == "bar_pull";
-    const auto listed = [&](const tooling::Tool& t) {
-        const bool puller = t.type == tooling::ToolType::BarPuller;
-        return (pull ? puller
-                     : !puller && tooling::isTurningTool(t.type) == turningOperation &&
-                           (t.type == tooling::ToolType::Probe) == probingOperation) ||
-               (op.toolId && t.id == *op.toolId);
-    };
+    // The project's tools only, the operation's kind of tool (see toolSuitsOperation); the
+    // first entry opens the tool library window, where a library's tool is copied into the
+    // project for the operation.
     auto* tool = new QComboBox;
+    tool->setObjectName(QStringLiteral("operationTool"));
+    tool->addItem(tr("Select from library…"));
+    tool->setItemData(0,
+                      tr("Opens the tool library: a tool chosen there is copied into the "
+                         "project, and the operation uses it"),
+                      Qt::ToolTipRole);
+    tool->insertSeparator(1);
     tool->addItem(tr("(none)"));
+    const int noTool = tool->count() - 1;
     for (const auto& t : p.tools.tools) {
-        if (listed(t)) {
+        if (toolSuitsOperation(op.type, t) || (op.toolId && t.id == *op.toolId)) {
             tool->addItem(QStringLiteral("T%1  %2").arg(t.number).arg(qs(t.name)),
                           qs(t.id.toString()));
         }
     }
-    const auto libraries = ToolLibraries::load();
-    for (const auto& entry : libraries) {
-        bool header = false;
-        for (const auto& t : entry.library.tools) {
-            if (p.tools.findTool(t.id) || !listed(t)) {
-                continue; // already copied, or for the other kind of operation
+    const int shownTool =
+        op.toolId ? std::max(noTool, tool->findData(qs(op.toolId->toString()))) : noTool;
+    tool->setCurrentIndex(shownTool);
+    tool->setToolTip(tr("The tool that cuts this operation, among the project's tools. Select "
+                        "from library… copies one from a tool library into the project"));
+    connect(tool, &QComboBox::currentIndexChanged, this, [this, id, tool, shownTool](int index) {
+        if (index == 0) {
+            // The library window decides; the list shows the operation's tool meanwhile (once
+            // it is done with its signal).
+            {
+                const QSignalBlocker block(tool);
+                tool->setCurrentIndex(shownTool);
             }
-            if (!header) {
-                tool->insertSeparator(tool->count());
-                tool->addItem(tr("%1 library").arg(qs(entry.library.name)));
-                auto* model = qobject_cast<QStandardItemModel*>(tool->model());
-                if (model) {
-                    model->item(tool->count() - 1)->setEnabled(false);
-                }
-                header = true;
-            }
-            tool->addItem(QStringLiteral("   T%1  %2").arg(t.number).arg(qs(t.name)),
-                          qs(t.id.toString()));
-            tool->setItemData(tool->count() - 1, QString::fromStdU16String(entry.file.u16string()),
-                              kLibraryRole);
+            QMetaObject::invokeMethod(
+                this, [this, id] { emit libraryToolRequested(id); }, Qt::QueuedConnection);
+            return;
         }
-    }
-    tool->setCurrentIndex(op.toolId ? std::max(0, tool->findData(qs(op.toolId->toString()))) : 0);
-    tool->setToolTip(tr("The tool that cuts this operation. Tools from a library are copied "
-                        "into the project when chosen"));
-    connect(tool, &QComboBox::currentIndexChanged, this, [this, id, tool, libraries] {
         const auto tid = Uuid::parse(ss(tool->currentData().toString()));
-        const QString file = tool->currentData(kLibraryRole).toString();
-        const tooling::Tool* fromLibrary = nullptr;
-        const tooling::Holder* holder = nullptr;
-        if (!file.isEmpty() && tid) {
-            for (const auto& entry : libraries) {
-                if (QString::fromStdU16String(entry.file.u16string()) == file) {
-                    fromLibrary = entry.library.findTool(*tid);
-                    holder = fromLibrary && fromLibrary->holderId
-                                 ? entry.library.findHolder(*fromLibrary->holderId)
-                                 : nullptr;
+        commit("Change tool", [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                o->toolId = tid;
+                o->presetId.reset();
+                // The tool's first preset until another is chosen.
+                if (const tooling::Tool* t = tid ? pr.tools.findTool(*tid) : nullptr;
+                    t && !t->presets.empty()) {
+                    o->presetId = t->presets.front().id;
                 }
             }
-        }
-        commit(fromLibrary ? "Use library tool " + fromLibrary->name : std::string("Change tool"),
-               [&](Project& pr) {
-                   if (fromLibrary && !pr.tools.findTool(fromLibrary->id)) {
-                       tooling::Tool copy = *fromLibrary;
-                       if (const auto* clash = pr.tools.findToolByNumber(copy.number);
-                           clash && clash->id != copy.id) {
-                           copy.number = pr.tools.nextFreeNumber();
-                       }
-                       if (holder && !pr.tools.findHolder(holder->id)) {
-                           pr.tools.holders.push_back(*holder);
-                       }
-                       pr.tools.tools.push_back(std::move(copy));
-                   }
-                   if (document::Operation* o = pr.findOperation(id)) {
-                       o->toolId = tid;
-                       o->presetId.reset();
-                       // The tool's first preset until another is chosen.
-                       if (const tooling::Tool* t = tid ? pr.tools.findTool(*tid) : nullptr;
-                           t && !t->presets.empty()) {
-                           o->presetId = t->presets.front().id;
-                       }
-                   }
-               });
+        });
     });
     if (toolless) {
         tool->deleteLater();
@@ -3811,17 +3771,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     }
     buildPostOptions(settings, op, setup);
 
-    // The toolpath's state under the tabs, whichever is shown.
-    form = finishTabs();
-    statusLabel_ = new QLabel;
-    statusLabel_->setObjectName(QStringLiteral("toolpathStatus"));
-    statusLabel_->setWordWrap(true);
-    statusLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    statusLabel_->setToolTip(tr("The toolpath's state: moves, feed length and estimated time, "
-                                "or why it could not be generated"));
-    form->addRow(tr("Toolpath"), statusLabel_);
-    statusOperation_ = id;
-    refreshToolpathStatus();
+    finishTabs();
 }
 
 void PropertyPanel::buildStepDown(QFormLayout* form, const document::Operation& op,
@@ -3890,10 +3840,17 @@ void PropertyPanel::buildTransferPickOff(QFormLayout* form, const document::Oper
     form->addRow(tr("Takes the part at"), label);
 }
 
-void PropertyPanel::refreshToolpathStatus() {
-    if (statusLabel_ && toolpathStatus_) {
-        statusLabel_->setText(toolpathStatus_(statusOperation_));
-    }
+bool PropertyPanel::toolSuitsOperation(const std::string& operationType, const tooling::Tool& t) {
+    // Turning operations take turning tools, the others milling tools; probing operations
+    // probes, and only they do (DL-0090); a bar pull a puller, and only it (DL-0091).
+    const bool turningOperation = operationType.rfind("turn_", 0) == 0;
+    const bool probingOperation = strategies::isProbingStrategy(operationType);
+    const bool puller = t.type == tooling::ToolType::BarPuller;
+    return operationType == "bar_pull"
+               ? puller
+               : !puller && tooling::isTurningTool(t.type) == turningOperation &&
+                     (t.type == tooling::ToolType::Probe) == probingOperation;
+}
 }
 
 } // namespace ocam::gui

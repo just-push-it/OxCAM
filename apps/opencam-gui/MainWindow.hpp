@@ -163,6 +163,14 @@ private:
     std::unique_ptr<document::Document> newDocument() const;
     void editToolLibrary(const std::filesystem::path& file);
     void showToolLibraries();
+    /// The tool library window, showing the project's tools (`project`) or a library file (the
+    /// default when none is given). With `forOperation`, the library's copy button copies the
+    /// selected tools into the project and has the operation use the first that suits it, then
+    /// closes the window.
+    void openToolLibraryWindow(bool project, const std::optional<std::filesystem::path>& file,
+                               const std::optional<Uuid>& forOperation = std::nullopt);
+    /// The operation's tool picker asked for a tool from a library.
+    void chooseLibraryTool(const Uuid& operationId);
     /// Shows the in-process stock after the selected operation (View > In-Process Stock).
     void updateStockPreview();
     void editProjectTools();
@@ -171,7 +179,9 @@ private:
     void updateToolpaths();
     void startNextToolpathJob();
     void refreshToolpathDisplay();
-    QString toolpathStatus(const Uuid& operationId) const;
+    /// The project tree's line for an operation: its estimated time and its tooltip (type, tool,
+    /// time, moves, warnings or why it has no toolpath).
+    ProjectTree::OperationInfo operationInfo(const Uuid& operationId) const;
     ProjectTree::OperationState toolpathState(const Uuid& operationId) const;
     /// An operation's moves in a window of their own (its right-click menu).
     void showToolpathData(const Uuid& operationId);
@@ -184,6 +194,10 @@ private:
     struct ToolpathEntry {
         std::string key;
         std::shared_ptr<const toolpath::Toolpath> path;
+        /// The path's lengths and times at the rapid rate `statsRapidRate` (the setup's machine's
+        /// when worked out; again when the machine's changes).
+        mutable std::optional<toolpath::Stats> stats;
+        mutable double statsRapidRate = 0.0;
         QString error;
         bool pending = false;
     };

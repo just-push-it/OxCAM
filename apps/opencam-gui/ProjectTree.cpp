@@ -19,6 +19,7 @@ namespace {
 constexpr int kKindRole = Qt::UserRole;
 constexpr int kIdRole = Qt::UserRole + 1;
 constexpr int kGroupRole = Qt::UserRole + 2;
+constexpr int kNameRole = Qt::UserRole + 3; ///< An operation's name, without its time.
 
 QString qs(const std::string& s) {
     return QString::fromStdString(s);
@@ -56,6 +57,18 @@ QString itemKey(const QTreeWidgetItem* item) {
 
 } // namespace
 
+QString formatRunTime(double seconds) {
+    const long total = std::lround(std::max(0.0, seconds));
+    const long h = total / 3600;
+    const long m = (total / 60) % 60;
+    const long s = total % 60;
+    return h > 0 ? QStringLiteral("%1:%2:%3")
+                       .arg(h)
+                       .arg(m, 2, 10, QLatin1Char('0'))
+                       .arg(s, 2, 10, QLatin1Char('0'))
+                 : QStringLiteral("%1:%2").arg(m).arg(s, 2, 10, QLatin1Char('0'));
+}
+
 ProjectTree::ProjectTree(QWidget* parent) : QTreeWidget(parent) {
     setHeaderLabels({tr("Item"), tr("Details")});
     header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
@@ -86,12 +99,16 @@ ProjectTree::ProjectTree(QWidget* parent) : QTreeWidget(parent) {
     spin_->setInterval(90);
     connect(spin_, &QTimer::timeout, this, [this] {
         ++spinStep_;
-        refreshStates();
+        updateStates(false);
     });
 }
 
 void ProjectTree::setOperationState(std::function<OperationState(const Uuid&)> state) {
     state_ = std::move(state);
+}
+
+void ProjectTree::setOperationInfo(std::function<OperationInfo(const Uuid&)> info) {
+    info_ = std::move(info);
 }
 
 QIcon ProjectTree::stateIcon(OperationState state) const {
@@ -145,6 +162,10 @@ QIcon ProjectTree::stateIcon(OperationState state) const {
 }
 
 void ProjectTree::refreshStates() {
+    updateStates(true);
+}
+
+void ProjectTree::updateStates(bool withInfo) {
     bool generating = false;
     for (QTreeWidgetItemIterator it(this); *it; ++it) {
         if (static_cast<Selection::Kind>((*it)->data(0, kKindRole).toInt()) !=
@@ -155,6 +176,15 @@ void ProjectTree::refreshStates() {
         const OperationState state = state_ && id ? state_(*id) : OperationState::None;
         generating = generating || state == OperationState::Generating;
         (*it)->setIcon(0, stateIcon(state));
+        if (id && info_ && withInfo) {
+            const OperationInfo info = info_(*id);
+            const QString name = (*it)->data(0, kNameRole).toString();
+            (*it)->setText(
+                0, info.seconds ? QStringLiteral("%1 (%2)").arg(name, formatRunTime(*info.seconds))
+                                : name);
+            (*it)->setToolTip(0, info.tooltip);
+            (*it)->setToolTip(1, info.tooltip);
+        }
     }
     if (generating && !spin_->isActive()) {
         spin_->start();
@@ -227,14 +257,15 @@ void ProjectTree::rebuild(const document::Project& project) {
         auto* setupItem = addItem(setups, qs(s.name), Selection::Kind::Setup, s.id,
                                   qs(document::workOffsetName(project, s, s.workOffset)));
         for (const auto& op : s.operations) {
-            QString detail = qs(op.type);
+            QString detail;
             if (op.toolId) {
                 if (const auto* tool = project.tools.findTool(*op.toolId)) {
-                    detail += QStringLiteral(", T%1").arg(tool->number);
+                    detail = QStringLiteral("T%1").arg(tool->number);
                 }
             }
             auto* opItem =
                 addItem(setupItem, qs(op.name), Selection::Kind::Operation, op.id, detail);
+            opItem->setData(0, kNameRole, qs(op.name));
             if (!op.enabled) {
                 QFont f = opItem->font(0);
                 f.setStrikeOut(true);

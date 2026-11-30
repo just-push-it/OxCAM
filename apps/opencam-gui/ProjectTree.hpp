@@ -9,8 +9,12 @@
 #include <QTimer>
 #include <QTreeWidget>
 #include <functional>
+#include <optional>
 
 namespace ocam::gui {
+
+/// A run time as the project tree shows it: m:ss, or h:mm:ss from an hour.
+QString formatRunTime(double seconds);
 
 struct Selection {
     enum class Kind { None, Project, Model, Tool, Setup, Operation };
@@ -31,9 +35,17 @@ public:
     /// The toolpath state of an operation, shown as an icon in front of its name.
     enum class OperationState { None, Generating, Ready, Warning, Error };
     void setOperationState(std::function<OperationState(const Uuid&)> state);
+    /// What an operation's line shows of its toolpath: the estimated run time after its name
+    /// ("3D Rough (1:12)"), and a rich tooltip on hover.
+    struct OperationInfo {
+        std::optional<double> seconds; ///< Unset while it has no toolpath.
+        QString tooltip;               ///< Rich text.
+    };
+    void setOperationInfo(std::function<OperationInfo(const Uuid&)> info);
 
     void rebuild(const document::Project& project);
-    /// Updates the operations' icons only (after a toolpath finished generating).
+    /// Updates the operations' icons, times and tooltips only (after a toolpath finished
+    /// generating).
     void refreshStates();
     Selection selection() const;
     void select(const Selection& selection);
@@ -55,8 +67,12 @@ protected:
 
 private:
     QIcon stateIcon(OperationState state) const;
+    /// The icons; with `withInfo` the times and tooltips too (not on every turn of the
+    /// "generating" icons).
+    void updateStates(bool withInfo);
 
     std::function<OperationState(const Uuid&)> state_;
+    std::function<OperationInfo(const Uuid&)> info_;
     QTimer* spin_ = nullptr; ///< Turns the "generating" icons.
     int spinStep_ = 0;
 
