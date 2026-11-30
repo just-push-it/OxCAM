@@ -286,6 +286,9 @@ TEST_CASE("contour: outside profile with leads", "[strategies][contour]") {
     ContourParams p;
     p.stepDown = 5.0;
     p.bottomOffset = 0.5;
+    // The horizontal leads only (the golden file's); the vertical ones: "contour: vertical leads".
+    p.verticalLeadIn = 0.0;
+    p.verticalLeadOut = 0.0;
     const auto tp = contour(part, 0.0, -10.0, p, h.context());
     CHECK(tp.warnings.empty());
     CHECK(tp.compensation == toolpath::Compensation::None);
@@ -492,6 +495,9 @@ TEST_CASE("contour tabs: the tool goes over them on the lowest levels",
     const geom2d::Regions part{rect(0, 0, 50, 30)};
     ContourParams p;
     p.stepDown = 4.0; // levels -3.33, -6.67 and -10
+    // The moves over the tabs counted alone (with vertical leads: "contour: vertical leads").
+    p.verticalLeadIn = 0.0;
+    p.verticalLeadOut = 0.0;
     p.tabs.enabled = true;
     p.tabs.count = 3;
     p.tabs.width = 4.0;
@@ -749,4 +755,248 @@ TEST_CASE("parameters show only where they do something", "[strategies][params]"
             CHECK(def.key.find("_ratio") == std::string::npos);
         }
     }
+}
+
+// -- Vertical leads (DL-0094) ------------------------------------------------------------------
+
+namespace {
+
+/// One lead of a contour: its moves' start and end points, in order.
+struct LeadRun {
+    FeedClass feedClass = FeedClass::LeadIn;
+    std::vector<std::pair<Vec3, const toolpath::Move*>> moves; ///< (start, move)
+    Vec3 from() const { return moves.front().first; }
+    Vec3 to() const { return moves.back().second->end; }
+};
+
+std::vector<LeadRun> leadRuns(const toolpath::Toolpath& tp) {
+    std::vector<LeadRun> runs;
+    Vec3 pos = tp.start;
+    FeedClass last = FeedClass::Rapid;
+    for (const auto& m : tp.moves) {
+        const bool lead = m.feedClass == FeedClass::LeadIn || m.feedClass == FeedClass::LeadOut;
+        if (lead) {
+            if (runs.empty() || last != m.feedClass) {
+                runs.push_back({m.feedClass, {}});
+            }
+            runs.back().moves.emplace_back(pos, &m);
+        }
+        last = m.feedClass;
+        pos = m.end;
+    }
+    return runs;
+}
+
+} // namespace
+
+TEST_CASE("contour: vertical leads", "[strategies][contour][leads]") {
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const double r = 5.0;
+    const geom2d::Regions part{rect(0, 0, 50, 30)};
+    ContourParams p;
+    p.stepDown = 5.0; // levels -5 and -10
+
+    SECTION("by default: down on to the lead-in arc from above, up off the lead-out arc") {
+        const auto tp = contour(part, 0.0, -10.0, p, h.context());
+        CHECK(tp.warnings.empty());
+        const geom2d::ClipOptions clip{0.002};
+        const auto inner = geom2d::offset(part, r - 0.01, clip);
+        Vec3 pos = tp.start;
+        int plunges = 0;
+        for (const auto& m : tp.moves) {
+            if (m.kind == MoveKind::Rapid) {
+                // Never by rapid below the stock's top plus the feed height: the second level's
+                // vertical lead starts where the first one's did, 5 lower.
+                CHECK(m.end.z() >= 1.0 - 1e-9);
+            } else {
+                const auto pts =
+                    m.isArc() ? toolpath::sampleArc(pos, m, 0.002) : std::vector<Vec3>{pos, m.end};
+                for (const Vec3& q : pts) {
+                    CHECK_FALSE(inner[0].contains(q.head<2>())); // never gouges
+                }
+            }
+            if (m.feedClass == FeedClass::Plunge) {
+                // Straight down, on to the top of the vertical lead-in: a lead radius above the
+                // level, which the lead sweeps down to.
+                CHECK((m.end.head<2>() - pos.head<2>()).norm() < 1e-9);
+                CHECK((std::abs(m.end.z() - 0.0) < 1e-9 || std::abs(m.end.z() + 5.0) < 1e-9));
+                ++plunges;
+            }
+            pos = m.end;
+        }
+        CHECK(plunges == 2);
+        const auto runs = leadRuns(tp);
+        REQUIRE(runs.size() == 4); // in and out on each level
+        for (const LeadRun& run : runs) {
+            const bool in = run.feedClass == FeedClass::LeadIn;
+            for (const auto& [from, m] : run.moves) {
+                CHECK(m->feedRate == h.feeds.lead);
+                // The lead-in only comes down, the lead-out only goes up.
+                CHECK((in ? m->end.z() <= from.z() + 1e-12 : m->end.z() >= from.z() - 1e-12));
+            }
+            // A vertical quarter arc of the lead radius (half the tool's diameter) and the
+            // horizontal quarter arc, both at the lead feed.
+            CHECK_THAT(std::abs(run.to().z() - run.from().z()), WithinAbs(5.0, 1e-9));
+            const auto arcs = std::count_if(run.moves.begin(), run.moves.end(),
+                                            [](const auto& mv) { return mv.second->isArc(); });
+            CHECK(arcs == 1);
+            // The vertical arc meets the horizontal one level (tangent): its last move into it
+            // (lead-in) or first move off it (lead-out) runs nearly level, its other end
+            // nearly straight up or down.
+            const auto& [joinFrom, join] = in ? run.moves[run.moves.size() - 2] : run.moves[1];
+            const auto& [endFrom, end] = in ? run.moves.front() : run.moves.back();
+            const Vec3 jd = join->end - joinFrom;
+            const Vec3 ed = end->end - endFrom;
+            CHECK(std::abs(jd.z()) < 0.1 * jd.head<2>().norm());
+            CHECK(ed.head<2>().norm() < 0.1 * std::abs(ed.z()));
+        }
+    }
+    SECTION("0 turns each off") {
+        p.verticalLeadIn = 0.0;
+        const auto noIn = contour(part, 0.0, -10.0, p, h.context());
+        for (const LeadRun& run : leadRuns(noIn)) {
+            const double rise = run.to().z() - run.from().z();
+            CHECK_THAT(rise, WithinAbs(run.feedClass == FeedClass::LeadIn ? 0.0 : 5.0, 1e-9));
+        }
+        p.verticalLeadOut = 0.0;
+        for (const LeadRun& run : leadRuns(contour(part, 0.0, -10.0, p, h.context()))) {
+            CHECK_THAT(run.to().z() - run.from().z(), WithinAbs(0.0, 1e-9));
+        }
+    }
+    SECTION("none with compensation in control: it starts on a straight move in the plane") {
+        p.compensation = CompensationMode::Control;
+        p.leadLength = 5.0;
+        for (const LeadRun& run : leadRuns(contour(part, 0.0, -10.0, p, h.context()))) {
+            CHECK_THAT(run.to().z() - run.from().z(), WithinAbs(0.0, 1e-9));
+        }
+    }
+    SECTION("straight on, with tabs: the leads run along the loop clear of the tabs") {
+        p.leadRadius = 0.0;
+        p.tabs.enabled = true;
+        p.tabs.count = 3;
+        p.tabs.width = 4.0;
+        p.tabs.height = 3.0;
+        const auto tp = contour(part, 0.0, -10.0, p, h.context());
+        INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
+        CHECK(tp.warnings.empty());
+        const auto runs = runsAt(tp, -7.0);
+        REQUIRE(runs.size() == 3);
+        checkTabsUncut(tp, runs, r, 4.0, -10.0, 3.0, false);
+        for (const LeadRun& run : leadRuns(tp)) {
+            CHECK_THAT(std::abs(run.to().z() - run.from().z()), WithinAbs(5.0, 1e-9));
+        }
+    }
+}
+
+TEST_CASE("contour: a vertical lead that does not fit is shrunk, else removed with a warning",
+          "[strategies][contour][leads]") {
+    // Inside a pocket 40 x 20 with a 10 mm tool: the centre runs on a rectangle from (5, 5) to
+    // (35, 15), counter-clockwise (climb), so along the bottom side towards +X. Straight on (no
+    // lead arc), the vertical lead-in comes back along that side, the lead-out goes on along it.
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const geom2d::Regions pocket{rect(0, 0, 40, 20)};
+    ContourParams p;
+    p.side = ContourSide::Inside;
+    p.leadRadius = 0.0;
+    p.verticalLeadIn = 8.0;
+    p.verticalLeadOut = 8.0;
+    const auto rise = [](const toolpath::Toolpath& tp, FeedClass fc) {
+        double d = 0.0;
+        for (const LeadRun& run : leadRuns(tp)) {
+            if (run.feedClass == fc) {
+                d = std::abs(run.to().z() - run.from().z());
+            }
+        }
+        return d;
+    };
+    SECTION("2 from the corner: halved until it fits") {
+        p.start = Vec2(7.0, 5.0);
+        const auto tp = contour(pocket, 0.0, -5.0, p, h.context());
+        CHECK(tp.warnings.empty());
+        const double in = rise(tp, FeedClass::LeadIn);
+        CHECK(in > 0.0);
+        CHECK(in <= 2.0 + 1e-9);
+        CHECK_THAT(rise(tp, FeedClass::LeadOut), WithinAbs(8.0, 1e-9)); // room ahead
+    }
+    SECTION("0.2 from the corner: none fits, straight down there") {
+        p.start = Vec2(5.2, 5.0);
+        const auto tp = contour(pocket, 0.0, -5.0, p, h.context());
+        REQUIRE(tp.warnings.size() == 1);
+        CHECK(tp.warnings.front() == "vertical lead-in/out removed where it would gouge the part");
+        CHECK(rise(tp, FeedClass::LeadIn) == 0.0);
+        CHECK_THAT(rise(tp, FeedClass::LeadOut), WithinAbs(8.0, 1e-9));
+        // The plunge goes straight down to the level at the start.
+        bool plungedToLevel = false;
+        for (const auto& m : tp.moves) {
+            plungedToLevel |= m.feedClass == FeedClass::Plunge &&
+                              std::abs(m.end.z() + 5.0) < 1e-9 &&
+                              (m.end.head<2>() - Vec2(5.2, 5.0)).norm() < 1e-6;
+        }
+        CHECK(plungedToLevel);
+    }
+}
+
+TEST_CASE("lead parameters: lengths from the tool, 0 turns a lead off",
+          "[strategies][params][leads]") {
+    const tooling::Tool tool = tooling::makeBallEndMill(1, 8.0, 20.0, 50.0);
+    const auto fromTool = [&](const char* id, const char* key) {
+        const ParamDef* def = findStrategy(id)->find(key);
+        REQUIRE(def != nullptr);
+        CHECK(def->kind == ParamKind::Length);
+        REQUIRE(def->toolDefault);
+        return def->toolDefault(tool);
+    };
+    for (const char* id : {"contour2d", "chamfer2d"}) {
+        INFO(id);
+        CHECK_THAT(fromTool(id, "vertical_lead_in"), WithinAbs(kVerticalLeadShare * 8.0, 1e-12));
+        CHECK_THAT(fromTool(id, "vertical_lead_out"), WithinAbs(kVerticalLeadShare * 8.0, 1e-12));
+        CHECK(findStrategy(id)->find("lead_out_radius") == nullptr);
+    }
+    for (const char* id :
+         {"parallel3d", "waterline3d", "contour3d", "pencil3d", "steep_shallow3d"}) {
+        INFO(id);
+        CHECK_THAT(fromTool(id, "vertical_lead_in"), WithinAbs(kVerticalLeadShare * 8.0, 1e-12));
+        CHECK_THAT(fromTool(id, "lead_out_radius"), WithinAbs(kContourLeadShare * 8.0, 1e-12));
+        CHECK_THAT(fromTool(id, "vertical_lead_out"), WithinAbs(kVerticalLeadShare * 8.0, 1e-12));
+        // A horizontal lead-in only on constant-Z loops, which have an air side.
+        const bool loops =
+            std::string_view(id) != "parallel3d" && std::string_view(id) != "pencil3d";
+        CHECK((findStrategy(id)->find("lead_in_radius") != nullptr) == loops);
+    }
+    // Roughing, facing, flat areas and pockets have none (yet).
+    for (const char* id : {"zlevel_rough", "facing", "flat3d", "pocket2d"}) {
+        INFO(id);
+        CHECK(findStrategy(id)->find("vertical_lead_in") == nullptr);
+    }
+    // In control, the vertical leads do not show: none are made.
+    const StrategyInfo& contour2d = *findStrategy("contour2d");
+    const ParamDef& vin = *contour2d.find("vertical_lead_in");
+    CHECK(contour2d.applies(vin, Json::object()));
+    CHECK_FALSE(contour2d.applies(vin, Json{{"compensation", "control"}}));
+
+    // Unset, they stay unset (the strategies size them from their tool); set, as set.
+    tooling::CuttingPreset preset;
+    preset.axialDepth = 2.0;
+    const ContourParams unset = contourParams(Json::object(), tool, &preset);
+    CHECK_FALSE(unset.verticalLeadIn);
+    CHECK_FALSE(unset.verticalLeadOut);
+    const ContourParams set =
+        contourParams(Json{{"vertical_lead_in", 2.5}, {"vertical_lead_out", 0.0}}, tool, &preset);
+    CHECK(set.verticalLeadIn == 2.5);
+    CHECK(set.verticalLeadOut == 0.0);
+    const ChamferParams chamfer = chamferParams(Json{{"vertical_lead_in", 1.5}});
+    CHECK(chamfer.verticalLeadIn == 1.5);
+    CHECK_FALSE(chamfer.verticalLeadOut);
+    const FinishLeads leads =
+        finishLeads(ParamReader(*findStrategy("waterline3d"), Json{{"lead_in_radius", 1.0},
+                                                                   {"vertical_lead_in", 2.0},
+                                                                   {"lead_out_radius", 0.0},
+                                                                   {"vertical_lead_out", 3.0}}),
+                    true);
+    CHECK(leads.horizontalIn == 1.0);
+    CHECK(leads.verticalIn == 2.0);
+    CHECK(leads.horizontalOut == 0.0);
+    CHECK(leads.verticalOut == 3.0);
+    CHECK_FALSE(
+        finishLeads(ParamReader(*findStrategy("parallel3d"), Json::object()), false).verticalIn);
 }

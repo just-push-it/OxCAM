@@ -73,6 +73,20 @@ inline constexpr double kChamferLeadShare = 0.25; ///< Chamfer lead arc radius, 
 inline constexpr double kThreadLeadShare = 0.5;   ///< External thread milling lead arc, of D.
 inline constexpr double kPeckShare = 1.0;         ///< Peck depth, of D.
 inline constexpr double kPlungePitchShare = 0.5;  ///< Plunge spacing along a row, of D.
+inline constexpr double kVerticalLeadShare = 0.5; ///< Vertical lead arc radius, of D (DL-0094).
+
+/// The leads of a 3D finishing operation's passes (DL-0094) [mm], each 0 = none; unset: from the
+/// tool, kVerticalLeadShare D for the vertical arcs and kContourLeadShare D for the horizontal
+/// ones. Each is fitted to the surface: shrunk where it would cut into it, left out (with a
+/// warning) where it still would.
+struct FinishLeads {
+    /// Arc on to the start of a constant-Z loop from its air side, at its height (waterline and
+    /// contour finishing only: a pass across the surface has no air side).
+    std::optional<double> horizontalIn;
+    std::optional<double> verticalIn;    ///< Arc sweeping down on to the pass or the arc above.
+    std::optional<double> horizontalOut; ///< Arc turning off the end of a pass at its height.
+    std::optional<double> verticalOut;   ///< Arc rising off it, before the retract.
+};
 enum class CompensationMode { Computer, Control };
 
 enum class TabShape {
@@ -116,6 +130,11 @@ struct ContourParams {
     /// Lead-in/out arc radius [mm], 0 = straight on; unset: kContourLeadShare D.
     std::optional<double> leadRadius;
     double leadLength = 0.0; ///< Straight approach before the lead arc [mm].
+    /// Vertical arcs before the lead-in, down on to it from above, and after the lead-out, up
+    /// off it (DL-0094) [mm], 0 = straight down or up; unset: kVerticalLeadShare D. None with
+    /// compensation in control, which must start on a straight move in the plane.
+    std::optional<double> verticalLeadIn;
+    std::optional<double> verticalLeadOut;
     CutDirection direction = CutDirection::Climb;
     CompensationMode compensation = CompensationMode::Computer;
     ContourTabs tabs;
@@ -159,6 +178,9 @@ struct ChamferParams {
     double width = 0.5;               ///< Horizontal chamfer width [mm]; the angle is the tool's.
     double tipOffset = 0.5;           ///< Tool tip below the chamfer's lower edge [mm].
     std::optional<double> leadRadius; ///< [mm], 0 = straight on; unset: kChamferLeadShare D.
+    /// As ContourParams' [mm], 0 = straight down or up; unset: kVerticalLeadShare D.
+    std::optional<double> verticalLeadIn;
+    std::optional<double> verticalLeadOut;
     CutDirection direction = CutDirection::Climb;
 };
 
@@ -333,6 +355,9 @@ PlungeParams plungeParams(const Json& values, const tooling::Tool& tool,
                           const tooling::CuttingPreset* preset);
 DrillParams drillParams(const Json& values);
 ChamferParams chamferParams(const Json& values);
+/// A 3D finishing operation's leads (lead_in_radius where `horizontalIn`, vertical_lead_in,
+/// lead_out_radius, vertical_lead_out): the ones set; the others stay unset (from the tool).
+FinishLeads finishLeads(const ParamReader& reader, bool horizontalIn);
 /// The step down (stepDownOf) only applies with a depth to step down.
 TraceParams traceParams(const Json& values, const tooling::CuttingPreset* preset);
 /// Whether a trace keeps its depth below the part's surface (its "follow_surface").

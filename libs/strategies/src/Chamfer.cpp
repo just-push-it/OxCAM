@@ -54,6 +54,8 @@ toolpath::Toolpath chamfer(const geom2d::Regions& shape, double edgeZ, const Cha
     cp.stepDown = 0.0;
     cp.passes = 1;
     cp.leadRadius = p.leadRadius.value_or(kChamferLeadShare * 2.0 * r);
+    cp.verticalLeadIn = p.verticalLeadIn; // unset: the contour's, from the same tool
+    cp.verticalLeadOut = p.verticalLeadOut;
     cp.direction = p.direction;
     toolpath::Toolpath tp = contour(shape, edgeZ, edgeZ - g.tipBelowEdge, cp, ctx);
     tp.strategy = "chamfer2d";

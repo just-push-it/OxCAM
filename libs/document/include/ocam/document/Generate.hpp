@@ -104,8 +104,9 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // on finer cells at small stepovers; 25: its short and cutting links stay in the area and out
 // of other levels' stock, a ramp entry ends with a lap at depth, a closed entry near the part
 // comes down from the near-part height; 26: it weighs a lift against a way at depth with the
-// machine's rapid rate
-inline constexpr int kToolpathRevision = 26;
+// machine's rapid rate; 27: 2D contours and chamfers lead down on to the lead-in and up off the
+// lead-out, 3D finishing leads on to and off its passes (DL-0094)
+inline constexpr int kToolpathRevision = 27;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

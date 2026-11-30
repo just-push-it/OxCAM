@@ -124,6 +124,7 @@ toolpath::Toolpath steepShallowFinish(const geom3d::Mesh& part, const SteepShall
             cp.bottomZ = p.bottomZ;
             cp.direction = p.direction;
             cp.boundary = steepZone;
+            cp.leads = p.leads;
             toolpath::Toolpath steep = contourFinish(part, cp, sub);
             // Contour finishing comes down by rapid to just above each level it enters. Here
             // a level's pieces start part way down the part with the roughing's stairs still
@@ -160,6 +161,7 @@ toolpath::Toolpath steepShallowFinish(const geom3d::Mesh& part, const SteepShall
         wp.bottomZ = p.bottomZ;
         wp.direction = p.direction;
         wp.boundary = steepZone;
+        wp.leads = p.leads;
         return waterline(part, wp, sub);
     };
     const auto shallowPasses = [&](ProgressSink& progress) {
@@ -177,6 +179,7 @@ toolpath::Toolpath steepShallowFinish(const geom3d::Mesh& part, const SteepShall
         pp.zigzag = p.zigzag;
         pp.byArea = true; // the shallow areas one by one, not line by line across them
         pp.boundary = shallowZone;
+        pp.leads = p.leads; // its own lead-in has no horizontal arc
         return parallelFinish(part, bounds.min.z(), pp, sub);
     };
 
@@ -249,6 +252,7 @@ SteepShallowParams steepShallowParams(const Json& values, const tooling::Tool& /
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
     p.steepFirst = r.choice("order") != "shallow_first";
+    p.leads = finishLeads(r, true);
     return p;
 }
 

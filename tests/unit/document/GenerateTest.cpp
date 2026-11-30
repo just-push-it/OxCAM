@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <iterator>
 #include <set>
 #include <thread>
 
@@ -1031,10 +1032,14 @@ TEST_CASE("contour from edge loops and simulating up to an operation", "[documen
                      cad::signatureOf(model, cad::SubShapeType::Vertex, corner)};
     });
     const auto started = f.generate(contour);
-    const auto leadIn = std::find_if(started.moves.begin(), started.moves.end(), [](const auto& m) {
-        return m.feedClass == toolpath::FeedClass::LeadIn;
+    // The lead-in's last move (after its vertical arc, DL-0094) ends where the loop starts.
+    const auto cut = std::find_if(started.moves.begin(), started.moves.end(), [](const auto& m) {
+        return m.feedClass == toolpath::FeedClass::Cut;
     });
-    REQUIRE(leadIn != started.moves.end());
+    REQUIRE(cut != started.moves.end());
+    REQUIRE(cut != started.moves.begin());
+    const auto leadIn = std::prev(cut);
+    REQUIRE(leadIn->feedClass == toolpath::FeedClass::LeadIn);
     // The corner is at WCS (1, 1): the lead-in ends on the offset loop within a few mm of it.
     CHECK((leadIn->end.head<2>() - Vec2(1.0, 1.0)).norm() < 3.0 + 3.0 + 1e-3);
 

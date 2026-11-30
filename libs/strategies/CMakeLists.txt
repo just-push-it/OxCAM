@@ -20,6 +20,7 @@ ocam_add_library(strategies
         src/Facing.cpp
         src/Holes.cpp
         src/Internal.cpp
+        src/Leads.cpp
         src/MultiAxis.cpp
         src/RotaryContour.cpp
         src/Plunge.cpp

@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// 2D contour with tangent arc lead-in/out (docs/design-log/0008) and holding tabs
-// (docs/design-log/0080).
+// 2D contour with tangent arc lead-in/out (docs/design-log/0008) and vertical ones beyond them
+// (docs/design-log/0094), and holding tabs (docs/design-log/0080).
 
 #include "Internal.hpp"
+#include "Leads.hpp"
 #include "ocam/strategies/Strategies.hpp"
 
 #include <ocam/geom2d/Clip.hpp>
@@ -281,13 +282,24 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
             }
         }
     }
+    const double leadRadius = p.leadRadius.value_or(kContourLeadShare * d);
+    // Vertical leads (DL-0094): none with compensation in control, which starts on a straight
+    // move in the plane.
+    const double verticalIn =
+        inControl ? 0.0 : std::max(0.0, p.verticalLeadIn.value_or(kVerticalLeadShare * d));
+    const double verticalOut =
+        inControl ? 0.0 : std::max(0.0, p.verticalLeadOut.value_or(kVerticalLeadShare * d));
     bool warnTabsEverywhere = false;
     if (p.tabs.enabled) {
         // Holding tabs (DL-0080): placed along the final pass's loops, and at the same places on
         // the passes farther out, which cut the same slot. The tool centre stays up over the tab
         // width plus the tool diameter, so the tab is the full width where the tool's edge passes.
         const double halfSpan = 0.5 * p.tabs.width + r;
-        const double seamMargin = std::max(0.0, p.leadRadius.value_or(kContourLeadShare * d)) + tol;
+        // Straight on (no lead arc), the vertical leads run along the loop itself either side
+        // of its start.
+        const double seamMargin = std::max(0.0, leadRadius) +
+                                  (leadRadius > 1e-6 ? 0.0 : std::max(verticalIn, verticalOut)) +
+                                  tol;
         for (std::size_t i = finalStart; i < loops.size(); ++i) {
             const LoopMeasure m = measure(loops[i].path);
             for (const double s : tabCentres(loops[i].path, p.tabs, halfSpan, seamMargin)) {
@@ -399,6 +411,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
     toolpath::PathBuilder b(tp);
     const double retract = std::max(ctx.heights.retract, topZ + ctx.heights.feedClearance);
     bool warnedLead = false;
+    bool warnedVertical = false;
     // The tabs stand on the contour's lowest level; the levels below their top go over them.
     const double floorZ = levels.back();
     const double tabTop = floorZ + p.tabs.height;
@@ -413,7 +426,6 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
         const double z = levels[li];
-        const double approachZ = (li == 0 ? topZ : levels[li - 1]) + ctx.heights.feedClearance;
         for (const Loop& loop : loops) {
             if (loop.spring && li + 1 != levels.size()) {
                 continue; // the spring pass runs at the final depth only
@@ -427,73 +439,62 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
             // Air side: material is on the right for climb, on the left for conventional.
             const Vec2 left(-t.y(), t.x());
             const Vec2 n = climb ? left : Vec2(-left);
-            const bool ccw = climb; // lead arcs turn towards the material side
 
-            // Largest lead radius (halving) whose arcs and lines stay in the allowed area.
-            auto allowedAt = [&](const Vec2& q) {
-                return anyContains(loop.centreArea, q, tol) == loop.allowedInside;
+            // Largest lead radius (halving) whose arcs and lines stay in the allowed area, the
+            // same for the lead-in and the lead-out; then each vertical arc beyond them.
+            const detail::LeadEnd at{Vec3(s.x(), s.y(), z), t, n};
+            const detail::LeadClear clear = [&](const Vec3& q) {
+                return anyContains(loop.centreArea, q.head<2>(), tol) == loop.allowedInside;
             };
-            auto leadFits = [&](double rl) {
-                const Vec2 c = s + rl * n;
-                // Sample both arcs, skipping s itself (it lies exactly on the allowed boundary).
-                for (int k = 0; k < 12; ++k) {
-                    const double a = (kPi / 2.0) * k / 12.0;
-                    // Lead-in arc from c - rl t (a = 0) towards s; lead-out from c + rl t back
-                    // towards s.
-                    const Vec2 in = c + rl * (std::cos(a) * -t + std::sin(a) * -n);
-                    const Vec2 out = c + rl * (std::cos(a) * t + std::sin(a) * -n);
-                    if (!allowedAt(in) || !allowedAt(out)) {
-                        return false;
-                    }
-                }
-                for (int k = 1; k <= 4 && p.leadLength > 0.0; ++k) {
-                    const double l = p.leadLength * k / 4.0;
-                    if (!allowedAt(c - rl * t + l * n) || !allowedAt(c + rl * t + l * n)) {
-                        return false;
-                    }
-                }
-                return true;
-            };
+            constexpr double kOneStep = std::numeric_limits<double>::infinity();
             // Compensated arcs need a radius larger than the tool radius on the control.
             const double minLead = inControl ? 1.1 * r : 1e-6;
-            double rl =
-                std::max(p.leadRadius.value_or(kContourLeadShare * d), inControl ? minLead : 0.0);
-            int attempts = 0;
-            while (rl > minLead && !leadFits(rl) && attempts++ < 4) {
-                rl = std::max(minLead, rl * 0.5);
+            const double wantedLead = std::max(leadRadius, inControl ? minLead : 0.0);
+            const double rl = detail::fitLead(wantedLead, minLead, [&](double rh) {
+                const detail::LeadShape h{rh, p.leadLength, 0.0};
+                return detail::leadFits(detail::leadInPieces(at, h), true, clear, kOneStep) &&
+                       detail::leadFits(detail::leadOutPieces(at, h), false, clear, kOneStep);
+            });
+            if (rl <= 0.0 && wantedLead > 1e-6 && !warnedLead) {
+                tp.warnings.push_back("lead-in/out removed where it would gouge the part");
+                warnedLead = true;
             }
-            if (rl > 1e-6 && !leadFits(rl)) {
-                rl = 0.0;
-                if (!warnedLead) {
-                    tp.warnings.push_back("lead-in/out removed where it would gouge the part");
-                    warnedLead = true;
-                }
+            detail::LeadShape in{rl, rl > 0.0 ? p.leadLength : 0.0, 0.0};
+            detail::LeadShape out = in;
+            // Straight on, the vertical arcs run along the path's own line, on the allowed
+            // area's edge: each point is tested a little towards the air.
+            const detail::LeadClear clearAbove = [&](const Vec3& q) {
+                return clear(Vec3(q.x() + 4.0 * tol * n.x(), q.y() + 4.0 * tol * n.y(), q.z()));
+            };
+            in.vertical = detail::fitLead(verticalIn, 1e-6, [&](double rv) {
+                detail::LeadShape v = in;
+                v.vertical = rv;
+                return detail::leadFits(detail::leadInPieces(at, v), true, clearAbove, kOneStep);
+            });
+            out.vertical = detail::fitLead(verticalOut, 1e-6, [&](double rv) {
+                detail::LeadShape v = out;
+                v.vertical = rv;
+                return detail::leadFits(detail::leadOutPieces(at, v), false, clearAbove, kOneStep);
+            });
+            if (((verticalIn > 1e-6 && in.vertical <= 0.0) ||
+                 (verticalOut > 1e-6 && out.vertical <= 0.0)) &&
+                !warnedVertical) {
+                tp.warnings.push_back("vertical lead-in/out removed where it would gouge the part");
+                warnedVertical = true;
             }
-
-            const Vec2 c = s + rl * n;
-            const Vec2 arcStart = rl > 0.0 ? Vec2(c - rl * t) : s;
-            const Vec2 entry =
-                rl > 0.0 && p.leadLength > 0.0 ? Vec2(arcStart + p.leadLength * n) : arcStart;
-            b.rapidAbove(entry, retract, approachZ);
-            b.feed(Vec3(entry.x(), entry.y(), z), FeedClass::Plunge, ctx.feeds.plunge);
-            if (rl > 0.0) {
-                b.feed(Vec3(arcStart.x(), arcStart.y(), z), FeedClass::LeadIn, ctx.feeds.lead);
-                b.arc(Vec3(s.x(), s.y(), z), c, !ccw, FeedClass::LeadIn, ctx.feeds.lead);
-            }
+            // Never by rapid below the material: the stock's top on the first level, below it
+            // what the level above cut, down to the top of its vertical lead-in.
+            const double approachZ =
+                (li == 0 ? topZ : std::min(topZ, levels[li - 1] + in.vertical)) +
+                ctx.heights.feedClearance;
+            detail::enterByLead(b, at, in, retract, approachZ, ctx.feeds, tol);
             if (overTabs) {
                 followOverTabs(b, loop.path, measure(loop.path), loop.tabSpans, z, floorZ, tabTop,
                                tabRamp, ctx.feeds.cut);
             } else {
                 b.follow(loop.path, z, FeedClass::Cut, ctx.feeds.cut);
             }
-            if (rl > 0.0) {
-                const Vec2 arcEnd = c + rl * t;
-                b.arc(Vec3(arcEnd.x(), arcEnd.y(), z), c, !ccw, FeedClass::LeadOut, ctx.feeds.lead);
-                if (p.leadLength > 0.0) {
-                    const Vec2 exit = arcEnd + p.leadLength * n;
-                    b.feed(Vec3(exit.x(), exit.y(), z), FeedClass::LeadOut, ctx.feeds.lead);
-                }
-            }
+            detail::leaveByLead(b, at, out, ctx.feeds.lead, tol);
             b.retractTo(retract);
         }
         ctx.progress.report(static_cast<double>(li + 1) / levels.size(), "Contour");
