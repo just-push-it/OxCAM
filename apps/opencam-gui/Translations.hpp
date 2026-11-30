@@ -33,7 +33,7 @@ QString trStrategy(const std::string& text);
 /// A tool type's name, translated.
 QString trToolType(tooling::ToolType type);
 
-/// Writes the source that lists the libraries' texts for lupdate (`--write-library-strings`).
+/// Writes the source that lists the libraries' texts for lupdate (the oxcam-i18n-strings tool).
 /// Returns false when the file cannot be written.
 bool writeLibraryStrings(const QString& path);
 

@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// oxcam-gui [file.ocam | file.step]
+// oxcam-gui-test: the GUI checks. It runs the application's code (the oxcam_gui_lib library, the
+// same as oxcam-gui) under these options, used by CTest (tests/gui/CMakeLists.txt) and for
+// screenshots in reviews. None of this is in oxcam-gui.
 //
-// Test hooks (used by CI and for screenshots in reviews):
 //   --smoke-test <file>             open the file, render, and exit (0 on success)
 //   --screenshot <png>              with --smoke-test: save the 3D view
 //   --screenshot-window <png>       with --smoke-test: save the whole window (docks included)
@@ -95,10 +96,9 @@
 //   --expect-interface <look>       exit 0 when the interface shows light or dark, then exit
 //   --project-view-test <png>       with --smoke-test: the tree's run times, the tool picker,
 //                                   the tool library window (saved), F5 at operation 1's start
-//   --write-library-strings <file> write the libraries' texts for lupdate, then exit
 //
-// Without a file (and without test hooks) the start hub opens.
 
+#include "AppStartup.hpp"
 #include "Appearance.hpp"
 #include "ComboLists.hpp"
 #include "CuttingPresetDialog.hpp"
@@ -981,96 +981,14 @@ int toolpathDataLongTest(ocam::gui::MainWindow& window, const QString& png) {
     return dialog->grab().save(png) ? 0 : 4;
 }
 
-/// The default style with dock title-bar buttons (close, float) drawn in the palette's text
-/// colour, so they stay visible on dark themes, and tooltips that wait a little longer. A combo
-/// box too narrow for its choice shows the start of it, cut at the end, never in the middle.
-class AppStyle : public QProxyStyle {
-public:
-    void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
-                     const QWidget* widget) const override {
-        const auto* box = qstyleoption_cast<const QStyleOptionComboBox*>(option);
-        if (element != CE_ComboBoxLabel || !box || box->editable) {
-            QProxyStyle::drawControl(element, option, painter, widget);
-            return;
-        }
-        QStyleOptionComboBox cut = *box;
-        const QRect field = subControlRect(CC_ComboBox, box, SC_ComboBoxEditField, widget);
-        int room = field.width() - 6;
-        if (!box->currentIcon.isNull()) {
-            room -= box->iconSize.width() + 4;
-        }
-        cut.currentText =
-            box->fontMetrics.elidedText(box->currentText, Qt::ElideRight, std::max(room, 0));
-        QProxyStyle::drawControl(element, &cut, painter, widget);
-    }
-
-    int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget,
-                  QStyleHintReturn* returnData) const override {
-        return hint == SH_ToolTip_WakeUpDelay
-                   ? ocam::gui::kToolTipDelay
-                   : QProxyStyle::styleHint(hint, option, widget, returnData);
-    }
-
-    QIcon standardIcon(StandardPixmap icon, const QStyleOption* option,
-                       const QWidget* widget) const override {
-        switch (icon) {
-        case SP_TitleBarCloseButton:
-        case SP_DockWidgetCloseButton:
-            return drawn(true);
-        case SP_TitleBarNormalButton:
-            return drawn(false);
-        default:
-            return QProxyStyle::standardIcon(icon, option, widget);
-        }
-    }
-
-private:
-    static QIcon drawn(bool close) {
-        QIcon icon;
-        const QColor normal = QApplication::palette().color(QPalette::WindowText);
-        const QColor active = QApplication::palette().color(QPalette::Highlight).lighter(150);
-        for (const int size : {12, 16, 20, 24, 32}) {
-            for (const auto& [mode, colour] :
-                 {std::pair{QIcon::Normal, normal}, std::pair{QIcon::Active, active}}) {
-                QPixmap pixmap(size, size);
-                pixmap.fill(Qt::transparent);
-                QPainter painter(&pixmap);
-                painter.setRenderHint(QPainter::Antialiasing);
-                painter.setPen(
-                    QPen(colour, std::max(1.4, size / 9.0), Qt::SolidLine, Qt::RoundCap));
-                const double m = size * 0.25;
-                if (close) {
-                    painter.drawLine(QPointF(m, m), QPointF(size - m, size - m));
-                    painter.drawLine(QPointF(size - m, m), QPointF(m, size - m));
-                } else {
-                    // Two overlapping windows: detach / float.
-                    const double w = size * 0.42;
-                    painter.drawRect(QRectF(m + size * 0.12, m, w, w));
-                    painter.fillRect(QRectF(m, m + size * 0.12, w, w), Qt::transparent);
-                    painter.drawRect(QRectF(m, m + size * 0.12, w, w));
-                }
-                painter.end();
-                icon.addPixmap(pixmap, mode);
-            }
-        }
-        return icon;
-    }
-};
-
 } // namespace
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    QApplication::setStyle(new AppStyle);
-    // The wheel changes a field only when it has the focus: scrolling a page does not.
-    ocam::gui::WheelGuard::install();
-    QApplication::setApplicationName(QStringLiteral("OxCAM"));
-    QApplication::setOrganizationName(QStringLiteral("OxCAM"));
-    QApplication::setApplicationVersion(QString::fromUtf8(
-        ocam::kVersionString.data(), static_cast<int>(ocam::kVersionString.size())));
+    ocam::gui::prepareApplication();
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("OxCAM desktop application"));
+    parser.setApplicationDescription(QStringLiteral("OxCAM GUI checks"));
     parser.addHelpOption();
     parser.addVersionOption();
     const QCommandLineOption smokeTest(QStringLiteral("smoke-test"),
@@ -1600,11 +1518,6 @@ int main(int argc, char** argv) {
         QStringLiteral("With --smoke-test, run command <id> before taking screenshots."),
         QStringLiteral("id"));
     parser.addOption(runCommand);
-    const QCommandLineOption writeLibraryStrings(
-        QStringLiteral("write-library-strings"),
-        QStringLiteral("Write the libraries' texts for lupdate to <file>, exit."),
-        QStringLiteral("file"));
-    parser.addOption(writeLibraryStrings);
     parser.addOption(screenshotTools);
     const QCommandLineOption checkHolderEditor(
         QStringLiteral("check-holder-editor"),
@@ -1615,36 +1528,18 @@ int main(int argc, char** argv) {
                                  QStringLiteral("Project (.ocam) or STEP file."));
     parser.process(app);
     const QStringList files = parser.positionalArguments();
-    if (parser.isSet(writeLibraryStrings)) {
-        return ocam::gui::writeLibraryStrings(parser.value(writeLibraryStrings)) ? 0 : 4;
-    }
+    ocam::gui::AppOptions appOptions;
     if (parser.isSet(settingsDir)) {
-        QSettings::setDefaultFormat(QSettings::IniFormat);
-        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, parser.value(settingsDir));
+        appOptions.settingsDir = parser.value(settingsDir);
     }
-    // Settings of their own (tests) leave the user's data folders alone.
-    ocam::gui::importOpenCamSettings(!parser.isSet(settingsDir));
-    // Meshes made from STEP parts, kept between sessions (a real machine loads in about 2 s
-    // from STEP, 0.1 s from these). Always safe to delete.
-    {
-        const QString cache =
-            parser.isSet(settingsDir)
-                ? QDir(parser.value(settingsDir)).filePath(QStringLiteral("step-meshes"))
-                : QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))
-                      .filePath(QStringLiteral("step-meshes"));
-        ocam::document::setStepMeshCacheFolder(std::filesystem::path(cache.toStdU16String()));
-    }
-    ocam::gui::migrateOperationDefaults();
-    ocam::gui::installTranslations();
-    ocam::gui::installToolTipFormatting(app);
     if (parser.isSet(colorScheme)) {
         const QString value = parser.value(colorScheme);
-        ocam::gui::setChosenColorScheme(
-            value == QLatin1String("dark")    ? ocam::gui::ColorSchemeChoice::Dark
-            : value == QLatin1String("light") ? ocam::gui::ColorSchemeChoice::Light
-                                              : ocam::gui::ColorSchemeChoice::System);
+        appOptions.colorScheme = value == QLatin1String("dark") ? ocam::gui::ColorSchemeChoice::Dark
+                                 : value == QLatin1String("light")
+                                     ? ocam::gui::ColorSchemeChoice::Light
+                                     : ocam::gui::ColorSchemeChoice::System;
     }
-    ocam::gui::applyColorScheme(ocam::gui::chosenColorScheme());
+    ocam::gui::configureApplication(app, appOptions);
     if (parser.isSet(expectDark)) {
         // The theme took: the interface is dark (or light) as chosen.
         const bool dark = ocam::gui::darkInterface();
