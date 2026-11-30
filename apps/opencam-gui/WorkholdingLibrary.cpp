@@ -10,23 +10,8 @@
 #include <algorithm>
 
 namespace ocam::gui {
-namespace {
-
-std::filesystem::path& folderOverride() {
-    static std::filesystem::path path;
-    return path;
-}
-
-} // namespace
-
-void WorkholdingLibrary::setFolderOverride(std::filesystem::path folder) {
-    folderOverride() = std::move(folder);
-}
 
 std::filesystem::path WorkholdingLibrary::folder() {
-    if (!folderOverride().empty()) {
-        return folderOverride();
-    }
     const QSettings settings;
     QString dir = settings.value(QStringLiteral("workholdingLibraryFolder")).toString();
     if (dir.isEmpty()) {

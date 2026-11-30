@@ -38,8 +38,13 @@
 
 namespace ocam::gui {
 
+namespace test {
+class OcctViewProbe;
+}
+
 class OcctView : public QWidget, protected AIS_ViewController {
     Q_OBJECT
+    friend class test::OcctViewProbe;
 
 public:
     explicit OcctView(QWidget* parent = nullptr);
@@ -146,7 +151,6 @@ public:
     /// Moves the simulated tool (WCS tip and axis) without touching the rest of the scene, for
     /// smooth playback between stock updates.
     void moveSimulationTool(const Vec3& tip, const Vec3& axis);
-    bool simulationShown() const noexcept { return simActive_; }
 
     /// Faces currently selected in the view: (model id, 1-based face index).
     std::vector<std::pair<Uuid, int>> selectedFaces() const;
@@ -182,8 +186,6 @@ public:
     void lookFrom(const Vec3& eye, const Vec3& up);
     /// Fits the view to a box (view frame).
     void fitBox(const geom3d::Aabb3& box);
-    /// Test hook: where a point of the view frame shows in the widget (pixels).
-    QPoint widgetPoint(const Vec3& point);
 
     /// The frame standard views are taken in (the current setup's WCS axes, as columns, in the
     /// project frame), and how the machine stands in it (DL-0077): the world's right, away from
@@ -200,35 +202,15 @@ public:
     /// Looks from `eye`, a direction in the world as the machine stands (x right, y away from the
     /// operator, z up), with up up the view. Does not fit.
     void lookFromWorld(const Vec3& eye);
-    /// Test hooks: the camera's direction (from the eye) and up, in the view frame; the names on
-    /// the view cube's triad along the world's right, back and up ("Z X Y" on a horizontal lathe).
-    Vec3 viewDirection() const;
-    Vec3 viewUp() const;
-    QString cubeAxes() const;
 
     /// Unit of the measurements shown for picked faces and edges.
     void setDisplayUnit(LengthUnit unit) { unit_ = unit; }
 
-    /// Renders the current view into an image file (PNG on Windows; PPM everywhere).
-    bool dumpImage(const QString& path);
-    /// Whether the view draws into the window it has now: false once Qt gave the widget another
-    /// native window (its top-level window closed and shown again), which it never follows.
-    bool drawsIntoItsWindow() const noexcept {
-        return !window_ || drawnInto_ == static_cast<std::uintptr_t>(internalWinId());
-    }
-
-    /// Test hook: picks at a widget position as a click would and returns what was selected
-    /// (empty when nothing). `toggle`: as a click while picking an operation's geometry, adding
-    /// to the selection or taking out of it.
-    QString pickAt(const QPoint& position, bool toggle = false);
     /// Where the last click in the view hit a model's surface (view frame), if it hit one.
     std::optional<Vec3> lastPickedPoint() const noexcept { return lastPick_; }
     /// A note in the top-left corner of the view (e.g. stock still being computed); empty
     /// removes it.
     void setBusyText(const QString& text);
-    /// Test hook: moves the cursor to `position` (widget pixels) and returns how many edges the
-    /// outline hover highlights besides the one under the cursor.
-    int hoverAt(const QPoint& position);
 
 signals:
     void selectionChanged(const QString& description);
@@ -260,13 +242,14 @@ private:
     void requestRedraw();
     void updateWindowSize();
     NCollection_Vec2<int> devicePoint(const QPointF& p) const;
+    /// What the context has selected, as the selection's description says it.
+    QString describeSelected(const occ::handle<AIS_InteractiveContext>& context) const;
     void activateSelection(const occ::handle<AIS_Shape>& shape);
 
     occ::handle<V3d_Viewer> viewer_;
     occ::handle<V3d_View> view_;
     occ::handle<AIS_InteractiveContext> context_;
     occ::handle<Aspect_NeutralWindow> window_;
-    std::uintptr_t drawnInto_ = 0; ///< The native window the view was made for.
     struct Shown {
         cad::Model model;
         Transform3 placement;

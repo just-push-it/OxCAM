@@ -233,11 +233,6 @@ MachinePartsImportDialog::MachinePartsImportDialog(std::vector<document::Importe
     applyLevel();
 }
 
-void MachinePartsImportDialog::setLevel(int level) {
-    level_->setCurrentIndex(std::max(0, level_->findData(level)));
-    applyLevel();
-}
-
 void MachinePartsImportDialog::applyLevel() {
     const auto groups = document::groupParts(parts_, level_->currentData().toInt());
     const QSignalBlocker block(table_);

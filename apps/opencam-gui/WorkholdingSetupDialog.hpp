@@ -16,7 +16,6 @@
 #include <ocam/foundation/Units.hpp>
 
 #include <QDialog>
-#include <QImage>
 #include <QStringList>
 #include <functional>
 #include <string>
@@ -32,8 +31,13 @@ namespace ocam::gui {
 
 class OcctView;
 
+namespace test {
+class WorkholdingSetupDialogProbe;
+}
+
 class WorkholdingSetupDialog : public QDialog {
     Q_OBJECT
+    friend class test::WorkholdingSetupDialogProbe;
 
 public:
     WorkholdingSetupDialog(const document::Document& doc, const Uuid& setupId, LengthUnit unit,
@@ -43,18 +47,9 @@ public:
     const document::Document& edited() const noexcept { return doc_; }
     const Uuid& setupId() const noexcept { return setupId_; }
 
-    /// Test hooks: the rows of each list (name, then what it says of it, " | " between), choosing
-    /// one by its name (false when there is none), the copies' buttons, and what is said under the
-    /// view.
-    QStringList holdingRows() const;
-    QStringList jawRows() const;
-    QStringList copyRows() const;
-    bool chooseHolding(const QString& name);
-    bool chooseJaws(const QString& name);
+    /// Takes the library's template of this name into the project's copy (a copy's Update
+    /// button); false when there is none.
     bool updateCopy(const QString& name);
-    QString problemText() const;
-    /// The dialog with its 3D view (grab() leaves the view out).
-    QImage snapshot();
 
 private:
     void reloadLibrary();

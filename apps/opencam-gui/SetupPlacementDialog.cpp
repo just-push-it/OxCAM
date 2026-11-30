@@ -18,14 +18,11 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
-#include <QDir>
 #include <QDoubleSpinBox>
-#include <QFile>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSplitter>
@@ -517,40 +514,6 @@ void SetupPlacementDialog::frame(bool work) {
     } else {
         view_->fitBox(box);
     }
-}
-
-std::string SetupPlacementDialog::clickMachine(const Vec3& pointAtZero, machine::Snap snap) {
-    setSnapMode(snap);
-    updateScene();
-    view_->pickAt(view_->widgetPoint(pointAtZero));
-    return ss(note_->text());
-}
-
-std::string SetupPlacementDialog::clickWork(const Vec3& pointWcs, machine::Snap snap) {
-    setSnapMode(snap);
-    updateScene();
-    frame(true); // as a user zooms in on a small part
-    const machine::WorkMount mount = document::workMount(placedSetup(), machine_);
-    view_->pickAt(view_->widgetPoint(mount.wcs * pointWcs));
-    frame(false);
-    return ss(note_->text());
-}
-
-std::string SetupPlacementDialog::statusText() const {
-    return ss(status_->text() + QLatin1Char(' ') + problem_->text());
-}
-
-QImage SetupPlacementDialog::snapshot() {
-    QImage image = grab().toImage();
-    const QString file = QDir::temp().filePath(QStringLiteral("oxcam-placement-view.png"));
-    if (view_->dumpImage(file)) {
-        const QImage view(file);
-        QPainter painter(&image);
-        const QPoint at = view_->mapTo(this, QPoint(0, 0));
-        painter.drawImage(QRectF(at.x(), at.y(), view_->width(), view_->height()), view);
-        QFile::remove(file);
-    }
-    return image;
 }
 
 } // namespace ocam::gui

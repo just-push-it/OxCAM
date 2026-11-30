@@ -1,0 +1,778 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "Probes.hpp"
+
+#include "LatheFittingsDialog.hpp"
+#include "MachineLibraryDialog.hpp"
+#include "MachinePartsImportDialog.hpp"
+#include "MainWindow.hpp"
+#include "OcctView.hpp"
+#include "ProjectTree.hpp"
+#include "PropertyPanel.hpp"
+#include "SetupPlacementDialog.hpp"
+#include "SimulationPanel.hpp"
+#include "ToolLibraryDialog.hpp"
+#include "TurretPreview.hpp"
+#include "WorkholdingLibraryDialog.hpp"
+#include "WorkholdingSetupDialog.hpp"
+#include "WorkholdingWizard.hpp"
+
+#include <ocam/document/PostSetup.hpp>
+
+#include <AIS_ViewCube.hxx>
+#include <Graphic3d_Camera.hxx>
+#include <QAbstractButton>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QDir>
+#include <QDoubleSpinBox>
+#include <QFile>
+#include <QGroupBox>
+#include <QLabel>
+#include <QListWidget>
+#include <QPainter>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QSlider>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QTimer>
+#include <QTreeWidget>
+#include <algorithm>
+#include <cmath>
+#include <type_traits>
+
+namespace ocam::gui::test {
+namespace {
+
+std::string ss(const QString& text) {
+    return text.toStdString();
+}
+
+QString rowText(const QTreeWidgetItem* item, int columns) {
+    QStringList parts;
+    for (int c = 0; c < columns; ++c) {
+        parts << item->text(c);
+    }
+    return parts.join(QStringLiteral(" | "));
+}
+
+/// The native handle OCCT is given for a widget's window (as OcctView gives it).
+template <typename Drawable = Aspect_Drawable> Drawable drawable(WId id) {
+    if constexpr (std::is_pointer_v<Drawable>) {
+        return reinterpret_cast<Drawable>(id);
+    } else {
+        return static_cast<Drawable>(id);
+    }
+}
+
+} // namespace
+
+QImage grabWithView(QWidget& widget, OcctView& view) {
+    QImage image = widget.grab().toImage();
+    const QString file = QDir::temp().filePath(
+        QStringLiteral("oxcam-view-%1.png").arg(QCoreApplication::applicationPid()));
+    if (OcctViewProbe(view).dumpImage(file)) {
+        const QImage shown(file);
+        QPainter painter(&image);
+        const QPoint at = view.mapTo(&widget, QPoint(0, 0));
+        painter.drawImage(QRectF(at.x(), at.y(), view.width(), view.height()), shown);
+        QFile::remove(file);
+    }
+    return image;
+}
+
+void setLibraryFolder(const QString& key, const QString& folder) {
+    QSettings settings;
+    if (folder.isEmpty()) {
+        settings.remove(key);
+    } else {
+        settings.setValue(key, folder);
+    }
+}
+
+// -- OcctView ---------------------------------------------------------------------------------
+
+QPoint OcctViewProbe::widgetPoint(const Vec3& point) {
+    v_.ensureViewer();
+    int x = 0, y = 0;
+    v_.view_->Convert(point.x(), point.y(), point.z(), x, y);
+    const qreal ratio = v_.devicePixelRatioF();
+    return QPoint(qRound(x / ratio), qRound(y / ratio));
+}
+
+Vec3 OcctViewProbe::viewDirection() const {
+    if (!v_.view_) {
+        return Vec3::Zero();
+    }
+    const gp_Dir d = v_.view_->Camera()->Direction();
+    return Vec3(d.X(), d.Y(), d.Z());
+}
+
+Vec3 OcctViewProbe::viewUp() const {
+    if (!v_.view_) {
+        return Vec3::Zero();
+    }
+    const gp_Dir u = v_.view_->Camera()->Up();
+    return Vec3(u.X(), u.Y(), u.Z());
+}
+
+QString OcctViewProbe::cubeAxes() const {
+    const auto* cube = dynamic_cast<const AIS_ViewCube*>(v_.viewCube_.get());
+    if (!cube) {
+        return {};
+    }
+    QStringList names;
+    for (const Prs3d_DatumParts part :
+         {Prs3d_DatumParts_XAxis, Prs3d_DatumParts_YAxis, Prs3d_DatumParts_ZAxis}) {
+        names << QString::fromUtf8(cube->AxisLabel(part).ToCString());
+    }
+    return names.join(QLatin1Char(' '));
+}
+
+bool OcctViewProbe::dumpImage(const QString& path) {
+    v_.ensureViewer();
+    v_.view_->Redraw();
+    return v_.view_->Dump(path.toUtf8().constData());
+}
+
+bool OcctViewProbe::drawsIntoItsWindow() const {
+    return !v_.window_ || v_.window_->NativeHandle() == drawable(v_.internalWinId());
+}
+
+QString OcctViewProbe::pickAt(const QPoint& position, bool toggle) {
+    v_.ensureViewer();
+    v_.view_->Redraw();
+    const NCollection_Vec2<int> p = v_.devicePoint(QPointF(position));
+    v_.context_->MoveTo(p.x(), p.y(), v_.view_, false);
+    v_.context_->SelectDetected(toggle ? AIS_SelectionScheme_XOR : AIS_SelectionScheme_Replace);
+    v_.context_->InitSelected();
+    if (v_.emitMachinePick(v_.context_)) {
+        return QStringLiteral("machine part");
+    }
+    if (!v_.context_->MoreSelected() || !v_.context_->HasSelectedShape()) {
+        return {};
+    }
+    return v_.describeSelected(v_.context_);
+}
+
+int OcctViewProbe::hoverAt(const QPoint& position) {
+    v_.ensureViewer();
+    v_.UpdateMousePosition(v_.devicePoint(QPointF(position)), Aspect_VKeyMouse_NONE,
+                           Aspect_VKeyFlags_NONE, false);
+    v_.FlushViewEvents(v_.context_, v_.view_, true);
+    return static_cast<int>(v_.hoverOwners_.size());
+}
+
+bool OcctViewProbe::simulationShown() const {
+    return v_.simActive_;
+}
+
+// -- MainWindow -------------------------------------------------------------------------------
+
+OcctView* MainWindowProbe::view() const {
+    return w_.view_;
+}
+
+const document::Document* MainWindowProbe::document() const {
+    return w_.doc_.get();
+}
+
+bool MainWindowProbe::toolpathsBusy() const {
+    return w_.jobRunning_ || !w_.jobs_.empty();
+}
+
+bool MainWindowProbe::simulationBusy() const {
+    return w_.simPanel_->busy();
+}
+
+SimulationPanel* MainWindowProbe::simulationPanel() const {
+    return w_.simPanel_;
+}
+
+bool MainWindowProbe::simulationMode() const {
+    return w_.simulationMode_;
+}
+
+void MainWindowProbe::selectFirstSetup() {
+    if (w_.doc_ && !w_.doc_->project().setups.empty()) {
+        w_.tree_->select({Selection::Kind::Setup, w_.doc_->project().setups.front().id});
+    }
+}
+
+void MainWindowProbe::selectLastSetup() {
+    if (w_.doc_ && !w_.doc_->project().setups.empty()) {
+        w_.tree_->select({Selection::Kind::Setup, w_.doc_->project().setups.back().id});
+    }
+}
+
+void MainWindowProbe::selectOperation(int index) {
+    if (w_.doc_ && !w_.doc_->project().setups.empty()) {
+        const auto& ops = w_.doc_->project().setups.front().operations;
+        if (!ops.empty()) {
+            const auto& op = ops[static_cast<std::size_t>(
+                std::clamp(index, 0, static_cast<int>(ops.size()) - 1))];
+            w_.tree_->select({Selection::Kind::Operation, op.id});
+        }
+    }
+}
+
+SetupPlacementDialog* MainWindowProbe::placeOnMachine(std::optional<Uuid> setupId) {
+    SetupPlacementDialog* dialog = w_.placementDialog(setupId);
+    if (dialog) {
+        dialog->show();
+    }
+    return dialog;
+}
+
+WorkholdingSetupDialog* MainWindowProbe::setUpWorkholding(std::optional<Uuid> setupId) {
+    WorkholdingSetupDialog* dialog = w_.workholdingDialog(setupId);
+    if (dialog) {
+        dialog->show();
+    }
+    return dialog;
+}
+
+// -- MachineLibraryDialog ---------------------------------------------------------------------
+
+QImage MachineLibraryDialogProbe::snapshot() {
+    return d_.preview_ ? grabWithView(d_, *d_.preview_) : d_.grab().toImage();
+}
+
+void MachineLibraryDialogProbe::jogPreview(const std::string& axis, double value) {
+    d_.updatePreview();
+    if (const auto it = d_.jog_.find(axis); it != d_.jog_.end()) {
+        it->second->setValue(static_cast<int>(std::lround(value)));
+    }
+    d_.updatePreview();
+}
+
+void MachineLibraryDialogProbe::showModelSection() {
+    if (d_.scroll_ && d_.modelBox_) {
+        d_.scroll_->ensureWidgetVisible(d_.modelBox_, 0, 0);
+        d_.scroll_->verticalScrollBar()->setValue(d_.modelBox_->y());
+    }
+}
+
+void MachineLibraryDialogProbe::selectPartByName(const std::string& name) {
+    for (int r = 0; r < d_.parts_->rowCount(); ++r) {
+        if (d_.parts_->item(r, 0) && ss(d_.parts_->item(r, 0)->text()) == name) {
+            d_.selectScenePart(r);
+            return;
+        }
+    }
+    for (int r = 0; r < d_.components_->rowCount(); ++r) {
+        if (d_.components_->item(r, 0) && ss(d_.components_->item(r, 0)->text()) == name) {
+            d_.selectScenePart(static_cast<int>(d_.partData_.size()) + r);
+            return;
+        }
+    }
+}
+
+std::string MachineLibraryDialogProbe::selectedPartName() const {
+    const std::vector<int> rows = d_.selectedPartRows();
+    if (!rows.empty() && d_.parts_->item(rows.front(), 0)) {
+        return ss(d_.parts_->item(rows.front(), 0)->text());
+    }
+    for (const QModelIndex& index : d_.components_->selectionModel()->selectedIndexes()) {
+        if (const QTableWidgetItem* item = d_.components_->item(index.row(), 0)) {
+            return ss(item->text());
+        }
+    }
+    return {};
+}
+
+std::string MachineLibraryDialogProbe::pickPreview(const QPoint& position) {
+    d_.updatePreview();
+    d_.parts_->clearSelection();
+    d_.components_->clearSelection();
+    OcctViewProbe(*d_.preview_).pickAt(position);
+    d_.updatePreview(); // the picked part in the highlight colour
+    return selectedPartName();
+}
+
+std::string MachineLibraryDialogProbe::pickAxisAt(const std::string& axis, const Vec3& point) {
+    // The axis name is the first column's list (MachineLibraryDialog.cpp, kAxisName).
+    constexpr int kAxisName = 0;
+    for (int r = 0; r < d_.modelAxes_->rowCount(); ++r) {
+        const auto* name = qobject_cast<const QComboBox*>(d_.modelAxes_->cellWidget(r, kAxisName));
+        if (name && name->currentData().toString().toStdString() == axis) {
+            d_.modelAxes_->setCurrentCell(r, kAxisName);
+            break;
+        }
+    }
+    d_.startAxisPick(MachineLibraryDialog::AxisPick::Face);
+    d_.updatePreview();
+    OcctViewProbe view(*d_.preview_);
+    view.pickAt(view.widgetPoint(point));
+    d_.updatePreview();
+    return ss(d_.pickNote_->text());
+}
+
+std::string MachineLibraryDialogProbe::pickGaugeAt(const Vec3& round, const Vec3& seat) {
+    d_.startGaugePick();
+    d_.updatePreview();
+    OcctViewProbe view(*d_.preview_);
+    view.pickAt(view.widgetPoint(round));
+    // The seat faces down: look from below at what is shown.
+    d_.preview_->snapView(V3d_Zneg, false);
+    const MachineLibraryDialog::AxisPick step = d_.axisPick_;
+    d_.isolateSelected();
+    d_.axisPick_ = step;
+    d_.updatePreview();
+    view.pickAt(view.widgetPoint(seat));
+    d_.updatePreview();
+    return ss(d_.pickNote_->text());
+}
+
+QSize MachineLibraryDialogProbe::previewSize() const {
+    return d_.preview_->size();
+}
+
+void MachineLibraryDialogProbe::chooseStanding(const QString& up, const QString& front) {
+    d_.standUp_->setCurrentIndex(std::max(0, d_.standUp_->findText(up)));
+    d_.standFront_->setCurrentIndex(std::max(0, d_.standFront_->findText(front)));
+}
+
+std::string MachineLibraryDialogProbe::standingReport() {
+    d_.updatePreview();
+    const OcctViewProbe view(*d_.preview_);
+    const Vec3 up = view.viewUp();
+    const machine::Machine m = d_.editedMachine();
+    const auto name = [](machine::AxisSense a) {
+        return QString::fromLatin1(machine::toString(a).data(),
+                                   static_cast<qsizetype>(machine::toString(a).size()));
+    };
+    return QStringLiteral("stands: %1 up, front %2; preview up (%3, %4, %5); cube axes right, "
+                          "back, up: %6%7")
+        .arg(name(m.standing().up), name(m.standing().front))
+        .arg(up.x(), 0, 'f', 2)
+        .arg(up.y(), 0, 'f', 2)
+        .arg(up.z(), 0, 'f', 2)
+        .arg(view.cubeAxes(), m.orientation ? QString() : QStringLiteral(" (as its kinematics)"))
+        .toStdString();
+}
+
+// -- LatheFittingsDialog ----------------------------------------------------------------------
+
+QImage LatheFittingsDialogProbe::snapshot() {
+    return grabWithView(d_, *d_.preview_);
+}
+
+// -- WorkholdingLibraryDialog -----------------------------------------------------------------
+
+QImage WorkholdingLibraryDialogProbe::snapshot() {
+    return grabWithView(d_, *d_.preview_);
+}
+
+void WorkholdingLibraryDialogProbe::newFromParts(const std::string& name,
+                                                 std::vector<document::SolidPart> parts) {
+    WorkholdingLibraryDialog::Item item;
+    item.package.workholding.name = name;
+    d_.items_.push_back(std::move(item));
+    {
+        const QSignalBlocker block(d_.list_);
+        d_.list_->addItem(QString::fromStdString(name));
+    }
+    d_.dirty_ = false;
+    const int last = static_cast<int>(d_.items_.size()) - 1;
+    d_.list_->setCurrentRow(last);
+    if (d_.currentRow_ != last) {
+        d_.onCurrentRowChanged(last);
+    }
+    d_.addParts(std::move(parts));
+}
+
+void WorkholdingLibraryDialogProbe::setTrialStock(const std::optional<Vec3>& size) {
+    if (size) {
+        for (int k = 0; k < 3; ++k) {
+            const QSignalBlocker block(d_.trialSize_[k]);
+            d_.trialSize_[k]->setValue((*size)[k]);
+        }
+    }
+    d_.trial_->setChecked(size.has_value());
+    d_.updatePreview();
+}
+
+std::string WorkholdingLibraryDialogProbe::pickDatum(const std::string& partName,
+                                                     cad::SubShapeType type, int index) {
+    const std::vector<document::WorkholdingPart> parts = d_.editedParts();
+    const auto it =
+        std::find_if(parts.begin(), parts.end(),
+                     [&](const document::WorkholdingPart& p) { return p.name == partName; });
+    if (it == parts.end()) {
+        return {};
+    }
+    const cad::Model* model = d_.modelOf(it->sha256);
+    if (!model) {
+        return {};
+    }
+    document::WorkholdingDatum d = document::pickedDatum("", *it, *model, type, index);
+    d.name = d_.uniqueDatumName(it->name + " datum");
+    const std::string name = d.name;
+    d_.addDatum(d);
+    return name;
+}
+
+void WorkholdingLibraryDialogProbe::jog(const std::string& member, double travel) {
+    if (const auto it = d_.jog_.find(member); it != d_.jog_.end()) {
+        it->second->setValue(static_cast<int>(std::round(travel * 10.0)));
+    }
+}
+
+QString WorkholdingLibraryDialogProbe::issuesText() const {
+    return d_.issues_->text();
+}
+
+QString WorkholdingLibraryDialogProbe::pickUp(const std::string& partName, cad::SubShapeType type,
+                                              int index) {
+    const std::vector<document::WorkholdingPart> parts = d_.editedParts();
+    const auto it =
+        std::find_if(parts.begin(), parts.end(),
+                     [&](const document::WorkholdingPart& p) { return p.name == partName; });
+    const cad::Model* model = it == parts.end() ? nullptr : d_.modelOf(it->sha256);
+    if (!model) {
+        return WorkholdingLibraryDialog::tr("No part '%1'.").arg(QString::fromStdString(partName));
+    }
+    const QString note = d_.applyUpPick(*it, *model, type, index, false);
+    d_.pickNote_->setText(note);
+    return note;
+}
+
+QString WorkholdingLibraryDialogProbe::upWarningText() const {
+    return d_.seatUp_ ? d_.upWarning_->text() : QString();
+}
+
+// -- WorkholdingWizard ------------------------------------------------------------------------
+
+bool WorkholdingWizardProbe::clickPart(const std::string& partName) {
+    const document::WorkholdingPart* part = d_.partByName(partName);
+    if (!part ||
+        d_.steps_[static_cast<std::size_t>(d_.current_)].ask != WorkholdingWizard::Ask::Parts) {
+        return false;
+    }
+    d_.answerPart(*part);
+    return true;
+}
+
+bool WorkholdingWizardProbe::clickShape(const std::string& partName, cad::SubShapeType type,
+                                        int index) {
+    using Ask = WorkholdingWizard::Ask;
+    const document::WorkholdingPart* part = d_.partByName(partName);
+    const Ask ask = d_.steps_[static_cast<std::size_t>(d_.current_)].ask;
+    if (!part || (ask != Ask::Face && ask != Ask::Edge)) {
+        return false;
+    }
+    d_.answerShape(*part, type, index);
+    return d_.answered(d_.steps_[static_cast<std::size_t>(d_.current_)]);
+}
+
+bool WorkholdingWizardProbe::removePart(const std::string& partName) {
+    const document::WorkholdingPart* part = d_.partByName(partName);
+    if (!part || d_.start_.workholding.parts.size() < 2) {
+        return false;
+    }
+    d_.removeParts({part->id});
+    return true;
+}
+
+bool WorkholdingWizardProbe::mergeParts(const std::vector<std::string>& partNames) {
+    std::vector<Uuid> ids;
+    for (const std::string& name : partNames) {
+        const document::WorkholdingPart* part = d_.partByName(name);
+        if (!part) {
+            return false;
+        }
+        ids.push_back(part->id);
+    }
+    const std::size_t before = d_.start_.workholding.parts.size();
+    d_.mergeParts(ids);
+    return d_.start_.workholding.parts.size() + ids.size() - 1 == before;
+}
+
+std::vector<std::string> WorkholdingWizardProbe::partNames() const {
+    std::vector<std::string> out;
+    for (const document::WorkholdingPart& p : d_.start_.workholding.parts) {
+        out.push_back(p.name);
+    }
+    return out;
+}
+
+const cad::Model* WorkholdingWizardProbe::partModel(const std::string& partName) const {
+    const document::WorkholdingPart* part = d_.partByName(partName);
+    return part ? d_.modelOf(*part) : nullptr;
+}
+
+void WorkholdingWizardProbe::setTrialStock(const std::optional<Vec3>& size) {
+    if (size) {
+        for (int k = 0; k < 3; ++k) {
+            const QSignalBlocker block(d_.trialSize_[k]);
+            d_.trialSize_[k]->setValue((*size)[k]);
+        }
+    }
+    d_.trial_->setChecked(size.has_value()); // rebuilds
+    d_.rebuild();
+}
+
+QString WorkholdingWizardProbe::stepTitle() const {
+    return d_.steps_[static_cast<std::size_t>(d_.current_)].title;
+}
+
+QString WorkholdingWizardProbe::problemText() const {
+    return d_.problem_->text();
+}
+
+QImage WorkholdingWizardProbe::snapshot() {
+    return grabWithView(d_, *d_.view_);
+}
+
+// -- WorkholdingSetupDialog -------------------------------------------------------------------
+
+QStringList WorkholdingSetupDialogProbe::holdingRows() const {
+    QStringList out;
+    for (int i = 0; i < d_.holdings_->topLevelItemCount(); ++i) {
+        out << rowText(d_.holdings_->topLevelItem(i), 3);
+    }
+    return out;
+}
+
+QStringList WorkholdingSetupDialogProbe::jawRows() const {
+    QStringList out;
+    if (!d_.jawsBox_->isHidden()) {
+        for (int i = 0; i < d_.jaws_->topLevelItemCount(); ++i) {
+            out << rowText(d_.jaws_->topLevelItem(i), 3);
+        }
+    }
+    return out;
+}
+
+QStringList WorkholdingSetupDialogProbe::copyRows() const {
+    QStringList out;
+    for (int i = 0; i < d_.copies_->topLevelItemCount(); ++i) {
+        out << rowText(d_.copies_->topLevelItem(i), 3);
+    }
+    return out;
+}
+
+bool WorkholdingSetupDialogProbe::chooseHolding(const QString& name) {
+    for (int i = 0; i < d_.holdings_->topLevelItemCount(); ++i) {
+        if (d_.holdings_->topLevelItem(i)->text(0) == name) {
+            d_.holdings_->setCurrentItem(d_.holdings_->topLevelItem(i));
+            return true;
+        }
+    }
+    return false;
+}
+
+bool WorkholdingSetupDialogProbe::chooseJaws(const QString& name) {
+    for (int i = 0; i < d_.jaws_->topLevelItemCount(); ++i) {
+        if (d_.jaws_->topLevelItem(i)->text(0) == name) {
+            d_.jaws_->setCurrentItem(d_.jaws_->topLevelItem(i));
+            return true;
+        }
+    }
+    return false;
+}
+
+QString WorkholdingSetupDialogProbe::problemText() const {
+    return d_.problem_->text();
+}
+
+QImage WorkholdingSetupDialogProbe::snapshot() {
+    return grabWithView(d_, *d_.preview_);
+}
+
+// -- SetupPlacementDialog ---------------------------------------------------------------------
+
+std::string SetupPlacementDialogProbe::clickMachine(const Vec3& pointAtZero, machine::Snap snap) {
+    d_.setSnapMode(snap);
+    d_.updateScene();
+    OcctViewProbe view(*d_.view_);
+    view.pickAt(view.widgetPoint(pointAtZero));
+    return ss(d_.note_->text());
+}
+
+std::string SetupPlacementDialogProbe::clickWork(const Vec3& pointWcs, machine::Snap snap) {
+    d_.setSnapMode(snap);
+    d_.updateScene();
+    d_.frame(true); // as a user zooms in on a small part
+    const machine::WorkMount mount = document::workMount(d_.placedSetup(), d_.machine_);
+    OcctViewProbe view(*d_.view_);
+    view.pickAt(view.widgetPoint(mount.wcs * pointWcs));
+    d_.frame(false);
+    return ss(d_.note_->text());
+}
+
+std::string SetupPlacementDialogProbe::statusText() const {
+    return ss(d_.status_->text() + QLatin1Char(' ') + d_.problem_->text());
+}
+
+QImage SetupPlacementDialogProbe::snapshot() {
+    return grabWithView(d_, *d_.view_);
+}
+
+// -- MachinePartsImportDialog -----------------------------------------------------------------
+
+void MachinePartsImportDialogProbe::setLevel(int level) {
+    d_.level_->setCurrentIndex(std::max(0, d_.level_->findData(level)));
+    d_.applyLevel();
+}
+
+// -- TurretPreview ----------------------------------------------------------------------------
+
+OcctView* TurretPreviewProbe::view() const {
+    return d_.view_;
+}
+
+int TurretPreviewProbe::station() const {
+    return d_.station_;
+}
+
+void TurretPreviewProbe::setAtWork(bool atWork) {
+    d_.atBox_->setCurrentIndex(atWork ? 0 : 1);
+}
+
+QString TurretPreviewProbe::note() const {
+    return d_.note_->text();
+}
+
+std::vector<std::string> TurretPreviewProbe::highlightedParts() const {
+    std::vector<std::string> out;
+    for (std::size_t i = 0; d_.parts_ && i < d_.parts_->size(); ++i) {
+        if (d_.highlighted(i)) {
+            out.push_back((*d_.parts_)[i].name);
+        }
+    }
+    return out;
+}
+
+std::vector<std::string> TurretPreviewProbe::shownParts() const {
+    std::vector<std::string> out;
+    for (std::size_t i = 0; d_.parts_ && i < d_.parts_->size(); ++i) {
+        if (d_.drawn(i)) {
+            out.push_back((*d_.parts_)[i].name);
+        }
+    }
+    return out;
+}
+
+std::vector<std::pair<std::string, std::uint32_t>> TurretPreviewProbe::partColours() const {
+    std::vector<std::pair<std::string, std::uint32_t>> out;
+    for (std::size_t i = 0; d_.parts_ && i < d_.parts_->size(); ++i) {
+        out.emplace_back((*d_.parts_)[i].name, (*d_.parts_)[i].colour);
+    }
+    return out;
+}
+
+const machine::AxisPosition& TurretPreviewProbe::position() const {
+    return d_.position_;
+}
+
+std::optional<Vec3> TurretPreviewProbe::tipNow() const {
+    const auto it = d_.held_.find(d_.station_);
+    if (!d_.machine_ || it == d_.held_.end() || it->second.tool.empty()) {
+        return std::nullopt;
+    }
+    // The tip goes with the slides, as latheAxes moves it.
+    machine::AxisPosition slides;
+    slides.linear = d_.position_.linear;
+    const machine::MachineModel& model = d_.model_;
+    const Vec3 moved =
+        machine::poseAt(model, slides).carried(model, model.spindleCarrier).translation();
+    const Vec3 still = machine::poseAt(model, machine::AxisPosition{})
+                           .carried(model, model.spindleCarrier)
+                           .translation();
+    return Vec3(it->second.tip + moved - still);
+}
+
+std::optional<Vec3> TurretPreviewProbe::workPoint() const {
+    const auto it = d_.held_.find(d_.station_);
+    const std::optional<Vec3>& at =
+        it != d_.held_.end() && !it->second.across ? d_.workCentre_ : d_.workEdge_;
+    if (!d_.machine_ || !at) {
+        return std::nullopt;
+    }
+    return Vec3(machine::poseAt(d_.model_, d_.position_).carried(d_.model_, d_.mount_.carrier) *
+                d_.mount_.wcs * *at);
+}
+
+// -- SimulationPanel --------------------------------------------------------------------------
+
+void SimulationPanelProbe::play() {
+    if (!d_.playTimer_->isActive()) {
+        d_.togglePlay();
+    }
+}
+
+void SimulationPanelProbe::pause() {
+    if (d_.playTimer_->isActive()) {
+        d_.togglePlay();
+    }
+}
+
+bool SimulationPanelProbe::playing() const {
+    return d_.playTimer_->isActive();
+}
+
+std::pair<int, std::size_t> SimulationPanelProbe::position() const {
+    return {d_.opCombo_->currentIndex(),
+            static_cast<std::size_t>(std::max(0, d_.slider_->value()))};
+}
+
+int SimulationPanelProbe::frameCount() const {
+    return d_.frameCount_;
+}
+
+void SimulationPanelProbe::resetFrameCount() {
+    d_.frameCount_ = 0;
+}
+
+void SimulationPanelProbe::setTrailLengthMm(double mm) {
+    d_.trailLength_->setValue(mm / (d_.unit_ == LengthUnit::Inch ? 25.4 : 1.0));
+}
+
+double SimulationPanelProbe::simulationProgress() const {
+    return d_.simRunning_ && d_.simProgress_ ? d_.simProgress_->load() : 0.0;
+}
+
+bool SimulationPanelProbe::hasSimulation() const {
+    return static_cast<bool>(d_.sim_);
+}
+
+void SimulationPanelProbe::setMachinePartShown(const std::string& name, bool shown) {
+    if (!d_.sim_ || !d_.sim_->machine) {
+        return;
+    }
+    d_.partShown_[d_.sim_->machine->id][name] = shown;
+    d_.rebuildPartList();
+    d_.requestFrame();
+}
+
+// -- ToolLibraryDialog ------------------------------------------------------------------------
+
+void ToolLibraryDialogProbe::showHolderTab() {
+    d_.lists_->setCurrentIndex(1);
+}
+
+bool ToolLibraryDialogProbe::selectToolNumber(int number) {
+    for (int r = 0; r < static_cast<int>(d_.lib_.tools.size()); ++r) {
+        if (d_.lib_.tools[static_cast<std::size_t>(r)].number == number &&
+            !d_.table_->isRowHidden(r)) {
+            d_.selectRow(r);
+            return true;
+        }
+    }
+    return false;
+}
+
+// -- PropertyPanel ----------------------------------------------------------------------------
+
+int PropertyPanelProbe::turretStation() const {
+    return d_.turretStation_;
+}
+
+} // namespace ocam::gui::test

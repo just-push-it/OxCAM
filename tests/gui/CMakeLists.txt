@@ -9,6 +9,8 @@ ocam_add_executable(oxcam-gui-test
         main.cpp
         HolderEditorCheck.cpp
         HolderEditorCheck.hpp
+        probes/Probes.cpp
+        probes/Probes.hpp
     DEPS
         oxcam_gui_lib)
 ocam_add_memory_cap(oxcam-gui-test 0)
@@ -331,7 +333,7 @@ add_test(NAME gui.lathe_machine_turret_edit
 # Tools and blocks put on the turret's stations through the lists' pop-ups, on a turret whose
 # odd stations take milling units only (DL-0068).
 add_test(NAME gui.lathe_machine_station_tools
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-lathe_machine_station_tools
             --fittings-folder ${PROJECT_BINARY_DIR}/station-tools-library
             --smoke-test ${OCAM_FIXTURE_DIR}/turret_project.ocam --select-setup
             --station-tools-test
@@ -341,7 +343,7 @@ set_tests_properties(gui.lathe_machine_station_tools PROPERTIES LABELS gui TIMEO
 # The turret preview beside the setup page: opened from the turret section, following the
 # row chosen in the table and the project, the station's tool brought to the work.
 add_test(NAME gui.turret_preview
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/turret-preview-settings
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-turret_preview
             --fittings-folder ${PROJECT_BINARY_DIR}/turret-preview-library
             --smoke-test ${OCAM_FIXTURE_DIR}/turret_project.ocam --select-setup
             --turret-preview-test
@@ -352,7 +354,7 @@ set_tests_properties(gui.turret_preview PROPERTIES LABELS gui TIMEOUT 300
 # blocks..., Manage centres...), the page rebuilt after them: a machine used from there; then,
 # in a run of its own (the machine library opens once a run), each library closed.
 add_test(NAME gui.setup_machine_list
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/setup-machine-list-settings
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-setup_machine_list
             --fittings-folder ${PROJECT_BINARY_DIR}/setup-machine-list-library
             --smoke-test ${OCAM_FIXTURE_DIR}/turret_project.ocam --select-setup
             --setup-machine-list-test
@@ -360,7 +362,7 @@ add_test(NAME gui.setup_machine_list
 set_tests_properties(gui.setup_machine_list PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "setup machine list test: all ok")
 add_test(NAME gui.setup_machine_list_close
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/setup-machine-list-close-settings
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-setup_machine_list_close
             --fittings-folder ${PROJECT_BINARY_DIR}/setup-machine-list-close-library
             --smoke-test ${OCAM_FIXTURE_DIR}/turret_project.ocam --select-setup
             --setup-machine-list-test --setup-machine-list-close
@@ -370,7 +372,7 @@ set_tests_properties(gui.setup_machine_list_close PROPERTIES LABELS gui TIMEOUT 
 # The libraries' Show built-ins box (machines, turret blocks and centres, posts), in throwaway
 # libraries with settings of its own.
 add_test(NAME gui.show_builtins
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/show-builtins-settings
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-show_builtins
             --show-builtins-test ${OCAM_FIXTURE_DIR}/turret_project.ocam
             --screenshot-window ${PROJECT_BINARY_DIR}/show_builtins.png)
 set_tests_properties(gui.show_builtins PROPERTIES LABELS gui TIMEOUT 300
@@ -393,7 +395,7 @@ set_tests_properties(gui.jaws_setup PROPERTIES LABELS gui TIMEOUT 300
 # The workholding dialog (DL-0078), its library a folder of the build's own (the test writes
 # the same file into it each run).
 add_test(NAME gui.workholding_setup
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding_setup
             --workholding-folder ${PROJECT_BINARY_DIR}/workholding-setup-library
             --smoke-test ${OCAM_FIXTURE_DIR}/chuck_project.ocam --select-setup
             --workholding-setup-test
@@ -493,7 +495,7 @@ add_test(NAME gui.lathe_machine_blocks
             --smoke-test ${OCAM_FIXTURE_DIR}/turret_blocks_project.ocam --sim-position 0:20
             --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_machine_blocks.png)
 add_test(NAME gui.fittings_edit
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-fittings_edit
             --fittings-edit-test ${PROJECT_SOURCE_DIR}/data/fittings/axial-block.step)
 add_test(NAME gui.fittings_block_on_lathe
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
@@ -582,12 +584,13 @@ set_tests_properties(gui.machine_axis_pick_edge PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "circular edge of 'rotary table' \\(radius 210\\.00 mm\\): pivot \\(0\\.0, 0\\.0, 0\\.0\\), direction \\(0\\.0, 0\\.0, 1\\.0\\)")
 # The library lists the test vise (vise.ocamhold among the fixtures) and edits it.
 add_test(NAME gui.workholding_library
-    COMMAND oxcam-gui-test --workholding-folder ${OCAM_FIXTURE_DIR}
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding_library
+            --workholding-folder ${OCAM_FIXTURE_DIR}
             --screenshot-workholding ${PROJECT_BINARY_DIR}/workholding_library.png)
 set_tests_properties(gui.workholding_library PROPERTIES LABELS gui TIMEOUT 60)
 # The editor makes a template of a multi-body STEP file (every body a part) and picks a datum.
 add_test(NAME gui.workholding_editor
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding_editor
             --workholding-folder ${PROJECT_BINARY_DIR}/test-workholding-library
             --screenshot-workholding ${PROJECT_BINARY_DIR}/workholding_editor.png
             --workholding-step ${OCAM_FIXTURE_DIR}/dovetail_assembly.step)
@@ -601,7 +604,7 @@ set_tests_properties(gui.workholding_wizard PROPERTIES LABELS gui TIMEOUT 60)
 # A vise drawn Y-up: the wizard's up is the model's +Y; saved with up +X the editor warns and
 # draws up sideways; the jaw tops' direction, or a pick on them, puts it right.
 add_test(NAME gui.workholding_up
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding_up
             --workholding-folder ${PROJECT_BINARY_DIR}/workholding-up-library
             --workholding-up-test ${PROJECT_BINARY_DIR}/workholding_up.png
             --workholding-step ${OCAM_FIXTURE_DIR}/selfcentring_yup_assembly.step)
@@ -621,13 +624,15 @@ add_test(NAME gui.workholding_wizard_parts
 set_tests_properties(gui.workholding_wizard_parts PROPERTIES LABELS gui TIMEOUT 60)
 # A setup with a vise template: the vise shows, the setup page shows its jaws.
 add_test(NAME gui.smoke_test_workholding
-    COMMAND oxcam-gui-test --workholding-folder ${OCAM_FIXTURE_DIR}
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-smoke_test_workholding
+            --workholding-folder ${OCAM_FIXTURE_DIR}
             --smoke-test ${OCAM_FIXTURE_DIR}/vise_project.ocam --select-setup
             --screenshot-window ${PROJECT_BINARY_DIR}/vise_project.png)
 set_tests_properties(gui.smoke_test_workholding PROPERTIES LABELS gui TIMEOUT 120)
 # The WCS origin kept at the vise's mount datum: the setup page shows it, its fields locked.
 add_test(NAME gui.smoke_test_workholding_origin
-    COMMAND oxcam-gui-test --workholding-folder ${OCAM_FIXTURE_DIR}
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-smoke_test_workholding_origin
+            --workholding-folder ${OCAM_FIXTURE_DIR}
             --smoke-test ${OCAM_FIXTURE_DIR}/vise_origin_project.ocam --select-setup
             --screenshot-window ${PROJECT_BINARY_DIR}/vise_origin_project.png)
 set_tests_properties(gui.smoke_test_workholding_origin PROPERTIES LABELS gui TIMEOUT 120)

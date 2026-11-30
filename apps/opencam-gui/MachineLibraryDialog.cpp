@@ -22,9 +22,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
-#include <QDir>
 #include <QDoubleSpinBox>
-#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -38,11 +36,9 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
-#include <QPainter>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
-#include <QScrollBar>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
@@ -2462,71 +2458,6 @@ void MachineLibraryDialog::selectScenePart(int index) {
     }
 }
 
-void MachineLibraryDialog::selectPartByName(const std::string& name) {
-    for (int r = 0; r < parts_->rowCount(); ++r) {
-        if (parts_->item(r, 0) && ss(parts_->item(r, 0)->text()) == name) {
-            selectScenePart(r);
-            return;
-        }
-    }
-    for (int r = 0; r < components_->rowCount(); ++r) {
-        if (components_->item(r, 0) && ss(components_->item(r, 0)->text()) == name) {
-            selectScenePart(static_cast<int>(partData_.size()) + r);
-            return;
-        }
-    }
-}
-
-std::string MachineLibraryDialog::selectedPartName() const {
-    const std::vector<int> rows = selectedPartRows();
-    if (!rows.empty() && parts_->item(rows.front(), 0)) {
-        return ss(parts_->item(rows.front(), 0)->text());
-    }
-    for (const QModelIndex& index : components_->selectionModel()->selectedIndexes()) {
-        if (const QTableWidgetItem* item = components_->item(index.row(), 0)) {
-            return ss(item->text());
-        }
-    }
-    return {};
-}
-
-void MachineLibraryDialog::chooseStanding(const QString& up, const QString& front) {
-    standUp_->setCurrentIndex(std::max(0, standUp_->findText(up)));
-    standFront_->setCurrentIndex(std::max(0, standFront_->findText(front)));
-}
-
-std::string MachineLibraryDialog::standingReport() {
-    updatePreview();
-    const Vec3 up = preview_->viewUp();
-    const machine::Machine m = editedMachine();
-    const auto name = [](machine::AxisSense a) {
-        return QString::fromLatin1(machine::toString(a).data(),
-                                   static_cast<qsizetype>(machine::toString(a).size()));
-    };
-    return QStringLiteral("stands: %1 up, front %2; preview up (%3, %4, %5); cube axes right, "
-                          "back, up: %6%7")
-        .arg(name(m.standing().up), name(m.standing().front))
-        .arg(up.x(), 0, 'f', 2)
-        .arg(up.y(), 0, 'f', 2)
-        .arg(up.z(), 0, 'f', 2)
-        .arg(preview_->cubeAxes(),
-             m.orientation ? QString() : QStringLiteral(" (as its kinematics)"))
-        .toStdString();
-}
-
-QSize MachineLibraryDialog::previewSize() const {
-    return preview_->size();
-}
-
-std::string MachineLibraryDialog::pickPreview(const QPoint& position) {
-    updatePreview();
-    parts_->clearSelection();
-    components_->clearSelection();
-    preview_->pickAt(position);
-    updatePreview(); // the picked part in the highlight colour
-    return selectedPartName();
-}
-
 namespace {
 
 QString vecText(const Vec3& v) {
@@ -2790,68 +2721,6 @@ void MachineLibraryDialog::applyAxisLine(int row, const geom3d::AxisLine& line,
                      .arg(qs(name), from, vecText(line.point), vecText(*direction)));
     markDirty();
     schedulePreview();
-}
-
-std::string MachineLibraryDialog::pickGaugeAt(const Vec3& round, const Vec3& seat) {
-    startGaugePick();
-    updatePreview();
-    preview_->pickAt(preview_->widgetPoint(round));
-    // The seat faces down: look from below at what is shown.
-    preview_->snapView(V3d_Zneg, false);
-    const AxisPick step = axisPick_;
-    isolateSelected();
-    axisPick_ = step;
-    updatePreview();
-    preview_->pickAt(preview_->widgetPoint(seat));
-    updatePreview();
-    return ss(pickNote_->text());
-}
-
-std::string MachineLibraryDialog::pickAxisAt(const std::string& axis, const Vec3& point) {
-    for (int r = 0; r < modelAxes_->rowCount(); ++r) {
-        if (comboData(qobject_cast<QComboBox*>(modelAxes_->cellWidget(r, kAxisName))) == axis) {
-            modelAxes_->setCurrentCell(r, kAxisName);
-            break;
-        }
-    }
-    startAxisPick(AxisPick::Face);
-    updatePreview();
-    preview_->pickAt(preview_->widgetPoint(point));
-    updatePreview();
-    return ss(pickNote_->text());
-}
-
-void MachineLibraryDialog::showModelSection() {
-    if (scroll_ && modelBox_) {
-        scroll_->ensureWidgetVisible(modelBox_, 0, 0);
-        scroll_->verticalScrollBar()->setValue(modelBox_->y());
-    }
-}
-
-void MachineLibraryDialog::jogPreview(const std::string& axis, double value) {
-    updatePreview();
-    if (const auto it = jog_.find(axis); it != jog_.end()) {
-        it->second->setValue(static_cast<int>(std::lround(value)));
-    }
-    updatePreview();
-}
-
-QImage MachineLibraryDialog::snapshot() {
-    QImage image = grab().toImage();
-    if (!preview_) {
-        return image;
-    }
-    const QString file = QDir::temp().filePath(QStringLiteral("oxcam-machine-preview.png"));
-    if (preview_->dumpImage(file)) {
-        const QImage view(file);
-        QPainter painter(&image);
-        const qreal ratio = image.devicePixelRatio();
-        const QPoint at = preview_->mapTo(this, QPoint(0, 0));
-        painter.drawImage(QRectF(at.x(), at.y(), preview_->width(), preview_->height()), view);
-        Q_UNUSED(ratio);
-        QFile::remove(file);
-    }
-    return image;
 }
 
 } // namespace ocam::gui

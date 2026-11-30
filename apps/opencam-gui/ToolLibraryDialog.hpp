@@ -40,8 +40,13 @@ namespace ocam::gui {
 class LengthSpinBox;
 class ToolProfileView;
 
+namespace test {
+class ToolLibraryDialogProbe;
+}
+
 class ToolLibraryDialog : public QDialog {
     Q_OBJECT
+    friend class test::ToolLibraryDialogProbe;
 
 public:
     enum class Mode { LibraryFile, ProjectTools };
@@ -79,10 +84,6 @@ public:
     /// Adds a holder made from a STEP model, after the import dialog; false when cancelled or
     /// the file cannot be read.
     bool importHolder(const QString& path);
-    /// Shows the holders tab.
-    void showHolderTab();
-    /// Selects the tool numbered `number` (when the filters show it); false when there is none.
-    bool selectToolNumber(int number);
     /// Sets the tool list's filters.
     void setToolFilter(const tooling::ToolFilter& filter);
     /// The filters the tool list shows.

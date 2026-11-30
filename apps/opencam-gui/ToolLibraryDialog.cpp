@@ -737,16 +737,6 @@ std::vector<int> ToolLibraryDialog::selectedToolRows() const {
     return {rows.begin(), rows.end()};
 }
 
-bool ToolLibraryDialog::selectToolNumber(int number) {
-    for (int r = 0; r < static_cast<int>(lib_.tools.size()); ++r) {
-        if (lib_.tools[static_cast<std::size_t>(r)].number == number && !table_->isRowHidden(r)) {
-            selectRow(r);
-            return true;
-        }
-    }
-    return false;
-}
-
 void ToolLibraryDialog::refreshCurrentRow() {
     const tooling::Tool* t = currentTool();
     if (!t) {
@@ -1747,10 +1737,6 @@ tooling::Holder* ToolLibraryDialog::currentHolder() {
         return nullptr;
     }
     return &lib_.holders[static_cast<std::size_t>(currentHolder_)];
-}
-
-void ToolLibraryDialog::showHolderTab() {
-    lists_->setCurrentIndex(1);
 }
 
 void ToolLibraryDialog::showHolders(bool on) {

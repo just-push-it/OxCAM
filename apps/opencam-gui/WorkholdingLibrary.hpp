@@ -21,8 +21,6 @@ public:
     /// The library folder (created on demand). Settings key "workholdingLibraryFolder"
     /// overrides the default <app data>/workholding.
     static std::filesystem::path folder();
-    /// Uses `folder` instead of the settings' or the default one (test hooks); empty clears it.
-    static void setFolderOverride(std::filesystem::path folder);
 
     struct Entry {
         document::WorkholdingPackage package;

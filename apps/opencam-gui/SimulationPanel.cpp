@@ -1464,15 +1464,6 @@ void SimulationPanel::rebuildPartList() {
     }
 }
 
-void SimulationPanel::setMachinePartShown(const std::string& name, bool shown) {
-    if (!sim_ || !sim_->machine) {
-        return;
-    }
-    partShown_[sim_->machine->id][name] = shown;
-    rebuildPartList();
-    requestFrame();
-}
-
 std::pair<Vec3, Vec3> SimulationPanel::toolPose(const Position& at) const {
     const auto& op = sim_->operations[static_cast<std::size_t>(at.op)];
     const auto& tips = startTips_[static_cast<std::size_t>(at.op)];
@@ -1573,26 +1564,6 @@ void SimulationPanel::updateMoveLabel() {
         return;
     }
     moveLabel_->setText(sim_ ? tr("%1 of %2").arg(slider_->value()).arg(movesOf(op)) : QString());
-}
-
-void SimulationPanel::play() {
-    if (!playTimer_->isActive()) {
-        togglePlay();
-    }
-}
-
-void SimulationPanel::pause() {
-    if (playTimer_->isActive()) {
-        togglePlay();
-    }
-}
-
-bool SimulationPanel::playing() const {
-    return playTimer_->isActive();
-}
-
-std::pair<int, std::size_t> SimulationPanel::position() const {
-    return {opCombo_->currentIndex(), static_cast<std::size_t>(std::max(0, slider_->value()))};
 }
 
 void SimulationPanel::togglePlay() {
@@ -2141,10 +2112,6 @@ void SimulationPanel::updateStatus() {
         text += tr("\nThe project changed: simulate again to update.");
     }
     status_->setText(text);
-}
-
-void SimulationPanel::setTrailLengthMm(double mm) {
-    trailLength_->setValue(mm / (unit_ == LengthUnit::Inch ? 25.4 : 1.0));
 }
 
 void SimulationPanel::setDisplayUnit(LengthUnit unit) {

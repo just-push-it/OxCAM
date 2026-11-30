@@ -222,7 +222,6 @@ void OcctView::ensureViewer() {
 
     window_ = new Aspect_NeutralWindow();
     window_->SetNativeHandle(toDrawable(winId()));
-    drawnInto_ = static_cast<std::uintptr_t>(winId());
     updateWindowSize();
 
     view_ = viewer_->CreateView();
@@ -1205,35 +1204,6 @@ void OcctView::labelCube() {
     }
 }
 
-QString OcctView::cubeAxes() const {
-    const auto* cube = dynamic_cast<const AIS_ViewCube*>(viewCube_.get());
-    if (!cube) {
-        return {};
-    }
-    QStringList names;
-    for (const Prs3d_DatumParts part :
-         {Prs3d_DatumParts_XAxis, Prs3d_DatumParts_YAxis, Prs3d_DatumParts_ZAxis}) {
-        names << QString::fromUtf8(cube->AxisLabel(part).ToCString());
-    }
-    return names.join(QLatin1Char(' '));
-}
-
-Vec3 OcctView::viewDirection() const {
-    if (!view_) {
-        return Vec3::Zero();
-    }
-    const gp_Dir d = view_->Camera()->Direction();
-    return Vec3(d.X(), d.Y(), d.Z());
-}
-
-Vec3 OcctView::viewUp() const {
-    if (!view_) {
-        return Vec3::Zero();
-    }
-    const gp_Dir u = view_->Camera()->Up();
-    return Vec3(u.X(), u.Y(), u.Z());
-}
-
 void OcctView::lookFromWorld(const Vec3& eye) {
     const Mat3 world = reference_ * standing_;
     lookFrom(world * eye, world.col(2));
@@ -1284,22 +1254,6 @@ void OcctView::activateSelection(const occ::handle<AIS_Shape>& shape) {
                                      AIS_SelectionModesConcurrency_Multiple);
 }
 
-QString OcctView::pickAt(const QPoint& position, bool toggle) {
-    ensureViewer();
-    view_->Redraw();
-    const NCollection_Vec2<int> p = devicePoint(QPointF(position));
-    context_->MoveTo(p.x(), p.y(), view_, false);
-    context_->SelectDetected(toggle ? AIS_SelectionScheme_XOR : AIS_SelectionScheme_Replace);
-    context_->InitSelected();
-    if (emitMachinePick(context_)) {
-        return QStringLiteral("machine part");
-    }
-    if (!context_->MoreSelected() || !context_->HasSelectedShape()) {
-        return {};
-    }
-    return describe(context_->SelectedShape(), unit_);
-}
-
 void OcctView::setBusyText(const QString& text) {
     ensureViewer();
     if (text.isEmpty()) {
@@ -1332,20 +1286,6 @@ void OcctView::setBusyText(const QString& text) {
         context_->Redisplay(label, false);
     }
     requestRedraw();
-}
-
-int OcctView::hoverAt(const QPoint& position) {
-    ensureViewer();
-    UpdateMousePosition(devicePoint(QPointF(position)), Aspect_VKeyMouse_NONE,
-                        Aspect_VKeyFlags_NONE, false);
-    FlushViewEvents(context_, view_, true);
-    return static_cast<int>(hoverOwners_.size());
-}
-
-bool OcctView::dumpImage(const QString& path) {
-    ensureViewer();
-    view_->Redraw();
-    return view_->Dump(path.toUtf8().constData());
 }
 
 void OcctView::requestRedraw() {
@@ -1452,14 +1392,6 @@ bool OcctView::emitMachinePick(const occ::handle<AIS_InteractiveContext>& contex
     return true;
 }
 
-QPoint OcctView::widgetPoint(const Vec3& point) {
-    ensureViewer();
-    int x = 0, y = 0;
-    view_->Convert(point.x(), point.y(), point.z(), x, y);
-    const qreal ratio = devicePixelRatioF();
-    return QPoint(qRound(x / ratio), qRound(y / ratio));
-}
-
 void OcctView::OnSelectionChanged(const occ::handle<AIS_InteractiveContext>& context,
                                   const occ::handle<V3d_View>& /*view*/) {
     lastPick_.reset();
@@ -1475,7 +1407,11 @@ void OcctView::OnSelectionChanged(const occ::handle<AIS_InteractiveContext>& con
         emit selectionChanged(QString());
         return;
     }
-    emit selectionChanged(describe(context->SelectedShape(), unit_));
+    emit selectionChanged(describeSelected(context));
+}
+
+QString OcctView::describeSelected(const occ::handle<AIS_InteractiveContext>& context) const {
+    return describe(context->SelectedShape(), unit_);
 }
 
 } // namespace ocam::gui

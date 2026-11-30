@@ -40,8 +40,13 @@ namespace ocam::gui {
 class InFlightSimulations;
 struct StockSourceContext;
 
+namespace test {
+class SimulationPanelProbe;
+}
+
 class SimulationPanel : public QWidget {
     Q_OBJECT
+    friend class test::SimulationPanelProbe;
 
 public:
     using SnapshotFn = std::function<std::shared_ptr<const document::Document>()>;
@@ -88,20 +93,9 @@ public:
     void showFinal();
     /// Shows the stock after `move` moves of operation `op` (clamped).
     void showPosition(int op, std::size_t move);
-    /// Playback, as the play button starts and pauses it.
-    void play();
-    void pause();
-    bool playing() const;
-    /// The position shown on the controls: the operation and the moves done in it.
-    std::pair<int, std::size_t> position() const;
-    /// Stock frames shown since the count was reset (tests: playback moves on).
-    int frameCount() const noexcept { return frameCount_; }
-    void resetFrameCount() noexcept { frameCount_ = 0; }
 
     /// Unit of the lengths and volumes shown.
     void setDisplayUnit(LengthUnit unit);
-    /// The trail's length in millimetres (0: all of the operation), shown in the display unit.
-    void setTrailLengthMm(double mm);
     /// The colour of uncut material; the stock shown now is drawn again in it.
     void setStockColour(const QColor& colour);
     /// The simulation dock was shown or hidden: the simulation leaves the 3D view (kept) or comes
@@ -110,18 +104,9 @@ public:
 
     /// True while the simulation or a playback frame is being computed.
     bool busy() const noexcept { return simRunning_ || frameRunning_; }
-    /// How far the simulation running has got, 0 to 1 (0 when none runs).
-    double simulationProgress() const noexcept {
-        return simRunning_ && simProgress_ ? simProgress_->load() : 0.0;
-    }
-    bool hasSimulation() const noexcept { return static_cast<bool>(sim_); }
 
     /// While suppressed (picking geometry) the simulated stock leaves the view.
     void setSuppressed(bool suppressed);
-
-    /// Shows or hides a part of the simulated machine in the view for this session (it stays in
-    /// the collision checks). Parts start as their machine has them (ModelPart::shown).
-    void setMachinePartShown(const std::string& name, bool shown);
 
 signals:
     void simulationFinished(bool success);
