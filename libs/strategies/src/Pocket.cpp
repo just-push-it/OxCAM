@@ -1040,11 +1040,9 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
             // the part again and again (seven of 50 to 125 mm on the titanium part).
             const Vec2 here = b.position().head<2>();
             const auto distance = [&](const Item& candidate) {
-                double best = std::numeric_limits<double>::infinity();
-                for (const Vec2& q : candidate.piece.outer.discretize(0.5)) {
-                    best = std::min(best, (q - here).norm());
-                }
-                return best;
+                return candidate.piece.contains(here, tol)
+                           ? 0.0
+                           : geom2d::closestPoint(candidate.piece.outer, here).distance;
             };
             std::size_t nearest = n;
             double nearestDistance = distance(items[n]);

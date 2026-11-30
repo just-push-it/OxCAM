@@ -21,6 +21,11 @@ level's material, the air, links) so that:
 
 No feed or speed is changed (ADR-0004): engagement is controlled by the path's shape only.
 
+The entry into a closed area is the exception to 1: a helix or a ramp into solid stock cuts on
+all of the tool's front whatever its path (as in DL-0018 and DL-0031), at the ramp feed the user
+set for it and at the ramp angle's axial depth; the limit holds from its end. A plunge entry
+likewise, and nothing can follow it within the limit, so the area is then left and reported.
+
 ## Approach
 
 **The feed-direction field.** For a tool at P with material on its cutting side (the right when
@@ -145,9 +150,9 @@ field:
 **Entries (roll-in).** A trace starts on a front (below) at a tool position just clear of the
 material, heading along the front with the material on the cutting side: the initial condition of
 Jacsó et al., from which the field rolls the tool into the cut. The tool gets there along a
-quarter arc from the cleared side, tangent to the front there (radius r, else r/2, else r/4,
-the first that cuts nothing and stays in the allowed area; else none), at the lead feed; it is
-linked or lifted to the arc's start. The first version had no planned entry: the tool was put
+quarter arc from the cleared side, tangent to the front there (the lead radius, else half of it,
+the first that cuts nothing and stays in the allowed area; else none, and with a lead radius of 0
+none: see Leads and links), at the lead feed; it is linked or lifted to the arc's start. The first version had no planned entry: the tool was put
 near the front and the trace's rule (and a steering mode toward the nearest material) found the
 material, which drew loops wherever the material was behind the tool or was only a speck, and
 needed rules for how long to look, which starts to give up on, and when to retry them. The trace
@@ -261,7 +266,7 @@ corners, a boss filling the stock with thin bands, a triangular pocket with acut
 bosses 1.6 D apart, the same 1.3 D apart), each roughed and replayed on an independent 0.05 mm
 grid of the material a tool can touch at the level (the stock less the part as drawn, within the
 tool's radius of a position clear of it). The replay reads the engagement of every feed move at
-the level (after 2r from a helix or ramp) on a ring 0.1 mm outside the tool: films thinner than
+the level (after 2r from a helix or ramp, not after a link's feed down) on a ring 0.1 mm outside the tool: films thinner than
 that touch the tool but are no radial depth (read 0.025 mm out, they added up to 10° at a narrow
 gap), and stock the tool can never touch (behind the walls of an acute corner) is not on the
 replay's grid (read on a ring outside the tool it added up to 15° along walls). Checked: the
@@ -279,16 +284,19 @@ tangent links), constant this one:
 
 | Scenario (limit) | Largest | Over limit + 2° | Left [mm²] | Lifts | Estimate [s] |
 |---|---|---|---|---|---|
-| L boss (60.0°) | 70.5° / 59.5° | 17.1 / 0 mm | 0 / 0 | 19 / 18 | 124.2 / 97.1 |
-| Round boss by the side (60.0°) | 65° / 59.5° | 6.5 / 0 mm | 0 / 0 | 59 / 53 | 277.4 / 211.7 |
-| Square pocket (60.0°) | 79.5° / 60° | 29.7 / 0 mm | 0 / 0 | 3 / 7 | 87.1 / 85.6 |
-| Closed slot 2.1 D (66.4°) | 75° / 65.5° | 11.4 / 0 mm | 0 / 0 | 3 / 6 | 91.4 / 83.2 |
-| Pocket round an island (60.0°) | 67° / 60° | 55.9 / 0 mm | 107.4 / 0 | 4 / 6 | 102.6 / 159.4 |
-| Star (60.0°) | 74.5° / 59.5° | 68.3 / 0 mm | 0 / 0 | 71 / 24 | 257.3 / 165.9 |
-| Boss filling the stock (78.5°) | 76° / 76.5° | 0 / 0 mm | 0 / 0 | 3 / 3 | 36.4 / 28.3 |
-| Triangular pocket (60.0°) | 66.5° / 62° | 27.4 / 0 mm | 6.7 / 0 | 7 / 7 | 76.4 / 78.4 |
-| Two bosses 1.6 D apart (66.4°) | 92.5° / 65° | 22.2 / 0 mm | 0 / 0 | 8 / 13 | 125.1 / 118.8 |
-| Two bosses 1.3 D apart (66.4°) | 98° / 65.5° | 21.6 / 0 mm | 0 / 0 | 35 / 13 | 163.1 / 142.0 |
+| L boss (60.0°) | 71.5° / 59.5° | 19.7 / 0 mm | 0 / 0 | 19 / 17 | 125.9 / 97.8 |
+| Round boss by the side (60.0°) | 65° / 59.5° | 6.5 / 0 mm | 0 / 0 | 59 / 51 | 277.6 / 212.4 |
+| Square pocket (60.0°) | 79.5° / 60° | 29.7 / 0 mm | 0 / 0 | 3 / 7 | 104.8 / 100.1 |
+| Closed slot 2.1 D (66.4°) | 75° / 65.5° | 11.4 / 0 mm | 0 / 0 | 3 / 5 | 108.8 / 98.4 |
+| Pocket round an island (60.0°) | 67° / 60° | 55.9 / 0 mm | 107.4 / 0 | 4 / 6 | 120.4 / 183.0 |
+| Star (60.0°) | 74.5° / 59.5° | 72.7 / 0 mm | 0 / 0 | 71 / 24 | 259.1 / 166.2 |
+| Boss filling the stock (78.5°) | 76° / 76.5° | 0 / 0 mm | 0 / 0 | 3 / 3 | 36.7 / 28.3 |
+| Triangular pocket (60.0°) | 66.5° / 59° | 27.4 / 0 mm | 6.7 / 0 | 7 / 8 | 92.4 / 92.7 |
+| Two bosses 1.6 D apart (66.4°) | 92.5° / 65° | 22.5 / 0 mm | 0 / 0 | 8 / 11 | 126.2 / 119.4 |
+| Two bosses 1.3 D apart (66.4°) | 98° / 67° | 23.8 / 0 mm | 0 / 0 | 35 / 13 | 164.5 / 144.1 |
+
+(The replay now reads the moves after a link's feed down like any other, and times arcs and
+helix turns along their length: the closed areas' estimates rose by the helix's.)
 
 Where this clearing takes longer it is mostly doing what the traced one does not: the island's
 ring is taken in slices across it instead of overloading the tool or leaving 107 mm², the closed
@@ -316,8 +324,8 @@ The par given for the part is 80 s:
 
 | | Traced | Constant |
 |---|---|---|
-| Time | 92.7 s | 71.0 s |
-| Cutting / ways at depth / leads | 39.9 / 10.4 / 1.4 s | 32.1 / 14.8 / 3.7 s |
+| Time | 92.7 s | 71.2 s |
+| Cutting / ways at depth / leads | 39.9 / 10.4 / 1.4 s | 32.1 / 15.0 / 3.7 s |
 | Ramp / plunge / rapid | 13.7 / 19.7 / 7.6 s | 13.7 / 0.8 / 5.8 s |
 | Feed plunges over 2 mm | 11 (229 mm, 19.6 s) | 0 |
 | Full retracts / hops | 12 / 2 | 11 / 0 |

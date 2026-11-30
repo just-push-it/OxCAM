@@ -100,8 +100,10 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // 22: it chooses between a way at depth and a lift on time, comes down at rapid beside an entry,
 // and takes a level's pieces nearest first; 23: it tries a start before moving to it, enters
 // webs standing between two cuts, slices off what stops the wall pass, and reads the engagement
-// on finer cells at small stepovers
-inline constexpr int kToolpathRevision = 23;
+// on finer cells at small stepovers; 24: its short and cutting links stay in the area and out
+// of other levels' stock, a ramp entry ends with a lap at depth, a closed entry near the part
+// comes down from the near-part height
+inline constexpr int kToolpathRevision = 24;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

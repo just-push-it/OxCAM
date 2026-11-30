@@ -57,7 +57,8 @@ engagement measured on a raster of the stock (Dumitrache, Borangiu 2012). It fal
 high-risk category as the method above and is covered by the maintainer's decision only. No
 patent search was made for it (that is the review group's, per the patent review gate).
 **Before merge** the branch needs the `needs-patent-review` label and the review group's
-decision; before any release, counsel sign-off as stated above.
+decision; before any public release, the same gate as stated above (counsel sign-off, or a
+documented prior-art and claim review that closes this record). The addendum adds no stricter gate.
 
 ## Prior art
 

@@ -156,7 +156,24 @@ Metrics replay(const toolpath::Toolpath& tp, double z, const geom2d::Regions& ma
     double sinceEntry = std::numeric_limits<double>::infinity();
     for (std::size_t index = 0; index < tp.moves.size(); ++index) {
         const auto& m = tp.moves[index];
-        const double len3 = (m.end - from).norm();
+        // The move's length: an arc's (or a helix turn's) along it, not its chord.
+        double len3 = (m.end - from).norm();
+        if (m.isArc()) {
+            const Vec2 c = m.center.head<2>();
+            const double a0 = std::atan2(from.y() - c.y(), from.x() - c.x());
+            double a1 = std::atan2(m.end.y() - c.y(), m.end.x() - c.x());
+            if (m.kind == MoveKind::ArcCCW) {
+                while (a1 <= a0 + 1e-12) {
+                    a1 += 2.0 * kPi;
+                }
+            } else {
+                while (a1 >= a0 - 1e-12) {
+                    a1 -= 2.0 * kPi;
+                }
+            }
+            len3 =
+                std::hypot(std::abs(a1 - a0) * (from.head<2>() - c).norm(), m.end.z() - from.z());
+        }
         if (m.kind == MoveKind::Rapid) {
             out.time += len3 / (10000.0 / 60.0);
             if (m.end.z() > from.z() + 1e-6) {
@@ -167,9 +184,11 @@ Metrics replay(const toolpath::Toolpath& tp, double z, const geom2d::Regions& ma
                 }
             }
         } else if (m.feedRate > 0.0) {
-            out.time += len3 / m.feedRate; // arcs approximated by chords (a slight underestimate)
+            out.time += len3 / m.feedRate;
         }
-        if (m.feedClass == FeedClass::Plunge || m.feedClass == FeedClass::Ramp) {
+        // Only the helix or ramp into a closed area is not held to the limit (DL-0093): the
+        // moves after a link's feed down are read like any other.
+        if (m.feedClass == FeedClass::Ramp) {
             sinceEntry = 0.0;
         }
         const bool atZ = std::abs(from.z() - z) < 1e-6 && std::abs(m.end.z() - z) < 1e-6;
