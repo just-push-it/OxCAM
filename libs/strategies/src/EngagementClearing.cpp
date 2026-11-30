@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Constant-engagement clearing of one Z level (experimental, DL-0093, IP-0004): the tool
+// Constant-engagement clearing of one Z level (DL-0093, IP-0004): the tool
 // follows the remaining material, each step taken in the direction furthest into the material
 // whose engagement stays within that of a straight cut one stepover wide (the feed-direction
 // field of constant-engagement offsetting, measured on a grid of the in-process material).
@@ -1261,12 +1261,17 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         cutPaths.clear();
     }
     report.uncut = remaining;
-    // What the traces could not take (reported, as for the traced clearing).
+    // What the traces could not take (reported).
     {
         Regions left =
             geom2d::intersect(remaining, geom2d::offset(whole, r - 2.0 * cell, clip), clip);
         left = geom2d::offset(geom2d::offset(left, -cell, clip), cell, clip);
         for (const Region& piece : left) {
+            // A closed area no entry fits in is left without a word (the tool was the user's
+            // choice), as `noEntry` says.
+            if (report.noEntry && piece.contains(*report.noEntry, tol)) {
+                continue;
+            }
             if (piece.area() > 0.5 * r * r) {
                 report.leftover.push_back(geom2d::interiorPoint(piece, tol));
                 report.leftoverArea += piece.area();

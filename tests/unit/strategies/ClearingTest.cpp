@@ -6,7 +6,6 @@
 
 #include "Clearing.hpp"
 
-#include "MedialAxis.hpp"
 #include "StrategyTestUtil.hpp"
 
 #include <ocam/geom3d/Mesh.hpp>
@@ -515,6 +514,7 @@ TEST_CASE("Z-level roughing: no room for a helix, the order of areas", "[strateg
         Harness hs(tooling::makeFlatEndMill(1, 6.35, 25.0, 60.0));
         const geom2d::Regions stock = box(-15, -15, 15, 15);
         const auto tp = zLevelRough(plate, stock, 10.0, 0.0, p, hs.context());
+        INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
         CHECK(tp.warnings.empty()); // left without a word: the tool was the user's choice
         CHECK(std::none_of(tp.moves.begin(), tp.moves.end(), [](const toolpath::Move& m) {
             return m.feedClass == FeedClass::Plunge || m.feedClass == FeedClass::Cut;
@@ -567,48 +567,6 @@ TEST_CASE("Z-level roughing: no room for a helix, the order of areas", "[strateg
     }
 }
 
-TEST_CASE("the medial axis of simple areas", "[strategies][clearing][medial]") {
-    SECTION("a long rectangle: one branch along the middle at half the width") {
-        const MedialGraph g = medialAxis(box(-20, -5, 20, 5), 0.1, 0.3, 0.15, 1e-3);
-        REQUIRE_FALSE(g.empty());
-        // The longest branch runs along y = 0 with radius 5 (the corner spurs are short).
-        const auto longest =
-            std::max_element(g.edges.begin(), g.edges.end(),
-                             [](const MedialGraph::Edge& a, const MedialGraph::Edge& b) {
-                                 return a.length < b.length;
-                             });
-        CHECK(longest->length > 25.0);
-        for (std::size_t i = 0; i < longest->points.size(); ++i) {
-            if (std::abs(longest->points[i].x()) < 12.0) {
-                CHECK(std::abs(longest->points[i].y()) < 0.11);
-                CHECK(longest->radii[i] == Approx(5.0).margin(0.11));
-            }
-        }
-    }
-    SECTION("a disc: its centre, at its radius") {
-        const MedialGraph g =
-            medialAxis({{geom2d::Polyline::circle({3, -2}, 8.0), {}}}, 0.1, 0.3, 0.15, 1e-3);
-        double best = 0.0;
-        Vec2 at = Vec2::Zero();
-        for (const MedialGraph::Node& n : g.nodes) {
-            if (n.radius > best) {
-                best = n.radius;
-                at = n.p;
-            }
-        }
-        for (const MedialGraph::Edge& e : g.edges) {
-            for (std::size_t i = 0; i < e.points.size(); ++i) {
-                if (e.radii[i] > best) {
-                    best = e.radii[i];
-                    at = e.points[i];
-                }
-            }
-        }
-        CHECK(best == Approx(8.0).margin(0.15));
-        CHECK((at - Vec2(3, -2)).norm() < 0.2);
-    }
-}
-
 TEST_CASE("Z-level roughing keeps the engagement within the limit",
           "[strategies][clearing][medial]") {
     Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
@@ -628,7 +586,7 @@ TEST_CASE("Z-level roughing keeps the engagement within the limit",
         });
     };
 
-    SECTION("a square pocket, entered by a helix, spiralled out and circled") {
+    SECTION("a square pocket, entered by a helix") {
         const auto plate = heightMesh(
             [](double x, double y) {
                 return std::abs(x) <= 12.0 && std::abs(y) <= 12.0 ? -2.0 : 10.0;
@@ -648,7 +606,7 @@ TEST_CASE("Z-level roughing keeps the engagement within the limit",
         CHECK(rp.largest <= limit);
         CHECK(rp.leftover < 16.0);
     }
-    SECTION("a narrow closed slot at 0.8 D: circles along it, joined by tangents") {
+    SECTION("a narrow closed slot at 0.8 D") {
         const auto plate = heightMesh(
             [](double x, double y) {
                 return std::abs(x) <= 20.0 && std::abs(y) <= 6.35 ? -2.0 : 10.0;
@@ -666,20 +624,12 @@ TEST_CASE("Z-level roughing keeps the engagement within the limit",
         const Replay rp = replay(tp, 5.0, 5.0, material, {Vec2(-20, -6.35), Vec2(20, 6.35)}, 3.175);
         INFO("largest at " << rp.at.transpose() << " on move " << rp.move << ", left "
                            << rp.leftover << " mm2, idle " << rp.idle << " mm");
-        // The backs of the circles, in the slot already cut, are crossed straight (189 mm of
-        // cutting moves in air before, 95 after).
+        // Little cutting in air along the slot already cut.
         CHECK(rp.idle < 130.0);
         CHECK(rp.largest <= engagementAngle(0.8 * 6.35 + 0.3, 3.175) + 0.15);
         CHECK(rp.leftover < 14.0);
-        // The circles (the wall pass's corner arcs are small) are centred on the slot's axis.
-        for (const toolpath::Move& m : tp.moves) {
-            if (m.feedClass == FeedClass::Cut && m.isArc() && std::abs(m.end.z() - 5.0) < 1e-6 &&
-                (m.end - m.center).head<2>().norm() > 2.0) {
-                CHECK(std::abs(m.center.y()) < 0.8);
-            }
-        }
     }
-    SECTION("rest roughing: a level under one this operation cut crosses the circles' backs") {
+    SECTION("rest roughing: a level under one this operation cut") {
         // The in-process stock is the whole block at every height: what stands over the lower
         // level is what the upper level of this operation did not cut, not the stock before it.
         // (Taken from the stock alone, the slot was all under material, no link at depth was
@@ -713,47 +663,7 @@ TEST_CASE("Z-level roughing keeps the engagement within the limit",
         CHECK(rp.idle < plain.idle + 10.0);
         CHECK(rp.largest <= engagementAngle(0.8 * 6.35 + 0.3, 3.175) + 0.15);
     }
-    SECTION("the lines across the circles' backs rise by the link lift") {
-        const auto plate = heightMesh(
-            [](double x, double y) {
-                return std::abs(x) <= 20.0 && std::abs(y) <= 6.35 ? -2.0 : 10.0;
-            },
-            -26, 26, -14, 14, 260, -1);
-        Harness hs(tooling::makeFlatEndMill(1, 6.35, 25.0, 60.0));
-        ZLevelRoughParams ps = p;
-        ps.stepoverRatio = 0.8;
-        const geom2d::Regions stock = box(-26, -14, 26, 14);
-        const auto atDepthLinks = [](const toolpath::Toolpath& tp, double z) {
-            return std::count_if(tp.moves.begin(), tp.moves.end(), [&](const toolpath::Move& m) {
-                return m.feedClass == FeedClass::Link && std::abs(m.end.z() - z) < 1e-6;
-            });
-        };
-        const auto flat = zLevelRough(plate, stock, 10.0, 0.0, ps, hs.context());
-        CHECK(atDepthLinks(flat, 5.1) == 0);
-        ps.linkLift = 0.1;
-        const auto tp = zLevelRough(plate, stock, 10.0, 0.0, ps, hs.context());
-        INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
-        CHECK(tp.warnings.empty());
-        // Each crossing at z = 5 goes up to 5.1, and every move up there comes back down to 5:
-        // nothing else changes height.
-        CHECK(atDepthLinks(tp, 5.1) > 5);
-        for (std::size_t i = 0; i + 1 < tp.moves.size(); ++i) {
-            const toolpath::Move& m = tp.moves[i];
-            if (std::abs(m.end.z() - 5.1) < 1e-6 && m.feedClass == FeedClass::Link) {
-                const toolpath::Move& next = tp.moves[i + 1];
-                CHECK(next.feedClass == FeedClass::Link);
-                CHECK((std::abs(next.end.z() - 5.0) < 1e-6 || std::abs(next.end.z() - 5.1) < 1e-6));
-            }
-        }
-        // The cutting is the same: only the crossings are lifted.
-        const geom2d::Regions material = box(-19.65, -6.0, 19.65, 6.0);
-        const Replay rp = replay(tp, 5.0, 5.0, material, {Vec2(-20, -6.35), Vec2(20, 6.35)}, 3.175);
-        INFO("largest at " << rp.at.transpose() << " on move " << rp.move << ", left "
-                           << rp.leftover << " mm2");
-        CHECK(rp.largest <= engagementAngle(0.8 * 6.35 + 0.3, 3.175) + 0.15);
-        CHECK(rp.leftover < 14.0);
-    }
-    SECTION("an L-shaped boss in square stock is traced (open area), or circled when asked") {
+    SECTION("an L-shaped boss in square stock: from the air, no entry ramp") {
         const auto boss = heightMesh(
             [](double x, double y) {
                 const bool inL = (x >= -10 && x <= 10 && y >= -10 && y <= 0) ||
@@ -784,25 +694,6 @@ TEST_CASE("Z-level roughing keeps the engagement within the limit",
             INFO("largest at " << rp.at.transpose() << " on move " << rp.move);
             CHECK(rp.largest <= limit);
             CHECK(rp.leftover < 6.0);
-        }
-        {
-            ZLevelRoughParams po = p;
-            po.medialOpenAreas = true;
-            const auto tp = zLevelRough(boss, stock, 10.0, 0.0, po, h.context());
-            INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
-            CHECK(tp.warnings.empty());
-            CHECK(std::any_of(tp.moves.begin(), tp.moves.end(), [](const toolpath::Move& m) {
-                return m.feedClass == FeedClass::Ramp && m.isArc();
-            }));
-            const Replay rp = replay(tp, 5.0, 5.0, material, {Vec2(-18, -18), Vec2(18, 18)}, r);
-            INFO("largest at " << rp.at.transpose() << " on move " << rp.move << ", left "
-                               << rp.leftover << " mm2, idle " << rp.idle << " mm");
-            // Out of material the tool crosses straight to where it meets material again,
-            // instead of going round the circles through the air outside the stock (1704 mm
-            // of cutting moves in air before, 394 after).
-            CHECK(rp.idle < 600.0);
-            CHECK(rp.largest <= limit);
-            CHECK(rp.leftover < 25.0);
         }
     }
     SECTION("a round boss next to the stock's side: the passes along the side flow round it") {

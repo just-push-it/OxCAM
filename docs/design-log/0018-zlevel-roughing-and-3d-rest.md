@@ -1,9 +1,10 @@
 # DL-0018: Z-level roughing and 3D rest machining
 
-- **Status:** implemented (phase 7). Rest variants are off by default. Closed areas are
-  cleared on the circles of the medial axis now ([DL-0031](0031-medial-axis-clearing.md)); the
-  traced clearing below clears open areas only (its helix entry into closed areas was
-  removed), and the "clearing" choice went: the engagement limit is always kept.
+- **Status:** implemented (phase 7). Rest variants are off by default. Each level is cleared at
+  constant engagement now ([DL-0093](0093-constant-engagement-clearing.md)): the traced
+  clearing below and the medial circles of [DL-0031](0031-medial-axis-clearing.md) that
+  replaced it in closed areas were removed (2026-11-30). The level planning, rest material,
+  links and order described here are still the operation's.
 - **Module:** libs/strategies (`zLevelRough`), libs/sim (`excessRegions`, exact sloped sweeps),
   libs/document (`zlevel_rough`, `parallel3d` rest mode)
 - **Patent gate:** Z-level roughing is low risk (offset pocketing per level). The rest variants

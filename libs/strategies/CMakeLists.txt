@@ -13,8 +13,6 @@ ocam_add_library(strategies
         src/EdgeBreak.cpp
         src/Clearing.cpp
         src/EngagementClearing.cpp
-        src/Medial.cpp
-        src/MedialAxis.cpp
         src/Contour.cpp
         src/Drill.cpp
         src/Facing.cpp

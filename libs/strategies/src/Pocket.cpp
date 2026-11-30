@@ -1034,7 +1034,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     };
     for (std::size_t n = 0; n < items.size(); ++n) {
         ctx.cancel.throwIfCancelled();
-        if (zp.constantEngagement && n > 0) {
+        if (n > 0) {
             // Among the pieces of this level still to cut, the nearest to the tool next: in the
             // order the pieces happened to come, the rapids between a level's pieces crossed
             // the part again and again (seven of 50 to 125 mm on the titanium part).
@@ -1113,9 +1113,6 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         in.entry = zp.entry;
         in.rampAngle = zp.rampAngle;
         in.helixRadius = zp.helixRadius;
-        in.medialOpenAreas = zp.medialOpenAreas;
-        in.linkLift = zp.linkLift;
-        in.constantEngagement = zp.constantEngagement;
         in.leadRadius = zp.leadRadius;
         if (std::getenv("OCAM_CLEARING_DEBUG") != nullptr) {
             std::fprintf(
@@ -1123,8 +1120,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
                 z, plan.columnTop, geom2d::totalArea(material), item.piece.area(),
                 geom2d::totalArea(air), geom2d::totalArea(above));
         }
-        const ClearingReport report =
-            in.constantEngagement ? clearLevelEngagement(b, in, ctx) : clearLevelMedial(b, in, ctx);
+        const ClearingReport report = clearLevelEngagement(b, in, ctx);
         cutAnything = cutAnything || report.cutAnything;
         stalled += report.stalled;
         leftoverArea += report.leftoverArea;

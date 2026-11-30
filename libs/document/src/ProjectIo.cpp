@@ -820,7 +820,9 @@ void adoptOutlineSides(Project& p) {
 // The front clearing (`zlevel_fronts`) and medial-axis (`zlevel_medial`) roughing types were
 // trials beside `zlevel_rough`; the medial-axis method is `zlevel_rough` now (DL-0031). Their
 // operations become `zlevel_rough`, and the traced clearing's "clearing" choice (an
-// engagement limit, or none) goes: the limit is always kept.
+// engagement limit, or none) goes: the limit is always kept. The traced passes and medial
+// circles gave way to the constant-engagement clearing (DL-0093), so their choices go too:
+// "clearing_method", "open_areas" and "link_lift".
 void mergeRoughingTypes(Project& p) {
     for (Setup& s : p.setups) {
         for (Operation& op : s.operations) {
@@ -828,7 +830,10 @@ void mergeRoughingTypes(Project& p) {
                 op.type = "zlevel_rough";
             }
             if (op.type == "zlevel_rough" && op.parameters.is_object()) {
-                op.parameters.erase("clearing");
+                for (const char* gone :
+                     {"clearing", "clearing_method", "open_areas", "link_lift"}) {
+                    op.parameters.erase(gone);
+                }
             }
         }
     }

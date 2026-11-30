@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Constant-engagement clearing (experimental, DL-0093): a set of scenarios, each roughed and
-// replayed on an independent 0.05 mm grid of the level's material. The replay measures the
-// engagement of every feed move at the level, the material left that some tool position could
-// have reached, and the time the tool spends not cutting. `[.benchmark]` prints the same table
-// for the traced clearing, for comparison.
+// Constant-engagement clearing (DL-0093): a set of scenarios, each roughed and replayed on an
+// independent 0.05 mm grid of the level's material. The replay measures the engagement of every
+// feed move at the level, the material left that some tool position could have reached, and the
+// time the tool spends not cutting. `[.benchmark]` prints the table for every scenario.
 
 #include "Clearing.hpp"
 #include "StrategyTestUtil.hpp"
@@ -443,7 +442,7 @@ struct Run {
 void draw(const Scenario& s, const char* engine, const Run& r, const geom2d::Regions& material);
 
 /// `rapidRate`: the machine's [mm/s], as the document gives it to the strategy; 0: not known.
-Run run(const Scenario& s, bool constantEngagement, double rapidRate = 0.0) {
+Run run(const Scenario& s, double rapidRate = 0.0) {
     Harness h(tooling::makeFlatEndMill(1, s.toolDiameter, 25.0, 60.0));
     const double r = 0.5 * s.toolDiameter;
     ZLevelRoughParams p;
@@ -453,7 +452,6 @@ Run run(const Scenario& s, bool constantEngagement, double rapidRate = 0.0) {
     p.flatAreaLevels = false;
     p.fineStepDown = 0.0;
     p.stepoverRatio = s.stepoverRatio;
-    p.constantEngagement = constantEngagement;
     p.leadRadius = 1.27; // the parameter's default
     const int n = static_cast<int>(std::ceil(std::max(s.x1 - s.x0, s.y1 - s.y0) / 0.2));
     const auto part = heightMesh([&](double x, double y) { return s.inside(x, y) ? 10.0 : 0.0; },
@@ -494,7 +492,7 @@ Run run(const Scenario& s, bool constantEngagement, double rapidRate = 0.0) {
     const double ae = s.stepoverRatio * s.toolDiameter;
     out.m = replay(out.tp, 5.0, touchable, reach, ext, r, engagementAngle(ae, r));
     out.m.seconds = seconds;
-    draw(s, constantEngagement ? "constant" : "traced", out, material);
+    draw(s, "constant", out, material);
     return out;
 }
 
@@ -572,7 +570,7 @@ TEST_CASE("constant-engagement clearing: never over the limit, nothing left with
           "[strategies][clearing][engagement]") {
     for (const Scenario& s : scenarios()) {
         DYNAMIC_SECTION(s.name) {
-            const Run r = run(s, true);
+            const Run r = run(s);
             const double limit =
                 engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
             print(s, "constant", r, limit);
@@ -599,8 +597,8 @@ TEST_CASE("constant-engagement clearing: the machine's rapid rate weighs a lift 
     REQUIRE(it != all.end());
     const Scenario& s = *it;
     const double limit = engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
-    const Run slow = run(s, true, 1000.0 / 60.0);
-    const Run fast = run(s, true, 60000.0 / 60.0);
+    const Run slow = run(s, 1000.0 / 60.0);
+    const Run fast = run(s, 60000.0 / 60.0);
     print(s, "slow", slow, limit);
     print(s, "fast", fast, limit);
     CHECK(fast.m.lifts > slow.m.lifts);
@@ -612,17 +610,10 @@ TEST_CASE("constant-engagement clearing: the machine's rapid rate weighs a lift 
     }
 }
 
-TEST_CASE("clearing benchmark: traced against constant engagement", "[.benchmark]") {
+TEST_CASE("clearing benchmark", "[.benchmark]") {
     for (const Scenario& s : scenarios()) {
         const double limit =
             engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
-        // OCAM_BENCH_ONLY=traced or =constant runs one of the two.
-        const char* only = std::getenv("OCAM_BENCH_ONLY");
-        if (only == nullptr || std::string(only) == "traced") {
-            print(s, "traced", run(s, false), limit);
-        }
-        if (only == nullptr || std::string(only) == "constant") {
-            print(s, "constant", run(s, true), limit);
-        }
+        print(s, "constant", run(s), limit);
     }
 }
