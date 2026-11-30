@@ -2376,6 +2376,5 @@ void MainWindow::showWorkholdingLibrary() {
 void MainWindow::editProjectTools() {
     openToolLibraryWindow(true, std::nullopt);
 }
-}
 
 } // namespace ocam::gui

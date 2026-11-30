@@ -474,10 +474,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>How deep the tool tip goes below the selected edges (their lowest point), or below the surface when following it; 0 = on them. Deeper than the step down (the cutting preset&apos;s axial depth ap) goes in levels</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Tool position</source>
         <translation type="unfinished"></translation>
     </message>
@@ -783,14 +779,6 @@
     </message>
     <message>
         <source>Largest distance between the points along each edge</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Linking move lift height</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Where the circles leave the material and the tool cuts straight across to the next one, it rises this far above the level for the crossing and comes back down where it meets material again, so it does not drag on the floor; 0 = across at depth</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1682,22 +1670,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Open areas</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Closed areas (pockets, slots) are cleared on the largest circles that fit along their medial axis. Areas with air to start from (the outside of a part): traced passes from the air inward, or the same circles, started by a helix</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Traced passes</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Circles too</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Fine step down</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2302,23 +2274,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Clearing</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Constant engagement (experimental): the tool follows the remaining material, turned as far into it as keeps the engagement within that of a straight cut at the stepover, and spirals round what is left. Open areas start from the air, closed ones from the entry</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Traced passes and circles</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Constant engagement (experimental)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Radius of the arcs that bring the tool into each cut and take it out again, tangent to the cut; smaller where one this size does not fit; 0 = none</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How deep the tool tip goes below the selected edges (their lowest point), or below the surface when following it; 0 = on them</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -5358,15 +5318,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Disabled.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Generating…</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 moves, feed length %2, estimated %3:%4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5513,14 +5465,6 @@
         <source>Simulating the stock up to %1…</source>
         <translation type="unfinished"></translation>
     </message>
-    <message>
-        <source>My tools</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Tool library</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message numerus="yes">
         <source>Added %n tool(s) to the project</source>
         <translation>
@@ -5658,6 +5602,65 @@
     </message>
     <message>
         <source>Clear List</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cutting preset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Toolpath</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Disabled: no toolpath</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not generated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Estimated time</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Moves</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Feed length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rapid length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Warnings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Added %n tool(s) to the project; none suits this operation</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The operation uses %1 now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use for the operation</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -7826,14 +7829,6 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>%1 library</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The tool that cuts this operation. Tools from a library are copied into the project when chosen</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Tool</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7862,11 +7857,15 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The toolpath&apos;s state: moves, feed length and estimated time, or why it could not be generated</source>
+        <source>Select from library…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Toolpath</source>
+        <source>Opens the tool library: a tool chosen there is copied into the project, and the operation uses it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The tool that cuts this operation, among the project&apos;s tools. Select from library… copies one from a tool library into the project</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -8470,23 +8469,11 @@ The project changed: simulate again to update.</source>
 <context>
     <name>ocam::gui::ToolLibrariesDialog</name>
     <message>
-        <source>Tool Libraries</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Keep separate libraries for machines or processes. Tools picked for an operation are copied into the project; the default library is listed first.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>New...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Add File...</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Edit...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8538,6 +8525,53 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>  (default)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool Library</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Libraries</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The project&apos;s own tools, then your tool libraries (the default first). Tools copied from a library into the project are the project&apos;s: the project keeps them wherever it is opened</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Creates an empty tool library</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lists a tool library file kept elsewhere</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The default library is listed first and opens first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a library on the left, or create one with New...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>This project — %n tool(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The tools of the open project: the ones its operations can use</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>My tools</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The project&apos;s tool list has problems (see the bottom of the list). Apply the changes anyway?</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

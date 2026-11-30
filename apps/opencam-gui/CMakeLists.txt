@@ -377,8 +377,14 @@ if(OCAM_BUILD_TESTS)
         COMMAND oxcam-gui --settings-dir ${PROJECT_BINARY_DIR}/test-settings
                 --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
                 --toolpath-data-long ${PROJECT_BINARY_DIR}/toolpath_data_long.png)
+    # Run times in the project tree, project tools in the picker, the tool library window, and
+    # F5 opening the simulation at the selected operation's start.
+    add_test(NAME gui.project_view
+        COMMAND oxcam-gui --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+                --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+                --project-view-test ${PROJECT_BINARY_DIR}/project_view_tools.png)
     set_tests_properties(gui.toolpath_data_milling gui.toolpath_data_turning gui.toolpath_data_cycle
-        gui.toolpath_data_live gui.toolpath_data_refused gui.toolpath_data_long
+        gui.toolpath_data_live gui.toolpath_data_refused gui.toolpath_data_long gui.project_view
         PROPERTIES LABELS gui TIMEOUT 300)
     # Threads in the stock: the shaft's at the end of its pass, and every kind of them.
     add_test(NAME gui.lathe_thread_stock

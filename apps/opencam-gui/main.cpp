@@ -89,6 +89,8 @@
 //   --toolpath-data-expect <text>   with --toolpath-data-test: a move type that must be listed,
 //                                   or "refused" for an operation generation refuses
 //   --toolpath-data-long <png>      with --smoke-test: list a toolpath of 500000 moves
+//   --project-view-test <png>       with --smoke-test: the tree's run times, the tool picker,
+//                                   the tool library window (saved), F5 at operation 1's start
 //   --write-library-strings <file> write the libraries' texts for lupdate, then exit
 //
 // Without a file (and without test hooks) the start hub opens.
@@ -166,6 +168,7 @@
 #include <QProgressDialog>
 #include <QProxyStyle>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
@@ -180,6 +183,7 @@
 #include <QToolButton>
 #include <QToolTip>
 #include <QTreeWidget>
+#include <QTreeWidgetItem>
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
@@ -459,6 +463,101 @@ QString checkToolpathRows(const ocam::gui::ToolpathDataModel& model,
 }
 
 /// Show Toolpath Data, from the menu to the list; the exit code of the test.
+/// The project tree, the operation's tool picker, the tool library window and F5, with operation
+/// 1 of the first setup selected (--project-view-test). Saves the tool library window to `png`.
+/// Simulates, then exits 0 when all hold (12 otherwise).
+void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
+    int failures = 0;
+    auto fail = [&](const QString& why) {
+        std::fprintf(stderr, "%s\n", qPrintable(why));
+        ++failures;
+    };
+    settleToolpaths(window);
+    window.selectOperation(1);
+    QApplication::processEvents();
+    const ocam::document::Project& p = window.document()->project();
+    const auto* tree = window.findChild<ocam::gui::ProjectTree*>();
+    const ocam::document::Operation* op = tree ? p.findOperation(tree->selection().id) : nullptr;
+    const QTreeWidgetItem* item = tree ? tree->currentItem() : nullptr;
+    if (!op || !item) {
+        fail(QStringLiteral("no operation selected"));
+    } else {
+        // "Pocket (1:01)": the name and the estimated time; the details only the tool.
+        const QRegularExpression timed(
+            QRegularExpression::escape(QString::fromStdString(op->name)) +
+            QStringLiteral(R"( \(\d+:\d\d\)$)"));
+        if (!timed.match(item->text(0)).hasMatch()) {
+            fail(QStringLiteral("the tree shows \"%1\", not the name and time").arg(item->text(0)));
+        }
+        const ocam::tooling::Tool* tool = op->toolId ? p.tools.findTool(*op->toolId) : nullptr;
+        if (!tool || item->text(1) != QStringLiteral("T%1").arg(tool->number)) {
+            fail(QStringLiteral("the details show \"%1\", not the tool").arg(item->text(1)));
+        }
+        if (!item->toolTip(0).contains(QStringLiteral("Estimated time")) ||
+            !item->toolTip(0).contains(QStringLiteral("Type"))) {
+            fail(QStringLiteral("the tooltip lacks the type or time: ") + item->toolTip(0));
+        }
+    }
+    // The operation's page: no toolpath line; the picker lists the project's tools only, after
+    // the entry that opens the tool library.
+    if (window.findChild<QLabel*>(QStringLiteral("toolpathStatus"))) {
+        fail(QStringLiteral("the operation page still shows the toolpath line"));
+    }
+    const auto* picker = window.findChild<QComboBox*>(QStringLiteral("operationTool"));
+    if (!picker || !picker->itemText(0).startsWith(QStringLiteral("Select from library"))) {
+        fail(QStringLiteral("the tool picker does not start with Select from library"));
+    } else {
+        for (int i = 1; i < picker->count(); ++i) {
+            const auto id = ocam::Uuid::parse(picker->itemData(i).toString().toStdString());
+            if (id && !p.tools.findTool(*id)) {
+                fail(QStringLiteral("the picker lists %1, not a project tool")
+                         .arg(picker->itemText(i)));
+            }
+        }
+    }
+    // Project Tools opens the one tool library window, the project's tools shown, the project
+    // listed first.
+    bool opened = false;
+    QTimer::singleShot(300, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        const auto* list =
+            dialog ? dialog->findChild<QListWidget*>(QStringLiteral("toolLibraryList")) : nullptr;
+        opened = list != nullptr;
+        if (!list || list->count() < 1 ||
+            list->item(0)->data(Qt::UserRole).toString() != QStringLiteral("project") ||
+            list->currentRow() != 0 || !dialog->findChild<ocam::gui::ToolLibraryDialog*>()) {
+            fail(QStringLiteral("the tool library window does not show the project's tools"));
+        }
+        if (dialog) {
+            dialog->grab().save(png);
+            dialog->reject();
+        }
+    });
+    window.commands().find(QStringLiteral("tools.projectTools"))->action->trigger();
+    if (!opened) {
+        fail(QStringLiteral("Project Tools opened no tool library window"));
+    }
+    // F5 with the operation selected: the simulation opens at its start.
+    window.selectOperation(1);
+    window.commands().find(QStringLiteral("setup.simulate"))->action->trigger();
+    auto* poll = new QTimer(&window);
+    QObject::connect(poll, &QTimer::timeout, &window, [&window, poll, failures]() mutable {
+        if (window.simulationBusy()) {
+            return;
+        }
+        poll->stop();
+        const auto at = window.simulationPanel()->position();
+        std::printf("simulation opens at %d:%zu\n", at.first, at.second);
+        std::fflush(stdout);
+        if (at.first != 1 || at.second != 0) {
+            std::fprintf(stderr, "not at the start of the selected operation\n");
+            ++failures;
+        }
+        QApplication::exit(failures == 0 ? 0 : 12);
+    });
+    poll->start(100);
+}
+
 int toolpathDataTest(ocam::gui::MainWindow& window, const QString& png, const QString& expect) {
     auto fail = [](const QString& why) {
         std::fprintf(stderr, "%s\n", qPrintable(why));
@@ -1134,6 +1233,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --smoke-test, list 500000 moves and save the window to <file>."),
         QStringLiteral("file"));
     parser.addOption(toolpathDataLong);
+    const QCommandLineOption projectView(
+        QStringLiteral("project-view-test"),
+        QStringLiteral("With --smoke-test, check the project tree's times, the tool picker, the "
+                       "tool library window (saved to <file>) and F5 on operation 1."),
+        QStringLiteral("file"));
+    parser.addOption(projectView);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
         QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list."),
@@ -2828,6 +2933,10 @@ int main(int argc, char** argv) {
                 if (parser.isSet(toolpathData)) {
                     QApplication::exit(toolpathDataTest(window, parser.value(toolpathData),
                                                         parser.value(toolpathDataExpect)));
+                    return;
+                }
+                if (parser.isSet(projectView)) {
+                    projectViewTest(window, parser.value(projectView));
                     return;
                 }
                 if (parser.isSet(toolpathDataLong)) {

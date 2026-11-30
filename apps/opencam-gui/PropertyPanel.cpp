@@ -3851,6 +3851,5 @@ bool PropertyPanel::toolSuitsOperation(const std::string& operationType, const t
                : !puller && tooling::isTurningTool(t.type) == turningOperation &&
                      (t.type == tooling::ToolType::Probe) == probingOperation;
 }
-}
 
 } // namespace ocam::gui
