@@ -285,7 +285,7 @@ tangent links), constant this one:
 | Scenario (limit) | Largest | Over limit + 2° | Left [mm²] | Lifts | Estimate [s] |
 |---|---|---|---|---|---|
 | L boss (60.0°) | 71.5° / 59.5° | 19.7 / 0 mm | 0 / 0 | 19 / 17 | 125.9 / 97.8 |
-| Round boss by the side (60.0°) | 65° / 59.5° | 6.5 / 0 mm | 0 / 0 | 59 / 51 | 277.6 / 212.4 |
+| Round boss by the side (60.0°) | 74° / 59.5° | 8.4 / 0 mm | 0 / 0 | 59 / 51 | 277.6 / 212.4 |
 | Square pocket (60.0°) | 79.5° / 60° | 29.7 / 0 mm | 0 / 0 | 3 / 7 | 104.8 / 100.1 |
 | Closed slot 2.1 D (66.4°) | 75° / 65.5° | 11.4 / 0 mm | 0 / 0 | 3 / 5 | 108.8 / 98.4 |
 | Pocket round an island (60.0°) | 67° / 60° | 55.9 / 0 mm | 107.4 / 0 | 4 / 6 | 120.4 / 183.0 |
