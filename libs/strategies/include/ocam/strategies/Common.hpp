@@ -128,6 +128,10 @@ struct StrategyInfo {
     bool applies(const ParamDef& def, const Json& values) const;
 };
 
+/// The 2D operations (facing, 2D pocket, contour and trace) cut their depth at once unless this
+/// flag is on; then in levels a step down apart (stepDownOf, presetStepDown).
+inline constexpr std::string_view kMultipleStepDownsKey = "multiple_step_downs";
+
 const std::vector<StrategyInfo>& strategies();
 const StrategyInfo* findStrategy(std::string_view id);
 

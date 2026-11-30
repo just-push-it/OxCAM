@@ -1608,7 +1608,8 @@ TEST_CASE("a 2D trace along selected edges, open and closed", "[document][genera
     };
     SECTION("the open L: on its edges, at the depth below them, in levels of the step down") {
         const auto tp = f.generate(
-            f.addOperation("trace2d", ell, Json{{"depth", 0.6}}, testing::stepDown(0.25)));
+            f.addOperation("trace2d", ell, Json{{"depth", 0.6}, {"multiple_step_downs", true}},
+                           testing::stepDown(0.25)));
         CHECK(tp.strategy == "trace2d");
         CHECK(tp.warnings.empty());
         std::set<long long> levels;

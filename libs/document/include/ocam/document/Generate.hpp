@@ -92,8 +92,9 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // the material its side reaches, sees earlier holes and ends a blind bore on the axis; 12: lathe
 // setups start from what an earlier setup left, and rough passes end where the material does;
 // 17: 3D roughing entries just off the material are fed down from the approach height; 18: 3D
-// roughing cuts open areas on loops parallel to the part and partial levels only over flats
-inline constexpr int kToolpathRevision = 18;
+// roughing cuts open areas on loops parallel to the part and partial levels only over flats;
+// 19: facing, 2D pockets, contours and traces cut in one pass unless multiple step downs are on
+inline constexpr int kToolpathRevision = 19;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

@@ -313,6 +313,10 @@ toolpath::Toolpath plungeRough(const geom2d::Regions& area, double topZ, double 
 /// radial depth (ae), which an operation may change for itself (document::PresetOverrides);
 /// an error names the preset when it has none.
 double presetStepDown(const tooling::CuttingPreset* preset);
+/// The step down of a strategy with kMultipleStepDownsKey: presetStepDown when it is on and
+/// applies, else 0 (one level).
+double stepDownOf(const StrategyInfo& info, const Json& values,
+                  const tooling::CuttingPreset* preset);
 double presetStepover(const tooling::CuttingPreset* preset);
 /// ae as a fraction of the tool's diameter, at most 1.
 double presetStepoverRatio(const tooling::CuttingPreset* preset, const tooling::Tool& tool);
@@ -329,7 +333,7 @@ PlungeParams plungeParams(const Json& values, const tooling::Tool& tool,
                           const tooling::CuttingPreset* preset);
 DrillParams drillParams(const Json& values);
 ChamferParams chamferParams(const Json& values);
-/// The step down is the preset's (presetStepDown) only when there is a depth to step down.
+/// The step down (stepDownOf) only applies with a depth to step down.
 TraceParams traceParams(const Json& values, const tooling::CuttingPreset* preset);
 /// Whether a trace keeps its depth below the part's surface (its "follow_surface").
 bool traceFollowsSurface(const Json& values);
