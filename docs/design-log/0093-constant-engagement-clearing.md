@@ -185,8 +185,10 @@ each with its link and lead-in; what is left there is the wall pass's).
 **Travel on time.** Getting from one cut to the next is decided on time, not on a length: a way
 at depth cutting nothing (`LevelLinks`: straight, or an arc, a straight and an arc, or round what
 stands in the way) at the cutting feed, against a lift (up, across and down at rapid, the last
-of the way down at the plunge feed). The rapid rate assumed is the time estimate's default
-(10 m/min): the machine's own is not known to a strategy. A lift is taken only when it is the
+of the way down at the plunge feed). The rapid rate is the machine's
+where the setup has one that says it (`Context::rapidRate`, from the setup's machine; the
+toolpath's cache key holds it for this clearing only), else the time estimate's default
+(10 m/min): it is only for estimating time. A lift is taken only when it is the
 faster by that count; the candidates for the next start are ranked by the same cost. Nothing here
 changes a feed (ADR-0004): a way at depth is at the cutting feed as set.
 
@@ -272,6 +274,10 @@ gap), and stock the tool can never touch (behind the walls of an acute corner) i
 replay's grid (read on a ring outside the tool it added up to 15° along walls). Checked: the
 largest engagement is within θ\* + 3° (the replay's own error), under a millimetre of feed is
 over θ\* + 2°, and under 2 mm² of material that some allowed position reaches is left.
+
+"The machine's rapid rate weighs a lift against a link": the star roughed for a machine with
+rapids at 1 m/min and at 60 m/min; the fast one lifts more and links less (37 lifts and 78 mm of
+links against 3 and 283 mm), both within the limit with nothing left.
 
 `[.benchmark]` (run by hand) prints the same measurements for the traced clearing and this one;
 `OCAM_BENCH_SVG=<dir>` draws each run (material, cuts, leads, links, what is left, samples
@@ -376,4 +382,11 @@ The scenarios now take 1–5 s each (the traced clearing 2–90 s).
 - The passes all go one way, so each is followed by a way back across what was cleared, at the
   cutting feed (a fifth of the time on the titanium part at 50% stepover, more at small ones). A
   feed for those moves would have to be a parameter the user sets (ADR-0004); there is none yet.
-- The rapid rate the travel is planned with is the estimate's default, not the machine's.
+- A sharp inside corner is a limit of the geometry, not of the method: in a corner of radius R
+  a tool of radius r taking a radial depth a is engaged over
+  acos(((R − a)² − (R − r)² − r²) / (2 r (R − r))), which for the titanium part's 0.26" corners
+  and its 1/2" tool reaches 37° at a = 0.05 mm and 90° at 0.25 mm; with the 0.02" allowance the
+  wall there is tighter than the tool, and the tool touches both sides.
+- The simulation's timeline (`toolpath::moveDurations`) still takes rapids at the default rate;
+  the estimate shown with an operation and the command line's listing take the machine's
+  (`document::machineLimitsFor`).

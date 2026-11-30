@@ -442,7 +442,8 @@ struct Run {
 
 void draw(const Scenario& s, const char* engine, const Run& r, const geom2d::Regions& material);
 
-Run run(const Scenario& s, bool constantEngagement) {
+/// `rapidRate`: the machine's [mm/s], as the document gives it to the strategy; 0: not known.
+Run run(const Scenario& s, bool constantEngagement, double rapidRate = 0.0) {
     Harness h(tooling::makeFlatEndMill(1, s.toolDiameter, 25.0, 60.0));
     const double r = 0.5 * s.toolDiameter;
     ZLevelRoughParams p;
@@ -459,7 +460,10 @@ Run run(const Scenario& s, bool constantEngagement) {
                                  s.x0, s.x1, s.y0, s.y1, n, -1);
     const auto t0 = std::chrono::steady_clock::now();
     Run out;
-    out.tp = zLevelRough(part, s.stock, 10.0, 0.0, p, h.context());
+    const Context base = h.context();
+    const Context ctx{base.tool,   base.feeds,    base.heights, base.chordTolerance,
+                      base.cancel, base.progress, rapidRate};
+    out.tp = zLevelRough(part, s.stock, 10.0, 0.0, p, ctx);
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     // The material at the level (z = 5): the stock less the footprint grown by the mesh's
@@ -580,6 +584,31 @@ TEST_CASE("constant-engagement clearing: never over the limit, nothing left with
             CHECK(r.m.overLength < 1.0);
             CHECK(r.m.reachLeft < 2.0);
         }
+    }
+}
+
+TEST_CASE("constant-engagement clearing: the machine's rapid rate weighs a lift against a link",
+          "[strategies][clearing][engagement]") {
+    // A lift is up, across and down at the machine's rapid rate; a way at depth is at the
+    // cutting feed. On a fast machine more of the ways back are lifts, on a slow one fewer, and
+    // the cuts are held to the limit either way.
+    const std::vector<Scenario> all = scenarios();
+    const auto it = std::find_if(all.begin(), all.end(), [](const Scenario& s) {
+        return s.name.find("star") != std::string::npos;
+    });
+    REQUIRE(it != all.end());
+    const Scenario& s = *it;
+    const double limit = engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
+    const Run slow = run(s, true, 1000.0 / 60.0);
+    const Run fast = run(s, true, 60000.0 / 60.0);
+    print(s, "slow", slow, limit);
+    print(s, "fast", fast, limit);
+    CHECK(fast.m.lifts > slow.m.lifts);
+    CHECK(fast.m.links < slow.m.links);
+    for (const Run* r : {&slow, &fast}) {
+        CHECK(r->m.largest <= limit + degToRad(3.0));
+        CHECK(r->m.overLength < 1.0);
+        CHECK(r->m.reachLeft < 2.0);
     }
 }
 

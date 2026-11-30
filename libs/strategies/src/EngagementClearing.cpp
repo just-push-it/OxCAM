@@ -225,12 +225,14 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     const double sense = in.climb ? -1.0 : 1.0; // turning into the material (it is on the right)
     // Getting from one cut to the next is decided on time: a way at depth cutting nothing (at the
     // cutting feed, round what stands in the way) against a lift (up, across and down at rapid,
-    // the last of the way down at the plunge feed). The rapid rate is the one the time estimate
-    // assumes (toolpath::MachineLimits): it only chooses between the two, no feed comes from it.
-    constexpr double kPlanningRapid = 10000.0 / 60.0;
+    // the last of the way down at the plunge feed). The rapid rate is the setup's machine's, or
+    // where that is not known the one the time estimate assumes (toolpath::MachineLimits): it
+    // only chooses between the two, no feed comes from it.
+    const double planningRapid =
+        ctx.rapidRate > 0.0 ? ctx.rapidRate : toolpath::MachineLimits{}.rapidRate;
     const double liftHeight = std::max(in.retract - z, 0.0);
     const auto liftTime = [&](double across) {
-        return (2.0 * liftHeight + across) / kPlanningRapid +
+        return (2.0 * liftHeight + across) / planningRapid +
                (ctx.feeds.plunge > 0.0 ? ctx.heights.feedClearance / ctx.feeds.plunge : 0.0);
     };
     // The longest way at depth worth taking to a point `across` away: as long as a lift there
