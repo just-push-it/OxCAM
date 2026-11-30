@@ -53,6 +53,10 @@ struct Context {
     double chordTolerance = 0.002; ///< Geometry discretization / arc fitting tolerance [mm].
     CancelToken& cancel;
     ProgressSink& progress;
+    /// The machine's rapid traverse [mm/s], where the setup has a machine that says it; 0: not
+    /// known. Only for weighing one way of getting somewhere against another on time (a lift
+    /// against a way at depth): no feed or speed in a toolpath comes from it (ADR-0004).
+    double rapidRate = 0.0;
 };
 
 /// Starts a toolpath with the tool, spindle and coolant filled in and the tool at clearance

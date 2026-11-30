@@ -2301,6 +2301,26 @@
         <source>Gap the flutes and shank must keep from the part; points that come closer are reported</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Clearing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Constant engagement (experimental): the tool follows the remaining material, turned as far into it as keeps the engagement within that of a straight cut at the stepover, and spirals round what is left. Open areas start from the air, closed ones from the entry</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Traced passes and circles</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Constant engagement (experimental)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Radius of the arcs that bring the tool into each cut and take it out again, tangent to the cut; smaller where one this size does not fit; 0 = none</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Tooling</name>

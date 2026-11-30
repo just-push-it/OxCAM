@@ -6,6 +6,7 @@ ocam_add_test(strategies
         AvoidanceTest.cpp
         BackEdgeTest.cpp
         ClearingTest.cpp
+        EngagementClearingTest.cpp
         HoleOpsTest.cpp
         MultiAxisTest.cpp
         PocketPropertyTest.cpp

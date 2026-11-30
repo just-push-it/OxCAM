@@ -188,6 +188,11 @@ struct ZLevelRoughParams {
     /// Areas with air to start from (the outside of a part) on circles too, instead of traced
     /// passes from the air inward (DL-0031).
     bool medialOpenAreas = false;
+    /// Experimental (DL-0093): every area cleared by following the material at constant
+    /// engagement instead of the traced passes and medial circles.
+    bool constantEngagement = false;
+    /// Constant engagement: radius of the arcs into and out of each cut [mm]; 0: none.
+    double leadRadius = 0.0;
     /// Where the circles cross their backs straight (out of the material), the crossing rises
     /// this far above the level and comes back down where it meets material again; 0: at depth.
     double linkLift = 0.0;

@@ -12,6 +12,7 @@
 #include <ocam/machine/Model.hpp>
 #include <ocam/post/Engine.hpp>
 #include <ocam/post/Post.hpp>
+#include <ocam/toolpath/Toolpath.hpp>
 
 #include <string>
 #include <vector>
@@ -40,6 +41,11 @@ std::string machineProblem(const Project& project, const Setup& setup);
 /// The setup's machine (findMachineFor). Throws Error(InvalidArgument) with machineProblem when
 /// it has none: an unknown machine is never taken for another.
 const machine::Machine& machineFor(const Project& project, const Setup& setup);
+
+/// What a time estimate of the setup's toolpaths counts with (toolpath::computeStats): the rapid
+/// rate of the setup's machine where it has one that says it, else the default assumed. Only
+/// for estimating time: nothing in a toolpath or a program comes from it.
+toolpath::MachineLimits machineLimitsFor(const Project& project, const Setup& setup);
 
 /// Where a setup without a placement sits on the machine, as setups sat before placements
 /// existed and as the setup's properties show it: the work on the end of the table chain

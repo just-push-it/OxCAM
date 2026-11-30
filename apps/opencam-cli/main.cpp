@@ -142,7 +142,8 @@ int projectToolpaths(const std::filesystem::path& path, const std::string& jsonD
                 ocam::NullProgress progress;
                 const ocam::toolpath::Toolpath tp =
                     *ocam::document::cachedToolpath(doc, setup, op, cancel, progress);
-                const auto stats = ocam::toolpath::computeStats(tp);
+                const auto stats = ocam::toolpath::computeStats(
+                    tp, ocam::document::machineLimitsFor(doc.project(), setup));
                 fmt::print("  {:<20} T{:<3} {:>6} moves  {:>9.1f} mm  {:>6.1f} s\n", op.name,
                            tp.toolNumber, stats.moveCount, stats.cutLength, stats.totalTime);
                 for (const auto& w : tp.warnings) {

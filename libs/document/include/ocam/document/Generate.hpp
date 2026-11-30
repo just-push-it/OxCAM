@@ -93,8 +93,19 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // setups start from what an earlier setup left, and rough passes end where the material does;
 // 17: 3D roughing entries just off the material are fed down from the approach height; 18: 3D
 // roughing cuts open areas on loops parallel to the part and partial levels only over flats;
-// 19: facing, 2D pockets, contours and traces cut in one pass unless multiple step downs are on
-inline constexpr int kToolpathRevision = 19;
+// 19: facing, 2D pockets, contours and traces cut in one pass unless multiple step downs are on;
+// 20: 3D roughing's experimental constant-engagement clearing (DL-0093) reports what it leaves
+// standing, links tangent and ends a trace where no material worth cutting is left; 21: it keeps
+// the material on the cutting side and links at depth up to eight stepovers; 22: it leads in and
+// out of each cut (lead radius), links tangent, and ends a level with a pass along its walls;
+// 23: it chooses between a way at depth and a lift on time, comes down at rapid beside an entry,
+// and takes a level's pieces nearest first; 24: it tries a start before moving to it, enters
+// webs standing between two cuts, slices off what stops the wall pass, and reads the engagement
+// on finer cells at small stepovers; 25: its short and cutting links stay in the area and out
+// of other levels' stock, a ramp entry ends with a lap at depth, a closed entry near the part
+// comes down from the near-part height; 26: it weighs a lift against a way at depth with the
+// machine's rapid rate
+inline constexpr int kToolpathRevision = 26;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

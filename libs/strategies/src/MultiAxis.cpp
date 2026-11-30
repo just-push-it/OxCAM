@@ -396,7 +396,8 @@ toolpath::Toolpath rotaryPocket(const geom3d::Mesh& part, double stockRadius, do
         flatHeights.clearance = clearR - rho;
         flatHeights.retract = retractR - rho;
         flatHeights.feedClearance = ctx.heights.feedClearance;
-        const Context flatCtx{ctx.tool, ctx.feeds, flatHeights, tol, ctx.cancel, ctx.progress};
+        const Context flatCtx{ctx.tool,   ctx.feeds,    flatHeights,  tol,
+                              ctx.cancel, ctx.progress, ctx.rapidRate};
         PocketParams pp;
         pp.stepoverRatio = p.stepoverRatio;
         pp.stepDown = 0.0;
@@ -517,8 +518,8 @@ toolpath::Toolpath multiAxisFinish(const geom3d::Mesh& part, double floorZ,
         throw Error(ErrorCode::Unsupported, "5-axis finishing needs a ball end mill");
     }
     ProgressRange patternRange(ctx.progress, 0.0, 0.6);
-    const Context patternCtx{ctx.tool,           ctx.feeds,  ctx.heights,
-                             ctx.chordTolerance, ctx.cancel, patternRange};
+    const Context patternCtx{ctx.tool,   ctx.feeds,    ctx.heights,  ctx.chordTolerance,
+                             ctx.cancel, patternRange, ctx.rapidRate};
     const toolpath::Toolpath tp3 = parallelFinish(part, floorZ, p.pattern, patternCtx);
     toolpath::Toolpath tp = tp3;
     tp.strategy = "multiaxis_finish";
