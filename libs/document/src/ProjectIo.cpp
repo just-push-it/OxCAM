@@ -8,6 +8,7 @@
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Sha256.hpp>
+#include <ocam/strategies/Strategies.hpp>
 
 #include <fmt/format.h>
 #include <miniz.h>
@@ -175,17 +176,30 @@ ShapeRef shapeRefFrom(const Json& j) {
     return r;
 }
 
+/// Whether operations of `type` have the 2D "multiple_step_downs" flag.
+bool hasStepDownsFlag(const std::string& type) {
+    const strategies::StrategyInfo* info = strategies::findStrategy(type);
+    return info && info->find(strategies::kMultipleStepDownsKey);
+}
+
 Json operationJson(const Operation& op) {
     Json geometry = Json::array();
     for (const auto& r : op.geometry) {
         geometry.push_back(shapeRefJson(r));
+    }
+    Json parameters = op.parameters;
+    // Written even while unset (off): a file without it is older, where these always stepped
+    // down (adoptStepDowns).
+    const std::string stepDowns(strategies::kMultipleStepDownsKey);
+    if (hasStepDownsFlag(op.type) && parameters.is_object() && !parameters.contains(stepDowns)) {
+        parameters[stepDowns] = false;
     }
     Json j{{"id", op.id.toString()},
            {"name", op.name},
            {"type", op.type},
            {"enabled", op.enabled},
            {"geometry", std::move(geometry)},
-           {"parameters", op.parameters},
+           {"parameters", std::move(parameters)},
            {"comment", op.comment}};
     if (op.toolId) {
         j["tool"] = op.toolId->toString();
@@ -723,6 +737,27 @@ void adoptStepParameters(Project& p) {
     }
 }
 
+// Older files: facing, 2D pockets, contours and traces always cut in levels a step down apart.
+// Multiple step downs are an option now, off unless set; files written since always have it, so
+// an operation without it is an older one and keeps its levels. Off as written is unset again
+// (as it was before saving).
+void adoptStepDowns(Project& p) {
+    const std::string key(strategies::kMultipleStepDownsKey);
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            if (!hasStepDownsFlag(op.type) || !op.parameters.is_object()) {
+                continue;
+            }
+            const auto it = op.parameters.find(key);
+            if (it == op.parameters.end()) {
+                op.parameters[key] = true;
+            } else if (it->is_boolean() && !it->get<bool>()) {
+                op.parameters.erase(it);
+            }
+        }
+    }
+}
+
 // Older files gave some sizes as multiples of the tool ("helix_radius_ratio" of its radius,
 // "lead_radius_ratio", "peck_ratio" and "pitch_ratio" of its diameter, "step_ratio" of a
 // grooving insert's width). They are lengths now: the operation's value times its tool's size
@@ -982,6 +1017,7 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
             p.setups.push_back(setupFrom(s));
         }
         adoptStepParameters(p);
+        adoptStepDowns(p);
         mergeRoughingTypes(p);
         adoptExplicitFeeds(p, doc);
         adoptToolLengths(p);

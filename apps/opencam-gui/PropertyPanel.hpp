@@ -175,6 +175,9 @@ private:
                               const document::Setup& setup);
     void buildPresetOverrides(QFormLayout* form, const document::Operation& op,
                               const tooling::CuttingPreset& preset, const tooling::Tool& tool);
+    /// A 2D operation's step down, under its "Multiple step downs" when that is on: the preset's
+    /// axial depth (ap), changed for this operation.
+    void buildStepDown(QFormLayout* form, const document::Operation& op, const tooling::Tool* tool);
     /// The operation's heights (clearance, retract, feed, top, bottom): reference and offset.
     void buildHeights(QFormLayout* form, const document::Operation& op,
                       const document::Setup& setup);

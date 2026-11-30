@@ -71,6 +71,7 @@ using namespace ocam::fixtures;
 void writeLatheMachineFixtures(const std::filesystem::path& out, ocam::CancelToken& cancel,
                                ocam::ProgressSink& progress);
 void writeFittingModels(const std::filesystem::path& out);
+void saveFixture(ocam::document::Document& doc, const std::filesystem::path& file);
 
 namespace {
 
@@ -848,14 +849,14 @@ int main(int argc, char** argv) {
             };
             using namespace block_pocket;
             op("Face top", "facing", mill, {}, Json::object());
-            op("Pocket", "pocket2d", small, {faceAt(kHeight - kPocketDepth)}, Json::object(),
-               stepDown(5.0));
-            op("Profile", "contour2d", mill, {faceAt(0.0)}, Json{{"bottom_offset", 0.5}},
-               stepDown(8.0));
+            op("Pocket", "pocket2d", small, {faceAt(kHeight - kPocketDepth)},
+               Json{{"multiple_step_downs", true}}, stepDown(5.0));
+            op("Profile", "contour2d", mill, {faceAt(0.0)},
+               Json{{"bottom_offset", 0.5}, {"multiple_step_downs", true}}, stepDown(8.0));
             p.tools.tools.push_back(mill);
             p.tools.tools.push_back(small);
         });
-        doc.save(out / "sample_project.ocam");
+        saveFixture(doc, out / "sample_project.ocam");
         std::printf("wrote %s\n", (out / "sample_project.ocam").string().c_str());
 
         // The block faced, then 2D traces (DL-0088) along two top edges meeting at a corner (an
@@ -899,13 +900,18 @@ int main(int argc, char** argv) {
                     p.findSetup(tracedSetup)->operations.push_back(o);
                 };
                 op("Face top", "facing", mill, {}, Json::object());
-                op("Engrave corner", "trace2d", ball, corner, Json{{"depth", 0.6}});
+                op("Engrave corner", "trace2d", ball, corner,
+                   Json{{"depth", 0.6}, {"multiple_step_downs", true}});
                 op("Beside the pocket", "trace2d", ball, mouth,
-                   Json{{"depth", 0.3}, {"side", "right"}, {"offset", 1.0}, {"entry", "ramp"}});
+                   Json{{"depth", 0.3},
+                        {"side", "right"},
+                        {"offset", 1.0},
+                        {"entry", "ramp"},
+                        {"multiple_step_downs", true}});
                 p.tools.tools.push_back(mill);
                 p.tools.tools.push_back(ball);
             });
-            traced.save(out / "trace_project.ocam");
+            saveFixture(traced, out / "trace_project.ocam");
             std::printf("wrote %s\n", (out / "trace_project.ocam").string().c_str());
         }
 
@@ -955,13 +961,14 @@ int main(int argc, char** argv) {
                 p.findSetup(heldSetup)->operations.push_back(o);
             };
             op("Face top", "facing", {}, Json::object());
-            op("Profile", "contour2d", {faceAtHeight(0.0)}, Json::object(), stepDown(6.0));
-            op("Pocket", "pocket2d", {faceAtHeight(kHeight - kPocketDepth)}, Json::object(),
-               stepDown(5.0));
+            op("Profile", "contour2d", {faceAtHeight(0.0)}, Json{{"multiple_step_downs", true}},
+               stepDown(6.0));
+            op("Pocket", "pocket2d", {faceAtHeight(kHeight - kPocketDepth)},
+               Json{{"multiple_step_downs", true}}, stepDown(5.0));
             p.tools.holders = {holder};
             p.tools.tools = {mill};
         });
-        held.save(out / "fixture_project.ocam");
+        saveFixture(held, out / "fixture_project.ocam");
         std::printf("wrote %s\n", (out / "fixture_project.ocam").string().c_str());
 
         // Workholding templates from one multi-body STEP file each (DL-0035): every body a part.
@@ -1207,7 +1214,7 @@ int main(int argc, char** argv) {
             op("Profile", "contour2d", {bottom}, stepDown(6.0));
             p.tools.tools = {mill};
         });
-        inVise.save(out / "vise_project.ocam");
+        saveFixture(inVise, out / "vise_project.ocam");
         std::printf("wrote %s\n", (out / "vise_project.ocam").string().c_str());
         // The same, its WCS origin at the bottom centre of the vise (a zero-point plate's WCS).
         inVise.modify("WCS origin on the vise", [&](document::Project& p) {
@@ -1216,7 +1223,7 @@ int main(int argc, char** argv) {
             o.box = {1, 1, 0};
             p.findSetup(viseSetup)->originFrom = o;
         });
-        inVise.save(out / "vise_origin_project.ocam");
+        saveFixture(inVise, out / "vise_origin_project.ocam");
         std::printf("wrote %s\n", (out / "vise_origin_project.ocam").string().c_str());
 
         // A 3D project on the dome: roughing, rest roughing, parallel and waterline finishing.
@@ -1246,7 +1253,7 @@ int main(int argc, char** argv) {
             op("Walls", "waterline3d", ball, Json::object(), stepDown(1.0));
             p.tools.tools = {rougher, rester, ball};
         });
-        dome.save(out / "dome_project.ocam");
+        saveFixture(dome, out / "dome_project.ocam");
         std::printf("wrote %s\n", (out / "dome_project.ocam").string().c_str());
 
         // An external thread milled on the boss plate's boss, after a pocket clears around it
@@ -1291,7 +1298,7 @@ int main(int argc, char** argv) {
                     {"thread_depth", 12.0}});
             p.tools.tools = {mill, thread};
         });
-        bossThread.save(out / "boss_thread_project.ocam");
+        saveFixture(bossThread, out / "boss_thread_project.ocam");
         std::printf("wrote %s\n", (out / "boss_thread_project.ocam").string().c_str());
 
         // A part bored from solid bar on a lathe: face, drill, then rough and finish both sides.
@@ -1308,7 +1315,7 @@ int main(int argc, char** argv) {
                 p.name = name;
                 add(p, setupId);
             });
-            d.save(out / file);
+            saveFixture(d, out / file);
             std::printf("wrote %s\n", (out / file).string().c_str());
         };
         const auto addOp = [](document::Project& p, const Uuid& setupId, const char* name,
@@ -1405,7 +1412,7 @@ int main(int argc, char** argv) {
             op("Finish inside", "turn_finish", boring, inside);
             p.tools.tools = {turn, drill, boring};
         });
-        boredLathe.save(out / "bored_project.ocam");
+        saveFixture(boredLathe, out / "bored_project.ocam");
         std::printf("wrote %s\n", (out / "bored_project.ocam").string().c_str());
 
         // The same part with its tools in holders: a shank outside, a bar in the bore.
@@ -1420,7 +1427,7 @@ int main(int argc, char** argv) {
             p.tools.tools[2].holderId = bar.id;
             tooling::fitToHolder(p.tools.tools[2], bar);
         });
-        boredLathe.save(out / "holders_project.ocam");
+        saveFixture(boredLathe, out / "holders_project.ocam");
         std::printf("wrote %s\n", (out / "holders_project.ocam").string().c_str());
 
         // A shaft with holes only a live tool can drill, on a lathe with live tooling and Y.
@@ -1484,7 +1491,7 @@ int main(int argc, char** argv) {
             op("Off centre", "drill", offset, live, fromX);
             p.tools.tools = {turn, bolt, cross, offset};
         });
-        liveLathe.save(out / "live_project.ocam");
+        saveFixture(liveLathe, out / "live_project.ocam");
         std::printf("wrote %s\n", (out / "live_project.ocam").string().c_str());
 
         // A bar turned and then milled by live tools, on a lathe with live tooling and Y.
@@ -1586,7 +1593,7 @@ int main(int argc, char** argv) {
             op("Finish", "turn_finish", turn, Json::object());
             p.tools.tools = {turn, mill, boringMill, threadMill, threadDrill, tapDrill, tap};
         });
-        millTurn.save(out / "millturn_project.ocam");
+        saveFixture(millTurn, out / "millturn_project.ocam");
         std::printf("wrote %s\n", (out / "millturn_project.ocam").string().c_str());
 
         // A shaft turned, then a slot wrapped around its big diameter by cylindrical interpolation.
@@ -1632,7 +1639,7 @@ int main(int argc, char** argv) {
             op("Slot", "rotary_pocket", mill, Json::object());
             p.tools.tools = {turn, mill};
         });
-        wrappedDoc.save(out / "wrapped_project.ocam");
+        saveFixture(wrappedDoc, out / "wrapped_project.ocam");
         std::printf("wrote %s\n", (out / "wrapped_project.ocam").string().c_str());
 
         // A spool roughed across Z, then each side of its flange with a Z range and a flip.
@@ -1680,7 +1687,7 @@ int main(int argc, char** argv) {
                Json{{"z_range", "limited"}, {"z_front", 0.0}, {"z_back", -kEndLength}});
             p.tools.tools = {turn};
         });
-        ranged.save(out / "ranges_project.ocam");
+        saveFixture(ranged, out / "ranges_project.ocam");
         std::printf("wrote %s\n", (out / "ranges_project.ocam").string().c_str());
 
         // A spool with both ends turned towards the flange: the near one towards the chuck, the
@@ -1735,7 +1742,7 @@ int main(int argc, char** argv) {
             op("Finish back", "turn_finish", left, back);
             p.tools.tools = {right, left};
         });
-        backTurn.save(out / "backturn_project.ocam");
+        saveFixture(backTurn, out / "backturn_project.ocam");
         std::printf("wrote %s\n", (out / "backturn_project.ocam").string().c_str());
 
         // A taper finished with the nose compensated in the computer, then by the control.
@@ -1778,7 +1785,7 @@ int main(int argc, char** argv) {
             op("Finish in control", "turn_finish", Json{{"compensation", "control"}});
             p.tools.tools = {turn};
         });
-        nose.save(out / "nose_project.ocam");
+        saveFixture(nose, out / "nose_project.ocam");
         std::printf("wrote %s\n", (out / "nose_project.ocam").string().c_str());
 
         // A shaft faced and centre drilled in one setup, then turned on a tailstock centre.
@@ -1844,7 +1851,7 @@ int main(int argc, char** argv) {
             op(two, "Rough", "turn_rough", turn, Json::object(), stepDown(1.5));
             op(two, "Finish", "turn_finish", turn, Json::object());
         });
-        centres.save(out / "centres_project.ocam");
+        saveFixture(centres, out / "centres_project.ocam");
         std::printf("wrote %s\n", (out / "centres_project.ocam").string().c_str());
 
         // Grooves of each kind on a part turned from tube.
@@ -1894,7 +1901,7 @@ int main(int argc, char** argv) {
             op("Groove face", "turn_groove", groove, Json{{"side", "face"}});
             p.tools.tools = {turn, groove};
         });
-        grooves.save(out / "grooved_project.ocam");
+        saveFixture(grooves, out / "grooved_project.ocam");
         std::printf("wrote %s\n", (out / "grooved_project.ocam").string().c_str());
 
         // The kinds of thread on a bushing: inside, left hand, two starts and tapered.
@@ -1950,7 +1957,7 @@ int main(int argc, char** argv) {
                Json{{"major_diameter", major}, {"length", 20.0}, {"taper", 1.5}});
             p.tools.tools = {drill, insert};
         });
-        threads.save(out / "threads_project.ocam");
+        saveFixture(threads, out / "threads_project.ocam");
         std::printf("wrote %s\n", (out / "threads_project.ocam").string().c_str());
 
         // A part turned from both sides: the second setup flips it and takes up the first's stock.
@@ -1996,7 +2003,7 @@ int main(int argc, char** argv) {
             two.stock.kind = document::StockKind::FromSetup;
             two.stock.sourceSetup = firstSide;
         });
-        flipLathe.save(out / "flip_project.ocam");
+        saveFixture(flipLathe, out / "flip_project.ocam");
         std::printf("wrote %s\n", (out / "flip_project.ocam").string().c_str());
         writeLatheMachineFixtures(out, cancel, progress);
 
@@ -2047,7 +2054,7 @@ int main(int argc, char** argv) {
             op("Part off", "turn_partoff", parting, Json::object());
             p.tools.tools = {turn, thread, parting};
         });
-        lathe.save(out / "shaft_project.ocam");
+        saveFixture(lathe, out / "shaft_project.ocam");
         std::printf("wrote %s\n", (out / "shaft_project.ocam").string().c_str());
 
         // The same shaft in the 3-jaw chuck: a longer bar, 15 mm of it in the jaws, so the jaw
@@ -2059,7 +2066,7 @@ int main(int argc, char** argv) {
         lathe.useWorkholding(chuckPackage,
                              document::importWorkholdingBodies(chuckPackage, cancel, progress),
                              latheSetup);
-        lathe.save(out / "chuck_project.ocam");
+        saveFixture(lathe, out / "chuck_project.ocam");
         std::printf("wrote %s\n", (out / "chuck_project.ocam").string().c_str());
 
         // A 4th-axis project: wrapped pocketing of the grooves of the rotary shaft.
@@ -2095,7 +2102,7 @@ int main(int argc, char** argv) {
             s.operations.push_back(o);
             p.tools.tools = {mill};
         });
-        rotaryDoc.save(out / "rotary_project.ocam");
+        saveFixture(rotaryDoc, out / "rotary_project.ocam");
         std::printf("wrote %s\n", (out / "rotary_project.ocam").string().c_str());
 
         // A 5-axis project: the dome centred on a trunnion table on a 20 mm riser, roughed in
@@ -2148,7 +2155,7 @@ int main(int argc, char** argv) {
             op("Walls", "waterline3d", ball, Json::object(), stepDown(1.0));
             p.tools.tools = {rougher, ball};
         });
-        five.save(out / "dome5_project.ocam");
+        saveFixture(five, out / "dome5_project.ocam");
         std::printf("wrote %s\n", (out / "dome5_project.ocam").string().c_str());
 
         // The same project on a trunnion machine built from STEP parts.
@@ -2158,7 +2165,7 @@ int main(int argc, char** argv) {
             p.machines = {demo};
             p.findSetup(fiveSetup)->machine = demo.id;
         });
-        five.save(out / "dome5_machine_project.ocam");
+        saveFixture(five, out / "dome5_machine_project.ocam");
         std::printf("wrote %s\n", (out / "dome5_machine_project.ocam").string().c_str());
 
         // Swarf milling (DL-0085) on the trunnion: the tapered and the twisted boss roughed in
@@ -2246,7 +2253,7 @@ int main(int argc, char** argv) {
                 p.tools.tools = {rougher, side};
             });
         }
-        sw.save(out / "swarf_project.ocam");
+        saveFixture(sw, out / "swarf_project.ocam");
         std::printf("wrote %s\n", (out / "swarf_project.ocam").string().c_str());
 
         // One setup on the trunnion, operations on five faces of the hole plate standing on a
@@ -2304,7 +2311,7 @@ int main(int argc, char** argv) {
                at({-kSize / 2, 0, mid}, -Vec3::UnitX(), -Vec3::UnitY()));
             p.tools.tools = {mill, drill};
         });
-        faces.save(out / "plate32_project.ocam");
+        saveFixture(faces, out / "plate32_project.ocam");
         std::printf("wrote %s\n", (out / "plate32_project.ocam").string().c_str());
 
         // The same on the demo trunnion: its model parts move to each operation's index. Its
@@ -2323,7 +2330,7 @@ int main(int argc, char** argv) {
                 o.enabled = o.name != "Face back";
             }
         });
-        faces.save(out / "plate32_machine_project.ocam");
+        saveFixture(faces, out / "plate32_machine_project.ocam");
         std::printf("wrote %s\n", (out / "plate32_machine_project.ocam").string().c_str());
     } catch (const std::exception& e) {
         std::fprintf(stderr, "fixture generation failed: %s\n", e.what());
