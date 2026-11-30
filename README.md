@@ -18,7 +18,7 @@ Goals:
 
 ## Status
 
-Version 0.1.0, in active development. 2.5D and 3D milling, turning and much of multi-axis
+Version 0.2.0, in active development. 2.5D and 3D milling, turning and much of multi-axis
 milling work end-to-end: STEP import, setups, toolpaths, stock simulation and posting.
 
 > **The G-code has not been validated on a physical controller yet.** Dry-run every program,
@@ -159,7 +159,7 @@ Prebuilt archives are published on
 `oxcam-gui`, `oxcam-cli`, the bundled posts and tool libraries, and the licence. Unpack
 it and run `bin/oxcam-gui`.
 
-Push a tag that matches the version in `CMakeLists.txt` (`v0.1.0` for version 0.1.0) to
+Push a tag that matches the version in `CMakeLists.txt` (`v0.2.0` for version 0.2.0) to
 publish that version. The same warning in [Status](#status) applies to these binaries.
 
 **Python bindings** (optional, needs nanobind):
