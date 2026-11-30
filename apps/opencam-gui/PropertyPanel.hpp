@@ -61,6 +61,17 @@ public:
     void cancelPick();
     bool waitingForPick() const noexcept { return pending_.has_value() || wcsPick_.has_value(); }
 
+    /// What is wrong with an operation's toolpath: why it could not be generated, or its
+    /// warnings. Shown in a box at the top of the operation's page.
+    struct ToolpathIssues {
+        QString error;
+        QStringList warnings;
+    };
+    using ToolpathIssuesFn = std::function<ToolpathIssues(const Uuid&)>;
+    void setToolpathIssuesProvider(ToolpathIssuesFn fn) { toolpathIssues_ = std::move(fn); }
+    /// Updates the operation page's box (a toolpath finished generating).
+    void refreshToolpathIssues();
+
     /// Whether an operation of `operationType` lists `tool` in its tool picker: turning
     /// operations turning tools, probing operations probes, a bar pull a puller, the others
     /// milling tools.
@@ -133,6 +144,9 @@ private:
     /// ("HB10A1 (reversed)").
     QString jawEntryName(const document::WorkholdingTemplate& set, const std::string& option) const;
     QVBoxLayout* pageLayout_ = nullptr; ///< The page newForm made, for its sections.
+    ToolpathIssuesFn toolpathIssues_;
+    QLabel* issuesBox_ = nullptr; ///< The operation page's toolpath error or warnings.
+    Uuid issuesOperation_;
     std::map<QString, bool> sectionOpen_;
     /// Tabs under the rows of the page newForm made (its rows so far stay above them): the tabs
     /// of addTab, each a page of its own that scrolls. The tab last chosen for `key` is shown

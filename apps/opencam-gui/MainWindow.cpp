@@ -223,6 +223,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
             });
     tree_->setOperationState([this](const Uuid& id) { return toolpathState(id); });
     tree_->setOperationInfo([this](const Uuid& id) { return operationInfo(id); });
+    panel_->setToolpathIssuesProvider([this](const Uuid& id) {
+        PropertyPanel::ToolpathIssues issues;
+        const auto it = toolpaths_.find(id);
+        if (it == toolpaths_.end() || it->second.pending) {
+            return issues;
+        }
+        issues.error = it->second.error;
+        if (it->second.path) {
+            for (const auto& w : it->second.path->warnings) {
+                issues.warnings << QString::fromStdString(w);
+            }
+        }
+        return issues;
+    });
     connect(panel_, &PropertyPanel::editProjectToolsRequested, this, &MainWindow::editProjectTools);
     connect(panel_, &PropertyPanel::libraryToolRequested, this, &MainWindow::chooseLibraryTool);
     connect(panel_, &PropertyPanel::manageMachinesRequested, this, &MainWindow::showMachineLibrary);
@@ -1073,6 +1087,7 @@ void MainWindow::startNextToolpathJob() {
                 it->second.statsRapidRate = result->statsRapidRate;
                 it->second.error = result->error;
                 refreshToolpathDisplay();
+                panel_->refreshToolpathIssues();
                 tree_->refreshStates();
                 refreshToolpathData();
             }

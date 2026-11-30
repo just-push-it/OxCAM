@@ -89,6 +89,8 @@
 //   --toolpath-data-expect <text>   with --toolpath-data-test: a move type that must be listed,
 //                                   or "refused" for an operation generation refuses
 //   --toolpath-data-long <png>      with --smoke-test: list a toolpath of 500000 moves
+//   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
+//                                   or error
 //   --project-view-test <png>       with --smoke-test: the tree's run times, the tool picker,
 //                                   the tool library window (saved), F5 at operation 1's start
 //   --write-library-strings <file> write the libraries' texts for lupdate, then exit
@@ -1241,6 +1243,12 @@ int main(int argc, char** argv) {
                        "tool library window (saved to <file>) and F5 on operation 1."),
         QStringLiteral("file"));
     parser.addOption(projectView);
+    const QCommandLineOption toolpathIssues(
+        QStringLiteral("toolpath-issues-test"),
+        QStringLiteral("With --select-operation, exit 0 when the box at the top of the operation's "
+                       "page shows <kind>: none, warning or error."),
+        QStringLiteral("kind"));
+    parser.addOption(toolpathIssues);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
         QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list."),
@@ -2935,6 +2943,21 @@ int main(int argc, char** argv) {
                 if (parser.isSet(toolpathData)) {
                     QApplication::exit(toolpathDataTest(window, parser.value(toolpathData),
                                                         parser.value(toolpathDataExpect)));
+                    return;
+                }
+                if (parser.isSet(toolpathIssues)) {
+                    settleToolpaths(window);
+                    QApplication::processEvents();
+                    const auto* box = window.findChild<QLabel*>(QStringLiteral("toolpathIssues"));
+                    const QString want = parser.value(toolpathIssues);
+                    const QString shown = !box              ? QStringLiteral("no box")
+                                          : box->isHidden() ? QStringLiteral("none")
+                                                            : box->property("severity").toString();
+                    std::printf("toolpath issues: %s%s%s\n", qPrintable(shown),
+                                box && !box->isHidden() ? ": " : "",
+                                box && !box->isHidden() ? qPrintable(box->text()) : "");
+                    std::fflush(stdout);
+                    QApplication::exit(shown == want ? 0 : 12);
                     return;
                 }
                 if (parser.isSet(projectView)) {

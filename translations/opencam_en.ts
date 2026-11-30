@@ -7428,10 +7428,6 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Z: %1 %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>WCS +Z (top)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7867,6 +7863,17 @@ The offset is added to the reference along the WCS Z.</source>
     <message>
         <source>The tool that cuts this operation, among the project&apos;s tools. Select from library… copies one from a tool library into the project</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No toolpath</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n warning(s)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
     </message>
 </context>
 <context>

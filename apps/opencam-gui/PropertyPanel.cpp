@@ -462,6 +462,7 @@ void PropertyPanel::commit(const std::string& label, const std::function<void(Pr
 }
 
 QFormLayout* PropertyPanel::newForm(const QString& title) {
+    issuesBox_ = nullptr; // owned by the page being replaced
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
     auto* heading = new QLabel(QStringLiteral("<b>%1</b>").arg(title.toHtmlEscaped()));
@@ -547,8 +548,10 @@ QFormLayout* PropertyPanel::addTab(const QString& key, const QString& title, con
     auto* layout = new QVBoxLayout(page);
     auto* form = new QFormLayout;
     form->setObjectName(QStringLiteral("tabForm"));
+    // The rows at the top, close together; the rest of the tab stays empty below them.
+    form->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
     layout->addLayout(form);
-    layout->addStretch();
+    layout->addStretch(1);
     area->setWidget(page);
     const int index = tabs_->addTab(area, title);
     tabs_->setTabToolTip(index, tip);
@@ -2113,6 +2116,9 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     auto* list = new QListWidget;
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);
     list->setMaximumHeight(edges ? 160 : 110);
+    // Its own height, not more: a list that may grow made the tab's form taller than its rows,
+    // and the form spread the rows over the tab (Qt 6.8, Windows).
+    list->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list->setResizeMode(QListView::Adjust); // rows as wide as the list
     // Contours and chamfers: each face or closed loop runs on its own side, by default the
@@ -2640,17 +2646,21 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
         if (hv.bottom) {
             parts << tr("bottom %1").arg(formatLength(*hv.bottom, unit_, false));
         }
-        summary =
-            tr("Z: %1 %2").arg(parts.join(QStringLiteral(", ")), lengthSuffix(unit_).trimmed());
+        QStringList lines;
         for (const auto& w : hv.warnings) {
-            summary += QStringLiteral("\n") + QString::fromStdString(w);
+            lines << QString::fromStdString(w);
         }
+        summary = lines.join(QStringLiteral("\n"));
     } catch (const Error& e) {
         summary = QString::fromUtf8(e.what());
     }
-    auto* values = new QLabel(summary);
-    values->setStyleSheet(QStringLiteral("color: gray"));
-    form->addRow(QString(), values);
+    // Only what is wrong with the heights (the values are in the fields above).
+    if (!summary.isEmpty()) {
+        auto* problems = new QLabel(summary);
+        problems->setWordWrap(true);
+        problems->setStyleSheet(QStringLiteral("color: #c0392b"));
+        form->addRow(QString(), problems);
+    }
 }
 
 void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operation& op,
@@ -3569,6 +3579,16 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     };
 
     QFormLayout* form = newForm(tr("Operation in %1").arg(qs(setup.name)));
+    // At the top, where it cannot be missed: why the toolpath could not be generated, or its
+    // warnings (refreshToolpathIssues).
+    issuesBox_ = new QLabel;
+    issuesBox_->setObjectName(QStringLiteral("toolpathIssues"));
+    issuesBox_->setWordWrap(true);
+    issuesBox_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    issuesBox_->setTextFormat(Qt::RichText);
+    pageLayout_->insertWidget(1, issuesBox_);
+    issuesOperation_ = op.id;
+    refreshToolpathIssues();
     auto* name = new QLineEdit(qs(op.name));
     connect(name, &QLineEdit::editingFinished, this, [edit, name] {
         edit("Rename operation", [&](document::Operation& o) { o.name = ss(name->text()); });
@@ -3838,6 +3858,41 @@ void PropertyPanel::buildTransferPickOff(QFormLayout* form, const document::Oper
     label->setToolTip(tr("Where the sub-spindle takes the part: Z2 in the machine's own, from the "
                          "grip and where the two setups put the part"));
     form->addRow(tr("Takes the part at"), label);
+}
+
+void PropertyPanel::refreshToolpathIssues() {
+    if (!issuesBox_) {
+        return;
+    }
+    const ToolpathIssues issues =
+        toolpathIssues_ ? toolpathIssues_(issuesOperation_) : ToolpathIssues{};
+    const bool error = !issues.error.isEmpty();
+    if (!error && issues.warnings.isEmpty()) {
+        issuesBox_->hide();
+        return;
+    }
+    QString text;
+    if (error) {
+        text = QStringLiteral("<b>%1</b><br>%2")
+                   .arg(tr("No toolpath").toHtmlEscaped(), issues.error.toHtmlEscaped());
+    } else {
+        text = QStringLiteral("<b>%1</b>")
+                   .arg(tr("%n warning(s)", nullptr, static_cast<int>(issues.warnings.size()))
+                            .toHtmlEscaped());
+        for (const QString& w : issues.warnings) {
+            text += QStringLiteral("<br>• ") + w.toHtmlEscaped();
+        }
+    }
+    issuesBox_->setText(text);
+    issuesBox_->setProperty("severity",
+                            error ? QStringLiteral("error") : QStringLiteral("warning"));
+    // Light and dark themes alike: a tinted box with a strong border, text in the theme's colour.
+    issuesBox_->setStyleSheet(
+        error ? QStringLiteral("QLabel { background: rgba(215, 60, 50, 40); border: 1px solid "
+                               "rgb(215, 60, 50); border-radius: 4px; padding: 6px; }")
+              : QStringLiteral("QLabel { background: rgba(240, 170, 40, 45); border: 1px solid "
+                               "rgb(225, 150, 20); border-radius: 4px; padding: 6px; }"));
+    issuesBox_->show();
 }
 
 bool PropertyPanel::toolSuitsOperation(const std::string& operationType, const tooling::Tool& t) {
