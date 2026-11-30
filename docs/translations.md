@@ -49,7 +49,7 @@ starts.
   build `update_translations`:
 
   ```bash
-  oxcam-gui --write-library-strings apps/opencam-gui/i18n/LibraryStrings.cpp
+  oxcam-i18n-strings apps/opencam-gui/i18n/LibraryStrings.cpp
   ```
 
 Undo step names ("Undo Rename operation"), toolpath warnings, and error messages from the

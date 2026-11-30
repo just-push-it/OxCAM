@@ -13,6 +13,9 @@ add_subdirectory(unit/machine)
 add_subdirectory(unit/sim)
 add_subdirectory(unit/post)
 add_subdirectory(unit/document)
+if(TARGET oxcam_gui_lib)
+    add_subdirectory(gui)
+endif()
 
 # The library layering in cmake/ModuleGraph.cmake must accept legal edges and reject illegal ones.
 foreach(case allowed_layering allowed_occt_in_cad)

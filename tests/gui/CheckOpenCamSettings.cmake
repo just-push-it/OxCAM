@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Test gui.settings_from_opencam: settings OpenCAM left in DIR (as --settings-dir keeps them)
-# carry over to OxCAM on its first start, and only then. EXE is oxcam-gui.
+# carry over to OxCAM on its first start, and only then. EXE is oxcam-gui-test.
 
 file(REMOVE_RECURSE ${DIR})
 file(WRITE ${DIR}/OpenCAM/OpenCAM.ini
@@ -13,7 +13,7 @@ function(list_commands expected)
     execute_process(COMMAND ${EXE} --settings-dir ${DIR} --list-commands
                     OUTPUT_VARIABLE out RESULT_VARIABLE result)
     if(NOT result EQUAL 0)
-        message(FATAL_ERROR "oxcam-gui --list-commands failed (${result})")
+        message(FATAL_ERROR "oxcam-gui-test --list-commands failed (${result})")
     endif()
     if(NOT out MATCHES "setup\\.simulate\t${expected}\r?\n")
         message(FATAL_ERROR "setup.simulate is not bound to ${expected}:\n${out}")
