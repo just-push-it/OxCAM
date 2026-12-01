@@ -134,7 +134,7 @@ TEST_CASE("meshes are made from the STEP files once, in memory and on disk",
     }
     // The next session reads the meshes, not the STEP files: a file this session has never
     // seen, without its bytes, is read from its mesh file.
-    const machine::ModelPart& table = partNamed(m, "rotary table");
+    const machine::ModelPart table = partNamed(m, "rotary table");
     const std::string unseen = "unseen-" + Uuid::generate().toString();
     std::filesystem::copy_file(cacheDir / (table.step + "-0.37.stl"),
                                cacheDir / (unseen + "-0.37.stl"));
