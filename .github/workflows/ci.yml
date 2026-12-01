@@ -104,10 +104,20 @@ jobs:
           git clone --depth 1 https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
           mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
           if [ "$RUNNER_OS" = "Windows" ]; then
-            "$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+            bootstrap=("$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics)
           else
-            "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+            bootstrap=("$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics)
           fi
+          # The vcpkg tool download from GitHub releases fails now and then (HTTP 618): retry.
+          for attempt in 1 2 3 4 5; do
+            "${bootstrap[@]}" && break
+            if [ "$attempt" -eq 5 ]; then
+              echo "::error::vcpkg bootstrap failed 5 times"
+              exit 1
+            fi
+            echo "vcpkg bootstrap failed (attempt $attempt), retrying in $((attempt * 30)) s"
+            sleep $((attempt * 30))
+          done
 
       - name: Restore vcpkg binary cache
         id: vcpkg-cache
