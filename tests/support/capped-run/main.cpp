@@ -46,7 +46,7 @@
 
 namespace {
 
-double requestedCapGb() {
+[[maybe_unused]] double requestedCapGb() { // unused under sanitizers
 #ifdef _WIN32
     char text[32];
     const DWORD length = GetEnvironmentVariableA("OCAM_MEMORY_CAP_GB", text, sizeof(text));
