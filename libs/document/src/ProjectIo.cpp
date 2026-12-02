@@ -60,6 +60,12 @@ Json stockJson(const Stock& s) {
         }
         return j;
     }
+    if (s.kind == StockKind::Model) {
+        if (s.model) {
+            j["model"] = s.model->toString();
+        }
+        return j;
+    }
     j["size"] = std::string(toString(s.size));
     j["box_size"] = vec(s.boxSize);
     j["axis"] = std::string(1, static_cast<char>('x' + std::clamp(s.axis, 0, 2)));
@@ -93,6 +99,9 @@ Stock stockFrom(const Json& j) {
     s.roundTo = j.value("round_to", s.roundTo);
     if (j.contains("source_setup")) {
         s.sourceSetup = uuidFrom(j.at("source_setup"));
+    }
+    if (j.contains("model")) {
+        s.model = uuidFrom(j.at("model"));
     }
     if (j.contains("shape")) {
         s.kind = parseStockKind(j.at("shape").get<std::string>()).value();

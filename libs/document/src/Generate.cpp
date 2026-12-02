@@ -107,7 +107,17 @@ StockInWcs stockInWcs(const Document& doc, const Setup& setup) {
         out.top = std::max(out.top, p.z());
         out.bottom = std::min(out.bottom, p.z());
     };
-    if (stock->kind == StockShape::Kind::Box) {
+    if (stock->kind == StockShape::Kind::Model) {
+        // A stock model: the plan view of its mesh's points, its highest and lowest point.
+        const std::optional<geom3d::Mesh> mesh = stockMeshInWcs(doc, setup);
+        if (!mesh) {
+            throw userError("the setup's stock model is not loaded");
+        }
+        const Transform3 toProject = setup.wcs.toParent();
+        for (const Vec3& v : mesh->vertices) {
+            add(toProject * v);
+        }
+    } else if (stock->kind == StockShape::Kind::Box) {
         for (const Vec3& corner : stock->corners()) {
             add(corner);
         }
@@ -564,6 +574,18 @@ double rotaryStockRadius(const Document& doc, const Setup& setup, const geom3d::
         }
         return shape->diameter / 2.0;
     }
+    if (st.kind == StockKind::Model) {
+        // A stock model: its largest radius about the axis.
+        const std::optional<geom3d::Mesh> mesh = stockMeshInWcs(doc, setup);
+        if (!mesh) {
+            throw userError("the setup's stock cannot be resolved");
+        }
+        double r = 0.0;
+        for (const Vec3& v : mesh->vertices) {
+            r = std::max(r, std::hypot(v.y(), v.z()));
+        }
+        return r;
+    }
     double r = 0.0;
     for (const Vec3& v : partWcs.vertices) {
         r = std::max(r, std::hypot(v.y(), v.z()));
@@ -787,6 +809,27 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
     const Stock& st = setup.stock;
     if (st.kind == StockKind::FromSetup) {
         g.stock = carriedLatheStock(doc, setup, g.part, g.warnings, g.carriedCuts, cancel);
+        return g;
+    }
+    if (st.kind == StockKind::Model) {
+        // A stock model: what it sweeps turning about the spindle axis (DL-0095).
+        const ModelEntry* stockEntry = st.model ? doc.project().findModel(*st.model) : nullptr;
+        if (!stockEntry || st.model == setup.modelId) {
+            throw userError("the setup's stock cannot be resolved: choose its stock model");
+        }
+        const cad::Model& stockModel = requireModel(doc, stockEntry->id);
+        const Transform3 stockFrame = modelToWcs(*stockEntry, setup);
+        if (cad::turnsAboutZ(stockModel, stockFrame)) {
+            g.stock = cad::axialProfile(stockModel, stockFrame, 1e-3);
+        } else {
+            g.stock = cad::axialEnvelope(stockModel, stockFrame, 1e-3);
+            g.warnings.push_back("the stock model is not round about the spindle axis: its "
+                                 "outline is taken from sections through the axis");
+        }
+        if (g.stock.empty()) {
+            throw userError("the stock model does not cross the spindle axis plane: place it "
+                            "on the WCS Z axis");
+        }
         return g;
     }
     const bool round = st.kind == StockKind::Cylinder || st.kind == StockKind::Tube;

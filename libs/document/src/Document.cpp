@@ -327,6 +327,9 @@ void Document::removeModel(const Uuid& modelId) {
                 s.modelId.reset();
             }
             std::erase(s.fixtures, modelId);
+            if (s.stock.model == modelId) {
+                s.stock.model.reset(); // the setup page asks for another
+            }
             for (Operation& op : s.operations) {
                 std::erase_if(op.geometry, [&](const ShapeRef& r) { return r.modelId == modelId; });
                 if (onModel(op.startPoint)) {

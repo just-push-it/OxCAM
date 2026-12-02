@@ -771,3 +771,41 @@ TEST_CASE("turning's lead feed", "[document][lathe]") {
         }
     }
 }
+
+TEST_CASE("a lathe setup's stock from a model is its turned outline", "[document][lathe][stock]") {
+    Flip f;
+    const Uuid partId = *f.first().modelId;
+    // The same spool as the stock, 2 mm further along the spindle axis.
+    const Uuid stockId = f.doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / "spool.step",
+                                           f.cancel, f.progress);
+    const Frame partPlacement = f.doc.project().findModel(partId)->placement;
+    const Vec3 along = f.first().wcs.normalized().zAxis;
+    f.doc.modify("stock", [&](Project& p) {
+        for (ModelEntry& m : p.models) {
+            if (m.id == stockId) {
+                m.placement = partPlacement;
+                m.placement.origin += 2.0 * along;
+            }
+        }
+        Setup& s = p.setups.front();
+        s.stock = Stock{};
+        s.stock.kind = StockKind::Model;
+        s.stock.model = stockId;
+    });
+    const LatheGeometry g = latheGeometry(f.doc, f.first(), f.cancel);
+    CHECK(g.warnings.empty()); // round: its exact profile
+    geom2d::Aabb2 part, stock;
+    for (const auto& r : g.part) {
+        part.extend(r.bounds());
+    }
+    for (const auto& r : g.stock) {
+        stock.extend(r.bounds());
+    }
+    CHECK(stock.min.x() == Approx(part.min.x() + 2.0).margin(1e-3));
+    CHECK(stock.max.x() == Approx(part.max.x() + 2.0).margin(1e-3));
+    CHECK(stock.max.y() == Approx(part.max.y()).margin(1e-3));
+    // The stock model cannot be the part.
+    f.doc.modify("part", [&](Project& p) { p.setups.front().stock.model = partId; });
+    CHECK_THROWS_WITH(latheGeometry(f.doc, f.first(), f.cancel),
+                      ContainsSubstring("choose its stock model"));
+}
