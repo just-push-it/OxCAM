@@ -14,7 +14,7 @@ Goals:
   classic Haas-style mill post built in. Writing a post for your own machine:
   [docs/posts](docs/posts/README.md).
 
-![Simulation playback partway through the pocket: faced top at size (green), side stock still to be removed (blue)](docs/images/phase5-simulation.png)
+![A part held in a vise on a milling machine table, with its toolpaths shown under the spindle and tool](docs/images/readme-image.png)
 
 ## Status
 
