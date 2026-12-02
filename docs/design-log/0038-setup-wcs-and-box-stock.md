@@ -123,8 +123,8 @@ model face or edge) and `origin_from` (`from`, `box`, `point` or `workholding_po
 `diameter`, `length`, `inner_diameter`, the offsets, `round_to` and `position` (three objects,
 WCS X, Y and Z: `side` `centre`, `min` or `max`, and `offset`); `box_min`/`box_max` and
 `cylinder_base`/`cylinder_axis` are written only for stock of earlier files kept where it was.
-Files written before `position` have `shift` instead, read as `centre` with its offsets (still
-format version 1: an optional key added, the old one still read).
+Version 1 files have `shift` instead; project format version 2 brought `position`, and the
+version 1 to 2 migration turns `shift` into `centre` with its offsets.
 Earlier files have one `kind` instead, read as the same stock: `offset_from_model` as a box
 offset from the part, `box` as a fixed box (`box_size` and `box_shift`, or its corners),
 `cylinder` as a fixed cylinder placed as it was (`cylinder_diameter`, `cylinder_length`),

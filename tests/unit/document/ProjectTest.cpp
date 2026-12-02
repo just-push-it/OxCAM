@@ -949,6 +949,7 @@ TEST_CASE("stock shapes and sizes round-trip; earlier kinds open as the same sto
     // Files of earlier versions: one 'kind', read as the shape and size of the same stock.
     auto read = [&](const Json& stock) {
         Json j = toJson(p);
+        j["version"] = 1;
         j.at("setups").at(0)["stock"] = stock;
         return projectFromJson(j).setups[0].stock;
     };
@@ -980,7 +981,7 @@ TEST_CASE("stock shapes and sizes round-trip; earlier kinds open as the same sto
     CHECK(sized.size == StockSize::Fixed);
     CHECK(sized.boxSize == Vec3(110, 70, 40));
     CHECK(sized.position == centred(Vec3(2, 0, 4)));
-    // Files written before positions: Base X, Y and Z ('shift') read as from the centre.
+    // Version 1 files: Base X, Y and Z ('shift') read as from the centre.
     const Stock shifted = read({{"shape", "cylinder"},
                                 {"size", "fixed"},
                                 {"axis", "x"},
@@ -994,6 +995,11 @@ TEST_CASE("stock shapes and sizes round-trip; earlier kinds open as the same sto
         const Json written = toJson(q).at("setups").at(0).at("stock");
         CHECK_FALSE(written.contains("shift"));
         CHECK(written.at("position").at(1) == Json{{"side", "centre"}, {"offset", 1.0}});
+        // Version 2: older builds refuse it rather than centre the stock; 'shift' is gone.
+        Json v2 = toJson(q);
+        CHECK(v2.at("version") == 2);
+        v2.at("setups").at(0).at("stock")["shift"] = {5, 1, -2};
+        CHECK_THROWS_AS(projectFromJson(v2), Error);
     }
     CHECK_FALSE(sized.boxCorners);
     const Stock corners =

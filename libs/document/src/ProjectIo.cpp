@@ -19,7 +19,7 @@
 #include <regex>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV1;
+extern const std::string_view projectSchemaV2;
 }
 
 namespace ocam::document {
@@ -91,16 +91,6 @@ Stock stockFrom(const Json& j) {
     auto v3 = [&](const char* key, const Vec3& def) {
         return j.contains(key) ? vecFrom(j.at(key)) : def;
     };
-    // Files of earlier versions moved the stock from centred ("Base X/Y/Z"): the same position
-    // from the centre.
-    auto centredShift = [&](const char* key) {
-        if (j.contains(key)) {
-            const Vec3 shift = vecFrom(j.at(key));
-            for (int a = 0; a < 3; ++a) {
-                s.position[static_cast<std::size_t>(a)] = {StockSide::Centre, shift[a]};
-            }
-        }
-    };
     s.offsetSide = j.value("offset_side", s.offsetSide);
     s.offsetTop = j.value("offset_top", s.offsetTop);
     s.offsetBottom = j.value("offset_bottom", s.offsetBottom);
@@ -128,8 +118,6 @@ Stock stockFrom(const Json& j) {
                 }
                 s.position[a] = {*parsed, at.at("offset").get<double>()};
             }
-        } else {
-            centredShift("shift");
         }
         if (j.contains("box_min") && j.contains("box_max")) {
             s.boxCorners = {vecFrom(j.at("box_min")), vecFrom(j.at("box_max"))};
@@ -148,7 +136,11 @@ Stock stockFrom(const Json& j) {
         s.kind = StockKind::Box;
         s.size = StockSize::Fixed;
         s.boxSize = v3("box_size", s.boxSize);
-        centredShift("box_shift");
+        // Moved from centred ("Base X/Y/Z"): the same position from the centre.
+        const Vec3 shift = v3("box_shift", Vec3::Zero());
+        for (int a = 0; a < 3; ++a) {
+            s.position[static_cast<std::size_t>(a)] = {StockSide::Centre, shift[a]};
+        }
         if (!(s.boxSize.array() > 0.0).any()) {
             s.boxCorners = {v3("box_min", Vec3::Zero()), v3("box_max", Vec3::Zero())};
         }
@@ -784,6 +776,31 @@ void adoptStepDowns(Project& p) {
     }
 }
 
+// Version 1 to 2: box, cylinder and tube stock was moved from centred by a "shift" along the WCS
+// axes (Base X, Y and Z). It is placed by a "position" per axis now: from the centre by the same
+// offsets, so it stays where it was.
+void migrateStockPositions(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("stock") || !setup.at("stock").is_object()) {
+            continue;
+        }
+        Json& stock = setup.at("stock");
+        const auto shift = stock.find("shift");
+        if (shift == stock.end()) {
+            continue;
+        }
+        Json position = Json::array();
+        for (const Json& offset : *shift) {
+            position.push_back({{"side", "centre"}, {"offset", offset}});
+        }
+        stock.erase(shift);
+        stock["position"] = std::move(position);
+    }
+}
+
 // Older files gave some sizes as multiples of the tool ("helix_radius_ratio" of its radius,
 // "lead_radius_ratio", "peck_ratio" and "pitch_ratio" of its diameter, "step_ratio" of a
 // grooving insert's width). They are lengths now: the operation's value times its tool's size
@@ -942,13 +959,17 @@ void adoptExplicitFeeds(Project& p, const Json& doc) {
 } // namespace
 
 const FormatSpec& projectFormat() {
-    static const FormatSpec spec{"oxcam.project", kProjectVersion, {}, {"opencam.project"}};
+    static const FormatSpec spec = [] {
+        FormatSpec s{"oxcam.project", kProjectVersion, {}, {"opencam.project"}};
+        s.migrations[1] = migrateStockPositions;
+        return s;
+    }();
     return spec;
 }
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV1, "project.v1.schema.json"));
+        parseJson(embedded::projectSchemaV2, "project.v2.schema.json"));
     return validator;
 }
 

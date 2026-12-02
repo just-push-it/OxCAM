@@ -36,7 +36,7 @@ ocam_add_library(document
         ocam::strategies
         miniz::miniz)
 
-ocam_embed_text(ocam_document projectSchemaV1 ${PROJECT_SOURCE_DIR}/schemas/project.v1.schema.json)
+ocam_embed_text(ocam_document projectSchemaV2 ${PROJECT_SOURCE_DIR}/schemas/project.v2.schema.json)
 ocam_embed_text(ocam_document fittingSchemaV2 ${PROJECT_SOURCE_DIR}/schemas/fitting.v2.schema.json)
 ocam_embed_text(ocam_document fittingRadialBlock ${PROJECT_SOURCE_DIR}/data/fittings/radial-block.step)
 ocam_embed_text(ocam_document fittingAxialBlock ${PROJECT_SOURCE_DIR}/data/fittings/axial-block.step)
