@@ -17,6 +17,11 @@ inline tooling::Tool withPreset(tooling::Tool tool) {
     return tool;
 }
 
+/// A hole operation's Bottom height `depth` below each hole's top.
+inline HeightSetting belowHoleTop(double depth) {
+    return {HeightRef::HoleTop, -depth, std::nullopt};
+}
+
 /// The step down and stepover of every strategy are the preset's ap and ae; these change them
 /// for one operation.
 inline PresetOverrides stepDown(double ap) {

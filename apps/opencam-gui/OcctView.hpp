@@ -60,7 +60,7 @@ public:
         bool selectable = true;
         /// Its own colour, 0xRRGGBB (workholding parts, highlighted parts in an editor).
         std::optional<std::uint32_t> colour;
-        /// The setup's stock (a stock model, DL-0095): drawn see-through in the stock colour, not
+        /// The setup's stock (a stock model, DL-0096): drawn see-through in the stock colour, not
         /// as a part, and hidden while simulating (the simulated stock takes its place).
         bool stock = false;
     };

@@ -65,7 +65,7 @@ enum class StockKind {
     Cylinder,  ///< A round bar along a WCS axis.
     Tube,      ///< A round bar with a bore along a WCS axis.
     FromSetup, ///< The stock another, earlier setup left.
-    Model,     ///< A model of the project, where its placement puts it (DL-0095).
+    Model,     ///< A model of the project, where its placement puts it (DL-0096).
 };
 
 /// How a box, cylinder or tube stock gets its size (DL-0038).
@@ -75,14 +75,35 @@ enum class StockSize {
     Part,           ///< The part's extent, nothing added ("No additional stock").
 };
 
+/// What fixed stock is placed from along a WCS axis: its middle, or one of its sides (a
+/// cylinder's or tube's ends along its axis).
+enum class StockSide {
+    Centre, ///< The stock's middle from the part box's middle.
+    Min,    ///< The stock's side at WCS −axis (left, front, bottom) from the part's.
+    Max,    ///< The stock's side at WCS +axis (right, back, top) from the part's.
+};
+
+/// Where stock sits along one WCS axis, from the part's box (the project origin without a model).
+struct StockPosition {
+    StockSide side = StockSide::Centre;
+    /// Centre: the stock's middle moved along +axis from the part box's middle. Min, Max: the
+    /// distance from the part box's side out to the stock's same side (0 = flush; more = more
+    /// stock beyond the part) [mm].
+    double offset = 0.0;
+
+    bool operator==(const StockPosition&) const = default;
+};
+
 std::string_view toString(StockKind kind) noexcept;
 std::optional<StockKind> parseStockKind(std::string_view text) noexcept;
 std::string_view toString(StockSize size) noexcept;
 std::optional<StockSize> parseStockSize(std::string_view text) noexcept;
+std::string_view toString(StockSide side) noexcept;
+std::optional<StockSide> parseStockSide(std::string_view text) noexcept;
 
-/// The stock of a setup. Box, cylinder and tube stock is centred on the part's box along the
-/// WCS axes (on the project origin without a model; an offset stock where the offsets put it)
-/// and then moved by `shift`.
+/// The stock of a setup. Box, cylinder and tube stock is placed on the part's box along the WCS
+/// axes (on the project origin without a model): fixed stock by `position`, stock sized from the
+/// part where its offsets put it. `stockPositionUse` (Stock.hpp) says which positions apply.
 struct Stock {
     StockKind kind = StockKind::Box;
     StockSize size = StockSize::OffsetFromPart;
@@ -104,8 +125,9 @@ struct Stock {
     /// this [mm] (0 = exact). Across the stock the extra goes equally to both sides, along WCS Z
     /// to the top, along X or Y equally to both ends.
     double roundTo = 0.0;
-    /// Box, cylinder, tube: moved from centred along the WCS X, Y and Z axes [mm] ("Base X").
-    Vec3 shift = Vec3::Zero();
+    /// Box, cylinder, tube: where the stock sits along the WCS X, Y and Z axes. Files of earlier
+    /// versions moved it from centred ("Base X/Y/Z"): read as Centre with that offset.
+    std::array<StockPosition, 3> position{};
     /// Box, Fixed, from files of earlier versions: its corners min and max in the project frame,
     /// kept until the setup page edits the stock (which sizes it where it is).
     std::optional<std::array<Vec3, 2>> boxCorners;
@@ -432,6 +454,9 @@ enum class HeightRef {
     TopHeight, ///< The operation's top height.
     Picked,    ///< A face or edge picked for this height: the Z of its centre.
     HoleTop,   ///< Each hole's own top (the feed height, R plane, of hole operations).
+    /// Each hole's own bottom, as deep as the hole goes (a boss's foot): the Bottom height of
+    /// hole operations, per hole.
+    HoleBottom,
 };
 std::string_view toString(HeightRef ref) noexcept;
 std::optional<HeightRef> parseHeightRef(std::string_view text) noexcept;
@@ -534,12 +559,15 @@ inline constexpr double kDefaultHeightAllowance = 5.08;
 bool usesTopAndBottom(std::string_view type) noexcept;
 /// Whether an operation type drills, taps, threads or bores holes.
 bool isHoleOperation(std::string_view type) noexcept;
+/// Whether a hole operation type goes down to a Bottom height measured per hole, from each
+/// hole's top or bottom or at one height for all (drilling, tapping, boring, thread milling).
+bool usesHoleBottom(std::string_view type) noexcept;
 
 /// The heights an operation of `op.type` starts with: clearance 0.2" above the retract height,
 /// retract 0.2" above the stock top, feed at the retract height (hole operations: 2 mm above
 /// each hole), top at the stock top for roughing and the part top for finishing, bottom at the
 /// part bottom (the selected geometry where the operation cuts down to it, the part top for
-/// facing).
+/// facing, each hole's bottom for hole operations).
 OperationHeights defaultHeights(const Operation& op);
 /// The operation's heights with every Default setting replaced by its defaultHeights() value.
 OperationHeights effectiveHeights(const Operation& op);
@@ -801,7 +829,7 @@ std::string workOffsetName(int workOffset);
 /// any: the part is as it comes off before it, and after it the bar is the next cycle's.
 std::optional<Uuid> trailingBarPull(const Setup& setup);
 
-/// Whether a setup of the project has the model as its stock (StockKind::Model, DL-0095).
+/// Whether a setup of the project has the model as its stock (StockKind::Model, DL-0096).
 bool isStockModel(const Project& project, const Uuid& modelId) noexcept;
 
 } // namespace ocam::document

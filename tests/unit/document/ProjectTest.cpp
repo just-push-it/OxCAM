@@ -13,11 +13,24 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <filesystem>
+
 using namespace ocam;
 using namespace ocam::document;
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinRel;
+
+namespace {
+
+/// A stock position moved from centred along each WCS axis (Base X, Y, Z of earlier files).
+std::array<StockPosition, 3> centred(const Vec3& shift) {
+    return {StockPosition{StockSide::Centre, shift.x()},
+            StockPosition{StockSide::Centre, shift.y()},
+            StockPosition{StockSide::Centre, shift.z()}};
+}
+
+} // namespace
 
 TEST_CASE("frames normalize and transform", "[document][frame]") {
     const Frame f{{10, 0, 5}, {2, 0, 0.5}, {0, 0, 3}};
@@ -691,12 +704,12 @@ TEST_CASE("stock shapes and sizes", "[document][stock]") {
         REQUIRE(b);
         CHECK(near(b->box.min, modelBox.min));
         CHECK(near(b->box.max, modelBox.max));
-        st.shift = Vec3(1, -2, 3); // Base X, Y, Z: moved from centred
+        st.position = centred(Vec3(1, -2, 3)); // Base X, Y, Z of an earlier file
         b = resolveStock(p, setup, bounds, radius);
         CHECK(near(b->box.min, Vec3(1, -2, 3)));
         st.size = StockSize::Fixed;
         st.boxSize = Vec3(120, 80, 40);
-        st.shift = Vec3::Zero();
+        st.position = {};
         b = resolveStock(p, setup, bounds, radius);
         CHECK(near(b->box.min, Vec3(-10, -10, -5)));
         CHECK(near(b->box.max, Vec3(110, 70, 35)));
@@ -722,7 +735,7 @@ TEST_CASE("stock shapes and sizes", "[document][stock]") {
         CHECK(near(c->axis, Vec3::UnitX()));
         CHECK(c->diameter == 40);
         CHECK(c->length == 120);
-        st.shift = Vec3(5, 0, -2);
+        st.position = centred(Vec3(5, 0, -2));
         c = resolveStock(p, setup, bounds, radius);
         CHECK(near(c->base, Vec3(-5, 30, 13)));
     }
@@ -776,6 +789,192 @@ TEST_CASE("stock shapes and sizes", "[document][stock]") {
     }
 }
 
+TEST_CASE("fixed stock placed from its centre or a side", "[document][stock]") {
+    Project p = testing::sampleProject();
+    Setup& setup = p.setups[0];
+    REQUIRE(setup.modelId);
+    setup.wcs = Frame{Vec3(7, -3, 2), Vec3::UnitX(), Vec3::UnitZ()}; // project axes
+    const geom3d::Aabb3 modelBox{Vec3(0, 0, 0), Vec3(100, 60, 30)};  // centre (50, 30, 15)
+    const ModelBoundsFn bounds = [&](const Uuid&, const Mat3&) {
+        return std::optional(modelBox);
+    };
+    const ModelRadiusFn radius = [](const Uuid&, const Vec3&, const Vec3&) {
+        return std::optional(35.0);
+    };
+    auto near = [](const Vec3& a, const Vec3& b) {
+        return (a - b).norm() < 1e-9;
+    };
+    using Side = StockSide;
+    Stock& st = setup.stock;
+
+    SECTION("box: each reference along X, Y and Z") {
+        st = Stock{};
+        st.size = StockSize::Fixed;
+        st.boxSize = Vec3(120, 80, 40);
+        for (int a = 0; a < 3; ++a) {
+            CHECK(stockPositionUse(st, a) == StockPositionUse::Side);
+        }
+        auto box = [&] {
+            const auto b = resolveStock(p, setup, bounds, radius);
+            REQUIRE(b);
+            return b->box;
+        };
+        // Centre: the middles together, then moved by the offset.
+        CHECK(near(box().min, Vec3(-10, -10, -5)));
+        st.position[0] = {Side::Centre, 3.0};
+        CHECK(near(box().min, Vec3(-7, -10, -5)));
+        // X from the left: the stock's left face 2 left of the part's; from the right: 2 right.
+        st.position[0] = {Side::Min, 2.0};
+        CHECK(box().min.x() == -2.0);
+        CHECK(box().max.x() == 118.0);
+        st.position[0] = {Side::Max, 2.0};
+        CHECK(box().max.x() == 102.0);
+        CHECK(box().min.x() == -18.0);
+        // Y from the front flush, from the back 5 beyond.
+        st.position[1] = {Side::Min, 0.0};
+        CHECK(box().min.y() == 0.0);
+        CHECK(box().max.y() == 80.0);
+        st.position[1] = {Side::Max, 5.0};
+        CHECK(box().max.y() == 65.0);
+        CHECK(box().min.y() == -15.0);
+        // Z from the top: 1 above the part; from the bottom flush; a negative offset leaves the
+        // part sticking out.
+        st.position[2] = {Side::Max, 1.0};
+        CHECK(box().max.z() == 31.0);
+        CHECK(box().min.z() == -9.0);
+        st.position[2] = {Side::Min, 0.0};
+        CHECK(box().min.z() == 0.0);
+        CHECK(box().max.z() == 40.0);
+        st.position[2] = {Side::Max, -1.0};
+        CHECK(box().max.z() == 29.0);
+        // Where the part ends up: the stock beyond its box on each side.
+        st.position = {StockPosition{Side::Min, 2.0}, StockPosition{Side::Max, 5.0},
+                       StockPosition{Side::Max, 1.0}};
+        const auto around = stockAroundPart(p, setup, bounds, radius);
+        REQUIRE(around);
+        CHECK_THAT((*around)[0][0], WithinAbs(2.0, 1e-9));
+        CHECK_THAT((*around)[0][1], WithinAbs(18.0, 1e-9));
+        CHECK_THAT((*around)[1][0], WithinAbs(15.0, 1e-9));
+        CHECK_THAT((*around)[1][1], WithinAbs(5.0, 1e-9));
+        CHECK_THAT((*around)[2][0], WithinAbs(9.0, 1e-9));
+        CHECK_THAT((*around)[2][1], WithinAbs(1.0, 1e-9));
+        // Without a model, from the project origin: a new setup's 100 x 100 x 20 box with its
+        // left, front and top on it.
+        Setup bare = setup;
+        bare.modelId.reset();
+        bare.stock.boxSize = Vec3(100, 100, 20);
+        bare.stock.position = {StockPosition{Side::Min, 0.0}, StockPosition{Side::Min, 0.0},
+                               StockPosition{Side::Max, 0.0}};
+        const auto b = resolveStock(p, bare, bounds, radius);
+        REQUIRE(b);
+        CHECK(near(b->box.min, Vec3(0, 0, -20)));
+        CHECK(near(b->box.max, Vec3(100, 100, 0)));
+        CHECK_FALSE(stockAroundPart(p, bare, bounds, radius));
+    }
+    SECTION("cylinder and tube: each reference along the axis, centred across it") {
+        st = Stock{};
+        st.kind = StockKind::Cylinder;
+        st.size = StockSize::Fixed;
+        st.axis = 0;
+        st.diameter = 40;
+        st.length = 120;
+        auto base = [&] {
+            const auto c = resolveStock(p, setup, bounds, radius);
+            REQUIRE(c);
+            CHECK(c->length == 120.0);
+            return c->base;
+        };
+        CHECK(stockPositionUse(st, 0) == StockPositionUse::Side);
+        CHECK(near(base(), Vec3(-10, 30, 15)));
+        // A 3" bar, the part 0.05" from its free (-X) end: the rest past the part to hold.
+        st.position[0] = {Side::Min, 1.27};
+        CHECK(near(base(), Vec3(-1.27, 30, 15)));
+        auto around = stockAroundPart(p, setup, bounds, radius);
+        REQUIRE(around);
+        CHECK_THAT((*around)[0][0], WithinAbs(1.27, 1e-9));
+        CHECK_THAT((*around)[0][1], WithinAbs(18.73, 1e-9));
+        CHECK_THAT((*around)[1][0], WithinAbs(-10.0, 1e-9)); // Ø40 across a part 60 wide
+        st.position[0] = {Side::Max, 1.0};
+        CHECK(near(base(), Vec3(-19, 30, 15)));
+        st.position[0] = {Side::Centre, 4.0};
+        CHECK(near(base(), Vec3(-6, 30, 15)));
+        // Across the axis: no side, always centred; a centre offset of an earlier file moves it.
+        st.position[1] = {Side::Min, 5.0};
+        CHECK(stockPositionUse(st, 1) == StockPositionUse::None);
+        CHECK(near(base(), Vec3(-6, 30, 15)));
+        st.position[1] = {Side::Centre, 2.0};
+        CHECK(stockPositionUse(st, 1) == StockPositionUse::Shift);
+        CHECK(near(base(), Vec3(-6, 32, 15)));
+        st.position[1] = {};
+        CHECK(stockPositionUse(st, 1) == StockPositionUse::None);
+        // Along Z, a tube: from the top 1 above the part, from the bottom flush.
+        st.kind = StockKind::Tube;
+        st.position = {};
+        st.innerDiameter = 10;
+        st.axis = 2;
+        st.length = 50;
+        st.position[2] = {Side::Max, 1.0};
+        auto tube = resolveStock(p, setup, bounds, radius);
+        REQUIRE(tube);
+        CHECK(near(tube->base, Vec3(50, 30, -19)));
+        CHECK(near(tube->axis, Vec3::UnitZ()));
+        st.position[2] = {Side::Min, 0.0};
+        tube = resolveStock(p, setup, bounds, radius);
+        REQUIRE(tube);
+        CHECK(near(tube->base, Vec3(50, 30, 0)));
+        CHECK(stockPositionUse(st, 0) == StockPositionUse::None); // X is across it now
+    }
+    SECTION("only fixed stock takes a side") {
+        for (const StockKind kind : {StockKind::Box, StockKind::Cylinder, StockKind::Tube}) {
+            for (const StockSize size : {StockSize::OffsetFromPart, StockSize::Part}) {
+                st = Stock{};
+                st.kind = kind;
+                st.size = size;
+                st.position = {StockPosition{Side::Min, 2.0}, StockPosition{Side::Max, 2.0},
+                               StockPosition{Side::Centre, 0.0}};
+                for (int a = 0; a < 3; ++a) {
+                    CHECK(stockPositionUse(st, a) == StockPositionUse::None);
+                }
+                // A shift of an earlier file shows, and moves it.
+                st.position[2] = {Side::Centre, 1.5};
+                CHECK(stockPositionUse(st, 2) == StockPositionUse::Shift);
+            }
+        }
+        st = Stock{};
+        st.size = StockSize::Part;
+        const auto at = resolveStock(p, setup, bounds, radius);
+        st.position[0] = {Side::Min, 2.0}; // no side: not used
+        CHECK(resolveStock(p, setup, bounds, radius) == at);
+        st.position[2] = {Side::Centre, 1.5};
+        const auto moved = resolveStock(p, setup, bounds, radius);
+        REQUIRE(moved);
+        CHECK(near(moved->box.min, Vec3(0, 0, 1.5)));
+        // From an earlier setup, or a box of an earlier file in the project frame: none.
+        st = Stock{};
+        st.kind = StockKind::FromSetup;
+        st.position[0] = {Side::Centre, 1.0};
+        CHECK(stockPositionUse(st, 0) == StockPositionUse::None);
+        st = Stock{};
+        st.size = StockSize::Fixed;
+        st.boxCorners = {Vec3(0, 0, 0), Vec3(1, 1, 1)};
+        CHECK(stockPositionUse(st, 0) == StockPositionUse::None);
+    }
+    SECTION("another reference keeps the stock where it is") {
+        for (const Side side : {Side::Centre, Side::Min, Side::Max}) {
+            for (int a = 0; a < 3; ++a) {
+                const StockPosition at = stockPositionFrom(side, -3.0, 117.0, modelBox, a);
+                CHECK(at.side == side);
+                const auto [lo, hi] = stockExtent(at, 120.0, modelBox, a);
+                CHECK_THAT(lo, WithinAbs(-3.0, 1e-9));
+                CHECK_THAT(hi, WithinAbs(117.0, 1e-9));
+            }
+        }
+        CHECK(stockPositionFrom(Side::Min, -3.0, 117.0, modelBox, 0).offset == 3.0);
+        CHECK(stockPositionFrom(Side::Max, -3.0, 117.0, modelBox, 0).offset == 17.0);
+        CHECK(stockPositionFrom(Side::Centre, -3.0, 117.0, modelBox, 0).offset == 7.0);
+    }
+}
+
 TEST_CASE("stock shapes and sizes round-trip; earlier kinds open as the same stock",
           "[document][stock][io]") {
     const Project p = testing::sampleProject();
@@ -796,7 +995,8 @@ TEST_CASE("stock shapes and sizes round-trip; earlier kinds open as the same sto
             st.offsetTop = 2.5;
             st.offsetBottom = 0.75;
             st.roundTo = 5;
-            st.shift = Vec3(1, -2, 3);
+            st.position = {StockPosition{StockSide::Centre, 1}, StockPosition{StockSide::Min, -2},
+                           StockPosition{StockSide::Max, 3}};
             stocks.push_back(st);
         }
     }
@@ -818,6 +1018,7 @@ TEST_CASE("stock shapes and sizes round-trip; earlier kinds open as the same sto
     // Files of earlier versions: one 'kind', read as the shape and size of the same stock.
     auto read = [&](const Json& stock) {
         Json j = toJson(p);
+        j["version"] = 1;
         j.at("setups").at(0)["stock"] = stock;
         return projectFromJson(j).setups[0].stock;
     };
@@ -838,7 +1039,7 @@ TEST_CASE("stock shapes and sizes round-trip; earlier kinds open as the same sto
     CHECK(offset.offsetTop == 1.5);
     CHECK(offset.offsetBottom == 0.5);
     CHECK(offset.roundTo == 25.0);
-    CHECK(offset.shift == Vec3::Zero());
+    CHECK(offset.position == centred(Vec3::Zero()));
     CHECK_FALSE(offset.boxCorners);
     const Stock sized = read({{"kind", "box"},
                               {"box_min", {0, 0, 0}},
@@ -848,7 +1049,27 @@ TEST_CASE("stock shapes and sizes round-trip; earlier kinds open as the same sto
     CHECK(sized.kind == StockKind::Box);
     CHECK(sized.size == StockSize::Fixed);
     CHECK(sized.boxSize == Vec3(110, 70, 40));
-    CHECK(sized.shift == Vec3(2, 0, 4));
+    CHECK(sized.position == centred(Vec3(2, 0, 4)));
+    // Version 1 files: Base X, Y and Z ('shift') read as from the centre.
+    const Stock shifted = read({{"shape", "cylinder"},
+                                {"size", "fixed"},
+                                {"axis", "x"},
+                                {"diameter", 40},
+                                {"length", 120},
+                                {"shift", {5, 1, -2}}});
+    CHECK(shifted.position == centred(Vec3(5, 1, -2)));
+    {
+        Project q = p;
+        q.setups[0].stock = shifted;
+        const Json written = toJson(q).at("setups").at(0).at("stock");
+        CHECK_FALSE(written.contains("shift"));
+        CHECK(written.at("position").at(1) == Json{{"side", "centre"}, {"offset", 1.0}});
+        // Version 2: older builds refuse it rather than centre the stock; 'shift' is gone.
+        Json v2 = toJson(q);
+        CHECK(v2.at("version") == 2);
+        v2.at("setups").at(0).at("stock")["shift"] = {5, 1, -2};
+        CHECK_THROWS_AS(projectFromJson(v2), Error);
+    }
     CHECK_FALSE(sized.boxCorners);
     const Stock corners =
         read({{"kind", "box"}, {"box_min", {-1, -2, -3}}, {"box_max", {10, 20, 30}}});
@@ -976,4 +1197,38 @@ TEST_CASE("posts, post choices and option values round-trip", "[document][projec
     CHECK(mj.at("post") == "my-vmc");
     CHECK(machine::machineFromJson(mj).post == "my-vmc");
     CHECK_FALSE(machine::toJson(machine::genericMill3()).contains("post"));
+}
+
+TEST_CASE("version 1 hole depths open as the operations' Bottom heights",
+          "[document][io][legacy][holes]") {
+    // Written before the depths were heights (tests/fixtures/project-v1; never regenerate it):
+    // drilling's and boring's "hole_depth", tapping's and thread milling's "thread_depth".
+    const auto file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v1/hole_depths.json";
+    const Json v1 = parseJson(readFileBytes(file), "hole_depths.json");
+    REQUIRE(v1.at("version") == 1);
+    const Project p = projectFromJson(v1, "hole_depths.json");
+    const auto& ops = p.setups.front().operations;
+    REQUIRE(ops.size() == 6);
+    auto bottomOf = [&](std::size_t k) {
+        return effectiveHeights(ops[k]).bottom;
+    };
+    // N below each hole's top; the Bottom height the panel had written (unused) is replaced.
+    CHECK(bottomOf(0) == HeightSetting{HeightRef::HoleTop, -6.0, std::nullopt});
+    CHECK(ops[0].heights.feed == HeightSetting{HeightRef::HoleTop, 3.0, std::nullopt});
+    CHECK(ops[0].parameters == Json{{"depth_mode", "tip"}});
+    // 0, or none: as deep as each hole goes.
+    CHECK(bottomOf(1) == HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
+    CHECK(ops[1].parameters == Json::object());
+    CHECK(bottomOf(2) == HeightSetting{HeightRef::HoleTop, -12.0, std::nullopt});
+    CHECK(ops[2].parameters == Json{{"breakthrough", 0.5}});
+    CHECK(bottomOf(3) == HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
+    CHECK(ops[3].parameters == Json{{"side", "external"}});
+    CHECK(bottomOf(4) == HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
+    // Other operations keep theirs.
+    CHECK(ops[5].heights.bottom == HeightSetting{HeightRef::PartTop, -0.5, std::nullopt});
+    // Saved again, it is the current version, and reads back the same.
+    const Json saved = toJson(p);
+    CHECK(saved.at("version") == kProjectVersion);
+    CHECK(toJson(projectFromJson(saved, "saved")) == saved);
 }

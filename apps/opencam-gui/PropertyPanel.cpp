@@ -17,6 +17,7 @@
 
 #include <ocam/cad/Features.hpp>
 #include <ocam/document/Generate.hpp>
+#include <ocam/document/HoleSelection.hpp>
 #include <ocam/document/LatheMachine.hpp>
 #include <ocam/document/ModelPlacement.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -344,6 +345,13 @@ void PropertyPanel::viewSelectionChanged(bool individual) {
                 emit highlightShapes(result); // show the whole outlines selected
             }
             refs = std::move(result);
+        }
+        if (sameSizeHoles_) {
+            const std::size_t picked = refs.size();
+            refs = withSameSizeHoles(*op, *owner, std::move(refs), op->geometry);
+            if (refs.size() != picked) {
+                emit highlightShapes(refs); // show the holes added selected
+            }
         }
         // Faces and edges already there keep their side (flipped or not).
         for (document::ShapeRef& r : refs) {
@@ -809,7 +817,7 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
             }
         });
     };
-    // The placement as numbers (DL-0095): its origin and its turns about X, then Y, then Z.
+    // The placement as numbers (DL-0096): its origin and its turns about X, then Y, then Z.
     for (int a = 0; a < 3; ++a) {
         auto* spin = new LengthSpinBox(model.placement.origin[a], unit_);
         spin->setObjectName(QStringLiteral("modelOrigin") + QLatin1String(axes[a]));
@@ -1109,8 +1117,10 @@ void PropertyPanel::buildSetup(const Setup& setup) {
         edit("Change work offset", [&](Setup& s) { s.workOffset = n; });
     });
 
-    // Machine: the built-ins, the project's own machines, and the user's machine library
-    // (choosing one of those copies it into the project).
+    // Machine: the project's own machines, then the user's machine library (choosing one of
+    // those copies it into the project), then Manage machine library.... The built-in examples
+    // are not listed: they are in the library window (Show built-ins), where Use for the setup
+    // takes one. A setup already on a built-in shows it, labelled so, until another is chosen.
     enum Source { BuiltIn, InProject, InLibrary, Manage, Missing };
     constexpr int kSourceRole = Qt::UserRole + 1;
     auto* machineBox = new QComboBox;
@@ -1133,8 +1143,9 @@ void PropertyPanel::buildSetup(const Setup& setup) {
         }
     }
     // Where a machine comes from is the heading over its group, so its name comes first.
-    auto addMachine = [&](const machine::Machine& m, Source source, const QString& from) {
-        machineBox->addItem(qs(m.name), qs(m.id));
+    auto addMachine = [&](const QString& text, const machine::Machine& m, Source source,
+                          const QString& from) {
+        machineBox->addItem(text, qs(m.id));
         machineBox->setItemData(machineBox->count() - 1, static_cast<int>(source), kSourceRole);
         machineBox->setItemData(
             machineBox->count() - 1,
@@ -1142,30 +1153,32 @@ void PropertyPanel::buildSetup(const Setup& setup) {
                 .arg(qs(m.name), from, qs(m.id), qs(std::string(machine::toString(m.kinematics)))),
             Qt::ToolTipRole);
     };
-    bool builtIns = false;
-    for (const machine::Machine* m : machine::builtinMachines()) {
-        if (!project.findMachine(m->id)) {
-            if (!std::exchange(builtIns, true)) {
-                addListHeading(machineBox, tr("Built in"));
-            }
-            addMachine(*m, BuiltIn, tr("Built in"));
-        }
+    if (current && !project.findMachine(current->id)) {
+        // A built-in the setup names (by id, no copy in the project): first, as it is, until
+        // another is chosen.
+        addMachine(tr("%1 (built-in)").arg(qs(current->name)), *current, BuiltIn,
+                   tr("Built in: the others are in Manage machine library..."));
     }
     if (!project.machines.empty()) {
         addListHeading(machineBox, tr("In this project"));
         for (const auto& m : project.machines) {
-            addMachine(m, InProject, tr("In this project"));
+            addMachine(qs(m.name), m, InProject, tr("In this project"));
         }
     }
     if (!library.empty()) {
         addListHeading(machineBox, tr("In your library"));
         for (const auto& m : library) {
-            addMachine(m, InLibrary, tr("In your library: copied into the project when chosen"));
+            addMachine(qs(m.name), m, InLibrary,
+                       tr("In your library: copied into the project when chosen"));
         }
     }
     machineBox->insertSeparator(machineBox->count());
     machineBox->addItem(tr("Manage machine library..."));
     machineBox->setItemData(machineBox->count() - 1, static_cast<int>(Manage), kSourceRole);
+    machineBox->setItemData(machineBox->count() - 1,
+                            tr("Your machine library, and OxCAM's built-in machines under Show "
+                               "built-ins: choose one there and Use it for this setup"),
+                            Qt::ToolTipRole);
     if (!current) {
         // What the setup names shows as it is, until another is chosen: nothing stands in for it.
         machineBox->insertItem(0, tr("Not found: %1").arg(qs(setup.machine)), qs(setup.machine));
@@ -1347,6 +1360,16 @@ void PropertyPanel::buildSetup(const Setup& setup) {
     }
 }
 
+namespace {
+
+/// The sides of the stock along WCS X, Y and Z: at −axis, at +axis.
+constexpr const char* kStockSides[3][2] = {
+    {QT_TRANSLATE_NOOP("PropertyPanel", "left"), QT_TRANSLATE_NOOP("PropertyPanel", "right")},
+    {QT_TRANSLATE_NOOP("PropertyPanel", "front"), QT_TRANSLATE_NOOP("PropertyPanel", "back")},
+    {QT_TRANSLATE_NOOP("PropertyPanel", "bottom"), QT_TRANSLATE_NOOP("PropertyPanel", "top")}};
+
+} // namespace
+
 void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
     using document::StockSize;
     const Project& p = doc_->project();
@@ -1383,7 +1406,10 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                     s->stock = *seeded;
                     s->stock.innerDiameter = bore;
                 } else if (sizeChanged) {
-                    s->stock.shift = Vec3::Zero();
+                    // Placed from the part: no offsets (the sides stay for fixed stock again).
+                    for (document::StockPosition& at : s->stock.position) {
+                        at.offset = 0.0;
+                    }
                 }
                 s->stock.kind = kind;
                 s->stock.size = size;
@@ -1395,6 +1421,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
 
     form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Stock settings"))));
     auto* shape = new QComboBox;
+    shape->setObjectName(QStringLiteral("setupStockShape"));
     shape->addItem(tr("Box"), static_cast<int>(StockKind::Box));
     shape->addItem(tr("Cylinder"), static_cast<int>(StockKind::Cylinder));
     shape->addItem(tr("Tube"), static_cast<int>(StockKind::Tube));
@@ -1404,7 +1431,6 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                        tr("A model of the project is the stock (a casting, a forging, a blank), "
                           "where its placement puts it"),
                        Qt::ToolTipRole);
-    shape->setObjectName(QStringLiteral("stockShape"));
     shape->setCurrentIndex(shape->findData(static_cast<int>(stock.kind)));
     connect(shape, &QComboBox::currentIndexChanged, this, [reshape, shape, size = stock.size] {
         reshape("Change stock shape", static_cast<StockKind>(shape->currentData().toInt()), size);
@@ -1452,6 +1478,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
     } else {
         const bool round = stock.kind != StockKind::Box;
         auto* size = new QComboBox;
+        size->setObjectName(QStringLiteral("setupStockSize"));
         size->addItem(tr("Fixed"), static_cast<int>(StockSize::Fixed));
         if (setup.modelId || stock.size != StockSize::Fixed) {
             size->addItem(tr("Offset from part"), static_cast<int>(StockSize::OffsetFromPart));
@@ -1530,13 +1557,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                                         "(for example 1.11 to 1.25 with 0.25); the extra goes to "
                                         "both sides in X and Y and to the top. 0 = no rounding"));
         }
-        for (int a = 0; a < 3; ++a) {
-            stockLength(tr("Base %1").arg(QLatin1String(names[a])), shown.shift[a], -100000.0,
-                        [a](document::Stock& st, double v) { st.shift[a] = v; })
-                ->setToolTip(tr("Moves the stock along WCS %1 from centred on the part (0 = "
-                                "centred)")
-                                 .arg(QLatin1String(names[a])));
-        }
+        buildStockPosition(form, setup, shown, edit);
     }
 
     if (const auto resolved = doc_->stockShape(id)) {
@@ -1547,6 +1568,24 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                                                       .arg(formatLength(extent.x(), unit_, false),
                                                            formatLength(extent.y(), unit_, false),
                                                            formatLength(extent.z(), unit_))));
+        // Where the part ends up: the stock beyond the part's box on each side.
+        const auto around = document::stockAroundPart(
+            p, setup,
+            [this](const Uuid& m, const Mat3& axes) { return doc_->modelBounds(m, axes); },
+            [this](const Uuid& m, const Vec3& point, const Vec3& direction) {
+                return doc_->modelRadius(m, point, direction);
+            });
+        for (int a = 0; around && a < 3; ++a) {
+            const auto [below, above] = (*around)[static_cast<std::size_t>(a)];
+            auto* label = new QLabel(tr("%1 %2 · %3 %4")
+                                         .arg(formatLength(below, unit_), tr(kStockSides[a][0]),
+                                              formatLength(above, unit_), tr(kStockSides[a][1])));
+            label->setObjectName(QStringLiteral("setupStockAround") + QLatin1String(names[a]));
+            label->setToolTip(tr("The stock beyond the part's box along WCS %1, at each side "
+                                 "(negative: the part sticks out)")
+                                  .arg(QLatin1String(names[a])));
+            form->addRow(tr("Beyond part %1").arg(QLatin1String(names[a])), label);
+        }
     } else {
         auto* warn = new QLabel(
             stock.kind == StockKind::Tube
@@ -1558,6 +1597,81 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
         warn->setWordWrap(true);
         warn->setStyleSheet(QStringLiteral("color: #c0392b;"));
         form->addRow(QString(), warn);
+    }
+}
+
+void PropertyPanel::buildStockPosition(QFormLayout* form, const Setup& setup,
+                                       const document::Stock& shown, const StockEdit& edit) {
+    using document::StockPositionUse;
+    using document::StockSide;
+    const Uuid id = setup.id;
+    const char* names[] = {"X", "Y", "Z"};
+    for (int a = 0; a < 3; ++a) {
+        const auto use = document::stockPositionUse(shown, a);
+        if (use == StockPositionUse::None) {
+            continue;
+        }
+        const QString axis = QLatin1String(names[a]);
+        const document::StockPosition at = shown.position[static_cast<std::size_t>(a)];
+        auto* offset = new LengthSpinBox(at.offset, unit_, -100000.0);
+        offset->setObjectName(QStringLiteral("setupStockOffset") + axis);
+        connect(offset, &LengthSpinBox::mmChanged, this, [edit, a](double v) {
+            edit("Move stock",
+                 [&](document::Stock& st) { st.position[static_cast<std::size_t>(a)].offset = v; });
+        });
+        if (use == StockPositionUse::Shift) {
+            // Moved from where it is placed, by a file of an earlier version ("Base X"): shown
+            // until it is 0, so nothing moves the stock unseen.
+            offset->setToolTip(tr("Moves the stock along WCS %1 from where it is placed (from "
+                                  "an earlier version's Base %1). Set it to 0 to remove it")
+                                   .arg(axis));
+            form->addRow(tr("Moved along %1").arg(axis), offset);
+            continue;
+        }
+        const QString low = tr(kStockSides[a][0]);
+        const QString high = tr(kStockSides[a][1]);
+        auto* from = new QComboBox;
+        from->setObjectName(QStringLiteral("setupStockFrom") + axis);
+        from->addItem(tr("Centre"), static_cast<int>(StockSide::Centre));
+        from->addItem(tr("From %1 (−%2)").arg(low, axis), static_cast<int>(StockSide::Min));
+        from->addItem(tr("From %1 (+%2)").arg(high, axis), static_cast<int>(StockSide::Max));
+        from->setCurrentIndex(from->findData(static_cast<int>(at.side)));
+        from->setToolTip(tr("What the stock is placed from along WCS %1: its middle on the "
+                            "part's, or its %2 or %3 side from the part's")
+                             .arg(axis, low, high));
+        // Another reference keeps the stock where it is: the offset is measured again.
+        connect(from, &QComboBox::currentIndexChanged, this, [this, edit, from, id, a] {
+            const auto side = static_cast<StockSide>(from->currentData().toInt());
+            const auto boxes = sizedBox(id);
+            edit("Change stock position", [&](document::Stock& st) {
+                auto& to = st.position[static_cast<std::size_t>(a)];
+                to = boxes ? document::stockPositionFrom(side, boxes->first.min[a],
+                                                         boxes->first.max[a], boxes->second, a)
+                           : document::StockPosition{side, 0.0};
+            });
+        });
+        switch (at.side) {
+        case StockSide::Centre:
+            offset->setToolTip(tr("Moves the stock's middle along WCS +%1 from the part's "
+                                  "middle (0 = centred)")
+                                   .arg(axis));
+            break;
+        case StockSide::Min:
+        case StockSide::Max: {
+            const QString side = at.side == StockSide::Min ? low : high;
+            offset->setToolTip(tr("From the part's %1 side out to the stock's %1 side (0 = "
+                                  "flush; negative: the part sticks out)")
+                                   .arg(side));
+            break;
+        }
+        }
+        auto* row = new QWidget;
+        auto* line = new QHBoxLayout(row);
+        line->setContentsMargins(0, 0, 0, 0);
+        line->addWidget(from, 1);
+        line->addWidget(offset, 1);
+        const bool round = shown.kind != StockKind::Box;
+        form->addRow(round ? tr("Position along %1").arg(axis) : tr("Position %1").arg(axis), row);
     }
 }
 
@@ -1574,24 +1688,41 @@ std::optional<document::Stock> PropertyPanel::fixedStock(const Uuid& setupId,
     out.size = document::StockSize::Fixed;
     out.boxCorners.reset();
     out.cylinderPlacement.reset();
-    out.shift = sized->second; // the middle of its box, from the part's
-    if (kind == document::StockKind::Box) {
-        out.boxSize = sized->first;
-        return out;
-    }
-    const document::Frame f = s->wcs.normalized();
-    Mat3 axes;
-    axes << f.xAxis, f.yAxis(), f.zAxis;
-    if (shape->kind == document::StockShape::Kind::Cylinder) {
-        // The same bar on the nearest WCS axis.
-        (axes.transpose() * shape->axis).cwiseAbs().maxCoeff(&out.axis);
-        out.diameter = shape->diameter;
-        out.length = shape->length;
+    const auto& [box, part] = *sized;
+    const Vec3 size = box.size();
+    const bool round = kind != document::StockKind::Box;
+    if (!round) {
+        out.boxSize = size;
     } else {
-        // Round stock around the box: its corners on the circle.
-        const int k = std::clamp(out.axis, 0, 2);
-        out.diameter = std::hypot(sized->first[(k + 1) % 3], sized->first[(k + 2) % 3]);
-        out.length = sized->first[k];
+        const document::Frame f = s->wcs.normalized();
+        Mat3 axes;
+        axes << f.xAxis, f.yAxis(), f.zAxis;
+        if (shape->kind == document::StockShape::Kind::Cylinder) {
+            // The same bar on the nearest WCS axis.
+            (axes.transpose() * shape->axis).cwiseAbs().maxCoeff(&out.axis);
+            out.diameter = shape->diameter;
+            out.length = shape->length;
+        } else {
+            // Round stock around the box: its corners on the circle.
+            const int k = std::clamp(out.axis, 0, 2);
+            out.diameter = std::hypot(size[(k + 1) % 3], size[(k + 2) % 3]);
+            out.length = size[k];
+        }
+    }
+    // Where it is, from the same sides as before. Across a bar's axis there is no side: a bar
+    // stays where it is, a box becoming one is centred on the part.
+    const bool wasRound = shape->kind == document::StockShape::Kind::Cylinder;
+    for (int a = 0; a < 3; ++a) {
+        const auto i = static_cast<std::size_t>(a);
+        if (round && a != out.axis) {
+            out.position[i] = wasRound
+                                  ? document::stockPositionFrom(document::StockSide::Centre,
+                                                                box.min[a], box.max[a], part, a)
+                                  : document::StockPosition{};
+        } else {
+            out.position[i] = document::stockPositionFrom(s->stock.position[i].side, box.min[a],
+                                                          box.max[a], part, a);
+        }
     }
     return out;
 }
@@ -1890,25 +2021,27 @@ void PropertyPanel::buildWorkholding(QFormLayout* form, const Setup& setup) {
     }
 }
 
-std::optional<std::pair<Vec3, Vec3>> PropertyPanel::sizedBox(const Uuid& setupId) const {
+std::optional<std::pair<geom3d::Aabb3, geom3d::Aabb3>>
+PropertyPanel::sizedBox(const Uuid& setupId) const {
     const Setup* s = doc_ ? doc_->project().findSetup(setupId) : nullptr;
     if (!s) {
         return std::nullopt;
     }
     try {
         const geom3d::Aabb3 box = document::originBox(*doc_, *s, document::OriginFrom::StockBox);
-        Vec3 centre = Vec3::Zero();
+        geom3d::Aabb3 part; // the project origin without a model
+        part.extend(Vec3::Zero());
         if (s->modelId) {
             const document::Frame f = s->wcs.normalized();
             Mat3 axes;
             axes << f.xAxis, f.yAxis(), f.zAxis;
-            const auto part = doc_->modelBounds(*s->modelId, axes);
-            if (!part || part->isEmpty()) {
+            const auto bounds = doc_->modelBounds(*s->modelId, axes);
+            if (!bounds || bounds->isEmpty()) {
                 return std::nullopt;
             }
-            centre = part->center();
+            part = *bounds;
         }
-        return std::pair{Vec3(box.size()), Vec3(box.center() - centre)};
+        return std::pair{box, part};
     } catch (const Error&) {
         return std::nullopt;
     }
@@ -2374,6 +2507,7 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     // A wrapped contour's side is the operation's, for open and closed curves alike: no Flip.
     const bool flips = edges && op.type != "rotary_contour";
     auto* list = new QListWidget;
+    list->setObjectName(QStringLiteral("operationGeometryList"));
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);
     list->setMaximumHeight(edges ? 160 : 110);
     // Its own height, not more: a list that may grow made the tab's form taller than its rows,
@@ -2495,8 +2629,8 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         break;
     case GeometryUse::Holes:
         title = tr("Holes");
-        help = tr("Faces of the holes to machine (an external thread: of the bosses); none = "
-                  "every hole or boss that fits the tool");
+        help = tr("Faces of the holes to machine (an external thread: of the bosses). Only the "
+                  "holes selected are machined: with none, the operation is not generated");
         break;
     case GeometryUse::Containment:
         title = tr("Contain to");
@@ -2578,12 +2712,14 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{};
         std::erase_if(already, [&](const document::ShapeRef& r) { return !accepts(op, setup, r); });
         if (!already.empty()) {
+            already = withSameSizeHoles(op, setup, std::move(already), op.geometry);
             commit("Pick operation geometry", [&](Project& pr) {
                 if (document::Operation* o = pr.findOperation(id)) {
                     o->geometry = already;
                     fillProbeNominals(*doc_, pr, id);
                 }
             });
+            emit highlightShapes(already);
         } else {
             emit highlightShapes(op.geometry);
         }
@@ -2616,6 +2752,32 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     buttons->addWidget(remove);
     buttons->addWidget(clear);
     form->addRow(QString(), buttons);
+    if (use == GeometryUse::Holes) {
+        // How picking works, not part of the operation: the holes they add are listed, each to
+        // keep or remove.
+        const bool bosses = document::picksBosses(op);
+        auto* sameSize = new QCheckBox(bosses ? tr("Select all bosses of the same size")
+                                              : tr("Select all holes of the same size"));
+        sameSize->setObjectName(QStringLiteral("geometrySameSizeHoles"));
+        sameSize->setChecked(sameSizeHoles_);
+        sameSize->setToolTip(
+            tr("Picking one also adds every other of its diameter (within %1) the tool reaches "
+               "along its axis in this setup. Each is added to the list, to keep or remove")
+                .arg(formatLength(document::kHoleSizeTolerance, unit_)));
+        auto* sameZ = new QCheckBox(tr("Only on the same Z level"));
+        sameZ->setObjectName(QStringLiteral("geometrySameZHoles"));
+        sameZ->setChecked(sameZHoles_);
+        sameZ->setEnabled(sameSizeHoles_);
+        sameZ->setToolTip(tr("Add only those whose top is at exactly the same Z as the top of the "
+                             "one picked"));
+        connect(sameSize, &QCheckBox::toggled, this, [this, sameZ](bool on) {
+            sameSizeHoles_ = on;
+            sameZ->setEnabled(on);
+        });
+        connect(sameZ, &QCheckBox::toggled, this, [this](bool on) { sameZHoles_ = on; });
+        form->addRow(QString(), sameSize);
+        form->addRow(QString(), sameZ);
+    }
 }
 
 void PropertyPanel::buildStartPoint(QFormLayout* form, const document::Operation& op) {
@@ -2666,7 +2828,7 @@ void PropertyPanel::buildStartPoint(QFormLayout* form, const document::Operation
 
 bool PropertyPanel::accepts(const document::Operation& op, const Setup& setup,
                             const document::ShapeRef& ref) const {
-    // Nothing on the stock model: it is not the part (DL-0095).
+    // Nothing on the stock model: it is not the part (DL-0096).
     if (const auto stock = doc_->stockShape(setup.id); stock && stock->model == ref.modelId) {
         return false;
     }
@@ -2698,6 +2860,36 @@ bool PropertyPanel::accepts(const document::Operation& op, const Setup& setup,
     default:
         return false;
     }
+}
+
+std::vector<document::ShapeRef>
+PropertyPanel::withSameSizeHoles(const document::Operation& op, const Setup& setup,
+                                 std::vector<document::ShapeRef> refs,
+                                 const std::vector<document::ShapeRef>& before) const {
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    if (!sameSizeHoles_ || !doc_ || !info || info->geometry != strategies::GeometryUse::Holes) {
+        return refs;
+    }
+    const auto has = [](const std::vector<document::ShapeRef>& list, const document::ShapeRef& r) {
+        return std::any_of(list.begin(), list.end(),
+                           [&](const document::ShapeRef& x) { return x.sameShape(r); });
+    };
+    const Setup frame = document::operationSetup(setup, op);
+    const bool bosses = document::picksBosses(op);
+    const std::vector<document::ShapeRef> picked = refs;
+    for (const document::ShapeRef& r : picked) {
+        if (has(before, r)) {
+            continue; // not just picked
+        }
+        // Holes with a face selected already are not added again.
+        for (const document::ShapeRef& hole :
+             document::sameSizeHoles(*doc_, frame, r, bosses, sameZHoles_, refs)) {
+            if (!has(refs, hole)) {
+                refs.push_back(hole);
+            }
+        }
+    }
+    return refs;
 }
 
 bool PropertyPanel::pickingOutlines() const {
@@ -2732,8 +2924,7 @@ void PropertyPanel::stopGeometryPick() {
     }
 }
 
-void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& op,
-                                 const Setup& setup) {
+void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& op) {
     using document::HeightRef;
     using document::HeightSetting;
     const std::string& type = op.type;
@@ -2772,6 +2963,8 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
             return tr("Picked face / edge");
         case HeightRef::HoleTop:
             return tr("Each hole's top");
+        case HeightRef::HoleBottom:
+            return tr("Each hole's bottom");
         }
         return {};
     };
@@ -2820,6 +3013,22 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
              &document::OperationHeights::bottom,
              {R::PartBottom, R::Geometry, R::StockBottom, R::TopHeight, R::PartTop, R::Origin},
              tr("Final depth of the operation")});
+    } else if (document::usesHoleBottom(type)) {
+        rows.push_back(
+            {tr("Bottom"),
+             &document::OperationHeights::bottom,
+             {R::HoleTop, R::HoleBottom, R::PartBottom, R::StockBottom, R::PartTop, R::Origin},
+             type == "threadmill"
+                 ? tr("Where the thread ends: measured from each hole's (or boss's) own top or "
+                      "bottom, so holes at different heights each get theirs, or one height for "
+                      "all. The tool stops at a hole's bottom")
+             : type == "tap"
+                 ? tr("Where the tap stops: measured from each hole's own top or bottom, so "
+                      "holes at different heights each get theirs, or one height for all. The "
+                      "tap stops at a hole's bottom")
+                 : tr("How deep the tool goes: measured from each hole's own top or bottom, so "
+                      "holes at different heights each get theirs, or one height for all. "
+                      "Never above a hole's top")});
     }
     const strategies::StrategyInfo* info = strategies::findStrategy(type);
     const bool geometry = info && info->geometry != strategies::GeometryUse::None;
@@ -2854,6 +3063,10 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
         line->addWidget(offset, 2);
         line->addWidget(pick);
         form->addRow(row.name, line);
+        ref->setObjectName(QStringLiteral("heightFrom_") +
+                           row.name.toLower().section(QLatin1Char(' '), 0, 0));
+        offset->setObjectName(QStringLiteral("heightOffset_") +
+                              row.name.toLower().section(QLatin1Char(' '), 0, 0));
         if (QWidget* rowLabel = form->labelForField(line)) {
             rowLabel->setToolTip(
                 formatToolTip(row.help + tr("\n\nThe offset is added to the reference along the "
@@ -2891,6 +3104,14 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                          apply({HeightRef::Picked, off, shape});
                      });
         });
+    }
+}
+
+void PropertyPanel::buildHeightProblems(QFormLayout* form, const document::Operation& op,
+                                        const Setup& setup) {
+    const std::string& type = op.type;
+    if (type.rfind("turn_", 0) == 0 || type == "bar_pull" || type == "spindle_transfer") {
+        return; // no heights (buildHeights)
     }
     // What the settings come to.
     QString summary;
@@ -3809,7 +4030,8 @@ void PropertyPanel::buildPostOptions(QFormLayout* form, const document::Operatio
         operations.is_object() && operations.contains(opId) ? operations.at(opId) : none;
     bool heading = false;
     for (const post::PostOption& option : chosen->options()) {
-        if (option.scope != post::PostOption::Scope::Operation) {
+        if (option.scope != post::PostOption::Scope::Operation ||
+            (!option.holeOperations && document::isHoleOperation(op.type))) {
             continue;
         }
         if (!heading) {
@@ -3818,15 +4040,17 @@ void PropertyPanel::buildPostOptions(QFormLayout* form, const document::Operatio
         }
         const std::string optionId = option.id;
         const Uuid setupId = setup.id;
-        form->addRow(qs(option.label),
-                     postOptionEditor(option, postOptionValue(values, option),
-                                      [this, setupId, opId, optionId](const Json& v) {
-                                          commit("Change post option " + optionId, [&](Project& p) {
-                                              if (Setup* s = p.findSetup(setupId)) {
-                                                  s->postOptions["operations"][opId][optionId] = v;
-                                              }
-                                          });
-                                      }));
+        QWidget* editor =
+            postOptionEditor(option, postOptionValue(values, option),
+                             [this, setupId, opId, optionId](const Json& v) {
+                                 commit("Change post option " + optionId, [&](Project& p) {
+                                     if (Setup* s = p.findSetup(setupId)) {
+                                         s->postOptions["operations"][opId][optionId] = v;
+                                     }
+                                 });
+                             });
+        editor->setObjectName(QStringLiteral("postOption_") + qs(optionId));
+        form->addRow(qs(option.label), editor);
     }
 }
 
@@ -4025,10 +4249,11 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     if (!onLathe || liveTool) {
         buildOrientation(orientation, op, setup);
     }
-    buildHeights(heights, op, setup);
+    buildHeights(heights, op);
 
     // Strategy parameters, generated from the strategy's parameter descriptors: those that
-    // matter with the others' values (a ramp angle only for ramp entries, say).
+    // matter with the others' values (a ramp angle only for ramp entries, say), on the tab they
+    // belong to (a hole cycle with the speeds and feeds, a breakthrough with the heights).
     if (info) {
         for (const strategies::ParamDef& def : info->params) {
             if (!info->applies(def, op.parameters)) {
@@ -4037,6 +4262,15 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             if ((def.key == "drive" || def.key == "live_axes" || def.key == "live_c") && !onLathe) {
                 continue; // a mill's tool always turns, and it has its axes
             }
+            // A breakthrough goes past through holes' bottoms only while the Bottom height is
+            // measured from them (document::applyHoleBottom).
+            if (def.key == "breakthrough" && document::usesHoleBottom(op.type) &&
+                document::effectiveHeights(op).bottom.from != document::HeightRef::HoleBottom) {
+                continue;
+            }
+            QFormLayout* tab = def.place == strategies::ParamPlace::Cutting   ? cutting
+                               : def.place == strategies::ParamPlace::Heights ? heights
+                                                                              : settings;
             const std::string key = def.key;
             const Json* current = op.parameters.contains(key) ? &op.parameters.at(key) : nullptr;
             QWidget* editor = createParamEditor(
@@ -4046,13 +4280,14 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 },
                 selectedTool);
             editor->setObjectName(QStringLiteral("param_") + QString::fromStdString(key));
-            settings->addRow(trStrategy(def.label), editor);
+            tab->addRow(trStrategy(def.label), editor);
             if (key == strategies::kMultipleStepDownsKey &&
                 strategies::ParamReader(*info, op.parameters).flag(key)) {
                 buildStepDown(settings, op, selectedTool);
             }
         }
     }
+    buildHeightProblems(heights, op, setup);
     buildPostOptions(settings, op, setup);
 
     finishTabs();

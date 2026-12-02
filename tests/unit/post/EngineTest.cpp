@@ -197,12 +197,16 @@ export default class {
   { id: "safeZ", label: "Safe Z", type: "number", default: 50, min: 0, max: 500 },
   { id: "arcs", label: "Arcs", type: "choice", default: "ijk", choices: ["ijk", "r"] },
   { id: "header", label: "Header", type: "text", default: "" },
-  { id: "smoothing", label: "Smoothing", type: "bool", default: true, scope: "operation" },
+  { id: "smoothing", label: "Smoothing", type: "bool", default: true, scope: "operation",
+    holes: false },
 ])js"));
     REQUIRE(script.options().size() == 5);
     CHECK(script.options()[1].type == PostOption::Type::Number);
     CHECK(script.options()[1].max == 500.0);
     CHECK(script.options()[4].scope == PostOption::Scope::Operation);
+    // Not an option of the hole operations; the others are.
+    CHECK_FALSE(script.options()[4].holeOperations);
+    CHECK(script.options()[0].holeOperations);
 
     const Json defaults = script.optionValues({});
     CHECK(defaults ==
@@ -238,6 +242,9 @@ TEST_CASE("invalid option definitions are refused when the post loads") {
                ContainsSubstring("defined twice"));
     CHECK_THAT(withOptions(R"([{ id: "a", label: "A", type: "bool", default: true, colour: 1 }])"),
                ContainsSubstring("post.js"));
+    CHECK_THAT(
+        withOptions(R"([{ id: "a", label: "A", type: "bool", default: true, holes: false }])"),
+        ContainsSubstring("only operation options have 'holes'"));
 }
 
 TEST_CASE("invalid manifests and exports are refused when the post loads") {

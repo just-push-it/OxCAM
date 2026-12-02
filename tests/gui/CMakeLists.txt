@@ -197,6 +197,41 @@ add_test(NAME gui.contour_tabs_by_spacing
             --expect-params tab_spacing --expect-no-params tab_count)
 set_tests_properties(gui.contour_tabs_off gui.contour_tabs_on gui.contour_tabs_by_spacing
     PROPERTIES LABELS gui TIMEOUT 300)
+# The hole operations (issue #20): the cycle, its peck depth and dwell on the Cutting tab; the
+# Bottom height measured per hole, the drill's depth mode and the breakthrough on Heights; no
+# Settings tab where nothing is left for it (the Haas-style post's smoothing options are not
+# for hole operations), but a 2D contour still has its settings and the post's options.
+add_test(NAME gui.hole_drill_tabs
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 0
+            --expect-params cycle@cutting,peck_depth@cutting,dwell@cutting,heightFrom_bottom@heights,depth_mode@heights,breakthrough@heights
+            --expect-no-params hole_depth,smoothing
+            --expect-tabs cutting,geometry,orientation,heights)
+add_test(NAME gui.hole_drill_bottom_from_top
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 0
+            --panel-tab heights --set-choice "heightFrom_bottom=Each hole's top"
+            --expect-params heightOffset_bottom@heights,depth_mode@heights
+            --expect-no-params breakthrough)
+add_test(NAME gui.hole_tap_peck
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 1
+            --set-choice cycle=peck
+            --expect-params cycle@cutting,peck_depth@cutting,breakthrough@heights
+            --expect-no-params thread_depth
+            --expect-tabs cutting,geometry,orientation,heights)
+add_test(NAME gui.hole_bore_tabs
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 2
+            --expect-params breakthrough@heights,helix_pitch@settings
+            --expect-no-params hole_depth
+            --expect-tabs cutting,geometry,orientation,heights,settings)
+add_test(NAME gui.contour_post_smoothing
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 3
+            --expect-params postOption_smoothness@settings,postOption_cornerRounding@settings)
+set_tests_properties(gui.hole_drill_tabs gui.hole_drill_bottom_from_top gui.hole_tap_peck
+    gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui TIMEOUT 300)
 # An operation's right-click menu > Show Toolpath Data: its moves, one row each, as the
 # toolpath holds them, each with a kind of move it must list: milling arcs, a turning finish,
 # a canned cycle (one row), a live tool's axis, then one that is refused, and a long toolpath.
@@ -369,6 +404,17 @@ add_test(NAME gui.setup_machine_list_close
             --screenshot-window ${PROJECT_BINARY_DIR}/setup_machine_list_close.png)
 set_tests_properties(gui.setup_machine_list_close PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "setup machine list test: all ok")
+# The setup's machine list leaves the built-ins out but the one the setup is on; another
+# built-in used for the setup from the machine library (Show built-ins), no copy in the project.
+add_test(NAME gui.setup_machine_list_builtin
+    COMMAND oxcam-gui-test
+            --settings-dir ${PROJECT_BINARY_DIR}/test-settings-setup_machine_list_builtin
+            --fittings-folder ${PROJECT_BINARY_DIR}/setup-machine-list-builtin-library
+            --smoke-test ${OCAM_FIXTURE_DIR}/turret_project.ocam --select-setup
+            --setup-machine-list-test --setup-machine-list-builtin
+            --screenshot-window ${PROJECT_BINARY_DIR}/setup_machine_list_builtin.png)
+set_tests_properties(gui.setup_machine_list_builtin PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "setup machine list test: all ok")
 # The libraries' Show built-ins box (machines, turret blocks and centres, posts), in throwaway
 # libraries with settings of its own.
 add_test(NAME gui.show_builtins
@@ -436,6 +482,23 @@ add_test(NAME gui.trace_pick_open_chain
             --screenshot-window ${PROJECT_BINARY_DIR}/trace_pick_open_chain.png)
 set_tests_properties(gui.trace_pick_open_chain PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "trace edges: 2, chains: 1, open: 1")
+# Picking one hole with "Select all holes of the same size" selects the six Ø6 holes drillable
+# from the top, on both levels; with "Only on the same Z level" the three on the picked hole's
+# level. Each is a row of the Geometry list, removed on its own (#19).
+add_test(NAME gui.hole_pick_same_size
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/hole_levels.step
+            --hole-pick-test 7.879,12.121,17/0/6
+            --screenshot-window ${PROJECT_BINARY_DIR}/hole_pick_same_size.png)
+add_test(NAME gui.hole_pick_same_z
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/hole_levels.step
+            --hole-pick-test 7.879,12.121,17/1/3
+            --screenshot-window ${PROJECT_BINARY_DIR}/hole_pick_same_z.png)
+set_tests_properties(gui.hole_pick_same_size PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "holes after Remove: 5")
+set_tests_properties(gui.hole_pick_same_z PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "holes after Remove: 2")
 # The traces in the simulation (the corner's groove and the ring beside the pocket), and a
 # trace's page.
 add_test(NAME gui.trace_simulation
@@ -456,6 +519,12 @@ add_test(NAME gui.wheel_guard
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
             --wheel-test)
 set_tests_properties(gui.wheel_guard PROPERTIES LABELS gui TIMEOUT 120)
+# Fixed stock is placed by a reference and an offset per axis; a cylinder along its axis only.
+add_test(NAME gui.stock_position
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
+            --stock-position-test)
+set_tests_properties(gui.stock_position PROPERTIES LABELS gui TIMEOUT 120)
 # Posting asks for the post and its options, then shows the program; its progress dialog is
 # gone by then.
 add_test(NAME gui.post
@@ -636,7 +705,7 @@ add_test(NAME gui.smoke_test_workholding_origin
             --smoke-test ${OCAM_FIXTURE_DIR}/vise_origin_project.ocam --select-setup
             --screenshot-window ${PROJECT_BINARY_DIR}/vise_origin_project.png)
 set_tests_properties(gui.smoke_test_workholding_origin PROPERTIES LABELS gui TIMEOUT 120)
-# A model as a setup's stock, then placed against the part on its page (DL-0095).
+# A model as a setup's stock, then placed against the part on its page (DL-0096).
 add_test(NAME gui.model_stock
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-model_stock
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam

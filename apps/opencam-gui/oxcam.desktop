@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: OxCAM contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=OxCAM
+GenericName=CAM
+Comment=Open-source computer-aided manufacturing
+Exec=oxcam-gui %f
+Icon=oxcam
+Terminal=false
+Categories=Graphics;Engineering;

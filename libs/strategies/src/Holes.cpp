@@ -50,20 +50,19 @@ toolpath::Toolpath tap(const std::vector<HoleTarget>& holes, const TapParams& p,
     if (ctx.tool.type != tooling::ToolType::Tap) {
         throw Error(ErrorCode::InvalidArgument, "tapping needs a tap");
     }
-    std::vector<HoleTarget> targets = holes;
-    if (p.threadDepth > 0.0) {
-        for (auto& h : targets) {
-            h.through = h.through && p.threadDepth >= h.depth;
-            h.depth = std::min(h.depth, p.threadDepth);
-        }
-    }
+    const bool left = ctx.tool.mill.leftHand;
     DrillParams dp;
-    dp.cycle = ctx.tool.mill.leftHand ? toolpath::CycleType::TapLeft : toolpath::CycleType::Tap;
+    if (p.peck) {
+        dp.cycle = left ? toolpath::CycleType::TapLeftPeck : toolpath::CycleType::TapPeck;
+        dp.peckDepth = p.peckDepth;
+    } else {
+        dp.cycle = left ? toolpath::CycleType::TapLeft : toolpath::CycleType::Tap;
+    }
     dp.depthMode = DepthMode::Tip;
     dp.retractClearance = p.retractClearance;
     dp.rPlaneZ = p.rPlaneZ;
     dp.breakthrough = p.breakthrough;
-    toolpath::Toolpath tp = drill(targets, dp, ctx);
+    toolpath::Toolpath tp = drill(holes, dp, ctx);
     tp.strategy = "tap";
     tp.spindleReverse = ctx.tool.mill.leftHand;
     return tp;
@@ -153,7 +152,7 @@ toolpath::Toolpath threadMill(const std::vector<HoleTarget>& holes, const Thread
                                     "diameter: set the operation's lead radius",
                                     lead, g.threadDepth));
         }
-        const double length = p.depth > 0.0 ? std::min(p.depth, h.depth) : h.depth;
+        const double length = h.depth;
         if (length <= 0.0) {
             continue;
         }

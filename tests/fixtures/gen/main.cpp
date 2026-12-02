@@ -542,6 +542,28 @@ TopoDS_Shape holePlate() {
     return s;
 }
 
+TopoDS_Shape holeLevels() {
+    using namespace hole_levels;
+    TopoDS_Shape s = fuse(box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kLow)),
+                          box(Vec3(0, 0, kLow), Vec3(kStepX, kWidth, kHigh)));
+    const auto through = [&](const double(&at)[2], double d, double top) {
+        s = cut(s, zCylinder(at[0], at[1], d, -kOvershoot, top + kOvershoot));
+    };
+    through(kHighA, kDiameter, kHigh);
+    through(kHighB, kDiameter, kHigh);
+    through(kHighNear, kNearDiameter, kHigh);
+    through(kHighOther, kOtherDiameter, kHigh);
+    through(kLowA, kDiameter, kLow);
+    through(kLowB, kDiameter, kLow);
+    s = cut(
+        s, zCylinder(kLowBlind[0], kLowBlind[1], kDiameter, kLow - kBlindDepth, kLow + kOvershoot));
+    s = cut(s,
+            BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(kCrossX, -kOvershoot, kCrossZ), gp_Dir(0, 1, 0)),
+                                     kDiameter / 2, kWidth + 2 * kOvershoot)
+                .Shape());
+    return s;
+}
+
 TopoDS_Shape bossPlate() {
     using namespace boss_plate;
     TopoDS_Shape s = BRepPrimAPI_MakeBox(kSize, kSize, kThickness).Shape();
@@ -786,6 +808,7 @@ int main(int argc, char** argv) {
         write(pocket, "block_pocket.step");
         write(pocket, "block_pocket_inch.step", LengthUnit::Inch);
         write(holePlate(), "hole_plate.step");
+        write(holeLevels(), "hole_levels.step");
         write(bossPlate(), "boss_plate.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");
@@ -1294,13 +1317,58 @@ int main(int argc, char** argv) {
             op("Clear around the boss", "pocket2d", mill, {plateTop}, Json::object(),
                stepDown(5.0));
             op("M20 thread", "threadmill", thread, {},
-               Json{{"side", "external"},
-                    {"major_diameter", kBossDiameter},
-                    {"thread_depth", 12.0}});
+               Json{{"side", "external"}, {"major_diameter", kBossDiameter}});
+            // 12 mm of thread below the boss's top.
+            p.findSetup(bossSetup)->operations.back().heights.bottom = {
+                document::HeightRef::HoleTop, -12.0, std::nullopt};
             p.tools.tools = {mill, thread};
         });
         saveFixture(bossThread, out / "boss_thread_project.ocam");
         std::printf("wrote %s\n", (out / "boss_thread_project.ocam").string().c_str());
+
+        // The hole plate drilled, tapped and bored, and its top contoured, posted with the
+        // Haas-style post (its smoothing options are not for the hole operations).
+        document::Document holes;
+        const Uuid holesModel = holes.importModel(out / "hole_plate.step", cancel, progress);
+        const Uuid holesSetup = holes.addSetup(holesModel);
+        holes.modify("Add the operations", [&](document::Project& p) {
+            using namespace hole_plate;
+            p.name = "holes";
+            p.findSetup(holesSetup)->post = document::PostChoice{"haas-classic-mill", false};
+            const tooling::Tool drill =
+                withPreset(tooling::makeDrill(1, kThroughDiameter, kDrillTipAngle, 40.0, 90.0));
+            tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 2, 10.0);
+            tap.mill.threadPitch = 1.5;
+            tap = withPreset(tap);
+            const tooling::Tool mill = withPreset(tooling::makeFlatEndMill(3, 6.0, 25.0, 60.0));
+            auto op = [&](const char* name, const char* type, const tooling::Tool& tool,
+                          Json params) {
+                document::Operation o;
+                o.name = name;
+                o.type = type;
+                o.toolId = tool.id;
+                o.presetId = tool.presets.front().id;
+                o.parameters = std::move(params);
+                o.heights = document::defaultHeights(o);
+                p.findSetup(holesSetup)->operations.push_back(o);
+            };
+            op("Drill", "drill", drill, Json::object());
+            op("Tap", "tap", tap, Json::object());
+            op("Bore", "bore", mill, Json::object());
+            op("Profile", "contour2d", mill, Json::object());
+            // Around the plate's outline (its bottom face); the holes are selected when saved.
+            const cad::Model& plate = *holes.model(holesModel);
+            for (const auto& f : cad::findPlanarFaces(plate)) {
+                if (std::abs(f.height) < 1e-6) {
+                    p.findSetup(holesSetup)->operations.back().geometry = {
+                        {holesModel, cad::SubShapeType::Face, f.face,
+                         cad::signatureOf(plate, cad::SubShapeType::Face, f.face)}};
+                }
+            }
+            p.tools.tools = {drill, tap, mill};
+        });
+        saveFixture(holes, out / "holes_project.ocam");
+        std::printf("wrote %s\n", (out / "holes_project.ocam").string().c_str());
 
         // A part bored from solid bar on a lathe: face, drill, then rough and finish both sides.
         document::Document boredLathe;
@@ -1838,8 +1906,9 @@ int main(int argc, char** argv) {
             one.stock.offsetTop = 1.0;
             one.stock.offsetBottom = 5.0;
             op(one, "Face", "turn_face", turn, Json::object());
-            op(one, "Centre drill", "drill", centre,
-               Json{{"hole_depth", 5.0}, {"depth_mode", "tip"}});
+            op(one, "Centre drill", "drill", centre, Json{{"depth_mode", "tip"}});
+            one.operations.back().heights.bottom = {document::HeightRef::HoleTop, -5.0,
+                                                    std::nullopt}; // 5 mm into the front
             document::Setup& two = *p.findSetup(betweenCentres);
             lathe(two, "On the tailstock");
             two.stock.kind = document::StockKind::FromSetup;
@@ -2088,7 +2157,10 @@ int main(int argc, char** argv) {
             s.stock.kind = document::StockKind::Cylinder;
             s.stock.size = document::StockSize::Fixed;
             s.stock.axis = 0;
-            s.stock.shift = rotaryShift;
+            for (int a = 0; a < 3; ++a) {
+                s.stock.position[static_cast<std::size_t>(a)] = {document::StockSide::Centre,
+                                                                 rotaryShift[a]};
+            }
             s.stock.diameter = kDiameter;
             s.stock.length = kLength;
             s.clearanceHeight = kDiameter / 2 + 10;

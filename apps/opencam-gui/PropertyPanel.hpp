@@ -191,10 +191,10 @@ private:
     /// Applies a pick in the view to the WCS pick waiting for it; false when it is not on the
     /// part, a fixture or the workholding.
     bool applyWcsPick(const ViewPick& pick);
-    /// The model page's placement rows (DL-0095): origin and turns as numbers, turns about the
+    /// The model page's placement rows (DL-0096): origin and turns as numbers, turns about the
     /// project axes, and placing it against another model.
     void buildModelPlacement(QFormLayout* form, const document::ModelEntry& model);
-    /// Aligning a model with another (DL-0095): a face, edge or vertex of the model, then one of
+    /// Aligning a model with another (DL-0096): a face, edge or vertex of the model, then one of
     /// another model, picked in the view.
     struct AlignPick {
         Uuid model;
@@ -227,8 +227,11 @@ private:
     /// axial depth (ap), changed for this operation.
     void buildStepDown(QFormLayout* form, const document::Operation& op, const tooling::Tool* tool);
     /// The operation's heights (clearance, retract, feed, top, bottom): reference and offset.
-    void buildHeights(QFormLayout* form, const document::Operation& op,
-                      const document::Setup& setup);
+    void buildHeights(QFormLayout* form, const document::Operation& op);
+    /// Under the heights (and the strategy's parameters shown with them): what is wrong with
+    /// them, if anything.
+    void buildHeightProblems(QFormLayout* form, const document::Operation& op,
+                             const document::Setup& setup);
     /// Work coordinate system rows of the setup page.
     void buildWcs(QFormLayout* form, const document::Setup& setup);
     /// The setup's post processor (DL-0039): the machine's, a built-in, one the project carries,
@@ -238,15 +241,23 @@ private:
     /// The per-operation options of the setup's post on the operation page.
     void buildPostOptions(QFormLayout* form, const document::Operation& op,
                           const document::Setup& setup);
-    /// The setup's stock now as a box by size (along the WCS axes) and shift (from centred on
-    /// the part, along the axes); nullopt when it cannot be resolved.
-    std::optional<std::pair<Vec3, Vec3>> sizedBox(const Uuid& setupId) const;
+    /// The box around the setup's stock now and the part's box (the project origin without a
+    /// model), both along the WCS axes; nullopt when it cannot be resolved.
+    std::optional<std::pair<geom3d::Aabb3, geom3d::Aabb3>> sizedBox(const Uuid& setupId) const;
     /// The setup's stock now as fixed stock of `kind` where it is (DL-0038): a box by size, a
     /// cylinder or tube by diameter and length along the nearest WCS axis (a box's corners
-    /// inside it), with the shift from centred on the part; nullopt when it cannot be resolved.
+    /// inside it), positioned from the sides the stock had (across a bar's axis: from the
+    /// centre); nullopt when it cannot be resolved.
     std::optional<document::Stock> fixedStock(const Uuid& setupId, document::StockKind kind) const;
     /// The stock rows of the setup page (DL-0038): shape, size and the fields they use.
     void buildStock(QFormLayout* form, const document::Setup& setup);
+    using StockEdit =
+        std::function<void(const std::string& label, std::function<void(document::Stock&)>)>;
+    /// The position rows of box, cylinder and tube stock (DL-0038): per WCS axis the position
+    /// places it on, its reference (centre or a side) and offset; a shift of an earlier file
+    /// while it is not 0.
+    void buildStockPosition(QFormLayout* form, const document::Setup& setup,
+                            const document::Stock& shown, const StockEdit& edit);
     /// A lathe with a layout: what is in the turret and where the work sits (DL-0067).
     void buildTurret(QFormLayout* form, const document::Setup& setup,
                      const machine::Machine& machine);
@@ -268,6 +279,17 @@ private:
     /// The geometry list of the operation page (rows select the faces in the view).
     void buildGeometry(QFormLayout* form, const document::Operation& op,
                        strategies::GeometryUse use, const document::Setup& setup);
+    /// How picking holes works in a hole operation's Geometry tab: "Select all holes of the same
+    /// size" and "Only on the same Z level". Not stored on the operation (#19): what is stored is
+    /// the holes they add.
+    bool sameSizeHoles_ = false;
+    bool sameZHoles_ = false;
+    /// `refs`, and with "Select all holes of the same size" every hole of the size of each face
+    /// in it that `before` does not have (a face just picked).
+    std::vector<document::ShapeRef>
+    withSameSizeHoles(const document::Operation& op, const document::Setup& setup,
+                      std::vector<document::ShapeRef> refs,
+                      const std::vector<document::ShapeRef>& before) const;
     /// Whether the operation can use this face or edge: faces for most, faces or edges for
     /// contours, edges across the tool axis for chamfers (no vertical edges).
     bool accepts(const document::Operation& op, const document::Setup& setup,

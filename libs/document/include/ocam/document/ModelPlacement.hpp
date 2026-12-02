@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Placing a model of the project relative to another one (DL-0095): aligning a picked face, edge
+// Placing a model of the project relative to another one (DL-0096): aligning a picked face, edge
 // or vertex with one on the other model, turning it about the project axes, and putting one of
 // its sides at an offset from the other model's. Each gives a new ModelEntry::placement, which
 // stays an ordinary origin and orientation the model page shows and edits as numbers.

@@ -117,3 +117,52 @@ TEST_CASE("an OpenCAM toolpath cache loads", "[document][cache][legacy]") {
     saved["format"] = "something.else";
     CHECK(ToolpathCache().load(saved) == 0);
 }
+
+TEST_CASE("stock moved by Base X/Y/Z opens where it was", "[document][io][legacy][stock]") {
+    // In the format before stock positions by side and offset (the stock's 'shift'): the sample
+    // project written by the fixture generator of a build of that time, three setups added and
+    // the stock set in the file to every shape moved from centred; `oxcam-cli project info` of
+    // that build reads it. Never regenerate it.
+    const auto file = std::filesystem::path(OCAM_SOURCE_DIR) /
+                      "tests/fixtures/stock-shift/stock_shift_project.ocam";
+    const Document doc = Document::open(file);
+    const auto& setups = doc.project().setups;
+    REQUIRE(setups.size() == 4);
+    CHECK(doc.project().validate().empty());
+    auto near = [](const Vec3& a, const Vec3& b) {
+        return (a - b).norm() < 1e-9;
+    };
+    // Every shift read as Centre and the same offset.
+    const Vec3 shifts[] = {{0, 0, 1.5}, {2, -3, 4}, {5, 1, -2}, {0, 0, -3}};
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t a = 0; a < 3; ++a) {
+            CHECK(setups[i].stock.position[a].side == StockSide::Centre);
+            CHECK(setups[i].stock.position[a].offset == shifts[i][static_cast<int>(a)]);
+        }
+    }
+    // The part is the 100 x 60 x 30 block from the origin (centre 50, 30, 15). Where the earlier
+    // version put the stock: centred on it (an offset box: 1 at the sides and the top), moved.
+    const auto offsetBox = doc.stockShape(setups[0].id);
+    REQUIRE(offsetBox);
+    CHECK(near(offsetBox->box.min, Vec3(-1, -1, 1.5)));
+    CHECK(near(offsetBox->box.max, Vec3(101, 61, 32.5)));
+    const auto fixedBox = doc.stockShape(setups[1].id);
+    REQUIRE(fixedBox);
+    CHECK(near(fixedBox->box.min, Vec3(-3, -8, -1)));
+    CHECK(near(fixedBox->box.max, Vec3(107, 62, 39)));
+    const auto cylinder = doc.stockShape(setups[2].id);
+    REQUIRE(cylinder);
+    CHECK(cylinder->kind == StockShape::Kind::Cylinder);
+    CHECK(near(cylinder->base, Vec3(-5, 31, 13)));
+    CHECK(near(cylinder->axis, Vec3::UnitX()));
+    CHECK(cylinder->length == 120.0);
+    const auto tube = doc.stockShape(setups[3].id);
+    REQUIRE(tube);
+    CHECK(near(tube->base, Vec3(50, 30, -8)));
+    CHECK(tube->innerDiameter == 10.0);
+    // Saved in the new keys, it reads back the same.
+    const Project back = projectFromJson(toJson(doc.project()));
+    for (std::size_t i = 0; i < 4; ++i) {
+        CHECK(back.setups[i].stock == setups[i].stock);
+    }
+}

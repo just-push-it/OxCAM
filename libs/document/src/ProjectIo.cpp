@@ -76,7 +76,11 @@ Json stockJson(const Stock& s) {
     j["offset_top"] = s.offsetTop;
     j["offset_bottom"] = s.offsetBottom;
     j["round_to"] = s.roundTo;
-    j["shift"] = vec(s.shift);
+    Json position = Json::array();
+    for (const StockPosition& at : s.position) {
+        position.push_back({{"side", std::string(toString(at.side))}, {"offset", at.offset}});
+    }
+    j["position"] = std::move(position);
     if (s.boxCorners) {
         j["box_min"] = vec((*s.boxCorners)[0]);
         j["box_max"] = vec((*s.boxCorners)[1]);
@@ -113,7 +117,17 @@ Stock stockFrom(const Json& j) {
         s.diameter = j.value("diameter", s.diameter);
         s.length = j.value("length", s.length);
         s.innerDiameter = j.value("inner_diameter", s.innerDiameter);
-        s.shift = v3("shift", s.shift);
+        if (const auto position = j.find("position"); position != j.end()) {
+            for (std::size_t a = 0; a < 3; ++a) {
+                const Json& at = position->at(a);
+                const std::string side = at.at("side").get<std::string>();
+                const auto parsed = parseStockSide(side);
+                if (!parsed) {
+                    throw Error(ErrorCode::Parse, "unknown stock side: " + side);
+                }
+                s.position[a] = {*parsed, at.at("offset").get<double>()};
+            }
+        }
         if (j.contains("box_min") && j.contains("box_max")) {
             s.boxCorners = {vecFrom(j.at("box_min")), vecFrom(j.at("box_max"))};
         }
@@ -131,7 +145,11 @@ Stock stockFrom(const Json& j) {
         s.kind = StockKind::Box;
         s.size = StockSize::Fixed;
         s.boxSize = v3("box_size", s.boxSize);
-        s.shift = v3("box_shift", s.shift);
+        // Moved from centred ("Base X/Y/Z"): the same position from the centre.
+        const Vec3 shift = v3("box_shift", Vec3::Zero());
+        for (int a = 0; a < 3; ++a) {
+            s.position[static_cast<std::size_t>(a)] = {StockSide::Centre, shift[a]};
+        }
         if (!(s.boxSize.array() > 0.0).any()) {
             s.boxCorners = {v3("box_min", Vec3::Zero()), v3("box_max", Vec3::Zero())};
         }
@@ -767,6 +785,74 @@ void adoptStepDowns(Project& p) {
     }
 }
 
+// Version 1 to 2: drilling and boring went down to a "hole_depth" below each hole's top, tapping
+// to a "thread_depth" and thread milling for a "thread_depth" (its thread length), 0 meaning as
+// deep as each hole goes (a boss's length); the Bottom height they had was not used. Each
+// becomes the operation's Bottom height: N below each hole's top, or each hole's bottom for 0,
+// so the holes are made as they were.
+void migrateHoleDepths(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object() || !op.contains("type") || !op.at("type").is_string()) {
+                continue;
+            }
+            const std::string type = op.at("type").get<std::string>();
+            if (type != "drill" && type != "bore" && type != "tap" && type != "threadmill") {
+                continue;
+            }
+            const char* key = type == "drill" || type == "bore" ? "hole_depth" : "thread_depth";
+            double depth = 0.0;
+            if (op.contains("parameters") && op.at("parameters").is_object()) {
+                Json& params = op.at("parameters");
+                if (const auto it = params.find(key); it != params.end()) {
+                    if (it->is_number()) {
+                        depth = it->get<double>();
+                    }
+                    params.erase(it);
+                }
+            }
+            if (!op.contains("heights") || !op.at("heights").is_object()) {
+                op["heights"] = Json::object();
+            }
+            op.at("heights")["bottom"] = depth > 0.0
+                                             ? Json{{"from", "hole_top"}, {"offset", -depth}}
+                                             : Json{{"from", "hole_bottom"}, {"offset", 0.0}};
+        }
+    }
+}
+
+// Version 1 to 2: box, cylinder and tube stock was moved from centred by a "shift" along the WCS
+// axes (Base X, Y and Z). It is placed by a "position" per axis now: from the centre by the same
+// offsets, so it stays where it was.
+void migrateStockPositions(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("stock") || !setup.at("stock").is_object()) {
+            continue;
+        }
+        Json& stock = setup.at("stock");
+        const auto shift = stock.find("shift");
+        if (shift == stock.end()) {
+            continue;
+        }
+        Json position = Json::array();
+        for (const Json& offset : *shift) {
+            position.push_back({{"side", "centre"}, {"offset", offset}});
+        }
+        stock.erase(shift);
+        stock["position"] = std::move(position);
+    }
+}
+
 // Older files gave some sizes as multiples of the tool ("helix_radius_ratio" of its radius,
 // "lead_radius_ratio", "peck_ratio" and "pitch_ratio" of its diameter, "step_ratio" of a
 // grooving insert's width). They are lengths now: the operation's value times its tool's size
@@ -927,7 +1013,9 @@ void adoptExplicitFeeds(Project& p, const Json& doc) {
 const FormatSpec& projectFormat() {
     static const FormatSpec spec = [] {
         FormatSpec s{"oxcam.project", kProjectVersion, {}, {"opencam.project"}};
-        s.migrations[1] = [](Json&) {
+        s.migrations[1] = [](Json& doc) {
+            migrateHoleDepths(doc);
+            migrateStockPositions(doc);
         };
         return s;
     }();

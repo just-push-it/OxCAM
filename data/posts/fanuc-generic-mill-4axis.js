@@ -15,7 +15,9 @@ export const manifest = {
   machines: ["mill3", "mill4_a"],
   extension: "nc",
   arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
-  cycles: ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "bore"],
+  // Peck tapping is G84/G74 with Q, the peck depth; the control's peck tapping must be on.
+  cycles: ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "tap_peck", "tap_left_peck",
+           "bore"],
   multiAxis: "machine",
   verify: "fanuc-mill",
 };

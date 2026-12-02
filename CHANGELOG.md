@@ -29,6 +29,10 @@ every program.
 - Added a light / dark / system theme preference
 - Added toolbar buttons for toolpath display (all, selected, hidden)
 - F5 with an operation selected opens the simulation at that operation
+- Fixed size stock is positioned from its centre or a side (left/right, front/back, top/bottom;
+  a cylinder's or tube's ends) by an offset from the same side of the part, instead of Base
+  X/Y/Z, and the setup page shows the stock beyond the part on each side. Projects with Base
+  X/Y/Z open with the stock where it was
 
 ### Toolpath Changes
 
@@ -38,6 +42,11 @@ every program.
   reduces cycle time, and generates more consistent results
 - Facing, 2D pocket, 2D contour and 2D trace now cut in a single pass unless "Multiple step
   downs" is turned on (operations in older projects keep stepping down)
+- Drilling, tapping, thread milling, boring and back boring now machine only the holes selected
+  in the Geometry tab, and refuse to generate with none selected instead of taking every hole
+  that fits the tool. A live tool on a lathe does the same instead of drilling on the spindle's
+  axis (the spindle itself still drills on its axis). Pick the holes again in older projects that
+  relied on it. Picking can add all holes of the same size, optionally only on the same Z level
 
 ### Fixes
 

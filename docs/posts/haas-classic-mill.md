@@ -105,7 +105,8 @@ Set on the setup page (*Post*) or with `--option name=value`.
 | `rotaryBrakes` | on | Release and engage the brakes around simultaneous toolpaths (off: the control releases and engages them each block, pausing) |
 | `positioningTime` | 1 s | How long each positioning move of a simultaneous toolpath takes (F = 60 / time). The control limits G93 motion to its feed limits |
 
-Per operation (*Post options* on the operation page):
+Per operation (*Post options* on the operation page; not on the hole operations, whose canned
+cycles have nothing to smooth):
 
 | Option | Default | Effect |
 |---|---|---|

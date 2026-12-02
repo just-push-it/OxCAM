@@ -1,4 +1,4 @@
-# OxCAM
+<p align="center"><img src="docs/branding/oxcam-logo.png" alt="OxCAM, with its ox mascot" width="420"></p>
 
 OxCAM is a clean-room, open-source computer-aided manufacturing (CAM) application.
 

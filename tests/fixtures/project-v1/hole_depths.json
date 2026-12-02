@@ -1,0 +1,282 @@
+{
+ "display_unit": "mm",
+ "format": "oxcam.project",
+ "id": "5f0c2d47-1b8e-4a5e-9a51-6f1d3c2b7a01",
+ "models": [
+  {
+   "id": "0eb94f28-57cf-4a2b-854c-76c4c60b695c",
+   "name": "block_pocket",
+   "placement": {
+    "origin": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "x_axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "z_axis": [
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "sha256": "33456c98c524e66ca916c3cc0afe4fd0362eaea3513af90348853e5e111eb57d",
+   "source_path": "block_pocket.step"
+  }
+ ],
+ "name": "hole_depths",
+ "notes": "",
+ "setups": [
+  {
+   "clearance_height": 10.0,
+   "id": "b30ba639-90c4-4dcf-ad25-51f0b949309f",
+   "machine": "",
+   "model": "0eb94f28-57cf-4a2b-854c-76c4c60b695c",
+   "name": "Setup 1",
+   "operations": [
+    {
+     "comment": "",
+     "enabled": true,
+     "geometry": [],
+     "heights": {
+      "bottom": {
+       "from": "part_bottom",
+       "offset": 0.0
+      },
+      "feed": {
+       "from": "hole_top",
+       "offset": 3.0
+      }
+     },
+     "id": "0b7d9a2c-5e41-4c3f-8a6d-000000000001",
+     "name": "Drill 6 deep",
+     "parameters": {
+      "depth_mode": "tip",
+      "hole_depth": 6.0
+     },
+     "preset": "3a3537a9-2119-444a-9912-c02645f93e48",
+     "tool": "619553ef-6eaf-43ab-b5eb-f76c7f40bcdb",
+     "type": "drill"
+    },
+    {
+     "comment": "",
+     "enabled": true,
+     "geometry": [],
+     "id": "0b7d9a2c-5e41-4c3f-8a6d-000000000002",
+     "name": "Drill through",
+     "parameters": {
+      "hole_depth": 0.0
+     },
+     "preset": "3a3537a9-2119-444a-9912-c02645f93e48",
+     "tool": "619553ef-6eaf-43ab-b5eb-f76c7f40bcdb",
+     "type": "drill"
+    },
+    {
+     "comment": "",
+     "enabled": true,
+     "geometry": [],
+     "id": "0b7d9a2c-5e41-4c3f-8a6d-000000000003",
+     "name": "Tap 12 deep",
+     "parameters": {
+      "breakthrough": 0.5,
+      "thread_depth": 12.0
+     },
+     "preset": "3a3537a9-2119-444a-9912-c02645f93e48",
+     "tool": "619553ef-6eaf-43ab-b5eb-f76c7f40bcdb",
+     "type": "tap"
+    },
+    {
+     "comment": "",
+     "enabled": true,
+     "geometry": [],
+     "id": "0b7d9a2c-5e41-4c3f-8a6d-000000000004",
+     "name": "Thread the boss",
+     "parameters": {
+      "side": "external",
+      "thread_depth": 0.0
+     },
+     "preset": "3a3537a9-2119-444a-9912-c02645f93e48",
+     "tool": "619553ef-6eaf-43ab-b5eb-f76c7f40bcdb",
+     "type": "threadmill"
+    },
+    {
+     "comment": "",
+     "enabled": true,
+     "geometry": [],
+     "id": "0b7d9a2c-5e41-4c3f-8a6d-000000000005",
+     "name": "Bore",
+     "parameters": {
+      "helix_pitch": 0.8
+     },
+     "preset": "3a3537a9-2119-444a-9912-c02645f93e48",
+     "tool": "619553ef-6eaf-43ab-b5eb-f76c7f40bcdb",
+     "type": "bore"
+    },
+    {
+     "comment": "",
+     "enabled": true,
+     "geometry": [],
+     "heights": {
+      "bottom": {
+       "from": "part_top",
+       "offset": -0.5
+      }
+     },
+     "id": "0b7d9a2c-5e41-4c3f-8a6d-000000000006",
+     "name": "Face",
+     "parameters": {},
+     "preset": "3a3537a9-2119-444a-9912-c02645f93e48",
+     "tool": "619553ef-6eaf-43ab-b5eb-f76c7f40bcdb",
+     "type": "facing"
+    }
+   ],
+   "retract_height": 5.0,
+   "stock": {
+    "box_max": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "box_min": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "cylinder_axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "cylinder_base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "cylinder_diameter": 0.0,
+    "cylinder_length": 0.0,
+    "kind": "offset_from_model",
+    "offset_bottom": 0.0,
+    "offset_side": 1.0,
+    "offset_top": 1.0,
+    "round_to": 0.0
+   },
+   "wcs": {
+    "origin": [
+     -1.0,
+     -1.0,
+     31.0
+    ],
+    "x_axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "z_axis": [
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "work_offset": 1
+  }
+ ],
+ "tools": {
+  "format": "oxcam.toollib",
+  "holders": [],
+  "id": "54efb5b9-623d-4901-a227-7b180848c838",
+  "name": "",
+  "tools": [
+   {
+    "coating": "",
+    "comment": "",
+    "geometry": {
+     "corner_radius": 0.0,
+     "diameter": 10.0,
+     "flute_length": 22.0,
+     "flutes": 3,
+     "neck_diameter": 0.0,
+     "neck_length": 0.0,
+     "overall_length": 72.0,
+     "shank_diameter": 0.0,
+     "thread_pitch": 0.0,
+     "tip_angle_deg": 0.0,
+     "tip_diameter": 0.0,
+     "tip_length": 0.0
+    },
+    "id": "619553ef-6eaf-43ab-b5eb-f76c7f40bcdb",
+    "material": "carbide",
+    "name": "\u00d810 flat end mill",
+    "number": 1,
+    "part_number": "",
+    "presets": [
+     {
+      "axial_depth": 5.0,
+      "coolant": "flood",
+      "feed_per_tooth": 0.08,
+      "id": "3a3537a9-2119-444a-9912-c02645f93e48",
+      "lead_feed": 1146.0,
+      "material_group": "general",
+      "name": "Default",
+      "plunge_feed": 573.0,
+      "radial_depth": 4.0,
+      "ramp_angle_deg": 2.0,
+      "ramp_feed": 1146.0,
+      "surface_speed": 150.0
+     }
+    ],
+    "stickout": 0.0,
+    "type": "flat_end_mill",
+    "vendor": ""
+   },
+   {
+    "coating": "",
+    "comment": "",
+    "geometry": {
+     "corner_radius": 0.0,
+     "diameter": 6.0,
+     "flute_length": 15.0,
+     "flutes": 3,
+     "neck_diameter": 0.0,
+     "neck_length": 0.0,
+     "overall_length": 57.0,
+     "shank_diameter": 0.0,
+     "thread_pitch": 0.0,
+     "tip_angle_deg": 0.0,
+     "tip_diameter": 0.0,
+     "tip_length": 0.0
+    },
+    "id": "d2c491fc-2f67-4d42-ba4a-11105d48411a",
+    "material": "carbide",
+    "name": "\u00d86 flat end mill",
+    "number": 2,
+    "part_number": "",
+    "presets": [
+     {
+      "axial_depth": 3.0,
+      "coolant": "flood",
+      "feed_per_tooth": 0.048,
+      "id": "8c8cc1a4-f21e-4f48-8023-c74538b48d6f",
+      "lead_feed": 1146.0,
+      "material_group": "general",
+      "name": "Default",
+      "plunge_feed": 573.0,
+      "radial_depth": 2.4000000000000004,
+      "ramp_angle_deg": 2.0,
+      "ramp_feed": 1146.0,
+      "surface_speed": 150.0
+     }
+    ],
+    "stickout": 0.0,
+    "type": "flat_end_mill",
+    "vendor": ""
+   }
+  ],
+  "units": "mm",
+  "version": 1
+ },
+ "units": "mm",
+ "version": 1
+}

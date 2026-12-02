@@ -1,4 +1,4 @@
-# DL-0095: Stock from a model, and placing models relative to each other
+# DL-0096: Stock from a model, and placing models relative to each other
 
 - **Status:** implemented
 - **Module:** libs/document (`StockKind::Model`, `resolveStock`, `stockMeshInWcs`,
