@@ -75,7 +75,8 @@ QString ToolpathDataModel::details(const Move& move) const {
         parts << tr("Top %1").arg(lengthWithUnit(c->topZ));
         parts << tr("Bottom %1").arg(lengthWithUnit(c->bottomZ));
         parts << tr("Retract %1").arg(lengthWithUnit(c->retractZ));
-        if (c->type == CycleType::Peck || c->type == CycleType::ChipBreak) {
+        if (c->type == CycleType::Peck || c->type == CycleType::ChipBreak ||
+            toolpath::isPeckTap(c->type)) {
             parts << tr("Peck %1").arg(lengthWithUnit(c->peck));
         }
         if (c->type == CycleType::ChipBreak) {
@@ -127,6 +128,10 @@ QString ToolpathDataModel::text(int row, Column column) const {
                 return tr("Tap cycle");
             case CycleType::TapLeft:
                 return tr("Left-hand tap cycle");
+            case CycleType::TapPeck:
+                return tr("Peck tapping cycle");
+            case CycleType::TapLeftPeck:
+                return tr("Left-hand peck tapping cycle");
             case CycleType::Bore:
                 return tr("Bore cycle");
             case CycleType::BackBore:

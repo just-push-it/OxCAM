@@ -37,6 +37,11 @@
 //                                   --place-on <x,y,z> that machine-zero point of the machine,
 //                                   --place-snap face|axis|point), print, save the dialog, exit
 //   --set-choice <key>=<value>      with --select-operation: choose it in that parameter's list
+//                                   (or in a list by its object name; by value or by text)
+//   --expect-params <k[@tab],...>   with --select-operation: the page shows these parameters
+//                                   (or widgets by object name), on that tab when given, and
+//                                   not those of --expect-no-params; else exit 11
+//   --expect-tabs <key,...>         with --expect-params: the page has exactly these tabs
 //   --select-operation <n>          with --smoke-test: select operation n of the first setup
 //   --reselect-test                 with --smoke-test: show the in-process stock of operation 0
 //                                   at a new resolution, pick operation 1 and 0 again while it
@@ -1224,7 +1229,8 @@ int main(int argc, char** argv) {
     parser.addOption(toolpathIssues);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
-        QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list."),
+        QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list (or "
+                       "a list by its object name), by its value or its text."),
         QStringLiteral("key=value"));
     parser.addOption(setChoice);
     const QCommandLineOption setFlag(
@@ -1236,10 +1242,16 @@ int main(int argc, char** argv) {
     const QCommandLineOption expectParams(
         QStringLiteral("expect-params"),
         QStringLiteral("With --select-operation, exit 0 when the operation's page shows these "
-                       "parameters (comma-separated keys) and not those of --expect-no-params, "
-                       "else 11."),
+                       "parameters (comma-separated keys, or widgets' object names; key@tab: on "
+                       "that tab) and not those of --expect-no-params, else 11."),
         QStringLiteral("keys"));
     parser.addOption(expectParams);
+    const QCommandLineOption expectTabs(
+        QStringLiteral("expect-tabs"),
+        QStringLiteral("With --expect-params: the operation's page has exactly these tabs "
+                       "(comma-separated keys, in order)."),
+        QStringLiteral("keys"));
+    parser.addOption(expectTabs);
     const QCommandLineOption expectNoParams(
         QStringLiteral("expect-no-params"),
         QStringLiteral("With --expect-params: parameters the page must not show."),
@@ -2897,7 +2909,13 @@ int main(int argc, char** argv) {
                     const QStringList kv = parser.value(setChoice).split(QLatin1Char('='));
                     auto* combo =
                         window.findChild<QComboBox*>(QStringLiteral("param_") + kv.value(0));
-                    const int at = combo ? combo->findData(kv.value(1)) : -1;
+                    if (!combo) {
+                        combo = window.findChild<QComboBox*>(kv.value(0));
+                    }
+                    int at = combo ? combo->findData(kv.value(1)) : -1;
+                    if (combo && at < 0) {
+                        at = combo->findText(kv.value(1));
+                    }
                     if (at < 0) {
                         std::fprintf(stderr, "no choice %s\n", qPrintable(parser.value(setChoice)));
                         QApplication::exit(2);
@@ -2911,16 +2929,49 @@ int main(int argc, char** argv) {
                     QTimer::singleShot(500, &app, [&] {
                         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
                         int failures = 0;
+                        // A parameter's editor, else a widget by its object name.
+                        auto find = [&](const QString& key) {
+                            auto* w = window.findChild<QWidget*>(QStringLiteral("param_") + key);
+                            return w ? w : window.findChild<QWidget*>(key);
+                        };
                         auto shown = [&](const QString& key) {
-                            const auto* w =
-                                window.findChild<QWidget*>(QStringLiteral("param_") + key);
+                            const QWidget* w = find(key);
                             return w && !w->isHidden();
                         };
-                        for (const QString& key :
+                        // The operation page's tab a widget is on.
+                        auto tabOf = [](const QWidget* w) {
+                            for (; w; w = w->parentWidget()) {
+                                if (w->objectName().startsWith(QStringLiteral("tab_"))) {
+                                    return w->objectName().mid(4);
+                                }
+                            }
+                            return QString();
+                        };
+                        for (const QString& entry :
                              parser.value(expectParams)
                                  .split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                            const QString key = entry.section(QLatin1Char('@'), 0, 0);
+                            const QString tab = entry.section(QLatin1Char('@'), 1);
                             if (!shown(key)) {
                                 std::fprintf(stderr, "%s is not shown\n", qPrintable(key));
+                                ++failures;
+                            } else if (!tab.isEmpty() && tabOf(find(key)) != tab) {
+                                std::fprintf(stderr, "%s is on the %s tab, not %s\n",
+                                             qPrintable(key), qPrintable(tabOf(find(key))),
+                                             qPrintable(tab));
+                                ++failures;
+                            }
+                        }
+                        if (parser.isSet(expectTabs)) {
+                            const auto* tabs =
+                                window.findChild<QTabWidget*>(QStringLiteral("operationTabs"));
+                            QStringList keys;
+                            for (int i = 0; tabs && i < tabs->count(); ++i) {
+                                keys << tabs->widget(i)->objectName().mid(4); // after "tab_"
+                            }
+                            if (keys.join(QLatin1Char(',')) != parser.value(expectTabs)) {
+                                std::fprintf(stderr, "the page's tabs are %s\n",
+                                             qPrintable(keys.join(QLatin1Char(','))));
                                 ++failures;
                             }
                         }

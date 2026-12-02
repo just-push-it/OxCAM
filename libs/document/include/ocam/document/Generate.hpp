@@ -52,8 +52,14 @@ struct OperationHeightValues {
     std::optional<double> feed;
     /// Hole operations: the feed height (R plane) above each hole's top [mm].
     std::optional<double> holeFeed;
-    std::optional<double> top;         ///< Unset where the operation type uses no top height.
-    std::optional<double> bottom;      ///< Unset where the operation type uses no bottom height.
+    std::optional<double> top; ///< Unset where the operation type uses no top height.
+    /// Unset where the operation type uses no bottom height, and for hole operations whose
+    /// Bottom height is measured from each hole (holeBottomFrom).
+    std::optional<double> bottom;
+    /// Hole operations (usesHoleBottom): the Bottom height is `holeBottomOffset` from each
+    /// hole's top (HeightRef::HoleTop) or bottom (HeightRef::HoleBottom).
+    std::optional<HeightRef> holeBottomFrom;
+    double holeBottomOffset = 0.0;
     std::vector<std::string> warnings; ///< Heights that were raised to stay safe.
 };
 
@@ -109,8 +115,10 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // at constant engagement (DL-0093): the traced passes and medial circles are gone, and area by
 // area takes a level's nearest piece within the area; 29: hole operations (back boring and live
 // tools included) machine only the holes selected, and refuse with none (no longer every hole
-// that fits, nor a live tool on the spindle's axis)
-inline constexpr int kToolpathRevision = 29;
+// that fits, nor a live tool on the spindle's axis); 30: drilling, tapping, boring and thread
+// milling go down to their Bottom height, per hole (their depths of earlier versions migrate to
+// it); a tap's breakthrough applies only with the Bottom at each hole's bottom
+inline constexpr int kToolpathRevision = 30;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

@@ -113,10 +113,10 @@ const char* const kDirection =
     "Climb: the teeth enter the material at full chip thickness, the usual choice on CNC "
     "machines (better finish and tool life). Conventional: the opposite, for loose machines or "
     "hard skins";
-const char* const kBreakthrough = "Extra depth past the bottom of through holes";
-const char* const kHoleDepth =
-    "Measured from the hole's top (on a lathe, from the part's front). 0 = as deep as the hole in "
-    "the part goes";
+const char* const kBreakthrough =
+    "Extra depth past the bottom of through holes, while the Bottom height is measured from each "
+    "hole's bottom, at it or below it. Blind holes and other Bottom heights go to the Bottom "
+    "height only";
 const char* const kRestThin =
     "Rest material thinner than this is left alone, so the tool does not chase tiny leftovers";
 const char* const kPattern =
@@ -153,6 +153,11 @@ const char* const kMultipleStepDowns =
     "Cut the depth in levels, each at most the step down deeper than the last. Off: one pass at "
     "the full depth";
 
+/// `d`, shown on the editor's tab for `place` instead of with the strategy's settings.
+ParamDef on(ParamPlace place, ParamDef d) {
+    d.place = place;
+    return d;
+}
 /// `d`, shown only when parameter `key` has one of `values` ("on"/"off" for a flag).
 ParamDef when(ParamDef d, std::string key, std::vector<std::string> values) {
     d.onlyWhen.key = std::move(key);
@@ -385,36 +390,40 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"drill",
          "Drilling",
-         {choice("cycle", "Cycle",
-                 {{"auto", "Automatic"},
-                  {"drill", "Drill (G81)"},
-                  {"dwell", "Dwell (G82)"},
-                  {"peck", "Peck (G83)"},
-                  {"chip_break", "Chip break (G73)"},
-                  {"tap", "Tap (G84)"},
-                  {"bore", "Bore (G85)"}},
-                 "auto",
-                 "The canned cycle. Automatic: a tap taps and other tools drill, "
-                 "pecking holes deeper than 3 × the tool diameter"),
-          when(fromTool(length("peck_depth", "Peck depth", 0.0, 0.01, 1000.0,
-                               "Depth of each peck; while not set, the tool diameter"),
-                        [](const tooling::Tool& t) { return kPeckShare * toolDiameter(t); }),
-               "cycle", {"auto", "peck", "chip_break"}),
-          {"dwell",
-           "Dwell",
-           ParamKind::Time,
-           0.0,
-           0.0,
-           60.0,
-           {},
-           {},
-           "Pause at the bottom of the hole (clean flat bottoms, spot faces)"},
-          length("hole_depth", "Hole depth", 0.0, 0.0, 1000.0, kHoleDepth),
-          choice("depth_mode", "Depth", {{"full_diameter", "Full diameter"}, {"tip", "Tip"}},
-                 "full_diameter",
-                 "Full diameter: the full drill diameter reaches the hole depth (the "
-                 "point goes deeper). Tip: the point stops at the hole depth"),
-          length("breakthrough", "Breakthrough", 1.0, 0.0, 50.0, kBreakthrough)}});
+         {on(ParamPlace::Cutting,
+             choice("cycle", "Cycle",
+                    {{"auto", "Automatic"},
+                     {"drill", "Drill (G81)"},
+                     {"dwell", "Dwell (G82)"},
+                     {"peck", "Peck (G83)"},
+                     {"chip_break", "Chip break (G73)"},
+                     {"tap", "Tap (G84)"},
+                     {"bore", "Bore (G85)"}},
+                    "auto",
+                    "The canned cycle. Automatic: a tap taps and other tools drill, "
+                    "pecking holes deeper than 3 × the tool diameter")),
+          on(ParamPlace::Cutting,
+             when(fromTool(length("peck_depth", "Peck depth", 0.0, 0.01, 1000.0,
+                                  "Depth of each peck; while not set, the tool diameter"),
+                           [](const tooling::Tool& t) { return kPeckShare * toolDiameter(t); }),
+                  "cycle", {"auto", "peck", "chip_break"})),
+          on(ParamPlace::Cutting,
+             {"dwell",
+              "Dwell",
+              ParamKind::Time,
+              0.0,
+              0.0,
+              60.0,
+              {},
+              {},
+              "Pause at the bottom of the hole (clean flat bottoms, spot faces)"}),
+          on(ParamPlace::Heights,
+             choice("depth_mode", "Depth", {{"full_diameter", "Full diameter"}, {"tip", "Tip"}},
+                    "full_diameter",
+                    "Which point of the drill reaches the Bottom height. Full diameter: the full "
+                    "drill diameter (the point goes deeper). Tip: the point")),
+          on(ParamPlace::Heights,
+             length("breakthrough", "Breakthrough", 1.0, 0.0, 50.0, kBreakthrough))}});
     all.push_back(
         {"chamfer2d",
          "Chamfer",
@@ -476,10 +485,24 @@ std::vector<StrategyInfo> buildStrategies() {
                       "Spacing of the surface heights along the path: smaller follows small "
                       "details and takes longer"),
                "follow_surface", {"on"})}});
-    all.push_back({"tap",
-                   "Tapping",
-                   {length("thread_depth", "Thread depth", 0.0, 0.0, 500.0, "0 = hole depth"),
-                    length("breakthrough", "Breakthrough", 0.0, 0.0, 50.0, kBreakthrough)}});
+    all.push_back(
+        {"tap",
+         "Tapping",
+         {on(ParamPlace::Cutting,
+             choice("cycle", "Cycle",
+                    {{"rigid", "Rigid tap (G84)"}, {"peck", "Peck tap (G84 with a peck depth)"}},
+                    "rigid",
+                    "Rigid: the tap feeds to the Bottom height and reverses out. Peck: it goes "
+                    "in a peck depth at a time from the R plane, reversing out to the R plane "
+                    "after each, to clear the chips; the setup's post must take peck tapping")),
+          on(ParamPlace::Cutting,
+             when(fromTool(length("peck_depth", "Peck depth", 0.0, 0.01, 1000.0,
+                                  "Depth of each peck, measured from the R plane; while not set, "
+                                  "the tool diameter"),
+                           [](const tooling::Tool& t) { return kPeckShare * toolDiameter(t); }),
+                  "cycle", {"peck"})),
+          on(ParamPlace::Heights,
+             length("breakthrough", "Breakthrough", 0.0, 0.0, 50.0, kBreakthrough))}});
     all.push_back(
         {"threadmill",
          "Thread milling",
@@ -497,9 +520,6 @@ std::vector<StrategyInfo> buildStrategies() {
                  "Depth of the thread form; 0 = 0.6134 × pitch external, 0.5413 × pitch "
                  "internal. The tool's centre runs at the major radius minus the tool radius "
                  "inside, and at the major radius minus this plus the tool radius outside"),
-          length(
-              "thread_depth", "Thread length", 0.0, 0.0, 500.0,
-              "Down from the hole's or the boss's top; 0 = the hole's depth or the boss's length"),
           choice("hand", "Hand", {{"right", "Right hand"}, {"left", "Left hand"}}, "right",
                  "Right- or left-hand thread"),
           choice("direction", "Direction", kDirections, "climb",
@@ -534,11 +554,11 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"bore",
          "Boring",
-         {length("hole_depth", "Hole depth", 0.0, 0.0, 1000.0, kHoleDepth),
-          length("helix_pitch", "Helix pitch", 1.0, 0.01, 50.0, "End mills: depth per turn"),
+         {length("helix_pitch", "Helix pitch", 1.0, 0.01, 50.0, "End mills: depth per turn"),
           length("stock_to_leave", "Stock to leave (radial)", 0.0, 0.0, 10.0,
                  "Material left on the bore wall for a finishing pass"),
-          length("breakthrough", "Breakthrough", 0.5, 0.0, 50.0, kBreakthrough),
+          on(ParamPlace::Heights,
+             length("breakthrough", "Breakthrough", 0.5, 0.0, 50.0, kBreakthrough)),
           choice("direction", "Direction", kDirections, "climb", kDirection)}});
     all.push_back(detail::backBoreStrategy()); // DL-0083
     all.push_back(detail::edgeBreakStrategy());
@@ -1224,8 +1244,8 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
         {"drill", "Drills the selected holes with canned cycles: plain drilling, pecking, chip "
                   "breaking, dwell, tapping or boring. On a lathe: on the spindle axis, centre "
                   "holes included, with the tool standing still."},
-        {"tap", "Taps the selected holes with a tap in a tapping cycle (G84), the feed matched to "
-                "the thread pitch."},
+        {"tap", "Taps the selected holes with a tap in a tapping cycle (G84), rigid or pecking, "
+                "the feed matched to the thread pitch."},
         {"threadmill", "Mills threads with a thread mill on a helix at the thread pitch: internal "
                        "ones in the selected holes, external ones around bosses and studs."},
         {"bore", "Finishes the selected holes to size: a boring cycle with a boring bar or "
@@ -1571,7 +1591,6 @@ DrillParams drillParams(const Json& values) {
     p.dwell = r.number("dwell");
     p.depthMode = r.choice("depth_mode") == "tip" ? DepthMode::Tip : DepthMode::FullDiameter;
     p.breakthrough = r.number("breakthrough");
-    p.holeDepth = r.number("hole_depth");
     return p;
 }
 
@@ -1646,7 +1665,10 @@ bool traceFollowsSurface(const Json& values) {
 TapParams tapParams(const Json& values) {
     const ParamReader r(*findStrategy("tap"), values);
     TapParams p;
-    p.threadDepth = r.number("thread_depth");
+    p.peck = r.choice("cycle") == "peck";
+    if (p.peck && r.isSet("peck_depth")) {
+        p.peckDepth = r.number("peck_depth");
+    }
     p.breakthrough = r.number("breakthrough");
     return p;
 }
@@ -1658,7 +1680,6 @@ ThreadMillParams threadMillParams(const Json& values) {
     p.pitch = r.number("pitch");
     p.majorDiameter = r.number("major_diameter");
     p.threadDepth = r.number("radial_depth");
-    p.depth = r.number("thread_depth");
     p.rightHand = r.choice("hand") != "left";
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
@@ -1677,7 +1698,6 @@ BoreParams boreParams(const Json& values) {
     p.helixPitch = r.number("helix_pitch");
     p.stockToLeave = r.number("stock_to_leave");
     p.breakthrough = r.number("breakthrough");
-    p.holeDepth = r.number("hole_depth");
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
     return p;

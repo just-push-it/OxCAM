@@ -146,11 +146,12 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
 
 // -- Drilling -------------------------------------------------------------------------------
 
+/// A hole to make, down to where the operation's Bottom height puts it.
 struct HoleTarget {
     Vec2 position = Vec2::Zero();
     double topZ = 0.0;
-    double depth = 0.0; ///< Depth of the cylindrical part below topZ.
-    bool through = false;
+    double depth = 0.0;    ///< How deep the operation goes below topZ (the Bottom height).
+    bool through = false;  ///< Breakthrough applies: a through hole, to its bottom.
     double diameter = 0.0; ///< Hole diameter (0 = unknown); used by boring and thread milling.
 };
 
@@ -165,7 +166,6 @@ struct DrillParams {
     std::optional<double> rPlaneZ;
     DepthMode depthMode = DepthMode::FullDiameter;
     double breakthrough = 1.0; ///< Extra depth for through holes [mm].
-    double holeDepth = 0.0;    ///< The operation's own depth [mm]; 0 = the holes' (see HoleTarget).
 };
 
 toolpath::Toolpath drill(const std::vector<HoleTarget>& holes, const DrillParams& params,
@@ -246,13 +246,15 @@ std::vector<geom2d::Polyline> traceOffset(const geom2d::Polyline& chain, double 
 // -- Tapping, thread milling, boring ----------------------------------------------------------
 
 struct TapParams {
-    double threadDepth = 0.0; ///< 0 = the full hole depth.
+    bool peck = false;               ///< Peck tapping (G84 with a peck depth), else rigid tapping.
+    std::optional<double> peckDepth; ///< Peck tapping [mm]; unset: kPeckShare D.
     double retractClearance = 2.0;
     std::optional<double> rPlaneZ; ///< See DrillParams.
     double breakthrough = 0.0;     ///< Extra depth for through holes [mm].
 };
 
-/// Rigid tapping (G84) with a tap; feed = pitch × spindle speed.
+/// Rigid or peck tapping (G84, G74 for a left-hand tap) with a tap; feed = pitch × spindle
+/// speed. Each hole to its depth (HoleTarget).
 toolpath::Toolpath tap(const std::vector<HoleTarget>& holes, const TapParams& params,
                        const Context& ctx);
 
@@ -265,7 +267,6 @@ struct ThreadMillParams {
     double majorDiameter = 0.0;
     /// Radial depth of the thread form; 0 = 0.6134 × pitch external, 0.5413 × pitch internal.
     double threadDepth = 0.0;
-    double depth = 0.0; ///< Thread length; 0 = the hole's depth or the boss's length.
     bool rightHand = true;
     CutDirection direction = CutDirection::Climb;
     int radialPasses = 1;    ///< Equal radial steps to the full thread depth.
@@ -304,7 +305,6 @@ struct BoreParams {
     double retractClearance = 2.0;
     std::optional<double> rPlaneZ; ///< See DrillParams.
     double breakthrough = 0.5;     ///< Extra depth for through holes [mm].
-    double holeDepth = 0.0;        ///< The operation's own depth [mm]; 0 = the holes'.
     CutDirection direction = CutDirection::Climb;
 };
 

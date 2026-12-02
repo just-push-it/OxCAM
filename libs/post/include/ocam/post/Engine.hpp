@@ -78,6 +78,11 @@ struct PostOption {
     std::vector<std::string> choices; ///< Choice options.
     std::optional<double> min;        ///< Number options.
     std::optional<double> max;
+    /// Operation options: whether the hole operations (drilling, tapping, boring, thread and
+    /// back boring) have it too (`holes: false` in the post: not, like a smoothing level that
+    /// canned cycles do not use). Where they have not, they are not offered it and the post
+    /// gets its default for them.
+    bool holeOperations = true;
 };
 
 struct EngineLimits {

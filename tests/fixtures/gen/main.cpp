@@ -1317,13 +1317,58 @@ int main(int argc, char** argv) {
             op("Clear around the boss", "pocket2d", mill, {plateTop}, Json::object(),
                stepDown(5.0));
             op("M20 thread", "threadmill", thread, {},
-               Json{{"side", "external"},
-                    {"major_diameter", kBossDiameter},
-                    {"thread_depth", 12.0}});
+               Json{{"side", "external"}, {"major_diameter", kBossDiameter}});
+            // 12 mm of thread below the boss's top.
+            p.findSetup(bossSetup)->operations.back().heights.bottom = {
+                document::HeightRef::HoleTop, -12.0, std::nullopt};
             p.tools.tools = {mill, thread};
         });
         saveFixture(bossThread, out / "boss_thread_project.ocam");
         std::printf("wrote %s\n", (out / "boss_thread_project.ocam").string().c_str());
+
+        // The hole plate drilled, tapped and bored, and its top contoured, posted with the
+        // Haas-style post (its smoothing options are not for the hole operations).
+        document::Document holes;
+        const Uuid holesModel = holes.importModel(out / "hole_plate.step", cancel, progress);
+        const Uuid holesSetup = holes.addSetup(holesModel);
+        holes.modify("Add the operations", [&](document::Project& p) {
+            using namespace hole_plate;
+            p.name = "holes";
+            p.findSetup(holesSetup)->post = document::PostChoice{"haas-classic-mill", false};
+            const tooling::Tool drill =
+                withPreset(tooling::makeDrill(1, kThroughDiameter, kDrillTipAngle, 40.0, 90.0));
+            tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 2, 10.0);
+            tap.mill.threadPitch = 1.5;
+            tap = withPreset(tap);
+            const tooling::Tool mill = withPreset(tooling::makeFlatEndMill(3, 6.0, 25.0, 60.0));
+            auto op = [&](const char* name, const char* type, const tooling::Tool& tool,
+                          Json params) {
+                document::Operation o;
+                o.name = name;
+                o.type = type;
+                o.toolId = tool.id;
+                o.presetId = tool.presets.front().id;
+                o.parameters = std::move(params);
+                o.heights = document::defaultHeights(o);
+                p.findSetup(holesSetup)->operations.push_back(o);
+            };
+            op("Drill", "drill", drill, Json::object());
+            op("Tap", "tap", tap, Json::object());
+            op("Bore", "bore", mill, Json::object());
+            op("Profile", "contour2d", mill, Json::object());
+            // Around the plate's outline (its bottom face); the holes are selected when saved.
+            const cad::Model& plate = *holes.model(holesModel);
+            for (const auto& f : cad::findPlanarFaces(plate)) {
+                if (std::abs(f.height) < 1e-6) {
+                    p.findSetup(holesSetup)->operations.back().geometry = {
+                        {holesModel, cad::SubShapeType::Face, f.face,
+                         cad::signatureOf(plate, cad::SubShapeType::Face, f.face)}};
+                }
+            }
+            p.tools.tools = {drill, tap, mill};
+        });
+        saveFixture(holes, out / "holes_project.ocam");
+        std::printf("wrote %s\n", (out / "holes_project.ocam").string().c_str());
 
         // A part bored from solid bar on a lathe: face, drill, then rough and finish both sides.
         document::Document boredLathe;
@@ -1861,8 +1906,9 @@ int main(int argc, char** argv) {
             one.stock.offsetTop = 1.0;
             one.stock.offsetBottom = 5.0;
             op(one, "Face", "turn_face", turn, Json::object());
-            op(one, "Centre drill", "drill", centre,
-               Json{{"hole_depth", 5.0}, {"depth_mode", "tip"}});
+            op(one, "Centre drill", "drill", centre, Json{{"depth_mode", "tip"}});
+            one.operations.back().heights.bottom = {document::HeightRef::HoleTop, -5.0,
+                                                    std::nullopt}; // 5 mm into the front
             document::Setup& two = *p.findSetup(betweenCentres);
             lathe(two, "On the tailstock");
             two.stock.kind = document::StockKind::FromSetup;

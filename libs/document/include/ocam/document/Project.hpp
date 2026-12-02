@@ -428,6 +428,9 @@ enum class HeightRef {
     TopHeight, ///< The operation's top height.
     Picked,    ///< A face or edge picked for this height: the Z of its centre.
     HoleTop,   ///< Each hole's own top (the feed height, R plane, of hole operations).
+    /// Each hole's own bottom, as deep as the hole goes (a boss's foot): the Bottom height of
+    /// hole operations, per hole.
+    HoleBottom,
 };
 std::string_view toString(HeightRef ref) noexcept;
 std::optional<HeightRef> parseHeightRef(std::string_view text) noexcept;
@@ -530,12 +533,15 @@ inline constexpr double kDefaultHeightAllowance = 5.08;
 bool usesTopAndBottom(std::string_view type) noexcept;
 /// Whether an operation type drills, taps, threads or bores holes.
 bool isHoleOperation(std::string_view type) noexcept;
+/// Whether a hole operation type goes down to a Bottom height measured per hole, from each
+/// hole's top or bottom or at one height for all (drilling, tapping, boring, thread milling).
+bool usesHoleBottom(std::string_view type) noexcept;
 
 /// The heights an operation of `op.type` starts with: clearance 0.2" above the retract height,
 /// retract 0.2" above the stock top, feed at the retract height (hole operations: 2 mm above
 /// each hole), top at the stock top for roughing and the part top for finishing, bottom at the
 /// part bottom (the selected geometry where the operation cuts down to it, the part top for
-/// facing).
+/// facing, each hole's bottom for hole operations).
 OperationHeights defaultHeights(const Operation& op);
 /// The operation's heights with every Default setting replaced by its defaultHeights() value.
 OperationHeights effectiveHeights(const Operation& op);

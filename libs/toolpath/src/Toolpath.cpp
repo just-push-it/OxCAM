@@ -36,7 +36,7 @@ constexpr std::array<std::pair<ProbeFeature, std::string_view>, 7> kProbeFeature
     {ProbeFeature::InsideCorner, "inside_corner"},
 }};
 
-constexpr std::array<std::pair<CycleType, std::string_view>, 8> kCycleTypes{{
+constexpr std::array<std::pair<CycleType, std::string_view>, 10> kCycleTypes{{
     {CycleType::Drill, "drill"},
     {CycleType::Dwell, "dwell"},
     {CycleType::Peck, "peck"},
@@ -45,6 +45,8 @@ constexpr std::array<std::pair<CycleType, std::string_view>, 8> kCycleTypes{{
     {CycleType::Bore, "bore"},
     {CycleType::TapLeft, "tap_left"},
     {CycleType::BackBore, "back_bore"},
+    {CycleType::TapPeck, "tap_peck"},
+    {CycleType::TapLeftPeck, "tap_left_peck"},
 }};
 
 constexpr double kTwoPi = 2.0 * kPi;
@@ -434,6 +436,25 @@ Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep) {
                 }
             }
             emit(MoveKind::Rapid, FeedClass::Rapid, at(r), 0.0);
+            break;
+        }
+        case CycleType::TapPeck:
+        case CycleType::TapLeftPeck: {
+            // Pecks measured from the R plane, the tap reversing out to it after each.
+            const double peck = c.peck > 0.0 ? c.peck : (r - c.bottomZ);
+            double reached = r;
+            int guard = 0;
+            while (reached > c.bottomZ + 1e-9 && guard++ < 100000) {
+                const double next = std::max(c.bottomZ, reached - peck);
+                emit(MoveKind::Linear, FeedClass::Plunge, at(next), c.feedRate);
+                const std::size_t in = out.moves.size() - 1;
+                emit(MoveKind::Linear, FeedClass::Plunge, at(r), c.feedRate);
+                if (path.live) {
+                    out.moves[in].pitch = c.pitch;
+                    out.moves.back().pitch = c.pitch;
+                }
+                reached = next;
+            }
             break;
         }
         case CycleType::Tap:

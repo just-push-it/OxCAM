@@ -605,8 +605,19 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
         const Json& operations =
             options.is_object() && options.contains("operations") ? options.at("operations") : none;
         for (post::NcOperation& op : lowered.program.operations) {
-            op.options = post.operationOptionValues(
-                operations.is_object() && operations.contains(op.id) ? operations.at(op.id) : none);
+            Json values =
+                operations.is_object() && operations.contains(op.id) ? operations.at(op.id) : none;
+            // Options the post leaves out of the hole operations get their defaults there.
+            const auto id = Uuid::parse(op.id);
+            const Operation* source = id ? doc.project().findOperation(*id) : nullptr;
+            if (source && isHoleOperation(source->type) && values.is_object()) {
+                for (const post::PostOption& option : post.options()) {
+                    if (!option.holeOperations) {
+                        values.erase(option.id);
+                    }
+                }
+            }
+            op.options = post.operationOptionValues(values);
         }
         post::PostResult result = post.run(lowered.program, post.optionValues(program), cancel);
         out.gcode = std::move(result.text);
