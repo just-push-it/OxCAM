@@ -4582,11 +4582,11 @@ int main(int argc, char** argv) {
                             }
                             return out;
                         };
-                        bool ok = true;
+                        bool allOk = true;
                         const auto check = [&](const char* what, bool good) {
                             std::printf("stock position: %s: %s\n", what, good ? "ok" : "WRONG");
                             std::fflush(stdout);
-                            ok = ok && good;
+                            allOk = allOk && good;
                         };
                         namespace doc = ocam::document;
                         check("no position offset from the part", rows() == QStringLiteral("---"));
@@ -4635,7 +4635,7 @@ int main(int argc, char** argv) {
                               choose(QStringLiteral("setupStockSize"),
                                      static_cast<int>(doc::StockSize::OffsetFromPart)) &&
                                   rows() == QStringLiteral("---"));
-                        QApplication::exit(ok ? 0 : 9);
+                        QApplication::exit(allOk ? 0 : 9);
                         return;
                     }
                     if (parser.isSet(wheelTest)) {
