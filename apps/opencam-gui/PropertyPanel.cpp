@@ -2249,11 +2249,8 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         break;
     case GeometryUse::Holes:
         title = tr("Holes");
-        help = op.type == "backbore"
-                   ? tr("Faces of the holes to machine; none = every hole the tool passes")
-                   : tr("Faces of the holes to machine (an external thread: of the bosses). Only "
-                        "the holes selected are machined: with none, the operation is not "
-                        "generated");
+        help = tr("Faces of the holes to machine (an external thread: of the bosses). Only the "
+                  "holes selected are machined: with none, the operation is not generated");
         break;
     case GeometryUse::Containment:
         title = tr("Contain to");

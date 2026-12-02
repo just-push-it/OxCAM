@@ -21,8 +21,8 @@ namespace ocam::document {
 std::vector<ShapeRef> holesThatFit(const Document& doc, const Setup& owner, const Operation& op);
 
 /// Selects holesThatFit for every drilling, tapping, thread milling and boring operation with
-/// nothing selected that goes into holes it has to find: on a mill, or a live tool on a lathe
-/// (where it fits none, it is left as it is: on the spindle's axis).
+/// nothing selected that goes into holes it has to find: on a mill, or a live tool on a lathe.
+/// Where it fits none, it is left as it is (and is refused).
 void selectHolesThatFit(Document& doc);
 
 } // namespace ocam::document

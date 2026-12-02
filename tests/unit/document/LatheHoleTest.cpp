@@ -869,14 +869,13 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
     }
 }
 
-TEST_CASE("a live tool on the spindle's axis", "[document][lathe][live]") {
-    LiveFixture f;
+TEST_CASE("the spindle drills on its axis; a live tool only the holes selected",
+          "[document][lathe][live][holes]") {
     tooling::Tool centre = tooling::makeDefaultTool(tooling::ToolType::Drill, 8);
     centre.mill.diameter = 10.0;
     centre.mill.shankDiameter = 10.0;
     centre.presets = {tooling::defaultPreset(centre)};
-    for (const char* drive : {"spindle", "live"}) {
-        LiveFixture g;
+    const auto onAxis = [&](LiveFixture& g, const char* drive) {
         g.doc.modify("hole", [&](Project& p) {
             p.tools.tools.push_back(centre);
             Operation op;
@@ -888,14 +887,23 @@ TEST_CASE("a live tool on the spindle's axis", "[document][lathe][live]") {
             op.heights = defaultHeights(op);
             p.setups.front().operations.push_back(op);
         });
+    };
+    SECTION("a live tool with nothing selected is refused, as on a mill: not on the axis") {
+        LiveFixture g;
+        onAxis(g, "live");
+        CHECK_THROWS_WITH(g.generate(5), "No holes selected: pick hole faces in the Geometry tab");
+    }
+    SECTION("the spindle drills on its axis, with nothing to select") {
+        LiveFixture g;
+        onAxis(g, "spindle");
         const toolpath::Toolpath tp = g.generate(5);
-        CHECK(tp.live == (std::string(drive) == "live"));
+        CHECK_FALSE(tp.live);
         for (const auto& m : tp.moves) {
             if (m.kind != toolpath::MoveKind::Dwell) {
                 CHECK(m.end.head<2>().norm() < 1e-9);
             }
         }
-        // Either way the stock takes the same hole.
+        // The stock takes the hole.
         const SetupSimulation sim = simulateSetup(g.doc, g.setup().id, {}, g.cancel, g.progress);
         REQUIRE(sim.operations.back().error.empty());
         CHECK_FALSE(tp.moves.empty());

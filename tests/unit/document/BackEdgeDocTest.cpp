@@ -134,6 +134,11 @@ TEST_CASE("back boring the far side of a through hole", "[document][backbore]") 
         const Uuid tight = f.addOperation("backbore", bar, hole, Json{{"shift", 0.5}});
         CHECK_THROWS_WITH(f.generate(tight), ContainsSubstring("cannot pass through the hole"));
     }
+    SECTION("nothing selected is refused, not every hole the bar passes (#19)") {
+        const Uuid none = f.addOperation("backbore", bar, {}, Json{{"depth", 3.0}});
+        CHECK_THROWS_WITH(f.generate(none),
+                          "No holes selected: pick hole faces in the Geometry tab");
+    }
 }
 
 TEST_CASE("3D edge breaking on a sloped block with a hole", "[document][edgebreak]") {
