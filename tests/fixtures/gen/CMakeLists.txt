@@ -3,7 +3,8 @@
 
 ocam_add_executable(oxcam-fixture-gen
     SOURCES main.cpp LatheMachineFixtures.cpp
-    DEPS ocam::document ocam::strategies ${OCAM_OCCT_MODELING_LIBS} TKFillet TKOffset TKBool)
+    DEPS ocam::document ocam::strategies ocam_test_support_document ${OCAM_OCCT_MODELING_LIBS}
+         TKFillet TKOffset TKBool)
 
 set(fixtures block_pocket block_pocket_inch fillet_pocket hole_plate boss_plate shaft bored live millturn stud_bar wrapped bushing spool grooved tapered dome swarf vise_jaws vise_base
     vise_fixed_jaw vise_moving_jaw vise_assembly selfcentring_assembly selfcentring_extras

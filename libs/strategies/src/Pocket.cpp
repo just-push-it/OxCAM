@@ -1119,12 +1119,14 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         in.rampAngle = zp.rampAngle;
         in.helixRadius = zp.helixRadius;
         in.leadRadius = zp.leadRadius;
+#if OCAM_DEV_TRACES
         if (std::getenv("OCAM_CLEARING_DEBUG") != nullptr) {
             std::fprintf(
                 stderr, "DBG item z %.3f top %.3f material %.1f piece %.1f air %.1f cleared %.1f\n",
                 z, plan.columnTop, geom2d::totalArea(material), item.piece.area(),
                 geom2d::totalArea(air), geom2d::totalArea(above));
         }
+#endif
         const ClearingReport report = clearLevelEngagement(b, in, ctx);
         cutAnything = cutAnything || report.cutAnything;
         stalled += report.stalled;

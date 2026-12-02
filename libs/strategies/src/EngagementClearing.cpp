@@ -161,7 +161,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     const double ae = in.stepover;
     const double z = in.z;
     const Regions whole{in.area};
+#if OCAM_DEV_TRACES
     const bool dbg = std::getenv("OCAM_CLEARING_DEBUG") != nullptr;
+#endif
     ClearingReport report;
 
     // The level's material less the part and its allowance (never cut), as polygons and on a
@@ -319,6 +321,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         return in.climb ? countOn(c, from + window + 1, from + 2 * kHalf, true)
                         : countOn(c, from, from + 2 * kHalf - window - 1, true);
     };
+#if OCAM_DEV_TRACES
     std::optional<Vec2> watch; // debugging aid: OCAM_CE_WATCH="x,y" prints the steps near it
     if (const char* w = std::getenv("OCAM_CE_WATCH")) {
         double wx = 0.0;
@@ -327,6 +330,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             watch = Vec2(wx, wy);
         }
     }
+#endif
     // Within the limit at both ends of a step, and at its quarter points where the engagement
     // changes across it or comes near the limit: passing the tip of a corner of material, a step
     // read 66° at its start and 45° at its end and cut 72° between them. And within it by the
@@ -449,9 +453,11 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 }
             }
             if (!chosen) {
+#if OCAM_DEV_TRACES
                 if (dbg) {
                     std::fprintf(stderr, "DBG ce   dead end at (%.2f, %.2f)\n", p.x(), p.y());
                 }
+#endif
                 break;
             }
             // Straight on where that is within the limit and nearly as far in: the heading
@@ -460,6 +466,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             if (std::abs(std::remainder(*chosen - h, kTwoPi)) < degToRad(1.5) && feasible(h)) {
                 chosen = h;
             }
+#if OCAM_DEV_TRACES
             if (watch && (p - *watch).norm() < 1.0) {
                 const Vec2 d = unit(*chosen);
                 std::fprintf(stderr,
@@ -468,6 +475,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                              p.x(), p.y(), radToDeg(*chosen), radToDeg(engagement(p, d)),
                              radToDeg(engagement(p + ds * d, d)), radToDeg(thetaMax));
             }
+#endif
             h = *chosen;
             const Vec2 q = p + ds * unit(h);
             const std::size_t before = log.size();
@@ -669,6 +677,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 }
             }
         }
+#if OCAM_DEV_TRACES
         if (dbg && atDepth && (e - here).norm() < 4.0 * r) {
             const Vec2 back = here - (e - here).normalized() * 1.0;
             std::fprintf(stderr,
@@ -692,6 +701,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                          here.x(), here.y(), e.x(), e.y(), (e - here).norm(),
                          down ? ((*down - e).norm() > 1e-9 ? "beside" : "at it") : "fed");
         }
+#endif
         lifter.moveTo(b, down.value_or(e));
         if (down && (*down - e).norm() > 1e-9) {
             const std::vector<Vec2> over{*down, e};
@@ -819,9 +829,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     const Regions frontArea = geom2d::offset(whole, -cell, coarse);
     std::vector<Vec2> failed; // starts whose trace took nothing: not tried again
     bool closedEntered = false;
-    const char* roundsEnv = std::getenv("OCAM_CE_MAX_ROUNDS"); // debugging aid
-    const int maxRounds = roundsEnv ? std::atoi(roundsEnv) : 20000;
-    for (int round = 0; round < maxRounds; ++round) {
+    for (int round = 0; round < 20000; ++round) {
         ctx.cancel.throwIfCancelled();
         if (!cutPaths.empty()) {
             for (auto& path : cutPaths) {
@@ -903,9 +911,10 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         std::sort(candidates.begin(), candidates.end(),
                   [](const Start& x, const Start& y) { return x.cost < y.cost; });
         std::optional<Start> best;
-        int notAllowed = 0;
-        int notClear = 0;
-        int underOverhead = 0;
+        // Why candidates were passed over, for the developers' traces (OCAM_DEV_TRACES).
+        [[maybe_unused]] int notAllowed = 0;
+        [[maybe_unused]] int notClear = 0;
+        [[maybe_unused]] int underOverhead = 0;
         for (const Start& c : candidates) {
             const Vec2& q = c.p;
             // Clear of the material on the grid (the tool is brought there by a link, a plunge
@@ -933,6 +942,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             best = c;
             break;
         }
+#if OCAM_DEV_TRACES
         if (dbg && best) {
             std::fprintf(stderr, "DBG ce start (%.2f, %.2f) cost %.1f of %zu:", best->p.x(),
                          best->p.y(), best->cost, candidates.size());
@@ -949,6 +959,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                          fronts.size(), candidates.size(), notAllowed, notClear, underOverhead,
                          geom2d::totalArea(reach));
         }
+#endif
         if (!best) {
             if (!closedEntered && report.cutAnything == false) {
                 closedEntered = true;
@@ -982,10 +993,12 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             grid.restore(probe.gridLog);
             work.restore(probe.workLog);
             if (!probe.cut || probe.removedCells * cell * cell < minTake) {
+#if OCAM_DEV_TRACES
                 if (dbg) {
                     std::fprintf(stderr, "DBG ce start (%.2f, %.2f) takes %.0f cells: left\n",
                                  best->p.x(), best->p.y(), probe.removedCells);
                 }
+#endif
                 failed.push_back(best->p);
                 continue;
             }
@@ -1001,10 +1014,12 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             cutPaths.push_back(arc);
         }
         Trace t = trace(best->p, std::atan2(best->t.y(), best->t.x()));
+#if OCAM_DEV_TRACES
         if (dbg) {
             std::fprintf(stderr, "DBG ce trace from (%.2f, %.2f): %zu pts, cut %d, %.0f cells\n",
                          best->p.x(), best->p.y(), t.pts.size(), int(t.cut), t.removedCells);
         }
+#endif
         emit(t);
     }
 
@@ -1212,6 +1227,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                     seg.push_back(q);
                     segEnd = i;
                 } else {
+#if OCAM_DEV_TRACES
                     if (dbg) {
                         std::fprintf(
                             stderr,
@@ -1222,14 +1238,17 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                             offSide(seg.back(), d.normalized()), offSide(q, d.normalized()),
                             seg.size());
                     }
+#endif
                     // More stands ahead than the pass may take: a slice of it is traced off from
                     // here (by the traces' rule: as far into it as the limit allows, round it and
                     // on), and the pass comes in again where it stopped, until it gets by.
                     Trace slice = trace(seg.back(), std::atan2(d.y(), d.x()));
+#if OCAM_DEV_TRACES
                     if (dbg) {
                         std::fprintf(stderr, "DBG ce   slice: %zu pts, cut %d, %.0f cells\n",
                                      slice.pts.size(), int(slice.cut), slice.removedCells);
                     }
+#endif
                     if (slice.cut && slice.removedCells * cell * cell >= minTake && slices < 200) {
                         ++slices;
                         if (seg.size() >= 2) {

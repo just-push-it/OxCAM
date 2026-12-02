@@ -3,6 +3,7 @@
 
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
+#include "ViseTemplate.hpp"
 
 #include <ocam/cad/Assembly.hpp>
 #include <ocam/cad/Datum.hpp>

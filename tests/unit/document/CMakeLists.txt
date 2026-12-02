@@ -26,7 +26,9 @@ ocam_add_test(document
         TurningBench.cpp
         WcsTest.cpp
         WorkholdingTest.cpp
-        WrappedContourTest.cpp)
+        WrappedContourTest.cpp
+    DEPS
+        ocam_test_support_document)
 
 target_include_directories(test_document PRIVATE ${PROJECT_SOURCE_DIR}/tests/fixtures/gen)
 target_compile_definitions(test_document PRIVATE OCAM_FIXTURE_DIR="${OCAM_FIXTURE_DIR}"

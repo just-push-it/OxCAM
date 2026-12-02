@@ -78,13 +78,15 @@ function(ocam_add_memory_cap target default_gb)
 endfunction()
 
 # ocam_add_test(<module> SOURCES <src>... [DEPS <target>...])
-# Builds test_<module> against Catch2 and registers each test case with CTest.
+# Builds test_<module> against Catch2 and the test-only helpers (ocam_test_support, defined in
+# tests/CMakeLists.txt) and registers each test case with CTest.
 function(ocam_add_test module)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;DEPS")
     set(target test_${module})
     add_executable(${target} ${arg_SOURCES})
     ocam_add_memory_cap(${target} ${OCAM_TEST_MEMORY_CAP_GB})
-    target_link_libraries(${target} PRIVATE ocam::${module} ${arg_DEPS} Catch2::Catch2WithMain)
+    target_link_libraries(${target} PRIVATE ocam::${module} ${arg_DEPS} ocam_test_support
+                                            Catch2::Catch2WithMain)
     ocam_set_warnings(${target})
     ocam_enable_sanitizers(${target})
     catch_discover_tests(${target}

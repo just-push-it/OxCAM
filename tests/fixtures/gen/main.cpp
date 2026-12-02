@@ -5,6 +5,7 @@
 // Geometry is defined in FixtureSpecs.hpp.
 
 #include "FixtureSpecs.hpp"
+#include "ViseTemplate.hpp"
 
 #include <ocam/cad/Assembly.hpp>
 #include <ocam/cad/Features.hpp>

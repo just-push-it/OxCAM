@@ -7,16 +7,20 @@
 #include "FixtureSpecs.hpp"
 
 #include <ocam/cad/SubShape.hpp>
+#include <ocam/cad/Tessellation.hpp>
 #include <ocam/document/Document.hpp>
 #include <ocam/document/MachineImport.hpp>
 #include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/StepBodies.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
+#include <ocam/foundation/Uuid.hpp>
+#include <ocam/geom3d/Stl.hpp>
 #include <ocam/machine/Model.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <fmt/format.h>
 
 #include <algorithm>
 #include <chrono>
@@ -91,67 +95,66 @@ TEST_CASE("machine parts keep their exact geometry as STEP files", "[document][m
 
 TEST_CASE("meshes are made from the STEP files once, in memory and on disk",
           "[document][machine][step]") {
-    using namespace fixtures::trunnion_machine;
+    // A StepFile without its bytes is the probe: the cache answers for it only from memory or
+    // from a mesh file on disk. Reading the STEP file again would throw (not loaded).
     const auto cacheDir = std::filesystem::temp_directory_path() / "oxcam_test_step_meshes";
     std::filesystem::remove_all(cacheDir);
-    clearStepCache();
     setStepMeshCacheFolder({});
 
-    auto start = std::chrono::steady_clock::now();
     machine::Machine m = loadMachineFile(demoFile());
-    const double cold = seconds(start);
-    const machine::Machine fresh = m;
-    StepCacheCounts c = stepCacheCounts();
-    CHECK(c.modelsRead == static_cast<std::size_t>(kBodies));
-    CHECK(c.meshesMade == static_cast<std::size_t>(kBodies));
-    // Loaded again (another machine dialog, the project): nothing is read or made.
-    start = std::chrono::steady_clock::now();
-    (void)loadMachineFile(demoFile());
-    const double warm = seconds(start);
-    CHECK(stepCacheCounts().meshesMade == c.meshesMade);
-    CHECK(stepCacheCounts().modelsRead == c.modelsRead);
+    for (const machine::ModelPart& p : m.model.parts) {
+        CAPTURE(p.name);
+        CHECK_FALSE(loadedStepModel(p.step).isNull());
+        CHECK_FALSE(stepModel({p.step, nullptr}, p.name).isNull());
+        CHECK(stepMesh({p.step, nullptr}, m.model.meshTolerance, p.name) == p.geometry);
+    }
+    // Loaded again (another machine dialog, the project): the same meshes, none made again.
+    const machine::Machine again = loadMachineFile(demoFile());
+    REQUIRE(again.model.parts.size() == m.model.parts.size());
+    for (std::size_t i = 0; i < m.model.parts.size(); ++i) {
+        CHECK(again.model.parts[i].geometry == m.model.parts[i].geometry);
+    }
     // Another tolerance: meshes made again, coarser.
     const std::size_t fine = partNamed(m, "rotary table").geometry->triangles.size();
     m.model.meshTolerance = 1.0;
     meshMachineParts(m);
-    CHECK(stepCacheCounts().meshesMade == 2 * c.meshesMade);
-    CHECK(stepCacheCounts().modelsRead == c.modelsRead);
+    CHECK(partNamed(m, "rotary table").geometry != partNamed(again, "rotary table").geometry);
     CHECK(partNamed(m, "rotary table").geometry->triangles.size() < fine);
 
-    // On disk: the next session reads the meshes, not the STEP files.
-    clearStepCache();
+    // On disk: <sha256>-<tolerance>.stl for each part, the same mesh as kept in memory.
+    // (Tolerances no other test uses, so the meshes are made here, not found in memory.)
     setStepMeshCacheFolder(cacheDir);
-    (void)loadMachineFile(demoFile());
-    CHECK(stepCacheCounts().meshesMade == static_cast<std::size_t>(kBodies));
-    clearStepCache();
-    start = std::chrono::steady_clock::now();
-    const machine::Machine fromDisk = loadMachineFile(demoFile());
-    const double disk = seconds(start);
-    c = stepCacheCounts();
-    CHECK(c.meshesFromDisk == static_cast<std::size_t>(kBodies));
-    CHECK(c.meshesMade == 0);
-    CHECK(c.modelsRead == 0);
-    // The same meshes as made from STEP.
-    for (std::size_t i = 0; i < fromDisk.model.parts.size(); ++i) {
-        CHECK(fromDisk.model.parts[i].geometry->vertices ==
-              fresh.model.parts[i].geometry->vertices);
+    m.model.meshTolerance = 0.37;
+    meshMachineParts(m);
+    for (const machine::ModelPart& p : m.model.parts) {
+        CAPTURE(p.name);
+        const auto file = cacheDir / (p.step + "-0.37.stl");
+        REQUIRE(std::filesystem::is_regular_file(file));
+        CHECK(geom3d::readStl(readFileBytes(file), p.name).vertices == p.geometry->vertices);
     }
-    // A damaged cache file is made again.
-    std::size_t damaged = 0;
-    for (const auto& item : std::filesystem::directory_iterator(cacheDir)) {
-        writeFileAtomic(item.path(), "not an STL");
-        if (++damaged == 3) {
-            break;
-        }
-    }
-    clearStepCache();
-    (void)loadMachineFile(demoFile());
-    CHECK(stepCacheCounts().meshesMade == 3);
+    // The next session reads the meshes, not the STEP files: a file this session has never
+    // seen, without its bytes, is read from its mesh file.
+    const machine::ModelPart table = partNamed(m, "rotary table");
+    const std::string unseen = "unseen-" + Uuid::generate().toString();
+    std::filesystem::copy_file(cacheDir / (table.step + "-0.37.stl"),
+                               cacheDir / (unseen + "-0.37.stl"));
+    const auto fromDisk = stepMesh({unseen, nullptr}, 0.37, "unseen");
+    REQUIRE(fromDisk);
+    CHECK(fromDisk->vertices == table.geometry->vertices);
+    // A damaged cache file is made again: from the STEP file (here none: it throws), and the
+    // file is written anew.
+    const std::string damaged = "damaged-" + Uuid::generate().toString();
+    writeFileAtomic(cacheDir / (damaged + "-0.37.stl"), "not an STL");
+    CHECK_THROWS_AS(stepMesh({damaged, nullptr}, 0.37, "damaged"), Error);
+    const auto tableAt = [&](double tolerance) {
+        return cacheDir / fmt::format("{}-{:g}.stl", table.step, tolerance);
+    };
+    writeFileAtomic(tableAt(0.41), "not an STL");
+    const auto remade = stepMesh({table.step, table.stepFile}, 0.41, table.name);
+    REQUIRE(remade);
+    CHECK(geom3d::readStl(readFileBytes(tableAt(0.41)), "remade").vertices == remade->vertices);
     setStepMeshCacheFolder({});
     std::filesystem::remove_all(cacheDir);
-    std::printf("demo machine (%d STEP parts) loads in %.3f s from STEP, %.4f s again, "
-                "%.3f s with meshes from the disk cache\n",
-                kBodies, cold, warm, disk);
 }
 
 TEST_CASE("project archives keep machine parts as STEP files", "[document][machine][step]") {
@@ -165,7 +168,6 @@ TEST_CASE("project archives keep machine parts as STEP files", "[document][machi
     for (const auto& [name, bytes] : archive.machineFiles) {
         CHECK(name.ends_with(".step"));
     }
-    clearStepCache(); // opened in a new session
     const Document reopened = Document::open(path);
     CHECK(reopened.project() == doc.project());
     for (const machine::ModelPart& p : reopened.project().machines.at(0).model.parts) {
@@ -263,7 +265,6 @@ TEST_CASE("load times of a machine's STEP file", "[.bench]") {
     }
     CancelToken cancel;
     NullProgress progress;
-    clearStepCache();
     auto start = std::chrono::steady_clock::now();
     const auto found = readMachinePartFile(file, 1.0, cancel, progress);
     const double read = seconds(start);
@@ -280,22 +281,25 @@ TEST_CASE("load times of a machine's STEP file", "[.bench]") {
     const auto dir = std::filesystem::temp_directory_path() / "oxcam_bench_machine";
     std::filesystem::remove_all(dir);
     machine::saveMachine(m, dir / "bench.json");
-    clearStepCache();
     setStepMeshCacheFolder({});
+    // A new session reads each part's STEP file and meshes it (the cache keeps this session's,
+    // so the same work is timed here directly), or reads the meshes from the disk cache.
+    std::filesystem::create_directories(dir / "cache");
     start = std::chrono::steady_clock::now();
-    (void)loadMachineFile(dir / "bench.json");
+    for (const machine::ModelPart& p : m.model.parts) {
+        const cad::Model model = cad::Model::importStepData(*p.stepFile, p.name, cancel, progress);
+        writeFileAtomic(dir / "cache" / (p.step + ".stl"),
+                        geom3d::writeStl(cad::tessellate(model, {0.2, 0.5})));
+    }
     const double cold = seconds(start);
     start = std::chrono::steady_clock::now();
     (void)loadMachineFile(dir / "bench.json");
     const double warm = seconds(start);
-    setStepMeshCacheFolder(dir / "cache");
-    clearStepCache();
-    (void)loadMachineFile(dir / "bench.json");
-    clearStepCache();
     start = std::chrono::steady_clock::now();
-    (void)loadMachineFile(dir / "bench.json");
+    for (const machine::ModelPart& p : m.model.parts) {
+        (void)geom3d::readStl(readFileBytes(dir / "cache" / (p.step + ".stl")), p.name);
+    }
     const double disk = seconds(start);
-    setStepMeshCacheFolder({});
     std::filesystem::remove_all(dir);
     std::printf("%s: %zu bodies, %zu triangles at 0.2 mm; import: read %.2f s, split and mesh "
                 "%.2f s; load: from STEP %.2f s, again %.3f s, meshes from disk %.2f s\n",

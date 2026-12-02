@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ToolpathCompare.hpp"
+
 #include <ocam/toolpath/PathBuilder.hpp>
 #include <ocam/toolpath/Smoothing.hpp>
 #include <ocam/toolpath/Toolpath.hpp>

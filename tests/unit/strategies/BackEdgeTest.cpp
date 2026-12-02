@@ -4,6 +4,7 @@
 // Back boring and back chamfering, and 3D edge breaking (DL-0083).
 
 #include "StrategyTestUtil.hpp"
+#include "ToolpathCompare.hpp"
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/strategies/BackBore.hpp>

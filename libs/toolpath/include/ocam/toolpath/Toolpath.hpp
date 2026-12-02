@@ -322,15 +322,12 @@ std::vector<Vec3> sampleArc(const Vec3& start, const Move& arc, double chordTole
 /// A move whose end coincides with its start in its plane is a full circle.
 double arcSweep(const Vec3& start, const Move& arc);
 
-// -- Serialization (golden files, debugging) ----------------------------------------------
+// -- Serialization ----------------------------------------------------------------------------
 
-/// Compact JSON with numbers rounded to 1e-6 mm (feeds in mm/min).
+/// Compact JSON with numbers rounded to 1e-6 mm (feeds in mm/min): how projects save their
+/// generated toolpaths (the toolpath and simulation caches), the CLI's and Python module's
+/// toolpath output, and the golden files.
 Json toJson(const Toolpath& path);
 Toolpath toolpathFromJson(const Json& doc);
-
-/// Compares two toolpaths move by move with a numeric tolerance. Returns a description of the
-/// first difference, or nullopt when equivalent.
-std::optional<std::string> compareToolpaths(const Toolpath& expected, const Toolpath& actual,
-                                            double tolerance = 1e-5);
 
 } // namespace ocam::toolpath

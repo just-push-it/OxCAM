@@ -3,6 +3,8 @@
 //
 // Probing moves and cycles in the toolpath IR (DL-0090).
 
+#include "ToolpathCompare.hpp"
+
 #include <ocam/toolpath/PathBuilder.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 

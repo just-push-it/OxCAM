@@ -193,8 +193,7 @@ imported from STL have nothing better than a mesh and stay mesh parts (`ModelPar
 a file's B-rep once per session, `stepMesh` tessellates it once per file and tolerance. The
 meshes go through the STL's 32-bit floats, so a mesh is the same made now or read back from the
 disk cache (`setStepMeshCacheFolder`: `<sha256>-<tolerance>.stl`, the application's cache folder
-in the GUI, always safe to delete; damaged files are made again). The cache counts what it did
-(`stepCacheCounts`) for tests. Load times (release build): the 19 bodies of the demo trunnion in
+in the GUI, always safe to delete; damaged files are made again). Load times (release build): the 19 bodies of the demo trunnion in
 0.06 s from STEP; a real machine, the maker's STEP of a 3-axis VMC (5.1 MB, 36 bodies, 72 000
 triangles at 0.2 mm), in 2.05 s from STEP, 0.08 s again in the same session, 0.11 s with the
 meshes from the disk cache (importing it: 1.1 s to read and split, 1.1 s to write and mesh the
