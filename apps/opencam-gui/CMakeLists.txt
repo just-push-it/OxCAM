@@ -109,9 +109,37 @@ set_target_properties(oxcam_gui_lib PROPERTIES AUTOMOC ON)
 ocam_set_warnings(oxcam_gui_lib)
 ocam_enable_sanitizers(oxcam_gui_lib)
 
-ocam_add_executable(oxcam-gui SOURCES main.cpp DEPS oxcam_gui_lib)
+# The application icon (docs/branding has the drawings): embedded under :/icons for the window
+# and taskbar, and in the Windows executable through oxcam-gui.rc.
+set(OCAM_ICON_SIZES 16 24 32 48 64 128 256)
+list(TRANSFORM OCAM_ICON_SIZES PREPEND icons/oxcam- OUTPUT_VARIABLE OCAM_ICON_PNGS)
+list(TRANSFORM OCAM_ICON_PNGS APPEND .png)
+qt_add_resources(oxcam_gui_lib icons
+    PREFIX /icons
+    BASE icons
+    FILES ${OCAM_ICON_PNGS})
+
+set(OCAM_GUI_SOURCES main.cpp)
+if(WIN32)
+    list(APPEND OCAM_GUI_SOURCES oxcam-gui.rc)
+endif()
+ocam_add_executable(oxcam-gui SOURCES ${OCAM_GUI_SOURCES} DEPS oxcam_gui_lib)
 
 set_target_properties(oxcam-gui PROPERTIES WIN32_EXECUTABLE ON)
+
+# Linux desktops: a launcher entry and the icon in the hicolor theme.
+if(UNIX AND NOT APPLE)
+    include(GNUInstallDirs)
+    install(FILES oxcam.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    foreach(size IN LISTS OCAM_ICON_SIZES)
+        install(FILES icons/oxcam-${size}.png
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
+            RENAME oxcam.png)
+    endforeach()
+    install(FILES ${PROJECT_SOURCE_DIR}/docs/branding/oxcam-badge.svg
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+        RENAME oxcam.svg)
+endif()
 
 # Translations (docs/translations.md): translations/opencam_<language>.ts, compiled by Qt's
 # lrelease and embedded under :/i18n. Qt's Linguist tools are optional: a Qt installation, a

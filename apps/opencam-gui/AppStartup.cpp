@@ -116,6 +116,14 @@ void prepareApplication() {
     QApplication::setOrganizationName(QStringLiteral("OxCAM"));
     QApplication::setApplicationVersion(QString::fromUtf8(
         ocam::kVersionString.data(), static_cast<int>(ocam::kVersionString.size())));
+    // The ox (docs/branding): window, taskbar and dialog icon. 16 and 24 px are a simpler
+    // drawing that stays readable. On Linux the desktop file (oxcam.desktop) names it too.
+    QIcon icon;
+    for (const int size : {16, 24, 32, 48, 64, 128, 256}) {
+        icon.addFile(QStringLiteral(":/icons/oxcam-%1.png").arg(size), QSize(size, size));
+    }
+    QApplication::setWindowIcon(icon);
+    QGuiApplication::setDesktopFileName(QStringLiteral("oxcam"));
 }
 
 void configureApplication(QApplication& app, const AppOptions& options) {
