@@ -17,6 +17,7 @@
 
 #include <ocam/cad/Features.hpp>
 #include <ocam/document/Generate.hpp>
+#include <ocam/document/HoleSelection.hpp>
 #include <ocam/document/LatheMachine.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Probing.hpp>
@@ -333,6 +334,13 @@ void PropertyPanel::viewSelectionChanged(bool individual) {
                 emit highlightShapes(result); // show the whole outlines selected
             }
             refs = std::move(result);
+        }
+        if (sameSizeHoles_) {
+            const std::size_t picked = refs.size();
+            refs = withSameSizeHoles(*op, *owner, std::move(refs), op->geometry);
+            if (refs.size() != picked) {
+                emit highlightShapes(refs); // show the holes added selected
+            }
         }
         // Faces and edges already there keep their side (flipped or not).
         for (document::ShapeRef& r : refs) {
@@ -2119,6 +2127,7 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     // A wrapped contour's side is the operation's, for open and closed curves alike: no Flip.
     const bool flips = edges && op.type != "rotary_contour";
     auto* list = new QListWidget;
+    list->setObjectName(QStringLiteral("operationGeometryList"));
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);
     list->setMaximumHeight(edges ? 160 : 110);
     // Its own height, not more: a list that may grow made the tab's form taller than its rows,
@@ -2240,8 +2249,8 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         break;
     case GeometryUse::Holes:
         title = tr("Holes");
-        help = tr("Faces of the holes to machine (an external thread: of the bosses); none = "
-                  "every hole or boss that fits the tool");
+        help = tr("Faces of the holes to machine (an external thread: of the bosses). Only the "
+                  "holes selected are machined: with none, the operation is not generated");
         break;
     case GeometryUse::Containment:
         title = tr("Contain to");
@@ -2323,12 +2332,14 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{};
         std::erase_if(already, [&](const document::ShapeRef& r) { return !accepts(op, setup, r); });
         if (!already.empty()) {
+            already = withSameSizeHoles(op, setup, std::move(already), op.geometry);
             commit("Pick operation geometry", [&](Project& pr) {
                 if (document::Operation* o = pr.findOperation(id)) {
                     o->geometry = already;
                     fillProbeNominals(*doc_, pr, id);
                 }
             });
+            emit highlightShapes(already);
         } else {
             emit highlightShapes(op.geometry);
         }
@@ -2361,6 +2372,32 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     buttons->addWidget(remove);
     buttons->addWidget(clear);
     form->addRow(QString(), buttons);
+    if (use == GeometryUse::Holes) {
+        // How picking works, not part of the operation: the holes they add are listed, each to
+        // keep or remove.
+        const bool bosses = document::picksBosses(op);
+        auto* sameSize = new QCheckBox(bosses ? tr("Select all bosses of the same size")
+                                              : tr("Select all holes of the same size"));
+        sameSize->setObjectName(QStringLiteral("geometrySameSizeHoles"));
+        sameSize->setChecked(sameSizeHoles_);
+        sameSize->setToolTip(
+            tr("Picking one also adds every other of its diameter (within %1) the tool reaches "
+               "along its axis in this setup. Each is added to the list, to keep or remove")
+                .arg(formatLength(document::kHoleSizeTolerance, unit_)));
+        auto* sameZ = new QCheckBox(tr("Only on the same Z level"));
+        sameZ->setObjectName(QStringLiteral("geometrySameZHoles"));
+        sameZ->setChecked(sameZHoles_);
+        sameZ->setEnabled(sameSizeHoles_);
+        sameZ->setToolTip(tr("Add only those whose top is at exactly the same Z as the top of the "
+                             "one picked"));
+        connect(sameSize, &QCheckBox::toggled, this, [this, sameZ](bool on) {
+            sameSizeHoles_ = on;
+            sameZ->setEnabled(on);
+        });
+        connect(sameZ, &QCheckBox::toggled, this, [this](bool on) { sameZHoles_ = on; });
+        form->addRow(QString(), sameSize);
+        form->addRow(QString(), sameZ);
+    }
 }
 
 void PropertyPanel::buildStartPoint(QFormLayout* form, const document::Operation& op) {
@@ -2439,6 +2476,36 @@ bool PropertyPanel::accepts(const document::Operation& op, const Setup& setup,
     default:
         return false;
     }
+}
+
+std::vector<document::ShapeRef>
+PropertyPanel::withSameSizeHoles(const document::Operation& op, const Setup& setup,
+                                 std::vector<document::ShapeRef> refs,
+                                 const std::vector<document::ShapeRef>& before) const {
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    if (!sameSizeHoles_ || !doc_ || !info || info->geometry != strategies::GeometryUse::Holes) {
+        return refs;
+    }
+    const auto has = [](const std::vector<document::ShapeRef>& list, const document::ShapeRef& r) {
+        return std::any_of(list.begin(), list.end(),
+                           [&](const document::ShapeRef& x) { return x.sameShape(r); });
+    };
+    const Setup frame = document::operationSetup(setup, op);
+    const bool bosses = document::picksBosses(op);
+    const std::vector<document::ShapeRef> picked = refs;
+    for (const document::ShapeRef& r : picked) {
+        if (has(before, r)) {
+            continue; // not just picked
+        }
+        // Holes with a face selected already are not added again.
+        for (const document::ShapeRef& hole :
+             document::sameSizeHoles(*doc_, frame, r, bosses, sameZHoles_, refs)) {
+            if (!has(refs, hole)) {
+                refs.push_back(hole);
+            }
+        }
+    }
+    return refs;
 }
 
 bool PropertyPanel::pickingOutlines() const {

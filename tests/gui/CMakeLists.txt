@@ -447,6 +447,23 @@ add_test(NAME gui.trace_pick_open_chain
             --screenshot-window ${PROJECT_BINARY_DIR}/trace_pick_open_chain.png)
 set_tests_properties(gui.trace_pick_open_chain PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "trace edges: 2, chains: 1, open: 1")
+# Picking one hole with "Select all holes of the same size" selects the six Ø6 holes drillable
+# from the top, on both levels; with "Only on the same Z level" the three on the picked hole's
+# level. Each is a row of the Geometry list, removed on its own (#19).
+add_test(NAME gui.hole_pick_same_size
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/hole_levels.step
+            --hole-pick-test 7.879,12.121,17/0/6
+            --screenshot-window ${PROJECT_BINARY_DIR}/hole_pick_same_size.png)
+add_test(NAME gui.hole_pick_same_z
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/hole_levels.step
+            --hole-pick-test 7.879,12.121,17/1/3
+            --screenshot-window ${PROJECT_BINARY_DIR}/hole_pick_same_z.png)
+set_tests_properties(gui.hole_pick_same_size PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "holes after Remove: 5")
+set_tests_properties(gui.hole_pick_same_z PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "holes after Remove: 2")
 # The traces in the simulation (the corner's groove and the ring beside the pocket), and a
 # trace's page.
 add_test(NAME gui.trace_simulation

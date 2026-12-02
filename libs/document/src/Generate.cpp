@@ -4,6 +4,7 @@
 #include "ocam/document/Generate.hpp"
 
 #include "BreakEdges.hpp"
+#include "ocam/document/HoleSelection.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/LatheMachine.hpp"
 #include "ocam/document/PostSetup.hpp"
@@ -449,24 +450,30 @@ void appendPass(toolpath::Toolpath& tp, const toolpath::Toolpath& pass, bool fir
     tp.warnings.insert(tp.warnings.end(), pass.warnings.begin(), pass.warnings.end());
 }
 
-/// Holes drillable along the tool axis: the ones whose faces the operation selects, or, without
-/// a selection, every hole of the setup's model that `matches` accepts (by diameter). With
-/// `bosses`, the bosses a tool can go around from along its axis instead (DL-0081).
-std::vector<strategies::HoleTarget>
-selectedHoles(const Document& doc, const Setup& setup, const Operation& op,
-              const std::function<bool(double)>& matches, const std::string& noMatchMessage,
-              std::vector<std::string>& warnings, bool bosses = false) {
+/// Why a hole operation with nothing selected is refused: it machines only the holes picked (#19).
+std::string noHolesSelected(bool bosses) {
+    return bosses ? "No bosses selected: pick boss faces in the Geometry tab"
+                  : "No holes selected: pick hole faces in the Geometry tab";
+}
+
+/// Holes drillable along the tool axis whose faces the operation selects (any hole operation, a
+/// live tool on a lathe included). Without a selection the operation is refused
+/// (noHolesSelected): nothing is taken that the user did not pick. With `bosses`, the bosses a
+/// tool can go around from along its axis instead (DL-0081).
+std::vector<strategies::HoleTarget> selectedHoles(const Document& doc, const Setup& setup,
+                                                  const Operation& op,
+                                                  std::vector<std::string>& warnings,
+                                                  bool bosses = false) {
+    if (op.geometry.empty()) {
+        throw userError(noHolesSelected(bosses));
+    }
     std::vector<strategies::HoleTarget> targets;
     const Project& project = doc.project();
     std::vector<Uuid> modelIds;
-    if (!op.geometry.empty()) {
-        for (const auto& ref : op.geometry) {
-            if (std::find(modelIds.begin(), modelIds.end(), ref.modelId) == modelIds.end()) {
-                modelIds.push_back(ref.modelId);
-            }
+    for (const auto& ref : op.geometry) {
+        if (std::find(modelIds.begin(), modelIds.end(), ref.modelId) == modelIds.end()) {
+            modelIds.push_back(ref.modelId);
         }
-    } else if (setup.modelId) {
-        modelIds.push_back(*setup.modelId);
     }
     for (const Uuid& modelId : modelIds) {
         const ModelEntry* entry = project.findModel(modelId);
@@ -485,23 +492,10 @@ selectedHoles(const Document& doc, const Setup& setup, const Operation& op,
                 }
             }
         }
-        // Bosses (external threads) stand where holes go in: from their free end, its length.
-        std::vector<cad::Hole> found;
-        if (bosses) {
-            for (const cad::Boss& boss : cad::findBosses(model, axisInModel)) {
-                found.push_back({boss.entry, boss.direction, boss.diameter, boss.length,
-                                 cad::HoleBottom::Flat, 0.0, boss.faces});
-            }
-        } else {
-            found = cad::findHoles(model, axisInModel);
-        }
-        for (const cad::Hole& hole : found) {
-            if (hole.direction.dot(axisInModel) > -0.999) {
-                continue; // not drillable from the top of this setup
-            }
+        for (const cad::Hole& hole : holesAlongToolAxis(model, axisInModel, bosses)) {
             const bool picked = std::any_of(hole.faces.begin(), hole.faces.end(),
                                             [&](int f) { return selectedFaces.contains(f); });
-            if (!op.geometry.empty() ? !picked : !matches(hole.diameter)) {
+            if (!picked) {
                 continue;
             }
             const Vec3 entryWcs = toWcs * hole.entry;
@@ -510,12 +504,10 @@ selectedHoles(const Document& doc, const Setup& setup, const Operation& op,
         }
     }
     if (targets.empty()) {
-        warnings.push_back(op.geometry.empty() ? noMatchMessage
-                           : bosses
-                               ? "none of the selected faces belongs to a boss the tool can go "
-                                 "around from along its axis"
-                               : "none of the selected faces belongs to a hole drillable along "
-                                 "the tool axis");
+        warnings.push_back(bosses ? "none of the selected faces belongs to a boss the tool can go "
+                                    "around from along its axis"
+                                  : "none of the selected faces belongs to a hole drillable along "
+                                    "the tool axis");
     }
     return targets;
 }
@@ -2360,49 +2352,12 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         }
     } else if (op.type == "drill" || op.type == "tap" || op.type == "threadmill" ||
                op.type == "bore") {
-        const double d = tool->mill.diameter;
-        const double pitch = tool->mill.threadPitch;
-        std::function<bool(double)> matches;
-        std::string noMatch;
+        // Only the holes the user picked: nothing selected is refused (#19), not every hole that
+        // fits the tool. A lathe's spindle drills on its axis (nothing to pick); a live tool picks
+        // its holes as a mill's does.
         strategies::ThreadMillParams threadParams;
-        if (op.type == "drill") {
-            matches = [d](double hole) {
-                return std::abs(hole - d) <= 0.05;
-            };
-            noMatch =
-                fmt::format("no holes of Ø{:g} found; select hole faces to drill other sizes", d);
-        } else if (op.type == "tap") {
-            // Tap drill holes: about one pitch smaller than the tap.
-            matches = [d, pitch](double hole) {
-                return pitch > 0.0 && hole >= d - 1.5 * pitch && hole <= d - 0.5 * pitch;
-            };
-            noMatch =
-                fmt::format("no tap drill holes for this Ø{:g} tap found; select hole faces", d);
-        } else if (op.type == "threadmill") {
+        if (op.type == "threadmill") {
             threadParams = strategies::threadMillParams(op.parameters);
-            const double major = threadParams.majorDiameter;
-            const double p = threadParams.pitch > 0.0 ? threadParams.pitch : pitch;
-            if (threadParams.external) {
-                // A stud turned to the major diameter, within what a turned size varies by.
-                matches = [major](double boss) {
-                    return major > 0.0 && std::abs(boss - major) <= 0.2;
-                };
-                noMatch = "select the boss faces to thread (or set the major diameter)";
-            } else {
-                matches = [major, p](double hole) {
-                    return major > 0.0 && p > 0.0 && hole >= major - 1.5 * p &&
-                           hole <= major - 0.5 * p;
-                };
-                noMatch = "select the hole faces to thread (or set the major diameter)";
-            }
-        } else {
-            const bool sized = tool->type == tooling::ToolType::Reamer ||
-                               tool->type == tooling::ToolType::BoringBar;
-            matches = [d, sized](double hole) {
-                return sized ? std::abs(hole - d) <= 0.05 : hole > d + 0.05;
-            };
-            noMatch = sized ? fmt::format("no holes of Ø{:g} found; select hole faces", d)
-                            : fmt::format("no holes larger than Ø{:g} found; select hole faces", d);
         }
         std::vector<std::string> warnings;
         std::optional<LatheHole> lathe;
@@ -2414,17 +2369,11 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 holes = {lathe->target(depth)};
                 return;
             }
-            // A live tool with nothing to find and nothing selected: on the axis, as the spindle's
-            // would be.
-            const bool mayGoOnAxis = live && !liveAround && op.geometry.empty() && !op.orientation;
+            // A live tool as a mill's: only the holes selected, none on the spindle's axis by
+            // itself.
             std::vector<std::string> found;
-            holes = selectedHoles(doc, setup, op, matches, noMatch, found,
+            holes = selectedHoles(doc, setup, op, found,
                                   op.type == "threadmill" && threadParams.external);
-            if (holes.empty() && mayGoOnAxis) {
-                lathe.emplace(doc, owner, op, *tool, cancel);
-                holes = {lathe->target(depth)};
-                return;
-            }
             warnings.insert(warnings.end(), found.begin(), found.end());
             for (strategies::HoleTarget& h : holes) {
                 if (depth > 0.0) {
@@ -2506,17 +2455,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         if (op.type == "backbore") {
             strategies::BackBoreParams bp =
                 strategies::backBoreParams(op.parameters, *tool, preset);
-            const bool oriented = bp.method == strategies::BackBoreMethod::Oriented;
-            const double head = tool->mill.diameter / 2.0;
-            const double neck = strategies::backBoreNeckRadius(*tool);
             std::vector<std::string> found;
-            const auto holes = selectedHoles(
-                doc, setup, op,
-                [&](double d) {
-                    return oriented ? d / 2.0 > neck && d / 2.0 < head : d / 2.0 > head;
-                },
-                fmt::format("no holes that T{} passes found; select hole faces", tool->number),
-                found);
+            const auto holes = selectedHoles(doc, setup, op, found);
             bp.rPlaneZ = hv.feed;
             bp.retractClearance = hv.holeFeed.value_or(bp.retractClearance);
             tp = strategies::backBore(holes, bp, ctx);

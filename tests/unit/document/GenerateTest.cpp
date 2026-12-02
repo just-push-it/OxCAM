@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "FixtureSpecs.hpp"
+#include "HolesThatFit.hpp"
 #include "TestProject.hpp"
 #include "ToolpathCompare.hpp"
 
@@ -68,6 +69,18 @@ struct Fixture {
         op.presetOverrides = overrides;
         doc.modify("op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
         return op.id;
+    }
+
+    /// A hole operation with the holes that fit its tool selected (a hole operation takes none
+    /// by itself, #19).
+    Uuid addHoleOperation(const std::string& type, Json params = Json::object()) {
+        const Uuid id = addOperation(type, {}, std::move(params));
+        const Setup* owner = nullptr;
+        const Operation* op = doc.project().findOperation(id, &owner);
+        const std::vector<ShapeRef> holes = holesThatFit(doc, *owner, *op);
+        REQUIRE_FALSE(holes.empty());
+        doc.modify("holes", [&](Project& p) { p.findOperation(id)->geometry = holes; });
+        return id;
     }
 
     toolpath::Toolpath generate(const Uuid& opId) {
@@ -171,7 +184,7 @@ TEST_CASE("generate drilling from recognized holes", "[document][generate]") {
     using namespace fixtures::hole_plate;
     Fixture f("hole_plate.step",
               tooling::makeDrill(1, kThroughDiameter, degToRad(118.0), 40.0, 90.0));
-    const auto tp = f.generate(f.addOperation("drill"));
+    const auto tp = f.generate(f.addHoleOperation("drill"));
     REQUIRE(tp.cycles.size() == 1);
     // The Ø10 through hole at (20, 20); WCS origin at (-1, -1, 21).
     const auto cycleMove =
@@ -199,7 +212,7 @@ TEST_CASE("generate drilling from recognized holes", "[document][generate]") {
     }
 
     // A feed height is the cycles' R plane.
-    const Uuid withFeed = f.addOperation("drill");
+    const Uuid withFeed = f.addHoleOperation("drill");
     f.doc.modify("feed", [&](Project& p) {
         p.findOperation(withFeed)->heights.feed = {HeightRef::StockTop, 4.0};
     });
@@ -270,11 +283,10 @@ TEST_CASE("thread milling around a boss", "[document][generate][threadmill]") {
         return h;
     };
 
-    // Found by its diameter, the major diameter's.
-    const Uuid found = f.addOperation("threadmill", {},
-                                      Json{{"side", "external"},
-                                           {"major_diameter", kBossDiameter},
-                                           {"thread_depth", kThreadLength}});
+    // The boss of the major diameter, selected.
+    const Uuid found = f.addHoleOperation("threadmill", Json{{"side", "external"},
+                                                             {"major_diameter", kBossDiameter},
+                                                             {"thread_depth", kThreadLength}});
     const toolpath::Toolpath tp = f.generate(found);
     INFO((tp.warnings.empty() ? std::string() : tp.warnings.front()));
     CHECK(tp.warnings.empty());
@@ -299,8 +311,8 @@ TEST_CASE("thread milling around a boss", "[document][generate][threadmill]") {
     const auto internal = f.generate(f.addOperation("threadmill", {ref}));
     CHECK(helixOf(internal).arcs == 0);
     CHECK_THAT(internal.warnings.front(), ContainsSubstring("belongs to a hole"));
-    const auto none = f.generate(f.addOperation("threadmill", {}, Json{{"side", "external"}}));
-    CHECK_THAT(none.warnings.front(), ContainsSubstring("select the boss faces"));
+    CHECK_THROWS_WITH(f.generate(f.addOperation("threadmill", {}, Json{{"side", "external"}})),
+                      ContainsSubstring("pick boss faces"));
 
     // The simulation shows the cut: the thread's groove between the major and minor diameters,
     // down the thread's length, and nothing inside the minor diameter.
@@ -529,11 +541,11 @@ TEST_CASE("toolpaths keep clear of the setup's fixtures", "[document][generate][
 
 TEST_CASE("generate tapping, thread milling, boring and chamfers", "[document][generate]") {
     using namespace fixtures::hole_plate;
-    SECTION("tapping finds the tap drill holes") {
+    SECTION("tapping the tap drill holes") {
         tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 1, 10.0);
         tap.mill.threadPitch = 1.5;
         Fixture f("hole_plate.step", tap);
-        const auto tp = f.generate(f.addOperation("tap"));
+        const auto tp = f.generate(f.addHoleOperation("tap"));
         REQUIRE_FALSE(tp.cycles.empty());
         for (const auto& c : tp.cycles) {
             CHECK(c.type == toolpath::CycleType::Tap);
@@ -543,17 +555,17 @@ TEST_CASE("generate tapping, thread milling, boring and chamfers", "[document][g
         tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::ThreadMill, 1, 6.0);
         mill.mill.threadPitch = 1.5;
         Fixture f("hole_plate.step", mill);
-        const auto none = f.generate(f.addOperation("threadmill"));
-        CHECK_FALSE(none.warnings.empty()); // needs a selection or a major diameter
+        CHECK_THROWS_WITH(f.generate(f.addOperation("threadmill")),
+                          ContainsSubstring("pick hole faces")); // needs a selection
         const auto tp =
-            f.generate(f.addOperation("threadmill", {}, Json{{"major_diameter", 10.0}}));
+            f.generate(f.addHoleOperation("threadmill", Json{{"major_diameter", 10.0}}));
         CHECK(std::any_of(tp.moves.begin(), tp.moves.end(), [](const auto& m) {
             return m.kind == toolpath::MoveKind::ArcCCW && m.feedClass == toolpath::FeedClass::Cut;
         }));
     }
     SECTION("helical boring of holes larger than the tool") {
         Fixture f("hole_plate.step", tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
-        const auto tp = f.generate(f.addOperation("bore"));
+        const auto tp = f.generate(f.addHoleOperation("bore"));
         CHECK(std::count_if(tp.moves.begin(), tp.moves.end(),
                             [](const auto& m) { return m.isArc(); }) > 10);
     }

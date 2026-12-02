@@ -10,9 +10,9 @@ target_link_libraries(ocam_test_support PUBLIC ocam::toolpath)
 ocam_set_warnings(ocam_test_support)
 ocam_enable_sanitizers(ocam_test_support)
 
-add_library(ocam_test_support_document STATIC support/ViseTemplate.cpp)
+add_library(ocam_test_support_document STATIC support/HolesThatFit.cpp support/ViseTemplate.cpp)
 target_include_directories(ocam_test_support_document PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
-target_link_libraries(ocam_test_support_document PUBLIC ocam::document)
+target_link_libraries(ocam_test_support_document PUBLIC ocam::document PRIVATE ocam::strategies)
 ocam_set_warnings(ocam_test_support_document)
 ocam_enable_sanitizers(ocam_test_support_document)
 
