@@ -3,11 +3,13 @@
 
 #include "StartHub.hpp"
 
+#include <ocam/foundation/Release.hpp>
 #include <ocam/foundation/Version.hpp>
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QDateTime>
+#include <QFile>
 #include <QFileInfo>
 #include <QFrame>
 #include <QGridLayout>
@@ -60,32 +62,18 @@ const char* const kTips[] = {
                       "toolbar, and sets the values new operations of each type start with."),
 };
 
-const char* const kWhatsNew = QT_TRANSLATE_NOOP(
-    "ocam::gui::StartHub",
-    "<h3>Multi-axis milling</h3>"
-    "<ul>"
-    "<li>4th-axis wrapping and wrapped pocketing of turned parts.</li>"
-    "<li>Simultaneous 5-axis ball finishing with a tool axis you control (lead/tilt, a direction "
-    "or a point).</li>"
-    "<li>4- and 5-axis kinematics, posting with tool centre point control or machine positions "
-    "with inverse-time feeds, and back-plot verification of tool axes.</li>"
-    "<li>Tilted tools in the stock simulation and machine collision checks.</li>"
-    "</ul>"
-    "<h3>Workspace</h3>"
-    "<ul>"
-    "<li>Your own keyboard shortcuts, toolbar buttons and starting values for each operation "
-    "type (Edit &gt; Preferences).</li>"
-    "<li>This start hub with recent projects.</li>"
-    "<li>A view cube that follows the selected setup, and Alt+number standard views.</li>"
-    "<li>Right-click menus in the project tree.</li>"
-    "<li>A machine library for your own machine definitions.</li>"
-    "<li>Face picking in the 3D view works again.</li>"
-    "</ul>"
-    "<h3>Earlier</h3>"
-    "<p>Turning on lathes, 3D milling and 3+2 indexing, rest machining, Python bindings, stock "
-    "simulation and 2.5D milling.</p>"
-    "<p style='color:gray'>OxCAM's G-code has not been proven on a physical controller yet: "
-    "dry-run every program.</p>");
+// What is new in this version: its section of CHANGELOG.md, embedded at build time
+// (apps/opencam-gui/CMakeLists.txt). The release policy keeps that section up to date
+// (README.md, Releasing).
+QString whatsNewMarkdown() {
+    QFile file(QStringLiteral(":/changelog/CHANGELOG.md"));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const QByteArray text = file.readAll();
+    return QString::fromStdString(changelogSection(
+        std::string_view(text.constData(), static_cast<std::size_t>(text.size())), kVersionString));
+}
 
 QPushButton* bigButton(const QString& text, const QString& detail) {
     auto* b = new QPushButton(QStringLiteral("%1\n%2").arg(text, detail));
@@ -138,6 +126,20 @@ StartHub::StartHub(QWidget* parent) : QDialog(parent) {
     headerRow->addWidget(header, 1);
     root->addLayout(headerRow);
 
+    // A newer release, when the update check has found one.
+    update_ = new QLabel;
+    update_->setObjectName(QStringLiteral("startHubUpdate"));
+    update_->setTextFormat(Qt::RichText);
+    update_->setOpenExternalLinks(true);
+    update_->setWordWrap(true);
+    update_->setStyleSheet(QStringLiteral(
+        "QLabel { border: 1px solid palette(highlight); border-radius: 4px; padding: 6px 10px; }"));
+    update_->hide();
+    root->addWidget(update_);
+    if (const auto newer = UpdateCheck::knownNewer()) {
+        showNewerRelease(*newer);
+    }
+
     auto* columns = new QHBoxLayout;
     root->addLayout(columns, 1);
 
@@ -183,8 +185,16 @@ StartHub::StartHub(QWidget* parent) : QDialog(parent) {
     side->addWidget(tipFrame);
     side->addWidget(new QLabel(tr("<b>What's new</b>")));
     auto* news = new QTextBrowser;
-    news->setHtml(tr(kWhatsNew));
-    news->setOpenExternalLinks(false);
+    news->setObjectName(QStringLiteral("startHubNews"));
+    news->setOpenExternalLinks(true);
+    QString whatsNew = whatsNewMarkdown();
+    if (whatsNew.isEmpty()) {
+        whatsNew = tr("The changes in each release are listed on [OxCAM's releases page](%1).")
+                       .arg(UpdateCheck::releasesPage());
+    }
+    news->setMarkdown(tr("%1\n\n*OxCAM's G-code has not been proven on a physical controller "
+                         "yet: dry-run every program.*")
+                          .arg(whatsNew));
     side->addWidget(news, 1);
     columns->addLayout(side, 4);
 
@@ -234,6 +244,16 @@ StartHub::StartHub(QWidget* parent) : QDialog(parent) {
     fillRecent();
     showTip(static_cast<int>(
         QRandomGenerator::global()->bounded(static_cast<quint32>(std::size(kTips)))));
+}
+
+void StartHub::showNewerRelease(const UpdateCheck::Release& release) {
+    update_->setText(tr("<b>OxCAM %1 is available</b> (you have %2). "
+                        "<a href=\"%3\">Download it from GitHub</a>")
+                         .arg(release.version.toHtmlEscaped(),
+                              QString::fromUtf8(kVersionString.data(),
+                                                static_cast<qsizetype>(kVersionString.size())),
+                              release.url.toHtmlEscaped()));
+    update_->show();
 }
 
 void StartHub::fillRecent() {

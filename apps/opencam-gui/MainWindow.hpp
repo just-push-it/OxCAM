@@ -5,6 +5,7 @@
 
 #include "Commands.hpp"
 #include "ProjectTree.hpp"
+#include "UpdateCheck.hpp"
 
 #include <ocam/document/Document.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
@@ -63,6 +64,10 @@ public:
 
     /// The start hub (new, open, recent projects, tips); runs the chosen action.
     void showStartHub();
+    /// Asks GitHub for a newer release when checks at startup are on and the last check is a
+    /// day old (oxcam-gui calls it once at startup). A newer release shows in the status bar
+    /// and the start hub.
+    void checkForUpdatesIfDue();
     /// The machine library; with a current setup, offers to use a machine for it.
     void showMachineLibrary();
     /// The workholding library; with a current setup, offers to use a vise for it.
@@ -139,6 +144,14 @@ private:
     std::vector<QAction*> editActions_;
     std::vector<QWidget*> editWidgets_;
     QLabel* simulationBanner_ = nullptr;
+    /// Help > Check for Updates, and the check at startup.
+    UpdateCheck* updates_ = nullptr;
+    /// "OxCAM x.y.z is available" in the status bar, hidden until a check finds one.
+    QLabel* updateBanner_ = nullptr;
+    void showNewerRelease(const UpdateCheck::Release& release);
+    /// Help > Check for Updates: checks now and says what it found.
+    void checkForUpdatesNow();
+    bool updateCheckPending_ = false;
     void deleteSelected();
     void showContextMenu(const Selection& selection, const QString& group, const QPoint& pos);
     void renameSelected();

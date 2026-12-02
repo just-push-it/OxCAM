@@ -1,5 +1,9 @@
 # Changelog
 
+What changed in each release. The start hub shows the section of the version that is running, and
+the GitHub release takes its notes from it, so every release needs its section before it is tagged
+(README.md, Releasing). Collect changes under "Unreleased" as they land.
+
 ## Unreleased
 
 ### UX Improvements
@@ -10,6 +14,9 @@
 - Models can be placed against each other: align picked faces, edges or corners (with an
   offset), turn by 90° or a typed angle, or put a side at an offset from another model's side.
   The rotation shows and edits as numbers
+- OxCAM tells you when a newer release is out: it asks GitHub at startup, at most once a day
+  (turn it off in Edit > Preferences), and Help > Check for Updates asks at any time
+- The start hub's "What's new" shows this changelog's section of the running version
 
 ## 0.2.0
 

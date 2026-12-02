@@ -7,6 +7,7 @@ ocam_add_test(foundation
         JsonShaTest.cpp
         LogTest.cpp
         MemoryCapTest.cpp
+        ReleaseTest.cpp
         ToleranceTest.cpp
         UnitsTest.cpp
         UuidTest.cpp)

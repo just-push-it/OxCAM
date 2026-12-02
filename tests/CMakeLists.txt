@@ -62,6 +62,13 @@ if(TARGET oxcam-gui-test)
         LABELS release)
 endif()
 
+# Every version has its section in CHANGELOG.md, which the start hub shows (README.md, Releasing).
+add_test(NAME release.changelog_describes_version
+    COMMAND ${CMAKE_COMMAND} -DCHANGELOG=${PROJECT_SOURCE_DIR}/CHANGELOG.md
+            -DVERSION=${PROJECT_VERSION}
+            -P ${PROJECT_SOURCE_DIR}/cmake/CheckChangelog.cmake)
+set_tests_properties(release.changelog_describes_version PROPERTIES LABELS release)
+
 # The library layering in cmake/ModuleGraph.cmake must accept legal edges and reject illegal ones.
 foreach(case allowed_layering allowed_occt_in_cad)
     add_test(NAME modulegraph.${case}

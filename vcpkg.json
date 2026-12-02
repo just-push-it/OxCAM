@@ -35,6 +35,7 @@
           "features": [
             "freetype",
             "gui",
+            "network",
             "opengl",
             "png",
             "testlib",
@@ -54,6 +55,10 @@
             {
               "name": "xkb",
               "platform": "linux"
+            },
+            {
+              "name": "openssl",
+              "platform": "!windows"
             }
           ]
         }

@@ -40,6 +40,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDesktopServices>
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -50,12 +51,14 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QProgressDialog>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QStatusBar>
 #include <QThread>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <atomic>
@@ -185,6 +188,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
         QStringLiteral("background: palette(highlight); color: palette(highlighted-text);"));
     simulationBanner_->hide();
     statusBar()->addPermanentWidget(simulationBanner_);
+    updates_ = new UpdateCheck(this);
+    updateBanner_ = new QLabel;
+    updateBanner_->setTextFormat(Qt::RichText);
+    updateBanner_->setOpenExternalLinks(true);
+    updateBanner_->hide();
+    statusBar()->addPermanentWidget(updateBanner_);
+    connect(updates_, &UpdateCheck::newerReleaseFound, this, &MainWindow::showNewerRelease);
+    if (const auto newer = UpdateCheck::knownNewer()) {
+        showNewerRelease(*newer);
+    }
     // Picking geometry hides the in-process stock, so the part can be picked.
     connect(panel_, &PropertyPanel::pickPrompt, this,
             [this](const QString& prompt) { simPanel_->setSuppressed(!prompt.isEmpty()); });
@@ -526,6 +539,8 @@ void MainWindow::createActions() {
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
     help->addAction(startHub);
+    command("help.checkForUpdates", tr("Help"), tr("Check for Updates"),
+            help->addAction(tr("Check for &Updates..."), this, &MainWindow::checkForUpdatesNow));
     command("help.about", tr("Help"), tr("About OxCAM"),
             help->addAction(tr("&About OxCAM"), this, [this] {
                 QMessageBox::about(this, tr("About OxCAM"),
@@ -542,6 +557,7 @@ void MainWindow::createActions() {
         {"file.saveAs", QT_TR_NOOP("Save the project under a new name")},
         {"file.importStep", QT_TR_NOOP("Import a STEP model into the project")},
         {"file.startHub", QT_TR_NOOP("New and recent projects, STEP import, tips and what is new")},
+        {"help.checkForUpdates", QT_TR_NOOP("Ask GitHub whether a newer release of OxCAM is out")},
         {"edit.undo", QT_TR_NOOP("Undo the last change")},
         {"edit.redo", QT_TR_NOOP("Redo the change undone last")},
         {"edit.delete", QT_TR_NOOP("Delete the item selected in the project tree")},
@@ -2227,6 +2243,8 @@ void MainWindow::applyColors() {
 
 void MainWindow::showStartHub() {
     StartHub hub(this);
+    // The check at startup may answer while the hub is open.
+    connect(updates_, &UpdateCheck::newerReleaseFound, &hub, &StartHub::showNewerRelease);
     hub.exec();
     switch (hub.action()) {
     case StartHub::Action::NewProject:
@@ -2255,6 +2273,57 @@ void MainWindow::showStartHub() {
     case StartHub::Action::None:
         break;
     }
+}
+
+void MainWindow::checkForUpdatesIfDue() {
+    updates_->checkIfDue();
+}
+
+void MainWindow::showNewerRelease(const UpdateCheck::Release& release) {
+    updateBanner_->setText(tr("<a href=\"%1\">OxCAM %2 is available</a>")
+                               .arg(release.url.toHtmlEscaped(), release.version.toHtmlEscaped()));
+    updateBanner_->setToolTip(tr("Open the release's page on GitHub to download it"));
+    updateBanner_->show();
+}
+
+void MainWindow::checkForUpdatesNow() {
+    // One request at a time: asking again before its answer has been shown does nothing.
+    if (updateCheckPending_) {
+        return;
+    }
+    updateCheckPending_ = true;
+    // One answer for this request: the connection goes with it.
+    auto* context = new QObject(this);
+    connect(
+        updates_, &UpdateCheck::finished, context,
+        [this, context](const std::optional<UpdateCheck::Release>& newest, const QString& error) {
+            context->deleteLater();
+            // Allows another check once the answer below has been closed.
+            const auto done = qScopeGuard([this] { updateCheckPending_ = false; });
+            if (!newest) {
+                QMessageBox::warning(
+                    this, tr("Check for Updates"),
+                    tr("Could not find out whether a newer release is out: %1<br><br>"
+                       "The releases are listed on <a href=\"%2\">GitHub</a>.")
+                        .arg(error.toHtmlEscaped(), UpdateCheck::releasesPage()));
+                return;
+            }
+            if (const auto newer = UpdateCheck::knownNewer()) {
+                const auto answer = QMessageBox::question(
+                    this, tr("Check for Updates"),
+                    tr("OxCAM %1 is available; you have %2.\n\nOpen its page on GitHub to "
+                       "download it?")
+                        .arg(newer->version, version()));
+                if (answer == QMessageBox::Yes) {
+                    QDesktopServices::openUrl(QUrl(newer->url));
+                }
+                return;
+            }
+            QMessageBox::information(
+                this, tr("Check for Updates"),
+                tr("You have the newest release of OxCAM (%1).").arg(version()));
+        });
+    updates_->checkNow();
 }
 
 void MainWindow::showMachineLibrary() {

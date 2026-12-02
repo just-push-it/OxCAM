@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: OxCAM contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Network Widgets)
 
 # The application's code, as a library: oxcam-gui is main.cpp on top of it, and the GUI checks
 # (tests/gui, oxcam-gui-test) drive the same code. Test code never goes in here.
@@ -87,6 +87,8 @@ add_library(oxcam_gui_lib STATIC
     TurretWindow.hpp
     Units.cpp
     Units.hpp
+    UpdateCheck.cpp
+    UpdateCheck.hpp
     ViewColors.cpp
     ViewColors.hpp
     WheelGuard.cpp
@@ -104,6 +106,7 @@ target_include_directories(oxcam_gui_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(oxcam_gui_lib PUBLIC
     ocam::document
     ocam::strategies
+    Qt6::Network
     Qt6::Widgets
     ${OCAM_OCCT_MODELING_LIBS}
     TKService TKV3d TKOpenGl)
@@ -120,6 +123,13 @@ qt_add_resources(oxcam_gui_lib icons
     PREFIX /icons
     BASE icons
     FILES ${OCAM_ICON_PNGS})
+
+# The start hub shows this version's section of the changelog (StartHub.cpp).
+set_source_files_properties(${PROJECT_SOURCE_DIR}/CHANGELOG.md
+    PROPERTIES QT_RESOURCE_ALIAS CHANGELOG.md)
+qt_add_resources(oxcam_gui_lib changelog
+    PREFIX /changelog
+    FILES ${PROJECT_SOURCE_DIR}/CHANGELOG.md)
 
 set(OCAM_GUI_SOURCES main.cpp)
 if(WIN32)
@@ -184,21 +194,28 @@ if(OCAM_LUPDATE)
         VERBATIM)
 endif()
 
-# Qt loads its platform plugin from <exe dir>/platforms. Copy it there so the build tree runs,
-# and install a shared plugin into the CPack archive. A static plugin is linked into the
-# executable and is not a file to ship.
+# Qt loads its platform plugin from <exe dir>/platforms and its TLS backend (HTTPS for the
+# update check) from <exe dir>/tls. Copy them there so the build tree runs, and install a shared
+# plugin into the CPack archive. A static plugin is linked into the executable and is not a file
+# to ship.
 include(GNUInstallDirs)
-foreach(plugin QWindowsIntegrationPlugin QCocoaIntegrationPlugin QXcbIntegrationPlugin)
+foreach(entry
+        platforms:QWindowsIntegrationPlugin platforms:QCocoaIntegrationPlugin
+        platforms:QXcbIntegrationPlugin tls:QSchannelBackendPlugin
+        tls:QTlsBackendOpenSSLPlugin)
+    string(REPLACE ":" ";" entry "${entry}")
+    list(GET entry 0 dir)
+    list(GET entry 1 plugin)
     if(TARGET Qt6::${plugin})
         add_custom_command(TARGET oxcam-gui POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:oxcam-gui>/platforms
+            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:oxcam-gui>/${dir}
             COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::${plugin}>
-                    $<TARGET_FILE_DIR:oxcam-gui>/platforms/
+                    $<TARGET_FILE_DIR:oxcam-gui>/${dir}/
             VERBATIM)
         get_target_property(_ocam_plugin_type Qt6::${plugin} TYPE)
         if(_ocam_plugin_type STREQUAL "SHARED_LIBRARY" OR _ocam_plugin_type STREQUAL "MODULE_LIBRARY")
             install(FILES $<TARGET_FILE:Qt6::${plugin}>
-                DESTINATION ${CMAKE_INSTALL_BINDIR}/platforms)
+                DESTINATION ${CMAKE_INSTALL_BINDIR}/${dir})
         endif()
     endif()
 endforeach()

@@ -550,6 +550,12 @@ set_tests_properties(gui.panel_widths_cylinder PROPERTIES LABELS gui TIMEOUT 180
 add_test(NAME gui.start_hub
     COMMAND oxcam-gui-test --screenshot-hub ${PROJECT_BINARY_DIR}/start_hub.png)
 set_tests_properties(gui.start_hub PROPERTIES LABELS gui TIMEOUT 60)
+# A newer release, and this version's section of CHANGELOG.md as what is new.
+add_test(NAME gui.start_hub_newer_release
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-hub
+            --screenshot-hub ${PROJECT_BINARY_DIR}/start_hub_newer.png
+            --hub-newer-release 99.0.0)
+set_tests_properties(gui.start_hub_newer_release PROPERTIES LABELS gui TIMEOUT 60)
 # A lathe's turret in the machine editor; a plain lathe shows the same group, unticked.
 add_test(NAME gui.machine_library_live_lathe
     COMMAND oxcam-gui-test --screenshot-machines ${PROJECT_BINARY_DIR}/machine_library_live_lathe.png

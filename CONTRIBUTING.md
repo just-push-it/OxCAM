@@ -82,6 +82,9 @@ vendor's feature or product.
   (`oxcam-gui-test`), and what they need inside a window goes in a friend probe in
   `tests/gui/probes`. Helpers only tests use go in `tests/support`. Developer diagnostics go
   behind the `OCAM_DEV_TRACES` CMake option. The `release.*` tests check the programs for it.
+- A change users will notice adds a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md).
+  The start hub shows each version's section as "What's new", and the release notes come from
+  it ([README.md](README.md#releasing)).
 - Every behavior change needs a test. Golden-file updates (`OCAM_UPDATE_GOLDEN=1`) need
   explicit reviewer approval.
 

@@ -66,6 +66,8 @@
 //   --hover-test <png>              with --select-operation (a 2D contour): start picking its
 //                                   geometry, hover an edge in the top view, save the 3D view
 //   --screenshot-hub <png>          save the start hub, then exit
+//   --hub-newer-release <version>   with --screenshot-hub: say that this release is out; exit 12
+//                                   unless the hub shows it and this version's CHANGELOG.md
 //   --screenshot-machines <png>     save the machine library dialog, then exit
 //   --screenshot-workholding <png>  save the workholding library dialog, then exit
 //   --workholding-folder <dir>      use <dir> as the workholding library for this run
@@ -160,6 +162,7 @@
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Progress.hpp>
+#include <ocam/foundation/Release.hpp>
 #include <ocam/foundation/Version.hpp>
 
 #include <QAbstractItemView>
@@ -173,6 +176,7 @@
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QGroupBox>
 #include <QImage>
@@ -198,6 +202,8 @@
 #include <QTabWidget>
 #include <QTableView>
 #include <QTemporaryDir>
+#include <QTextBrowser>
+#include <QTextDocument>
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
@@ -1127,6 +1133,44 @@ int toolpathDataLongTest(ocam::gui::MainWindow& window, const QString& png) {
     return dialog->grab().save(png) ? 0 : 4;
 }
 
+// --hub-newer-release: the start hub says that release is out, and its "What's new" is this
+// version's section of CHANGELOG.md, as text.
+bool startHubShows(const QWidget& hub, const QString& newer) {
+    const auto* update = hub.findChild<QLabel*>(QStringLiteral("startHubUpdate"));
+    const auto* news = hub.findChild<QTextBrowser*>(QStringLiteral("startHubNews"));
+    if (!update || !news) {
+        std::fprintf(stderr, "the start hub has no update label or news\n");
+        return false;
+    }
+    bool ok = true;
+    if (!update->isVisible() || !update->text().contains(newer)) {
+        std::fprintf(stderr, "the start hub does not say that %s is out: \"%s\"\n",
+                     qPrintable(newer), qPrintable(update->text()));
+        ok = false;
+    }
+    QFile file(QStringLiteral(":/changelog/CHANGELOG.md"));
+    const QByteArray changelog = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    const QString section = QString::fromStdString(ocam::changelogSection(
+        std::string_view(changelog.constData(), static_cast<std::size_t>(changelog.size())),
+        ocam::kVersionString));
+    // The section as Markdown renders it, compared as text.
+    QTextDocument expected;
+    expected.setMarkdown(section);
+    const QString wanted = expected.toPlainText().simplified();
+    const QString shown = news->toPlainText().simplified();
+    std::printf("what's new: %s\n", qPrintable(shown.left(120)));
+    if (wanted.isEmpty()) {
+        std::fprintf(stderr, "CHANGELOG.md has no section for %s\n", ocam::kVersionString.data());
+        ok = false;
+    } else if (!shown.contains(wanted)) {
+        std::fprintf(stderr, "the start hub's what's new is not the %s section of CHANGELOG.md\n",
+                     ocam::kVersionString.data());
+        ok = false;
+    }
+    std::fflush(stdout);
+    return ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1550,6 +1594,12 @@ int main(int argc, char** argv) {
                                            QStringLiteral("Save the start hub to <file>, exit."),
                                            QStringLiteral("file"));
     parser.addOption(screenshotHub);
+    const QCommandLineOption hubNewerRelease(
+        QStringLiteral("hub-newer-release"),
+        QStringLiteral("With --screenshot-hub: say that this release is out; exit 12 unless the "
+                       "hub shows it and this version's section of CHANGELOG.md."),
+        QStringLiteral("version"));
+    parser.addOption(hubNewerRelease);
     const QCommandLineOption screenshotMachines(
         QStringLiteral("screenshot-machines"),
         QStringLiteral("Save the machine library dialog to <file>, exit."), QStringLiteral("file"));
@@ -2667,7 +2717,15 @@ int main(int argc, char** argv) {
         ocam::gui::MachineLibraryDialog* machines = nullptr;
         QString target;
         if (parser.isSet(screenshotHub)) {
-            dialog = std::make_unique<ocam::gui::StartHub>();
+            auto hub = std::make_unique<ocam::gui::StartHub>();
+            if (parser.isSet(hubNewerRelease)) {
+                const QString version = parser.value(hubNewerRelease);
+                hub->showNewerRelease(
+                    {version,
+                     QStringLiteral("https://github.com/just-push-it/OxCAM/releases/tag/v%1")
+                         .arg(version)});
+            }
+            dialog = std::move(hub);
             target = parser.value(screenshotHub);
         } else {
             auto library = std::make_unique<ocam::gui::MachineLibraryDialog>();
@@ -2747,6 +2805,10 @@ int main(int argc, char** argv) {
                                            picked != parser.value(selectPart).toStdString())) {
                         code = 5;
                     }
+                }
+                if (!machines && parser.isSet(hubNewerRelease) &&
+                    !startHubShows(*dialog, parser.value(hubNewerRelease))) {
+                    code = 12;
                 }
                 const QImage image = machines ? MachineLibraryDialogProbe(*machines).snapshot()
                                               : dialog->grab().toImage();
