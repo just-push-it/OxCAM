@@ -819,6 +819,97 @@ TEST_CASE("stock from an earlier setup carries what it cut", "[document][simulat
     CHECK(simulationInputKey(doc, *doc.project().findSetup(second), options) != key);
 }
 
+TEST_CASE("stock from a model, and the setup after it carries on from it",
+          "[document][simulate][setups][stock]") {
+    using namespace fixtures::block_pocket;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const auto file = std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step";
+    const Uuid modelId = doc.importModel(file, cancel, progress);
+    // The stock: a near-net blank shaped like the part (its pocket already in it), 3 mm higher.
+    const Uuid castingId = doc.importModel(file, cancel, progress);
+    const Uuid first = doc.addSetup(modelId);
+    const Uuid second = doc.addSetup(modelId);
+    const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    Uuid faceFirst;
+    Uuid faceSecond;
+    doc.modify("setups", [&](Project& p) {
+        p.tools.tools.push_back(tool);
+        for (ModelEntry& m : p.models) {
+            if (m.id == castingId) {
+                m.placement.origin = Vec3(0, 0, 3);
+            }
+        }
+        Setup& one = *p.findSetup(first);
+        one.stock = Stock{};
+        one.stock.kind = StockKind::Model;
+        one.stock.model = castingId;
+        // The first setup faces the 3 mm above the part off.
+        Operation facing;
+        facing.name = "Facing";
+        facing.type = "facing";
+        facing.toolId = tool.id;
+        facing.presetId = tool.presets.front().id;
+        faceFirst = facing.id;
+        one.operations.push_back(facing);
+        // The second holds it upside down, on what the first left.
+        Setup& two = *p.findSetup(second);
+        two.stock.kind = StockKind::FromSetup;
+        two.stock.sourceSetup = first;
+        two.wcs.origin = Vec3(-1.0, kWidth + 1.0, -1.0);
+        two.wcs.xAxis = Vec3::UnitX();
+        two.wcs.zAxis = -Vec3::UnitZ();
+        facing.id = Uuid::generate();
+        faceSecond = facing.id;
+        two.operations.push_back(facing);
+    });
+    CHECK(doc.project().validate().empty());
+    // The stock is the model: its WCS origin on the model's top.
+    const Setup& oneSetup = *doc.project().findSetup(first);
+    CHECK(oneSetup.wcs.origin.z() == Approx(kHeight + 3.0).margin(1e-6));
+
+    SimulationOptions options;
+    options.compare = false;
+    const SetupSimulation one = simulateSetup(doc, first, options, cancel, progress);
+    REQUIRE_FALSE(one.hasErrors());
+    // The simulation starts from the model, not from a box around the part.
+    CHECK(one.initialStock.volume() == Approx(kVolume).epsilon(0.02));
+    const double removedFirst = one.initialStock.volume() - one.finalStock().volume();
+    CHECK(removedFirst == Approx(3.0 * (kLength * kWidth - kPocketArea)).epsilon(0.05));
+    // The toolpaths see it too (rest machining's stock).
+    const StockBefore beforeFirst =
+        stockBeforeOperation(doc, oneSetup, faceFirst, one.resolution, cancel, progress);
+    CHECK(beforeFirst.warnings.empty());
+    CHECK(beforeFirst.stock.volume() == Approx(one.initialStock.volume()).epsilon(0.01));
+
+    // The second setup starts from what the first left of the model stock.
+    const SetupSimulation two = simulateSetup(doc, second, options, cancel, progress);
+    const Setup& twoSetup = *doc.project().findSetup(second);
+    const std::optional<geom3d::Mesh> root = stockMeshInWcs(doc, twoSetup);
+    REQUIRE(root.has_value());
+    const sim::Stock uncut = sim::Stock::fromMesh(*root, root->bounds(), two.resolution);
+    CHECK(uncut.volume() == Approx(kVolume).epsilon(0.02));
+    CHECK(uncut.volume() - two.initialStock.volume() == Approx(removedFirst).epsilon(0.05));
+    CHECK(two.initialStock.volume() == Approx(one.finalStock().volume()).epsilon(0.02));
+    // And so do its toolpaths.
+    const StockBefore beforeSecond =
+        stockBeforeOperation(doc, twoSetup, faceSecond, two.resolution, cancel, progress);
+    CHECK(beforeSecond.warnings.empty());
+    CHECK(beforeSecond.stock.volume() == Approx(two.initialStock.volume()).epsilon(0.01));
+
+    // Moving the stock model changes the simulation's key (its placement is an input).
+    const std::string key = simulationInputKey(doc, oneSetup, options);
+    doc.modify("move", [&](Project& p) {
+        for (ModelEntry& m : p.models) {
+            if (m.id == castingId) {
+                m.placement.origin.x() += 1.0;
+            }
+        }
+    });
+    CHECK(simulationInputKey(doc, *doc.project().findSetup(first), options) != key);
+}
+
 TEST_CASE("chamfers are not gouges, in their setup and the next", "[document][simulate][compare]") {
     using namespace fixtures::block_pocket;
     CancelToken cancel;

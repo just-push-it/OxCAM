@@ -91,8 +91,8 @@ public:
     /// Adds an imported model as a fixture of a setup (one undo step) and returns its entry id.
     /// Throws Error(InvalidArgument) for an unknown setup.
     Uuid addImportedFixture(ImportedModel imported, const Uuid& setupId);
-    /// Removes a model and every reference to it (setup parts and fixtures; operation
-    /// geometry, heights and start points picked on it), as one undo step.
+    /// Removes a model and every reference to it (setup parts, fixtures and stock models;
+    /// operation geometry, heights and start points picked on it), as one undo step.
     void removeModel(const Uuid& modelId);
     Uuid importModel(const std::filesystem::path& path, CancelToken& cancel,
                      ProgressSink& progress);

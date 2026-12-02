@@ -172,6 +172,15 @@ bool OcctViewProbe::simulationShown() const {
     return v_.simActive_;
 }
 
+bool OcctViewProbe::showsModel(const Uuid& id) const {
+    return v_.shown_.contains(id);
+}
+
+bool OcctViewProbe::showsAsStock(const Uuid& id) const {
+    const auto it = v_.shown_.find(id);
+    return it != v_.shown_.end() && it->second.stock;
+}
+
 // -- MainWindow -------------------------------------------------------------------------------
 
 OcctView* MainWindowProbe::view() const {
@@ -219,6 +228,19 @@ void MainWindowProbe::selectOperation(int index) {
             w_.tree_->select({Selection::Kind::Operation, op.id});
         }
     }
+}
+
+void MainWindowProbe::selectModel(const Uuid& id) {
+    w_.tree_->select({Selection::Kind::Model, id});
+}
+
+Uuid MainWindowProbe::importModel(const QString& path) {
+    CancelToken cancel;
+    NullProgress progress;
+    const Uuid id = w_.doc_->addImportedModel(
+        document::importModelFile(std::filesystem::path(path.toStdU16String()), cancel, progress));
+    w_.refresh();
+    return id;
 }
 
 SetupPlacementDialog* MainWindowProbe::placeOnMachine(std::optional<Uuid> setupId) {

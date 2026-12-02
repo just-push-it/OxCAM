@@ -263,14 +263,24 @@ void ProjectTree::rebuild(const document::Project& project) {
     auto* models = group(tr("Models"), QStringLiteral("models"), project.models.size());
     for (const auto& m : project.models) {
         QStringList holding;
+        QStringList stockOf;
         for (const auto& s : project.setups) {
             if (std::find(s.fixtures.begin(), s.fixtures.end(), m.id) != s.fixtures.end()) {
                 holding << qs(s.name);
             }
+            if (s.stock.kind == document::StockKind::Model && s.stock.model == m.id) {
+                stockOf << qs(s.name);
+            }
+        }
+        QStringList detail;
+        if (!stockOf.isEmpty()) {
+            detail << tr("stock: %1").arg(stockOf.join(QStringLiteral(", ")));
+        }
+        if (!holding.isEmpty()) {
+            detail << tr("fixture: %1").arg(holding.join(QStringLiteral(", ")));
         }
         addItem(models, qs(m.name), Selection::Kind::Model, m.id,
-                holding.isEmpty() ? QString()
-                                  : tr("fixture: %1").arg(holding.join(QStringLiteral(", "))));
+                detail.join(QStringLiteral("; ")));
     }
 
     auto* tools = group(tr("Tools"), QStringLiteral("tools"), project.tools.tools.size());

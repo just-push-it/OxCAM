@@ -467,6 +467,25 @@ std::optional<geom3d::Mesh> stockMeshInWcs(const Document& doc, const Setup& set
         return std::nullopt;
     }
     geom3d::Mesh mesh;
+    if (shape->kind == StockShape::Kind::Model) {
+        // The stock model's B-rep, finely meshed (its vertices lie on the surfaces), where its
+        // placement puts it.
+        const ModelEntry* entry = shape->model ? doc.project().findModel(*shape->model) : nullptr;
+        const cad::Model* model = entry ? doc.model(entry->id) : nullptr;
+        if (!model) {
+            return std::nullopt;
+        }
+        try {
+            mesh = cad::tessellate(*model, {0.01, 0.35});
+        } catch (const Error&) {
+            return std::nullopt;
+        }
+        if (mesh.isEmpty()) {
+            return std::nullopt;
+        }
+        mesh.transform(modelToWcs(*entry, setup));
+        return mesh;
+    }
     if (shape->kind == StockShape::Kind::Box) {
         mesh = sim::boxMesh(shape->box);
         mesh.transform(shape->boxToProject());

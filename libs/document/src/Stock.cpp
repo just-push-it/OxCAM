@@ -27,7 +27,7 @@ std::array<Vec3, 8> StockShape::corners() const {
 }
 
 geom3d::Aabb3 StockShape::bounds() const {
-    if (kind == Kind::Box) {
+    if (kind == Kind::Box || kind == Kind::Model) {
         geom3d::Aabb3 b;
         for (const Vec3& c : corners()) {
             b.extend(c);
@@ -59,8 +59,8 @@ double roundUp(double size, double step) {
 } // namespace
 
 StockPositionUse stockPositionUse(const Stock& stock, int axis) noexcept {
-    if (axis < 0 || axis > 2 || stock.kind == StockKind::FromSetup || stock.boxCorners ||
-        stock.cylinderPlacement) {
+    if (axis < 0 || axis > 2 || stock.kind == StockKind::FromSetup ||
+        stock.kind == StockKind::Model || stock.boxCorners || stock.cylinderPlacement) {
         return StockPositionUse::None;
     }
     const StockPosition& at = stock.position[static_cast<std::size_t>(axis)];
@@ -126,7 +126,7 @@ stockAroundPart(const Project& project, const Setup& setup, const ModelBoundsFn&
     }
     // The stock's bounds along the WCS axes.
     geom3d::Aabb3 stock;
-    if (shape->kind == StockShape::Kind::Box) {
+    if (shape->kind == StockShape::Kind::Box || shape->kind == StockShape::Kind::Model) {
         for (const Vec3& c : shape->corners()) {
             stock.extend(axes.transpose() * c);
         }
@@ -160,6 +160,20 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
             }
         }
         return std::nullopt;
+    }
+    if (s.kind == StockKind::Model) {
+        // Not the setup's part: that is what is machined out of it.
+        if (!s.model || setup.modelId == s.model || !project.findModel(*s.model)) {
+            return std::nullopt;
+        }
+        const auto box = modelBounds(*s.model, Mat3::Identity());
+        if (!box || box->isEmpty()) {
+            return std::nullopt;
+        }
+        shape.kind = StockShape::Kind::Model;
+        shape.model = s.model;
+        shape.box = *box;
+        return shape;
     }
     const bool fixed = s.size == StockSize::Fixed;
     if (fixed && s.kind == StockKind::Box && s.boxCorners) {

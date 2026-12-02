@@ -604,6 +604,73 @@ TEST_CASE("stock resolution", "[document][stock]") {
     CHECK_FALSE(resolveStock(p, p.setups[0], none).has_value());
 }
 
+TEST_CASE("stock from a model: resolution, validation and round-trip", "[document][stock][io]") {
+    Project p = testing::sampleProject();
+    ModelEntry casting;
+    casting.name = "casting";
+    casting.sha256 = sha256Hex("casting");
+    casting.placement = Frame{{-5, -5, 2}, {0, 1, 0}, {0, 0, 1}};
+    p.models.push_back(casting);
+    // Both setups take the casting: the first directly, the second (from the first) carries on.
+    Stock st;
+    st.kind = StockKind::Model;
+    st.model = casting.id;
+    p.setups[0].stock = st;
+    CHECK(p.validate().empty());
+    CHECK(isStockModel(p, casting.id));
+    CHECK_FALSE(isStockModel(p, p.models[0].id));
+
+    const geom3d::Aabb3 castingBox{Vec3(-5, -5, 2), Vec3(110, 70, 40)};
+    const ModelBoundsFn bounds = [&](const Uuid& id, const Mat3&) {
+        return id == casting.id ? std::optional(castingBox) : std::nullopt;
+    };
+    const auto shape = resolveStock(p, p.setups[0], bounds);
+    REQUIRE(shape.has_value());
+    CHECK(shape->kind == StockShape::Kind::Model);
+    CHECK(shape->model == casting.id);
+    CHECK(shape->bounds().min == castingBox.min);
+    CHECK(shape->bounds().max == castingBox.max);
+    const auto carried = resolveStock(p, p.setups[1], bounds);
+    REQUIRE(carried.has_value());
+    CHECK(*carried == *shape);
+    // Another setup may use the same model as its stock.
+    Project shared = p;
+    shared.setups[1].stock = st;
+    CHECK(shared.validate().empty());
+    CHECK(resolveStock(shared, shared.setups[1], bounds) == shape);
+
+    // Not the part, not a fixture, not missing.
+    Project bad = p;
+    bad.setups[0].modelId = casting.id;
+    CHECK_FALSE(resolveStock(bad, bad.setups[0], bounds).has_value());
+    REQUIRE(bad.validate().size() == 1);
+    CHECK_THAT(bad.validate().front(), ContainsSubstring("cannot also be the part"));
+    bad = p;
+    bad.setups[0].fixtures.push_back(casting.id);
+    CHECK_THAT(bad.validate().front(), ContainsSubstring("cannot also be a fixture"));
+    bad = p;
+    bad.setups[0].stock.model.reset();
+    CHECK_FALSE(resolveStock(bad, bad.setups[0], bounds).has_value());
+    CHECK_THAT(bad.validate().front(), ContainsSubstring("choose the model"));
+    bad.setups[0].stock.model = Uuid::generate();
+    CHECK_THAT(bad.validate().front(), ContainsSubstring("missing model"));
+
+    // Saved and read back: the stock model and its placement.
+    const Json j = toJson(p);
+    CHECK(j.at("setups").at(0).at("stock") ==
+          Json{{"shape", "model"}, {"model", casting.id.toString()}});
+    const Project back = projectFromJson(j);
+    CHECK(back.setups[0].stock == st);
+    REQUIRE(back.findModel(casting.id));
+    CHECK(back.findModel(casting.id)->placement == casting.placement);
+    // Version 2 files: a version 1 file (no model stock) opens as it was.
+    CHECK(j.at("version") == 2);
+    const Project sample = testing::sampleProject();
+    Json older = toJson(sample);
+    older["version"] = 1;
+    CHECK(projectFromJson(older) == sample);
+}
+
 TEST_CASE("stock shapes and sizes", "[document][stock]") {
     Project p = testing::sampleProject();
     Setup& setup = p.setups[0];

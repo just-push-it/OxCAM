@@ -909,15 +909,31 @@ void MainWindow::refreshView() {
     for (const auto& s : doc_->project().setups) {
         fixtures.insert(s.fixtures.begin(), s.fixtures.end());
     }
+    // The setup's stock model shows as its stock, other setups' stock models not at all. A
+    // model's page shows every model, to place it against any other (DL-0096).
+    const bool modelPage = tree_->selection().kind == Selection::Kind::Model;
+    std::optional<Uuid> stockModel;
+    if (setup) {
+        if (const auto stock = doc_->stockShape(setup->id)) {
+            stockModel = stock->model;
+        }
+    }
     std::vector<OcctView::ViewModel> models;
     for (const auto& entry : doc_->project().models) {
         const bool fixture = fixtures.contains(entry.id);
-        if (fixture && !(setup && std::find(setup->fixtures.begin(), setup->fixtures.end(),
-                                            entry.id) != setup->fixtures.end())) {
+        if (!modelPage && fixture &&
+            !(setup && std::find(setup->fixtures.begin(), setup->fixtures.end(), entry.id) !=
+                           setup->fixtures.end())) {
+            continue;
+        }
+        const bool anyStock = document::isStockModel(doc_->project(), entry.id);
+        if (!modelPage && anyStock && stockModel != entry.id) {
             continue;
         }
         if (const cad::Model* m = doc_->model(entry.id)) {
-            models.push_back({entry.id, *m, entry.placement.toParent(), fixture});
+            OcctView::ViewModel shown{entry.id, *m, entry.placement.toParent(), fixture};
+            shown.stock = stockModel == entry.id || (modelPage && anyStock);
+            models.push_back(std::move(shown));
         }
     }
     // The current setup's vise, placed around its stock (pickable only for a WCS origin on it:

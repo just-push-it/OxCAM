@@ -65,6 +65,7 @@ enum class StockKind {
     Cylinder,  ///< A round bar along a WCS axis.
     Tube,      ///< A round bar with a bore along a WCS axis.
     FromSetup, ///< The stock another, earlier setup left.
+    Model,     ///< A model of the project, where its placement puts it (DL-0096).
 };
 
 /// How a box, cylinder or tube stock gets its size (DL-0038).
@@ -134,6 +135,9 @@ struct Stock {
     /// frame, kept until the setup page edits the stock (which puts it on the nearest WCS axis).
     std::optional<std::array<Vec3, 2>> cylinderPlacement;
     std::optional<Uuid> sourceSetup; ///< FromSetup.
+    /// Model: the model of Project::models that is the stock (a casting, a forging, a blank
+    /// machined elsewhere). It is not machined itself; its placement puts it in the project.
+    std::optional<Uuid> model;
 
     bool operator==(const Stock&) const = default;
 };
@@ -824,5 +828,8 @@ std::string workOffsetName(int workOffset);
 /// The first of the bar pulls that end a setup's enabled operations (DL-0091), if it ends with
 /// any: the part is as it comes off before it, and after it the bar is the next cycle's.
 std::optional<Uuid> trailingBarPull(const Setup& setup);
+
+/// Whether a setup of the project has the model as its stock (StockKind::Model, DL-0096).
+bool isStockModel(const Project& project, const Uuid& modelId) noexcept;
 
 } // namespace ocam::document

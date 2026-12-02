@@ -287,7 +287,7 @@ void OcctView::setModels(const std::vector<ViewModel>& models) {
     for (auto it = shown_.begin(); it != shown_.end();) {
         const auto found = std::find_if(models.begin(), models.end(), [&](const ViewModel& m) {
             return m.id == it->first && &m.model.impl() == &it->second.model.impl() &&
-                   m.selectable == it->second.selectable;
+                   m.selectable == it->second.selectable && m.stock == it->second.stock;
         });
         if (found == models.end()) {
             context_->Remove(it->second.ais, false);
@@ -304,8 +304,12 @@ void OcctView::setModels(const std::vector<ViewModel>& models) {
             ais->SetMaterial(Graphic3d_MaterialAspect(Graphic3d_NameOfMaterial_Satin));
             // Parts in the colour the other models show in, fixtures in theirs, models with a
             // colour of their own in it.
-            ais->SetColor(m.colour ? toQuantity(QColor::fromRgb(*m.colour & 0xFFFFFFu))
-                                   : toQuantity(m.fixture ? colors_.fixture : modelColor_));
+            ais->SetColor(m.stock    ? toQuantity(colors_.stockBox)
+                          : m.colour ? toQuantity(QColor::fromRgb(*m.colour & 0xFFFFFFu))
+                                     : toQuantity(m.fixture ? colors_.fixture : modelColor_));
+            if (m.stock) {
+                ais->SetTransparency(kStockModelTransparency);
+            }
             ais->Attributes()->SetFaceBoundaryDraw(true);
             // The object's own display mode: re-displaying it after the simulation hid it would
             // otherwise fall back to the context default, wireframe.
@@ -319,21 +323,21 @@ void OcctView::setModels(const std::vector<ViewModel>& models) {
                 context_->Display(ais, AIS_Shaded, -1, false);
             }
             context_->SetLocation(ais, TopLoc_Location(toTrsf(viewFromProject_ * m.placement)));
-            if (!m.fixture && modelsGhosted_) {
+            if (!m.fixture && !m.stock && modelsGhosted_) {
                 ghostModel(ais);
             }
-            if (m.fixture ? fixturesHidden_ : modelsHidden_) {
+            if (m.stock ? stockModelsHidden_ : m.fixture ? fixturesHidden_ : modelsHidden_) {
                 context_->Erase(ais, false);
             }
-            shown_.emplace(m.id,
-                           Shown{m.model, m.placement, ais, m.fixture, m.selectable, m.colour});
+            shown_.emplace(
+                m.id, Shown{m.model, m.placement, ais, m.fixture, m.selectable, m.colour, m.stock});
         } else {
             if (!it->second.placement.isApprox(m.placement)) {
                 it->second.placement = m.placement;
                 context_->SetLocation(it->second.ais,
                                       TopLoc_Location(toTrsf(viewFromProject_ * m.placement)));
             }
-            if (it->second.fixture != m.fixture || it->second.colour != m.colour) {
+            if (!m.stock && (it->second.fixture != m.fixture || it->second.colour != m.colour)) {
                 it->second.fixture = m.fixture;
                 it->second.colour = m.colour;
                 context_->SetColor(it->second.ais,
@@ -799,19 +803,22 @@ void OcctView::applyModelVisibility() {
     applyModelColor(); // see-through stock or not
     if (ghostChanged && context_) {
         for (auto& [id, shown] : shown_) {
-            if (!shown.fixture) {
+            if (!shown.fixture && !shown.stock) {
                 ghostModel(shown.ais);
             }
         }
     }
     const bool hideFixtures = simActive_ && !sceneShowsFixtures_;
-    if (hideModels == modelsHidden_ && hideFixtures == fixturesHidden_) {
+    const bool hideStock = simActive_; // the simulated stock takes its place
+    if (hideModels == modelsHidden_ && hideFixtures == fixturesHidden_ &&
+        hideStock == stockModelsHidden_) {
         return;
     }
     modelsHidden_ = hideModels;
     fixturesHidden_ = hideFixtures;
+    stockModelsHidden_ = hideStock;
     for (auto& [id, shown] : shown_) {
-        if (shown.fixture ? hideFixtures : hideModels) {
+        if (shown.stock ? hideStock : shown.fixture ? hideFixtures : hideModels) {
             context_->Erase(shown.ais, false);
         } else if (!context_->IsDisplayed(shown.ais)) {
             if (shown.selectable) {
@@ -1030,7 +1037,9 @@ void OcctView::setColors(const ViewColors& colors) {
     applyViewColors();
     applyModelColor();
     for (auto& [id, shown] : shown_) {
-        if (shown.fixture && !shown.colour) {
+        if (shown.stock) {
+            context_->SetColor(shown.ais, toQuantity(colors_.stockBox), false);
+        } else if (shown.fixture && !shown.colour) {
             context_->SetColor(shown.ais, toQuantity(colors_.fixture), false);
         }
     }
@@ -1088,7 +1097,7 @@ void OcctView::applyModelColor() {
     }
     modelColor_ = wanted;
     for (auto& [id, shown] : shown_) {
-        if (!shown.fixture && !shown.colour) {
+        if (!shown.fixture && !shown.colour && !shown.stock) {
             context_->SetColor(shown.ais, toQuantity(wanted), false);
         }
     }

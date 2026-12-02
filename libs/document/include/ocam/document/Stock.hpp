@@ -14,9 +14,13 @@
 namespace ocam::document {
 
 /// Initial stock as concrete geometry: a box or a cylinder (with a bore: a tube) in the project
-/// frame.
+/// frame, or a model of the project (its exact geometry is the model's B-rep where its
+/// placement puts it).
 struct StockShape {
-    enum class Kind { Box, Cylinder } kind = Kind::Box;
+    enum class Kind { Box, Cylinder, Model } kind = Kind::Box;
+    /// Model: the model (Project::models) that is the stock. `box` holds its project-frame
+    /// bounds (axes identity).
+    std::optional<Uuid> model;
     /// Box stock, in the coordinates of `axes`: a project point p has box coordinates
     /// axes^T p.
     geom3d::Aabb3 box;
@@ -86,9 +90,11 @@ stockAroundPart(const Project& project, const Setup& setup, const ModelBoundsFn&
 /// cylinder or tube along one of them, placed on the part's box by its position (fixed stock;
 /// across a bar's axis centred) or by the offsets and rounding in WCS directions (stock sized
 /// from the part), and moved by any shift of an earlier file. Stock sized from the part needs
-/// `modelRadius` for a cylinder or tube. FromSetup resolves the source setup's initial stock (the
-/// simulation carries what that setup cut). Returns nullopt when the definition cannot be resolved
-/// (missing model, invalid reference, a bore not inside the stock).
+/// `modelRadius` for a cylinder or tube. Model stock is the model where its placement puts it
+/// (its bounds from `modelBounds` with identity axes). FromSetup resolves the source setup's
+/// initial stock (the simulation carries what that setup cut). Returns nullopt when the
+/// definition cannot be resolved (missing model, invalid reference, a bore not inside the stock,
+/// a stock model that is the setup's part).
 std::optional<StockShape> resolveStock(const Project& project, const Setup& setup,
                                        const ModelBoundsFn& modelBounds,
                                        const ModelRadiusFn& modelRadius = {});
