@@ -55,7 +55,7 @@ declaration cannot silently do nothing.
 | `arcs.planes` | all | `"xy"`, `"zx"`, `"yz"`: arcs in other planes become lines. |
 | `arcs.helical` | `true` | `false`: helical arcs become lines. |
 | `tolerance` | `0.002` | [mm] How far lines made from arcs may stray from them. |
-| `cycles` | all seven | Canned cycle types the control takes: `drill`, `dwell`, `peck`, `chip_break`, `tap`, `tap_left`, `bore`. Others become moves (`[]`: none). |
+| `cycles` | all seven | Canned cycle types the control takes: `drill`, `dwell`, `peck`, `chip_break`, `tap`, `tap_left`, `bore`, and when declared `tap_peck`, `tap_left_peck` (peck tapping) and `back_bore`. Others become moves (`[]`: none); a tapping cycle the post does not take is refused, since moves cannot reverse the spindle. |
 | `multiAxis` | `"tcp"` | `"tcp"`: tool tip positions with tool centre point control; `"machine"`: machine positions with inverse-time feeds on rotary moves. |
 | `verify` | `null` | Back-plot dialect that reads the output: `"fanuc-mill"`, `"fanuc-lathe"`, or `null`. |
 | `subSpindle` | `false` | `true`: it writes a sub-spindle's work and the transfer to it (`sub_axis`, `spindle_sync`, and `chuck` and operations on the sub-spindle; ADR-0007). Without it such a program is refused. |

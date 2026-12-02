@@ -106,8 +106,10 @@ Each has `op`; the handler is its camelCase name.
 `feed_class`: `"cut"`, `"plunge"`, `"ramp"`, `"lead_in"`, `"lead_out"`, `"link"`.
 
 `cycle`: `type` (`"drill"`, `"dwell"`, `"peck"`, `"chip_break"`, `"tap"`, `"tap_left"`,
-`"bore"`, `"back_bore"`), `top`, `bottom`, `retract` (the R plane; the tool returns there after
-each hole), `peck`, `chip_break_retract`, `dwell` (s), `feed` (mm/min), `pitch` (taps, mm/rev).
+`"tap_peck"`, `"tap_left_peck"`, `"bore"`, `"back_bore"`), `top`, `bottom`, `retract` (the R
+plane; the tool returns there after each hole), `peck`, `chip_break_retract`, `dwell` (s), `feed`
+(mm/min), `pitch` (taps, mm/rev). Peck tapping (`tap_peck`, `tap_left_peck`) feeds the tap in
+`peck` at a time, measured from the R plane, reversing out to it after each peck.
 A run of holes with the same `cycle` is one cycle.
 
 A `back_bore` (version 5, DL-0083) starts at `retract` above the hole: the spindle orients at

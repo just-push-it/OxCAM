@@ -458,6 +458,8 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
             }
             if (has('Q')) {
                 cycleQ = toMm(w['Q'], unit);
+            } else if (newCycle) {
+                cycleQ = 0.0; // a cycle without one pecks not (a G84 after a G83)
             }
             if (has('P')) {
                 cycleP = dwellP;
@@ -476,11 +478,12 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
             case 83:
                 c.type = toolpath::CycleType::Peck;
                 break;
-            case 84:
-                c.type = toolpath::CycleType::Tap;
+            case 84: // with a peck depth (Q): peck tapping
+                c.type = cycleQ > 0.0 ? toolpath::CycleType::TapPeck : toolpath::CycleType::Tap;
                 break;
             case 74:
-                c.type = toolpath::CycleType::TapLeft;
+                c.type =
+                    cycleQ > 0.0 ? toolpath::CycleType::TapLeftPeck : toolpath::CycleType::TapLeft;
                 break;
             case 85:
                 c.type = toolpath::CycleType::Bore;
@@ -492,10 +495,10 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
             c.topZ = cycleR;
             c.bottomZ = cycleZ;
             c.retractZ = cycleR;
-            c.peck =
-                (c.type == toolpath::CycleType::Peck || c.type == toolpath::CycleType::ChipBreak)
-                    ? cycleQ
-                    : 0.0;
+            c.peck = (c.type == toolpath::CycleType::Peck ||
+                      c.type == toolpath::CycleType::ChipBreak || toolpath::isPeckTap(c.type))
+                         ? cycleQ
+                         : 0.0;
             c.dwell = c.type == toolpath::CycleType::Dwell ? cycleP : 0.0;
             c.feedRate = feed;
             auto it = std::find(path.cycles.begin(), path.cycles.end(), c);
