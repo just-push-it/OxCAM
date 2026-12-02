@@ -2569,7 +2569,7 @@ int main(int argc, char** argv) {
             QTimer::singleShot(300, &app, [&] {
                 int code = 0;
                 if (machines && parser.isSet(pickGauge)) {
-                    const QStringList points = parser.value(pickGauge).split(QLatin1Char('/'));
+                    const QStringList points = parser.value(pickGauge).split(QLatin1Char(';'));
                     auto point = [&](int i) {
                         const QStringList xyz = points.value(i).split(QLatin1Char(','));
                         return ocam::Vec3(xyz.value(0).toDouble(), xyz.value(1).toDouble(),
