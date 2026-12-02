@@ -10,6 +10,8 @@ add_library(oxcam_gui_lib STATIC
     Appearance.hpp
     AppStartup.cpp
     AppStartup.hpp
+    AppStyle.cpp
+    AppStyle.hpp
     ComboLists.cpp
     ComboLists.hpp
     Commands.cpp

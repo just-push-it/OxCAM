@@ -755,8 +755,9 @@ void MainWindow::createToolBar() {
     bar->setMovable(false);
     // Checked toggles show a solid highlight, not the style's dotted pattern.
     bar->setStyleSheet(QStringLiteral(
-        "QToolButton { padding: 4px 9px; border-radius: 3px; }"
+        "QToolButton { padding: 4px 10px; border: none; border-radius: 5px; }"
         "QToolButton:hover { background: palette(midlight); }"
+        "QToolButton:pressed { background: palette(mid); }"
         "QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); }"
         "QToolButton::menu-indicator { image: none; }"));
     // Returns the row the buttons are in and the section's toolbar entries (box, separator).
@@ -774,7 +775,7 @@ void MainWindow::createToolBar() {
         column->addLayout(row);
         auto* caption = new QLabel(title, box);
         caption->setAlignment(Qt::AlignCenter);
-        caption->setStyleSheet(QStringLiteral("color: gray; font-size: 8pt;"));
+        caption->setStyleSheet(QStringLiteral("color: palette(placeholder-text); font-size: 8pt;"));
         column->addWidget(caption);
         QAction* entry = bar->addWidget(box);
         QAction* separator = bar->addSeparator();
