@@ -202,7 +202,7 @@
       "properties": {
         "from": {
           "enum": ["default", "stock_top", "stock_bottom", "part_top", "part_bottom", "geometry",
-                   "origin", "clearance", "retract", "top", "picked", "hole_top"]
+                   "origin", "clearance", "retract", "top", "picked", "hole_top", "hole_bottom"]
         },
         "offset": { "type": "number" },
         "shape": { "$ref": "#/definitions/shapeRef" }

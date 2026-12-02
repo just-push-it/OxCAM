@@ -65,9 +65,9 @@ TEST_CASE("tapping uses a synchronized tap cycle", "[strategies][tap]") {
     auto t = tooling::makeDefaultTool(tooling::ToolType::Tap, 1, 10.0);
     t.mill.threadPitch = 1.5;
     Harness h(t);
-    const std::vector<HoleTarget> holes{{{10, 10}, 0.0, 15.0, false, 8.5}};
+    // To 12 mm below the hole's top: the Bottom height (document::applyHoleBottom).
+    const std::vector<HoleTarget> holes{{{10, 10}, 0.0, 12.0, false, 8.5}};
     TapParams p;
-    p.threadDepth = 12.0;
     const auto tp = tap(holes, p, h.context());
     REQUIRE(tp.cycles.size() == 1);
     CHECK(tp.cycles[0].type == toolpath::CycleType::Tap);
@@ -87,6 +87,87 @@ TEST_CASE("tapping uses a synchronized tap cycle", "[strategies][tap]") {
     CHECK(lh.spindleReverse);
     CHECK_THAT(lh.spindleSpeed, WithinAbs(tp.spindleSpeed, 1e-12));
     CHECK_THAT(lh.cycles[0].feedRate, WithinAbs(tp.cycles[0].feedRate, 1e-12));
+}
+
+TEST_CASE("peck tapping pecks from the R plane and reverses out after each peck",
+          "[strategies][tap]") {
+    auto t = tooling::makeDefaultTool(tooling::ToolType::Tap, 1, 10.0);
+    t.mill.threadPitch = 1.5;
+    Harness h(t);
+    const std::vector<HoleTarget> holes{{{10, 10}, 0.0, 12.0, false, 8.5}};
+    TapParams p;
+    p.peck = true;
+    p.peckDepth = 5.0;
+    const auto tp = tap(holes, p, h.context());
+    REQUIRE(tp.cycles.size() == 1);
+    const toolpath::DrillCycle& c = tp.cycles[0];
+    CHECK(c.type == toolpath::CycleType::TapPeck);
+    CHECK_THAT(c.peck, WithinAbs(5.0, 1e-12));
+    CHECK_THAT(c.bottomZ, WithinAbs(-12.0, 1e-9));
+    CHECK_THAT(c.pitch, WithinAbs(1.5, 1e-12));
+    CHECK_THAT(c.feedRate, WithinAbs(1.5 * h.feeds.spindle, 1e-9));
+    CHECK(toolpath::isTap(c.type));
+
+    // Expanded (the simulation): in a peck at a time from the R plane (2 mm above the hole),
+    // out to it at the tapping feed after each, never rapid inside the hole.
+    const toolpath::Toolpath moves = toolpath::expandCycles(tp);
+    std::vector<double> bottoms;
+    for (std::size_t k = 0; k + 1 < moves.moves.size(); ++k) {
+        const toolpath::Move& m = moves.moves[k];
+        if (m.end.z() < c.retractZ - 1e-9) {
+            CHECK(m.kind == MoveKind::Linear);
+            CHECK_THAT(m.feedRate, WithinAbs(c.feedRate, 1e-9));
+            CHECK_THAT(moves.moves[k + 1].end.z(), WithinAbs(c.retractZ, 1e-9));
+            bottoms.push_back(m.end.z());
+        }
+    }
+    REQUIRE(bottoms.size() == 3);
+    CHECK_THAT(bottoms[0], WithinAbs(c.retractZ - 5.0, 1e-9));
+    CHECK_THAT(bottoms[1], WithinAbs(c.retractZ - 10.0, 1e-9));
+    CHECK_THAT(bottoms[2], WithinAbs(-12.0, 1e-9));
+
+    // While not set, the peck is the tool's diameter; a left-hand tap pecks with G74.
+    p.peckDepth.reset();
+    t.mill.leftHand = true;
+    Harness left(t);
+    const auto lh = tap(holes, p, left.context());
+    REQUIRE(lh.cycles.size() == 1);
+    CHECK(lh.cycles[0].type == toolpath::CycleType::TapLeftPeck);
+    CHECK_THAT(lh.cycles[0].peck, WithinAbs(10.0, 1e-12));
+
+    // The tap's parameters: rigid unless peck is chosen, the peck depth only with it.
+    CHECK_FALSE(tapParams(Json::object()).peck);
+    CHECK_FALSE(tapParams(Json{{"peck_depth", 3.0}}).peckDepth);
+    const TapParams read = tapParams(Json{{"cycle", "peck"}, {"peck_depth", 3.0}});
+    CHECK(read.peck);
+    CHECK(read.peckDepth == 3.0);
+}
+
+TEST_CASE("hole cycles, depths and breakthrough sit on the Cutting and Heights tabs",
+          "[strategies][tap][drill]") {
+    auto placeOf = [](const char* strategy, const char* key) {
+        const ParamDef* d = findStrategy(strategy)->find(key);
+        REQUIRE(d);
+        return d->place;
+    };
+    for (const char* key : {"cycle", "peck_depth", "dwell"}) {
+        CHECK(placeOf("drill", key) == ParamPlace::Cutting);
+    }
+    CHECK(placeOf("tap", "cycle") == ParamPlace::Cutting);
+    CHECK(placeOf("tap", "peck_depth") == ParamPlace::Cutting);
+    CHECK(placeOf("drill", "depth_mode") == ParamPlace::Heights);
+    for (const char* s : {"drill", "tap", "bore"}) {
+        CHECK(placeOf(s, "breakthrough") == ParamPlace::Heights);
+    }
+    // The depths are the Bottom height now.
+    CHECK_FALSE(findStrategy("drill")->find("hole_depth"));
+    CHECK_FALSE(findStrategy("bore")->find("hole_depth"));
+    CHECK_FALSE(findStrategy("tap")->find("thread_depth"));
+    CHECK_FALSE(findStrategy("threadmill")->find("thread_depth"));
+    // No smoothing on hole operations.
+    for (const char* s : {"drill", "tap", "bore", "threadmill", "backbore"}) {
+        CHECK_FALSE(findStrategy(s)->find("smoothing"));
+    }
 }
 
 TEST_CASE("thread milling climbs a helix of the thread pitch", "[strategies][threadmill]") {

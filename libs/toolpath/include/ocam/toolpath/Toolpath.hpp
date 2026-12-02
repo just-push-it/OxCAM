@@ -110,10 +110,20 @@ enum class CycleType {
     /// bottomZ, shifts back, starts its spindle and feeds up to topZ (the end of the cut, above
     /// bottomZ), dwells, orients, shifts and goes back up to retractZ, where it shifts back.
     BackBore,
+    /// Peck tapping (G84 with a peck depth): the tap feeds in a peck at a time, measured from
+    /// the R plane, and reverses out to the R plane after each, until it reaches bottomZ.
+    TapPeck,
+    TapLeftPeck, ///< Peck tapping of a left-hand thread (G74 with a peck depth).
 };
 
 constexpr bool isTap(CycleType type) noexcept {
-    return type == CycleType::Tap || type == CycleType::TapLeft;
+    return type == CycleType::Tap || type == CycleType::TapLeft || type == CycleType::TapPeck ||
+           type == CycleType::TapLeftPeck;
+}
+
+/// Peck tapping, right or left hand.
+constexpr bool isPeckTap(CycleType type) noexcept {
+    return type == CycleType::TapPeck || type == CycleType::TapLeftPeck;
 }
 
 std::string_view toString(CycleType type) noexcept;
@@ -126,7 +136,7 @@ struct DrillCycle {
     /// R plane: rapid level between holes (WCS Z). BackBore: the initial plane above the hole
     /// that the cycle starts from and returns to.
     double retractZ = 0.0;
-    double peck = 0.0; ///< Peck depth for Peck / ChipBreak.
+    double peck = 0.0; ///< Peck depth for Peck, ChipBreak, TapPeck and TapLeftPeck.
     double chipBreakRetract = 0.5;
     double dwell = 0.0;    ///< Seconds at the bottom (Dwell cycle).
     double feedRate = 0.0; ///< mm/s

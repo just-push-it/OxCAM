@@ -6,7 +6,7 @@ ocam_add_executable(oxcam-fixture-gen
     DEPS ocam::document ocam::strategies ocam_test_support_document ${OCAM_OCCT_MODELING_LIBS}
          TKFillet TKOffset TKBool)
 
-set(fixtures block_pocket block_pocket_inch fillet_pocket hole_plate boss_plate shaft bored live millturn stud_bar wrapped bushing spool grooved tapered dome swarf vise_jaws vise_base
+set(fixtures block_pocket block_pocket_inch fillet_pocket hole_plate hole_levels boss_plate shaft bored live millturn stud_bar wrapped bushing spool grooved tapered dome swarf vise_jaws vise_base
     vise_fixed_jaw vise_moving_jaw vise_assembly selfcentring_assembly selfcentring_extras
     selfcentring_yup_assembly
     dovetail_assembly
@@ -27,7 +27,7 @@ list(APPEND fixtures ${OCAM_FIXTURE_DIR}/sample_project.ocam ${OCAM_FIXTURE_DIR}
     ${OCAM_FIXTURE_DIR}/turret_full_project.ocam ${OCAM_FIXTURE_DIR}/turret_live_project.ocam
     ${OCAM_FIXTURE_DIR}/turret_blocks_project.ocam
     ${OCAM_FIXTURE_DIR}/dome_steep_shallow_project.ocam ${OCAM_FIXTURE_DIR}/fillet_pocket_project.ocam
-    ${OCAM_FIXTURE_DIR}/boss_thread_project.ocam
+    ${OCAM_FIXTURE_DIR}/boss_thread_project.ocam ${OCAM_FIXTURE_DIR}/holes_project.ocam
     ${OCAM_FIXTURE_DIR}/swarf_project.ocam)
 
 add_custom_command(

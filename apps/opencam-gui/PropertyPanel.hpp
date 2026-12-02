@@ -198,8 +198,11 @@ private:
     /// axial depth (ap), changed for this operation.
     void buildStepDown(QFormLayout* form, const document::Operation& op, const tooling::Tool* tool);
     /// The operation's heights (clearance, retract, feed, top, bottom): reference and offset.
-    void buildHeights(QFormLayout* form, const document::Operation& op,
-                      const document::Setup& setup);
+    void buildHeights(QFormLayout* form, const document::Operation& op);
+    /// Under the heights (and the strategy's parameters shown with them): what is wrong with
+    /// them, if anything.
+    void buildHeightProblems(QFormLayout* form, const document::Operation& op,
+                             const document::Setup& setup);
     /// Work coordinate system rows of the setup page.
     void buildWcs(QFormLayout* form, const document::Setup& setup);
     /// The setup's post processor (DL-0039): the machine's, a built-in, one the project carries,
@@ -247,6 +250,17 @@ private:
     /// The geometry list of the operation page (rows select the faces in the view).
     void buildGeometry(QFormLayout* form, const document::Operation& op,
                        strategies::GeometryUse use, const document::Setup& setup);
+    /// How picking holes works in a hole operation's Geometry tab: "Select all holes of the same
+    /// size" and "Only on the same Z level". Not stored on the operation (#19): what is stored is
+    /// the holes they add.
+    bool sameSizeHoles_ = false;
+    bool sameZHoles_ = false;
+    /// `refs`, and with "Select all holes of the same size" every hole of the size of each face
+    /// in it that `before` does not have (a face just picked).
+    std::vector<document::ShapeRef>
+    withSameSizeHoles(const document::Operation& op, const document::Setup& setup,
+                      std::vector<document::ShapeRef> refs,
+                      const std::vector<document::ShapeRef>& before) const;
     /// Whether the operation can use this face or edge: faces for most, faces or edges for
     /// contours, edges across the tool axis for chamfers (no vertical edges).
     bool accepts(const document::Operation& op, const document::Setup& setup,

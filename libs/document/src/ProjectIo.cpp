@@ -776,6 +776,49 @@ void adoptStepDowns(Project& p) {
     }
 }
 
+// Version 1 to 2: drilling and boring went down to a "hole_depth" below each hole's top, tapping
+// to a "thread_depth" and thread milling for a "thread_depth" (its thread length), 0 meaning as
+// deep as each hole goes (a boss's length); the Bottom height they had was not used. Each
+// becomes the operation's Bottom height: N below each hole's top, or each hole's bottom for 0,
+// so the holes are made as they were.
+void migrateHoleDepths(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object() || !op.contains("type") || !op.at("type").is_string()) {
+                continue;
+            }
+            const std::string type = op.at("type").get<std::string>();
+            if (type != "drill" && type != "bore" && type != "tap" && type != "threadmill") {
+                continue;
+            }
+            const char* key = type == "drill" || type == "bore" ? "hole_depth" : "thread_depth";
+            double depth = 0.0;
+            if (op.contains("parameters") && op.at("parameters").is_object()) {
+                Json& params = op.at("parameters");
+                if (const auto it = params.find(key); it != params.end()) {
+                    if (it->is_number()) {
+                        depth = it->get<double>();
+                    }
+                    params.erase(it);
+                }
+            }
+            if (!op.contains("heights") || !op.at("heights").is_object()) {
+                op["heights"] = Json::object();
+            }
+            op.at("heights")["bottom"] = depth > 0.0
+                                             ? Json{{"from", "hole_top"}, {"offset", -depth}}
+                                             : Json{{"from", "hole_bottom"}, {"offset", 0.0}};
+        }
+    }
+}
+
 // Version 1 to 2: box, cylinder and tube stock was moved from centred by a "shift" along the WCS
 // axes (Base X, Y and Z). It is placed by a "position" per axis now: from the centre by the same
 // offsets, so it stays where it was.
@@ -961,7 +1004,10 @@ void adoptExplicitFeeds(Project& p, const Json& doc) {
 const FormatSpec& projectFormat() {
     static const FormatSpec spec = [] {
         FormatSpec s{"oxcam.project", kProjectVersion, {}, {"opencam.project"}};
-        s.migrations[1] = migrateStockPositions;
+        s.migrations[1] = [](Json& doc) {
+            migrateHoleDepths(doc);
+            migrateStockPositions(doc);
+        };
         return s;
     }();
     return spec;

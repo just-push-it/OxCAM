@@ -76,10 +76,11 @@ export const options = [
     type: "bool", default: true },
   { id: "positioningTime", label: "Positioning moves of simultaneous toolpaths take (s)",
     type: "number", default: 1, min: 0.05, max: 600 },
+  // Not on the hole operations: canned cycles have no contour to smooth.
   { id: "smoothness", label: "Smoothness (G187)", type: "choice", default: "control default",
-    choices: ["control default", "rough", "medium", "finish"], scope: "operation" },
+    choices: ["control default", "rough", "medium", "finish"], scope: "operation", holes: false },
   { id: "cornerRounding", label: "Max corner rounding (G187 E, program units; 0: the control's)",
-    type: "number", default: 0, min: 0, max: 100, scope: "operation" },
+    type: "number", default: 0, min: 0, max: 100, scope: "operation", holes: false },
 ];
 
 // An option's value, or its default above when the caller left it out.

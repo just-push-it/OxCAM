@@ -800,6 +800,7 @@ std::vector<PostOption> optionsFromJson(const Json& j, const std::string& name) 
         if (o.contains("max")) {
             option.max = o.at("max").get<double>();
         }
+        option.holeOperations = o.value("holes", true);
         auto invalid = [&](const std::string& why) {
             return Error(ErrorCode::Parse,
                          fmt::format("{}: option '{}': {}", name, option.id, why));
@@ -818,6 +819,9 @@ std::vector<PostOption> optionsFromJson(const Json& j, const std::string& name) 
         }
         if (option.min && option.max && *option.min > *option.max) {
             throw invalid("'min' is larger than 'max'");
+        }
+        if (o.contains("holes") && option.scope != PostOption::Scope::Operation) {
+            throw invalid("only operation options have 'holes'");
         }
         if (const std::string problem = optionProblem(option, option.defaultValue);
             !problem.empty()) {

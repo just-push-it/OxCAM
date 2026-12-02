@@ -24,6 +24,20 @@ NcInstr instr(NcOp op) {
     return i;
 }
 
+/// A tapping cycle in words, for the messages.
+const char* tapCycleName(toolpath::CycleType type) {
+    switch (type) {
+    case toolpath::CycleType::TapLeft:
+        return "left-hand tap";
+    case toolpath::CycleType::TapPeck:
+        return "peck tapping";
+    case toolpath::CycleType::TapLeftPeck:
+        return "left-hand peck tapping";
+    default:
+        return "tap";
+    }
+}
+
 /// Box around a toolpath's motion: its start, every end point, the extremes of its arcs, and
 /// the bottom and R plane of its holes.
 void motionBounds(const toolpath::Toolpath& path, Vec3& lo, Vec3& hi) {
@@ -257,7 +271,8 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
         }
         // Plain moves cannot reverse the spindle: expanded, a tap would strip its thread.
         for (const toolpath::CycleType type :
-             {toolpath::CycleType::Tap, toolpath::CycleType::TapLeft}) {
+             {toolpath::CycleType::Tap, toolpath::CycleType::TapLeft, toolpath::CycleType::TapPeck,
+              toolpath::CycleType::TapLeftPeck}) {
             const bool takes =
                 options.cannedCycles &&
                 (options.cycleTypes.empty() ||
@@ -269,8 +284,7 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
                             fmt::format("this post takes no {} cycle, and plain moves cannot "
                                         "reverse the spindle at the bottom of the hole: add \"{}\" "
                                         "to the cycles in its manifest, or choose another post",
-                                        type == toolpath::CycleType::Tap ? "tap" : "left-hand tap",
-                                        toolpath::toString(type)));
+                                        tapCycleName(type), toolpath::toString(type)));
             }
         }
         // Cycles the post does not take become plain moves.

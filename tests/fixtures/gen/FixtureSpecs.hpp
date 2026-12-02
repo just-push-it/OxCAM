@@ -54,6 +54,25 @@ inline double drillTipLength() {
 }
 } // namespace hole_plate
 
+/// hole_levels.step: a plate stepped down along +X, with holes of the same size on both levels
+/// (picking all holes of a size, on one Z level or any, #19). The high level (top kHigh) spans
+/// x 0..kStepX, the low one (top kLow) the rest.
+namespace hole_levels {
+inline constexpr double kLength = 80, kWidth = 40, kHigh = 20, kLow = 10, kStepX = 40;
+inline constexpr double kDiameter = 6;        // through holes, the size picked
+inline constexpr double kNearDiameter = 6.04; // the same size, within 0.05 mm
+inline constexpr double kOtherDiameter = 8;   // another size
+inline constexpr double kBlindDepth = 5;
+// On the high level: two of the size and one just over it, and one of the other size.
+inline constexpr double kHighA[2] = {10, 10}, kHighB[2] = {30, 10};
+inline constexpr double kHighNear[2] = {10, 30}, kHighOther[2] = {30, 30};
+// On the low level: two through, one blind.
+inline constexpr double kLowA[2] = {50, 10}, kLowB[2] = {70, 10}, kLowBlind[2] = {50, 30};
+// A hole of the size across the low level, along Y at x kCrossX, z kCrossZ: not drillable from
+// the top.
+inline constexpr double kCrossX = 60, kCrossZ = 5;
+} // namespace hole_levels
+
 /// boss_plate.step: a plate with a cylindrical boss (must not be recognized as a hole) and one
 /// small through hole.
 namespace boss_plate {

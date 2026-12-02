@@ -5,6 +5,7 @@
 
 #include <ocam/foundation/Version.hpp>
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QDateTime>
 #include <QFileInfo>
@@ -130,7 +131,12 @@ StartHub::StartHub(QWidget* parent) : QDialog(parent) {
            "<span style='font-size:11pt; color:gray'>&nbsp;&nbsp;%1 &mdash; open-source CAM</span>")
             .arg(
                 QString::fromUtf8(kVersionString.data(), static_cast<int>(kVersionString.size()))));
-    root->addWidget(header);
+    auto* mascot = new QLabel;
+    mascot->setPixmap(QApplication::windowIcon().pixmap(QSize(48, 48)));
+    auto* headerRow = new QHBoxLayout;
+    headerRow->addWidget(mascot);
+    headerRow->addWidget(header, 1);
+    root->addLayout(headerRow);
 
     auto* columns = new QHBoxLayout;
     root->addLayout(columns, 1);

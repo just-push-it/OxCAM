@@ -5,6 +5,7 @@
 // a tailstock, and a part taken over by the sub-spindle.
 
 #include "FixtureSpecs.hpp"
+#include "HolesThatFit.hpp"
 
 #include <ocam/cad/Revolve.hpp>
 #include <ocam/cad/occt/ShapeAccess.hpp>
@@ -28,8 +29,11 @@
 using namespace ocam;
 
 /// Saves a fixture project. The fixtures were made when the 2D operations always stepped down
-/// (DL-0029); they keep doing so, with "multiple_step_downs" on.
+/// (DL-0029); they keep doing so, with "multiple_step_downs" on. They were also made when a hole
+/// operation with nothing selected took every hole that fits its tool (before #19): those holes
+/// are selected.
 void saveFixture(document::Document& doc, const std::filesystem::path& file) {
+    document::selectHolesThatFit(doc);
     doc.modify("Multiple step downs", [](document::Project& p) {
         for (document::Setup& s : p.setups) {
             for (document::Operation& op : s.operations) {

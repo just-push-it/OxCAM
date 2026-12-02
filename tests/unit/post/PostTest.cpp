@@ -14,6 +14,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <sstream>
@@ -48,6 +49,17 @@ PostJob leftHandTap() {
     PostJob job;
     job.name = "Tap";
     job.path = path;
+    return job;
+}
+
+/// The left-hand tap's hole, peck tapping 4 mm at a time (right- or left-hand).
+PostJob peckTap(bool left) {
+    PostJob job = leftHandTap();
+    job.name = "Peck tap";
+    job.path.spindleReverse = left;
+    job.path.cycles[0].type =
+        left ? toolpath::CycleType::TapLeftPeck : toolpath::CycleType::TapPeck;
+    job.path.cycles[0].peck = 4.0;
     return job;
 }
 
@@ -480,4 +492,40 @@ TEST_CASE("a left-hand tap on a mill runs the spindle the other way", "[post][ta
         CHECK_THROWS_WITH(lower({leftHandTap()}, "lh", 1000, options),
                           ContainsSubstring("left-hand tap"));
     }
+}
+
+TEST_CASE("peck tapping is G84 or G74 with the peck depth, where the post takes it",
+          "[post][tap]") {
+    for (const char* id : {"fanuc-generic-mill", "fanuc-generic-mill-4axis"}) {
+        CAPTURE(id);
+        const PostScript post = builtinPost(id);
+        const std::string right = postJobs({peckTap(false)}, post, "peck", 1000);
+        INFO(right);
+        CHECK_THAT(right, ContainsSubstring("G99 G84 X10. Y10. Z-10. R5. Q4."));
+        CHECK_THAT(right, ContainsSubstring("M03"));
+        const toolpath::Toolpath back = backplot(right).path;
+        REQUIRE(back.cycles.size() == 1);
+        CHECK(back.cycles[0].type == toolpath::CycleType::TapPeck);
+        CHECK_THAT(back.cycles[0].peck, WithinAbs(4.0, 1e-9));
+        const std::string left = postJobs({peckTap(true)}, post, "peck", 1000);
+        INFO(left);
+        CHECK_THAT(left, ContainsSubstring("G99 G74 X10. Y10. Z-10. R5. Q4."));
+        CHECK(backplot(left).path.cycles.at(0).type == toolpath::CycleType::TapLeftPeck);
+    }
+    // A rigid tap reads back as one.
+    const std::string rigid = postJobs({leftHandTap()}, builtinPost("fanuc-generic-mill"), "r", 1);
+    CHECK(backplot(rigid).path.cycles.at(0).type == toolpath::CycleType::TapLeft);
+    // Plain moves cannot reverse the spindle: a post that does not take it refuses.
+    for (const char* id : {"haas-classic-mill", "fanuc-generic-lathe"}) {
+        CAPTURE(id);
+        const PostScript post = builtinPost(id);
+        CHECK(std::ranges::find(post.manifest().cycles, "tap_peck") ==
+              post.manifest().cycles.end());
+    }
+    CHECK_THROWS_WITH(lower({peckTap(false)}, "peck", 1000,
+                            lowerOptionsFor(builtinPost("haas-classic-mill").manifest())),
+                      ContainsSubstring("takes no peck tapping cycle"));
+    CHECK_THROWS_WITH(lower({peckTap(true)}, "peck", 1000,
+                            lowerOptionsFor(builtinPost("haas-classic-mill").manifest())),
+                      ContainsSubstring("takes no left-hand peck tapping cycle"));
 }

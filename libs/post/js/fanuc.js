@@ -17,6 +17,7 @@ import { number, word, out, warning, error } from "oxcam:post";
 
 const CYCLE_CODES = {
   drill: "G81", dwell: "G82", peck: "G83", chip_break: "G73", tap: "G84", tap_left: "G74",
+  tap_peck: "G84", tap_left_peck: "G74",
   bore: "G85", back_bore: "G87",
 };
 
@@ -439,7 +440,8 @@ export class FanucMill {
       words.push("G99", cycleCode);
       this.axes(hole, true, words);
       words.push("Z" + this.length(c.bottom), "R" + this.length(c.retract));
-      if (c.type === "peck" || c.type === "chip_break") {
+      if (c.type === "peck" || c.type === "chip_break" || c.type === "tap_peck" ||
+          c.type === "tap_left_peck") {
         words.push("Q" + this.length(c.peck));
       }
       if (c.type === "dwell" && c.dwell > 0) {

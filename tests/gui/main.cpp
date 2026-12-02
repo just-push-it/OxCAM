@@ -37,6 +37,11 @@
 //                                   --place-on <x,y,z> that machine-zero point of the machine,
 //                                   --place-snap face|axis|point), print, save the dialog, exit
 //   --set-choice <key>=<value>      with --select-operation: choose it in that parameter's list
+//                                   (or in a list by its object name; by value or by text)
+//   --expect-params <k[@tab],...>   with --select-operation: the page shows these parameters
+//                                   (or widgets by object name), on that tab when given, and
+//                                   not those of --expect-no-params; else exit 11
+//   --expect-tabs <key,...>         with --expect-params: the page has exactly these tabs
 //   --select-operation <n>          with --smoke-test: select operation n of the first setup
 //   --reselect-test                 with --smoke-test: show the in-process stock of operation 0
 //                                   at a new resolution, pick operation 1 and 0 again while it
@@ -53,6 +58,11 @@
 //                                   click that point (an edge) from the top, print WCS X
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
+//   --hole-pick-test <x,y,z/z/n>    with --smoke-test: add a drilling operation, tick "Select all
+//                                   holes of the same size" (and "Only on the same Z level" when
+//                                   the middle is 1), pick the hole wall at that project point
+//                                   in a view from +X -Y +Z; fail unless n holes are selected
+//                                   and Remove takes one row (one hole) out of the list (#19)
 //   --hover-test <png>              with --select-operation (a 2D contour): start picking its
 //                                   geometry, hover an edge in the top view, save the 3D view
 //   --screenshot-hub <png>          save the start hub, then exit
@@ -1221,7 +1231,8 @@ int main(int argc, char** argv) {
     parser.addOption(toolpathIssues);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
-        QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list."),
+        QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list (or "
+                       "a list by its object name), by its value or its text."),
         QStringLiteral("key=value"));
     parser.addOption(setChoice);
     const QCommandLineOption setFlag(
@@ -1233,10 +1244,16 @@ int main(int argc, char** argv) {
     const QCommandLineOption expectParams(
         QStringLiteral("expect-params"),
         QStringLiteral("With --select-operation, exit 0 when the operation's page shows these "
-                       "parameters (comma-separated keys) and not those of --expect-no-params, "
-                       "else 11."),
+                       "parameters (comma-separated keys, or widgets' object names; key@tab: on "
+                       "that tab) and not those of --expect-no-params, else 11."),
         QStringLiteral("keys"));
     parser.addOption(expectParams);
+    const QCommandLineOption expectTabs(
+        QStringLiteral("expect-tabs"),
+        QStringLiteral("With --expect-params: the operation's page has exactly these tabs "
+                       "(comma-separated keys, in order)."),
+        QStringLiteral("keys"));
+    parser.addOption(expectTabs);
     const QCommandLineOption expectNoParams(
         QStringLiteral("expect-no-params"),
         QStringLiteral("With --expect-params: parameters the page must not show."),
@@ -1303,6 +1320,11 @@ int main(int argc, char** argv) {
         QStringLiteral("With --setup-machine-list-test: close the machine library instead of "
                        "using a machine, then open and close the blocks and centres libraries."));
     parser.addOption(setupMachineListClose);
+    const QCommandLineOption setupMachineListBuiltin(
+        QStringLiteral("setup-machine-list-builtin"),
+        QStringLiteral("With --setup-machine-list-test: use another built-in machine for the "
+                       "setup from the machine library (Show built-ins), instead of the user's."));
+    parser.addOption(setupMachineListBuiltin);
     const QCommandLineOption fittingsFolder(
         QStringLiteral("fittings-folder"),
         QStringLiteral("Use <dir> as the turret block and centre library for this run."),
@@ -1364,6 +1386,16 @@ int main(int argc, char** argv) {
                        "chain."),
         QStringLiteral("points"));
     parser.addOption(tracePickTest);
+    const QCommandLineOption holePickTest(
+        QStringLiteral("hole-pick-test"),
+        QStringLiteral("With --smoke-test: add a drilling operation to the first setup, tick "
+                       "\"Select all holes of the same size\" (and \"Only on the same Z level\" "
+                       "when <same-z> is 1), press Select, click the hole wall at the project "
+                       "point <x,y,z> in a view from +X -Y +Z, print the holes selected, then "
+                       "remove the first row of the list; fail unless <n> holes were selected, "
+                       "each a row, and one is left out after."),
+        QStringLiteral("x,y,z/same-z/n"));
+    parser.addOption(holePickTest);
     const QCommandLineOption hoverTest(
         QStringLiteral("hover-test"),
         QStringLiteral("With --select-operation of a 2D contour: pick geometry, hover an edge in "
@@ -2885,7 +2917,13 @@ int main(int argc, char** argv) {
                     const QStringList kv = parser.value(setChoice).split(QLatin1Char('='));
                     auto* combo =
                         window.findChild<QComboBox*>(QStringLiteral("param_") + kv.value(0));
-                    const int at = combo ? combo->findData(kv.value(1)) : -1;
+                    if (!combo) {
+                        combo = window.findChild<QComboBox*>(kv.value(0));
+                    }
+                    int at = combo ? combo->findData(kv.value(1)) : -1;
+                    if (combo && at < 0) {
+                        at = combo->findText(kv.value(1));
+                    }
                     if (at < 0) {
                         std::fprintf(stderr, "no choice %s\n", qPrintable(parser.value(setChoice)));
                         QApplication::exit(2);
@@ -2899,16 +2937,49 @@ int main(int argc, char** argv) {
                     QTimer::singleShot(500, &app, [&] {
                         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
                         int failures = 0;
+                        // A parameter's editor, else a widget by its object name.
+                        auto find = [&](const QString& key) {
+                            auto* w = window.findChild<QWidget*>(QStringLiteral("param_") + key);
+                            return w ? w : window.findChild<QWidget*>(key);
+                        };
                         auto shown = [&](const QString& key) {
-                            const auto* w =
-                                window.findChild<QWidget*>(QStringLiteral("param_") + key);
+                            const QWidget* w = find(key);
                             return w && !w->isHidden();
                         };
-                        for (const QString& key :
+                        // The operation page's tab a widget is on.
+                        auto tabOf = [](const QWidget* w) {
+                            for (; w; w = w->parentWidget()) {
+                                if (w->objectName().startsWith(QStringLiteral("tab_"))) {
+                                    return w->objectName().mid(4);
+                                }
+                            }
+                            return QString();
+                        };
+                        for (const QString& entry :
                              parser.value(expectParams)
                                  .split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                            const QString key = entry.section(QLatin1Char('@'), 0, 0);
+                            const QString tab = entry.section(QLatin1Char('@'), 1);
                             if (!shown(key)) {
                                 std::fprintf(stderr, "%s is not shown\n", qPrintable(key));
+                                ++failures;
+                            } else if (!tab.isEmpty() && tabOf(find(key)) != tab) {
+                                std::fprintf(stderr, "%s is on the %s tab, not %s\n",
+                                             qPrintable(key), qPrintable(tabOf(find(key))),
+                                             qPrintable(tab));
+                                ++failures;
+                            }
+                        }
+                        if (parser.isSet(expectTabs)) {
+                            const auto* tabs =
+                                window.findChild<QTabWidget*>(QStringLiteral("operationTabs"));
+                            QStringList keys;
+                            for (int i = 0; tabs && i < tabs->count(); ++i) {
+                                keys << tabs->widget(i)->objectName().mid(4); // after "tab_"
+                            }
+                            if (keys.join(QLatin1Char(',')) != parser.value(expectTabs)) {
+                                std::fprintf(stderr, "the page's tabs are %s\n",
+                                             qPrintable(keys.join(QLatin1Char(','))));
                                 ++failures;
                             }
                         }
@@ -3082,6 +3153,113 @@ int main(int argc, char** argv) {
                             }
                             QApplication::exit(
                                 op.geometry.size() >= 2 && chains == 1 && open == 1 ? 0 : 8);
+                        });
+                    });
+                    return;
+                }
+                if (parser.isSet(holePickTest)) {
+                    const QStringList args = parser.value(holePickTest).split(QLatin1Char('/'));
+                    const QStringList c = args.value(0).split(QLatin1Char(','));
+                    if (args.size() != 3 || c.size() != 3) {
+                        QApplication::exit(2);
+                        return;
+                    }
+                    const ocam::Vec3 at(c[0].toDouble(), c[1].toDouble(), c[2].toDouble());
+                    const bool sameZ = args[1] == QStringLiteral("1");
+                    const std::size_t expected = args[2].toULongLong();
+                    const auto* add = window.commands().find(QStringLiteral("operation.drill"));
+                    if (!add) {
+                        std::fprintf(stderr, "no command to add a drilling operation\n");
+                        QApplication::exit(7);
+                        return;
+                    }
+                    std::vector<ocam::Uuid> before;
+                    for (const auto& s : MainWindowProbe(window).document()->project().setups) {
+                        for (const auto& op : s.operations) {
+                            before.push_back(op.id);
+                        }
+                    }
+                    add->action->trigger();
+                    QTimer::singleShot(1000, &app, [&, at, sameZ, expected, before] {
+                        showOperationTab(window, QStringLiteral("geometry"));
+                        auto* sameSize =
+                            window.findChild<QCheckBox*>(QStringLiteral("geometrySameSizeHoles"));
+                        auto* level =
+                            window.findChild<QCheckBox*>(QStringLiteral("geometrySameZHoles"));
+                        if (!sameSize || !level) {
+                            std::fprintf(stderr, "no hole picking options\n");
+                            QApplication::exit(7);
+                            return;
+                        }
+                        sameSize->setChecked(true);
+                        level->setChecked(sameZ);
+                        const QString selectText =
+                            QCoreApplication::translate("ocam::gui::PropertyPanel", "Select");
+                        for (QPushButton* b : window.findChildren<QPushButton*>()) {
+                            if (b->text() == selectText && b->isVisible()) {
+                                b->click();
+                                break;
+                            }
+                        }
+                        ocam::gui::OcctView* view = MainWindowProbe(window).view();
+                        view->snapView(V3d_XposYnegZpos, false);
+                        const QString picked =
+                            OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(at), true);
+                        std::printf("picked: %s\n", picked.toUtf8().constData());
+                        emit view->selectionChanged(picked);
+                        QCoreApplication::processEvents();
+                        // The holes of the drilling operation this check added (not of one the
+                        // file already had).
+                        const auto drilled = [&window, before]() -> std::optional<std::size_t> {
+                            for (const auto& s :
+                                 MainWindowProbe(window).document()->project().setups) {
+                                for (const auto& op : s.operations) {
+                                    if (op.type == "drill" &&
+                                        std::find(before.begin(), before.end(), op.id) ==
+                                            before.end()) {
+                                        return op.geometry.size();
+                                    }
+                                }
+                            }
+                            return std::nullopt;
+                        };
+                        QTimer::singleShot(1000, &app, [&, drilled, expected] {
+                            if (!drilled()) {
+                                std::fprintf(stderr, "no drilling operation was added\n");
+                                QApplication::exit(7);
+                                return;
+                            }
+                            const std::size_t holes = *drilled();
+                            auto* list = window.findChild<QListWidget*>(
+                                QStringLiteral("operationGeometryList"));
+                            const int rows = list ? list->count() : -1;
+                            std::printf("holes selected: %zu, rows: %d\n", holes, rows);
+                            std::fflush(stdout);
+                            if (parser.isSet(screenshotWindow) &&
+                                !window.grab().save(parser.value(screenshotWindow))) {
+                                QApplication::exit(4);
+                                return;
+                            }
+                            if (holes != expected || rows != static_cast<int>(holes)) {
+                                QApplication::exit(8);
+                                return;
+                            }
+                            // Each hole is a row of its own, removed on its own.
+                            list->setCurrentRow(0);
+                            const QString removeText =
+                                QCoreApplication::translate("ocam::gui::PropertyPanel", "Remove");
+                            for (QPushButton* b : window.findChildren<QPushButton*>()) {
+                                if (b->text() == removeText && b->isVisible()) {
+                                    b->click();
+                                    break;
+                                }
+                            }
+                            QTimer::singleShot(500, &app, [drilled, expected] {
+                                const std::size_t left = drilled().value_or(0);
+                                std::printf("holes after Remove: %zu\n", left);
+                                std::fflush(stdout);
+                                QApplication::exit(left + 1 == expected ? 0 : 8);
+                            });
                         });
                     });
                     return;
@@ -3535,6 +3713,60 @@ int main(int argc, char** argv) {
                         };
                         const std::string before = setup().machine;
                         const QString setupName = QString::fromStdString(setup().name);
+                        // The machine list as shown: its headings and entries in order (the
+                        // separators left out), the current entry marked with a *.
+                        const auto machineListShown = [&] {
+                            QStringList shown;
+                            QComboBox* box = machineList();
+                            for (int i = 0; box && i < box->count(); ++i) {
+                                if (ocam::gui::isListHeading(box, i)) {
+                                    shown << QStringLiteral("[%1]").arg(box->itemText(i));
+                                } else if (!box->itemText(i).isEmpty()) {
+                                    shown << (i == box->currentIndex() ? QStringLiteral("*")
+                                                                       : QString()) +
+                                                 box->itemText(i);
+                                }
+                            }
+                            std::printf("machine list: %s\n",
+                                        qPrintable(shown.join(QStringLiteral(" | "))));
+                            return shown;
+                        };
+                        // No built-in is listed but the one the setup is on.
+                        const auto builtinsListed = [&] {
+                            int n = 0;
+                            QComboBox* box = machineList();
+                            for (const ocam::machine::Machine* m :
+                                 ocam::machine::builtinMachines()) {
+                                for (int i = 0; box && i < box->count(); ++i) {
+                                    n +=
+                                        box->itemData(i).toString() == QString::fromStdString(m->id)
+                                            ? 1
+                                            : 0;
+                                }
+                            }
+                            return n;
+                        };
+                        // The page built again from the project (the library was set after it
+                        // was first built).
+                        if (auto* props = window.findChild<ocam::gui::PropertyPanel*>()) {
+                            props->showSelection({ocam::gui::Selection::Kind::Setup, setup().id});
+                        }
+                        settle();
+                        const ocam::machine::Machine* onBuiltin =
+                            ocam::machine::builtinMachine(before);
+                        const QString builtinName =
+                            onBuiltin ? QString::fromStdString(onBuiltin->name) : QString();
+                        check("the setup is on a built-in, no copy in the project",
+                              onBuiltin && !project().findMachine(before));
+                        check("the list: the built-in the setup is on (current), the library, "
+                              "Manage; no other built-in",
+                              machineListShown() ==
+                                      QStringList{QStringLiteral("*") + builtinName +
+                                                      QStringLiteral(" (built-in)"),
+                                                  QStringLiteral("[In your library]"),
+                                                  QStringLiteral("My lathe (test)"),
+                                                  QStringLiteral("Manage machine library...")} &&
+                                  builtinsListed() == 1);
 
                         bool opened = false;
                         if (parser.isSet(setupMachineListClose)) {
@@ -3553,6 +3785,71 @@ int main(int argc, char** argv) {
                                   opened && setup().machine == before && machineList() &&
                                       MainWindowProbe(window).document()->undoLabel() ==
                                           undoBefore);
+                        } else if (parser.isSet(setupMachineListBuiltin)) {
+                            // Manage machine library..., the built-ins shown (it opens on the
+                            // built-in the setup is on), another built-in lathe Used for the
+                            // setup: the setup names it, the project takes no copy.
+                            const ocam::machine::Machine* other = nullptr;
+                            for (const ocam::machine::Machine* m :
+                                 ocam::machine::builtinMachines()) {
+                                if (!other && m->lathe && m->id != before) {
+                                    other = m;
+                                }
+                            }
+                            check("another built-in lathe", other != nullptr);
+                            const QString otherName =
+                                other ? QString::fromStdString(other->name) : QString();
+                            bool builtinsShown = false;
+                            onOpen("ocam::gui::MachineLibraryDialog", [&](QDialog* d) {
+                                opened = true;
+                                auto* shownBox =
+                                    d->findChild<QCheckBox*>(QStringLiteral("showBuiltins"));
+                                builtinsShown = shownBox && shownBox->isChecked();
+                                auto* list =
+                                    d->findChild<QListWidget*>(QStringLiteral("machineList"));
+                                QListWidgetItem* row = nullptr;
+                                for (int i = 0; list && i < list->count(); ++i) {
+                                    if (!list->item(i)->isHidden() &&
+                                        list->item(i)->text().startsWith(otherName +
+                                                                         QStringLiteral("  "))) {
+                                        row = list->item(i);
+                                    }
+                                }
+                                QPushButton* use = nullptr;
+                                for (QPushButton* b : d->findChildren<QPushButton*>()) {
+                                    if (b->text().startsWith(QStringLiteral("Use for"))) {
+                                        use = b;
+                                    }
+                                }
+                                if (otherName.isEmpty() || !row || !use || !use->isVisible()) {
+                                    d->reject();
+                                    return;
+                                }
+                                list->setCurrentItem(row);
+                                QApplication::processEvents();
+                                use->click();
+                            });
+                            check("the machine list has Manage machine library...",
+                                  chooseInPopup(machineList(),
+                                                QStringLiteral("Manage machine library...")));
+                            settle();
+                            check("the library opened on the setup's built-in, built-ins shown",
+                                  opened && builtinsShown);
+                            check("the setup uses the built-in chosen, no copy in the project",
+                                  other && setup().machine == other->id &&
+                                      project().findMachine(other->id) == nullptr);
+                            check("one undo step",
+                                  other && MainWindowProbe(window).document()->undoLabel() ==
+                                               "Use machine " + other->name);
+                            check(
+                                "the list: the built-in chosen (current), the library, Manage",
+                                machineListShown() ==
+                                        QStringList{QStringLiteral("*") + otherName +
+                                                        QStringLiteral(" (built-in)"),
+                                                    QStringLiteral("[In your library]"),
+                                                    QStringLiteral("My lathe (test)"),
+                                                    QStringLiteral("Manage machine library...")} &&
+                                    builtinsListed() == 1);
                         } else {
                             // Manage machine library..., then Use for the setup.
                             QString useText;
@@ -3598,6 +3895,13 @@ int main(int argc, char** argv) {
                             check("the page shows it",
                                   machineList() && machineList()->currentText() ==
                                                        QStringLiteral("My lathe (test)"));
+                            check(
+                                "the list: the project's (current), Manage; no built-in",
+                                machineListShown() ==
+                                        QStringList{QStringLiteral("[In this project]"),
+                                                    QStringLiteral("*My lathe (test)"),
+                                                    QStringLiteral("Manage machine library...")} &&
+                                    builtinsListed() == 0);
 
                             // The library's copy changed after the project took it (the user
                             // gave odd stations another kind of block): the page says so beside

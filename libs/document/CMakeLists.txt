@@ -8,6 +8,7 @@ ocam_add_library(document
         src/BreakEdges.cpp
         src/Document.cpp
         src/Generate.cpp
+        src/HoleSelection.cpp
         src/LatheFitting.cpp
         src/LatheMachine.cpp
         src/MachineImport.cpp

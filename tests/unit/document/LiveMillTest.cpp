@@ -4,6 +4,7 @@
 // Milling, thread milling and helical boring with a live tool on a lathe (DL-0066).
 
 #include "FixtureSpecs.hpp"
+#include "HolesThatFit.hpp"
 #include "TestProject.hpp"
 
 #include <ocam/cad/Features.hpp>
@@ -163,11 +164,13 @@ TEST_CASE("an external thread milled on the turned diameter with a live tool",
     op.type = "threadmill";
     op.toolId = internal.toolId;
     op.presetId = internal.presetId;
-    op.parameters = Json{
-        {"side", "external"}, {"major_diameter", kDiameter}, {"thread_depth", kLengthOfThread}};
+    op.parameters = Json{{"side", "external"}, {"major_diameter", kDiameter}};
     op.heights = defaultHeights(op);
+    op.heights.bottom = document::testing::belowHoleTop(kLengthOfThread);
     f.doc.modify("thread", [&](Project& p) { p.setups.front().operations.push_back(op); });
     const std::size_t k = f.setup().operations.size() - 1;
+    selectHolesThatFit(f.doc); // the turned diameter, a boss
+    REQUIRE_FALSE(f.setup().operations[k].geometry.empty());
     const tooling::Tool& tool = *f.doc.project().tools.findTool(*op.toolId);
     const double helix = kDiameter / 2.0 - 0.6134 * kThreadPitch + tool.mill.diameter / 2.0;
     const auto checkHelix = [&](const toolpath::Toolpath& tp) {

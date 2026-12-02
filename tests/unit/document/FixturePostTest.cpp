@@ -28,6 +28,7 @@ const char* const kProjects[] = {
     "boss_thread_project.ocam",
     "bored_project.ocam",
     "centres_project.ocam",
+    "holes_project.ocam",
     "chuck_project.ocam",
     "dome5_machine_project.ocam",
     "dome5_project.ocam",
@@ -153,6 +154,14 @@ TEST_CASE("fixture posts: rotary", "[document][post][builtin]") {
 }
 TEST_CASE("fixture posts: an external thread milled around a boss", "[document][post][builtin]") {
     CHECK(comparePosts("boss_thread_project.ocam") == std::set<std::string>{"fanuc-generic-mill"});
+}
+TEST_CASE("fixture posts: holes drilled, tapped and bored", "[document][post][builtin]") {
+    CHECK(comparePosts("holes_project.ocam") == std::set<std::string>{"fanuc-generic-mill"});
+    // The setup's own post, whose smoothing options are not for the hole operations.
+    std::string program;
+    CHECK(comparePosts("holes_project.ocam", &post::builtinPost("haas-classic-mill"), &program) ==
+          std::set<std::string>{"haas-classic-mill"});
+    CHECK(program.find("G84") != std::string::npos);
 }
 TEST_CASE("fixture posts: sample", "[document][post][builtin]") {
     CHECK(comparePosts("sample_project.ocam") == std::set<std::string>{"fanuc-generic-mill"});

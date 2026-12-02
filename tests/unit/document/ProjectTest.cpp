@@ -13,6 +13,8 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <filesystem>
+
 using namespace ocam;
 using namespace ocam::document;
 using Catch::Matchers::ContainsSubstring;
@@ -1128,4 +1130,38 @@ TEST_CASE("posts, post choices and option values round-trip", "[document][projec
     CHECK(mj.at("post") == "my-vmc");
     CHECK(machine::machineFromJson(mj).post == "my-vmc");
     CHECK_FALSE(machine::toJson(machine::genericMill3()).contains("post"));
+}
+
+TEST_CASE("version 1 hole depths open as the operations' Bottom heights",
+          "[document][io][legacy][holes]") {
+    // Written before the depths were heights (tests/fixtures/project-v1; never regenerate it):
+    // drilling's and boring's "hole_depth", tapping's and thread milling's "thread_depth".
+    const auto file =
+        std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures/project-v1/hole_depths.json";
+    const Json v1 = parseJson(readFileBytes(file), "hole_depths.json");
+    REQUIRE(v1.at("version") == 1);
+    const Project p = projectFromJson(v1, "hole_depths.json");
+    const auto& ops = p.setups.front().operations;
+    REQUIRE(ops.size() == 6);
+    auto bottomOf = [&](std::size_t k) {
+        return effectiveHeights(ops[k]).bottom;
+    };
+    // N below each hole's top; the Bottom height the panel had written (unused) is replaced.
+    CHECK(bottomOf(0) == HeightSetting{HeightRef::HoleTop, -6.0, std::nullopt});
+    CHECK(ops[0].heights.feed == HeightSetting{HeightRef::HoleTop, 3.0, std::nullopt});
+    CHECK(ops[0].parameters == Json{{"depth_mode", "tip"}});
+    // 0, or none: as deep as each hole goes.
+    CHECK(bottomOf(1) == HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
+    CHECK(ops[1].parameters == Json::object());
+    CHECK(bottomOf(2) == HeightSetting{HeightRef::HoleTop, -12.0, std::nullopt});
+    CHECK(ops[2].parameters == Json{{"breakthrough", 0.5}});
+    CHECK(bottomOf(3) == HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
+    CHECK(ops[3].parameters == Json{{"side", "external"}});
+    CHECK(bottomOf(4) == HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
+    // Other operations keep theirs.
+    CHECK(ops[5].heights.bottom == HeightSetting{HeightRef::PartTop, -0.5, std::nullopt});
+    // Saved again, it is the current version, and reads back the same.
+    const Json saved = toJson(p);
+    CHECK(saved.at("version") == kProjectVersion);
+    CHECK(toJson(projectFromJson(saved, "saved")) == saved);
 }

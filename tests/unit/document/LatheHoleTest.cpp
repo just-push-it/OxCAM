@@ -4,6 +4,7 @@
 // Drilling, tapping and reaming on a lathe's spindle axis (DL-0043).
 
 #include "FixtureSpecs.hpp"
+#include "HolesThatFit.hpp"
 #include "TestProject.hpp"
 
 #include <ocam/document/Generate.hpp>
@@ -72,6 +73,14 @@ struct LatheFixture {
         op.heights = defaultHeights(op);
         const Uuid id = op.id;
         doc.modify("add", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
+        return id;
+    }
+    /// A hole operation going `depth` below the hole's top (on a lathe, the part's front).
+    Uuid addDeep(const char* type, std::size_t tool, double depth, Json params = Json::object()) {
+        const Uuid id = add(type, tool, std::move(params));
+        doc.modify("depth", [&](Project& p) {
+            p.findOperation(id)->heights.bottom = document::testing::belowHoleTop(depth);
+        });
         return id;
     }
     const Operation& op(const Uuid& id) const { return *doc.project().findOperation(id); }
@@ -162,7 +171,7 @@ TEST_CASE("a drill on a lathe goes as deep as the part lets it", "[document][lat
     SECTION("a set depth is from the part's front, in the chosen depth mode") {
         LatheFixture f("bored.step", kLength, {drill(2, 16.0)});
         const double tip = tipLength(f.doc.project().tools.tools[0]);
-        const Uuid full = f.add("drill", 0, Json{{"hole_depth", 10.0}});
+        const Uuid full = f.addDeep("drill", 0, 10.0);
         CHECK(f.bottom(full) == Approx(-10.0 - tip));
         f.doc.modify("tip",
                      [&](Project& p) { p.findOperation(full)->parameters["depth_mode"] = "tip"; });
@@ -170,15 +179,15 @@ TEST_CASE("a drill on a lathe goes as deep as the part lets it", "[document][lat
     }
     SECTION("a hole already drilled there is nothing to do") {
         LatheFixture f("bored.step", kLength, {drill(2, 16.0)});
-        f.add("drill", 0, Json{{"hole_depth", 20.0}});
-        const toolpath::Toolpath tp = f.generate(f.add("drill", 0, Json{{"hole_depth", 10.0}}));
+        f.addDeep("drill", 0, 20.0);
+        const toolpath::Toolpath tp = f.generate(f.addDeep("drill", 0, 10.0));
         CHECK(tp.cycles.empty());
         CHECK_THAT(tp.warnings.back(), ContainsSubstring("no depth"));
     }
     SECTION("a depth past the bore is drilled and warned of") {
         LatheFixture f("bored.step", kLength, {drill(2, 16.0)});
-        const toolpath::Toolpath tp = f.generate(
-            f.add("drill", 0, Json{{"hole_depth", kBoreDepth + 5.0}, {"depth_mode", "tip"}}));
+        const toolpath::Toolpath tp =
+            f.generate(f.addDeep("drill", 0, kBoreDepth + 5.0, Json{{"depth_mode", "tip"}}));
         CHECK(tp.cycles[0].bottomZ == Approx(-kBoreDepth - 5.0));
         CHECK(std::any_of(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
             return w.find("cuts into the part") != std::string::npos;
@@ -208,9 +217,9 @@ TEST_CASE("a part with nothing on the axis needs a depth", "[document][lathe][ho
     LatheFixture f("shaft.step", kMajorLength + kMinorLength,
                    {document::testing::withPreset(centre)});
     CHECK_THROWS_WITH(f.generate(f.add("drill", 0)),
-                      ContainsSubstring("set the operation's depth"));
+                      ContainsSubstring("set the operation's Bottom height"));
     // A centre hole cuts the part, on purpose: the simulation shows it, and it is warned of.
-    const Uuid id = f.add("drill", 0, Json{{"hole_depth", 5.0}, {"depth_mode", "tip"}});
+    const Uuid id = f.addDeep("drill", 0, 5.0, Json{{"depth_mode", "tip"}});
     const toolpath::Toolpath tp = f.generate(id);
     CHECK(tp.cycles[0].bottomZ == Approx(-5.0));
     CHECK_THAT(tp.warnings.back(), ContainsSubstring("cuts into the part"));
@@ -274,7 +283,7 @@ TEST_CASE("tapping and reaming need a hole first", "[document][lathe][holes]") {
     }
     SECTION("after the drill they run, to the depth asked for") {
         f.add("drill", 0);
-        const toolpath::Toolpath thread = f.generate(f.add("tap", 1, Json{{"thread_depth", 15.0}}));
+        const toolpath::Toolpath thread = f.generate(f.addDeep("tap", 1, 15.0));
         REQUIRE(thread.cycles.size() == 1);
         CHECK(thread.cycles[0].type == toolpath::CycleType::Tap);
         CHECK(thread.cycles[0].bottomZ == Approx(-15.0));
@@ -287,7 +296,7 @@ TEST_CASE("tapping and reaming need a hole first", "[document][lathe][holes]") {
     }
     SECTION("the program posts the tap as a cycle and the drill as moves, and verifies") {
         f.add("drill", 0);
-        f.add("tap", 1, Json{{"thread_depth", 15.0}});
+        f.addDeep("tap", 1, 15.0);
         const machine::Machine& machine =
             machineFor(f.doc.project(), *f.doc.project().findSetup(f.setupId));
         const post::PostScript& script = defaultPostFor(machine);
@@ -309,7 +318,7 @@ TEST_CASE("tapping and reaming need a hole first", "[document][lathe][holes]") {
     }
     SECTION("a left-hand tap on the axis: M04, the post's cycle, or refused until it has one") {
         f.add("drill", 0);
-        const Uuid thread = f.add("tap", 1, Json{{"thread_depth", 15.0}});
+        const Uuid thread = f.addDeep("tap", 1, 15.0);
         const Uuid tapId = *f.doc.project().findOperation(thread)->toolId;
         f.doc.modify("left", [&](Project& p) { p.tools.findTool(tapId)->mill.leftHand = true; });
         CHECK(f.generate(thread).cycles[0].type == toolpath::CycleType::TapLeft);
@@ -538,8 +547,8 @@ TEST_CASE("a through drill stops at the chuck", "[document][lathe][holes]") {
     op.type = "drill";
     op.toolId = t.id;
     op.presetId = t.presets.front().id;
-    op.parameters = Json{{"hole_depth", 200.0}};
     op.heights = defaultHeights(op);
+    op.heights.bottom = document::testing::belowHoleTop(200.0);
     doc.modify("a drill", [&](Project& p) {
         tooling::Tool longer = t;
         longer.mill.fluteLength = 250.0;
@@ -854,6 +863,8 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
             op.heights = defaultHeights(op);
             p.setups.front().operations.push_back(op);
         });
+        selectHolesThatFit(f.doc); // its tap drill holes
+        REQUIRE_FALSE(f.setup().operations[5].geometry.empty());
         CHECK_NOTHROW(f.generate(5));
         SECTION("with no hole to go into it is refused, naming the place") {
             f.doc.modify("no drill", [&](Project& p) {
@@ -866,14 +877,13 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
     }
 }
 
-TEST_CASE("a live tool on the spindle's axis", "[document][lathe][live]") {
-    LiveFixture f;
+TEST_CASE("the spindle drills on its axis; a live tool only the holes selected",
+          "[document][lathe][live][holes]") {
     tooling::Tool centre = tooling::makeDefaultTool(tooling::ToolType::Drill, 8);
     centre.mill.diameter = 10.0;
     centre.mill.shankDiameter = 10.0;
     centre.presets = {tooling::defaultPreset(centre)};
-    for (const char* drive : {"spindle", "live"}) {
-        LiveFixture g;
+    const auto onAxis = [&](LiveFixture& g, const char* drive) {
         g.doc.modify("hole", [&](Project& p) {
             p.tools.tools.push_back(centre);
             Operation op;
@@ -881,18 +891,28 @@ TEST_CASE("a live tool on the spindle's axis", "[document][lathe][live]") {
             op.type = "drill";
             op.toolId = centre.id;
             op.presetId = centre.presets.front().id;
-            op.parameters = Json{{"drive", drive}, {"hole_depth", 10.0}};
+            op.parameters = Json{{"drive", drive}};
             op.heights = defaultHeights(op);
+            op.heights.bottom = document::testing::belowHoleTop(10.0);
             p.setups.front().operations.push_back(op);
         });
+    };
+    SECTION("a live tool with nothing selected is refused, as on a mill: not on the axis") {
+        LiveFixture g;
+        onAxis(g, "live");
+        CHECK_THROWS_WITH(g.generate(5), "No holes selected: pick hole faces in the Geometry tab");
+    }
+    SECTION("the spindle drills on its axis, with nothing to select") {
+        LiveFixture g;
+        onAxis(g, "spindle");
         const toolpath::Toolpath tp = g.generate(5);
-        CHECK(tp.live == (std::string(drive) == "live"));
+        CHECK_FALSE(tp.live);
         for (const auto& m : tp.moves) {
             if (m.kind != toolpath::MoveKind::Dwell) {
                 CHECK(m.end.head<2>().norm() < 1e-9);
             }
         }
-        // Either way the stock takes the same hole.
+        // The stock takes the hole.
         const SetupSimulation sim = simulateSetup(g.doc, g.setup().id, {}, g.cancel, g.progress);
         REQUIRE(sim.operations.back().error.empty());
         CHECK_FALSE(tp.moves.empty());
@@ -964,6 +984,7 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
                 p.setups.front().operations.push_back(op);
             }
         });
+        selectHolesThatFit(f.doc); // their tap drill holes
         const toolpath::Toolpath tapped = f.generate(5);
 
         const auto out = post("haas-lathe");
