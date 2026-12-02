@@ -212,15 +212,23 @@ private:
     /// The per-operation options of the setup's post on the operation page.
     void buildPostOptions(QFormLayout* form, const document::Operation& op,
                           const document::Setup& setup);
-    /// The setup's stock now as a box by size (along the WCS axes) and shift (from centred on
-    /// the part, along the axes); nullopt when it cannot be resolved.
-    std::optional<std::pair<Vec3, Vec3>> sizedBox(const Uuid& setupId) const;
+    /// The box around the setup's stock now and the part's box (the project origin without a
+    /// model), both along the WCS axes; nullopt when it cannot be resolved.
+    std::optional<std::pair<geom3d::Aabb3, geom3d::Aabb3>> sizedBox(const Uuid& setupId) const;
     /// The setup's stock now as fixed stock of `kind` where it is (DL-0038): a box by size, a
     /// cylinder or tube by diameter and length along the nearest WCS axis (a box's corners
-    /// inside it), with the shift from centred on the part; nullopt when it cannot be resolved.
+    /// inside it), positioned from the sides the stock had (across a bar's axis: from the
+    /// centre); nullopt when it cannot be resolved.
     std::optional<document::Stock> fixedStock(const Uuid& setupId, document::StockKind kind) const;
     /// The stock rows of the setup page (DL-0038): shape, size and the fields they use.
     void buildStock(QFormLayout* form, const document::Setup& setup);
+    using StockEdit =
+        std::function<void(const std::string& label, std::function<void(document::Stock&)>)>;
+    /// The position rows of box, cylinder and tube stock (DL-0038): per WCS axis the position
+    /// places it on, its reference (centre or a side) and offset; a shift of an earlier file
+    /// while it is not 0.
+    void buildStockPosition(QFormLayout* form, const document::Setup& setup,
+                            const document::Stock& shown, const StockEdit& edit);
     /// A lathe with a layout: what is in the turret and where the work sits (DL-0067).
     void buildTurret(QFormLayout* form, const document::Setup& setup,
                      const machine::Machine& machine);

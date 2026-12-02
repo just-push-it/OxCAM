@@ -519,6 +519,12 @@ add_test(NAME gui.wheel_guard
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
             --wheel-test)
 set_tests_properties(gui.wheel_guard PROPERTIES LABELS gui TIMEOUT 120)
+# Fixed stock is placed by a reference and an offset per axis; a cylinder along its axis only.
+add_test(NAME gui.stock_position
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
+            --stock-position-test)
+set_tests_properties(gui.stock_position PROPERTIES LABELS gui TIMEOUT 120)
 # Posting asks for the post and its options, then shows the program; its progress dialog is
 # gone by then.
 add_test(NAME gui.post

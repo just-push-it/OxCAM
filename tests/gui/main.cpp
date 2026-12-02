@@ -47,6 +47,8 @@
 //                                   at a new resolution, pick operation 1 and 0 again while it
 //                                   is simulated, fail if the simulation starts over
 //   --pick-test                     with --smoke-test: click the view centre, fail without a face
+//   --stock-position-test           with --select-setup: the stock's position rows by shape and
+//                                   size (reference and offset per axis), set from the left
 //   --wheel-test                    with --select-setup: turn the wheel over a field of the setup
 //                                   page, fail if it changes unfocused or not when focused
 //   --wcs-pick-test                 with --select-setup: origin from a picked point, press Pick,
@@ -1273,6 +1275,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --select-setup, turn the mouse wheel over a spin box of the setup "
                        "page: fail if it changes while not focused, or does not while focused."));
     parser.addOption(wheelTest);
+    const QCommandLineOption stockPositionTest(
+        QStringLiteral("stock-position-test"),
+        QStringLiteral("With --select-setup (a box offset from the part), check the stock's "
+                       "position rows: none offset from the part, a reference and offset per "
+                       "axis for fixed box stock, the axis only for a cylinder."));
+    parser.addOption(stockPositionTest);
     const QCommandLineOption turretEditTest(
         QStringLiteral("turret-edit-test"),
         QStringLiteral("With --smoke-test and --select-setup: work the setup page's turret: add a "
@@ -4835,6 +4843,103 @@ int main(int argc, char** argv) {
                             window.grab().save(parser.value(screenshotWindow));
                         }
                         QApplication::exit(0);
+                        return;
+                    }
+                    if (parser.isSet(stockPositionTest)) {
+                        // The page is rebuilt after each change: let it, and find its widgets
+                        // again.
+                        const auto settle = [] {
+                            for (int i = 0; i < 50; ++i) {
+                                QApplication::processEvents();
+                                QThread::msleep(10);
+                            }
+                        };
+                        const auto combo = [&](const QString& name) {
+                            return window.findChild<QComboBox*>(name);
+                        };
+                        const auto choose = [&](const QString& name, int data) {
+                            QComboBox* box = combo(name);
+                            const int i = box ? box->findData(data) : -1;
+                            if (i >= 0) {
+                                box->setCurrentIndex(i);
+                                settle();
+                            }
+                            return i >= 0;
+                        };
+                        const auto stock = [&] {
+                            return MainWindowProbe(window)
+                                .document()
+                                ->project()
+                                .setups.front()
+                                .stock;
+                        };
+                        const auto shape = [&] {
+                            const auto& doc = *MainWindowProbe(window).document();
+                            return doc.stockShape(doc.project().setups.front().id);
+                        };
+                        const auto rows = [&] {
+                            QString out;
+                            for (const char* a : {"X", "Y", "Z"}) {
+                                out += combo(QStringLiteral("setupStockFrom") + QLatin1String(a))
+                                           ? QLatin1String(a)
+                                           : QLatin1String("-");
+                            }
+                            return out;
+                        };
+                        bool allOk = true;
+                        const auto check = [&](const char* what, bool good) {
+                            std::printf("stock position: %s: %s\n", what, good ? "ok" : "WRONG");
+                            std::fflush(stdout);
+                            allOk = allOk && good;
+                        };
+                        namespace doc = ocam::document;
+                        check("no position offset from the part", rows() == QStringLiteral("---"));
+                        const auto before = shape();
+                        check("fixed box", choose(QStringLiteral("setupStockSize"),
+                                                  static_cast<int>(doc::StockSize::Fixed)) &&
+                                               stock().size == doc::StockSize::Fixed &&
+                                               rows() == QStringLiteral("XYZ"));
+                        auto* fromX = combo(QStringLiteral("setupStockFromX"));
+                        check("Centre, From left, From right",
+                              fromX && fromX->count() == 3 &&
+                                  fromX->currentData().toInt() ==
+                                      static_cast<int>(doc::StockSide::Centre) &&
+                                  fromX->itemText(1).startsWith(QStringLiteral("From left")) &&
+                                  fromX->itemText(2).startsWith(QStringLiteral("From right")));
+                        check("stays where it was",
+                              before && shape() &&
+                                  (shape()->box.min - before->box.min).norm() < 1e-9);
+                        check("from the left, where it was",
+                              choose(QStringLiteral("setupStockFromX"),
+                                     static_cast<int>(doc::StockSide::Min)) &&
+                                  stock().position[0].side == doc::StockSide::Min &&
+                                  std::abs(stock().position[0].offset - 1.0) < 1e-9 && shape() &&
+                                  (shape()->box.min - before->box.min).norm() < 1e-9);
+                        if (auto* offset = window.findChild<ocam::gui::LengthSpinBox*>(
+                                QStringLiteral("setupStockOffsetX"))) {
+                            offset->setMm(2.0);
+                            settle();
+                        }
+                        // The part's left side at X 0: the stock's 2 left of it.
+                        check("2 from the left",
+                              shape() && std::abs(shape()->box.min.x() + 2.0) < 1e-9);
+                        auto* around =
+                            window.findChild<QLabel*>(QStringLiteral("setupStockAroundX"));
+                        std::printf("beyond the part along X: %s\n",
+                                    around ? around->text().toUtf8().constData() : "(none)");
+                        check("beyond the part shown",
+                              around && around->text().contains(QStringLiteral("left")) &&
+                                  around->text().startsWith(QStringLiteral("2")));
+                        check("cylinder: along its axis only",
+                              choose(QStringLiteral("setupStockShape"),
+                                     static_cast<int>(doc::StockKind::Cylinder)) &&
+                                  stock().kind == doc::StockKind::Cylinder &&
+                                  rows() == QStringLiteral("--Z"));
+                        check("offset from the part: none",
+                              choose(QStringLiteral("setupStockSize"),
+                                     static_cast<int>(doc::StockSize::OffsetFromPart)) &&
+                                  rows() == QStringLiteral("---"));
+                        QApplication::exit(allOk ? 0 : 9);
                         return;
                     }
                     if (parser.isSet(wheelTest)) {

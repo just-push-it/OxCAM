@@ -2,7 +2,9 @@
 
 - **Status:** implemented
 - **Module:** libs/document (`AxisPick`, `WcsOrientation`, `WcsOrigin`, `Setup::orientation`,
-  `Setup::originFrom`, `Stock` (`StockKind`, `StockSize`, sizes, `shift`) in `Project.hpp`; `Wcs.hpp`:
+  `Setup::originFrom`, `Stock` (`StockKind`, `StockSize`, sizes, `position`: `StockSide`,
+  `StockPosition`) in `Project.hpp`; `stockPositionUse`, `stockExtent`, `stockPositionFrom`,
+  `stockAroundPart` in `Stock.hpp`; `Wcs.hpp`:
   `orientedAxes`, `setOrientation`, `axisOfShape`, `pointOfShape`, `originBox`, `originReference`,
   `resolveWcsOrigin`; `workholdingPoint` in `Workholding.hpp`; `Document::modify` keeping the
   origin; `resolveStock`, `Document::modelRadius`; the tube in `stockMeshInWcs` and
@@ -74,17 +76,34 @@ The maintainer asked for the setup's stock in two choices, under a Stock setting
   rounded).
 
 A tube's inner diameter is typed for every size: OxCAM cannot know the bore of the bar bought.
-Stock is centred on the part's box along the WCS axes (an offset stock where the offsets put it;
-fixed stock without a model on the project origin), and **Base X, Y and Z** move it from there
-along the WCS axes: 0 is centred. A cylinder's or tube's axis goes through the centre of the
-part's box, and it is centred on the part along its axis too. Sized from the part, its diameter
+Stock sized from the part is where the offsets put it. **Fixed** stock is placed on the part's
+box (without a model, on the project origin) by a **position** per WCS axis (issue #28, replacing
+Base X, Y and Z): a reference, **Centre** or one of the two sides (left/right along X,
+front/back along Y, bottom/top along Z), and an **offset**. From the centre, the offset moves the
+stock's middle along +axis from the part's middle; from a side, it is the distance from the
+part's side out to the stock's same side (0 = flush, negative = the part sticks out), which is how
+a machinist says where the part sits in the stock ("2 from the left, 1 on top"). A box has a
+position along X, Y and Z; a cylinder or tube only along its axis (its two ends), and is always
+centred on the part across it. The setup page shows the positions with Fixed size only, and
+under the stock size the stock beyond the part's box at each side along X, Y and Z
+(`stockAroundPart`), so the user can check where the part ends up. Choosing another reference
+keeps the stock where it is (the offset is measured again, `stockPositionFrom`). A new setup
+without a model places its 100 × 100 × 20 box from the left, front and top, on the origin.
+
+Earlier files moved any stock from centred by Base X, Y and Z (`shift`): it is read as Centre
+with that offset along each axis, so the stock opens where it was, to the last bit. Where a
+position takes no side (stock sized from the part, across a bar's axis) such a centre offset
+still moves the stock, and the page shows it ("Moved along X") until it is set to 0, so nothing
+moves the stock unseen (`stockPositionUse`). A cylinder's or tube's axis goes through the centre
+of the part's box. Sized from the part, its diameter
 is twice the part's largest distance from that axis, measured on the part's mesh (its vertices
 lie on the surfaces, so a round part's radius is exact, `Document::modelRadius`), not the box's
 diagonal, plus twice the side offset. Rounding up sizes the diameter and the length; across the
 stock the extra goes equally to both sides, along WCS Z to the top, along X or Y equally to both
-ends (as a box's). The page shows only the fields that the shape and size use; the shift resets
-to 0 when the size becomes one from the part, and fixed stock chosen from another shape or size
-starts as the stock was, where it was (a cylinder around a box: the box's corners on its circle).
+ends (as a box's). The page shows only the fields that the shape and size use; the offsets of
+the position reset to 0 when the size becomes one from the part (the references stay), and fixed
+stock chosen from another shape or size starts as the stock was, where it was, from the same
+references (a cylinder around a box: the box's corners on its circle, centred across its axis).
 
 Milling sees a tube by its outer outline (the strategies cut air over the bore); the stock mesh
 of the simulation has the bore. On a lathe a tube is the profile from the inner to the outer
@@ -93,7 +112,7 @@ the part's profile, as before, with its rounding.
 
 Stock of an earlier file placed in the project frame (a box's two corners, a cylinder's base and
 any axis) stays as it is until the page edits it: the first edit turns it into the same box by
-size and shift, or the same bar on the nearest WCS axis.
+size and position from the centre, or the same bar on the nearest WCS axis.
 
 ### Files
 
@@ -101,8 +120,11 @@ The project's setup gains `orientation` (`mode`, `first`, `z`: label, direction,
 model face or edge) and `origin_from` (`from`, `box`, `point` or `workholding_point`, `label`,
 `offset`); files without them read and write as before. The stock is `shape` (`box`, `cylinder`,
 `tube`, `from_setup`) and `size` (`fixed`, `offset_from_part`, `part`) with `axis`, `box_size`,
-`diameter`, `length`, `inner_diameter`, the offsets, `round_to` and `shift`; `box_min`/`box_max`
-and `cylinder_base`/`cylinder_axis` are written only for stock of earlier files kept where it was.
+`diameter`, `length`, `inner_diameter`, the offsets, `round_to` and `position` (three objects,
+WCS X, Y and Z: `side` `centre`, `min` or `max`, and `offset`); `box_min`/`box_max` and
+`cylinder_base`/`cylinder_axis` are written only for stock of earlier files kept where it was.
+Version 1 files have `shift` instead; project format version 2 brought `position`, and the
+version 1 to 2 migration turns `shift` into `centre` with its offsets.
 Earlier files have one `kind` instead, read as the same stock: `offset_from_model` as a box
 offset from the part, `box` as a fixed box (`box_size` and `box_shift`, or its corners),
 `cylinder` as a fixed cylinder placed as it was (`cylinder_diameter`, `cylinder_length`),
@@ -134,9 +156,20 @@ None.
   moved by Base X/Y/Z, a fixed box centred, on the origin without a model; a fixed cylinder along
   X centred on the part and moved; a cylinder offset from the part about the line through the
   box's centre, rounded up with the extra on top along Z and at both ends along X; a tube with no
-  additional stock along Y, a bore outside the stock refused); validation of a tube's bore; every
-  shape and size written and read back, the stock of earlier files too; every earlier `kind` read
-  as the same stock and written in the new keys.
+  additional stock along Y, a bore outside the stock refused); fixed stock placed from each
+  reference (a box from the centre, the left, right, front, back, bottom and top; a cylinder from
+  the centre and either end along X, a tube from its top and bottom along Z, centred across the
+  axis, a centre offset of an earlier file across it), the stock beyond the part, a new setup's
+  box without a model, only fixed stock taking a side, another reference keeping the stock where
+  it is; validation of a tube's bore; every shape and size written and read back, the stock of
+  earlier files too; every earlier `kind` and `shift` read as the same stock and written in the
+  new keys.
+- `tests/unit/document/LegacyFormatTest.cpp`: a project saved before positions (a box offset
+  from the part, a fixed box, cylinder and tube, each moved by Base X/Y/Z;
+  `tests/fixtures/stock-shift/`) opens with every stock where it was.
+- `tests/gui` (`gui.stock_position`): no position offset from the part; a reference and offset
+  per axis for a fixed box, From left keeping it where it was, 2 from the left moving it, the
+  stock beyond the part shown; a cylinder along its axis only.
 - `tests/unit/document/SimulateTest.cpp`: a fixed tube around the block is a closed mesh of the
   tube's volume and simulates hollow (no material on its axis, the wall its length); the shaft in
   a tube with no additional stock is sized on its mesh (its largest diameter and length), turns

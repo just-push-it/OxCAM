@@ -68,7 +68,7 @@
       "additionalProperties": false
     },
     "stock": {
-      "description": "The setup's stock (DL-0038): a 'box', 'cylinder' or 'tube' sized by 'size' ('fixed': 'box_size' along the WCS X, Y and Z axes, or 'diameter' and 'length'; 'offset_from_part': the part's extent plus 'offset_side' across, 'offset_top' at the top or + end and 'offset_bottom' at the bottom or - end, sizes rounded up to a multiple of 'round_to'; 'part': the part's extent), centred on the part's box along the WCS axes (the project origin without a model) and moved by 'shift' (mm, WCS axes); a cylinder or tube runs along WCS 'axis', a tube has a bore of 'inner_diameter'. 'from_setup': the stock earlier setup 'source_setup' left. 'box_min'/'box_max' and 'cylinder_base'/'cylinder_axis' (project frame) keep fixed stock of earlier files where it was. Files of earlier versions have 'kind' (box, cylinder, offset_from_model, from_setup) in place of 'shape' and 'size', with 'box_shift', 'cylinder_diameter' and 'cylinder_length'.",
+      "description": "The setup's stock (DL-0038): a 'box', 'cylinder' or 'tube' sized by 'size' ('fixed': 'box_size' along the WCS X, Y and Z axes, or 'diameter' and 'length'; 'offset_from_part': the part's extent plus 'offset_side' across, 'offset_top' at the top or + end and 'offset_bottom' at the bottom or - end, sizes rounded up to a multiple of 'round_to'; 'part': the part's extent), placed on the part's box along the WCS axes (the project origin without a model): 'position' gives, per WCS axis X, Y and Z, the 'side' fixed stock is placed from ('centre': its middle moved by 'offset' from the part box's middle; 'min' or 'max': 'offset' (mm) from the part box's -axis or +axis side out to the stock's same side, 0 = flush), only the axis of a cylinder or tube taking a side (version 1 had 'shift', mm along the WCS axes from centred: 'centre' with those offsets); a cylinder or tube runs along WCS 'axis', a tube has a bore of 'inner_diameter'. 'from_setup': the stock earlier setup 'source_setup' left. 'box_min'/'box_max' and 'cylinder_base'/'cylinder_axis' (project frame) keep fixed stock of earlier files where it was. Files of earlier versions have 'kind' (box, cylinder, offset_from_model, from_setup) in place of 'shape' and 'size', with 'box_shift', 'cylinder_diameter' and 'cylinder_length'.",
       "type": "object",
       "oneOf": [{ "required": ["shape"] }, { "required": ["kind"] }],
       "properties": {
@@ -79,7 +79,20 @@
         "diameter": { "type": "number", "minimum": 0 },
         "length": { "type": "number", "minimum": 0 },
         "inner_diameter": { "type": "number", "minimum": 0 },
-        "shift": { "$ref": "#/definitions/vec3" },
+        "position": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": ["side", "offset"],
+            "properties": {
+              "side": { "enum": ["centre", "min", "max"] },
+              "offset": { "type": "number" }
+            },
+            "additionalProperties": false
+          }
+        },
         "box_min": { "$ref": "#/definitions/vec3" },
         "box_max": { "$ref": "#/definitions/vec3" },
         "cylinder_base": { "$ref": "#/definitions/vec3" },

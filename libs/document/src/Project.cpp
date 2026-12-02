@@ -157,6 +157,12 @@ constexpr std::array<std::pair<StockSize, std::string_view>, 3> kStockSizes{{
     {StockSize::Part, "part"},
 }};
 
+constexpr std::array<std::pair<StockSide, std::string_view>, 3> kStockSides{{
+    {StockSide::Centre, "centre"},
+    {StockSide::Min, "min"},
+    {StockSide::Max, "max"},
+}};
+
 } // namespace
 
 Transform3 Frame::toParent() const {
@@ -212,6 +218,24 @@ std::string_view toString(StockSize size) noexcept {
 
 std::optional<StockSize> parseStockSize(std::string_view text) noexcept {
     for (const auto& [k, name] : kStockSizes) {
+        if (name == text) {
+            return k;
+        }
+    }
+    return std::nullopt;
+}
+
+std::string_view toString(StockSide side) noexcept {
+    for (const auto& [k, name] : kStockSides) {
+        if (k == side) {
+            return name;
+        }
+    }
+    return "centre";
+}
+
+std::optional<StockSide> parseStockSide(std::string_view text) noexcept {
+    for (const auto& [k, name] : kStockSides) {
         if (name == text) {
             return k;
         }
