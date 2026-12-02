@@ -542,6 +542,12 @@ bool hasFixtures(const Setup& setup) noexcept {
            setup.tailstock.has_value() || setup.steadyRest.has_value();
 }
 
+bool isStockModel(const Project& project, const Uuid& modelId) noexcept {
+    return std::any_of(project.setups.begin(), project.setups.end(), [&](const Setup& s) {
+        return s.stock.kind == StockKind::Model && s.stock.model == modelId;
+    });
+}
+
 const ModelEntry* Project::findModel(const Uuid& wanted) const {
     auto it = std::find_if(models.begin(), models.end(),
                            [&](const ModelEntry& m) { return m.id == wanted; });

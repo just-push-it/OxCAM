@@ -19,7 +19,7 @@
 #include <regex>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV1;
+extern const std::string_view projectSchemaV2;
 }
 
 namespace ocam::document {
@@ -925,13 +925,18 @@ void adoptExplicitFeeds(Project& p, const Json& doc) {
 } // namespace
 
 const FormatSpec& projectFormat() {
-    static const FormatSpec spec{"oxcam.project", kProjectVersion, {}, {"opencam.project"}};
+    static const FormatSpec spec = [] {
+        FormatSpec s{"oxcam.project", kProjectVersion, {}, {"opencam.project"}};
+        s.migrations[1] = [](Json&) {
+        };
+        return s;
+    }();
     return spec;
 }
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV1, "project.v1.schema.json"));
+        parseJson(embedded::projectSchemaV2, "project.v2.schema.json"));
     return validator;
 }
 

@@ -801,4 +801,7 @@ std::string workOffsetName(int workOffset);
 /// any: the part is as it comes off before it, and after it the bar is the next cycle's.
 std::optional<Uuid> trailingBarPull(const Setup& setup);
 
+/// Whether a setup of the project has the model as its stock (StockKind::Model, DL-0095).
+bool isStockModel(const Project& project, const Uuid& modelId) noexcept;
+
 } // namespace ocam::document

@@ -604,6 +604,8 @@ TEST_CASE("stock from a model: resolution, validation and round-trip", "[documen
     st.model = casting.id;
     p.setups[0].stock = st;
     CHECK(p.validate().empty());
+    CHECK(isStockModel(p, casting.id));
+    CHECK_FALSE(isStockModel(p, p.models[0].id));
 
     const geom3d::Aabb3 castingBox{Vec3(-5, -5, 2), Vec3(110, 70, 40)};
     const ModelBoundsFn bounds = [&](const Uuid& id, const Mat3&) {
@@ -648,6 +650,12 @@ TEST_CASE("stock from a model: resolution, validation and round-trip", "[documen
     CHECK(back.setups[0].stock == st);
     REQUIRE(back.findModel(casting.id));
     CHECK(back.findModel(casting.id)->placement == casting.placement);
+    // Version 2 files: a version 1 file (no model stock) opens as it was.
+    CHECK(j.at("version") == 2);
+    const Project sample = testing::sampleProject();
+    Json older = toJson(sample);
+    older["version"] = 1;
+    CHECK(projectFromJson(older) == sample);
 }
 
 TEST_CASE("stock shapes and sizes", "[document][stock]") {
