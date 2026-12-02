@@ -16,6 +16,7 @@ ocam_add_library(foundation
         src/Json.cpp
         src/Log.cpp
         src/Progress.cpp
+        src/Release.cpp
         src/Sha256.cpp
         src/Units.cpp
         src/Uuid.cpp

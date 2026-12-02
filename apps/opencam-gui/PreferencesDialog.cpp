@@ -12,6 +12,7 @@
 #include "ToolTips.hpp"
 #include "Translations.hpp"
 #include "Units.hpp"
+#include "UpdateCheck.hpp"
 
 #include <ocam/strategies/Common.hpp>
 
@@ -173,6 +174,12 @@ QWidget* PreferencesDialog::buildGeneral() {
     hub_->setToolTip(tr("The start hub offers new and recent projects, STEP import, tips and "
                         "what is new (File > Start Hub)."));
     form->addRow(tr("Startup"), hub_);
+    updates_ = new QCheckBox(tr("Check for a newer release when OxCAM starts"));
+    updates_->setChecked(UpdateCheck::enabledAtStartup());
+    updates_->setToolTip(tr("Once a day OxCAM asks GitHub for the newest release's version and "
+                            "says when it is newer than this one. Nothing about you or your "
+                            "projects is sent. Help > Check for Updates asks at any time."));
+    form->addRow(QString(), updates_);
     // The defaults page shows lengths in this unit.
     connect(unit_, &QComboBox::currentIndexChanged, this, [this] { rebuildDefaultsPage(); });
     return page;
@@ -729,6 +736,7 @@ QWidget* PreferencesDialog::buildColors() {
 void PreferencesDialog::accept() {
     setPreferredUnit(displayUnit());
     QSettings().setValue(QStringLiteral("showStartHub"), hub_->isChecked());
+    UpdateCheck::setEnabledAtStartup(updates_->isChecked());
     setChosenLanguage(language_->currentData().toString());
     const auto theme = static_cast<ColorSchemeChoice>(theme_->currentData().toInt());
     if (theme != chosenColorScheme()) {

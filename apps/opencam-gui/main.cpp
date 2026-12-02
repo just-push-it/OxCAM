@@ -3,6 +3,7 @@
 //
 // OxCAM desktop application. Usage: oxcam-gui [file]
 // With a project (.ocam) or STEP file it opens that file; without one, the start hub opens.
+// Once a day it asks GitHub whether a newer release is out (Edit > Preferences turns it off).
 // The GUI checks run a separate program, oxcam-gui-test (tests/gui), built on the same library.
 
 #include "AppStartup.hpp"
@@ -29,6 +30,8 @@ int main(int argc, char** argv) {
 
     ocam::gui::MainWindow window;
     window.show();
+    // Not in oxcam-gui-test: its checks never go on the network.
+    window.checkForUpdatesIfDue();
     const QStringList files = parser.positionalArguments();
     if (!files.isEmpty()) {
         window.openFile(files.front());

@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The start hub shown when OxCAM opens without a file: start a project, open a recent one,
-// tips and what is new in this version. Recent projects are kept in the settings
+// tips, what is new in this version (its section of CHANGELOG.md) and, when the update check
+// found one, a newer release. Recent projects are kept in the settings
 // ("recentProjects"), most recent first.
 
 #pragma once
+
+#include "UpdateCheck.hpp"
 
 #include <QDialog>
 #include <QStringList>
@@ -48,6 +51,9 @@ public:
     /// Whether the hub opens at startup (settings "showStartHub", default true).
     static bool showAtStartup();
 
+    /// Says that a newer release is available, with a link to it.
+    void showNewerRelease(const UpdateCheck::Release& release);
+
 private:
     void finish(Action action, const QString& path = {});
     void fillRecent();
@@ -57,6 +63,7 @@ private:
     QString path_;
     QListWidget* recent_ = nullptr;
     QLabel* tip_ = nullptr;
+    QLabel* update_ = nullptr;
     QCheckBox* showAtStart_ = nullptr;
     int tipIndex_ = 0;
 };

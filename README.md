@@ -159,8 +159,24 @@ Prebuilt archives are published on
 `oxcam-gui`, `oxcam-cli`, the bundled posts and tool libraries, and the licence. Unpack
 it and run `bin/oxcam-gui`.
 
-Push a tag that matches the version in `CMakeLists.txt` (`v0.2.0` for version 0.2.0) to
-publish that version. The same warning in [Status](#status) applies to these binaries.
+The same warning in [Status](#status) applies to these binaries.
+
+OxCAM checks GitHub for a newer release at startup, at most once a day, and says when there is
+one (in the start hub and the status bar). Only the newest release's version is read; nothing
+about you or your projects is sent. Turn it off in Edit > Preferences; Help > Check for Updates
+asks at any time.
+
+### Releasing
+
+1. Bump the version in `CMakeLists.txt` and `vcpkg.json`.
+2. In [CHANGELOG.md](CHANGELOG.md), rename the `## Unreleased` heading to `## <version>` (for
+   example `## 0.3.0`) and check that it describes every change users will notice. The start hub
+   shows this section as "What's new" and the GitHub release uses it as its notes. The
+   `release.changelog_describes_version` test fails while it is missing.
+3. Merge that, then push a tag that matches the version (`v0.3.0` for version 0.3.0). The
+   release workflow refuses a tag without its changelog section, builds the archives and
+   publishes the release. Running copies of OxCAM find it on their next daily check.
+4. Start a new `## Unreleased` section for the next release.
 
 **Python bindings** (optional, needs nanobind):
 

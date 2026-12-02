@@ -1,5 +1,15 @@
 # Changelog
 
+What changed in each release. The start hub shows the section of the version that is running, and
+the GitHub release takes its notes from it, so every release needs its section before it is tagged
+(README.md, Releasing). Collect changes under "Unreleased" as they land.
+
+## Unreleased
+
+- OxCAM tells you when a newer release is out: it asks GitHub at startup, at most once a day
+  (turn it off in Edit > Preferences), and Help > Check for Updates asks at any time
+- The start hub's "What's new" shows this changelog's section of the running version
+
 ## 0.2.0
 
 Changes since [0.1.0](https://github.com/just-push-it/OxCAM/releases/tag/v0.1.0). Toolpaths in
