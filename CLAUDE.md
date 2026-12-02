@@ -49,6 +49,21 @@ Test code never goes in `apps/` or `libs/`: they are linked into what users inst
 - When you move test code out of a program, add its marker texts to `OCAM_TEST_CODE_MARKERS`
   in [tests/CMakeLists.txt](tests/CMakeLists.txt), so the `release.*` tests keep it out.
 
+## Looking at the app: screenshots with `oxcam-gui-test`
+
+To see a project, a toolpath or the simulation (when troubleshooting or checking a change), run
+`oxcam-gui-test`, not `oxcam-gui`: `oxcam-gui` only opens a file. `oxcam-gui-test` is built in
+`build/<preset>/bin` with the tests and runs the same application code. For example:
+
+- `oxcam-gui-test --quiet-windows --smoke-test <project.ocam> --screenshot <out.png>` saves the
+  3D view; `--screenshot-window` saves the whole window.
+- `--screenshot-sim <out.png> --sim-position <op>:<move>` (with `--smoke-test`) saves the
+  simulated stock at that playback position.
+
+The header of [tests/gui/main.cpp](tests/gui/main.cpp) lists every option, `--help` prints
+them, and [tests/gui/CMakeLists.txt](tests/gui/CMakeLists.txt) has working command lines.
+`--quiet-windows` keeps the windows off the screen and out of the focus.
+
 ## The output is exactly what the user sees (ADR-0004)
 
 OxCAM's output drives machine tools. **Every speed and feed in a toolpath or G-code program
