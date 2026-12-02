@@ -19,6 +19,10 @@ jobs:
   build:
     name: ${{ matrix.preset }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      # Deletes the superseded sccache entries of main (see "Prune old sccache entries").
+      actions: write
     env:
       # Tests run in parallel, one per core of the hosted runners.
       CTEST_PARALLEL_LEVEL: 4
@@ -204,12 +208,35 @@ jobs:
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
 
+      # The repository has 10 GB of Actions cache and GitHub evicts the least recently used
+      # entries. sccache entries are keyed per commit, so saving them from every PR run
+      # filled the cache and evicted the vcpkg binary caches, which made Configure rebuild
+      # Qt and OpenCASCADE. A PR's cache is only visible to that PR, so only main saves
+      # sccache; PRs restore main's entry through the restore-keys prefix.
       - name: Save sccache
-        if: steps.configure.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' && !cancelled()
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.configure.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' && !cancelled()
+        id: sccache-save
         uses: actions/cache/save@v6
         with:
           path: ${{ env.SCCACHE_DIR }}
           key: sccache-${{ runner.os }}-${{ matrix.preset }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-${{ github.sha }}
+
+      # Keep one sccache entry per preset on main: the one just saved.
+      - name: Prune old sccache entries
+        if: steps.sccache-save.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: sccache-${{ runner.os }}-${{ matrix.preset }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-${{ github.sha }}
+          PREFIX: sccache-${{ runner.os }}-${{ matrix.preset }}-
+        run: |
+          set -euo pipefail
+          ids=$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/main --key "$PREFIX" \
+            --limit 100 --json id,key --jq ".[] | select(.key != \"$KEEP\") | .id")
+          for id in $ids; do
+            echo "Deleting sccache entry $id"
+            gh cache delete "$id" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not delete cache $id"
+          done
 
       - name: sccache stats
         if: ${{ !cancelled() }}
