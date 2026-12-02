@@ -878,8 +878,10 @@ void PropertyPanel::buildSetup(const Setup& setup) {
         edit("Change work offset", [&](Setup& s) { s.workOffset = n; });
     });
 
-    // Machine: the built-ins, the project's own machines, and the user's machine library
-    // (choosing one of those copies it into the project).
+    // Machine: the project's own machines, then the user's machine library (choosing one of
+    // those copies it into the project), then Manage machine library.... The built-in examples
+    // are not listed: they are in the library window (Show built-ins), where Use for the setup
+    // takes one. A setup already on a built-in shows it, labelled so, until another is chosen.
     enum Source { BuiltIn, InProject, InLibrary, Manage, Missing };
     constexpr int kSourceRole = Qt::UserRole + 1;
     auto* machineBox = new QComboBox;
@@ -902,8 +904,9 @@ void PropertyPanel::buildSetup(const Setup& setup) {
         }
     }
     // Where a machine comes from is the heading over its group, so its name comes first.
-    auto addMachine = [&](const machine::Machine& m, Source source, const QString& from) {
-        machineBox->addItem(qs(m.name), qs(m.id));
+    auto addMachine = [&](const QString& text, const machine::Machine& m, Source source,
+                          const QString& from) {
+        machineBox->addItem(text, qs(m.id));
         machineBox->setItemData(machineBox->count() - 1, static_cast<int>(source), kSourceRole);
         machineBox->setItemData(
             machineBox->count() - 1,
@@ -911,30 +914,32 @@ void PropertyPanel::buildSetup(const Setup& setup) {
                 .arg(qs(m.name), from, qs(m.id), qs(std::string(machine::toString(m.kinematics)))),
             Qt::ToolTipRole);
     };
-    bool builtIns = false;
-    for (const machine::Machine* m : machine::builtinMachines()) {
-        if (!project.findMachine(m->id)) {
-            if (!std::exchange(builtIns, true)) {
-                addListHeading(machineBox, tr("Built in"));
-            }
-            addMachine(*m, BuiltIn, tr("Built in"));
-        }
+    if (current && !project.findMachine(current->id)) {
+        // A built-in the setup names (by id, no copy in the project): first, as it is, until
+        // another is chosen.
+        addMachine(tr("%1 (built-in)").arg(qs(current->name)), *current, BuiltIn,
+                   tr("Built in: the others are in Manage machine library..."));
     }
     if (!project.machines.empty()) {
         addListHeading(machineBox, tr("In this project"));
         for (const auto& m : project.machines) {
-            addMachine(m, InProject, tr("In this project"));
+            addMachine(qs(m.name), m, InProject, tr("In this project"));
         }
     }
     if (!library.empty()) {
         addListHeading(machineBox, tr("In your library"));
         for (const auto& m : library) {
-            addMachine(m, InLibrary, tr("In your library: copied into the project when chosen"));
+            addMachine(qs(m.name), m, InLibrary,
+                       tr("In your library: copied into the project when chosen"));
         }
     }
     machineBox->insertSeparator(machineBox->count());
     machineBox->addItem(tr("Manage machine library..."));
     machineBox->setItemData(machineBox->count() - 1, static_cast<int>(Manage), kSourceRole);
+    machineBox->setItemData(machineBox->count() - 1,
+                            tr("Your machine library, and OxCAM's built-in machines under Show "
+                               "built-ins: choose one there and Use it for this setup"),
+                            Qt::ToolTipRole);
     if (!current) {
         // What the setup names shows as it is, until another is chosen: nothing stands in for it.
         machineBox->insertItem(0, tr("Not found: %1").arg(qs(setup.machine)), qs(setup.machine));

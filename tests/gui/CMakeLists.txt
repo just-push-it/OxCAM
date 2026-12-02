@@ -369,6 +369,17 @@ add_test(NAME gui.setup_machine_list_close
             --screenshot-window ${PROJECT_BINARY_DIR}/setup_machine_list_close.png)
 set_tests_properties(gui.setup_machine_list_close PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "setup machine list test: all ok")
+# The setup's machine list leaves the built-ins out but the one the setup is on; another
+# built-in used for the setup from the machine library (Show built-ins), no copy in the project.
+add_test(NAME gui.setup_machine_list_builtin
+    COMMAND oxcam-gui-test
+            --settings-dir ${PROJECT_BINARY_DIR}/test-settings-setup_machine_list_builtin
+            --fittings-folder ${PROJECT_BINARY_DIR}/setup-machine-list-builtin-library
+            --smoke-test ${OCAM_FIXTURE_DIR}/turret_project.ocam --select-setup
+            --setup-machine-list-test --setup-machine-list-builtin
+            --screenshot-window ${PROJECT_BINARY_DIR}/setup_machine_list_builtin.png)
+set_tests_properties(gui.setup_machine_list_builtin PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "setup machine list test: all ok")
 # The libraries' Show built-ins box (machines, turret blocks and centres, posts), in throwaway
 # libraries with settings of its own.
 add_test(NAME gui.show_builtins

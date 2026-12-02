@@ -1295,6 +1295,11 @@ int main(int argc, char** argv) {
         QStringLiteral("With --setup-machine-list-test: close the machine library instead of "
                        "using a machine, then open and close the blocks and centres libraries."));
     parser.addOption(setupMachineListClose);
+    const QCommandLineOption setupMachineListBuiltin(
+        QStringLiteral("setup-machine-list-builtin"),
+        QStringLiteral("With --setup-machine-list-test: use another built-in machine for the "
+                       "setup from the machine library (Show built-ins), instead of the user's."));
+    parser.addOption(setupMachineListBuiltin);
     const QCommandLineOption fittingsFolder(
         QStringLiteral("fittings-folder"),
         QStringLiteral("Use <dir> as the turret block and centre library for this run."),
@@ -3527,6 +3532,60 @@ int main(int argc, char** argv) {
                         };
                         const std::string before = setup().machine;
                         const QString setupName = QString::fromStdString(setup().name);
+                        // The machine list as shown: its headings and entries in order (the
+                        // separators left out), the current entry marked with a *.
+                        const auto machineListShown = [&] {
+                            QStringList shown;
+                            QComboBox* box = machineList();
+                            for (int i = 0; box && i < box->count(); ++i) {
+                                if (ocam::gui::isListHeading(box, i)) {
+                                    shown << QStringLiteral("[%1]").arg(box->itemText(i));
+                                } else if (!box->itemText(i).isEmpty()) {
+                                    shown << (i == box->currentIndex() ? QStringLiteral("*")
+                                                                       : QString()) +
+                                                 box->itemText(i);
+                                }
+                            }
+                            std::printf("machine list: %s\n",
+                                        qPrintable(shown.join(QStringLiteral(" | "))));
+                            return shown;
+                        };
+                        // No built-in is listed but the one the setup is on.
+                        const auto builtinsListed = [&] {
+                            int n = 0;
+                            QComboBox* box = machineList();
+                            for (const ocam::machine::Machine* m :
+                                 ocam::machine::builtinMachines()) {
+                                for (int i = 0; box && i < box->count(); ++i) {
+                                    n +=
+                                        box->itemData(i).toString() == QString::fromStdString(m->id)
+                                            ? 1
+                                            : 0;
+                                }
+                            }
+                            return n;
+                        };
+                        // The page built again from the project (the library was set after it
+                        // was first built).
+                        if (auto* props = window.findChild<ocam::gui::PropertyPanel*>()) {
+                            props->showSelection({ocam::gui::Selection::Kind::Setup, setup().id});
+                        }
+                        settle();
+                        const ocam::machine::Machine* onBuiltin =
+                            ocam::machine::builtinMachine(before);
+                        const QString builtinName =
+                            onBuiltin ? QString::fromStdString(onBuiltin->name) : QString();
+                        check("the setup is on a built-in, no copy in the project",
+                              onBuiltin && !project().findMachine(before));
+                        check("the list: the built-in the setup is on (current), the library, "
+                              "Manage; no other built-in",
+                              machineListShown() ==
+                                      QStringList{QStringLiteral("*") + builtinName +
+                                                      QStringLiteral(" (built-in)"),
+                                                  QStringLiteral("[In your library]"),
+                                                  QStringLiteral("My lathe (test)"),
+                                                  QStringLiteral("Manage machine library...")} &&
+                                  builtinsListed() == 1);
 
                         bool opened = false;
                         if (parser.isSet(setupMachineListClose)) {
@@ -3545,6 +3604,71 @@ int main(int argc, char** argv) {
                                   opened && setup().machine == before && machineList() &&
                                       MainWindowProbe(window).document()->undoLabel() ==
                                           undoBefore);
+                        } else if (parser.isSet(setupMachineListBuiltin)) {
+                            // Manage machine library..., the built-ins shown (it opens on the
+                            // built-in the setup is on), another built-in lathe Used for the
+                            // setup: the setup names it, the project takes no copy.
+                            const ocam::machine::Machine* other = nullptr;
+                            for (const ocam::machine::Machine* m :
+                                 ocam::machine::builtinMachines()) {
+                                if (!other && m->lathe && m->id != before) {
+                                    other = m;
+                                }
+                            }
+                            check("another built-in lathe", other != nullptr);
+                            const QString otherName =
+                                other ? QString::fromStdString(other->name) : QString();
+                            bool builtinsShown = false;
+                            onOpen("ocam::gui::MachineLibraryDialog", [&](QDialog* d) {
+                                opened = true;
+                                auto* shownBox =
+                                    d->findChild<QCheckBox*>(QStringLiteral("showBuiltins"));
+                                builtinsShown = shownBox && shownBox->isChecked();
+                                auto* list =
+                                    d->findChild<QListWidget*>(QStringLiteral("machineList"));
+                                QListWidgetItem* row = nullptr;
+                                for (int i = 0; list && i < list->count(); ++i) {
+                                    if (!list->item(i)->isHidden() &&
+                                        list->item(i)->text().startsWith(otherName +
+                                                                         QStringLiteral("  "))) {
+                                        row = list->item(i);
+                                    }
+                                }
+                                QPushButton* use = nullptr;
+                                for (QPushButton* b : d->findChildren<QPushButton*>()) {
+                                    if (b->text().startsWith(QStringLiteral("Use for"))) {
+                                        use = b;
+                                    }
+                                }
+                                if (otherName.isEmpty() || !row || !use || !use->isVisible()) {
+                                    d->reject();
+                                    return;
+                                }
+                                list->setCurrentItem(row);
+                                QApplication::processEvents();
+                                use->click();
+                            });
+                            check("the machine list has Manage machine library...",
+                                  chooseInPopup(machineList(),
+                                                QStringLiteral("Manage machine library...")));
+                            settle();
+                            check("the library opened on the setup's built-in, built-ins shown",
+                                  opened && builtinsShown);
+                            check("the setup uses the built-in chosen, no copy in the project",
+                                  other && setup().machine == other->id &&
+                                      project().findMachine(other->id) == nullptr);
+                            check("one undo step",
+                                  other && MainWindowProbe(window).document()->undoLabel() ==
+                                               "Use machine " + other->name);
+                            check(
+                                "the list: the built-in chosen (current), the library, Manage",
+                                machineListShown() ==
+                                        QStringList{QStringLiteral("*") + otherName +
+                                                        QStringLiteral(" (built-in)"),
+                                                    QStringLiteral("[In your library]"),
+                                                    QStringLiteral("My lathe (test)"),
+                                                    QStringLiteral("Manage machine library...")} &&
+                                    builtinsListed() == 1);
                         } else {
                             // Manage machine library..., then Use for the setup.
                             QString useText;
@@ -3590,6 +3714,13 @@ int main(int argc, char** argv) {
                             check("the page shows it",
                                   machineList() && machineList()->currentText() ==
                                                        QStringLiteral("My lathe (test)"));
+                            check(
+                                "the list: the project's (current), Manage; no built-in",
+                                machineListShown() ==
+                                        QStringList{QStringLiteral("[In this project]"),
+                                                    QStringLiteral("*My lathe (test)"),
+                                                    QStringLiteral("Manage machine library...")} &&
+                                    builtinsListed() == 0);
 
                             // The library's copy changed after the project took it (the user
                             // gave odd stations another kind of block): the page says so beside
