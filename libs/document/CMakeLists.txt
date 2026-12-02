@@ -11,6 +11,7 @@ ocam_add_library(document
         src/LatheFitting.cpp
         src/LatheMachine.cpp
         src/MachineImport.cpp
+        src/ModelPlacement.cpp
         src/PostSetup.cpp
         src/Probing.cpp
         src/Project.cpp

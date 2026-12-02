@@ -11,6 +11,7 @@ ocam_add_test(document
         LegacyFormatTest.cpp
         MachineImportTest.cpp
         MachineStepTest.cpp
+        ModelPlacementTest.cpp
         PlacementTest.cpp
         ProbingTest.cpp
         ProjectTest.cpp
