@@ -138,7 +138,15 @@ geom3d::Aabb3 originBox(const Document& doc, const Setup& setup, OriginFrom from
         if (!stock) {
             throw userError("the setup's stock cannot be resolved");
         }
-        if (stock->kind == StockShape::Kind::Box) {
+        if (stock->kind == StockShape::Kind::Model) {
+            // A stock model: its box along these axes, as the part's.
+            const auto b = stock->model ? doc.modelBounds(*stock->model, axes) : std::nullopt;
+            if (!b) {
+                throw userError("the setup's stock cannot be resolved");
+            }
+            box.extend(b->min);
+            box.extend(b->max);
+        } else if (stock->kind == StockShape::Kind::Box) {
             for (const Vec3& c : stock->corners()) {
                 add(c);
             }

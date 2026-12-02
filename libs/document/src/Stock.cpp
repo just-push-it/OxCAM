@@ -27,7 +27,7 @@ std::array<Vec3, 8> StockShape::corners() const {
 }
 
 geom3d::Aabb3 StockShape::bounds() const {
-    if (kind == Kind::Box) {
+    if (kind == Kind::Box || kind == Kind::Model) {
         geom3d::Aabb3 b;
         for (const Vec3& c : corners()) {
             b.extend(c);
@@ -58,6 +58,92 @@ double roundUp(double size, double step) {
 
 } // namespace
 
+StockPositionUse stockPositionUse(const Stock& stock, int axis) noexcept {
+    if (axis < 0 || axis > 2 || stock.kind == StockKind::FromSetup ||
+        stock.kind == StockKind::Model || stock.boxCorners || stock.cylinderPlacement) {
+        return StockPositionUse::None;
+    }
+    const StockPosition& at = stock.position[static_cast<std::size_t>(axis)];
+    if (stock.size == StockSize::Fixed && (stock.kind == StockKind::Box || axis == stock.axis)) {
+        return StockPositionUse::Side;
+    }
+    return at.side == StockSide::Centre && at.offset != 0.0 ? StockPositionUse::Shift
+                                                            : StockPositionUse::None;
+}
+
+std::array<double, 2> stockExtent(const StockPosition& at, double size, const geom3d::Aabb3& part,
+                                  int axis) {
+    switch (at.side) {
+    case StockSide::Min: {
+        const double lo = part.min[axis] - at.offset;
+        return {lo, lo + size};
+    }
+    case StockSide::Max: {
+        const double hi = part.max[axis] + at.offset;
+        return {hi - size, hi};
+    }
+    case StockSide::Centre:
+        break;
+    }
+    // As stock was centred and then shifted, to the last bit.
+    const double centre = part.center()[axis];
+    return {centre - 0.5 * size + at.offset, centre + 0.5 * size + at.offset};
+}
+
+StockPosition stockPositionFrom(StockSide side, double lo, double hi, const geom3d::Aabb3& part,
+                                int axis) {
+    switch (side) {
+    case StockSide::Min:
+        return {side, part.min[axis] - lo};
+    case StockSide::Max:
+        return {side, hi - part.max[axis]};
+    case StockSide::Centre:
+        break;
+    }
+    return {side, 0.5 * (lo + hi) - part.center()[axis]};
+}
+
+std::optional<std::array<std::array<double, 2>, 3>>
+stockAroundPart(const Project& project, const Setup& setup, const ModelBoundsFn& modelBounds,
+                const ModelRadiusFn& modelRadius) {
+    if (!setup.modelId || setup.stock.kind == StockKind::FromSetup) {
+        return std::nullopt;
+    }
+    const auto shape = resolveStock(project, setup, modelBounds, modelRadius);
+    Frame wcs;
+    try {
+        wcs = setup.wcs.normalized();
+    } catch (const Error&) {
+        return std::nullopt;
+    }
+    Mat3 axes;
+    axes.col(0) = wcs.xAxis;
+    axes.col(1) = wcs.yAxis();
+    axes.col(2) = wcs.zAxis;
+    const auto part = modelBounds(*setup.modelId, axes);
+    if (!shape || !part || part->isEmpty()) {
+        return std::nullopt;
+    }
+    // The stock's bounds along the WCS axes.
+    geom3d::Aabb3 stock;
+    if (shape->kind == StockShape::Kind::Box || shape->kind == StockShape::Kind::Model) {
+        for (const Vec3& c : shape->corners()) {
+            stock.extend(axes.transpose() * c);
+        }
+    } else {
+        StockShape inWcs = *shape;
+        inWcs.base = axes.transpose() * shape->base;
+        inWcs.axis = axes.transpose() * shape->axis;
+        stock = inWcs.bounds();
+    }
+    std::array<std::array<double, 2>, 3> out{};
+    for (int a = 0; a < 3; ++a) {
+        out[static_cast<std::size_t>(a)] = {part->min[a] - stock.min[a],
+                                            stock.max[a] - part->max[a]};
+    }
+    return out;
+}
+
 std::optional<StockShape> resolveStock(const Project& project, const Setup& setup,
                                        const ModelBoundsFn& modelBounds,
                                        const ModelRadiusFn& modelRadius) {
@@ -74,6 +160,20 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
             }
         }
         return std::nullopt;
+    }
+    if (s.kind == StockKind::Model) {
+        // Not the setup's part: that is what is machined out of it.
+        if (!s.model || setup.modelId == s.model || !project.findModel(*s.model)) {
+            return std::nullopt;
+        }
+        const auto box = modelBounds(*s.model, Mat3::Identity());
+        if (!box || box->isEmpty()) {
+            return std::nullopt;
+        }
+        shape.kind = StockShape::Kind::Model;
+        shape.model = s.model;
+        shape.box = *box;
+        return shape;
     }
     const bool fixed = s.size == StockSize::Fixed;
     if (fixed && s.kind == StockKind::Box && s.boxCorners) {
@@ -113,7 +213,18 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
         } else if (!fixed) {
             return std::nullopt;
         }
-        const Vec3 centre = part ? part->center() : Vec3::Zero();
+        if (!part) {
+            part.emplace();
+            part->extend(Vec3::Zero());
+        }
+        const Vec3 centre = part->center();
+        // Moved from where it is placed along the axes the position does not place it on.
+        Vec3 shift = Vec3::Zero();
+        for (int a = 0; a < 3; ++a) {
+            if (stockPositionUse(s, a) == StockPositionUse::Shift) {
+                shift[a] = s.position[static_cast<std::size_t>(a)].offset;
+            }
+        }
         const bool offset = s.size == StockSize::OffsetFromPart;
         const double side = offset ? s.offsetSide : 0.0;
         const double top = offset ? s.offsetTop : 0.0;
@@ -123,8 +234,12 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
             shape.axes = axes;
             Vec3 lo, hi;
             if (fixed) {
-                lo = centre - 0.5 * s.boxSize;
-                hi = centre + 0.5 * s.boxSize;
+                for (int a = 0; a < 3; ++a) {
+                    const auto [l, h] = stockExtent(s.position[static_cast<std::size_t>(a)],
+                                                    s.boxSize[a], *part, a);
+                    lo[a] = l;
+                    hi[a] = h;
+                }
             } else {
                 lo = Vec3(part->min.x() - side, part->min.y() - side, part->min.z() - bottom);
                 hi = Vec3(part->max.x() + side, part->max.y() + side, part->max.z() + top);
@@ -138,8 +253,8 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
                     }
                 }
             }
-            shape.box.extend(lo + s.shift);
-            shape.box.extend(hi + s.shift);
+            shape.box.extend(lo + shift);
+            shape.box.extend(hi + shift);
             return shape;
         }
         if (s.axis < 0 || s.axis > 2) {
@@ -148,10 +263,20 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
         const int k = s.axis;
         shape.kind = StockShape::Kind::Cylinder;
         double a0 = 0.0, a1 = 0.0; // the ends along the axis, WCS coordinates
+        Vec3 base = centre;
         if (fixed) {
             shape.diameter = s.diameter;
-            a0 = centre[k] - 0.5 * s.length;
-            a1 = a0 + s.length;
+            const StockPosition& at = s.position[static_cast<std::size_t>(k)];
+            if (at.side == StockSide::Centre) {
+                // As a bar was centred and then shifted, to the last bit.
+                a0 = centre[k] - 0.5 * s.length;
+                a1 = a0 + s.length;
+                base[k] = a0 + at.offset;
+            } else {
+                a0 = stockExtent(at, s.length, *part, k)[0];
+                a1 = a0 + s.length;
+                base[k] = a0;
+            }
         } else {
             // The axis through the centre of the part's box; the part's largest radius about it.
             const auto radius = modelRadius
@@ -173,10 +298,9 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
                     a1 += extra / 2.0;
                 }
             }
+            base[k] = a0;
         }
-        Vec3 base = centre;
-        base[k] = a0;
-        shape.base = axes * (base + s.shift);
+        shape.base = axes * (base + shift);
         shape.axis = axes.col(k);
         shape.length = a1 - a0;
     }

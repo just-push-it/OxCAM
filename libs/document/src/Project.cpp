@@ -144,17 +144,24 @@ tooling::CuttingPreset PresetOverrides::appliedTo(const tooling::CuttingPreset& 
 }
 namespace {
 
-constexpr std::array<std::pair<StockKind, std::string_view>, 4> kStockKinds{{
+constexpr std::array<std::pair<StockKind, std::string_view>, 5> kStockKinds{{
     {StockKind::Box, "box"},
     {StockKind::Cylinder, "cylinder"},
     {StockKind::Tube, "tube"},
     {StockKind::FromSetup, "from_setup"},
+    {StockKind::Model, "model"},
 }};
 
 constexpr std::array<std::pair<StockSize, std::string_view>, 3> kStockSizes{{
     {StockSize::Fixed, "fixed"},
     {StockSize::OffsetFromPart, "offset_from_part"},
     {StockSize::Part, "part"},
+}};
+
+constexpr std::array<std::pair<StockSide, std::string_view>, 3> kStockSides{{
+    {StockSide::Centre, "centre"},
+    {StockSide::Min, "min"},
+    {StockSide::Max, "max"},
 }};
 
 } // namespace
@@ -212,6 +219,24 @@ std::string_view toString(StockSize size) noexcept {
 
 std::optional<StockSize> parseStockSize(std::string_view text) noexcept {
     for (const auto& [k, name] : kStockSizes) {
+        if (name == text) {
+            return k;
+        }
+    }
+    return std::nullopt;
+}
+
+std::string_view toString(StockSide side) noexcept {
+    for (const auto& [k, name] : kStockSides) {
+        if (k == side) {
+            return name;
+        }
+    }
+    return "centre";
+}
+
+std::optional<StockSide> parseStockSide(std::string_view text) noexcept {
+    for (const auto& [k, name] : kStockSides) {
         if (name == text) {
             return k;
         }
@@ -548,6 +573,12 @@ bool hasFixtures(const Setup& setup) noexcept {
            setup.tailstock.has_value() || setup.steadyRest.has_value();
 }
 
+bool isStockModel(const Project& project, const Uuid& modelId) noexcept {
+    return std::any_of(project.setups.begin(), project.setups.end(), [&](const Setup& s) {
+        return s.stock.kind == StockKind::Model && s.stock.model == modelId;
+    });
+}
+
 const ModelEntry* Project::findModel(const Uuid& wanted) const {
     auto it = std::find_if(models.begin(), models.end(),
                            [&](const ModelEntry& m) { return m.id == wanted; });
@@ -821,7 +852,7 @@ std::vector<std::string> Project::validate() const {
         }
 
         const Stock& st = s.stock;
-        if (st.kind != StockKind::FromSetup) {
+        if (st.kind != StockKind::FromSetup && st.kind != StockKind::Model) {
             if (st.axis < 0 || st.axis > 2) {
                 issues.push_back(label + ": stock axis must be X, Y or Z");
             }
@@ -854,6 +885,18 @@ std::vector<std::string> Project::validate() const {
                  (st.size == StockSize::Fixed && st.innerDiameter >= st.diameter))) {
                 issues.push_back(label + ": stock tube needs an inner diameter between 0 and its "
                                          "outer diameter");
+            }
+            break;
+        case StockKind::Model:
+            if (!st.model) {
+                issues.push_back(label + ": choose the model that is the stock");
+            } else if (!findModel(*st.model)) {
+                issues.push_back(label + ": the stock references a missing model");
+            } else if (s.modelId == st.model) {
+                issues.push_back(label + ": the stock model cannot also be the part");
+            } else if (std::find(s.fixtures.begin(), s.fixtures.end(), *st.model) !=
+                       s.fixtures.end()) {
+                issues.push_back(label + ": the stock model cannot also be a fixture");
             }
             break;
         case StockKind::FromSetup: {

@@ -151,6 +151,7 @@ private:
     void showNewerRelease(const UpdateCheck::Release& release);
     /// Help > Check for Updates: checks now and says what it found.
     void checkForUpdatesNow();
+    bool updateCheckPending_ = false;
     void deleteSelected();
     void showContextMenu(const Selection& selection, const QString& group, const QPoint& pos);
     void renameSelected();

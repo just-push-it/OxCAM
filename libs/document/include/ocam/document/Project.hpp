@@ -65,6 +65,7 @@ enum class StockKind {
     Cylinder,  ///< A round bar along a WCS axis.
     Tube,      ///< A round bar with a bore along a WCS axis.
     FromSetup, ///< The stock another, earlier setup left.
+    Model,     ///< A model of the project, where its placement puts it (DL-0096).
 };
 
 /// How a box, cylinder or tube stock gets its size (DL-0038).
@@ -74,14 +75,35 @@ enum class StockSize {
     Part,           ///< The part's extent, nothing added ("No additional stock").
 };
 
+/// What fixed stock is placed from along a WCS axis: its middle, or one of its sides (a
+/// cylinder's or tube's ends along its axis).
+enum class StockSide {
+    Centre, ///< The stock's middle from the part box's middle.
+    Min,    ///< The stock's side at WCS −axis (left, front, bottom) from the part's.
+    Max,    ///< The stock's side at WCS +axis (right, back, top) from the part's.
+};
+
+/// Where stock sits along one WCS axis, from the part's box (the project origin without a model).
+struct StockPosition {
+    StockSide side = StockSide::Centre;
+    /// Centre: the stock's middle moved along +axis from the part box's middle. Min, Max: the
+    /// distance from the part box's side out to the stock's same side (0 = flush; more = more
+    /// stock beyond the part) [mm].
+    double offset = 0.0;
+
+    bool operator==(const StockPosition&) const = default;
+};
+
 std::string_view toString(StockKind kind) noexcept;
 std::optional<StockKind> parseStockKind(std::string_view text) noexcept;
 std::string_view toString(StockSize size) noexcept;
 std::optional<StockSize> parseStockSize(std::string_view text) noexcept;
+std::string_view toString(StockSide side) noexcept;
+std::optional<StockSide> parseStockSide(std::string_view text) noexcept;
 
-/// The stock of a setup. Box, cylinder and tube stock is centred on the part's box along the
-/// WCS axes (on the project origin without a model; an offset stock where the offsets put it)
-/// and then moved by `shift`.
+/// The stock of a setup. Box, cylinder and tube stock is placed on the part's box along the WCS
+/// axes (on the project origin without a model): fixed stock by `position`, stock sized from the
+/// part where its offsets put it. `stockPositionUse` (Stock.hpp) says which positions apply.
 struct Stock {
     StockKind kind = StockKind::Box;
     StockSize size = StockSize::OffsetFromPart;
@@ -103,8 +125,9 @@ struct Stock {
     /// this [mm] (0 = exact). Across the stock the extra goes equally to both sides, along WCS Z
     /// to the top, along X or Y equally to both ends.
     double roundTo = 0.0;
-    /// Box, cylinder, tube: moved from centred along the WCS X, Y and Z axes [mm] ("Base X").
-    Vec3 shift = Vec3::Zero();
+    /// Box, cylinder, tube: where the stock sits along the WCS X, Y and Z axes. Files of earlier
+    /// versions moved it from centred ("Base X/Y/Z"): read as Centre with that offset.
+    std::array<StockPosition, 3> position{};
     /// Box, Fixed, from files of earlier versions: its corners min and max in the project frame,
     /// kept until the setup page edits the stock (which sizes it where it is).
     std::optional<std::array<Vec3, 2>> boxCorners;
@@ -112,6 +135,9 @@ struct Stock {
     /// frame, kept until the setup page edits the stock (which puts it on the nearest WCS axis).
     std::optional<std::array<Vec3, 2>> cylinderPlacement;
     std::optional<Uuid> sourceSetup; ///< FromSetup.
+    /// Model: the model of Project::models that is the stock (a casting, a forging, a blank
+    /// machined elsewhere). It is not machined itself; its placement puts it in the project.
+    std::optional<Uuid> model;
 
     bool operator==(const Stock&) const = default;
 };
@@ -802,5 +828,8 @@ std::string workOffsetName(int workOffset);
 /// The first of the bar pulls that end a setup's enabled operations (DL-0091), if it ends with
 /// any: the part is as it comes off before it, and after it the bar is the next cycle's.
 std::optional<Uuid> trailingBarPull(const Setup& setup);
+
+/// Whether a setup of the project has the model as its stock (StockKind::Model, DL-0096).
+bool isStockModel(const Project& project, const Uuid& modelId) noexcept;
 
 } // namespace ocam::document

@@ -60,6 +60,12 @@ Json stockJson(const Stock& s) {
         }
         return j;
     }
+    if (s.kind == StockKind::Model) {
+        if (s.model) {
+            j["model"] = s.model->toString();
+        }
+        return j;
+    }
     j["size"] = std::string(toString(s.size));
     j["box_size"] = vec(s.boxSize);
     j["axis"] = std::string(1, static_cast<char>('x' + std::clamp(s.axis, 0, 2)));
@@ -70,7 +76,11 @@ Json stockJson(const Stock& s) {
     j["offset_top"] = s.offsetTop;
     j["offset_bottom"] = s.offsetBottom;
     j["round_to"] = s.roundTo;
-    j["shift"] = vec(s.shift);
+    Json position = Json::array();
+    for (const StockPosition& at : s.position) {
+        position.push_back({{"side", std::string(toString(at.side))}, {"offset", at.offset}});
+    }
+    j["position"] = std::move(position);
     if (s.boxCorners) {
         j["box_min"] = vec((*s.boxCorners)[0]);
         j["box_max"] = vec((*s.boxCorners)[1]);
@@ -94,6 +104,9 @@ Stock stockFrom(const Json& j) {
     if (j.contains("source_setup")) {
         s.sourceSetup = uuidFrom(j.at("source_setup"));
     }
+    if (j.contains("model")) {
+        s.model = uuidFrom(j.at("model"));
+    }
     if (j.contains("shape")) {
         s.kind = parseStockKind(j.at("shape").get<std::string>()).value();
         if (j.contains("size")) {
@@ -104,7 +117,17 @@ Stock stockFrom(const Json& j) {
         s.diameter = j.value("diameter", s.diameter);
         s.length = j.value("length", s.length);
         s.innerDiameter = j.value("inner_diameter", s.innerDiameter);
-        s.shift = v3("shift", s.shift);
+        if (const auto position = j.find("position"); position != j.end()) {
+            for (std::size_t a = 0; a < 3; ++a) {
+                const Json& at = position->at(a);
+                const std::string side = at.at("side").get<std::string>();
+                const auto parsed = parseStockSide(side);
+                if (!parsed) {
+                    throw Error(ErrorCode::Parse, "unknown stock side: " + side);
+                }
+                s.position[a] = {*parsed, at.at("offset").get<double>()};
+            }
+        }
         if (j.contains("box_min") && j.contains("box_max")) {
             s.boxCorners = {vecFrom(j.at("box_min")), vecFrom(j.at("box_max"))};
         }
@@ -122,7 +145,11 @@ Stock stockFrom(const Json& j) {
         s.kind = StockKind::Box;
         s.size = StockSize::Fixed;
         s.boxSize = v3("box_size", s.boxSize);
-        s.shift = v3("box_shift", s.shift);
+        // Moved from centred ("Base X/Y/Z"): the same position from the centre.
+        const Vec3 shift = v3("box_shift", Vec3::Zero());
+        for (int a = 0; a < 3; ++a) {
+            s.position[static_cast<std::size_t>(a)] = {StockSide::Centre, shift[a]};
+        }
         if (!(s.boxSize.array() > 0.0).any()) {
             s.boxCorners = {v3("box_min", Vec3::Zero()), v3("box_max", Vec3::Zero())};
         }
@@ -801,6 +828,31 @@ void migrateHoleDepths(Json& doc) {
     }
 }
 
+// Version 1 to 2: box, cylinder and tube stock was moved from centred by a "shift" along the WCS
+// axes (Base X, Y and Z). It is placed by a "position" per axis now: from the centre by the same
+// offsets, so it stays where it was.
+void migrateStockPositions(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("stock") || !setup.at("stock").is_object()) {
+            continue;
+        }
+        Json& stock = setup.at("stock");
+        const auto shift = stock.find("shift");
+        if (shift == stock.end()) {
+            continue;
+        }
+        Json position = Json::array();
+        for (const Json& offset : *shift) {
+            position.push_back({{"side", "centre"}, {"offset", offset}});
+        }
+        stock.erase(shift);
+        stock["position"] = std::move(position);
+    }
+}
+
 // Older files gave some sizes as multiples of the tool ("helix_radius_ratio" of its radius,
 // "lead_radius_ratio", "peck_ratio" and "pitch_ratio" of its diameter, "step_ratio" of a
 // grooving insert's width). They are lengths now: the operation's value times its tool's size
@@ -961,7 +1013,10 @@ void adoptExplicitFeeds(Project& p, const Json& doc) {
 const FormatSpec& projectFormat() {
     static const FormatSpec spec = [] {
         FormatSpec s{"oxcam.project", kProjectVersion, {}, {"opencam.project"}};
-        s.migrations[1] = migrateHoleDepths;
+        s.migrations[1] = [](Json& doc) {
+            migrateHoleDepths(doc);
+            migrateStockPositions(doc);
+        };
         return s;
     }();
     return spec;

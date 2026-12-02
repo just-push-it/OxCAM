@@ -47,6 +47,8 @@
 //                                   at a new resolution, pick operation 1 and 0 again while it
 //                                   is simulated, fail if the simulation starts over
 //   --pick-test                     with --smoke-test: click the view centre, fail without a face
+//   --stock-position-test           with --select-setup: the stock's position rows by shape and
+//                                   size (reference and offset per axis), set from the left
 //   --wheel-test                    with --select-setup: turn the wheel over a field of the setup
 //                                   page, fail if it changes unfocused or not when focused
 //   --wcs-pick-test                 with --select-setup: origin from a picked point, press Pick,
@@ -102,6 +104,8 @@
 //   --toolpath-data-expect <text>   with --toolpath-data-test: a move type that must be listed,
 //                                   or "refused" for an operation generation refuses
 //   --toolpath-data-long <png>      with --smoke-test: list a toolpath of 500000 moves
+//   --model-stock-test <step>       with --smoke-test: import <step> as the first setup's stock
+//                                   (setup page), turn it and offset it from the part (model page)
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
 //   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
@@ -199,6 +203,7 @@
 #include <QTableView>
 #include <QTemporaryDir>
 #include <QTextBrowser>
+#include <QTextDocument>
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
@@ -982,6 +987,114 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
     return failed == 0 ? 0 : 6;
 }
 
+/// A child widget of the window by object name, of the pages shown now (not one being replaced).
+template <typename T> T* namedChild(QWidget& root, const QString& name) {
+    for (T* w : root.findChildren<T*>(name)) {
+        if (!w->isHidden()) {
+            return w;
+        }
+    }
+    return nullptr;
+}
+
+/// A model of the project as the first setup's stock, then placed against the part on its page
+/// (DL-0096; --model-stock-test). The exit code of the test: 0 when all hold, 14 otherwise.
+int modelStockTest(ocam::gui::MainWindow& window, const QString& step) {
+    using namespace ocam;
+    MainWindowProbe probe(window);
+    auto settle = [] {
+        for (int i = 0; i < 10; ++i) {
+            QApplication::processEvents();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+    };
+    int failed = 0;
+    auto check = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+        failed += ok ? 0 : 1;
+    };
+    const document::Document& doc = *probe.document();
+    if (doc.project().setups.empty() || !doc.project().setups.front().modelId) {
+        std::fprintf(stderr, "the project needs a setup with a part\n");
+        return 2;
+    }
+    const Uuid partId = *doc.project().setups.front().modelId;
+    const Uuid stockId = probe.importModel(step);
+    const QString stockData = QString::fromStdString(stockId.toString());
+    settle();
+
+    // The setup page: From model, then the model.
+    probe.selectFirstSetup();
+    settle();
+    auto* shape = namedChild<QComboBox>(window, QStringLiteral("setupStockShape"));
+    const int fromModel =
+        shape ? shape->findData(static_cast<int>(document::StockKind::Model)) : -1;
+    check(fromModel >= 0, "the stock shapes offer From model");
+    if (fromModel < 0) {
+        return 14;
+    }
+    shape->setCurrentIndex(fromModel);
+    settle();
+    auto* model = namedChild<QComboBox>(window, QStringLiteral("stockModel"));
+    const int at = model ? model->findData(stockData) : -1;
+    check(at >= 0, "the stock model list offers the imported model");
+    check(model && model->findData(QString::fromStdString(partId.toString())) < 0,
+          "the stock model list leaves the part out");
+    if (at < 0) {
+        return 14;
+    }
+    model->setCurrentIndex(at);
+    settle();
+    const document::Setup& setup = doc.project().setups.front();
+    check(setup.stock.kind == document::StockKind::Model && setup.stock.model == stockId,
+          "the setup's stock is the model");
+    const auto resolved = doc.stockShape(setup.id);
+    check(resolved && resolved->model == stockId, "the stock resolves to the model");
+    auto* part = namedChild<QComboBox>(window, QStringLiteral("setupModel"));
+    check(part && part->findData(stockData) < 0, "the part list leaves the stock model out");
+    check(OcctViewProbe(*probe.view()).showsAsStock(stockId), "the view shows it as stock");
+
+    // The model page: a turn typed as a number, then its top 2 mm above the part's.
+    probe.selectModel(stockId);
+    settle();
+    check(namedChild<QPushButton>(window, QStringLiteral("modelAlign")) != nullptr,
+          "the model page offers Align");
+    auto* angle = namedChild<QDoubleSpinBox>(window, QStringLiteral("modelAngleZ"));
+    check(angle != nullptr, "the model page shows its rotation");
+    if (angle) {
+        angle->setValue(90.0);
+        settle();
+        const document::ModelEntry* entry = doc.project().findModel(stockId);
+        check(entry && (entry->placement.normalized().xAxis - Vec3::UnitY()).norm() < 1e-9,
+              "a typed rotation turns the model");
+    }
+    auto* from = namedChild<QComboBox>(window, QStringLiteral("modelOffsetFrom"));
+    auto* axis = namedChild<QComboBox>(window, QStringLiteral("modelOffsetAxis"));
+    auto* side = namedChild<QComboBox>(window, QStringLiteral("modelOffsetSide"));
+    auto* distance = namedChild<gui::LengthSpinBox>(window, QStringLiteral("modelOffsetDistance"));
+    auto* apply = namedChild<QPushButton>(window, QStringLiteral("modelOffsetApply"));
+    check(from && axis && side && distance && apply, "the model page offers Offset from");
+    if (from && axis && side && distance && apply) {
+        from->setCurrentIndex(from->findData(QString::fromStdString(partId.toString())));
+        axis->setCurrentIndex(axis->findData(2));
+        side->setCurrentIndex(side->findData(static_cast<int>(document::BoxSide::Max)));
+        distance->setMm(2.0);
+        apply->click();
+        settle();
+        const auto stockBox = doc.modelBounds(stockId);
+        const auto partBox = doc.modelBounds(partId);
+        check(stockBox && partBox && std::abs(stockBox->max.z() - partBox->max.z() - 2.0) < 1e-6,
+              "its top is 2 mm above the part's");
+        // Still numbers on the page.
+        auto* z = namedChild<gui::LengthSpinBox>(window, QStringLiteral("modelOriginZ"));
+        const document::ModelEntry* entry = doc.project().findModel(stockId);
+        check(z && entry && std::abs(z->mm() - entry->placement.origin.z()) < 1e-3,
+              "the placement shows as numbers");
+    }
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 14;
+}
+
 /// A long toolpath, built here rather than generated: the window has to open and scroll in about
 /// the time of a short one. The exit code of the test.
 int toolpathDataLongTest(ocam::gui::MainWindow& window, const QString& png) {
@@ -1021,7 +1134,7 @@ int toolpathDataLongTest(ocam::gui::MainWindow& window, const QString& png) {
 }
 
 // --hub-newer-release: the start hub says that release is out, and its "What's new" is this
-// version's section of CHANGELOG.md (its first list item, as text).
+// version's section of CHANGELOG.md, as text.
 bool startHubShows(const QWidget& hub, const QString& newer) {
     const auto* update = hub.findChild<QLabel*>(QStringLiteral("startHubUpdate"));
     const auto* news = hub.findChild<QTextBrowser*>(QStringLiteral("startHubNews"));
@@ -1040,18 +1153,18 @@ bool startHubShows(const QWidget& hub, const QString& newer) {
     const QString section = QString::fromStdString(ocam::changelogSection(
         std::string_view(changelog.constData(), static_cast<std::size_t>(changelog.size())),
         ocam::kVersionString));
-    QString item;
-    for (const QString& line : section.split(QLatin1Char('\n'))) {
-        if (line.startsWith(QStringLiteral("- "))) {
-            item = line.mid(2).remove(QLatin1Char('`')).trimmed();
-            break;
-        }
-    }
+    // The section as Markdown renders it, compared as text.
+    QTextDocument expected;
+    expected.setMarkdown(section);
+    const QString wanted = expected.toPlainText().simplified();
     const QString shown = news->toPlainText().simplified();
     std::printf("what's new: %s\n", qPrintable(shown.left(120)));
-    if (item.isEmpty() || !shown.contains(item)) {
-        std::fprintf(stderr, "the start hub's what's new lacks \"%s\" of CHANGELOG.md\n",
-                     qPrintable(item));
+    if (wanted.isEmpty()) {
+        std::fprintf(stderr, "CHANGELOG.md has no section for %s\n", ocam::kVersionString.data());
+        ok = false;
+    } else if (!shown.contains(wanted)) {
+        std::fprintf(stderr, "the start hub's what's new is not the %s section of CHANGELOG.md\n",
+                     ocam::kVersionString.data());
         ok = false;
     }
     std::fflush(stdout);
@@ -1264,6 +1377,13 @@ int main(int argc, char** argv) {
                        "applied, 13 otherwise."),
         QStringLiteral("look"));
     parser.addOption(expectDark);
+    const QCommandLineOption modelStock(
+        QStringLiteral("model-stock-test"),
+        QStringLiteral("With --smoke-test of a project with a part: import <step>, make it the "
+                       "first setup's stock on the setup page, then turn it and put its top 2 mm "
+                       "above the part's on its page; exit 0 when all hold, 14 otherwise."),
+        QStringLiteral("step"));
+    parser.addOption(modelStock);
     const QCommandLineOption toolpathIssues(
         QStringLiteral("toolpath-issues-test"),
         QStringLiteral("With --select-operation, exit 0 when the box at the top of the operation's "
@@ -1316,6 +1436,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --select-setup, turn the mouse wheel over a spin box of the setup "
                        "page: fail if it changes while not focused, or does not while focused."));
     parser.addOption(wheelTest);
+    const QCommandLineOption stockPositionTest(
+        QStringLiteral("stock-position-test"),
+        QStringLiteral("With --select-setup (a box offset from the part), check the stock's "
+                       "position rows: none offset from the part, a reference and offset per "
+                       "axis for fixed box stock, the axis only for a cylinder."));
+    parser.addOption(stockPositionTest);
     const QCommandLineOption turretEditTest(
         QStringLiteral("turret-edit-test"),
         QStringLiteral("With --smoke-test and --select-setup: work the setup page's turret: add a "
@@ -3083,6 +3209,14 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(projectView)) {
                     projectViewTest(window, parser.value(projectView));
+                    return;
+                }
+                if (parser.isSet(modelStock)) {
+                    const int code = modelStockTest(window, parser.value(modelStock));
+                    if (parser.isSet(screenshotWindow)) {
+                        window.grab().save(parser.value(screenshotWindow));
+                    }
+                    QApplication::exit(code);
                     return;
                 }
                 if (parser.isSet(toolpathDataLong)) {
@@ -4896,6 +5030,103 @@ int main(int argc, char** argv) {
                             window.grab().save(parser.value(screenshotWindow));
                         }
                         QApplication::exit(0);
+                        return;
+                    }
+                    if (parser.isSet(stockPositionTest)) {
+                        // The page is rebuilt after each change: let it, and find its widgets
+                        // again.
+                        const auto settle = [] {
+                            for (int i = 0; i < 50; ++i) {
+                                QApplication::processEvents();
+                                QThread::msleep(10);
+                            }
+                        };
+                        const auto combo = [&](const QString& name) {
+                            return window.findChild<QComboBox*>(name);
+                        };
+                        const auto choose = [&](const QString& name, int data) {
+                            QComboBox* box = combo(name);
+                            const int i = box ? box->findData(data) : -1;
+                            if (i >= 0) {
+                                box->setCurrentIndex(i);
+                                settle();
+                            }
+                            return i >= 0;
+                        };
+                        const auto stock = [&] {
+                            return MainWindowProbe(window)
+                                .document()
+                                ->project()
+                                .setups.front()
+                                .stock;
+                        };
+                        const auto shape = [&] {
+                            const auto& doc = *MainWindowProbe(window).document();
+                            return doc.stockShape(doc.project().setups.front().id);
+                        };
+                        const auto rows = [&] {
+                            QString out;
+                            for (const char* a : {"X", "Y", "Z"}) {
+                                out += combo(QStringLiteral("setupStockFrom") + QLatin1String(a))
+                                           ? QLatin1String(a)
+                                           : QLatin1String("-");
+                            }
+                            return out;
+                        };
+                        bool allOk = true;
+                        const auto check = [&](const char* what, bool good) {
+                            std::printf("stock position: %s: %s\n", what, good ? "ok" : "WRONG");
+                            std::fflush(stdout);
+                            allOk = allOk && good;
+                        };
+                        namespace doc = ocam::document;
+                        check("no position offset from the part", rows() == QStringLiteral("---"));
+                        const auto before = shape();
+                        check("fixed box", choose(QStringLiteral("setupStockSize"),
+                                                  static_cast<int>(doc::StockSize::Fixed)) &&
+                                               stock().size == doc::StockSize::Fixed &&
+                                               rows() == QStringLiteral("XYZ"));
+                        auto* fromX = combo(QStringLiteral("setupStockFromX"));
+                        check("Centre, From left, From right",
+                              fromX && fromX->count() == 3 &&
+                                  fromX->currentData().toInt() ==
+                                      static_cast<int>(doc::StockSide::Centre) &&
+                                  fromX->itemText(1).startsWith(QStringLiteral("From left")) &&
+                                  fromX->itemText(2).startsWith(QStringLiteral("From right")));
+                        check("stays where it was",
+                              before && shape() &&
+                                  (shape()->box.min - before->box.min).norm() < 1e-9);
+                        check("from the left, where it was",
+                              choose(QStringLiteral("setupStockFromX"),
+                                     static_cast<int>(doc::StockSide::Min)) &&
+                                  stock().position[0].side == doc::StockSide::Min &&
+                                  std::abs(stock().position[0].offset - 1.0) < 1e-9 && shape() &&
+                                  (shape()->box.min - before->box.min).norm() < 1e-9);
+                        if (auto* offset = window.findChild<ocam::gui::LengthSpinBox*>(
+                                QStringLiteral("setupStockOffsetX"))) {
+                            offset->setMm(2.0);
+                            settle();
+                        }
+                        // The part's left side at X 0: the stock's 2 left of it.
+                        check("2 from the left",
+                              shape() && std::abs(shape()->box.min.x() + 2.0) < 1e-9);
+                        auto* around =
+                            window.findChild<QLabel*>(QStringLiteral("setupStockAroundX"));
+                        std::printf("beyond the part along X: %s\n",
+                                    around ? around->text().toUtf8().constData() : "(none)");
+                        check("beyond the part shown",
+                              around && around->text().contains(QStringLiteral("left")) &&
+                                  around->text().startsWith(QStringLiteral("2")));
+                        check("cylinder: along its axis only",
+                              choose(QStringLiteral("setupStockShape"),
+                                     static_cast<int>(doc::StockKind::Cylinder)) &&
+                                  stock().kind == doc::StockKind::Cylinder &&
+                                  rows() == QStringLiteral("--Z"));
+                        check("offset from the part: none",
+                              choose(QStringLiteral("setupStockSize"),
+                                     static_cast<int>(doc::StockSize::OffsetFromPart)) &&
+                                  rows() == QStringLiteral("---"));
+                        QApplication::exit(allOk ? 0 : 9);
                         return;
                     }
                     if (parser.isSet(wheelTest)) {

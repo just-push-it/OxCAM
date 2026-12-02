@@ -72,6 +72,8 @@ void UpdateCheck::checkNow() {
         return;
     }
     busy_ = true;
+    // Every attempt counts towards the daily check, so a failing one is not retried at each start.
+    QSettings().setValue(kLastCheckKey, QDateTime::currentDateTimeUtc());
     QNetworkRequest request{QUrl(QString::fromLatin1(kLatestApi))};
     request.setRawHeader("Accept", "application/vnd.github+json");
     request.setHeader(QNetworkRequest::UserAgentHeader,
@@ -103,7 +105,6 @@ void UpdateCheck::checkNow() {
         const Release newest{QString::fromStdString(release->version),
                              QString::fromStdString(release->url)};
         QSettings settings;
-        settings.setValue(kLastCheckKey, QDateTime::currentDateTimeUtc());
         settings.setValue(kVersionKey, newest.version);
         settings.setValue(kUrlKey, newest.url);
         if (isNewerRelease(release->version, kVersionString)) {

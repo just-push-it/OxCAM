@@ -20,8 +20,6 @@
 
 namespace ocam::document {
 
-/// Version 2: the hole operations' depths (drilling's and boring's "hole_depth", tapping's and
-/// thread milling's "thread_depth") are their Bottom height, measured per hole.
 inline constexpr int kProjectVersion = 2;
 const FormatSpec& projectFormat();
 const SchemaValidator& projectSchema();

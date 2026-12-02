@@ -6,6 +6,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### UX Improvements
+
+- A setup's stock can be a model of the project (a casting, a forging, a blank machined
+  elsewhere): the simulation and the toolpaths start from it, and a later setup with stock from
+  an earlier setup carries on from what was left of it. Project files are now version 2
+- Models can be placed against each other: align picked faces, edges or corners (with an
+  offset), turn by 90° or a typed angle, or put a side at an offset from another model's side.
+  The rotation shows and edits as numbers
 - OxCAM tells you when a newer release is out: it asks GitHub at startup, at most once a day
   (turn it off in Edit > Preferences), and Help > Check for Updates asks at any time
 - The start hub's "What's new" shows this changelog's section of the running version
@@ -28,6 +36,10 @@ every program.
 - Added a light / dark / system theme preference
 - Added toolbar buttons for toolpath display (all, selected, hidden)
 - F5 with an operation selected opens the simulation at that operation
+- Fixed size stock is positioned from its centre or a side (left/right, front/back, top/bottom;
+  a cylinder's or tube's ends) by an offset from the same side of the part, instead of Base
+  X/Y/Z, and the setup page shows the stock beyond the part on each side. Projects with Base
+  X/Y/Z open with the stock where it was
 
 ### Toolpath Changes
 

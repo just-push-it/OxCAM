@@ -364,13 +364,17 @@ TEST_CASE("box stock by size, centred on the part, nudged", "[document][wcs][sto
         st.kind = StockKind::Box;
         st.size = StockSize::Fixed;
         st.boxSize = Vec3(110, 70, 40);
-        st.shift = Vec3::Zero();
+        st.position = {};
     });
     geom3d::Aabb3 b = doc.stockShape(id)->bounds();
     CHECK(near(b.min, Vec3(-5, -5, -5)));
     CHECK(near(b.max, Vec3(105, 65, 35)));
     // Nudged: more stock on top, the part's bottom 1 mm up from the stock's.
-    doc.modify("nudge", [&](Project& p) { p.findSetup(id)->stock.shift = Vec3(2, 0, 4); });
+    doc.modify("nudge", [&](Project& p) {
+        Stock& st = p.findSetup(id)->stock;
+        st.position[0] = {StockSide::Centre, 2.0};
+        st.position[2] = {StockSide::Min, 1.0};
+    });
     b = doc.stockShape(id)->bounds();
     CHECK(near(b.min, Vec3(-3, -5, -1)));
     CHECK(near(b.max, Vec3(107, 65, 39)));
