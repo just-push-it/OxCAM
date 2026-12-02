@@ -636,6 +636,13 @@ add_test(NAME gui.smoke_test_workholding_origin
             --smoke-test ${OCAM_FIXTURE_DIR}/vise_origin_project.ocam --select-setup
             --screenshot-window ${PROJECT_BINARY_DIR}/vise_origin_project.png)
 set_tests_properties(gui.smoke_test_workholding_origin PROPERTIES LABELS gui TIMEOUT 120)
+# A model as a setup's stock, then placed against the part on its page (DL-0095).
+add_test(NAME gui.model_stock
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-model_stock
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --model-stock-test ${OCAM_FIXTURE_DIR}/block_pocket.step
+            --screenshot-window ${PROJECT_BINARY_DIR}/model_stock.png)
+set_tests_properties(gui.model_stock PROPERTIES LABELS gui TIMEOUT 120)
 # The WCS origin picked in the view: a face of the part, shown on the setup page.
 add_test(NAME gui.wcs_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings

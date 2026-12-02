@@ -18,6 +18,7 @@
 #include <ocam/cad/Features.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/LatheMachine.hpp>
+#include <ocam/document/ModelPlacement.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Probing.hpp>
 #include <ocam/document/Wcs.hpp>
@@ -248,6 +249,7 @@ bool PropertyPanel::applyWcsPick(const ViewPick& pick) {
 
 void PropertyPanel::cancelPick() {
     stopWcsPick();
+    stopAlignPick();
     stopGeometryPick();
     emit vertexPickingRequested(false);
     if (pending_) {
@@ -263,6 +265,15 @@ void PropertyPanel::refreshLater() {
 }
 
 void PropertyPanel::viewSelectionChanged(bool individual) {
+    if (alignPick_ && doc_) {
+        // A face, edge or vertex of the model being placed, then one of another model.
+        for (const ViewPick& pick : viewPicks_ ? viewPicks_() : std::vector<ViewPick>{}) {
+            if (applyAlignPick(pick)) {
+                return;
+            }
+        }
+        return;
+    }
     if (wcsPick_ && doc_) {
         // A face, edge or vertex for the WCS: the first one on the part, a fixture or the
         // workholding finishes it; anything else keeps it waiting.
@@ -742,56 +753,26 @@ void PropertyPanel::buildModel(const document::ModelEntry& model) {
     source->setTextInteractionFlags(Qt::TextSelectableByMouse);
     form->addRow(tr("Imported from"), source);
 
-    const char* axes[] = {"X", "Y", "Z"};
-    for (int a = 0; a < 3; ++a) {
-        auto* spin = new LengthSpinBox(model.placement.origin[a], unit_);
-        connect(spin, &LengthSpinBox::mmChanged, this, [this, id, a](double v) {
-            commit("Move model", [&](Project& pr) {
-                for (auto& m : pr.models) {
-                    if (m.id == id) {
-                        m.placement.origin[a] = v;
-                    }
-                }
-            });
-        });
-        form->addRow(tr("Placement %1").arg(QLatin1String(axes[a])), spin);
-    }
-    // Quarter turns about the model's centre (lining up a vendor's vise or clamp model).
-    auto* turns = new QHBoxLayout;
-    for (int a = 0; a < 3; ++a) {
-        auto* turn = new QPushButton(tr("%1 +90°").arg(QLatin1String(axes[a])));
-        turn->setToolTip(tr("Turns the model a quarter turn about the project %1 axis, around its "
-                            "centre")
-                             .arg(QLatin1String(axes[a])));
-        connect(turn, &QPushButton::clicked, this, [this, id, a] {
-            const auto bounds = doc_->modelBounds(id);
-            if (!bounds) {
-                return;
-            }
-            const Vec3 centre = bounds->center();
-            const Mat3 q = Eigen::AngleAxisd(kPi / 2.0, Vec3::Unit(a)).toRotationMatrix();
-            commit("Turn model", [&](Project& pr) {
-                for (auto& m : pr.models) {
-                    if (m.id == id) {
-                        m.placement.origin = centre + q * (m.placement.origin - centre);
-                        m.placement.xAxis = q * m.placement.xAxis;
-                        m.placement.zAxis = q * m.placement.zAxis;
-                    }
-                }
-            });
-        });
-        turns->addWidget(turn);
-    }
-    form->addRow(tr("Turn"), turns);
+    buildModelPlacement(form, model);
 
     QStringList fixtureOf;
+    QStringList stockOf;
     for (const auto& s : doc_->project().setups) {
         if (std::find(s.fixtures.begin(), s.fixtures.end(), id) != s.fixtures.end()) {
             fixtureOf << qs(s.name);
         }
+        if (s.stock.kind == StockKind::Model && s.stock.model == id) {
+            stockOf << qs(s.name);
+        }
     }
     if (!fixtureOf.isEmpty()) {
         form->addRow(tr("Fixture in"), new QLabel(fixtureOf.join(QStringLiteral(", "))));
+    }
+    if (!stockOf.isEmpty()) {
+        auto* label = new QLabel(stockOf.join(QStringLiteral(", ")));
+        label->setToolTip(tr("The stock of these setups: not machined, the toolpaths and the "
+                             "simulation start from it"));
+        form->addRow(tr("Stock of"), label);
     }
 
     if (const cad::Model* cadModel = doc_->model(id)) {
@@ -814,6 +795,251 @@ void PropertyPanel::buildModel(const document::ModelEntry& model) {
     } else {
         form->addRow(QString(), new QLabel(tr("Geometry not loaded.")));
     }
+}
+
+void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::ModelEntry& model) {
+    const Uuid id = model.id;
+    const char* axes[] = {"X", "Y", "Z"};
+    auto place = [this, id](const std::string& label, const document::Frame& placement) {
+        commit(label, [&](Project& pr) {
+            for (auto& m : pr.models) {
+                if (m.id == id) {
+                    m.placement = placement;
+                }
+            }
+        });
+    };
+    // The placement as numbers (DL-0095): its origin and its turns about X, then Y, then Z.
+    for (int a = 0; a < 3; ++a) {
+        auto* spin = new LengthSpinBox(model.placement.origin[a], unit_);
+        spin->setObjectName(QStringLiteral("modelOrigin") + QLatin1String(axes[a]));
+        connect(spin, &LengthSpinBox::mmChanged, this, [this, id, a](double v) {
+            commit("Move model", [&](Project& pr) {
+                for (auto& m : pr.models) {
+                    if (m.id == id) {
+                        m.placement.origin[a] = v;
+                    }
+                }
+            });
+        });
+        form->addRow(tr("Placement %1").arg(QLatin1String(axes[a])), spin);
+    }
+    Vec3 angles = Vec3::Zero();
+    try {
+        angles = document::placementAngles(model.placement);
+    } catch (const Error&) {
+        // a degenerate placement: shown as no turn, typing a turn sets it right
+    }
+    for (int a = 0; a < 3; ++a) {
+        auto* spin = new QDoubleSpinBox;
+        spin->setObjectName(QStringLiteral("modelAngle") + QLatin1String(axes[a]));
+        spin->setRange(-360.0, 360.0);
+        spin->setDecimals(3);
+        spin->setSuffix(QStringLiteral("°"));
+        spin->setKeyboardTracking(false);
+        spin->setValue(radToDeg(angles[a]));
+        spin->setToolTip(tr("The model's turn about the project %1 axis, about its origin (the "
+                            "turns apply about X, then Y, then Z)")
+                             .arg(QLatin1String(axes[a])));
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [this, id, a, place](double degrees) {
+            const document::ModelEntry* m = doc_->project().findModel(id);
+            if (!m) {
+                return;
+            }
+            Vec3 now = Vec3::Zero();
+            try {
+                now = document::placementAngles(m->placement);
+            } catch (const Error&) {
+            }
+            now[a] = degToRad(degrees);
+            place("Turn model", document::withPlacementAngles(m->placement, now));
+        });
+        form->addRow(tr("Rotation %1").arg(QLatin1String(axes[a])), spin);
+    }
+    // Turns about the project axes through the model's centre: 90° or a typed angle.
+    auto* turns = new QHBoxLayout;
+    auto* angle = new QDoubleSpinBox;
+    angle->setObjectName(QStringLiteral("modelTurnAngle"));
+    angle->setRange(-360.0, 360.0);
+    angle->setDecimals(3);
+    angle->setSuffix(QStringLiteral("°"));
+    angle->setValue(turnAngle_);
+    angle->setToolTip(tr("The angle the buttons beside turn the model by"));
+    connect(angle, &QDoubleSpinBox::valueChanged, this, [this](double v) { turnAngle_ = v; });
+    turns->addWidget(angle);
+    for (int a = 0; a < 3; ++a) {
+        auto* turn = new QPushButton(tr("About %1").arg(QLatin1String(axes[a])));
+        turn->setObjectName(QStringLiteral("modelTurn") + QLatin1String(axes[a]));
+        turn->setToolTip(tr("Turns the model by the angle about the project %1 axis, around its "
+                            "centre")
+                             .arg(QLatin1String(axes[a])));
+        connect(turn, &QPushButton::clicked, this, [this, id, a, place] {
+            const auto bounds = doc_->modelBounds(id);
+            const document::ModelEntry* m = doc_->project().findModel(id);
+            if (!bounds || !m) {
+                return;
+            }
+            place("Turn model", document::rotatedPlacement(m->placement, Vec3::Unit(a),
+                                                           degToRad(turnAngle_), bounds->center()));
+        });
+        turns->addWidget(turn);
+    }
+    form->addRow(tr("Turn"), turns);
+
+    // Against another model: align picked faces, edges or corners, or a side at an offset.
+    const Project& p = doc_->project();
+    if (p.models.size() < 2) {
+        return;
+    }
+    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Place against another model"))));
+    auto* alignRow = new QHBoxLayout;
+    auto* align = new QPushButton(tr("Align…"));
+    align->setObjectName(QStringLiteral("modelAlign"));
+    align->setCheckable(true);
+    align->setChecked(alignPick_ && alignPick_->model == id);
+    align->setToolTip(tr("Click a face, edge or corner of this model, then one of another model: "
+                         "this model turns and moves so that they coincide (faces against each "
+                         "other), then moves on by the offset"));
+    connect(align, &QPushButton::clicked, this, [this, id] { startAlignPick(id); });
+    alignRow->addWidget(align);
+    auto* alignOffset = new LengthSpinBox(alignOffset_, unit_);
+    alignOffset->setObjectName(QStringLiteral("modelAlignOffset"));
+    alignOffset->setToolTip(tr("How far the model stays off the other one's face, along its "
+                               "normal"));
+    connect(alignOffset, &LengthSpinBox::mmChanged, this, [this](double v) { alignOffset_ = v; });
+    alignRow->addWidget(alignOffset);
+    auto* flush = new QCheckBox(tr("Flush"));
+    flush->setObjectName(QStringLiteral("modelAlignFlush"));
+    flush->setChecked(alignFlip_);
+    flush->setToolTip(tr("Faces point the same way instead of against each other; edges run the "
+                         "other way round"));
+    connect(flush, &QCheckBox::toggled, this, [this](bool on) { alignFlip_ = on; });
+    alignRow->addWidget(flush);
+    form->addRow(tr("Align"), alignRow);
+
+    auto* other = new QComboBox;
+    other->setObjectName(QStringLiteral("modelOffsetFrom"));
+    for (const auto& m : p.models) {
+        if (m.id != id) {
+            other->addItem(qs(m.name), qs(m.id.toString()));
+        }
+    }
+    if (sideOffset_.other) {
+        other->setCurrentIndex(std::max(0, other->findData(qs(sideOffset_.other->toString()))));
+    }
+    sideOffset_.other = Uuid::parse(ss(other->currentData().toString()));
+    connect(other, &QComboBox::currentIndexChanged, this, [this, other] {
+        sideOffset_.other = Uuid::parse(ss(other->currentData().toString()));
+    });
+    form->addRow(tr("Offset from"), other);
+    auto* sideRow = new QHBoxLayout;
+    auto* axis = new QComboBox;
+    axis->setObjectName(QStringLiteral("modelOffsetAxis"));
+    for (int a = 0; a < 3; ++a) {
+        axis->addItem(QLatin1String(axes[a]), a);
+    }
+    axis->setCurrentIndex(std::clamp(sideOffset_.axis, 0, 2));
+    connect(axis, &QComboBox::currentIndexChanged, this,
+            [this, axis] { sideOffset_.axis = axis->currentData().toInt(); });
+    sideRow->addWidget(axis);
+    auto* side = new QComboBox;
+    side->setObjectName(QStringLiteral("modelOffsetSide"));
+    side->addItem(tr("− side"), static_cast<int>(document::BoxSide::Min));
+    side->addItem(tr("Middle"), static_cast<int>(document::BoxSide::Middle));
+    side->addItem(tr("+ side"), static_cast<int>(document::BoxSide::Max));
+    side->setCurrentIndex(side->findData(static_cast<int>(sideOffset_.side)));
+    connect(side, &QComboBox::currentIndexChanged, this, [this, side] {
+        sideOffset_.side = static_cast<document::BoxSide>(side->currentData().toInt());
+    });
+    sideRow->addWidget(side);
+    auto* distance = new LengthSpinBox(sideOffset_.offset, unit_);
+    distance->setObjectName(QStringLiteral("modelOffsetDistance"));
+    distance->setToolTip(tr("From the other model's side: outwards for the − and + sides, along "
+                            "the axis for the middle"));
+    connect(distance, &LengthSpinBox::mmChanged, this,
+            [this](double v) { sideOffset_.offset = v; });
+    sideRow->addWidget(distance);
+    auto* apply = new QPushButton(tr("Apply"));
+    apply->setObjectName(QStringLiteral("modelOffsetApply"));
+    apply->setToolTip(tr("Moves the model along the axis only, so that its side is at the other "
+                         "model's same side plus the offset"));
+    connect(apply, &QPushButton::clicked, this, [this, id, place] {
+        const document::ModelEntry* m = doc_->project().findModel(id);
+        const auto mine = doc_->modelBounds(id);
+        const auto theirs =
+            sideOffset_.other ? doc_->modelBounds(*sideOffset_.other) : std::nullopt;
+        if (!m || !mine || !theirs) {
+            emit pickPrompt(tr("The models' sizes are not known: are they loaded?"));
+            return;
+        }
+        place("Place model",
+              document::offsetFromSide(m->placement, *mine, *theirs, sideOffset_.axis,
+                                       sideOffset_.side, sideOffset_.offset));
+    });
+    sideRow->addWidget(apply);
+    form->addRow(tr("Side"), sideRow);
+}
+
+void PropertyPanel::startAlignPick(const Uuid& modelId) {
+    if (alignPick_ && alignPick_->model == modelId) {
+        cancelPick(); // the button again: stop waiting
+        return;
+    }
+    cancelPick();
+    alignPick_ = AlignPick{modelId, std::nullopt};
+    emit vertexPickingRequested(true);
+    const document::ModelEntry* entry = doc_->project().findModel(modelId);
+    emit pickPrompt(tr("Click the face, edge or corner of '%1' to align (Esc cancels)")
+                        .arg(entry ? qs(entry->name) : QString()));
+    refreshLater(); // shows the button as waiting
+}
+
+void PropertyPanel::stopAlignPick() {
+    if (alignPick_) {
+        alignPick_.reset();
+        emit vertexPickingRequested(false);
+        emit pickPrompt(QString());
+        refreshLater();
+    }
+}
+
+bool PropertyPanel::applyAlignPick(const ViewPick& pick) {
+    // Only on project models (not on a workholding's parts).
+    const document::ModelEntry* entry = doc_->project().findModel(pick.model);
+    const cad::Model* model = entry ? doc_->model(pick.model) : nullptr;
+    if (!model) {
+        return false;
+    }
+    const document::ShapeRef ref{pick.model, pick.type, pick.index,
+                                 cad::signatureOf(*model, pick.type, pick.index)};
+    AlignPick& want = *alignPick_;
+    if (pick.model == want.model) {
+        // The feature of the model being placed (picked again: the new one).
+        want.moving = ref;
+        emit pickPrompt(tr("Now click the face, edge or corner of another model to align it "
+                           "with (Esc cancels)"));
+        return true;
+    }
+    if (!want.moving) {
+        return false; // first a feature of the model being placed
+    }
+    const Uuid id = want.model;
+    try {
+        const document::Frame placed =
+            document::alignModel(*doc_, *want.moving, ref, alignOffset_, alignFlip_);
+        stopAlignPick();
+        commit("Align model", [&](Project& p) {
+            for (auto& m : p.models) {
+                if (m.id == id) {
+                    m.placement = placed;
+                }
+            }
+        });
+    } catch (const Error& e) {
+        stopAlignPick();
+        emit pickPrompt(QString::fromUtf8(e.what()));
+    }
+    return true;
 }
 
 void PropertyPanel::buildTool(const tooling::Tool& tool) {
@@ -861,8 +1087,13 @@ void PropertyPanel::buildSetup(const Setup& setup) {
     form->addRow(tr("Name"), name);
 
     auto* model = new QComboBox;
+    model->setObjectName(QStringLiteral("setupModel"));
     model->addItem(tr("(none)"));
     for (const auto& m : p.models) {
+        // A stock model is never the part (it is what the part is machined out of).
+        if (m.id != setup.modelId && document::isStockModel(p, m.id)) {
+            continue;
+        }
         model->addItem(qs(m.name), qs(m.id.toString()));
     }
     model->setCurrentIndex(
@@ -1084,7 +1315,8 @@ void PropertyPanel::buildSetup(const Setup& setup) {
                           : tr("Fixtures (%1)").arg(static_cast<int>(setup.fixtures.size())),
                       false);
     for (const auto& m : p.models) {
-        if (setup.modelId == m.id) {
+        if (setup.modelId == m.id ||
+            (setup.stock.kind == StockKind::Model && setup.stock.model == m.id)) {
             continue;
         }
         auto* box = new QCheckBox(qs(m.name));
@@ -1141,9 +1373,8 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
     // A new shape or size: fixed stock starts as the stock now, where it is (the bore stays
     // as typed); stock from the part starts centred.
     auto reshape = [this, id](const std::string& label, StockKind kind, StockSize size) {
-        const auto seeded = size == StockSize::Fixed && kind != StockKind::FromSetup
-                                ? fixedStock(id, kind)
-                                : std::nullopt;
+        const bool sized = kind != StockKind::FromSetup && kind != StockKind::Model;
+        const auto seeded = size == StockSize::Fixed && sized ? fixedStock(id, kind) : std::nullopt;
         commit(label, [&](Project& pr) {
             if (Setup* s = pr.findSetup(id)) {
                 const bool sizeChanged = s->stock.size != size;
@@ -1168,6 +1399,12 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
     shape->addItem(tr("Cylinder"), static_cast<int>(StockKind::Cylinder));
     shape->addItem(tr("Tube"), static_cast<int>(StockKind::Tube));
     shape->addItem(tr("From earlier setup"), static_cast<int>(StockKind::FromSetup));
+    shape->addItem(tr("From model"), static_cast<int>(StockKind::Model));
+    shape->setItemData(shape->count() - 1,
+                       tr("A model of the project is the stock (a casting, a forging, a blank), "
+                          "where its placement puts it"),
+                       Qt::ToolTipRole);
+    shape->setObjectName(QStringLiteral("stockShape"));
     shape->setCurrentIndex(shape->findData(static_cast<int>(stock.kind)));
     connect(shape, &QComboBox::currentIndexChanged, this, [reshape, shape, size = stock.size] {
         reshape("Change stock shape", static_cast<StockKind>(shape->currentData().toInt()), size);
@@ -1191,6 +1428,27 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
             edit("Change stock source", [&](document::Stock& st) { st.sourceSetup = sid; });
         });
         form->addRow(tr("Source setup"), source);
+    } else if (stock.kind == StockKind::Model) {
+        // Any model but the part and the fixtures; its placement (on the model's page) puts it.
+        auto* model = new QComboBox;
+        model->setObjectName(QStringLiteral("stockModel"));
+        model->addItem(tr("(choose)"));
+        for (const auto& m : p.models) {
+            if (m.id == setup.modelId || std::find(setup.fixtures.begin(), setup.fixtures.end(),
+                                                   m.id) != setup.fixtures.end()) {
+                continue;
+            }
+            model->addItem(qs(m.name), qs(m.id.toString()));
+        }
+        model->setCurrentIndex(
+            stock.model ? std::max(0, model->findData(qs(stock.model->toString()))) : 0);
+        model->setToolTip(tr("The model that is the stock. It is not machined; place it against "
+                             "the part on its model page"));
+        connect(model, &QComboBox::currentIndexChanged, this, [edit, model] {
+            const auto mid = Uuid::parse(ss(model->currentData().toString()));
+            edit("Change stock model", [&](document::Stock& st) { st.model = mid; });
+        });
+        form->addRow(tr("Stock model"), model);
     } else {
         const bool round = stock.kind != StockKind::Box;
         auto* size = new QComboBox;
@@ -1290,11 +1548,13 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                                                            formatLength(extent.y(), unit_, false),
                                                            formatLength(extent.z(), unit_))));
     } else {
-        auto* warn = new QLabel(stock.kind == StockKind::Tube
-                                    ? tr("Stock cannot be resolved with these settings: the "
-                                         "tube's inner diameter must be above 0 and smaller "
-                                         "than its outer diameter.")
-                                    : tr("Stock cannot be resolved with these settings."));
+        auto* warn = new QLabel(
+            stock.kind == StockKind::Tube
+                ? tr("Stock cannot be resolved with these settings: the tube's inner diameter "
+                     "must be above 0 and smaller than its outer diameter.")
+            : stock.kind == StockKind::Model
+                ? tr("Choose the model that is the stock (not the part, not a fixture).")
+                : tr("Stock cannot be resolved with these settings."));
         warn->setWordWrap(true);
         warn->setStyleSheet(QStringLiteral("color: #c0392b;"));
         form->addRow(QString(), warn);
@@ -2406,6 +2666,10 @@ void PropertyPanel::buildStartPoint(QFormLayout* form, const document::Operation
 
 bool PropertyPanel::accepts(const document::Operation& op, const Setup& setup,
                             const document::ShapeRef& ref) const {
+    // Nothing on the stock model: it is not the part (DL-0095).
+    if (const auto stock = doc_->stockShape(setup.id); stock && stock->model == ref.modelId) {
+        return false;
+    }
     const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
     const strategies::GeometryUse use = info ? info->geometry : strategies::GeometryUse::Faces;
     switch (ref.type) {

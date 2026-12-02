@@ -60,6 +60,9 @@ public:
         bool selectable = true;
         /// Its own colour, 0xRRGGBB (workholding parts, highlighted parts in an editor).
         std::optional<std::uint32_t> colour;
+        /// The setup's stock (a stock model, DL-0095): drawn see-through in the stock colour, not
+        /// as a part, and hidden while simulating (the simulated stock takes its place).
+        bool stock = false;
     };
 
     /// Shows exactly these models (incremental: unchanged models are not re-displayed). The
@@ -257,6 +260,7 @@ private:
         bool fixture = false;
         bool selectable = true;
         std::optional<std::uint32_t> colour;
+        bool stock = false;
     };
     std::map<Uuid, Shown> shown_;
     struct ShownToolpath {
@@ -277,6 +281,7 @@ private:
     bool simActive_ = false;
     bool modelsHidden_ = false;
     bool fixturesHidden_ = false;
+    bool stockModelsHidden_ = false; ///< Stock models are hidden (while simulating).
     std::optional<Vec3> lastPick_;
     bool toolpathsHidden_ = false;
     std::vector<std::shared_ptr<const sim::DisplayMesh>> simMeshes_;
@@ -295,6 +300,8 @@ private:
     void applyModelVisibility();
     bool modelsGhosted_ = false; ///< Models drawn see-through over the simulated stock.
     static constexpr double kGhostTransparency = 0.6;
+    /// A stock model, as the stock overlay of other stock shapes (setStock).
+    static constexpr double kStockModelTransparency = 0.75;
     /// Draws a (non-fixture) model see-through over the stock, or as usual, as modelsGhosted_.
     void ghostModel(const occ::handle<AIS_InteractiveObject>& ais);
     bool vertexPicking_ = false;

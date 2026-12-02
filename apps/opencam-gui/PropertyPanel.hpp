@@ -9,6 +9,7 @@
 #include "ProjectTree.hpp"
 
 #include <ocam/document/Document.hpp>
+#include <ocam/document/ModelPlacement.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/strategies/Common.hpp>
 
@@ -64,7 +65,9 @@ public:
     void viewSelectionChanged(bool individual = false);
     /// Stops waiting for a pick.
     void cancelPick();
-    bool waitingForPick() const noexcept { return pending_.has_value() || wcsPick_.has_value(); }
+    bool waitingForPick() const noexcept {
+        return pending_.has_value() || wcsPick_.has_value() || alignPick_.has_value();
+    }
 
     /// What is wrong with an operation's toolpath: why it could not be generated, or its
     /// warnings. Shown in a box at the top of the operation's page.
@@ -188,6 +191,32 @@ private:
     /// Applies a pick in the view to the WCS pick waiting for it; false when it is not on the
     /// part, a fixture or the workholding.
     bool applyWcsPick(const ViewPick& pick);
+    /// The model page's placement rows (DL-0095): origin and turns as numbers, turns about the
+    /// project axes, and placing it against another model.
+    void buildModelPlacement(QFormLayout* form, const document::ModelEntry& model);
+    /// Aligning a model with another (DL-0095): a face, edge or vertex of the model, then one of
+    /// another model, picked in the view.
+    struct AlignPick {
+        Uuid model;
+        std::optional<document::ShapeRef> moving; ///< Picked on `model`.
+    };
+    std::optional<AlignPick> alignPick_;
+    void startAlignPick(const Uuid& modelId);
+    void stopAlignPick();
+    /// Applies a pick in the view to the alignment waiting for it; false when it is not one it
+    /// takes (not on a project model, or on another model before one on this).
+    bool applyAlignPick(const ViewPick& pick);
+    /// The model page's choices, kept while the page is rebuilt after each change.
+    double alignOffset_ = 0.0;
+    bool alignFlip_ = false;
+    double turnAngle_ = 90.0; ///< [deg]
+    struct SideOffset {
+        std::optional<Uuid> other;
+        int axis = 2;
+        document::BoxSide side = document::BoxSide::Max;
+        double offset = 0.0;
+    };
+    SideOffset sideOffset_;
     /// Speeds and feeds of the operation: the preset's values, changed for this operation.
     /// A transfer to the sub-spindle: where Z2 takes the part (ADR-0007).
     void buildTransferPickOff(QFormLayout* form, const document::Operation& op,

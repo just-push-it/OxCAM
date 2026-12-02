@@ -90,6 +90,8 @@
 //   --toolpath-data-expect <text>   with --toolpath-data-test: a move type that must be listed,
 //                                   or "refused" for an operation generation refuses
 //   --toolpath-data-long <png>      with --smoke-test: list a toolpath of 500000 moves
+//   --model-stock-test <step>       with --smoke-test: import <step> as the first setup's stock
+//                                   (setup page), turn it and offset it from the part (model page)
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
 //   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
@@ -967,6 +969,114 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
     return failed == 0 ? 0 : 6;
 }
 
+/// A child widget of the window by object name, of the pages shown now (not one being replaced).
+template <typename T> T* namedChild(QWidget& root, const QString& name) {
+    for (T* w : root.findChildren<T*>(name)) {
+        if (!w->isHidden()) {
+            return w;
+        }
+    }
+    return nullptr;
+}
+
+/// A model of the project as the first setup's stock, then placed against the part on its page
+/// (DL-0095; --model-stock-test). The exit code of the test: 0 when all hold, 14 otherwise.
+int modelStockTest(ocam::gui::MainWindow& window, const QString& step) {
+    using namespace ocam;
+    MainWindowProbe probe(window);
+    auto settle = [] {
+        for (int i = 0; i < 10; ++i) {
+            QApplication::processEvents();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+    };
+    int failed = 0;
+    auto check = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+        failed += ok ? 0 : 1;
+    };
+    const document::Document& doc = *probe.document();
+    if (doc.project().setups.empty() || !doc.project().setups.front().modelId) {
+        std::fprintf(stderr, "the project needs a setup with a part\n");
+        return 2;
+    }
+    const Uuid partId = *doc.project().setups.front().modelId;
+    const Uuid stockId = probe.importModel(step);
+    const QString stockData = QString::fromStdString(stockId.toString());
+    settle();
+
+    // The setup page: From model, then the model.
+    probe.selectFirstSetup();
+    settle();
+    auto* shape = namedChild<QComboBox>(window, QStringLiteral("stockShape"));
+    const int fromModel =
+        shape ? shape->findData(static_cast<int>(document::StockKind::Model)) : -1;
+    check(fromModel >= 0, "the stock shapes offer From model");
+    if (fromModel < 0) {
+        return 14;
+    }
+    shape->setCurrentIndex(fromModel);
+    settle();
+    auto* model = namedChild<QComboBox>(window, QStringLiteral("stockModel"));
+    const int at = model ? model->findData(stockData) : -1;
+    check(at >= 0, "the stock model list offers the imported model");
+    check(model && model->findData(QString::fromStdString(partId.toString())) < 0,
+          "the stock model list leaves the part out");
+    if (at < 0) {
+        return 14;
+    }
+    model->setCurrentIndex(at);
+    settle();
+    const document::Setup& setup = doc.project().setups.front();
+    check(setup.stock.kind == document::StockKind::Model && setup.stock.model == stockId,
+          "the setup's stock is the model");
+    const auto resolved = doc.stockShape(setup.id);
+    check(resolved && resolved->model == stockId, "the stock resolves to the model");
+    auto* part = namedChild<QComboBox>(window, QStringLiteral("setupModel"));
+    check(part && part->findData(stockData) < 0, "the part list leaves the stock model out");
+    check(OcctViewProbe(*probe.view()).showsAsStock(stockId), "the view shows it as stock");
+
+    // The model page: a turn typed as a number, then its top 2 mm above the part's.
+    probe.selectModel(stockId);
+    settle();
+    check(namedChild<QPushButton>(window, QStringLiteral("modelAlign")) != nullptr,
+          "the model page offers Align");
+    auto* angle = namedChild<QDoubleSpinBox>(window, QStringLiteral("modelAngleZ"));
+    check(angle != nullptr, "the model page shows its rotation");
+    if (angle) {
+        angle->setValue(90.0);
+        settle();
+        const document::ModelEntry* entry = doc.project().findModel(stockId);
+        check(entry && (entry->placement.normalized().xAxis - Vec3::UnitY()).norm() < 1e-9,
+              "a typed rotation turns the model");
+    }
+    auto* from = namedChild<QComboBox>(window, QStringLiteral("modelOffsetFrom"));
+    auto* axis = namedChild<QComboBox>(window, QStringLiteral("modelOffsetAxis"));
+    auto* side = namedChild<QComboBox>(window, QStringLiteral("modelOffsetSide"));
+    auto* distance = namedChild<gui::LengthSpinBox>(window, QStringLiteral("modelOffsetDistance"));
+    auto* apply = namedChild<QPushButton>(window, QStringLiteral("modelOffsetApply"));
+    check(from && axis && side && distance && apply, "the model page offers Offset from");
+    if (from && axis && side && distance && apply) {
+        from->setCurrentIndex(from->findData(QString::fromStdString(partId.toString())));
+        axis->setCurrentIndex(axis->findData(2));
+        side->setCurrentIndex(side->findData(static_cast<int>(document::BoxSide::Max)));
+        distance->setMm(2.0);
+        apply->click();
+        settle();
+        const auto stockBox = doc.modelBounds(stockId);
+        const auto partBox = doc.modelBounds(partId);
+        check(stockBox && partBox && std::abs(stockBox->max.z() - partBox->max.z() - 2.0) < 1e-6,
+              "its top is 2 mm above the part's");
+        // Still numbers on the page.
+        auto* z = namedChild<gui::LengthSpinBox>(window, QStringLiteral("modelOriginZ"));
+        const document::ModelEntry* entry = doc.project().findModel(stockId);
+        check(z && entry && std::abs(z->mm() - entry->placement.origin.z()) < 1e-3,
+              "the placement shows as numbers");
+    }
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 14;
+}
+
 /// A long toolpath, built here rather than generated: the window has to open and scroll in about
 /// the time of a short one. The exit code of the test.
 int toolpathDataLongTest(ocam::gui::MainWindow& window, const QString& png) {
@@ -1211,6 +1321,13 @@ int main(int argc, char** argv) {
                        "applied, 13 otherwise."),
         QStringLiteral("look"));
     parser.addOption(expectDark);
+    const QCommandLineOption modelStock(
+        QStringLiteral("model-stock-test"),
+        QStringLiteral("With --smoke-test of a project with a part: import <step>, make it the "
+                       "first setup's stock on the setup page, then turn it and put its top 2 mm "
+                       "above the part's on its page; exit 0 when all hold, 14 otherwise."),
+        QStringLiteral("step"));
+    parser.addOption(modelStock);
     const QCommandLineOption toolpathIssues(
         QStringLiteral("toolpath-issues-test"),
         QStringLiteral("With --select-operation, exit 0 when the box at the top of the operation's "
@@ -2951,6 +3068,14 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(projectView)) {
                     projectViewTest(window, parser.value(projectView));
+                    return;
+                }
+                if (parser.isSet(modelStock)) {
+                    const int code = modelStockTest(window, parser.value(modelStock));
+                    if (parser.isSet(screenshotWindow)) {
+                        window.grab().save(parser.value(screenshotWindow));
+                    }
+                    QApplication::exit(code);
                     return;
                 }
                 if (parser.isSet(toolpathDataLong)) {

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### UX Improvements
+
+- A setup's stock can be a model of the project (a casting, a forging, a blank machined
+  elsewhere): the simulation and the toolpaths start from it, and a later setup with stock from
+  an earlier setup carries on from what was left of it. Project files are now version 2
+- Models can be placed against each other: align picked faces, edges or corners (with an
+  offset), turn by 90° or a typed angle, or put a side at an offset from another model's side.
+  The rotation shows and edits as numbers
+
 ## 0.2.0
 
 Changes since [0.1.0](https://github.com/just-push-it/OxCAM/releases/tag/v0.1.0). Toolpaths in
