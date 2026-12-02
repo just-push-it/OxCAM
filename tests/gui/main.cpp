@@ -3114,8 +3114,14 @@ int main(int argc, char** argv) {
                         QApplication::exit(7);
                         return;
                     }
+                    std::vector<ocam::Uuid> before;
+                    for (const auto& s : MainWindowProbe(window).document()->project().setups) {
+                        for (const auto& op : s.operations) {
+                            before.push_back(op.id);
+                        }
+                    }
                     add->action->trigger();
-                    QTimer::singleShot(1000, &app, [&, at, sameZ, expected] {
+                    QTimer::singleShot(1000, &app, [&, at, sameZ, expected, before] {
                         showOperationTab(window, QStringLiteral("geometry"));
                         auto* sameSize =
                             window.findChild<QCheckBox*>(QStringLiteral("geometrySameSizeHoles"));
@@ -3143,13 +3149,15 @@ int main(int argc, char** argv) {
                         std::printf("picked: %s\n", picked.toUtf8().constData());
                         emit view->selectionChanged(picked);
                         QCoreApplication::processEvents();
-                        // The drilling operation's holes (added to a setup of its own when the
-                        // file opened has none selected).
-                        const auto drilled = [&]() -> std::optional<std::size_t> {
+                        // The holes of the drilling operation this check added (not of one the
+                        // file already had).
+                        const auto drilled = [&window, before]() -> std::optional<std::size_t> {
                             for (const auto& s :
                                  MainWindowProbe(window).document()->project().setups) {
                                 for (const auto& op : s.operations) {
-                                    if (op.type == "drill") {
+                                    if (op.type == "drill" &&
+                                        std::find(before.begin(), before.end(), op.id) ==
+                                            before.end()) {
                                         return op.geometry.size();
                                     }
                                 }
@@ -3168,8 +3176,10 @@ int main(int argc, char** argv) {
                             const int rows = list ? list->count() : -1;
                             std::printf("holes selected: %zu, rows: %d\n", holes, rows);
                             std::fflush(stdout);
-                            if (parser.isSet(screenshotWindow)) {
-                                window.grab().save(parser.value(screenshotWindow));
+                            if (parser.isSet(screenshotWindow) &&
+                                !window.grab().save(parser.value(screenshotWindow))) {
+                                QApplication::exit(4);
+                                return;
                             }
                             if (holes != expected || rows != static_cast<int>(holes)) {
                                 QApplication::exit(8);

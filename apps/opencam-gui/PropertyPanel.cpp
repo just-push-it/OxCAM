@@ -2339,6 +2339,7 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
                     fillProbeNominals(*doc_, pr, id);
                 }
             });
+            emit highlightShapes(already);
         } else {
             emit highlightShapes(op.geometry);
         }
