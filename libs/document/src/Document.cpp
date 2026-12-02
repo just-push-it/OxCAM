@@ -576,7 +576,10 @@ Uuid Document::addSetup(const std::optional<Uuid>& modelId) {
         setup.stock.kind = StockKind::Box;
         setup.stock.size = StockSize::Fixed;
         setup.stock.boxSize = Vec3(100, 100, 20); // X 0..100, Y 0..100, Z -20..0
-        setup.stock.shift = Vec3(50, 50, -10);
+        // Its left, front and top on the origin.
+        setup.stock.position = {StockPosition{StockSide::Min, 0.0},
+                                StockPosition{StockSide::Min, 0.0},
+                                StockPosition{StockSide::Max, 0.0}};
     }
     Project probe = project_;
     probe.setups.push_back(setup);

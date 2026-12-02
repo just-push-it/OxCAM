@@ -1115,6 +1115,16 @@ void PropertyPanel::buildSetup(const Setup& setup) {
     }
 }
 
+namespace {
+
+/// The sides of the stock along WCS X, Y and Z: at −axis, at +axis.
+constexpr const char* kStockSides[3][2] = {
+    {QT_TRANSLATE_NOOP("PropertyPanel", "left"), QT_TRANSLATE_NOOP("PropertyPanel", "right")},
+    {QT_TRANSLATE_NOOP("PropertyPanel", "front"), QT_TRANSLATE_NOOP("PropertyPanel", "back")},
+    {QT_TRANSLATE_NOOP("PropertyPanel", "bottom"), QT_TRANSLATE_NOOP("PropertyPanel", "top")}};
+
+} // namespace
+
 void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
     using document::StockSize;
     const Project& p = doc_->project();
@@ -1152,7 +1162,10 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                     s->stock = *seeded;
                     s->stock.innerDiameter = bore;
                 } else if (sizeChanged) {
-                    s->stock.shift = Vec3::Zero();
+                    // Placed from the part: no offsets (the sides stay for fixed stock again).
+                    for (document::StockPosition& at : s->stock.position) {
+                        at.offset = 0.0;
+                    }
                 }
                 s->stock.kind = kind;
                 s->stock.size = size;
@@ -1164,6 +1177,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
 
     form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Stock settings"))));
     auto* shape = new QComboBox;
+    shape->setObjectName(QStringLiteral("setupStockShape"));
     shape->addItem(tr("Box"), static_cast<int>(StockKind::Box));
     shape->addItem(tr("Cylinder"), static_cast<int>(StockKind::Cylinder));
     shape->addItem(tr("Tube"), static_cast<int>(StockKind::Tube));
@@ -1194,6 +1208,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
     } else {
         const bool round = stock.kind != StockKind::Box;
         auto* size = new QComboBox;
+        size->setObjectName(QStringLiteral("setupStockSize"));
         size->addItem(tr("Fixed"), static_cast<int>(StockSize::Fixed));
         if (setup.modelId || stock.size != StockSize::Fixed) {
             size->addItem(tr("Offset from part"), static_cast<int>(StockSize::OffsetFromPart));
@@ -1272,13 +1287,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                                         "(for example 1.11 to 1.25 with 0.25); the extra goes to "
                                         "both sides in X and Y and to the top. 0 = no rounding"));
         }
-        for (int a = 0; a < 3; ++a) {
-            stockLength(tr("Base %1").arg(QLatin1String(names[a])), shown.shift[a], -100000.0,
-                        [a](document::Stock& st, double v) { st.shift[a] = v; })
-                ->setToolTip(tr("Moves the stock along WCS %1 from centred on the part (0 = "
-                                "centred)")
-                                 .arg(QLatin1String(names[a])));
-        }
+        buildStockPosition(form, setup, shown, edit);
     }
 
     if (const auto resolved = doc_->stockShape(id)) {
@@ -1289,6 +1298,24 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                                                       .arg(formatLength(extent.x(), unit_, false),
                                                            formatLength(extent.y(), unit_, false),
                                                            formatLength(extent.z(), unit_))));
+        // Where the part ends up: the stock beyond the part's box on each side.
+        const auto around = document::stockAroundPart(
+            p, setup,
+            [this](const Uuid& m, const Mat3& axes) { return doc_->modelBounds(m, axes); },
+            [this](const Uuid& m, const Vec3& point, const Vec3& direction) {
+                return doc_->modelRadius(m, point, direction);
+            });
+        for (int a = 0; around && a < 3; ++a) {
+            const auto [below, above] = (*around)[static_cast<std::size_t>(a)];
+            auto* label = new QLabel(tr("%1 %2 · %3 %4")
+                                         .arg(formatLength(below, unit_), tr(kStockSides[a][0]),
+                                              formatLength(above, unit_), tr(kStockSides[a][1])));
+            label->setObjectName(QStringLiteral("setupStockAround") + QLatin1String(names[a]));
+            label->setToolTip(tr("The stock beyond the part's box along WCS %1, at each side "
+                                 "(negative: the part sticks out)")
+                                  .arg(QLatin1String(names[a])));
+            form->addRow(tr("Beyond part %1").arg(QLatin1String(names[a])), label);
+        }
     } else {
         auto* warn = new QLabel(stock.kind == StockKind::Tube
                                     ? tr("Stock cannot be resolved with these settings: the "
@@ -1298,6 +1325,81 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
         warn->setWordWrap(true);
         warn->setStyleSheet(QStringLiteral("color: #c0392b;"));
         form->addRow(QString(), warn);
+    }
+}
+
+void PropertyPanel::buildStockPosition(QFormLayout* form, const Setup& setup,
+                                       const document::Stock& shown, const StockEdit& edit) {
+    using document::StockPositionUse;
+    using document::StockSide;
+    const Uuid id = setup.id;
+    const char* names[] = {"X", "Y", "Z"};
+    for (int a = 0; a < 3; ++a) {
+        const auto use = document::stockPositionUse(shown, a);
+        if (use == StockPositionUse::None) {
+            continue;
+        }
+        const QString axis = QLatin1String(names[a]);
+        const document::StockPosition at = shown.position[static_cast<std::size_t>(a)];
+        auto* offset = new LengthSpinBox(at.offset, unit_, -100000.0);
+        offset->setObjectName(QStringLiteral("setupStockOffset") + axis);
+        connect(offset, &LengthSpinBox::mmChanged, this, [edit, a](double v) {
+            edit("Move stock",
+                 [&](document::Stock& st) { st.position[static_cast<std::size_t>(a)].offset = v; });
+        });
+        if (use == StockPositionUse::Shift) {
+            // Moved from where it is placed, by a file of an earlier version ("Base X"): shown
+            // until it is 0, so nothing moves the stock unseen.
+            offset->setToolTip(tr("Moves the stock along WCS %1 from where it is placed (from "
+                                  "an earlier version's Base %1). Set it to 0 to remove it")
+                                   .arg(axis));
+            form->addRow(tr("Moved along %1").arg(axis), offset);
+            continue;
+        }
+        const QString low = tr(kStockSides[a][0]);
+        const QString high = tr(kStockSides[a][1]);
+        auto* from = new QComboBox;
+        from->setObjectName(QStringLiteral("setupStockFrom") + axis);
+        from->addItem(tr("Centre"), static_cast<int>(StockSide::Centre));
+        from->addItem(tr("From %1 (−%2)").arg(low, axis), static_cast<int>(StockSide::Min));
+        from->addItem(tr("From %1 (+%2)").arg(high, axis), static_cast<int>(StockSide::Max));
+        from->setCurrentIndex(from->findData(static_cast<int>(at.side)));
+        from->setToolTip(tr("What the stock is placed from along WCS %1: its middle on the "
+                            "part's, or its %2 or %3 side from the part's")
+                             .arg(axis, low, high));
+        // Another reference keeps the stock where it is: the offset is measured again.
+        connect(from, &QComboBox::currentIndexChanged, this, [this, edit, from, id, a] {
+            const auto side = static_cast<StockSide>(from->currentData().toInt());
+            const auto boxes = sizedBox(id);
+            edit("Change stock position", [&](document::Stock& st) {
+                auto& to = st.position[static_cast<std::size_t>(a)];
+                to = boxes ? document::stockPositionFrom(side, boxes->first.min[a],
+                                                         boxes->first.max[a], boxes->second, a)
+                           : document::StockPosition{side, 0.0};
+            });
+        });
+        switch (at.side) {
+        case StockSide::Centre:
+            offset->setToolTip(tr("Moves the stock's middle along WCS +%1 from the part's "
+                                  "middle (0 = centred)")
+                                   .arg(axis));
+            break;
+        case StockSide::Min:
+        case StockSide::Max: {
+            const QString side = at.side == StockSide::Min ? low : high;
+            offset->setToolTip(tr("From the part's %1 side out to the stock's %1 side (0 = "
+                                  "flush; negative: the part sticks out)")
+                                   .arg(side));
+            break;
+        }
+        }
+        auto* row = new QWidget;
+        auto* line = new QHBoxLayout(row);
+        line->setContentsMargins(0, 0, 0, 0);
+        line->addWidget(from, 1);
+        line->addWidget(offset, 1);
+        const bool round = shown.kind != StockKind::Box;
+        form->addRow(round ? tr("Position along %1").arg(axis) : tr("Position %1").arg(axis), row);
     }
 }
 
@@ -1314,24 +1416,41 @@ std::optional<document::Stock> PropertyPanel::fixedStock(const Uuid& setupId,
     out.size = document::StockSize::Fixed;
     out.boxCorners.reset();
     out.cylinderPlacement.reset();
-    out.shift = sized->second; // the middle of its box, from the part's
-    if (kind == document::StockKind::Box) {
-        out.boxSize = sized->first;
-        return out;
-    }
-    const document::Frame f = s->wcs.normalized();
-    Mat3 axes;
-    axes << f.xAxis, f.yAxis(), f.zAxis;
-    if (shape->kind == document::StockShape::Kind::Cylinder) {
-        // The same bar on the nearest WCS axis.
-        (axes.transpose() * shape->axis).cwiseAbs().maxCoeff(&out.axis);
-        out.diameter = shape->diameter;
-        out.length = shape->length;
+    const auto& [box, part] = *sized;
+    const Vec3 size = box.size();
+    const bool round = kind != document::StockKind::Box;
+    if (!round) {
+        out.boxSize = size;
     } else {
-        // Round stock around the box: its corners on the circle.
-        const int k = std::clamp(out.axis, 0, 2);
-        out.diameter = std::hypot(sized->first[(k + 1) % 3], sized->first[(k + 2) % 3]);
-        out.length = sized->first[k];
+        const document::Frame f = s->wcs.normalized();
+        Mat3 axes;
+        axes << f.xAxis, f.yAxis(), f.zAxis;
+        if (shape->kind == document::StockShape::Kind::Cylinder) {
+            // The same bar on the nearest WCS axis.
+            (axes.transpose() * shape->axis).cwiseAbs().maxCoeff(&out.axis);
+            out.diameter = shape->diameter;
+            out.length = shape->length;
+        } else {
+            // Round stock around the box: its corners on the circle.
+            const int k = std::clamp(out.axis, 0, 2);
+            out.diameter = std::hypot(size[(k + 1) % 3], size[(k + 2) % 3]);
+            out.length = size[k];
+        }
+    }
+    // Where it is, from the same sides as before. Across a bar's axis there is no side: a bar
+    // stays where it is, a box becoming one is centred on the part.
+    const bool wasRound = shape->kind == document::StockShape::Kind::Cylinder;
+    for (int a = 0; a < 3; ++a) {
+        const auto i = static_cast<std::size_t>(a);
+        if (round && a != out.axis) {
+            out.position[i] = wasRound
+                                  ? document::stockPositionFrom(document::StockSide::Centre,
+                                                                box.min[a], box.max[a], part, a)
+                                  : document::StockPosition{};
+        } else {
+            out.position[i] = document::stockPositionFrom(s->stock.position[i].side, box.min[a],
+                                                          box.max[a], part, a);
+        }
     }
     return out;
 }
@@ -1630,25 +1749,27 @@ void PropertyPanel::buildWorkholding(QFormLayout* form, const Setup& setup) {
     }
 }
 
-std::optional<std::pair<Vec3, Vec3>> PropertyPanel::sizedBox(const Uuid& setupId) const {
+std::optional<std::pair<geom3d::Aabb3, geom3d::Aabb3>>
+PropertyPanel::sizedBox(const Uuid& setupId) const {
     const Setup* s = doc_ ? doc_->project().findSetup(setupId) : nullptr;
     if (!s) {
         return std::nullopt;
     }
     try {
         const geom3d::Aabb3 box = document::originBox(*doc_, *s, document::OriginFrom::StockBox);
-        Vec3 centre = Vec3::Zero();
+        geom3d::Aabb3 part; // the project origin without a model
+        part.extend(Vec3::Zero());
         if (s->modelId) {
             const document::Frame f = s->wcs.normalized();
             Mat3 axes;
             axes << f.xAxis, f.yAxis(), f.zAxis;
-            const auto part = doc_->modelBounds(*s->modelId, axes);
-            if (!part || part->isEmpty()) {
+            const auto bounds = doc_->modelBounds(*s->modelId, axes);
+            if (!bounds || bounds->isEmpty()) {
                 return std::nullopt;
             }
-            centre = part->center();
+            part = *bounds;
         }
-        return std::pair{Vec3(box.size()), Vec3(box.center() - centre)};
+        return std::pair{box, part};
     } catch (const Error&) {
         return std::nullopt;
     }

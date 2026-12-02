@@ -70,7 +70,11 @@ Json stockJson(const Stock& s) {
     j["offset_top"] = s.offsetTop;
     j["offset_bottom"] = s.offsetBottom;
     j["round_to"] = s.roundTo;
-    j["shift"] = vec(s.shift);
+    Json position = Json::array();
+    for (const StockPosition& at : s.position) {
+        position.push_back({{"side", std::string(toString(at.side))}, {"offset", at.offset}});
+    }
+    j["position"] = std::move(position);
     if (s.boxCorners) {
         j["box_min"] = vec((*s.boxCorners)[0]);
         j["box_max"] = vec((*s.boxCorners)[1]);
@@ -86,6 +90,16 @@ Stock stockFrom(const Json& j) {
     Stock s;
     auto v3 = [&](const char* key, const Vec3& def) {
         return j.contains(key) ? vecFrom(j.at(key)) : def;
+    };
+    // Files of earlier versions moved the stock from centred ("Base X/Y/Z"): the same position
+    // from the centre.
+    auto centredShift = [&](const char* key) {
+        if (j.contains(key)) {
+            const Vec3 shift = vecFrom(j.at(key));
+            for (int a = 0; a < 3; ++a) {
+                s.position[static_cast<std::size_t>(a)] = {StockSide::Centre, shift[a]};
+            }
+        }
     };
     s.offsetSide = j.value("offset_side", s.offsetSide);
     s.offsetTop = j.value("offset_top", s.offsetTop);
@@ -104,7 +118,19 @@ Stock stockFrom(const Json& j) {
         s.diameter = j.value("diameter", s.diameter);
         s.length = j.value("length", s.length);
         s.innerDiameter = j.value("inner_diameter", s.innerDiameter);
-        s.shift = v3("shift", s.shift);
+        if (const auto position = j.find("position"); position != j.end()) {
+            for (std::size_t a = 0; a < 3; ++a) {
+                const Json& at = position->at(a);
+                const std::string side = at.at("side").get<std::string>();
+                const auto parsed = parseStockSide(side);
+                if (!parsed) {
+                    throw Error(ErrorCode::Parse, "unknown stock side: " + side);
+                }
+                s.position[a] = {*parsed, at.at("offset").get<double>()};
+            }
+        } else {
+            centredShift("shift");
+        }
         if (j.contains("box_min") && j.contains("box_max")) {
             s.boxCorners = {vecFrom(j.at("box_min")), vecFrom(j.at("box_max"))};
         }
@@ -122,7 +148,7 @@ Stock stockFrom(const Json& j) {
         s.kind = StockKind::Box;
         s.size = StockSize::Fixed;
         s.boxSize = v3("box_size", s.boxSize);
-        s.shift = v3("box_shift", s.shift);
+        centredShift("box_shift");
         if (!(s.boxSize.array() > 0.0).any()) {
             s.boxCorners = {v3("box_min", Vec3::Zero()), v3("box_max", Vec3::Zero())};
         }

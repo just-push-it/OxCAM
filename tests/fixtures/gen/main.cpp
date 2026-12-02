@@ -2088,7 +2088,10 @@ int main(int argc, char** argv) {
             s.stock.kind = document::StockKind::Cylinder;
             s.stock.size = document::StockSize::Fixed;
             s.stock.axis = 0;
-            s.stock.shift = rotaryShift;
+            for (int a = 0; a < 3; ++a) {
+                s.stock.position[static_cast<std::size_t>(a)] = {document::StockSide::Centre,
+                                                                 rotaryShift[a]};
+            }
             s.stock.diameter = kDiameter;
             s.stock.length = kLength;
             s.clearanceHeight = kDiameter / 2 + 10;

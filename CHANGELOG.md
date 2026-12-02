@@ -18,6 +18,10 @@ every program.
 - Added a light / dark / system theme preference
 - Added toolbar buttons for toolpath display (all, selected, hidden)
 - F5 with an operation selected opens the simulation at that operation
+- Fixed size stock is positioned from its centre or a side (left/right, front/back, top/bottom;
+  a cylinder's or tube's ends) by an offset from the same side of the part, instead of Base
+  X/Y/Z, and the setup page shows the stock beyond the part on each side. Projects with Base
+  X/Y/Z open with the stock where it was
 
 ### Toolpath Changes
 
