@@ -88,7 +88,8 @@
             "items": { "type": "string" }
           },
           "min": { "type": "number" },
-          "max": { "type": "number" }
+          "max": { "type": "number" },
+          "holes": { "type": "boolean" }
         },
         "additionalProperties": false
       }

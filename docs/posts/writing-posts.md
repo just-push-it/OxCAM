@@ -73,6 +73,7 @@ Values the user sets per setup (the setup page) or per operation (the operation 
 | `type` | `"bool"`, `"number"`, `"choice"` or `"text"`. |
 | `default` | Required, and must fit the type. |
 | `scope` | `"program"` (default): `this.options`. `"operation"`: `op.options` in operation handlers. |
+| `holes` | Operation options: `true` (default) for every operation. `false`: the hole operations (drilling, tapping, boring, thread and back boring) do not offer it, and `op.options` has its default for them (a smoothing level, which canned cycles do not use). |
 | `choices` | Choice options: the values offered. |
 | `min`, `max` | Number options: the range. |
 
