@@ -27,6 +27,7 @@ constexpr std::pair<HeightRef, std::string_view> kHeightRefs[] = {
     {HeightRef::TopHeight, "top"},
     {HeightRef::Picked, "picked"},
     {HeightRef::HoleTop, "hole_top"},
+    {HeightRef::HoleBottom, "hole_bottom"},
 };
 } // namespace
 
@@ -44,6 +45,10 @@ bool usesTopAndBottom(std::string_view type) noexcept {
 bool isHoleOperation(std::string_view type) noexcept {
     return type == "drill" || type == "tap" || type == "threadmill" || type == "bore" ||
            type == "backbore";
+}
+
+bool usesHoleBottom(std::string_view type) noexcept {
+    return type == "drill" || type == "tap" || type == "threadmill" || type == "bore";
 }
 
 std::optional<Uuid> trailingBarPull(const Setup& setup) {
@@ -84,6 +89,8 @@ OperationHeights defaultHeights(const Operation& op) {
         h.bottom = {R::PartTop, 0.0, std::nullopt}; // faced down to the part's top
     } else if (op.type == "pocket2d" || op.type == "plunge_rough" || op.type == "contour2d") {
         h.bottom = {R::Geometry, 0.0, std::nullopt}; // down to the selected floor or outline
+    } else if (usesHoleBottom(op.type)) {
+        h.bottom = {R::HoleBottom, 0.0, std::nullopt}; // each hole as deep as it goes
     } else {
         h.bottom = {R::PartBottom, 0.0, std::nullopt};
     }

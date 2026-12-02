@@ -2540,8 +2540,7 @@ void PropertyPanel::stopGeometryPick() {
     }
 }
 
-void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& op,
-                                 const Setup& setup) {
+void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& op) {
     using document::HeightRef;
     using document::HeightSetting;
     const std::string& type = op.type;
@@ -2580,6 +2579,8 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
             return tr("Picked face / edge");
         case HeightRef::HoleTop:
             return tr("Each hole's top");
+        case HeightRef::HoleBottom:
+            return tr("Each hole's bottom");
         }
         return {};
     };
@@ -2628,6 +2629,22 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
              &document::OperationHeights::bottom,
              {R::PartBottom, R::Geometry, R::StockBottom, R::TopHeight, R::PartTop, R::Origin},
              tr("Final depth of the operation")});
+    } else if (document::usesHoleBottom(type)) {
+        rows.push_back(
+            {tr("Bottom"),
+             &document::OperationHeights::bottom,
+             {R::HoleTop, R::HoleBottom, R::PartBottom, R::StockBottom, R::PartTop, R::Origin},
+             type == "threadmill"
+                 ? tr("Where the thread ends: measured from each hole's (or boss's) own top or "
+                      "bottom, so holes at different heights each get theirs, or one height for "
+                      "all. The tool stops at a hole's bottom")
+             : type == "tap"
+                 ? tr("Where the tap stops: measured from each hole's own top or bottom, so "
+                      "holes at different heights each get theirs, or one height for all. The "
+                      "tap stops at a hole's bottom")
+                 : tr("How deep the tool goes: measured from each hole's own top or bottom, so "
+                      "holes at different heights each get theirs, or one height for all. "
+                      "Never above a hole's top")});
     }
     const strategies::StrategyInfo* info = strategies::findStrategy(type);
     const bool geometry = info && info->geometry != strategies::GeometryUse::None;
@@ -2662,6 +2679,10 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
         line->addWidget(offset, 2);
         line->addWidget(pick);
         form->addRow(row.name, line);
+        ref->setObjectName(QStringLiteral("heightFrom_") +
+                           row.name.toLower().section(QLatin1Char(' '), 0, 0));
+        offset->setObjectName(QStringLiteral("heightOffset_") +
+                              row.name.toLower().section(QLatin1Char(' '), 0, 0));
         if (QWidget* rowLabel = form->labelForField(line)) {
             rowLabel->setToolTip(
                 formatToolTip(row.help + tr("\n\nThe offset is added to the reference along the "
@@ -2699,6 +2720,14 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                          apply({HeightRef::Picked, off, shape});
                      });
         });
+    }
+}
+
+void PropertyPanel::buildHeightProblems(QFormLayout* form, const document::Operation& op,
+                                        const Setup& setup) {
+    const std::string& type = op.type;
+    if (type.rfind("turn_", 0) == 0 || type == "bar_pull" || type == "spindle_transfer") {
+        return; // no heights (buildHeights)
     }
     // What the settings come to.
     QString summary;
@@ -3617,7 +3646,8 @@ void PropertyPanel::buildPostOptions(QFormLayout* form, const document::Operatio
         operations.is_object() && operations.contains(opId) ? operations.at(opId) : none;
     bool heading = false;
     for (const post::PostOption& option : chosen->options()) {
-        if (option.scope != post::PostOption::Scope::Operation) {
+        if (option.scope != post::PostOption::Scope::Operation ||
+            (!option.holeOperations && document::isHoleOperation(op.type))) {
             continue;
         }
         if (!heading) {
@@ -3626,15 +3656,17 @@ void PropertyPanel::buildPostOptions(QFormLayout* form, const document::Operatio
         }
         const std::string optionId = option.id;
         const Uuid setupId = setup.id;
-        form->addRow(qs(option.label),
-                     postOptionEditor(option, postOptionValue(values, option),
-                                      [this, setupId, opId, optionId](const Json& v) {
-                                          commit("Change post option " + optionId, [&](Project& p) {
-                                              if (Setup* s = p.findSetup(setupId)) {
-                                                  s->postOptions["operations"][opId][optionId] = v;
-                                              }
-                                          });
-                                      }));
+        QWidget* editor =
+            postOptionEditor(option, postOptionValue(values, option),
+                             [this, setupId, opId, optionId](const Json& v) {
+                                 commit("Change post option " + optionId, [&](Project& p) {
+                                     if (Setup* s = p.findSetup(setupId)) {
+                                         s->postOptions["operations"][opId][optionId] = v;
+                                     }
+                                 });
+                             });
+        editor->setObjectName(QStringLiteral("postOption_") + qs(optionId));
+        form->addRow(qs(option.label), editor);
     }
 }
 
@@ -3833,10 +3865,11 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     if (!onLathe || liveTool) {
         buildOrientation(orientation, op, setup);
     }
-    buildHeights(heights, op, setup);
+    buildHeights(heights, op);
 
     // Strategy parameters, generated from the strategy's parameter descriptors: those that
-    // matter with the others' values (a ramp angle only for ramp entries, say).
+    // matter with the others' values (a ramp angle only for ramp entries, say), on the tab they
+    // belong to (a hole cycle with the speeds and feeds, a breakthrough with the heights).
     if (info) {
         for (const strategies::ParamDef& def : info->params) {
             if (!info->applies(def, op.parameters)) {
@@ -3845,6 +3878,15 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             if ((def.key == "drive" || def.key == "live_axes" || def.key == "live_c") && !onLathe) {
                 continue; // a mill's tool always turns, and it has its axes
             }
+            // A breakthrough goes past through holes' bottoms only while the Bottom height is
+            // measured from them (document::applyHoleBottom).
+            if (def.key == "breakthrough" && document::usesHoleBottom(op.type) &&
+                document::effectiveHeights(op).bottom.from != document::HeightRef::HoleBottom) {
+                continue;
+            }
+            QFormLayout* tab = def.place == strategies::ParamPlace::Cutting   ? cutting
+                               : def.place == strategies::ParamPlace::Heights ? heights
+                                                                              : settings;
             const std::string key = def.key;
             const Json* current = op.parameters.contains(key) ? &op.parameters.at(key) : nullptr;
             QWidget* editor = createParamEditor(
@@ -3854,13 +3896,14 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 },
                 selectedTool);
             editor->setObjectName(QStringLiteral("param_") + QString::fromStdString(key));
-            settings->addRow(trStrategy(def.label), editor);
+            tab->addRow(trStrategy(def.label), editor);
             if (key == strategies::kMultipleStepDownsKey &&
                 strategies::ParamReader(*info, op.parameters).flag(key)) {
                 buildStepDown(settings, op, selectedTool);
             }
         }
     }
+    buildHeightProblems(heights, op, setup);
     buildPostOptions(settings, op, setup);
 
     finishTabs();

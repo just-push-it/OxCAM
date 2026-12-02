@@ -27,7 +27,7 @@ list(APPEND fixtures ${OCAM_FIXTURE_DIR}/sample_project.ocam ${OCAM_FIXTURE_DIR}
     ${OCAM_FIXTURE_DIR}/turret_full_project.ocam ${OCAM_FIXTURE_DIR}/turret_live_project.ocam
     ${OCAM_FIXTURE_DIR}/turret_blocks_project.ocam
     ${OCAM_FIXTURE_DIR}/dome_steep_shallow_project.ocam ${OCAM_FIXTURE_DIR}/fillet_pocket_project.ocam
-    ${OCAM_FIXTURE_DIR}/boss_thread_project.ocam
+    ${OCAM_FIXTURE_DIR}/boss_thread_project.ocam ${OCAM_FIXTURE_DIR}/holes_project.ocam
     ${OCAM_FIXTURE_DIR}/swarf_project.ocam)
 
 add_custom_command(

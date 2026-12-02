@@ -198,8 +198,11 @@ private:
     /// axial depth (ap), changed for this operation.
     void buildStepDown(QFormLayout* form, const document::Operation& op, const tooling::Tool* tool);
     /// The operation's heights (clearance, retract, feed, top, bottom): reference and offset.
-    void buildHeights(QFormLayout* form, const document::Operation& op,
-                      const document::Setup& setup);
+    void buildHeights(QFormLayout* form, const document::Operation& op);
+    /// Under the heights (and the strategy's parameters shown with them): what is wrong with
+    /// them, if anything.
+    void buildHeightProblems(QFormLayout* form, const document::Operation& op,
+                             const document::Setup& setup);
     /// Work coordinate system rows of the setup page.
     void buildWcs(QFormLayout* form, const document::Setup& setup);
     /// The setup's post processor (DL-0039): the machine's, a built-in, one the project carries,

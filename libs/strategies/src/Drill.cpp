@@ -82,7 +82,8 @@ toolpath::Toolpath drill(const std::vector<HoleTarget>& holes, const DrillParams
         if (c.type == toolpath::CycleType::Tap && type == ToolType::Tap && ctx.tool.mill.leftHand) {
             c.type = toolpath::CycleType::TapLeft;
         }
-        if (c.type == toolpath::CycleType::Peck || c.type == toolpath::CycleType::ChipBreak) {
+        if (c.type == toolpath::CycleType::Peck || c.type == toolpath::CycleType::ChipBreak ||
+            toolpath::isPeckTap(c.type)) {
             c.peck = p.peckDepth.value_or(kPeckShare * d);
         }
         if (h.topZ - c.bottomZ > ctx.tool.mill.fluteLength && !warnedFlute) {

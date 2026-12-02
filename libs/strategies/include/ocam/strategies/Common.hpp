@@ -90,6 +90,11 @@ struct ParamCondition {
     double above = -1e300;           ///< For a number: shown when that parameter is above this.
 };
 
+/// Where an operation's editor shows a parameter: with the strategy's own settings, with the
+/// tool, speeds and feeds (a hole cycle, its peck depth and dwell), or with the heights (how far
+/// past a hole's bottom the tool goes).
+enum class ParamPlace { Settings, Cutting, Heights };
+
 struct ParamDef {
     std::string key;
     std::string label;
@@ -104,6 +109,8 @@ struct ParamDef {
     /// The value while the operation does not set it, from its tool (a helix radius from the
     /// tool radius, say); empty = `defaultValue`. The interface shows it as the value.
     std::function<double(const tooling::Tool&)> toolDefault;
+    /// Where the interface shows it (ParamPlace).
+    ParamPlace place = ParamPlace::Settings;
 };
 
 /// What an operation's selected geometry is for (the interface offers a geometry selection only

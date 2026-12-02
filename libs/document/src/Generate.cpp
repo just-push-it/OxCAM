@@ -1279,7 +1279,7 @@ public:
                 if (pb_.max.x() - hi < std::max(point, 0.1)) {
                     throw userError(fmt::format(
                         "the part has no hole on the spindle axis that T{} fits: set the "
-                        "operation's depth to drill one anyway",
+                        "operation's Bottom height to drill one anyway",
                         tool_.number));
                 }
                 // Exactly on the bottom it found, not the search's last step.
@@ -1290,6 +1290,9 @@ public:
         hole.depth = top_ - bottom;
         return hole;
     }
+
+    /// The part's front, where target()'s depth is measured from (WCS Z).
+    double front() const noexcept { return pb_.max.x(); }
 
     /// True when the tip is what reaches target()'s bottom, whatever the depth mode.
     bool tipAtBottom() const noexcept { return tipAtBottom_; }
@@ -1383,6 +1386,93 @@ private:
     bool needsBore_ = false;
     bool tipAtBottom_ = false;
 };
+
+/// The message when a hole's Bottom height is above its top.
+Error bottomAboveTop(double bottom, double top, const Vec2& at) {
+    return userError(fmt::format("the Bottom height (Z{:.3f}) is above the top of the hole at "
+                                 "X{:.3f} Y{:.3f} (Z{:.3f}): set the Bottom height on the Heights "
+                                 "tab below each hole's top",
+                                 bottom, at.x(), at.y(), top));
+}
+
+/// The hole on a lathe's spindle axis down to the operation's Bottom height: from each hole's
+/// bottom, as deep as the part lets the tool go; from its top, the part's front; or at a height.
+strategies::HoleTarget latheHoleTarget(LatheHole& lathe, const OperationHeightValues& hv) {
+    if (hv.holeBottomFrom == HeightRef::HoleBottom) {
+        strategies::HoleTarget hole = lathe.target(0.0);
+        const double bottom = hole.topZ - hole.depth + hv.holeBottomOffset;
+        if (bottom > hole.topZ + 1e-9) {
+            throw bottomAboveTop(bottom, hole.topZ, hole.position);
+        }
+        hole.depth = hole.topZ - bottom;
+        hole.through = hole.through && hv.holeBottomOffset <= 1e-9;
+        return hole;
+    }
+    const double bottom = hv.holeBottomFrom ? lathe.front() + hv.holeBottomOffset : *hv.bottom;
+    if (bottom >= lathe.front() - 1e-9) {
+        throw bottomAboveTop(bottom, lathe.front(), Vec2::Zero());
+    }
+    return lathe.target(lathe.front() - bottom);
+}
+
+/// Each hole down to the operation's Bottom height (OperationHeightValues::holeBottomFrom):
+/// `holeBottomOffset` from its top or its bottom, or one height for all. Breakthrough applies
+/// (HoleTarget::through) to a through hole while the Bottom height is measured from each
+/// hole's bottom, at it or below it. `toHoleBottom`: the tool stops at a hole's bottom (a tap, a
+/// thread mill), with a warning when the Bottom height is below it. Refuses a Bottom height above a
+/// hole's top.
+void applyHoleBottom(std::vector<strategies::HoleTarget>& holes, const OperationHeightValues& hv,
+                     bool toHoleBottom, std::vector<std::string>& warnings) {
+    bool stopped = false;
+    for (strategies::HoleTarget& h : holes) {
+        const double holeBottom = h.topZ - h.depth;
+        double bottom = 0.0;
+        bool through = false;
+        if (hv.holeBottomFrom == HeightRef::HoleTop) {
+            bottom = h.topZ + hv.holeBottomOffset;
+        } else if (hv.holeBottomFrom == HeightRef::HoleBottom) {
+            bottom = holeBottom + hv.holeBottomOffset;
+            through = h.through && hv.holeBottomOffset <= 1e-9; // not when short of it
+        } else if (hv.bottom) {
+            bottom = *hv.bottom;
+        } else {
+            throw userError("internal: the hole operation has no Bottom height");
+        }
+        if (bottom > h.topZ + 1e-9) {
+            throw bottomAboveTop(bottom, h.topZ, h.position);
+        }
+        if (toHoleBottom && bottom < holeBottom - 1e-9) {
+            bottom = holeBottom;
+            stopped = true;
+        }
+        h.depth = h.topZ - bottom;
+        h.through = through;
+    }
+    if (stopped) {
+        warnings.emplace_back("the Bottom height is below the bottom of a hole: the tool stops "
+                              "at the hole's bottom");
+    }
+}
+
+/// Refuses a canned cycle the setup's post does not take, for a cycle that plain moves cannot
+/// make (peck tapping): it would be refused only when posting.
+void requirePostCycle(const Project& project, const Setup& setup, toolpath::CycleType type) {
+    const machine::Machine* onMachine = findMachineFor(project, setup);
+    if (!onMachine) {
+        throw userError(fmt::format("{} needs a post that takes it: choose the setup's machine",
+                                    toolpath::isPeckTap(type) ? "peck tapping" : "this cycle"));
+    }
+    const post::PostScript post = postFor(project, setup, *onMachine);
+    const auto& cycles = post.manifest().cycles;
+    if (std::ranges::find(cycles, std::string(toolpath::toString(type))) == cycles.end()) {
+        throw userError(fmt::format(
+            "the post '{}' takes no {} cycle (\"{}\"): choose the rigid tapping cycle on the "
+            "operation's Cutting tab, or a post that takes it",
+            post.manifest().name,
+            type == toolpath::CycleType::TapLeftPeck ? "left-hand peck tapping" : "peck tapping",
+            toolpath::toString(type)));
+    }
+}
 
 /// About a lathe's spindle, a wrapped operation works about the X axis (DL-0074): the part goes
 /// there by a half turn that swaps the WCS's X and Z, and the toolpath comes back by it.
@@ -2363,10 +2453,12 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         std::optional<LatheHole> lathe;
         const bool live = onLathe && liveDrive(op);
         std::vector<strategies::HoleTarget> holes;
-        // On a lathe the depths are from the part's front, not from a hole's top.
-        const auto holesAt = [&](double depth) {
+        // Each hole down to the Bottom height. On a lathe the hole's top is the part's front.
+        // A tap or a thread mill stops at a hole's bottom.
+        const bool toHoleBottom = op.type == "tap" || op.type == "threadmill";
+        const auto findHoles = [&] {
             if (lathe) {
-                holes = {lathe->target(depth)};
+                holes = {latheHoleTarget(*lathe, hv)};
                 return;
             }
             // A live tool as a mill's: only the holes selected, none on the spindle's axis by
@@ -2375,12 +2467,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             holes = selectedHoles(doc, setup, op, found,
                                   op.type == "threadmill" && threadParams.external);
             warnings.insert(warnings.end(), found.begin(), found.end());
-            for (strategies::HoleTarget& h : holes) {
-                if (depth > 0.0) {
-                    h.depth = depth;
-                    h.through = false;
-                }
-            }
+            applyHoleBottom(holes, hv, toHoleBottom, warnings);
         };
         if (onLathe && !live) {
             if (op.orientation) {
@@ -2404,7 +2491,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             if (lathe && dp.cycle == toolpath::CycleType::Tap) {
                 throw userError("a tap cycle on a lathe needs the Tap operation and a tap");
             }
-            holesAt(dp.holeDepth);
+            findHoles();
             if (lathe && lathe->tipAtBottom()) {
                 dp.depthMode = strategies::DepthMode::Tip;
             }
@@ -2413,23 +2500,23 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             tp = strategies::drill(holes, dp, ctx);
         } else if (op.type == "tap") {
             strategies::TapParams tpp = strategies::tapParams(op.parameters);
-            if (lathe) {
-                holesAt(tpp.threadDepth);
-                tpp.threadDepth = 0.0;
-            } else {
-                holesAt(0.0);
+            if (tpp.peck) {
+                requirePostCycle(project, setup,
+                                 tool->mill.leftHand ? toolpath::CycleType::TapLeftPeck
+                                                     : toolpath::CycleType::TapPeck);
             }
+            findHoles();
             tpp.rPlaneZ = hv.feed;
             tpp.retractClearance = hv.holeFeed.value_or(tpp.retractClearance);
             tp = strategies::tap(holes, tpp, ctx);
         } else if (op.type == "threadmill") {
-            holesAt(0.0);
+            findHoles();
             threadParams.rPlaneZ = hv.feed;
             threadParams.retractClearance = hv.holeFeed.value_or(threadParams.retractClearance);
             tp = strategies::threadMill(holes, threadParams, ctx);
         } else {
             strategies::BoreParams bp = strategies::boreParams(op.parameters);
-            holesAt(bp.holeDepth);
+            findHoles();
             bp.rPlaneZ = hv.feed;
             bp.retractClearance = hv.holeFeed.value_or(bp.retractClearance);
             tp = strategies::bore(holes, bp, ctx);
@@ -2794,6 +2881,7 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
             break;
         }
         case HeightRef::HoleTop:
+        case HeightRef::HoleBottom:
         case HeightRef::Default:
             throw userError(fmt::format("internal: the {} height has no single value", name));
         }
@@ -2838,6 +2926,18 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
         out.bottom = value(h.bottom, false, "bottom");
         if (*out.bottom > *out.top) {
             throw userError("the bottom height is above the top height");
+        }
+    } else if (usesHoleBottom(op.type)) {
+        // Per hole from its top or bottom, or one height for all (applyHoleBottom).
+        refUsable(h.bottom,
+                  {R::HoleTop, R::HoleBottom, R::PartBottom, R::StockBottom, R::PartTop,
+                   R::StockTop, R::Origin, R::Picked},
+                  "bottom");
+        if (h.bottom.from == R::HoleTop || h.bottom.from == R::HoleBottom) {
+            out.holeBottomFrom = h.bottom.from;
+            out.holeBottomOffset = h.bottom.offset;
+        } else {
+            out.bottom = value(h.bottom, false, "bottom");
         }
     }
     const double top = out.top.value_or(stock.top);

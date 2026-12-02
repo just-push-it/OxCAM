@@ -197,6 +197,41 @@ add_test(NAME gui.contour_tabs_by_spacing
             --expect-params tab_spacing --expect-no-params tab_count)
 set_tests_properties(gui.contour_tabs_off gui.contour_tabs_on gui.contour_tabs_by_spacing
     PROPERTIES LABELS gui TIMEOUT 300)
+# The hole operations (issue #20): the cycle, its peck depth and dwell on the Cutting tab; the
+# Bottom height measured per hole, the drill's depth mode and the breakthrough on Heights; no
+# Settings tab where nothing is left for it (the Haas-style post's smoothing options are not
+# for hole operations), but a 2D contour still has its settings and the post's options.
+add_test(NAME gui.hole_drill_tabs
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 0
+            --expect-params cycle@cutting,peck_depth@cutting,dwell@cutting,heightFrom_bottom@heights,depth_mode@heights,breakthrough@heights
+            --expect-no-params hole_depth,smoothing
+            --expect-tabs cutting,geometry,orientation,heights)
+add_test(NAME gui.hole_drill_bottom_from_top
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 0
+            --panel-tab heights --set-choice "heightFrom_bottom=Each hole's top"
+            --expect-params heightOffset_bottom@heights,depth_mode@heights
+            --expect-no-params breakthrough)
+add_test(NAME gui.hole_tap_peck
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 1
+            --set-choice cycle=peck
+            --expect-params cycle@cutting,peck_depth@cutting,breakthrough@heights
+            --expect-no-params thread_depth
+            --expect-tabs cutting,geometry,orientation,heights)
+add_test(NAME gui.hole_bore_tabs
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 2
+            --expect-params breakthrough@heights,helix_pitch@settings
+            --expect-no-params hole_depth
+            --expect-tabs cutting,geometry,orientation,heights,settings)
+add_test(NAME gui.contour_post_smoothing
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 3
+            --expect-params postOption_smoothness@settings,postOption_cornerRounding@settings)
+set_tests_properties(gui.hole_drill_tabs gui.hole_drill_bottom_from_top gui.hole_tap_peck
+    gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui TIMEOUT 300)
 # An operation's right-click menu > Show Toolpath Data: its moves, one row each, as the
 # toolpath holds them, each with a kind of move it must list: milling arcs, a turning finish,
 # a canned cycle (one row), a live tool's axis, then one that is refused, and a long toolpath.

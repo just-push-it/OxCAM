@@ -164,9 +164,9 @@ TEST_CASE("an external thread milled on the turned diameter with a live tool",
     op.type = "threadmill";
     op.toolId = internal.toolId;
     op.presetId = internal.presetId;
-    op.parameters = Json{
-        {"side", "external"}, {"major_diameter", kDiameter}, {"thread_depth", kLengthOfThread}};
+    op.parameters = Json{{"side", "external"}, {"major_diameter", kDiameter}};
     op.heights = defaultHeights(op);
+    op.heights.bottom = document::testing::belowHoleTop(kLengthOfThread);
     f.doc.modify("thread", [&](Project& p) { p.setups.front().operations.push_back(op); });
     const std::size_t k = f.setup().operations.size() - 1;
     selectHolesThatFit(f.doc); // the turned diameter, a boss

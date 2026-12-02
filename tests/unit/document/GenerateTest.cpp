@@ -237,6 +237,124 @@ TEST_CASE("generate drilling from recognized holes", "[document][generate]") {
 
 namespace {
 
+/// The wall face of hole_plate's hole of `diameter` (a counterbore's: its smaller hole).
+ShapeRef holeWall(const Fixture& f, double diameter) {
+    const cad::Model& model = *f.doc.model(f.modelId);
+    for (const auto& hole : cad::findHoles(model)) {
+        if (std::abs(hole.diameter - diameter) < 1e-6) {
+            return {f.modelId, cad::SubShapeType::Face, hole.faces.front(),
+                    cad::signatureOf(model, cad::SubShapeType::Face, hole.faces.front())};
+        }
+    }
+    FAIL("no hole of Ø" << diameter);
+    return {};
+}
+
+/// The cycle of the hole whose top is at `topZ`.
+const toolpath::DrillCycle& cycleAt(const toolpath::Toolpath& tp, double topZ) {
+    const auto it = std::find_if(tp.cycles.begin(), tp.cycles.end(),
+                                 [&](const auto& c) { return std::abs(c.topZ - topZ) < 1e-6; });
+    REQUIRE(it != tp.cycles.end());
+    return *it;
+}
+
+} // namespace
+
+TEST_CASE("hole operations go down to a Bottom height per hole", "[document][generate][holes]") {
+    using namespace fixtures::hole_plate;
+    Fixture f("hole_plate.step",
+              tooling::makeDrill(1, kCboreHoleDiameter, degToRad(118.0), 40.0, 90.0));
+    // Two through holes with their tops at different heights: the Ø10 hole at the plate's top
+    // (WCS -1) and the counterbored Ø9 hole at the counterbore's floor, 4 mm lower.
+    const double topA = -1.0;
+    const double topD = -1.0 - kCboreDepth;
+    const Uuid id =
+        f.addOperation("drill", {holeWall(f, kThroughDiameter), holeWall(f, kCboreHoleDiameter)},
+                       Json{{"depth_mode", "tip"}});
+    auto withBottom = [&](HeightSetting bottom) {
+        f.doc.modify("bottom",
+                     [&](Project& p) { p.findOperation(id)->heights.bottom = std::move(bottom); });
+        return f.generate(id);
+    };
+    // By default each hole as deep as it goes, through holes 1 mm past (the breakthrough).
+    const toolpath::Toolpath deep = f.generate(id);
+    REQUIRE(deep.cycles.size() == 2);
+    CHECK_THAT(cycleAt(deep, topA).bottomZ, WithinAbs(-1.0 - kThickness - 1.0, 1e-6));
+    CHECK_THAT(cycleAt(deep, topD).bottomZ, WithinAbs(-1.0 - kThickness - 1.0, 1e-6));
+
+    // From each hole's own top: each its own depth, no breakthrough.
+    const toolpath::Toolpath fromTop = withBottom({HeightRef::HoleTop, -6.0, std::nullopt});
+    CHECK_THAT(cycleAt(fromTop, topA).bottomZ, WithinAbs(topA - 6.0, 1e-6));
+    CHECK_THAT(cycleAt(fromTop, topD).bottomZ, WithinAbs(topD - 6.0, 1e-6));
+
+    // Above each hole's bottom: short of it, so no breakthrough either.
+    const toolpath::Toolpath shortOf = withBottom({HeightRef::HoleBottom, 2.0, std::nullopt});
+    CHECK_THAT(cycleAt(shortOf, topA).bottomZ, WithinAbs(-1.0 - kThickness + 2.0, 1e-6));
+    CHECK_THAT(cycleAt(shortOf, topD).bottomZ, WithinAbs(-1.0 - kThickness + 2.0, 1e-6));
+
+    // One height for all.
+    const toolpath::Toolpath level = withBottom({HeightRef::Origin, -12.0, std::nullopt});
+    CHECK_THAT(cycleAt(level, topA).bottomZ, WithinAbs(-12.0, 1e-6));
+    CHECK_THAT(cycleAt(level, topD).bottomZ, WithinAbs(-12.0, 1e-6));
+    const OperationHeightValues hv =
+        operationHeights(f.doc, f.setup(), *f.doc.project().findOperation(id));
+    CHECK_THAT(*hv.bottom, WithinAbs(-12.0, 1e-9));
+    CHECK_FALSE(hv.holeBottomFrom);
+
+    // A Bottom height above a hole's top is refused, naming the hole.
+    CHECK_THROWS_WITH(withBottom({HeightRef::HoleTop, 1.0, std::nullopt}),
+                      ContainsSubstring("is above the top of the hole"));
+    CHECK_THROWS_WITH(
+        withBottom({HeightRef::Origin, -3.0, std::nullopt}),
+        ContainsSubstring(fmt::format("X{:.3f} Y{:.3f}", kCboreX + 1.0, kCboreY + 1.0)));
+    // A Bottom height measured as other operations' (the selected geometry) is not one.
+    CHECK_THROWS_WITH(withBottom({HeightRef::Geometry, 0.0, std::nullopt}),
+                      ContainsSubstring("cannot be measured from"));
+}
+
+TEST_CASE("peck tapping, where the setup's post takes it", "[document][generate][holes][tap]") {
+    using namespace fixtures::hole_plate;
+    tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 1, 10.0);
+    tap.mill.threadPitch = 1.5;
+    Fixture f("hole_plate.step", tap);
+    // The Ø8 blind hole, 6 deep (WCS top -1).
+    const Uuid id = f.addOperation("tap", {holeWall(f, kFlatDiameter)},
+                                   Json{{"cycle", "peck"}, {"peck_depth", 2.0}});
+    // The built-in 3-axis mill's post (Fanuc-style) takes it.
+    const toolpath::Toolpath tp = f.generate(id);
+    REQUIRE(tp.cycles.size() == 1);
+    CHECK(tp.cycles[0].type == toolpath::CycleType::TapPeck);
+    CHECK_THAT(tp.cycles[0].peck, WithinAbs(2.0, 1e-12));
+    CHECK_THAT(tp.cycles[0].bottomZ, WithinAbs(-1.0 - kFlatDepth, 1e-6));
+    const PostOutput out = postSetup(f.doc, f.setupId, machine::genericMill3(),
+                                     post::builtinPost("fanuc-generic-mill"), f.cancel, f.progress);
+    INFO((out.errors.empty() ? std::string() : out.errors.front()));
+    REQUIRE(out.ok());
+    CHECK_THAT(out.gcode, ContainsSubstring("G84"));
+    CHECK_THAT(out.gcode, ContainsSubstring(" Q2."));
+
+    // A tap stops at a blind hole's bottom, and says so.
+    f.doc.modify("deeper", [&](Project& p) {
+        p.findOperation(id)->heights.bottom = testing::belowHoleTop(10.0);
+    });
+    const toolpath::Toolpath stopped = f.generate(id);
+    CHECK_THAT(stopped.cycles.at(0).bottomZ, WithinAbs(-1.0 - kFlatDepth, 1e-6));
+    CHECK(std::any_of(stopped.warnings.begin(), stopped.warnings.end(), [](const auto& w) {
+        return w.find("stops at the hole's bottom") != std::string::npos;
+    }));
+
+    // A post that does not take it: refused when generating, not only when posting.
+    f.doc.modify("haas", [&](Project& p) {
+        p.findSetup(f.setupId)->post = PostChoice{"haas-classic-mill", false};
+    });
+    CHECK_THROWS_WITH(f.generate(id), ContainsSubstring("takes no peck tapping"));
+    // Rigid tapping it takes.
+    f.doc.modify("rigid", [&](Project& p) { p.findOperation(id)->parameters["cycle"] = "rigid"; });
+    CHECK(f.generate(id).cycles.at(0).type == toolpath::CycleType::Tap);
+}
+
+namespace {
+
 /// Material of a ray between z `lo` and `hi`.
 double materialIn(const sim::IntervalList& ray, double lo, double hi) {
     double sum = 0.0;
@@ -283,10 +401,12 @@ TEST_CASE("thread milling around a boss", "[document][generate][threadmill]") {
         return h;
     };
 
-    // The boss of the major diameter, selected.
-    const Uuid found = f.addHoleOperation("threadmill", Json{{"side", "external"},
-                                                             {"major_diameter", kBossDiameter},
-                                                             {"thread_depth", kThreadLength}});
+    // The boss of the major diameter, selected; 10 mm of thread below its top.
+    const Uuid found = f.addHoleOperation(
+        "threadmill", Json{{"side", "external"}, {"major_diameter", kBossDiameter}});
+    f.doc.modify("length", [&](Project& p) {
+        p.findOperation(found)->heights.bottom = testing::belowHoleTop(kThreadLength);
+    });
     const toolpath::Toolpath tp = f.generate(found);
     INFO((tp.warnings.empty() ? std::string() : tp.warnings.front()));
     CHECK(tp.warnings.empty());
@@ -821,6 +941,13 @@ TEST_CASE("operation heights and per-operation cutting values", "[document][gene
         CHECK(defaultHeights(other).bottom.from == HeightRef::PartTop);
         other.type = "drill";
         CHECK(defaultHeights(other).feed == HeightSetting{HeightRef::HoleTop, 2.0, std::nullopt});
+        // Each hole as deep as it goes.
+        for (const char* type : {"drill", "tap", "bore", "threadmill"}) {
+            other.type = type;
+            CHECK(defaultHeights(other).bottom ==
+                  HeightSetting{HeightRef::HoleBottom, 0.0, std::nullopt});
+        }
+        other.type = "drill";
         other.parameters = Json{{"retract_clearance", 3.0}}; // earlier versions' R plane
         CHECK(defaultHeights(other).feed == HeightSetting{HeightRef::HoleTop, 3.0, std::nullopt});
     }
