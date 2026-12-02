@@ -107,8 +107,9 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // machine's rapid rate; 27: 2D contours and chamfers lead down on to the lead-in and up off the
 // lead-out, 3D finishing leads on to and off its passes (DL-0094); 28: 3D roughing always clears
 // at constant engagement (DL-0093): the traced passes and medial circles are gone, and area by
-// area takes a level's nearest piece within the area
-inline constexpr int kToolpathRevision = 28;
+// area takes a level's nearest piece within the area; 29: drilling, tapping, thread milling and
+// boring machine only the holes selected, and refuse with none (no longer every hole that fits)
+inline constexpr int kToolpathRevision = 29;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

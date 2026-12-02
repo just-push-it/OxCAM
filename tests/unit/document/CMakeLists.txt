@@ -8,6 +8,7 @@ ocam_add_test(document
         DocumentTest.cpp
         FixturePostTest.cpp
         GenerateTest.cpp
+        HoleSelectionTest.cpp
         LegacyFormatTest.cpp
         MachineImportTest.cpp
         MachineStepTest.cpp

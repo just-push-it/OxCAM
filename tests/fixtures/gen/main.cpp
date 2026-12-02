@@ -542,6 +542,28 @@ TopoDS_Shape holePlate() {
     return s;
 }
 
+TopoDS_Shape holeLevels() {
+    using namespace hole_levels;
+    TopoDS_Shape s = fuse(box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kLow)),
+                          box(Vec3(0, 0, kLow), Vec3(kStepX, kWidth, kHigh)));
+    const auto through = [&](const double(&at)[2], double d, double top) {
+        s = cut(s, zCylinder(at[0], at[1], d, -kOvershoot, top + kOvershoot));
+    };
+    through(kHighA, kDiameter, kHigh);
+    through(kHighB, kDiameter, kHigh);
+    through(kHighNear, kNearDiameter, kHigh);
+    through(kHighOther, kOtherDiameter, kHigh);
+    through(kLowA, kDiameter, kLow);
+    through(kLowB, kDiameter, kLow);
+    s = cut(
+        s, zCylinder(kLowBlind[0], kLowBlind[1], kDiameter, kLow - kBlindDepth, kLow + kOvershoot));
+    s = cut(s,
+            BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(kCrossX, -kOvershoot, kCrossZ), gp_Dir(0, 1, 0)),
+                                     kDiameter / 2, kWidth + 2 * kOvershoot)
+                .Shape());
+    return s;
+}
+
 TopoDS_Shape bossPlate() {
     using namespace boss_plate;
     TopoDS_Shape s = BRepPrimAPI_MakeBox(kSize, kSize, kThickness).Shape();
@@ -786,6 +808,7 @@ int main(int argc, char** argv) {
         write(pocket, "block_pocket.step");
         write(pocket, "block_pocket_inch.step", LengthUnit::Inch);
         write(holePlate(), "hole_plate.step");
+        write(holeLevels(), "hole_levels.step");
         write(bossPlate(), "boss_plate.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");

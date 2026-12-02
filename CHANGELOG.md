@@ -27,6 +27,10 @@ every program.
   reduces cycle time, and generates more consistent results
 - Facing, 2D pocket, 2D contour and 2D trace now cut in a single pass unless "Multiple step
   downs" is turned on (operations in older projects keep stepping down)
+- Drilling, tapping, thread milling and boring now machine only the holes selected in the
+  Geometry tab, and refuse to generate with none selected instead of taking every hole that fits
+  the tool: pick the holes again in older projects that relied on it. Picking can add all holes of
+  the same size, optionally only on the same Z level
 
 ### Fixes
 

@@ -4,6 +4,7 @@
 // Drilling, tapping and reaming on a lathe's spindle axis (DL-0043).
 
 #include "FixtureSpecs.hpp"
+#include "HolesThatFit.hpp"
 #include "TestProject.hpp"
 
 #include <ocam/document/Generate.hpp>
@@ -854,6 +855,8 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
             op.heights = defaultHeights(op);
             p.setups.front().operations.push_back(op);
         });
+        selectHolesThatFit(f.doc); // its tap drill holes
+        REQUIRE_FALSE(f.setup().operations[5].geometry.empty());
         CHECK_NOTHROW(f.generate(5));
         SECTION("with no hole to go into it is refused, naming the place") {
             f.doc.modify("no drill", [&](Project& p) {
@@ -964,6 +967,7 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
                 p.setups.front().operations.push_back(op);
             }
         });
+        selectHolesThatFit(f.doc); // their tap drill holes
         const toolpath::Toolpath tapped = f.generate(5);
 
         const auto out = post("haas-lathe");

@@ -51,6 +51,11 @@
 //                                   click that point (an edge) from the top, print WCS X
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
+//   --hole-pick-test <x,y,z/z/n>    with --smoke-test: add a drilling operation, tick "Select all
+//                                   holes of the same size" (and "Only on the same Z level" when
+//                                   the middle is 1), pick the hole wall at that project point
+//                                   in a view from +X -Y +Z; fail unless n holes are selected
+//                                   and Remove takes one row (one hole) out of the list (#19)
 //   --hover-test <png>              with --select-operation (a 2D contour): start picking its
 //                                   geometry, hover an edge in the top view, save the 3D view
 //   --screenshot-hub <png>          save the start hub, then exit
@@ -1361,6 +1366,16 @@ int main(int argc, char** argv) {
                        "chain."),
         QStringLiteral("points"));
     parser.addOption(tracePickTest);
+    const QCommandLineOption holePickTest(
+        QStringLiteral("hole-pick-test"),
+        QStringLiteral("With --smoke-test: add a drilling operation to the first setup, tick "
+                       "\"Select all holes of the same size\" (and \"Only on the same Z level\" "
+                       "when <same-z> is 1), press Select, click the hole wall at the project "
+                       "point <x,y,z> in a view from +X -Y +Z, print the holes selected, then "
+                       "remove the first row of the list; fail unless <n> holes were selected, "
+                       "each a row, and one is left out after."),
+        QStringLiteral("x,y,z/same-z/n"));
+    parser.addOption(holePickTest);
     const QCommandLineOption hoverTest(
         QStringLiteral("hover-test"),
         QStringLiteral("With --select-operation of a 2D contour: pick geometry, hover an edge in "
@@ -2554,7 +2569,7 @@ int main(int argc, char** argv) {
             QTimer::singleShot(300, &app, [&] {
                 int code = 0;
                 if (machines && parser.isSet(pickGauge)) {
-                    const QStringList points = parser.value(pickGauge).split(QLatin1Char(';'));
+                    const QStringList points = parser.value(pickGauge).split(QLatin1Char('/'));
                     auto point = [&](int i) {
                         const QStringList xyz = points.value(i).split(QLatin1Char(','));
                         return ocam::Vec3(xyz.value(0).toDouble(), xyz.value(1).toDouble(),
@@ -3079,6 +3094,103 @@ int main(int argc, char** argv) {
                             }
                             QApplication::exit(
                                 op.geometry.size() >= 2 && chains == 1 && open == 1 ? 0 : 8);
+                        });
+                    });
+                    return;
+                }
+                if (parser.isSet(holePickTest)) {
+                    const QStringList args = parser.value(holePickTest).split(QLatin1Char('/'));
+                    const QStringList c = args.value(0).split(QLatin1Char(','));
+                    if (args.size() != 3 || c.size() != 3) {
+                        QApplication::exit(2);
+                        return;
+                    }
+                    const ocam::Vec3 at(c[0].toDouble(), c[1].toDouble(), c[2].toDouble());
+                    const bool sameZ = args[1] == QStringLiteral("1");
+                    const std::size_t expected = args[2].toULongLong();
+                    const auto* add = window.commands().find(QStringLiteral("operation.drill"));
+                    if (!add) {
+                        std::fprintf(stderr, "no command to add a drilling operation\n");
+                        QApplication::exit(7);
+                        return;
+                    }
+                    add->action->trigger();
+                    QTimer::singleShot(1000, &app, [&, at, sameZ, expected] {
+                        showOperationTab(window, QStringLiteral("geometry"));
+                        auto* sameSize =
+                            window.findChild<QCheckBox*>(QStringLiteral("geometrySameSizeHoles"));
+                        auto* level =
+                            window.findChild<QCheckBox*>(QStringLiteral("geometrySameZHoles"));
+                        if (!sameSize || !level) {
+                            std::fprintf(stderr, "no hole picking options\n");
+                            QApplication::exit(7);
+                            return;
+                        }
+                        sameSize->setChecked(true);
+                        level->setChecked(sameZ);
+                        const QString selectText =
+                            QCoreApplication::translate("ocam::gui::PropertyPanel", "Select");
+                        for (QPushButton* b : window.findChildren<QPushButton*>()) {
+                            if (b->text() == selectText && b->isVisible()) {
+                                b->click();
+                                break;
+                            }
+                        }
+                        ocam::gui::OcctView* view = MainWindowProbe(window).view();
+                        view->snapView(V3d_XposYnegZpos, false);
+                        const QString picked =
+                            OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(at), true);
+                        std::printf("picked: %s\n", picked.toUtf8().constData());
+                        emit view->selectionChanged(picked);
+                        QCoreApplication::processEvents();
+                        // The drilling operation's holes (added to a setup of its own when the
+                        // file opened has none selected).
+                        const auto drilled = [&]() -> std::optional<std::size_t> {
+                            for (const auto& s :
+                                 MainWindowProbe(window).document()->project().setups) {
+                                for (const auto& op : s.operations) {
+                                    if (op.type == "drill") {
+                                        return op.geometry.size();
+                                    }
+                                }
+                            }
+                            return std::nullopt;
+                        };
+                        QTimer::singleShot(1000, &app, [&, drilled, expected] {
+                            if (!drilled()) {
+                                std::fprintf(stderr, "no drilling operation was added\n");
+                                QApplication::exit(7);
+                                return;
+                            }
+                            const std::size_t holes = *drilled();
+                            auto* list = window.findChild<QListWidget*>(
+                                QStringLiteral("operationGeometryList"));
+                            const int rows = list ? list->count() : -1;
+                            std::printf("holes selected: %zu, rows: %d\n", holes, rows);
+                            std::fflush(stdout);
+                            if (parser.isSet(screenshotWindow)) {
+                                window.grab().save(parser.value(screenshotWindow));
+                            }
+                            if (holes != expected || rows != static_cast<int>(holes)) {
+                                QApplication::exit(8);
+                                return;
+                            }
+                            // Each hole is a row of its own, removed on its own.
+                            list->setCurrentRow(0);
+                            const QString removeText =
+                                QCoreApplication::translate("ocam::gui::PropertyPanel", "Remove");
+                            for (QPushButton* b : window.findChildren<QPushButton*>()) {
+                                if (b->text() == removeText && b->isVisible()) {
+                                    b->click();
+                                    break;
+                                }
+                            }
+                            QTimer::singleShot(500, &app, [drilled, expected] {
+                                const std::size_t left = drilled().value_or(0);
+                                std::printf("holes after Remove: %zu\n", left);
+                                std::fflush(stdout);
+                                QApplication::exit(left + 1 == expected ? 0 : 8);
+                            });
                         });
                     });
                     return;
