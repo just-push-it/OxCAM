@@ -139,8 +139,20 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
 
 - **One file, one call:** `edit` opens the project, runs the command or batch, and saves
   atomically. A batch is all or nothing; nothing is written when any command fails.
-- **`--json`** on every subcommand, old and new: stdout carries exactly one JSON object, logs go
-  to stderr. Without it, output stays text for people.
+- **Text by default, JSON with `--json`**, on every subcommand, old and new. With `--json`,
+  stdout carries exactly one JSON object and logs go to stderr. Without it, output stays text
+  for people: the CLI is also a tool for users, and today's output and scripts keep working.
+- **A project open in the GUI is not edited behind its back.** While a project is open, the
+  GUI keeps a lock file next to it (`part.ocam.lock`, holding the process id and the computer
+  name), removed when the project closes. `oxcam-cli edit` (and `project new` over an existing
+  file) checks it:
+  - held by a running GUI: refused, exit 2, with "part.ocam is open in OxCAM. Edit it there
+    with `oxcam-cli mcp --attach`, or close it first.";
+  - left by a GUI that is no longer running: a warning, then the edit goes ahead.
+
+  Commands that only read (`query`, `project post`, `project simulate`, ...) ignore the lock.
+  Without it, the GUI's next save would overwrite the CLI's edit, or the two copies would
+  silently differ.
 - **Exit codes** keep today's meaning and become documented: 0 done, 1 done but problems found
   (validation issues, simulation excess, `--verify` deviation), 2 refused (bad arguments, a
   command's validation, a file that does not read), 3 internal error. Usage errors from CLI11
@@ -171,8 +183,10 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
 
 ### 5. MCP
 
-**Headless: `oxcam-cli mcp`**, an MCP server over stdio, in the program users already have. It
-keeps documents open in memory, so an agent works the way a user does: open, edit, undo,
+**Headless: `oxcam-cli mcp`**, an MCP server over stdio, in the program users already have.
+There is no separate `oxcam-mcp`: one program means one thing to install and configure, one
+set of `release.*` checks, and no second copy of the CLI's argument handling. It keeps
+documents open in memory, so an agent works the way a user does: open, edit, undo,
 look, save. Tools (a small fixed set; the command schemas come from `describe_command`, so the
 list stays short as commands grow):
 
@@ -201,18 +215,45 @@ Long tools report progress and honour MCP cancellation through `ProgressSink` an
   is configured once. Attached, the same tools act on the GUI's document, and three more appear:
   `get_selection` (what the user has selected: "drill these"), `select` (shows the agent's
   picks in the view) and `screenshot` (the window or the 3D view as the user sees it).
-- **Visible.** The first connection asks the user. While an agent is connected the status bar
-  says so, with a button to disconnect it. Every agent edit is one step on the window's undo
-  stack, labelled "Agent: <label>", and the window updates as it does after any edit.
+- **Asked once per session.** The first time an agent connects after the GUI starts, the GUI
+  asks the user. Once allowed, agents may connect until the GUI closes or the user withdraws it
+  from the status bar; the next start asks again. Asking on every connection would interrupt the
+  user each time an agent restarts; "always allow" would leave the window open to agents the
+  user has forgotten about.
+- **Visible.** While an agent is connected the status bar says so, with a button to
+  disconnect it. Every agent edit is one step on the window's undo stack, labelled "Agent: <label>", and the window updates as it does after any edit.
 - Edits run on the GUI thread, between the user's own edits, through the same command layer.
+
+**Rendering without a window.** `render` draws with the GUI's own scene code, so an agent sees
+the picture the user sees. The OCCT scene building (the presentations of models, stock,
+toolpaths, the simulated stock, workholding and the machine, now in `OcctView`,
+`ToolpathPrs` and `SimPrs`) moves out of the GUI into a new library, `libs/view`. It has no
+Qt. The GUI keeps the Qt widget, input and window, and shows the scene `libs/view` builds;
+`render` puts the same scene in an offscreen OCCT view and saves it as PNG.
+
+This changes the module graph (`cmake/ModuleGraph.cmake`, ADR-0001):
+
+- **OCCT** may be used by `cad` and `view`, and by no other library. `cad` keeps the B-rep
+  (import, topology, picking); `view` uses only OCCT's visualisation toolkits (`TKV3d`,
+  `TKOpenGl`, `TKService` and what they need).
+- `view` depends on `foundation`, `geom3d`, `cad`, `tooling`, `toolpath`, `sim` and
+  `document`; `oxcam-gui` and `oxcam-cli` depend on it.
+- Qt is still used only in `apps/opencam-gui`.
+
+An offscreen view needs an OpenGL context. On a desktop it uses the normal driver; on a server
+without a display it needs EGL (or a software OpenGL), which `render` reports by name when it
+is missing.
 
 ### 6. Rules
 
 **ADR-0004.** A command stores the values it is given, exactly, where the user sees them.
 No command fills in a speed or feed: a value the agent leaves out is 0 or unset, as in the
 GUI, and generation refuses with the same message it gives the user. Create commands make the
-same object the GUI's "New" makes (its starting values are visible values, ADR-0004 rule 6),
-and return the whole object, so the agent sees every value too. `operation.get` returns each
+same object the GUI's "New" makes, and return the whole object, so the agent sees every value
+too. In particular, `tool.add` gives a new tool the same "Default" preset the GUI gives one:
+starting values the user sees in the editor before anything uses them (ADR-0004 rule 6), and
+that the agent sees in the result. Empty presets were rejected: the same action would then
+make a different tool from the GUI than from an agent. `operation.get` returns each
 parameter with its value, whether it is set or its `ParamDef` default, and the derived values
 the editors show (spindle speed, feed rate). Defaults stay in the `ParamDef`s; commands read
 them through `ParamReader`.
@@ -248,7 +289,8 @@ normal file format, so files made by agents need no special handling.
    geometry selection, batches, `oxcam-cli edit`, editable Python, MCP `edit`, `undo`, `save`.
    The GUI's property panel and tree edits for these move onto the commands in the same phase.
    An agent can build a milling project from a STEP file to G-code.
-3. **See.** `render` to PNG without a window.
+3. **See.** The scene code moves into `libs/view` and the GUI uses it from there; `render` to
+   PNG without a window.
 4. **The running GUI.** Local socket, `--attach`, selection, screenshot, the Preferences
    setting and the status indicator.
 5. **The rest.** Workholding, lathe fittings, turret, posts, machines and tool libraries, until
@@ -269,6 +311,14 @@ normal file format, so files made by agents need no special handling.
   every command. A fixed set with `describe_command` scales.
 - **A TCP port on localhost for the GUI.** Reachable by any local process and, through DNS
   rebinding, by web pages. A per-user local socket is not.
+- **A separate `oxcam-mcp` program.** A second thing to install and configure for the same
+  code. Rejected for `oxcam-cli mcp`.
+- **A CPU rasterizer for `render`.** No OpenGL needed, but a second renderer whose pictures
+  differ from the GUI's. Rejected for `libs/view`.
+- **JSON as the CLI's default output.** Breaks today's users and scripts for no gain: agents
+  pass `--json`.
+- **Let the GUI reload a project the CLI edited.** Loses the user's unsaved edits or needs a
+  merge. The lock file sends agents to `--attach` instead.
 - **Separate CLI flags per field** (`--stepover 2`). Hundreds of flags that each need code
   and drift from the schema. The CLI takes the command's JSON instead.
 
@@ -278,21 +328,9 @@ normal file format, so files made by agents need no special handling.
 - Moving the GUI's edits onto commands is real work, spread over phases 2 and 5. Until it is
   done, an edit that is only a GUI lambda is something agents cannot do; the catalog shows
   exactly what they can.
+- `render` needs the GUI's scene code moved into `libs/view` first, and a second library may
+  now use OCCT.
 - The command schemas are a public interface: changes to them need the versioning above, and
   each command needs tests of its validation and of its result.
 - Agents can make the same mistakes users can (a wrong feed, a wrong hole). The safeguards are
   the user's: values shown in the GUI, generation refusing zeros, simulation, and undo.
-
-## Open questions for the maintainer
-
-1. **One program or two:** `oxcam-cli mcp` (proposed) or a separate `oxcam-mcp`?
-2. **Rendering without a window.** OCCT's offscreen view needs an OpenGL context (EGL or
-   OSMesa on a server), and the OCCT visualisation code is in the GUI today. Options: move the
-   scene building into a library allowed to use OCCT next to `cad` (a change to the module
-   graph's rule that only `cad` uses OCCT), or draw meshes with a small CPU rasterizer. Which?
-3. **GUI consent:** ask on every connection, once per session, or offer "always allow"?
-4. **Tools an agent creates:** the GUI's starting "Default" preset values (proposed, visible and
-   returned), or empty presets so the agent must set every speed and feed?
-5. **CLI output:** text by default with `--json` (proposed), or JSON by default?
-6. **A project open in the GUI and edited by `oxcam-cli edit`:** ignore (proposed: use
-   `--attach` for open projects), warn through a lock file, or have the GUI reload?
