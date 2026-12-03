@@ -1270,9 +1270,13 @@ int main(int argc, char** argv) {
                 o.presetOverrides = overrides;
                 p.findSetup(domeSetup)->operations.push_back(o);
             };
-            op("Rough", "zlevel_rough", rougher, Json::object(), stepDown(3.0));
+            // No fine levels (the default adds them between the step-down levels on every
+            // sloped wall, the whole dome): they made this fixture take minutes in each test
+            // that generates it. A strategies test covers them.
+            op("Rough", "zlevel_rough", rougher, Json{{"fine_step_down", 0.0}}, stepDown(3.0));
             op("Rest rough", "zlevel_rough", rester,
-               Json{{"rest_machining", true}, {"rest_resolution", 0.5}}, stepDown(1.0));
+               Json{{"rest_machining", true}, {"rest_resolution", 0.5}, {"fine_step_down", 0.0}},
+               stepDown(1.0));
             op("Finish", "parallel3d", ball, Json{{"scallop_height", 0.02}});
             op("Walls", "waterline3d", ball, Json::object(), stepDown(1.0));
             p.tools.tools = {rougher, rester, ball};
@@ -1399,20 +1403,22 @@ int main(int argc, char** argv) {
             o.presetOverrides = overrides;
             p.findSetup(setupId)->operations.push_back(o);
         };
-        finishing(
-            "dome.step", "dome steep and shallow", "dome_steep_shallow_project.ocam",
-            [&](document::Project& p, const Uuid& setupId) {
-                const tooling::Tool rougher =
-                    withPreset(tooling::makeFlatEndMill(1, 12.0, 40.0, 90.0));
-                const tooling::Tool ball = withPreset(tooling::makeBallEndMill(2, 6.0, 40.0, 90.0));
-                addOp(p, setupId, "Rough", "zlevel_rough", rougher, Json::object(), stepDown(3.0));
-                addOp(p, setupId, "Finish", "steep_shallow3d", ball,
-                      Json{{"threshold_angle", 40.0},
-                           {"overlap", 1.0},
-                           {"steep_scallop", 0.02},
-                           {"shallow_scallop", 0.02}});
-                p.tools.tools = {rougher, ball};
-            });
+        finishing("dome.step", "dome steep and shallow", "dome_steep_shallow_project.ocam",
+                  [&](document::Project& p, const Uuid& setupId) {
+                      const tooling::Tool rougher =
+                          withPreset(tooling::makeFlatEndMill(1, 12.0, 40.0, 90.0));
+                      const tooling::Tool ball =
+                          withPreset(tooling::makeBallEndMill(2, 6.0, 40.0, 90.0));
+                      // No fine levels, as on dome_project.ocam.
+                      addOp(p, setupId, "Rough", "zlevel_rough", rougher,
+                            Json{{"fine_step_down", 0.0}}, stepDown(3.0));
+                      addOp(p, setupId, "Finish", "steep_shallow3d", ball,
+                            Json{{"threshold_angle", 40.0},
+                                 {"overlap", 1.0},
+                                 {"steep_scallop", 0.02},
+                                 {"shallow_scallop", 0.02}});
+                      p.tools.tools = {rougher, ball};
+                  });
         finishing(
             "fillet_pocket.step", "fillet pocket", "fillet_pocket_project.ocam",
             [&](document::Project& p, const Uuid& setupId) {
@@ -2215,7 +2221,8 @@ int main(int argc, char** argv) {
                 o.presetOverrides = overrides;
                 s.operations.push_back(o);
             };
-            op("Rough", "zlevel_rough", rougher, Json::object(), stepDown(3.0));
+            // No fine levels, as on dome_project.ocam.
+            op("Rough", "zlevel_rough", rougher, Json{{"fine_step_down", 0.0}}, stepDown(3.0));
             // One-way passes: with a lead, reversing the feed would swing the table round.
             document::PresetOverrides finishPasses;
             finishPasses.radialDepth = 1.0; // the stepover
@@ -2309,7 +2316,10 @@ int main(int argc, char** argv) {
                    stepDown(3.0));
                 document::Operation& tilted =
                     op("Tilted rest rough", "zlevel_rough", side, {},
-                       Json{{"rest_machining", true}, {"fine_step_down", 0.0}}, stepDown(2.0));
+                       Json{{"rest_machining", true},
+                            {"fine_step_down", 0.0},
+                            {"rest_resolution", 0.5}}, // the automatic one doubled its time
+                       stepDown(2.0));
                 const double a = 20.0 * std::numbers::pi / 180.0;
                 tilted.orientation =
                     document::ToolOrientation{document::Frame{Vec3::Zero(), Vec3::UnitX(),

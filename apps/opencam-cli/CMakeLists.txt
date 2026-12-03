@@ -93,22 +93,12 @@ if(OCAM_BUILD_TESTS)
         PASS_REGULAR_EXPRESSION "gouge 0.0 mm3.*result: ok"
         LABELS cli
         TIMEOUT 900)
+    # A program from each back-plot dialect: a mill's above, a lathe's here. Every fixture
+    # project's posts are back-plotted the same way by FixturePostTest ("fixture posts: ...").
     add_test(NAME cli.project_post_lathe
         COMMAND ${cli} project post ${OCAM_FIXTURE_DIR}/shaft_project.ocam
                 -o ${PROJECT_BINARY_DIR}/shaft_project.nc --verify)
     set_tests_properties(cli.project_post_lathe PROPERTIES
-        PASS_REGULAR_EXPRESSION "verified: back-plotted G-code matches"
-        LABELS cli)
-    add_test(NAME cli.project_post_lathe_drilled
-        COMMAND ${cli} project post ${OCAM_FIXTURE_DIR}/bored_project.ocam
-                -o ${PROJECT_BINARY_DIR}/bored_project.nc --verify)
-    set_tests_properties(cli.project_post_lathe_drilled PROPERTIES
-        PASS_REGULAR_EXPRESSION "verified: back-plotted G-code matches"
-        LABELS cli)
-    add_test(NAME cli.project_post_lathe_wrapped
-        COMMAND ${cli} project post ${OCAM_FIXTURE_DIR}/wrapped_project.ocam
-                -o ${PROJECT_BINARY_DIR}/wrapped_project.nc --verify)
-    set_tests_properties(cli.project_post_lathe_wrapped PROPERTIES
         PASS_REGULAR_EXPRESSION "verified: back-plotted G-code matches"
         LABELS cli)
     add_test(NAME cli.project_simulate_lathe
@@ -117,24 +107,12 @@ if(OCAM_BUILD_TESTS)
         PASS_REGULAR_EXPRESSION "gouge 0.0 mm3"
         LABELS cli
         TIMEOUT 900)
-    add_test(NAME cli.project_post_4axis
-        COMMAND ${cli} project post ${OCAM_FIXTURE_DIR}/rotary_project.ocam
-                -o ${PROJECT_BINARY_DIR}/rotary_project.nc --verify)
-    set_tests_properties(cli.project_post_4axis PROPERTIES
-        PASS_REGULAR_EXPRESSION "verified: back-plotted G-code matches"
-        LABELS cli)
     add_test(NAME cli.project_simulate_4axis
         COMMAND ${cli} project simulate ${OCAM_FIXTURE_DIR}/rotary_project.ocam --resolution 0.25)
     set_tests_properties(cli.project_simulate_4axis PROPERTIES
         PASS_REGULAR_EXPRESSION "gouge 0.0 mm3.*result: ok"
         LABELS cli
         TIMEOUT 900)
-    add_test(NAME cli.project_post_5axis
-        COMMAND ${cli} project post ${OCAM_FIXTURE_DIR}/dome5_project.ocam
-                -o ${PROJECT_BINARY_DIR}/dome5_project.nc --verify)
-    set_tests_properties(cli.project_post_5axis PROPERTIES
-        PASS_REGULAR_EXPRESSION "verified: back-plotted G-code matches"
-        LABELS cli)
     add_test(NAME cli.project_simulate_5axis
         COMMAND ${cli} project simulate ${OCAM_FIXTURE_DIR}/dome5_project.ocam --resolution 0.5)
     set_tests_properties(cli.project_simulate_5axis PROPERTIES
@@ -142,25 +120,12 @@ if(OCAM_BUILD_TESTS)
         LABELS cli
         TIMEOUT 900)
     # Swarf milling and tilted rest roughing (DL-0085) on the trunnion.
-    add_test(NAME cli.project_post_swarf
-        COMMAND ${cli} project post ${OCAM_FIXTURE_DIR}/swarf_project.ocam
-                -o ${PROJECT_BINARY_DIR}/swarf_project.nc --verify)
-    set_tests_properties(cli.project_post_swarf PROPERTIES
-        PASS_REGULAR_EXPRESSION "verified: back-plotted G-code matches"
-        LABELS cli
-        TIMEOUT 900)
     add_test(NAME cli.project_simulate_swarf
         COMMAND ${cli} project simulate ${OCAM_FIXTURE_DIR}/swarf_project.ocam --resolution 0.5)
     set_tests_properties(cli.project_simulate_swarf PROPERTIES
         PASS_REGULAR_EXPRESSION "gouge 0.0 mm3.*result: ok"
         LABELS cli
         TIMEOUT 900)
-    add_test(NAME cli.project_post_3plus2
-        COMMAND ${cli} project post ${OCAM_FIXTURE_DIR}/plate32_project.ocam
-                -o ${PROJECT_BINARY_DIR}/plate32_project.nc --verify)
-    set_tests_properties(cli.project_post_3plus2 PROPERTIES
-        PASS_REGULAR_EXPRESSION "verified: back-plotted G-code matches"
-        LABELS cli)
     add_test(NAME cli.project_simulate_3plus2
         COMMAND ${cli} project simulate ${OCAM_FIXTURE_DIR}/plate32_project.ocam --resolution 0.5)
     set_tests_properties(cli.project_simulate_3plus2 PROPERTIES

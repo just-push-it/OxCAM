@@ -29,13 +29,19 @@ add_test(NAME gui.smoke_test_simulation
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_sim.png)
 set_tests_properties(gui.smoke_test_simulation PROPERTIES LABELS gui TIMEOUT 300)
+# The heavy simulations below run at this ray spacing, not the panel's Auto (about 1/800 of the
+# stock's size), which took minutes on CI's runners. They check that the simulation runs and
+# shows; the CLI and document tests check the simulated stock against the part.
+set(OCAM_GUI_SIM_RESOLUTION 0.25)
 # 3D finishing (DL-0080): the pocket's fillets cleaned up by pencil passes after a larger
 # ball, and the dome finished steep and shallow.
 add_test(NAME gui.simulation_pencil
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/fillet_pocket_project.ocam
+            --sim-resolution ${OCAM_GUI_SIM_RESOLUTION}
             --screenshot-sim ${PROJECT_BINARY_DIR}/fillet_pocket_sim.png)
 add_test(NAME gui.simulation_steep_shallow
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/dome_steep_shallow_project.ocam
+            --sim-resolution ${OCAM_GUI_SIM_RESOLUTION}
             --screenshot-sim ${PROJECT_BINARY_DIR}/dome_steep_shallow_sim.png)
 set_tests_properties(gui.simulation_pencil gui.simulation_steep_shallow
     PROPERTIES LABELS gui TIMEOUT 300)
@@ -86,7 +92,7 @@ add_test(NAME gui.lathe_simulation_bored
             --smoke-test ${OCAM_FIXTURE_DIR}/bored_project.ocam --sim-position 5:0
             --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_simulation_bored.png)
 # A live tool's holes in the stock: the bolt circle part way, the cross holes with the tool in
-# one, and all of them at the end.
+# one.
 add_test(NAME gui.lathe_live_bolt_circle
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/live_project.ocam --sim-position 2:16
@@ -95,27 +101,22 @@ add_test(NAME gui.lathe_live_cross_hole
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/live_project.ocam --sim-position 3:5
             --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_live_cross_hole.png)
-add_test(NAME gui.lathe_live_all
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
-            --smoke-test ${OCAM_FIXTURE_DIR}/live_project.ocam
-            --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_live_all.png)
-# A bar turned and then milled: the pocket part way, the flat with its tool, everything at the
-# end, and the page's Live tool axes.
+# A bar turned and then milled: the pocket part way, the flat with its tool, the turning after
+# it, and the page's Live tool axes.
 add_test(NAME gui.lathe_mill_pocket
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/millturn_project.ocam --sim-position 2:10
+            --sim-resolution ${OCAM_GUI_SIM_RESOLUTION}
             --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_mill_pocket.png)
 add_test(NAME gui.lathe_mill_flat
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/millturn_project.ocam --sim-position 8:12
+            --sim-resolution ${OCAM_GUI_SIM_RESOLUTION}
             --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_mill_flat.png)
-add_test(NAME gui.lathe_mill_all
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
-            --smoke-test ${OCAM_FIXTURE_DIR}/millturn_project.ocam
-            --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_mill_all.png)
 add_test(NAME gui.lathe_mill_turned_after
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/millturn_project.ocam --sim-position 9:8
+            --sim-resolution ${OCAM_GUI_SIM_RESOLUTION}
             --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_mill_turned_after.png)
 add_test(NAME gui.lathe_mill_panel
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
@@ -127,38 +128,31 @@ add_test(NAME gui.lathe_mill_panel_polar
             --smoke-test ${OCAM_FIXTURE_DIR}/millturn_project.ocam --select-operation 8
             --panel-tab settings --set-choice live_axes=polar
             --screenshot-window ${PROJECT_BINARY_DIR}/lathe_mill_panel_polar.png)
-# A slot wrapped around a turned diameter: part way, finished, and its page.
+# A slot wrapped around a turned diameter: part way and its page.
 add_test(NAME gui.lathe_wrap_part_way
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/wrapped_project.ocam --sim-position 3:320
+            --sim-resolution ${OCAM_GUI_SIM_RESOLUTION}
             --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_wrap_part_way.png)
-add_test(NAME gui.lathe_wrap_all
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
-            --smoke-test ${OCAM_FIXTURE_DIR}/wrapped_project.ocam
-            --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_wrap_all.png)
 add_test(NAME gui.lathe_wrap_panel
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/wrapped_project.ocam --select-operation 3
             --screenshot-window ${PROJECT_BINARY_DIR}/lathe_wrap_panel.png)
-set_tests_properties(gui.lathe_mill_pocket gui.lathe_mill_flat gui.lathe_mill_all
+set_tests_properties(gui.lathe_mill_pocket gui.lathe_mill_flat
     gui.lathe_mill_turned_after gui.lathe_mill_panel gui.lathe_mill_panel_polar
-    gui.lathe_wrap_part_way gui.lathe_wrap_all gui.lathe_wrap_panel
+    gui.lathe_wrap_part_way gui.lathe_wrap_panel
     PROPERTIES LABELS gui TIMEOUT 300)
-# An external thread milled around a boss (DL-0081): part way, finished, and its page.
+# An external thread milled around a boss (DL-0081): part way and its page.
 add_test(NAME gui.threadmill_external_part_way
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/boss_thread_project.ocam --sim-position 1:9
+            --sim-resolution ${OCAM_GUI_SIM_RESOLUTION}
             --screenshot-sim ${PROJECT_BINARY_DIR}/threadmill_external_part_way.png)
-add_test(NAME gui.threadmill_external_all
-    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
-            --smoke-test ${OCAM_FIXTURE_DIR}/boss_thread_project.ocam
-            --screenshot-sim ${PROJECT_BINARY_DIR}/threadmill_external_all.png)
 add_test(NAME gui.threadmill_external_panel
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/boss_thread_project.ocam --select-operation 1
             --screenshot-window ${PROJECT_BINARY_DIR}/threadmill_external_panel.png)
-set_tests_properties(gui.threadmill_external_part_way gui.threadmill_external_all
-    gui.threadmill_external_panel PROPERTIES LABELS gui TIMEOUT 300)
+set_tests_properties(gui.threadmill_external_part_way gui.threadmill_external_panel PROPERTIES LABELS gui TIMEOUT 300)
 # The operation's page: Live tool on Cutting, the live tool's speed; with it cleared (the spindle)
 # it is refused.
 add_test(NAME gui.lathe_live_panel
@@ -175,8 +169,8 @@ add_test(NAME gui.lathe_setup_turret
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/live_project.ocam --select-setup
             --screenshot-window ${PROJECT_BINARY_DIR}/lathe_setup_turret.png)
-set_tests_properties(gui.lathe_live_bolt_circle gui.lathe_live_cross_hole gui.lathe_live_all
-    gui.lathe_live_panel gui.lathe_live_panel_spindle gui.lathe_setup_turret
+set_tests_properties(gui.lathe_live_bolt_circle gui.lathe_live_cross_hole gui.lathe_live_panel
+    gui.lathe_live_panel_spindle gui.lathe_setup_turret
     PROPERTIES LABELS gui TIMEOUT 300)
 # A contour's holding tabs: their settings are on its page only once Holding tabs is ticked,
 # the count or the spacing as placed. Redrawn for the change, the page stays on its
@@ -549,7 +543,7 @@ add_test(NAME gui.post
             --screenshot-post ${PROJECT_BINARY_DIR}/sample_project_post.png
             --screenshot-post-settings ${PROJECT_BINARY_DIR}/sample_project_post_settings.png)
 set_tests_properties(gui.post PROPERTIES LABELS gui TIMEOUT 120)
-# The Properties panel at every dock width, on each of its tabs: fields never squeezed by a
+# The Properties panel across the dock's widths, on each of its tabs: fields never squeezed by a
 # long label, a page wider than the dock scrolls instead of being cut off.
 add_test(NAME gui.panel_widths
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam

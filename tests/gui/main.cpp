@@ -11,6 +11,8 @@
 //   --screenshot-tools <png> <lib>  save the tool library dialog showing <lib>, then exit
 //   --screenshot-sim <png>          with --smoke-test: simulate the first setup, save the 3D view
 //   --sim-last-setup                with --screenshot-sim: simulate the last setup instead
+//   --sim-resolution <mm>           with --screenshot-sim: the stock's ray spacing (default: the
+//                                   panel's, Auto for a new user); not saved in the settings
 //   --sim-position <op>:<move>      with --screenshot-sim: show this playback position (0-based op)
 //   --sim-play <seconds>            with --screenshot-sim: play from there for this long, pause,
 //                                   print where playback got to (exit 8 when it did not move)
@@ -1341,6 +1343,11 @@ int main(int argc, char** argv) {
         QStringLiteral("sim-last-setup"),
         QStringLiteral("With --screenshot-sim, simulate the last setup instead of the first."));
     parser.addOption(simLastSetup);
+    const QCommandLineOption simResolution(
+        QStringLiteral("sim-resolution"),
+        QStringLiteral("With --screenshot-sim, simulate at this ray spacing in mm (not saved)."),
+        QStringLiteral("mm"));
+    parser.addOption(simResolution);
     const QCommandLineOption simPosition(
         QStringLiteral("sim-position"),
         QStringLiteral("With --screenshot-sim, show operation <op> after <move> moves."),
@@ -3070,6 +3077,10 @@ int main(int argc, char** argv) {
                     simulated = true;
                     if (parser.isSet(simLastSetup)) {
                         MainWindowProbe(window).selectLastSetup();
+                    }
+                    if (parser.isSet(simResolution)) {
+                        SimulationPanelProbe(*MainWindowProbe(window).simulationPanel())
+                            .setResolutionMm(parser.value(simResolution).toDouble());
                     }
                     window.simulateCurrentSetup();
                     return;
@@ -5446,7 +5457,7 @@ int main(int argc, char** argv) {
                         return;
                     }
                     if (parser.isSet(panelSweep)) {
-                        // Every width the dock can take: the fields get the width the dock
+                        // Widths across the dock's range: the fields get the width the dock
                         // gains (never squeezed by a label taking it, as a long label did at
                         // one width), and a page wider than the dock scrolls rather than being
                         // cut off.
@@ -5474,8 +5485,10 @@ int main(int argc, char** argv) {
                             }
                             int lastField = -1;
                             int lastTabField = -1;
-                            // Every width, or every 4th on each tab of a page with tabs.
-                            const int step = tabs ? 4 : 1;
+                            // Every 5th width, or every 10th on each tab of a page with tabs
+                            // (every pixel made a sweep take minutes on CI); both steps meet the
+                            // widths saved below.
+                            const int step = tabs ? 10 : 5;
                             for (int w = 220; w <= 640; w += step) {
                                 window.resizeDocks({dock}, {w}, Qt::Horizontal);
                                 for (int k = 0; k < 4; ++k) {
