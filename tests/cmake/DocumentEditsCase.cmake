@@ -22,6 +22,10 @@ elseif(CASE STREQUAL "add_setup_public")
                    "${header}")
 elseif(CASE STREQUAL "probe_in_inl")
     file(WRITE "${WORK_DIR}/libs/view/src/Edit.inl" "void f(Doc& d) { DocumentEditor::modify(d); }\n")
+elseif(CASE STREQUAL "new_public_mutator")
+    # A public function that changes the project, added beside undo().
+    string(REPLACE "\n    void undo();" "\n    void undo();\n    void rename(const std::string& name);"
+                   header "${header}")
 elseif(CASE STREQUAL "extra_friend")
     string(REPLACE "    friend class DocumentEditor;"
                    "    friend class DocumentEditor;\n    friend class gui::MainWindow;" header

@@ -570,7 +570,7 @@ std::optional<Json> derivedJson(const tooling::Tool& tool, FeedsKind kind,
     case FeedsKind::Drilling:
         return Json{
             {"spindle_rpm", num(f.spindle * 60.0)},
-            {"feed_per_rev_mm", num(effective.feedPerTooth * std::max(1, tool.mill.flutes))},
+            {"feed_per_rev_mm", num(effective.feedPerTooth * std::max(0, tool.mill.flutes))},
             {"cut_feed_mm_min", num(f.cut * 60.0)},
             {"coolant", tooling::toString(f.coolant)}};
     case FeedsKind::Milling:

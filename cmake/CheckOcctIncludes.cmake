@@ -20,9 +20,10 @@ set(problems "")
 set(checked 0)
 foreach(source IN LISTS sources)
     string(REGEX MATCH "^[^/]+" module "${source}")
-    file(STRINGS "${LIBS_DIR}/${source}" includes REGEX "^[ \t]*#[ \t]*include[ \t]*<")
+    # <header> and "header" alike: a quoted include finds OpenCASCADE's headers too.
+    file(STRINGS "${LIBS_DIR}/${source}" includes REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"]")
     foreach(line IN LISTS includes)
-        string(REGEX MATCH "<([^>]+)>" _ "${line}")
+        string(REGEX MATCH "[<\"]([^>\"]+)[>\"]" _ "${line}")
         set(header "${CMAKE_MATCH_1}")
         if(header MATCHES "^ocam/cad/occt/")
             # The shape behind a model: OpenCASCADE too.

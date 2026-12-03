@@ -13,6 +13,7 @@
 #include <ocam/foundation/Log.hpp>
 #include <ocam/foundation/Progress.hpp>
 #include <ocam/foundation/Version.hpp>
+#include <ocam/view/Render.hpp>
 
 #include <fmt/format.h>
 
@@ -1110,8 +1111,11 @@ struct McpServer::State : std::enable_shared_from_this<State> {
                         utf8(writable(name, "/path", args.at("path").get<std::string>(), {".png"},
                                       "a picture of the project", args.value("overwrite", false)));
                 }
-                auto snapshot =
-                    std::make_shared<const document::Document>(documentFor(args, name).snapshot());
+                // Render draws the models: a window may draw (and triangulate) the same shapes
+                // meanwhile, so it draws copies of its own, made here on the documents' thread.
+                const document::Document& source = documentFor(args, name);
+                auto snapshot = std::make_shared<const document::Document>(
+                    name == "render" ? source.drawingSnapshot() : source.snapshot());
                 auto done = std::make_shared<std::atomic<bool>>(false);
                 auto self = shared_from_this();
                 std::lock_guard lock(mutex);
@@ -1247,6 +1251,8 @@ McpServer::McpServer(Send send, Post onDocuments, AttachedWindow* window)
     state_->send = std::move(send);
     state_->post = std::move(onDocuments);
     state_->window = window;
+    // Render runs on a worker: OpenCASCADE's printers are set up here, on this thread, first.
+    view::sendMessagesToStderr();
 }
 
 McpServer::~McpServer() {

@@ -194,7 +194,7 @@ occ::handle<Aspect_Window> offscreenWindow(const occ::handle<Aspect_DisplayConne
 
 /// OpenCASCADE's messages (an old OpenGL driver's warnings, for one) on stderr: stdout is the
 /// caller's, the CLI's JSON or the MCP stream.
-void messagesToStderr() {
+void messagesToStderrOnce() {
     static std::once_flag once;
     std::call_once(once, [] {
         const occ::handle<Message_Messenger>& messenger = Message::DefaultMessenger();
@@ -210,6 +210,10 @@ void messagesToStderr() {
 }
 
 } // namespace
+
+void sendMessagesToStderr() {
+    messagesToStderrOnce();
+}
 
 std::string_view RenderUnavailable::name() const noexcept {
     switch (reason_) {
@@ -476,7 +480,7 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
         simulation = std::move(scene);
     }
 
-    messagesToStderr();
+    sendMessagesToStderr();
     occ::handle<Aspect_DisplayConnection> display;
     try {
         display = new Aspect_DisplayConnection();
@@ -486,7 +490,10 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
                                             "({}): run it under xvfb-run, or where there is one",
                                             e.what()));
     }
-    // The view, removed from its viewer however this ends: the MCP server lives on.
+    // The view, removed from its viewer however this ends: the MCP server lives on. The viewer is
+    // declared first so that it outlives the view (a view keeps a plain pointer to its viewer,
+    // and Remove() calls it).
+    occ::handle<V3d_Viewer> viewer;
     occ::handle<V3d_View> view;
     struct ViewRemover {
         occ::handle<V3d_View>& view;
@@ -504,7 +511,6 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
         return RenderUnavailable(RenderUnavailable::Reason::NoOpenGL,
                                  fmt::format("OpenGL cannot draw here: {}", e.what()));
     };
-    occ::handle<V3d_Viewer> viewer;
     try {
         occ::handle<OpenGl_GraphicDriver> driver = new OpenGl_GraphicDriver(display, true);
         viewer = makeViewer(driver);

@@ -137,6 +137,11 @@ TEST_CASE("machines: from a machine file with its models, by command",
                        Json{{"library", utf8(kFixtures / "machines" / "trunnion-demo.json")}})
                    .what(),
                ContainsSubstring("already"));
+    // Fields with a library would not be read: refused, not ignored.
+    CHECK(refused(doc, "machine.add",
+                  Json{{"library", utf8(kFixtures / "machines" / "trunnion-demo.json")},
+                       {"fields", {{"name", "Mine"}}}})
+              .path() == "/fields");
 
     // Changed by its file form: its models stay loaded.
     (void)exactly(doc, "machine.set", Json{{"machine", id}, {"name", "Trunnion (shop)"}});

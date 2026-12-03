@@ -370,8 +370,17 @@ TEST_CASE("setups, tools and presets by command", "[document][commands][edits]")
         CHECK(ops[0].id != ops[1].id);
         (void)cmd::run(f.doc, "operation.remove", Json{{"operation", "A"}});
         CHECK(f.doc.project().setups.front().operations.size() == 1);
+        // An operation's post options are kept by its id: the copy's are under its new id.
+        const std::string opId = f.doc.project().setups.front().operations.front().id.toString();
+        ::ocam::test::edit(f.doc).modify("options", [&](Project& p) {
+            p.setups.front().postOptions =
+                Json{{"operations", {{opId, {{"comment", "first"}}}, {"gone", {{"x", 1}}}}}};
+        });
         const Json copy = cmd::run(f.doc, "setup.duplicate", Json{{"setup", "Op 1"}});
         CHECK(copy.at("name") == "Op 1 (copy)");
+        const Setup& copied = f.doc.project().setups.back();
+        CHECK(copied.postOptions.at("operations") ==
+              Json{{copied.operations.front().id.toString(), {{"comment", "first"}}}});
         (void)cmd::run(f.doc, "setup.remove", Json{{"setup", "Op 1 (copy)"}});
         CHECK(f.doc.project().setups.size() == 1);
     }
@@ -632,6 +641,44 @@ TEST_CASE("project.check lists problems and picks that broke", "[document][comma
     CHECK(check.at("ok") == false);
 }
 
+TEST_CASE("a pick that broke on the face it kept is repaired by picking that face again",
+          "[document][commands][edits]") {
+    Built f;
+    const Json faces =
+        cmd::query(f.doc, "model.faces", Json{{"model", f.model.at("ref")}, {"kind", "cylinder"}});
+    const Json face = faces.at("faces")[0].at("id");
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"},
+                        {"type", "drill"},
+                        {"name", "Drill"},
+                        {"geometry", {{"set", {face}}}},
+                        {"start_point", face}});
+    // The face keeps its index, but no longer looks as it did when it was picked (a replace
+    // that changed its size).
+    const auto breakIt = [&] {
+        ::ocam::test::edit(f.doc).modify("change it", [](Project& p) {
+            Operation& op = p.setups.front().operations.front();
+            op.geometry.front().signature.centroid = Vec3(1.0e4, 1.0e4, 1.0e4);
+            op.startPoint->signature.centroid = Vec3(1.0e4, 1.0e4, 1.0e4);
+        });
+        REQUIRE(cmd::query(f.doc, "project.check", Json::object()).at("broken").size() == 2);
+    };
+    const auto repaired = [&] {
+        const Json check = cmd::query(f.doc, "project.check", Json::object());
+        INFO(check.dump());
+        CHECK(check.at("broken").empty());
+        CHECK(f.doc.project().setups.front().operations.front().geometry.size() == 1);
+    };
+    breakIt();
+    (void)cmd::run(f.doc, "operation.geometry", Json{{"operation", "Drill"}, {"add", {face}}});
+    (void)cmd::run(f.doc, "operation.set", Json{{"operation", "Drill"}, {"start_point", face}});
+    repaired();
+    breakIt();
+    (void)cmd::run(f.doc, "operation.geometry", Json{{"operation", "Drill"}, {"set", {face}}});
+    (void)cmd::run(f.doc, "operation.set", Json{{"operation", "Drill"}, {"start_point", face}});
+    repaired();
+}
+
 TEST_CASE("changing an operation's type drops the parameters the new type lacks; "
           "setup.stock names itself in errors",
           "[document][commands][edits]") {
@@ -670,6 +717,21 @@ TEST_CASE("preset overrides: a feed per revolution is per revolution, and rates 
               .path() == "/preset_overrides/feed_per_rev_mm");
     Json op = cmd::run(f.doc, "operation.set", overrides({{"feed_per_tooth_mm", 0.1}}));
     CHECK_THAT(op.at("derived").at("feed_per_rev_mm").get<double>(), WithinAbs(0.2, 1e-12));
+    // A drill of no flutes feeds at 0, and shows 0 per revolution next to it (generation's
+    // value, not one of a flute it does not have).
+    ::ocam::test::edit(f.doc).modify("no flutes", [](Project& p) {
+        for (tooling::Tool& t : p.tools.tools) {
+            t.mill.flutes = 0;
+        }
+    });
+    const Json none = cmd::query(f.doc, "operation.get", Json{{"operation", "Drill"}});
+    CHECK(none.at("derived").at("feed_per_rev_mm").get<double>() == 0.0);
+    CHECK(none.at("derived").at("cut_feed_mm_min").get<double>() == 0.0);
+    ::ocam::test::edit(f.doc).modify("two flutes", [](Project& p) {
+        for (tooling::Tool& t : p.tools.tools) {
+            t.mill.flutes = 2;
+        }
+    });
 
     // A rate of 0 cannot be saved: it is refused, naming the field.
     for (const char* key : {"surface_speed_m_min", "plunge_feed_mm_min", "ramp_feed_mm_min",

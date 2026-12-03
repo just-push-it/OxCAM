@@ -2354,7 +2354,10 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                           (op.type == "bore" && (tool.type == tooling::ToolType::Reamer ||
                                                  tool.type == tooling::ToolType::BoringBar));
     const double d = tool.mill.diameter;
-    const int flutes = std::max(1, tool.mill.flutes);
+    // The flutes generation multiplies by (none is no feed), and one to divide an entered
+    // value by.
+    const int flutes = std::max(0, tool.mill.flutes);
+    const int divisor = std::max(1, flutes);
     const bool inch = unit_ == LengthUnit::Inch;
     // Values the operation sets for itself; one equal to the preset's is not stored.
     auto store = [editOverrides](std::optional<double> document::PresetOverrides::*field,
@@ -2444,18 +2447,18 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     } else if (drilling && d > 0.0) {
         // Feed per revolution (fz z) and the plunge feed rate it gives at this spindle speed.
         auto* fr = new LengthSpinBox(effective.feedPerTooth * flutes, unit_, 0.0);
-        connect(fr, &LengthSpinBox::mmChanged, this, [store, preset, flutes](double v) {
-            store(&document::PresetOverrides::feedPerTooth, preset.feedPerTooth, v / flutes);
+        connect(fr, &LengthSpinBox::mmChanged, this, [store, preset, divisor](double v) {
+            store(&document::PresetOverrides::feedPerTooth, preset.feedPerTooth, v / divisor);
         });
         fr->setToolTip(tr("How far the tool advances per spindle revolution"));
         form->addRow(tr("Feed per revolution"), fr);
         auto* vf =
             spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
         connect(vf, &QDoubleSpinBox::valueChanged, this,
-                [store, preset, n, flutes, factor](double v) {
+                [store, preset, n, divisor, factor](double v) {
                     if (n > 0.0) {
                         store(&document::PresetOverrides::feedPerTooth, preset.feedPerTooth,
-                              v / factor / (flutes * n));
+                              v / factor / (divisor * n));
                     }
                 });
         vf->setToolTip(tr("The feed into the hole: feed per revolution × spindle speed"));
@@ -2492,10 +2495,10 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             auto* vf =
                 spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
             connect(vf, &QDoubleSpinBox::valueChanged, this,
-                    [store, preset, n, flutes, factor](double v) {
+                    [store, preset, n, divisor, factor](double v) {
                         if (n > 0.0) {
                             store(&document::PresetOverrides::feedPerTooth, preset.feedPerTooth,
-                                  v / factor / (flutes * n));
+                                  v / factor / (divisor * n));
                         }
                     });
             vf->setToolTip(tr("Cutting feed: feed per tooth × flutes × spindle speed"));

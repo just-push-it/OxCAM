@@ -88,4 +88,9 @@ private:
 /// or OpenGL, Error for the project (a simulation that fails).
 RenderResult render(const document::Document& doc, const RenderOptions& options);
 
+/// Sends OpenCASCADE's messages to stderr (stdout is the CLI's JSON or the MCP stream). render
+/// does it the first time; a program that renders on another thread calls it first, on its
+/// main thread, since it changes OpenCASCADE's process-wide printers.
+void sendMessagesToStderr();
+
 } // namespace ocam::view

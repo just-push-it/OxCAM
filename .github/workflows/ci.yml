@@ -44,7 +44,8 @@ jobs:
           - { os: windows-2022, preset: ci-msvc-headless, triplet: x64-windows, python: true }
           - { os: ubuntu-24.04, preset: ci-linux-gcc-headless, triplet: x64-linux, python: true }
           - { os: ubuntu-24.04, preset: ci-linux-clang-headless, triplet: x64-linux }
-          - { os: ubuntu-24.04, preset: ci-linux-clang-asan, triplet: x64-linux }
+          # Render draws here too (under xvfb): ASan sees the whole of a render, OpenGL included.
+          - { os: ubuntu-24.04, preset: ci-linux-clang-asan, triplet: x64-linux, test-wrapper: xvfb-run -a, require-render: true }
           - { os: macos-15, preset: ci-macos-clang-headless, triplet: arm64-osx }
           - { os: windows-2022, preset: ci-msvc-gui, triplet: x64-windows, save-vcpkg: true }
           - { os: ubuntu-24.04, preset: ci-linux-gcc-gui, triplet: x64-linux, test-wrapper: xvfb-run -a, save-vcpkg: true, python: true, require-render: true }

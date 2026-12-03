@@ -110,10 +110,37 @@ template <typename T> Json itemResult(const Items<T>& kind, const T& item) {
     return Json{{kind.keyName, kind.key(item)}, {"name", kind.name(item)}};
 }
 
+/// Refuses to add an item the project has by its key already (before its files are kept).
+template <typename T>
+void refuseExisting(const Items<T>& kind, const Document& doc, const Json& args, const T& item) {
+    const std::string key = kind.key(item);
+    const std::vector<T>& items = kind.of(const_cast<Project&>(doc.project()));
+    if (std::any_of(items.begin(), items.end(),
+                    [&](const T& other) { return kind.key(other) == key; })) {
+        refuse(kind.noun + ".add", args.contains("fields") ? "/fields/" + kind.keyName : "",
+               fmt::format("the project has {} '{}' already: change it with {}.set", kind.noun, key,
+                           kind.noun));
+    }
+}
+
+/// Refuses fields given with a file to add the item from: they would not be read.
+void refuseFieldsWith(const Json& args, std::string_view command, std::string_view source) {
+    if (args.contains("fields") && args.contains(source)) {
+        refuse(command, "/fields",
+               fmt::format("give fields or {}, not both: an item added from {} is as it is there "
+                           "(change it with the .set command after)",
+                           source, source));
+    }
+}
+
 /// Adds `item` (from a library) or the one `args.fields` describes.
 template <typename T>
 Json addItem(const Items<T>& kind, Document& doc, const Json& args, std::optional<T> item) {
     const std::string command = kind.noun + ".add";
+    if (item && args.contains("fields")) {
+        refuse(command, "/fields",
+               "give fields or the file to add it from, not both: fields would not be read");
+    }
     if (!item) {
         if (!args.contains("fields")) {
             refuse(command, "", "give fields (or a library to add it from)");
@@ -124,14 +151,7 @@ Json addItem(const Items<T>& kind, Document& doc, const Json& args, std::optiona
         }
         item = itemFromJson(kind, doc, fields, command, "/fields");
     }
-    const std::string key = kind.key(*item);
-    const std::vector<T>& items = kind.of(const_cast<Project&>(doc.project()));
-    if (std::any_of(items.begin(), items.end(),
-                    [&](const T& other) { return kind.key(other) == key; })) {
-        refuse(command, args.contains("fields") ? "/fields/" + kind.keyName : "",
-               fmt::format("the project has {} '{}' already: change it with {}.set", kind.noun, key,
-                           kind.noun));
-    }
+    refuseExisting(kind, doc, args, *item);
     DocumentEditor::modify(doc, fmt::format("Add {} {}", kind.noun, kind.name(*item)),
                            [&](Project& p) { kind.of(p).push_back(*item); });
     return itemResult(kind, *item);
@@ -436,6 +456,7 @@ Json holderRemove(Document& doc, const Json& args) {
 }
 
 Json machineAdd(Document& doc, const Json& args) {
+    refuseFieldsWith(args, "machine.add", "library");
     std::optional<machine::Machine> fromLibrary;
     if (args.contains("library")) {
         try {
@@ -443,6 +464,7 @@ Json machineAdd(Document& doc, const Json& args) {
         } catch (const Error& e) {
             throw CommandError(e.code(), "machine.add", "/library", e.what());
         }
+        refuseExisting(machines(), doc, args, *fromLibrary); // no files kept for a refusal
         doc.keepMachineFiles(*fromLibrary);
     }
     return addItem(machines(), doc, args, std::move(fromLibrary));
@@ -491,6 +513,7 @@ Json workholdingRemove(Document& doc, const Json& args) {
 
 Json fittingAdd(Document& doc, const Json& args) {
     constexpr std::string_view command = "fitting.add";
+    refuseFieldsWith(args, command, "source");
     std::optional<LatheFitting> chosen;
     if (args.contains("source")) {
         std::vector<FittingPackage> found;
@@ -521,6 +544,7 @@ Json fittingAdd(Document& doc, const Json& args) {
                                args.contains("library") ? "in the library" : "among the examples",
                                names.empty() ? "none" : names));
         }
+        refuseExisting(fittings(), doc, args, package->fitting);
         try {
             doc.keepFittingFile(*package);
         } catch (const Error& e) {

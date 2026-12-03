@@ -150,6 +150,13 @@ std::string nameArg(const Json& value, std::string_view command, std::string_vie
 
 // -- Geometry ids -------------------------------------------------------------------------------
 
+/// Whether a reference still finds its own sub-shape on the model's file now: one broken by a
+/// change of the file (the face that kept its index but changed) is picked again, not kept.
+bool stillFound(const Document& doc, const ShapeRef& r) {
+    const cad::Model* model = doc.model(r.modelId);
+    return model && cad::matchSubShape(*model, r.type, r.signature, r.index) == r.index;
+}
+
 /// A geometry id as the reference it names: a face, an edge or a vertex, with the signature it
 /// has on the model's file now; a hole by its first wall face (as a click on it selects it). A
 /// reference among `kept` (what the operation has picked already) on the same sub-shape is
@@ -171,7 +178,8 @@ ShapeRef shapeRefFromId(const Document& doc, const Json& value, std::string_view
                 : parsed->kind == GeometryKind::Vertex ? cad::SubShapeType::Vertex
                                                        : cad::SubShapeType::Face;
             const auto same = std::find_if(kept.begin(), kept.end(), [&](const ShapeRef& r) {
-                return r.modelId == m->id && r.type == type && r.index == parsed->index;
+                return r.modelId == m->id && r.type == type && r.index == parsed->index &&
+                       stillFound(doc, r);
             });
             if (same != kept.end()) {
                 return *same;
@@ -675,6 +683,12 @@ void applyGeometry(const Document& doc, const Setup& setup, Operation& op, const
                                            [&](const ShapeRef& g) { return g.sameShape(r); });
             if (same == op.geometry.end()) {
                 op.geometry.push_back(r);
+            } else if (!stillFound(doc, *same)) {
+                // Picked again where the reference broke: the new one repairs it.
+                if (!side) {
+                    r.side = same->side;
+                }
+                *same = r;
             } else if (side) {
                 same->side = *side;
             }
@@ -1180,8 +1194,20 @@ Json setupDuplicate(Document& doc, const Json& args) {
     copy.id = Uuid::generate();
     copy.name = args.contains("name") ? nameArg(args.at("name"), command, "/name")
                                       : copyName(doc.project(), true, source.name);
+    // The post's options of each operation are kept by its id: they go with the copy's new ids.
+    const Json* options = copy.postOptions.is_object() && copy.postOptions.contains("operations")
+                              ? &copy.postOptions.at("operations")
+                              : nullptr;
+    Json copiedOptions = Json::object();
     for (Operation& op : copy.operations) {
+        const std::string was = op.id.toString();
         op.id = Uuid::generate();
+        if (options && options->is_object() && options->contains(was)) {
+            copiedOptions[op.id.toString()] = options->at(was);
+        }
+    }
+    if (options) {
+        copy.postOptions["operations"] = std::move(copiedOptions);
     }
     const Uuid sourceId = source.id;
     DocumentEditor::modify(doc, "Duplicate " + source.name, [&](Project& pr) {

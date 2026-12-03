@@ -184,6 +184,12 @@ export default class extends FanucMill {
               "a refused edit raises oxcam.CommandError with the structured error")
     else:
         raise AssertionError("an unknown parameter was accepted")
+    try:
+        plate.edit("toollib.add", tool={})
+    except oxcam.CommandError as e:
+        check("ToolLibrary" in str(e), f"a library command is pointed to ToolLibrary: {e}")
+    else:
+        raise AssertionError("Document.edit ran a tool library command")
     result = plate.batch([("project.set", {"notes": "by Python"}),
                           {"command": "operation.set",
                            "args": {"operation": "Drill 6", "comment": "through"}}],
@@ -258,6 +264,7 @@ def check_stub():
     path = os.path.join(os.path.dirname(oxcam.__file__), "_oxcam.pyi")
     with open(path, encoding="utf-8") as f:
         tree = ast.parse(f.read(), path)
+    compile(tree, path, "exec")  # what parsing alone lets through (a parameter named twice)
     check(os.path.exists(os.path.join(os.path.dirname(path), "py.typed")), "py.typed is written")
 
     def public(names):
@@ -272,6 +279,9 @@ def check_stub():
             check(public(m.name for m in methods) == public(dir(getattr(oxcam, cls.name))),
                   f"the stub's {cls.name} has the module's methods")
         for m in methods:
+            # ast.parse does not catch a parameter named twice (the compiler does).
+            names = [a.arg for a in m.args.args + m.args.kwonlyargs]
+            check(len(names) == len(set(names)), f"{cls.name}.{m.name} names a parameter once")
             first = m.args.args[1] if len(m.args.args) > 1 else None
             if first is not None and isinstance(first.annotation, ast.Subscript) \
                     and getattr(first.annotation.value, "id", "") == "Literal":

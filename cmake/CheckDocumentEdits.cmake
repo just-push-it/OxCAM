@@ -19,10 +19,18 @@ set(editing modify addImportedModel addImportedFixture removeModel replaceModel 
     addSetup)
 string(REPLACE ";" "<semicolon>" body "${header}")
 string(REPLACE "\n" ";" lines "${body}")
+# Document's public functions that change it, each one looked at: they keep files a command has
+# read, open and save, or run an undo step. A new public function that is not const fails this
+# check until it is a command's (private) or is added here, so none bypasses the commands unseen.
+set(public_changes save transaction undo redo keepImported keepWorkholdingFiles useWorkholding
+    updateWorkholding takeWorkholding keepFittingFile useFitting keepMachineFiles addListener
+    removeListener)
 set(in_class FALSE)
 set(access "")
 set(found "")
 set(public_edits "")
+set(unlisted "")
+set(declaration "")
 foreach(line IN LISTS lines)
     if(NOT in_class)
         if(line MATCHES "^class Document[ {]")
@@ -37,6 +45,26 @@ foreach(line IN LISTS lines)
     if(line MATCHES "^ *(public|private|protected) *:")
         set(access "${CMAKE_MATCH_1}")
         continue()
+    endif()
+    # A public member function's whole declaration (it may span lines), to its ; or body.
+    if(access STREQUAL "public" AND NOT line MATCHES "^ *//")
+        if(declaration STREQUAL "" AND line MATCHES "^    [A-Za-z]" AND line MATCHES "\\(")
+            set(declaration "${line}")
+        elseif(NOT declaration STREQUAL "")
+            string(APPEND declaration " ${line}")
+        endif()
+        if(NOT declaration STREQUAL "" AND declaration MATCHES "(<semicolon>|{)")
+            if(declaration MATCHES "^ *(static|using|friend|explicit) "
+               OR declaration MATCHES "^ *Document\\("
+               OR declaration MATCHES "\\) *const( |noexcept|<semicolon>|{|$)")
+                # static, a constructor or const: changes nothing
+            elseif(declaration MATCHES "([A-Za-z_][A-Za-z0-9_]*) *\\(")
+                if(NOT CMAKE_MATCH_1 IN_LIST public_changes)
+                    list(APPEND unlisted "${CMAKE_MATCH_1}")
+                endif()
+            endif()
+            set(declaration "")
+        endif()
     endif()
     foreach(name IN LISTS editing)
         if(line MATCHES "[ *&]${name}\\(" AND NOT line MATCHES "^ *//")
@@ -57,6 +85,13 @@ if(public_edits)
     list(REMOVE_DUPLICATES public_edits)
     message(FATAL_ERROR "DocumentEdits: Document's editing functions must be private, not: "
                         "${public_edits} (${header_file})")
+endif()
+if(unlisted)
+    list(REMOVE_DUPLICATES unlisted)
+    message(FATAL_ERROR "DocumentEdits: Document has public functions that are not const and "
+                        "not looked at: ${unlisted} (${header_file}). An edit of the project "
+                        "is private, run by a command; anything else is added to "
+                        "public_changes in this check.")
 endif()
 string(REGEX MATCHALL "friend [^;]+;" friends "${header}")
 if(NOT friends STREQUAL "friend class DocumentEditor;;friend class test::DocumentProbe;")

@@ -159,6 +159,9 @@ public:
                                     command + " is not an edit" +
                                         (info->kind == cmd::Kind::Query
                                              ? std::string(": use Document.query")
+                                         : info->kind == cmd::Kind::LibraryCommand
+                                             ? std::string(": it is a command of a tool library "
+                                                           "file, run with ToolLibrary(path).edit")
                                              : std::string(": it is a method of Document")));
         }
         return toPy(cmd::run(doc_, command, argsOf(kwargs)));

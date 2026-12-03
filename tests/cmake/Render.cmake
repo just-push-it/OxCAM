@@ -160,6 +160,10 @@ render_ok(output "simulation-no-tool" --sim-operation "${OPERATION}" --sim-move 
 expect_differ("${WORK_DIR}/simulation.png" "${WORK_DIR}/simulation-no-tool.png" 0.05
               "the simulation with and without the tool")
 render_ok(output "simulation-end" --sim-operation "${OPERATION}")
+# --sim-move is honoured: the stock after move 10 is not the stock at the end.
+render_ok(output "simulation-end-no-tool" --sim-operation "${OPERATION}" --no-tool)
+expect_differ("${WORK_DIR}/simulation-no-tool.png" "${WORK_DIR}/simulation-end-no-tool.png" 0.05
+              "the simulated stock after move 10 and at the end")
 render_ok(output "simulation-past" --sim-operation "${OPERATION}" --sim-move 100000000)
 if(NOT output MATCHES "simulation.move: [^\"]* has [0-9]+ moves; shown after the last")
     message(FATAL_ERROR "a move past the last gave no warning:\n${output}")

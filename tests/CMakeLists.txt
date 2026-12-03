@@ -81,7 +81,8 @@ add_test(NAME modulegraph.document_edits
 set_tests_properties(modulegraph.document_edits PROPERTIES
     PASS_REGULAR_EXPRESSION "Document edits: [0-9]+ files checked, all by command"
     LABELS modulegraph)
-foreach(case probe_in_app probe_in_inl modify_public add_setup_public extra_friend)
+foreach(case probe_in_app probe_in_inl modify_public add_setup_public extra_friend
+             new_public_mutator)
     add_test(NAME modulegraph.rejects_document_${case}
         COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DCASE=${case}
                 -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/document-edits/${case}
@@ -117,7 +118,8 @@ add_test(NAME modulegraph.occt_includes
 set_tests_properties(modulegraph.occt_includes PROPERTIES
     PASS_REGULAR_EXPRESSION "OpenCASCADE includes: [0-9]+ checked, all allowed"
     LABELS modulegraph)
-foreach(case occt_include_outside_cad shape_access_outside_cad occt_modelling_include_in_view)
+foreach(case occt_include_outside_cad shape_access_outside_cad occt_modelling_include_in_view
+             quoted_occt_include_outside_cad)
     add_test(NAME modulegraph.rejects_${case}
         COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DCASE=${case}
                 -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/occt-includes/${case}

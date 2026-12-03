@@ -342,7 +342,10 @@ As built (phase 4):
   the project where the documents live (in the GUI, its thread) and run on a thread of their
   own with a `CancelToken` and a progress sink: `notifications/progress` for a request that
   gives `_meta.progressToken` (at most one a percent, and one when the stage changes; the
-  progress always increases).
+  progress always increases). `render`'s snapshot has copies of the models' shapes of its
+  own (`Document::drawingSnapshot`, made there too): drawing triangulates faces, and the
+  window may be drawing the same shapes. OpenCASCADE's message printers, which `render` sends
+  to stderr, are set up when the MCP server is made, not on the worker.
   `notifications/cancelled` stops one, which then gets no answer, as MCP says. Everything else
   runs where the documents live, in the order received; once a change (an edit, a save, an
   undo) has begun, a cancellation is ignored and it is answered, so that no change is made

@@ -514,10 +514,13 @@ int main(int argc, char** argv) {
         }
     } catch (const ocam::Error& e) {
         ocam::logError("{}: {}", ocam::toString(e.code()), e.what());
+        // A broken invariant is a bug, not a refusal of what was asked.
+        const int code =
+            e.code() == ocam::ErrorCode::Internal ? cli::kExitInternal : cli::kExitRefused;
         if (json) {
-            printJson(cli::errorEnvelope(cli::kExitRefused, cmd::errorJson(e)));
+            printJson(cli::errorEnvelope(code, cmd::errorJson(e)));
         }
-        return cli::kExitRefused;
+        return code;
     } catch (const std::exception& e) {
         ocam::logError("unexpected error: {}", e.what());
         if (json) {

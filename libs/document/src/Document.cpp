@@ -823,6 +823,14 @@ Document Document::snapshot() const {
     return copy;
 }
 
+Document Document::drawingSnapshot() const {
+    Document copy = snapshot();
+    for (auto& [sha, model] : copy.models_) {
+        model = model.independentCopy();
+    }
+    return copy;
+}
+
 int Document::addListener(Listener listener) {
     const int handle = nextListener_++;
     listeners_.emplace(handle, std::move(listener));

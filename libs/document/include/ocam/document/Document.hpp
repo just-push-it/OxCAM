@@ -200,6 +200,10 @@ public:
     /// A read-only copy for background work (toolpath generation): same project, models and
     /// toolpath cache (shared, not copied), no undo history and no listeners.
     Document snapshot() const;
+    /// A snapshot whose models share no shapes with this document's: for drawing them on
+    /// another thread (render, ADR-0010) while a window draws this document's. Made on the
+    /// thread that owns this document.
+    Document drawingSnapshot() const;
 
     /// Generated toolpaths by operation and inputs (see cachedToolpath); shared with snapshots,
     /// thread-safe, loaded and saved with the project.

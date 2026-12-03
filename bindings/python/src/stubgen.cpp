@@ -44,9 +44,13 @@ std::string_view pyType(cmd::ArgType type) {
     return "Any";
 }
 
+/// Python's keywords (keyword.kwlist, Python 3.12): none can name a parameter.
 bool pythonKeyword(std::string_view name) {
-    static constexpr std::array<std::string_view, 8> kKeywords{
-        "from", "class", "def", "import", "global", "lambda", "pass", "return"};
+    static constexpr std::array<std::string_view, 35> kKeywords{
+        "False", "None",     "True",  "and",    "as",   "assert", "async",  "await",    "break",
+        "class", "continue", "def",   "del",    "elif", "else",   "except", "finally",  "for",
+        "from",  "global",   "if",    "import", "in",   "is",     "lambda", "nonlocal", "not",
+        "or",    "pass",     "raise", "return", "try",  "while",  "with",   "yield"};
     return std::find(kKeywords.begin(), kKeywords.end(), name) != kKeywords.end();
 }
 
@@ -68,9 +72,12 @@ std::string overloads(std::string_view method, std::string_view first, cmd::Kind
         if (c.kind != kind || (kind == cmd::Kind::LibraryCommand && c.name == "toollib.new")) {
             continue;
         }
-        if (std::any_of(c.args.begin(), c.args.end(),
-                        [](const cmd::Arg& a) { return pythonKeyword(a.name); })) {
-            continue; // only the generic overload can take it
+        // A keyword, or the method's own parameter (self, the command's name): only the generic
+        // overload's **kwargs can take it.
+        if (std::any_of(c.args.begin(), c.args.end(), [&](const cmd::Arg& a) {
+                return pythonKeyword(a.name) || a.name == "self" || a.name == first;
+            })) {
+            continue;
         }
         std::string params;
         for (const bool required : {true, false}) {
