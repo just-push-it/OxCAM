@@ -154,10 +154,11 @@ the fixture is and then for clicks in a 3D view, one question at a time:
   seat, what it stands on.
 - **Plate or custom seat**: the face the stock sits on, an edge along the stock's X (optional),
   what it stands on.
-- **Chuck**: every jaw's parts, a round face on the spindle axis (the body's outside or bore), a
-  jaw's gripping face, the front of the jaws (or the step the bar sits against), the back of the
+- **Chuck**: every jaw's parts, a round face on the chuck's axis (the body's outside or bore), a
+  jaw's gripping face, the front of the jaws (or the step the stock sits against), the back of the
   chuck (optional).
-- **Collet**: its bore, its front face, the back (optional).
+- **Collet** (a lathe's collet, or a collet chuck such as an ER chuck on a mill): its bore, its
+  front face, the back (optional).
 
 Makers' files often carry more than the fixture in hand (other jaw sets, optional risers) or
 split one part into several bodies. The wizard's parts list removes parts
@@ -205,7 +206,7 @@ load: it shows it as its own entry. `upMismatch` compares up with each holding's
 more than 1 degree apart, the editor warns, with a one-click "Use the jaw tops' direction". The
 wizard's up already comes from the jaw-top datum (`buildWorkholding`), so its templates agree.
 
-### Chucks and collets on the lathe
+### Chucks and collets, on lathes and mills
 
 A chuck holding (`HoldingKind::Chuck`, format version 3) grips a bar on its diameter, centred on
 an axis: `axis` is a datum on the spindle axis, `faceA` a jaw's gripping face (its distance from
@@ -216,6 +217,17 @@ chuck along +Z (the lathe convention: the part's front at the largest Z), the ja
 length above the stock's bottom end, and the face A jaw towards the setup's rotation direction.
 The members close through the same opening functions as vises (`travelsForOpening` with the
 gripping face's member as the driver).
+
+Nothing in a chuck or collet is particular to the lathe: on a mill it stands on the table, a
+fixture plate or a zero-point receiver (its mount, the back of the chuck, snaps onto the machine
+as a vise's does), and holds the stock standing up along WCS Z, the axis the mill's spindle works
+along. The wizard says so, and names the axis datum "Chuck axis" ("Collet axis"; templates of
+earlier versions keep "Spindle axis", which holdings name). A collet chuck needs no set of
+collets: the collet in the model is the one in use, and its bore the opening. The jaws close on
+the stock where it is held (`posedForSetup`): its width and middle over the grip length from its
+bottom end (the stock's mesh clipped to that slab), not its largest, so a stepped stock (from a
+model) is gripped on its step. On a lathe, stock from an earlier setup is what that setup left
+(DL-0044); elsewhere, the stock as the setup defines it.
 
 The wizard groups the clicked jaw parts by their angle about the axis (within 10 degrees: a
 master jaw and its top jaw are one jaw), makes each group a member moving radially outward

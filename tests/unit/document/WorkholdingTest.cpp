@@ -1755,3 +1755,45 @@ TEST_CASE("turning keeps clear of the chuck", "[document][workholding][chuck]") 
         }
     }
 }
+
+TEST_CASE("a chuck on a mill grips the stock where it is held", "[document][workholding][chuck]") {
+    using namespace fixtures::chuck;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc = Document::open(kFixtures / "chuck_project.ocam");
+    // The bored part as the stock, upside down in the WCS: its Ø30 shoulder (20 long) at the
+    // bottom, in the jaws, and its Ø40 body above (Z -40..0).
+    const Uuid stockId = doc.importModel(kFixtures / "bored.step", cancel, progress);
+    const auto hold = [&](const char* machine, std::optional<double> grip) {
+        doc.modify("Hold it", [&](Project& p) {
+            Setup& s = p.setups.front();
+            s.machine = machine;
+            s.wcs.origin = Vec3::Zero();
+            s.wcs.zAxis = -Vec3::UnitZ();
+            s.wcs.xAxis = Vec3::UnitX();
+            s.stock = Stock{};
+            s.stock.kind = StockKind::Model;
+            s.stock.model = stockId;
+            s.workholding->gripDepth = grip;
+        });
+        const auto pose = setupWorkholdingPose(doc, doc.project().setups.front());
+        REQUIRE(pose);
+        return *pose;
+    };
+    using fixtures::bored::kLength;
+    // The stock model's mesh is within 0.01 mm of its surface.
+    constexpr double kMesh = 0.02;
+    for (const char* machine : {"generic-3axis-vmc", "generic-2axis-lathe"}) {
+        INFO(machine);
+        // 15 mm in the jaws: on the shoulder, not on the body's Ø40; on the axis, standing up.
+        const WorkholdingPose pose = hold(machine, std::nullopt);
+        CHECK_THAT(pose.opening, WithinAbs(fixtures::bored::kShoulderDiameter, kMesh));
+        CHECK(near(pose.templateToWcs * Vec3(0, 0, kJawFront), Vec3(0, 0, -kLength + kGripLength),
+                   kMesh));
+        CHECK(near(pose.templateToWcs.linear() * Vec3::UnitZ(), Vec3::UnitZ()));
+        // 30 mm in: past the shoulder, on the body.
+        const WorkholdingPose deep = hold(machine, 30.0);
+        CHECK_THAT(deep.opening, WithinAbs(fixtures::bored::kOuterDiameter, kMesh));
+        CHECK(near(deep.templateToWcs * Vec3(0, 0, kJawFront), Vec3(0, 0, -kLength + 30.0), kMesh));
+    }
+}

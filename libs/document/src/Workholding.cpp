@@ -84,6 +84,40 @@ std::pair<double, double> extent(const geom3d::Aabb3& box, const Vec3& dir) {
     return {lo, hi};
 }
 
+/// The bounds of the part of a mesh's surface between two heights (WCS Z): each triangle clipped
+/// to the slab. Empty when none of it is there.
+geom3d::Aabb3 boundsBetween(const geom3d::Mesh& mesh, double zLow, double zHigh) {
+    geom3d::Aabb3 out;
+    std::vector<Vec3> poly;
+    std::vector<Vec3> next;
+    // Keeps the side of the plane z = h where (z - h) * side >= 0.
+    const auto clip = [&](double h, double side) {
+        next.clear();
+        for (std::size_t i = 0; i < poly.size(); ++i) {
+            const Vec3& p = poly[i];
+            const Vec3& q = poly[(i + 1) % poly.size()];
+            const double dp = (p.z() - h) * side;
+            const double dq = (q.z() - h) * side;
+            if (dp >= 0.0) {
+                next.push_back(p);
+            }
+            if ((dp >= 0.0) != (dq >= 0.0)) {
+                next.push_back(p + (q - p) * (dp / (dp - dq)));
+            }
+        }
+        poly.swap(next);
+    };
+    for (const auto& t : mesh.triangles) {
+        poly = {mesh.vertices[t[0]], mesh.vertices[t[1]], mesh.vertices[t[2]]};
+        clip(zLow, 1.0);
+        clip(zHigh, -1.0);
+        for (const Vec3& p : poly) {
+            out.extend(p);
+        }
+    }
+    return out;
+}
+
 // Version 1: bodies with jaw roles, one datum frame (origin on the fixed jaw face, or midway
 // between the jaw faces, at the jaw tops; X the opening direction, Z up) and an opening range.
 // It becomes a moving jaw member (and its linked opposite jaw), typed datums on the jaw faces
@@ -1277,16 +1311,17 @@ std::vector<std::string> missingAnswers(const WorkholdingAnswers& a) {
             out.emplace_back("click the parts of every jaw");
         }
         if (!a.axis) {
-            out.emplace_back("click a round face of the chuck on the spindle axis");
+            out.emplace_back("click a round face on the chuck's axis");
         }
         if (!a.faceA) {
             out.emplace_back(a.type == FixtureType::Chuck ? "click a jaw's gripping face"
                                                           : "click the collet's bore");
         }
         if (!a.top) {
-            out.emplace_back(a.type == FixtureType::Chuck
-                                 ? "click the front of the jaws (or the step the bar sits against)"
-                                 : "click the front of the collet");
+            out.emplace_back(
+                a.type == FixtureType::Chuck
+                    ? "click the front of the jaws (or the step the stock sits against)"
+                    : "click the front of the collet");
         }
         if (a.gripDepth < 0.0 || a.gripRange < 0.0) {
             out.emplace_back("the grip length and range must not be negative");
@@ -1319,18 +1354,18 @@ void buildChuck(WorkholdingTemplate& w, const WorkholdingAnswers& a,
         }
         throw userError("a part picked for the workholding is not among its parts");
     };
-    const WorkholdingDatum axis = pick(*a.axis, "Spindle axis");
+    const WorkholdingDatum axis = pick(*a.axis, collet ? "Collet axis" : "Chuck axis");
     const WorkholdingDatum front = pick(*a.top, collet ? "Collet front" : "Jaw front");
     if (axis.direction.norm() < kTol) {
-        throw userError("the spindle axis needs a round face (or the chuck's flat face)");
+        throw userError("the chuck's axis needs a round face (or the chuck's flat face)");
     }
     Vec3 d = axis.direction.normalized();
     if (front.direction.dot(d) < 0.0) {
         d = -d;
     }
     if (std::abs(front.direction.dot(d)) < 0.9) {
-        throw userError(collet ? "the front of the collet must face along the spindle axis"
-                               : "the front of the jaws must face along the spindle axis");
+        throw userError(collet ? "the front of the collet must face along its axis"
+                               : "the front of the jaws must face along the chuck's axis");
     }
     w.up = d;
     auto radial = [&](const Vec3& p) {
@@ -1356,8 +1391,8 @@ void buildChuck(WorkholdingTemplate& w, const WorkholdingAnswers& a,
     }
     const WorkholdingDatum face = pick(grip, "Gripping face");
     if (radial(face.point).norm() < kTol) {
-        throw userError(collet ? "the collet's bore is on the spindle axis: pick the bore's face"
-                               : "the gripping face is on the spindle axis: pick a jaw's face");
+        throw userError(collet ? "the collet's bore is on its axis: pick the bore's face"
+                               : "the gripping face is on the chuck's axis: pick a jaw's face");
     }
     if (!collet) {
         // Jaws: parts at the same angle about the axis move together.
@@ -1377,7 +1412,7 @@ void buildChuck(WorkholdingTemplate& w, const WorkholdingAnswers& a,
             }
             const Vec3 r = radial(m->info().bounds.center());
             if (r.norm() < kTol) {
-                throw userError(fmt::format("the part '{}' sits on the spindle axis: it cannot be "
+                throw userError(fmt::format("the part '{}' sits on the chuck's axis: it cannot be "
                                             "a jaw",
                                             part.name));
             }
@@ -2046,21 +2081,33 @@ std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& s
         throw userError("the workholding needs the setup's stock, which cannot be resolved");
     }
     geom3d::Aabb3 bounds = stock->bounds();
+    const StockHolding* held = setup.workholding->holding.empty()
+                                   ? (w->holdings.empty() ? nullptr : &w->holdings.front())
+                                   : w->findHolding(setup.workholding->holding);
     // On a lathe, stock from an earlier setup is what that setup left (DL-0044): a chuck closes on
     // what is there in its jaws, not on the bar it was.
-    if (setup.stock.kind == StockKind::FromSetup && machineFor(doc.project(), setup).isLathe()) {
+    if (setup.stock.kind != StockKind::FromSetup || !machineFor(doc.project(), setup).isLathe()) {
+        // A chuck or collet (on a mill as on a lathe) closes on the stock where it is held: its
+        // width and middle over the grip length from its bottom end, not its largest.
+        if (held && held->kind == HoldingKind::Chuck) {
+            const double grip = setup.workholding->gripDepth.value_or(held->gripDepth);
+            const geom3d::Aabb3 inJaws =
+                boundsBetween(*stock, bounds.min.z(), bounds.min.z() + std::max(grip, 0.1));
+            if (!inJaws.isEmpty()) {
+                bounds.min.head<2>() = inJaws.min.head<2>();
+                bounds.max.head<2>() = inJaws.max.head<2>();
+            }
+        }
+    } else {
         CancelToken never;
         const geom2d::Regions carried = latheGeometry(doc, setup, never).stock;
         geom2d::Aabb2 all;
         for (const auto& r : carried) {
             all.extend(r.bounds());
         }
-        const StockHolding* holding = setup.workholding->holding.empty()
-                                          ? (w->holdings.empty() ? nullptr : &w->holdings.front())
-                                          : w->findHolding(setup.workholding->holding);
         double radius = all.max.y();
-        if (holding && holding->kind == HoldingKind::Chuck) {
-            const double grip = setup.workholding->gripDepth.value_or(holding->gripDepth);
+        if (held && held->kind == HoldingKind::Chuck) {
+            const double grip = setup.workholding->gripDepth.value_or(held->gripDepth);
             geom2d::Aabb2 gripped;
             for (const auto& r : geom2d::intersect(
                      carried,
@@ -2092,12 +2139,7 @@ std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& s
             for (const auto& r : stockNow) {
                 all.extend(r.bounds());
             }
-            const StockHolding* holding =
-                setup.workholding->holding.empty()
-                    ? (w->holdings.empty() ? nullptr : &w->holdings.front())
-                    : w->findHolding(setup.workholding->holding);
-            const double grip =
-                setup.workholding->gripDepth.value_or(holding ? holding->gripDepth : 0.0);
+            const double grip = setup.workholding->gripDepth.value_or(held ? held->gripDepth : 0.0);
             geom2d::Aabb2 gripped;
             for (const auto& r : geom2d::intersect(
                      stockNow,

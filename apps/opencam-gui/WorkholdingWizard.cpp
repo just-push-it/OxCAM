@@ -113,9 +113,11 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
         {FixtureType::Seat,
          QT_TR_NOOP("Plate or custom fixture: the stock sits on a face (no moving jaws)")},
         {FixtureType::Chuck,
-         QT_TR_NOOP("Chuck: 3, 4, 6 or more jaws move together on a bar's diameter (lathe)")},
-        {FixtureType::Collet, QT_TR_NOOP("Collet: a bore that grips bars a little smaller than "
-                                         "itself (lathe)")},
+         QT_TR_NOOP("Chuck: 3, 4, 6 or more jaws move together on the stock's diameter (on a "
+                    "lathe's spindle, or on a mill's table, plate or zero-point system)")},
+        {FixtureType::Collet,
+         QT_TR_NOOP("Collet or collet chuck: a bore that grips round stock a little smaller than "
+                    "itself (a lathe's collet, or an ER collet chuck on a mill)")},
     };
     for (const auto& [kind, label] : kinds) {
         auto* button = new QRadioButton(tr(label));
@@ -504,30 +506,37 @@ void WorkholdingWizard::buildSteps() {
                              "take one out), then press Next. Parts at the same angle about the "
                              "axis move as one jaw; all the jaws move together."),
                           false});
-        steps_.push_back({Ask::Face, Slot::Axis, tr("Click a round face on the spindle axis"),
-                          tr("The chuck body's outside or its bore: its axis is the spindle's."),
+        steps_.push_back({Ask::Face, Slot::Axis, tr("Click a round face on the chuck's axis"),
+                          tr("The chuck body's outside or its bore: the stock is held on its "
+                             "axis (a lathe's spindle axis; on a mill, the axis the stock stands "
+                             "up along)."),
                           false});
         steps_.push_back({Ask::Face, Slot::FaceA, tr("Click a jaw's gripping face"),
-                          tr("The face of one jaw that touches the bar: its distance from the axis "
-                             "is the radius gripped."),
+                          tr("The face of one jaw that touches the stock: its distance from the "
+                             "axis is the radius gripped."),
                           false});
         steps_.push_back({Ask::Face, Slot::Top, tr("Click the front of the jaws"),
-                          tr("The jaws' front face, or the step the bar's end sits against: the "
-                             "bar reaches the grip length behind it."),
+                          tr("The jaws' front face (their top on a mill), or the step the "
+                             "stock's end sits against: the stock reaches the grip length behind "
+                             "it."),
                           false});
         break;
     case FixtureType::Collet:
         steps_.push_back({Ask::Face, Slot::Axis, tr("Click the collet's bore"),
-                          tr("The bore that grips the bar: its axis is the spindle's, its "
-                             "diameter the bar's."),
+                          tr("The bore that grips the stock: the stock is held on its axis, and "
+                             "its diameter is the stock's."),
                           false});
         steps_.push_back({Ask::Face, Slot::Top, tr("Click the front of the collet"),
-                          tr("Its front face: the bar reaches the grip length behind it."), false});
+                          tr("Its front face (its top on a mill): the stock reaches the grip "
+                             "length behind it."),
+                          false});
         break;
     }
     if (chuck()) {
         mount = tr("Click the back of the chuck");
-        mountHelp = tr("The face it mounts on the spindle by. Skip to use the centre of its back.");
+        mountHelp = tr("The face it mounts by: on a lathe's spindle, or on a mill's table, "
+                       "fixture plate or zero-point receiver. A setup can snap it onto the "
+                       "machine. Skip to use the centre of its back.");
     }
     steps_.push_back({Ask::Face, Slot::Mount, mount, mountHelp, true});
     steps_.push_back({Ask::Finish, Slot::None, tr("Name it and try it"),
@@ -687,9 +696,9 @@ void WorkholdingWizard::showStep(int index) {
         tenonDepth_->setVisible(answers_.type == FixtureType::Dovetail);
         gripRange_->setVisible(collet);
         anchor_->setVisible(seat);
-        trial_->setText(chuck() ? tr("Grip a trial bar") : tr("Close on a trial stock"));
-        gripDepth_->setToolTip(chuck() ? tr("How far the bar reaches into the jaws behind their "
-                                            "front (setups can change it)")
+        trial_->setText(chuck() ? tr("Grip a trial round stock") : tr("Close on a trial stock"));
+        gripDepth_->setToolTip(chuck() ? tr("How far the stock reaches into the jaws behind "
+                                            "their front (setups can change it)")
                                        : tr("How far the stock reaches below the jaw tops "
                                             "(setups can change it)"));
         auto* form = qobject_cast<QFormLayout*>(finishPage_->layout());
@@ -705,18 +714,18 @@ void WorkholdingWizard::showStep(int index) {
         if (auto* label = qobject_cast<QLabel*>(form->labelForField(gripDepth_))) {
             label->setText(chuck() ? tr("Grip length") : tr("Grip depth"));
         }
-        // A trial bar has a diameter and a length.
+        // A trial round stock has a diameter and a length.
         form->setRowVisible(trialSize_[1], !chuck());
         if (auto* label = qobject_cast<QLabel*>(form->labelForField(trialSize_[0]))) {
-            label->setText(chuck() ? tr("Bar diameter") : tr("Stock width"));
+            label->setText(chuck() ? tr("Stock diameter") : tr("Stock width"));
         }
         if (auto* label = qobject_cast<QLabel*>(form->labelForField(trialSize_[2]))) {
-            label->setText(chuck() ? tr("Bar length") : tr("Stock height"));
+            label->setText(chuck() ? tr("Stock length") : tr("Stock height"));
         }
         trialSize_[0]->setToolTip(chuck() ? tr("The diameter the jaws close on")
                                           : tr("Across the jaws, from one clamping face to the "
                                                "other"));
-        trialSize_[2]->setToolTip(chuck() ? tr("From the bar's end in the jaws to its front")
+        trialSize_[2]->setToolTip(chuck() ? tr("From the stock's end in the jaws to its front")
                                           : tr("From the stock's bottom to its top"));
         setFinishDefaults();
         rebuild();
