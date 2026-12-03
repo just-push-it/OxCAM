@@ -40,8 +40,8 @@ struct ToolLibrary {
 
 /// Which tools a tool list shows. Empty fields match every tool.
 struct ToolFilter {
-    /// Case-insensitive: part of the name, vendor or part number, or the tool number ("12" or
-    /// "T12").
+    /// Case-insensitive: part of the name, vendor, part number or insert part number, or the
+    /// tool number ("12" or "T12").
     std::string text;
     std::optional<ToolFamily> family;
     std::optional<ToolType> type;
@@ -56,10 +56,10 @@ struct ToolFilter {
 };
 
 /// File format identity: "oxcam.toollib", current version.
-inline constexpr int kToolLibraryVersion = 1;
+inline constexpr int kToolLibraryVersion = 2;
 const FormatSpec& toolLibraryFormat();
 
-/// The JSON Schema for tool library documents (schemas/toollib.v1.schema.json).
+/// The JSON Schema for tool library documents (schemas/toollib.v2.schema.json).
 const SchemaValidator& toolLibrarySchema();
 
 /// Serializes with lengths in `fileUnit`, angles in degrees, surface speed in m/min (mm files)

@@ -176,6 +176,9 @@ private:
     QLineEdit* coating_ = nullptr;
     QLineEdit* vendor_ = nullptr;
     QLineEdit* partNumber_ = nullptr;
+    QLineEdit* productUrl_ = nullptr;
+    QLineEdit* insertPartNumber_ = nullptr;
+    QLineEdit* insertUrl_ = nullptr;
     QLineEdit* comment_ = nullptr;
     QComboBox* holder_ = nullptr;
     QLabel* holderNote_ = nullptr;

@@ -208,6 +208,9 @@ struct Tool {
     std::string coating;
     std::string vendor;
     std::string partNumber;
+    std::string productUrl;
+    std::string insertPartNumber; ///< Indexable tools: the insert's part number.
+    std::string insertUrl;
     MillGeometry mill;
     TurningInsert insert;
     std::optional<SolidBar> solid; ///< Turning tools made in one piece: no holder.

@@ -14,7 +14,7 @@
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view toolLibrarySchemaV1;
+extern const std::string_view toolLibrarySchemaV2;
 }
 
 namespace ocam::tooling {
@@ -70,6 +70,13 @@ struct Writer {
                {"vendor", t.vendor},
                {"part_number", t.partNumber},
                {"stickout", len(t.stickout)}};
+        for (const auto& [key, text] : {std::pair{"product_url", &t.productUrl},
+                                        std::pair{"insert_part_number", &t.insertPartNumber},
+                                        std::pair{"insert_url", &t.insertUrl}}) {
+            if (!text->empty()) {
+                j[key] = *text;
+            }
+        }
         if (t.holderId) {
             j["holder"] = t.holderId->toString();
         }
@@ -220,6 +227,9 @@ struct Reader {
         t.coating = j.value("coating", "");
         t.vendor = j.value("vendor", "");
         t.partNumber = j.value("part_number", "");
+        t.productUrl = j.value("product_url", "");
+        t.insertPartNumber = j.value("insert_part_number", "");
+        t.insertUrl = j.value("insert_url", "");
         t.stickout = len(j, "stickout");
         t.unit = parseLengthUnit(j.value("units", "mm")).value_or(LengthUnit::Millimeter);
         if (j.contains("holder")) {
@@ -468,7 +478,8 @@ bool ToolFilter::matches(const Tool& tool) const {
     if (needle.empty()) {
         return true;
     }
-    for (const std::string* field : {&tool.name, &tool.vendor, &tool.partNumber}) {
+    for (const std::string* field :
+         {&tool.name, &tool.vendor, &tool.partNumber, &tool.insertPartNumber}) {
         if (lower(*field).find(needle) != std::string::npos) {
             return true;
         }
@@ -478,13 +489,18 @@ bool ToolFilter::matches(const Tool& tool) const {
 }
 
 const FormatSpec& toolLibraryFormat() {
-    static const FormatSpec spec{"oxcam.toollib", kToolLibraryVersion, {}, {"opencam.toollib"}};
+    static const FormatSpec spec = [] {
+        FormatSpec s{"oxcam.toollib", kToolLibraryVersion, {}, {"opencam.toollib"}};
+        s.migrations[1] = [](Json&) {
+        };
+        return s;
+    }();
     return spec;
 }
 
 const SchemaValidator& toolLibrarySchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::toolLibrarySchemaV1, "toollib.v1.schema.json"));
+        parseJson(embedded::toolLibrarySchemaV2, "toollib.v2.schema.json"));
     return validator;
 }
 

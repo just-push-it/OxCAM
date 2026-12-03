@@ -305,7 +305,7 @@ void ToolLibraryDialog::buildUi() {
 
     // Filters: text, type or family, diameter range. The type and diameter are kept per user.
     filterText_ = new QLineEdit;
-    filterText_->setPlaceholderText(tr("Search name, number, vendor or part number"));
+    filterText_->setPlaceholderText(tr("Search name, number, vendor or part numbers"));
     filterText_->setClearButtonEnabled(true);
     leftLayout->addWidget(filterText_);
     auto* filterRow = new QHBoxLayout;
@@ -412,6 +412,12 @@ void ToolLibraryDialog::buildUi() {
     coating_ = new QLineEdit;
     vendor_ = new QLineEdit;
     partNumber_ = new QLineEdit;
+    productUrl_ = new QLineEdit;
+    productUrl_->setObjectName(QStringLiteral("toolProductUrl"));
+    insertPartNumber_ = new QLineEdit;
+    insertPartNumber_->setObjectName(QStringLiteral("toolInsertPartNumber"));
+    insertUrl_ = new QLineEdit;
+    insertUrl_->setObjectName(QStringLiteral("toolInsertUrl"));
     comment_ = new QLineEdit;
     holder_ = new QComboBox;
     holder_->setObjectName(QStringLiteral("toolHolder"));
@@ -525,6 +531,9 @@ void ToolLibraryDialog::buildUi() {
     form_->addRow(tr("Coating"), coating_);
     form_->addRow(tr("Vendor"), vendor_);
     form_->addRow(tr("Part number"), partNumber_);
+    form_->addRow(tr("Product URL"), productUrl_);
+    form_->addRow(tr("Insert part number"), insertPartNumber_);
+    form_->addRow(tr("Insert URL"), insertUrl_);
     form_->addRow(tr("Comment"), comment_);
 
     auto* scroll = new QScrollArea;
@@ -621,7 +630,8 @@ void ToolLibraryDialog::buildUi() {
     root->addLayout(bottom);
 
     // Every editor commits immediately.
-    for (auto* line : {name_, material_, coating_, vendor_, partNumber_, comment_}) {
+    for (auto* line : {name_, material_, coating_, vendor_, partNumber_, productUrl_,
+                       insertPartNumber_, insertUrl_, comment_}) {
         connect(line, &QLineEdit::editingFinished, this, &ToolLibraryDialog::commitEditor);
     }
     for (auto* spin : {number_, flutes_, orientation_}) {
@@ -782,6 +792,9 @@ void ToolLibraryDialog::loadEditor() {
     coating_->setText(qs(t->coating));
     vendor_->setText(qs(t->vendor));
     partNumber_->setText(qs(t->partNumber));
+    productUrl_->setText(qs(t->productUrl));
+    insertPartNumber_->setText(qs(t->insertPartNumber));
+    insertUrl_->setText(qs(t->insertUrl));
     comment_->setText(qs(t->comment));
     const tooling::MillGeometry& g = t->mill;
     lengths_["diameter"]->setValue(g.diameter / f);
@@ -995,6 +1008,9 @@ void ToolLibraryDialog::commitEditor() {
     t->coating = ss(coating_->text());
     t->vendor = ss(vendor_->text());
     t->partNumber = ss(partNumber_->text());
+    t->productUrl = ss(productUrl_->text());
+    t->insertPartNumber = ss(insertPartNumber_->text());
+    t->insertUrl = ss(insertUrl_->text());
     t->comment = ss(comment_->text());
     tooling::MillGeometry& g = t->mill;
     g.diameter = lengths_["diameter"]->value() * f;
