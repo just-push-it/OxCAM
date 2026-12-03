@@ -8,6 +8,7 @@
 #include "UpdateCheck.hpp"
 
 #include <ocam/document/Document.hpp>
+#include <ocam/document/ProjectLock.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
 #include <QMainWindow>
@@ -15,6 +16,7 @@
 #include <array>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -153,6 +155,13 @@ private:
     void checkForUpdatesNow();
     bool updateCheckPending_ = false;
     void deleteSelected();
+    /// Runs an edit of the command layer (ADR-0010) as one undo step labelled `label`; a refusal
+    /// is shown and changes nothing. Returns the command's result, null when refused.
+    Json runCommand(const std::string& label, std::string_view command, const Json& args);
+    /// A change of the project's fields, run as the commands that make it
+    /// (commands::applyChange); a refusal is shown and changes nothing.
+    void changeProject(const std::string& label,
+                       const std::function<void(document::Project&)>& change);
     void showContextMenu(const Selection& selection, const QString& group, const QPoint& pos);
     void renameSelected();
     void duplicateSetup(const Uuid& setupId);
@@ -219,6 +228,11 @@ private:
     bool prepareOnOpen_ = false;
 
     std::unique_ptr<document::Document> doc_;
+    /// part.ocam.lock while the document's file is open here (ADR-0010 section 3): oxcam-cli
+    /// does not edit it behind this window's back.
+    std::unique_ptr<document::ProjectLock> lock_;
+    /// Holds the lock of the document's file (none for a document not saved yet).
+    void holdLock();
     int listener_ = 0;
     bool refreshPending_ = false;
     std::shared_ptr<CancelToken> loadCancel_;

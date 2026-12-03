@@ -91,13 +91,25 @@ they cannot disagree.
   Existing `modify` lambdas move area by area (section 7). When the GUI's last edit is a
   command, `modify` with a lambda is no longer public outside `libs/document`, so a new edit
   cannot be written that agents cannot reach.
+- **The property panel's edits** (amended in phase 2): the panel edits a copy of the project field
+  by field, as it always has. `applyChange(Document&, label, change)` turns such a change into the
+  commands that make it (`project.set`, `model.set`, `setup.set`, `operation.add`,
+  `operation.set`, `operation.move`, the removes), run as one step with the panel's label, so a
+  panel edit is checked as an agent's is, but for one thing: it may leave a consistency problem.
+  The panel builds a setup in steps (stock "From model", then the model; origin "Picked point",
+  then the pick) and shows the problems meanwhile, as it always has. Areas whose commands come in
+  phase 5 (tools from the library window, machines, workholding, lathe fittings, posts) are copied
+  as they are, and a change no command can express (a model's file, setups added or reordered)
+  stays a plain `modify`. To let a whole panel's change go through one command, `setup.set` and
+  `operation.set` also take `fields`: a JSON merge patch (RFC 7386) in the project file's own form
+  and units, which round-trips exactly.
 
 Command names are `<object>.<verb>`. The first catalog:
 
 | Object | Commands |
 |---|---|
 | project | `project.set` (name, units, notes) |
-| model | `model.import`, `model.replace` (a revised STEP; references re-matched), `model.remove`, `model.place` |
+| model | `model.import`, `model.replace` (a revised STEP; references re-matched), `model.remove`, `model.set` (name, placement) |
 | setup | `setup.add`, `setup.set` (machine, WCS origin and axes, work offset), `setup.stock`, `setup.workholding`, `setup.remove`, `setup.duplicate` |
 | operation | `operation.add`, `operation.set` (name, tool, preset, parameters, heights, preset overrides, enabled), `operation.geometry`, `operation.move`, `operation.duplicate`, `operation.remove` |
 | tool | `tool.add`, `tool.set`, `tool.remove`, `tool.from_library`, `preset.add`, `preset.set` |
@@ -107,6 +119,12 @@ Document actions: `project.new`, `undo`, `redo`, `save`, `save_as`. Tool-library
 
 `commands` lists every command with its kind, schema and label; `operation.add` publishes one schema
 per strategy, built from its `ParamDef`s.
+
+Phase 2 named the placement command `model.set`, since it also renames the model, as `setup.set`
+and `operation.set` do. `setup.stock` is `setup.set` with only the stock, kept for agents that look
+for it by name. `setup.workholding` comes with workholding in phase 5. `tool.remove` leaves the
+operations that used the tool without one and lists them in its result (`operations_without_tool`);
+the GUI's delete did not touch them before, which left them naming a tool that was gone.
 
 ### 2. Geometry an agent can name without a screen
 
@@ -143,7 +161,9 @@ An agent picks the same `ShapeRef`s the GUI does, by id instead of by click.
   selects its wall faces, as a click does. Helpers mirror the GUI's: `{"same_size_as":
   "bracket@3f9a1c:h12", "same_z": true}` (`sameSizeHoles`), `{"loop_of":
   "bracket@3f9a1c:e40"}` (an outline from one edge). The command stores full `ShapeRef`s
-  with signatures, exactly as a pick in the GUI does.
+  with signatures, exactly as a pick in the GUI does. An id that names a reference the
+  operation already holds keeps the stored reference. `loop_of` needs the face-to-edge query
+  `on_face` needs too; both come in phase 5.
 - **Re-import:** `model.replace` swaps in a revised STEP file and re-matches every reference by
   signature (DL-0005). The result lists what moved to a new index and what broke. Broken
   references stay in the project, reported by `project.check` with the operation and the old
@@ -195,7 +215,10 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
 
   Commands that only read (`query`, `project post`, `project simulate`, ...) ignore the lock.
   Without it, the GUI's next save would overwrite the CLI's edit, or the two copies would
-  silently differ.
+  silently differ. The lock file is JSON: `{"pid": ..., "computer": ..., "program":
+  "OxCAM"}`. One that does not read, or whose process is gone on this computer, is left
+  over; one from another computer is taken as held. Until phase 4 the message's
+  `--attach` names the way that is coming: for now the user closes the project.
 - **Exit codes** keep today's meaning and become documented: 0 done, 1 done but problems found
   (validation issues, simulation excess, `--verify` deviation), 2 refused (bad arguments, a
   command's validation, a file that does not read), 3 internal error. Usage errors from CLI11
@@ -253,8 +276,12 @@ result with `isError` set, never a protocol error; protocol errors are for messa
 not valid requests. A malformed message is answered, never ends the session.
 
 Long tools report progress and honour MCP cancellation through `ProgressSink` and
-`CancelToken`. Phase 1 answers one request at a time and has neither yet: a request waits for
-the one before it to finish.
+`CancelToken`. Phases 1 and 2 answer one request at a time and have neither yet: a request
+waits for the one before it to finish. They come with the running GUI (phase 4), which needs
+requests answered while others run.
+
+`new` takes the path the project will be saved to, so `save` needs none and the lock check
+below applies to it. `save` refuses a file another running OxCAM holds open.
 
 **A running GUI**, so an agent can work in the user's open project:
 
@@ -339,17 +366,22 @@ handling.
    every CLI subcommand, `oxcam-cli commands` and `query`, and `oxcam-cli mcp` with `open`,
    `close`, `list_commands`, `describe_command`, `query`, `generate`, `simulate` and `post`.
    Agents can inspect and check projects and post them. Progress and cancellation of long MCP
-   tools, and the `on_face` edge filter, follow in phase 2.
+   tools follow in phase 4, the `on_face` edge filter in phase 5.
 2. **Author.** Project, model, setup (stock, WCS, machine), tool and operation commands,
    geometry selection, batches, `oxcam-cli edit`, editable Python, MCP `edit`, `undo`, `save`.
    The GUI's property panel and tree edits for these move onto the commands in the same phase.
-   An agent can build a milling project from a STEP file to G-code.
+   An agent can build a milling project from a STEP file to G-code. As built: the tree's
+   add, delete, rename, duplicate, enable and move run commands; the panel's edits run through
+   `applyChange` (section 1); the GUI holds the lock file. Still `modify` until phase 5: the
+   tool library window, post settings, and importing a model (a background import, then
+   `addImportedModel`). `loop_of` moves to phase 5 with `on_face`.
 3. **See.** The scene code moves into `libs/view` and the GUI uses it from there; `render` to
    PNG without a window.
 4. **The running GUI.** Local socket, `--attach`, selection, screenshot, the Preferences
    setting and the status indicator.
 5. **The rest.** Workholding, lathe fittings, turret, posts, machines and tool libraries, until
-   every GUI edit is a command and `modify` with a lambda is private.
+   every GUI edit is a command and `modify` with a lambda is private. Also the face-to-edge
+   query, with `on_face` and `loop_of`.
 
 ## Alternatives considered
 

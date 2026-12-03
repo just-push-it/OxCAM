@@ -16,6 +16,7 @@
 #include "WorkholdingLibrary.hpp"
 
 #include <ocam/cad/Features.hpp>
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/HoleSelection.hpp>
 #include <ocam/document/LatheMachine.hpp>
@@ -474,7 +475,8 @@ void PropertyPanel::commit(const std::string& label, const std::function<void(Pr
         return;
     }
     try {
-        doc_->modify(label, change);
+        // As the commands an agent runs (ADR-0010), one undo step.
+        document::commands::applyChange(*doc_, label, change);
     } catch (const Error& e) {
         QMessageBox::warning(this, tr("Edit"), QString::fromUtf8(e.what()));
     }
@@ -1730,7 +1732,7 @@ std::optional<document::Stock> PropertyPanel::fixedStock(const Uuid& setupId,
 void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup& setup) {
     const Uuid id = setup.id;
     auto edit = [this, id](const char* what, auto change) {
-        doc_->modify(what, [&](document::Project& p) {
+        commit(what, [&](document::Project& p) {
             if (document::Setup* s = p.findSetup(id)) {
                 change(*s);
             }

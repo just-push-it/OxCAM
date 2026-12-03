@@ -26,6 +26,13 @@ the GitHub release takes its notes from it, so every release needs its section b
   for any subcommand, `oxcam-cli query` lists a project's setups, operations (every value they
   use), faces, edges and holes by stable ids, and `oxcam-cli mcp` serves the Model Context
   Protocol so an agent can open, query, generate, simulate and post projects
+- AI agents and scripts can build projects too: `oxcam-cli edit` (one command or a batch, saved
+  only when all of it succeeds), `oxcam-cli project new`, MCP `new`, `edit`, `undo`, `redo` and
+  `save`, and editable `oxcam.Document` in Python. They add models, setups with stock, tools and
+  operations, and pick faces and holes by the ids queries give. While a project is open in
+  OxCAM, a `part.ocam.lock` file next to it keeps `oxcam-cli edit` from changing it
+- Deleting a tool leaves the operations that used it without a tool, instead of naming a tool
+  that is gone
 
 ## 0.2.0
 
