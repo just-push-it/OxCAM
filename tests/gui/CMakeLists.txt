@@ -392,6 +392,14 @@ add_test(NAME gui.turret_preview
             --screenshot-window ${PROJECT_BINARY_DIR}/turret_preview.png)
 set_tests_properties(gui.turret_preview PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "turret preview test: all ok")
+# The turret window's station comes round as the turret indexes: past the last station to 1,
+# below 1 to the last (#47); a number typed out of range is still refused.
+add_test(NAME gui.turret_station_wrap
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-turret_station_wrap
+            --smoke-test ${OCAM_FIXTURE_DIR}/turret_project.ocam --select-setup
+            --turret-station-wrap-test)
+set_tests_properties(gui.turret_station_wrap PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "turret station wrap test: all ok")
 # The libraries opened from the setup page's lists (Manage machine library..., Manage
 # blocks..., Manage centres...), the page rebuilt after them: a machine used from there; then,
 # in a run of its own (the machine library opens once a run), each library closed.

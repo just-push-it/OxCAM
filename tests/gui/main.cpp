@@ -74,6 +74,9 @@
 //   --workholding-up-test <png>     a Y-up vise (--workholding-step): the wizard's up, the
 //                                   editor's warning for up +X, up picked on the jaw tops
 //   --fittings-folder <dir>         use <dir> as the turret block and centre library for this run
+//   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
+//                                   the turret window's station comes round past the last
+//                                   station and below 1; a number out of range is refused (#47)
 //   --machine <id>                  with --screenshot-machines: select this machine
 //   --jog <axis>=<value>            with --screenshot-machines: put a preview axis there (repeat)
 //   --show-model                    with --screenshot-machines: scroll to the machine model
@@ -1599,6 +1602,13 @@ int main(int argc, char** argv) {
                        "turret stands. With --screenshot-window, also save the preview's view "
                        "beside it (_preview)."));
     parser.addOption(turretPreviewTest);
+    const QCommandLineOption turretStationWrapTest(
+        QStringLiteral("turret-station-wrap-test"),
+        QStringLiteral("With --smoke-test of the turret project and --select-setup: open the "
+                       "turret window, step its station past the last station and below 1 "
+                       "(arrows, keys, wheel); fail unless it comes round, and a number typed "
+                       "out of range is refused (#47)."));
+    parser.addOption(turretStationWrapTest);
     const QCommandLineOption turretWindowShot(
         QStringLiteral("turret-window"),
         QStringLiteral("With --smoke-test, --select-setup and --screenshot-window: open the "
@@ -4410,6 +4420,98 @@ int main(int argc, char** argv) {
                             turret->grab().save(file);
                         }
                         QApplication::exit(0);
+                        return;
+                    }
+                    if (parser.isSet(turretStationWrapTest)) {
+                        // The turret window's station, stepped as the turret indexes: past the
+                        // last station to 1, below 1 to the last (#47).
+                        namespace doc = ocam::document;
+                        ocam::gui::TurretWindow* turret = openTurretWindow(window);
+                        auto* box = turret ? turret->findChild<QSpinBox*>(
+                                                 QStringLiteral("turretPreviewStation"))
+                                           : nullptr;
+                        if (!box) {
+                            std::fprintf(stderr, "the turret window or its station did not open\n");
+                            QApplication::exit(1);
+                            return;
+                        }
+                        const auto& project = MainWindowProbe(window).document()->project();
+                        const int stations =
+                            doc::machineFor(project, project.setups.front()).toolCapacity;
+                        int failed = 0;
+                        const auto check = [&](const char* what, bool passed) {
+                            std::printf("%s: %s\n", what, passed ? "ok" : "WRONG");
+                            std::fflush(stdout);
+                            failed += passed ? 0 : 1;
+                        };
+                        const auto settle = [] {
+                            for (int i = 0; i < 10; ++i) {
+                                QApplication::processEvents();
+                            }
+                        };
+                        const int last = box->maximum();
+                        const auto at = [&](int station) {
+                            settle();
+                            const int shown = TurretPreviewProbe(*turret->preview()).station();
+                            std::printf("  box %d, preview %d (want %d)\n", box->value(), shown,
+                                        station);
+                            return box->value() == station && shown == station;
+                        };
+                        std::printf("stations %d, box 1..%d\n", stations, last);
+                        check("the box runs from 1 to the turret's last station",
+                              stations > 1 && box->minimum() == 1 && last == stations);
+                        box->setValue(last);
+                        check("on the last station", at(last));
+                        box->stepUp();
+                        check("up from the last station: station 1", at(1));
+                        box->stepDown();
+                        check("down from station 1: the last station", at(last));
+                        const auto key = [&](int k) {
+                            QKeyEvent press(QEvent::KeyPress, k, Qt::NoModifier);
+                            QApplication::sendEvent(box, &press);
+                            QKeyEvent release(QEvent::KeyRelease, k, Qt::NoModifier);
+                            QApplication::sendEvent(box, &release);
+                        };
+                        key(Qt::Key_Up);
+                        check("the Up key from the last station: station 1", at(1));
+                        key(Qt::Key_Down);
+                        check("the Down key from station 1: the last station", at(last));
+                        box->setValue(1);
+                        // The wheel turns a field only once it has the focus (WheelGuard), as
+                        // after a click in it.
+                        turret->activateWindow();
+                        box->setFocus(Qt::MouseFocusReason);
+                        settle();
+                        const QWidget* focus = QApplication::focusWidget();
+                        std::printf("  focus on the box: %s\n",
+                                    focus && (focus == box || box->isAncestorOf(focus)) ? "yes"
+                                                                                        : "no");
+                        const QPointF middle(box->width() / 2.0, box->height() / 2.0);
+                        QWheelEvent wheel(middle, box->mapToGlobal(middle), QPoint(),
+                                          QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+                                          Qt::NoScrollPhase, false);
+                        QApplication::sendEvent(box, &wheel);
+                        check("the wheel down from station 1: the last station", at(last));
+                        // Typed, a number out of range is refused as before.
+                        // (its line edit's validator: the spin box's own, as typing meets it)
+                        const auto* edit = box->findChild<QLineEdit*>();
+                        const QValidator* validator = edit ? edit->validator() : nullptr;
+                        const auto typed = [&](int n) {
+                            if (!validator) {
+                                return QValidator::Acceptable;
+                            }
+                            QString text = QString::number(n);
+                            int pos = static_cast<int>(text.size());
+                            return validator->validate(text, pos);
+                        };
+                        check("a number past the last station typed is refused",
+                              typed(last + 1) != QValidator::Acceptable);
+                        check("0 typed is refused", typed(0) != QValidator::Acceptable);
+                        check("a station typed is taken", typed(last) == QValidator::Acceptable);
+                        std::printf("turret station wrap test: %s\n",
+                                    failed == 0 ? "all ok" : "WRONG");
+                        std::fflush(stdout);
+                        QApplication::exit(failed == 0 ? 0 : 1);
                         return;
                     }
                     if (parser.isSet(turretPreviewTest)) {
