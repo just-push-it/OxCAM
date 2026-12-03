@@ -761,6 +761,12 @@ void SimulationPanelProbe::setTrailLengthMm(double mm) {
     d_.trailLength_->setValue(mm / (d_.unit_ == LengthUnit::Inch ? 25.4 : 1.0));
 }
 
+void SimulationPanelProbe::setResolutionMm(double mm) {
+    d_.resolutionMm_ = mm;
+    const QSignalBlocker block(d_.resolution_);
+    d_.resolution_->setValue(mm / (d_.unit_ == LengthUnit::Inch ? 25.4 : 1.0));
+}
+
 double SimulationPanelProbe::simulationProgress() const {
     return d_.simRunning_ && d_.simProgress_ ? d_.simProgress_->load() : 0.0;
 }

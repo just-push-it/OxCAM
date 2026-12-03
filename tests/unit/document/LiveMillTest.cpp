@@ -117,30 +117,31 @@ TEST_CASE("milling a turned stock", "[document][lathe][live][mill]") {
     CHECK(sim.playsOnProfile(0));
     CHECK(sim.playsOnProfile(kPocket - 1));
     CHECK_FALSE(sim.playsOnProfile(kPocket));
-    SECTION("each takes what it should") {
+    // Blocks, not sections: a section would simulate the setup again for each.
+    { // Each takes what it should.
         CHECK(sim.operations[kPocket].removedVolume ==
               Catch::Approx(kPocketSide * kPocketSide * kPocketDepth).epsilon(0.15));
         CHECK(sim.operations[kBore].removedVolume ==
               Catch::Approx(kPi * 25.0 * kBoreDepth).epsilon(0.1));
         CHECK(sim.operations[kFlat].removedVolume > 100.0);
     }
-    SECTION("the turning before it is on the profile, and dexels agree") {
+    { // The turning before it is on the profile, and dexels agree.
         const double exact = sim.operations[1].latheAfter->volume();
         CHECK(sim.operations[1].stockAfter.volume() == Catch::Approx(exact).epsilon(0.01));
     }
-    SECTION("the stock against the part, in dexels, reads no gouge") {
+    { // The stock against the part, in dexels, reads no gouge.
         REQUIRE(sim.comparison);
         CHECK_FALSE(sim.comparison->hasGouges());
         CHECK(sim.partReference);
     }
-    SECTION("turning after the milling keeps the milling") {
+    { // Turning after the milling keeps the milling.
         const sim::Stock& before = sim.operations[kFlat].stockAfter;
         const sim::Stock& after = sim.operations[kFinish].stockAfter;
         CHECK(after.volume() <= before.volume() + 1e-6);
         CHECK(after.volume() > 0.9 * before.volume());
         CHECK(sim.lastStock(true).volume() == Catch::Approx(after.volume()));
     }
-    SECTION("the cache keeps it") {
+    { // The cache keeps it.
         const std::string bytes = encodeSimulation(sim, "key");
         const auto back = decodeSimulation(bytes, "key", f.doc, f.setup());
         REQUIRE(back);
@@ -450,33 +451,34 @@ TEST_CASE("another lathe setup goes on from the milling", "[document][lathe][liv
     REQUIRE(sim.milledFrom);
     CHECK(*sim.milledFrom == 0);
     CHECK_FALSE(sim.playsOnProfile(0));
-    SECTION("it starts from what the milling left, the flat and pocket included") {
+    // Blocks, not sections: a section would simulate both setups again for each.
+    { // It starts from what the milling left, the flat and pocket included.
         const double left = first.finalStock().volume();
         CHECK(sim.initialStock.volume() == Catch::Approx(left).epsilon(0.005));
         const double profile = sim.latheInitial->volume();
         CHECK(sim.initialStock.volume() < profile - 100.0);
     }
-    SECTION("turning clips it and the milling stays") {
+    { // Turning clips it and the milling stays.
         CHECK(sim.finalStock().volume() <= sim.initialStock.volume() + 1e-6);
         CHECK(sim.finalStock().volume() > 0.9 * sim.initialStock.volume());
     }
-    SECTION("nothing warns of leaving the milling out") {
+    { // Nothing warns of leaving the milling out.
         for (const std::string& w : sim.warnings) {
             CHECK_THAT(w, !ContainsSubstring("leaves out"));
         }
     }
-    SECTION("the comparison reads no gouge") {
+    { // The comparison reads no gouge.
         REQUIRE(sim.comparison);
         CHECK_FALSE(sim.comparison->hasGouges());
     }
-    SECTION("the cache keeps it") {
+    { // The cache keeps it.
         const std::string bytes = encodeSimulation(sim, "key");
         const auto back = decodeSimulation(bytes, "key", f.doc, second);
         REQUIRE(back);
         CHECK(back->milledFrom == sim.milledFrom);
         CHECK(back->initialStock.volume() == Catch::Approx(sim.initialStock.volume()));
     }
-    SECTION("a setup after it starts from the same stock") {
+    { // A setup after it starts from the same stock.
         CHECK(sim.lastStock(true).volume() == Catch::Approx(sim.finalStock().volume()));
     }
 }
@@ -655,7 +657,9 @@ TEST_CASE("wrapping a pocket around a lathe's diameter", "[document][lathe][live
         REQUIRE(out.ok());
         CHECK_THAT(out.gcode, ContainsSubstring(" A"));
     }
-    SECTION("the simulation cuts the slot and nothing else") {
+    SECTION("the simulation cuts the slot and nothing else; only what is left to cut shows a "
+            "colour, part way and finished") {
+        // One section: the setup simulated once for both.
         const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
         REQUIRE(sim.operations.size() == 4);
         for (const auto& op : sim.operations) {
@@ -663,18 +667,18 @@ TEST_CASE("wrapping a pocket around a lathe's diameter", "[document][lathe][live
             CHECK(op.error.empty());
             CHECK(op.collisions.empty());
         }
-        const double r = kDiameter / 2.0;
-        const double slot =
-            (r * r - (r - kSlotDepth) * (r - kSlotDepth)) / 2.0 * kSlotAngle * (kSlotZ1 - kSlotZ0);
+        const double outer = kDiameter / 2.0;
+        const double inner = outer - kSlotDepth;
+        const double slotVolume =
+            (outer * outer - inner * inner) / 2.0 * kSlotAngle * (kSlotZ1 - kSlotZ0);
         // Less only the corners a round tool leaves.
-        CHECK(sim.operations[Wrapped::kSlot].removedVolume == Catch::Approx(slot).epsilon(0.05));
+        CHECK(sim.operations[Wrapped::kSlot].removedVolume ==
+              Catch::Approx(slotVolume).epsilon(0.05));
         REQUIRE(sim.comparison);
         CHECK_FALSE(sim.comparison->hasGouges());
-    }
-    SECTION("only what is left to cut shows a colour, part way and finished") {
+
         // At size is by where a surface is along its Z ray (DL-0075): the rays through the slot
         // run along the diameter and the shoulder, which stay green.
-        const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
         REQUIRE(sim.partReference);
         const auto& op = sim.operations[Wrapped::kSlot];
         sim::Stock partWay = sim.stockBefore(Wrapped::kSlot);
