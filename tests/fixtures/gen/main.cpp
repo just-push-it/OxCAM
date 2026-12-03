@@ -883,6 +883,17 @@ int main(int argc, char** argv) {
         saveFixture(doc, out / "sample_project.ocam");
         std::printf("wrote %s\n", (out / "sample_project.ocam").string().c_str());
 
+        // The sample with problems (ADR-0010's tests): a tool number used twice, and a setup on a
+        // machine the project does not have.
+        doc.modify("problems", [&](document::Project& p) {
+            tooling::Tool twin = p.tools.tools.front();
+            twin.id = Uuid::generate();
+            p.tools.tools.push_back(twin);
+            p.setups.front().machine = "no-such-machine";
+        });
+        saveFixture(doc, out / "problems_project.ocam");
+        std::printf("wrote %s\n", (out / "problems_project.ocam").string().c_str());
+
         // The block faced, then 2D traces (DL-0088) along two top edges meeting at a corner (an
         // open chain) and beside the pocket's mouth (a closed one, outside it).
         {

@@ -90,17 +90,34 @@ bool jsonOutput() {
     return gJson;
 }
 
+std::filesystem::path pathFromUtf8(const std::string& text) {
+    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+}
+
+std::string utf8(const std::filesystem::path& path) {
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+std::string jsonText(const Json& j) {
+    return j.dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+}
+
 Json envelope(const Report& report) {
     if (!report.error.is_null()) {
         return errorEnvelope(report.exitCode, report.error);
     }
     return Json{{"ok", report.exitCode == kExitOk},
                 {"exit_code", report.exitCode},
+                {"commands_version", document::commands::kCommandsVersion},
                 {"result", report.json}};
 }
 
 Json errorEnvelope(int exitCode, const Json& error) {
-    return Json{{"ok", false}, {"exit_code", exitCode}, {"error", error}};
+    return Json{{"ok", false},
+                {"exit_code", exitCode},
+                {"commands_version", document::commands::kCommandsVersion},
+                {"error", error}};
 }
 
 Report info() {
@@ -204,11 +221,13 @@ Report projectInfo(const document::Document& doc) {
         }
     }
     Report r;
-    r.json = document::commands::query(doc, "project.get", Json::object());
-    for (auto& setup : r.json.at("setups")) {
-        const std::string id = setup.at("id").get<std::string>();
-        if (workholdings.contains(id)) {
-            setup["workholding"] = workholdings.at(id);
+    if (gJson) { // the text above never needs it
+        r.json = document::commands::query(doc, "project.get", Json::object());
+        for (auto& setup : r.json.at("setups")) {
+            const std::string id = setup.at("id").get<std::string>();
+            if (workholdings.contains(id)) {
+                setup["workholding"] = workholdings.at(id);
+            }
         }
     }
     const auto issues = p.validate();
@@ -274,8 +293,8 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                 if (!jsonDir.empty()) {
                     std::filesystem::create_directories(jsonDir);
                     const std::filesystem::path file =
-                        std::filesystem::path(jsonDir) / (op.id.toString() + ".json");
-                    writeFileAtomic(file, dumpJson(toolpath::toJson(tp)));
+                        pathFromUtf8(jsonDir) / (op.id.toString() + ".json");
+                    writeFileAtomic(file, jsonText(toolpath::toJson(tp)));
                     const std::u8string name = file.u8string();
                     entry["file"] = std::string(name.begin(), name.end());
                 }
@@ -311,19 +330,17 @@ Report projectPost(const document::Document& doc, const PostArgs& args) {
     if (!setup) {
         return refused(fmt::format("no setup named '{}'", args.setup));
     }
-    const machine::Machine machine =
-        args.machine.empty() ? document::machineFor(doc.project(), *setup)
-                             : document::loadMachineFile(std::filesystem::path(args.machine));
+    const machine::Machine machine = args.machine.empty()
+                                         ? document::machineFor(doc.project(), *setup)
+                                         : document::loadMachineFile(pathFromUtf8(args.machine));
     CancelToken cancel;
     NullProgress progress;
     // A built-in post by id, or a post file (*.js).
     std::optional<post::PostScript> loaded;
     if (!args.post.empty() &&
-        (args.post.ends_with(".js") || std::filesystem::exists(std::filesystem::path(args.post)))) {
-        const std::filesystem::path path(args.post);
-        const std::u8string name = path.filename().u8string();
-        loaded = post::PostScript::load(readFileBytes(path), std::string(name.begin(), name.end()),
-                                        cancel);
+        (args.post.ends_with(".js") || std::filesystem::exists(pathFromUtf8(args.post)))) {
+        const std::filesystem::path path = pathFromUtf8(args.post);
+        loaded = post::PostScript::load(readFileBytes(path), utf8(path.filename()), cancel);
     }
     if (!loaded && args.post.empty()) {
         loaded = document::postFor(doc.project(), *setup, machine); // the setup's post
@@ -358,7 +375,7 @@ Report projectPost(const document::Document& doc, const PostArgs& args) {
         }
         const Json program = post::toJson(lowered.program);
         if (!args.ir.empty()) {
-            writeFileAtomic(std::filesystem::path(args.ir), dumpJson(program));
+            writeFileAtomic(pathFromUtf8(args.ir), jsonText(program));
             logInfo("wrote NC program JSON {} ({} instructions)", args.ir,
                     lowered.program.instrs.size());
             r.json["nc_program_file"] = args.ir;
@@ -390,7 +407,7 @@ Report projectPost(const document::Document& doc, const PostArgs& args) {
         say("{}", out.gcode);
         r.json["gcode"] = out.gcode;
     } else {
-        writeFileAtomic(std::filesystem::path(args.output), out.gcode);
+        writeFileAtomic(pathFromUtf8(args.output), out.gcode);
         logInfo("wrote {} ({} lines) for {} with {}", args.output, lines, machine.name,
                 script.manifest().name);
         r.json["output"] = args.output;
@@ -557,7 +574,7 @@ Report projectSimulate(const document::Document& doc, const SimulateArgs& args) 
         Json file = report;
         file.erase("warnings");
         file.erase("result");
-        writeFileAtomic(std::filesystem::path(args.json), dumpJson(file));
+        writeFileAtomic(pathFromUtf8(args.json), jsonText(file));
     }
     say("result: {}\n", failed ? "PROBLEMS FOUND" : "ok");
     Report r;
@@ -567,7 +584,7 @@ Report projectSimulate(const document::Document& doc, const SimulateArgs& args) 
 }
 
 Report backplotFile(const std::string& file) {
-    const auto result = post::backplot(readFileBytes(std::filesystem::path(file)));
+    const auto result = post::backplot(readFileBytes(pathFromUtf8(file)));
     const auto stats = toolpath::computeStats(result.path);
     for (const auto& w : result.warnings) {
         logWarn("{}", w);

@@ -170,4 +170,13 @@ private:
     const Json& values_;
 };
 
+/// The value a parameter takes from the operation's cutting preset while the operation does not
+/// set it (the preset's ramp angle), in ParamReader's units; none when the preset gives none.
+std::optional<double> presetValue(std::string_view key, const tooling::CuttingPreset* preset);
+
+/// What generation reads for a number parameter the preset can give: the operation's value, else
+/// the preset's (presetValue), else the ParamDef default.
+double numberOrPreset(const ParamReader& r, std::string_view key,
+                      const tooling::CuttingPreset* preset);
+
 } // namespace ocam::strategies

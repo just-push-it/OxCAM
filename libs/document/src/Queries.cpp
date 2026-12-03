@@ -19,6 +19,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
+#include <type_traits>
 
 namespace ocam::document::commands::queries {
 
@@ -262,10 +264,12 @@ Json subShapes(const Document& doc, const Json& args, cad::SubShapeType type,
                                                          args.at("near")[1].get<double>(),
                                                          args.at("near")[2].get<double>()))
                               : std::nullopt;
-    const int limit = args.value("limit", 200);
-    if (limit < 0) {
+    const double limitValue = args.value("limit", 200.0);
+    if (limitValue < 0.0) {
         refuse(command, "/limit", "limit must be 0 or more");
     }
+    // More than any model has: all of them.
+    const auto limit = static_cast<std::size_t>(std::min(limitValue, 1.0e9));
     struct Found {
         Json json;
         double distance = 0.0;
@@ -372,9 +376,24 @@ std::string_view placeName(strategies::ParamPlace place) {
     return "settings";
 }
 
-/// Every parameter of the operation's strategy with the value it uses: the operation's own, or
-/// the default its ParamDef (or its tool) gives, which the editors show (ADR-0004).
-Json parametersJson(const Operation& op, const tooling::Tool* tool) {
+/// The value a parameter takes from the tool while not set (ParamDef::toolDefault); none without
+/// one, or for a tool without that size (the editors then show the plain default too).
+std::optional<double> toolDefault(const strategies::ParamDef& d, const tooling::Tool* tool) {
+    if (!d.toolDefault || !tool) {
+        return std::nullopt;
+    }
+    try {
+        return d.toolDefault(*tool);
+    } catch (const Error&) {
+        return std::nullopt;
+    }
+}
+
+/// Every parameter of the operation's strategy with the value generation uses: the operation's
+/// own, else the cutting preset's (strategies::presetValue), else the default its tool or its
+/// ParamDef gives (ADR-0004).
+Json parametersJson(const Operation& op, const tooling::Tool* tool,
+                    const tooling::CuttingPreset* preset) {
     const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
     Json list = Json::array();
     if (!info) {
@@ -393,18 +412,26 @@ Json parametersJson(const Operation& op, const tooling::Tool* tool) {
         }
         const bool set = reader.isSet(d.key);
         j["set"] = set;
+        const std::optional<double> fromPreset = strategies::presetValue(d.key, preset);
         if (set) {
             j["value"] = values.at(d.key);
             j["from"] = "operation";
+        } else if (fromPreset) {
+            j["value"] =
+                num(d.kind == strategies::ParamKind::Angle ? radToDeg(*fromPreset) : *fromPreset);
+            j["from"] = "preset";
         } else if (d.kind == strategies::ParamKind::Choice) {
             j["value"] = d.defaultChoice;
             j["from"] = "default";
         } else if (d.kind == strategies::ParamKind::Boolean) {
             j["value"] = d.defaultValue != 0.0;
             j["from"] = "default";
-        } else if (d.toolDefault && tool) {
-            j["value"] = num(d.toolDefault(*tool));
+        } else if (const auto fromTool = toolDefault(d, tool)) {
+            j["value"] = num(*fromTool);
             j["from"] = "tool";
+        } else if (d.kind == strategies::ParamKind::Integer) {
+            j["value"] = std::lround(d.defaultValue);
+            j["from"] = "default";
         } else {
             j["value"] = num(d.defaultValue);
             j["from"] = "default";
@@ -419,21 +446,24 @@ Json parametersJson(const Operation& op, const tooling::Tool* tool) {
             j["min"] = num(d.min);
             j["max"] = num(d.max);
         }
-        // What generation will read: the same checks, through ParamReader.
-        try {
-            switch (d.kind) {
-            case strategies::ParamKind::Boolean:
-                (void)reader.flag(d.key);
-                break;
-            case strategies::ParamKind::Choice:
-                (void)reader.choice(d.key);
-                break;
-            default:
-                (void)reader.number(d.key);
-                break;
+        // A value the operation sets, checked as generation reads it (ParamReader). Unset ones
+        // are not: generation reads many of them only when set (a peck depth, a lead radius).
+        if (set) {
+            try {
+                switch (d.kind) {
+                case strategies::ParamKind::Boolean:
+                    (void)reader.flag(d.key);
+                    break;
+                case strategies::ParamKind::Choice:
+                    (void)reader.choice(d.key);
+                    break;
+                default:
+                    (void)reader.number(d.key);
+                    break;
+                }
+            } catch (const Error& e) {
+                j["problem"] = e.what();
             }
-        } catch (const Error& e) {
-            j["problem"] = e.what();
         }
         list.push_back(j);
     }
@@ -481,48 +511,144 @@ Json heightsJson(const Document& doc, const Setup& setup, const Operation& op) {
     return j;
 }
 
-/// A preset's values in the units the editors show: m/min, mm, mm/min.
-Json presetJson(const tooling::CuttingPreset& preset) {
-    return Json{{"id", preset.id.toString()},
-                {"name", preset.name},
-                {"surface_speed_m_min", num(preset.surfaceSpeed * 60.0 / 1000.0)},
-                {"feed_per_tooth_mm", num(preset.feedPerTooth)},
-                {"axial_depth_mm", num(preset.axialDepth)},
-                {"radial_depth_mm", num(preset.radialDepth)},
-                {"plunge_feed_mm_min", num(preset.plungeFeed * 60.0)},
-                {"ramp_feed_mm_min", num(preset.rampFeed * 60.0)},
-                {"lead_feed_mm_min", num(preset.leadFeed * 60.0)},
-                {"coolant", tooling::toString(preset.coolant)}};
+/// What a tool's speeds and feeds are set as, as the speeds and feeds editor shows them.
+enum class FeedsKind {
+    Milling,   ///< Feed per tooth; the spindle speed and feed rate follow from the diameter.
+    Drilling,  ///< Feed per revolution into the hole (drills, reamers and boring bars boring).
+    Tapping,   ///< The feed is the thread pitch times the spindle speed.
+    Turning,   ///< Feed per revolution; the spindle speed follows the cutting diameter.
+    BarPuller, ///< The spindle stands still: a feed onto the bar and a pull feed.
+};
+
+FeedsKind feedsKind(const tooling::Tool& tool, const Operation& op) {
+    if (tool.type == tooling::ToolType::BarPuller) {
+        return FeedsKind::BarPuller;
+    }
+    if (tooling::isTurningTool(tool.type)) {
+        return FeedsKind::Turning;
+    }
+    if (tool.type == tooling::ToolType::Tap) {
+        return FeedsKind::Tapping;
+    }
+    if (op.type == "drill" || (op.type == "bore" && (tool.type == tooling::ToolType::Reamer ||
+                                                     tool.type == tooling::ToolType::BoringBar))) {
+        return FeedsKind::Drilling;
+    }
+    return FeedsKind::Milling;
 }
 
-Json overridesJson(const PresetOverrides& o) {
-    Json j = Json::object();
-    const auto put = [&](const char* key, const std::optional<double>& v, double scale) {
-        if (v) {
-            j[key] = num(*v * scale);
+/// The preset values of what `kind` uses, in the units the editors show: m/min, mm, mm/min,
+/// mm per revolution. The values are a preset's (double) or the operation's overrides of one
+/// (optional, only those it sets).
+template <typename Value>
+void putFeeds(Json& j, FeedsKind kind, const Operation& op, Value surfaceSpeed, Value feedPerTooth,
+              Value axialDepth, Value radialDepth, Value plungeFeed, Value rampFeed, Value leadFeed,
+              Value partOffEndFeed, Value leadFeedPerRev, Value pullFeed) {
+    const auto put = [&](const char* key, const Value& v, double scale) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<Value>, std::optional<double>>) {
+            if (v) {
+                j[key] = num(*v * scale);
+            }
+        } else {
+            j[key] = num(v * scale);
         }
     };
-    put("surface_speed_m_min", o.surfaceSpeed, 60.0 / 1000.0);
-    put("feed_per_tooth_mm", o.feedPerTooth, 1.0);
-    put("axial_depth_mm", o.axialDepth, 1.0);
-    put("radial_depth_mm", o.radialDepth, 1.0);
-    put("plunge_feed_mm_min", o.plungeFeed, 60.0);
-    put("ramp_feed_mm_min", o.rampFeed, 60.0);
-    put("lead_feed_mm_min", o.leadFeed, 60.0);
-    put("part_off_end_feed_mm_rev", o.partOffEndFeed, 1.0);
-    put("lead_feed_mm_rev", o.leadFeedPerRev, 1.0);
-    put("pull_feed_mm_min", o.pullFeed, 60.0);
+    constexpr double perMinute = 60.0;
+    if (kind == FeedsKind::BarPuller) {
+        put("plunge_feed_mm_min", plungeFeed, perMinute);
+        put("pull_feed_mm_min", pullFeed, perMinute);
+        return;
+    }
+    put("surface_speed_m_min", surfaceSpeed, 60.0 / 1000.0);
+    switch (kind) {
+    case FeedsKind::Milling:
+    case FeedsKind::Drilling: // the feed per revolution (derived) is per tooth times flutes
+        put("feed_per_tooth_mm", feedPerTooth, 1.0);
+        break;
+    case FeedsKind::Turning: // one cutting edge: the feed per tooth is per revolution
+        put("feed_per_rev_mm", feedPerTooth, 1.0);
+        break;
+    case FeedsKind::Tapping:
+    case FeedsKind::BarPuller:
+        break;
+    }
+    if (kind != FeedsKind::Drilling && kind != FeedsKind::Tapping) {
+        put("axial_depth_mm", axialDepth, 1.0);
+    }
+    if (kind == FeedsKind::Milling) {
+        put("radial_depth_mm", radialDepth, 1.0);
+    }
+    put("plunge_feed_mm_min", plungeFeed, perMinute);
+    put("ramp_feed_mm_min", rampFeed, perMinute);
+    if (kind == FeedsKind::Turning) {
+        put("lead_feed_per_rev_mm", leadFeedPerRev, 1.0);
+        if (op.type == "turn_partoff") {
+            put("part_off_end_feed_per_rev_mm", partOffEndFeed, 1.0);
+        }
+    } else {
+        put("lead_feed_mm_min", leadFeed, perMinute);
+    }
+}
+
+Json presetJson(const tooling::CuttingPreset& preset, FeedsKind kind, const Operation& op) {
+    Json j{{"id", preset.id.toString()},
+           {"name", preset.name},
+           {"coolant", tooling::toString(preset.coolant)}};
+    putFeeds<double>(j, kind, op, preset.surfaceSpeed, preset.feedPerTooth, preset.axialDepth,
+                     preset.radialDepth, preset.plungeFeed, preset.rampFeed, preset.leadFeed,
+                     preset.partOffEndFeed, preset.leadFeedPerRev, preset.pullFeed);
+    if (kind == FeedsKind::Milling || kind == FeedsKind::Turning) {
+        j["ramp_angle_deg"] = num(radToDeg(preset.rampAngle));
+    }
     return j;
 }
 
-/// The spindle speed and feeds the editors show next to their inputs, exactly as generation
-/// computes them (strategies::feedsFor on the preset with the operation's overrides).
-Json derivedJson(const tooling::Tool& tool, const tooling::CuttingPreset& effective) {
+Json overridesJson(const PresetOverrides& o, FeedsKind kind, const Operation& op) {
+    Json j = Json::object();
+    putFeeds<const std::optional<double>&>(
+        j, kind, op, o.surfaceSpeed, o.feedPerTooth, o.axialDepth, o.radialDepth, o.plungeFeed,
+        o.rampFeed, o.leadFeed, o.partOffEndFeed, o.leadFeedPerRev, o.pullFeed);
+    return j;
+}
+
+/// The values the editors show next to their inputs, exactly as generation computes them
+/// (strategies::feedsFor on the preset with the operation's overrides). None for turning: its
+/// spindle speed follows the cutting diameter, its feeds are per revolution.
+std::optional<Json> derivedJson(const tooling::Tool& tool, FeedsKind kind,
+                                const tooling::CuttingPreset& effective) {
     const strategies::Feeds f = strategies::feedsFor(tool, &effective);
+    switch (kind) {
+    case FeedsKind::Turning:
+        return std::nullopt;
+    case FeedsKind::BarPuller:
+        return Json{{"spindle_rpm", 0},
+                    {"plunge_feed_mm_min", num(f.plunge * 60.0)},
+                    {"pull_feed_mm_min", num(f.pull * 60.0)}};
+    case FeedsKind::Tapping:
+        return Json{{"spindle_rpm", num(f.spindle * 60.0)},
+                    {"plunge_feed_mm_min", num(f.plunge * 60.0)},
+                    {"coolant", tooling::toString(f.coolant)}};
+    case FeedsKind::Drilling:
+        return Json{
+            {"spindle_rpm", num(f.spindle * 60.0)},
+            {"feed_per_rev_mm", num(effective.feedPerTooth * std::max(1, tool.mill.flutes))},
+            {"cut_feed_mm_min", num(f.cut * 60.0)},
+            {"coolant", tooling::toString(f.coolant)}};
+    case FeedsKind::Milling:
+        break;
+    }
     return Json{
         {"spindle_rpm", num(f.spindle * 60.0)},       {"cut_feed_mm_min", num(f.cut * 60.0)},
         {"plunge_feed_mm_min", num(f.plunge * 60.0)}, {"ramp_feed_mm_min", num(f.ramp * 60.0)},
         {"lead_feed_mm_min", num(f.lead * 60.0)},     {"coolant", tooling::toString(f.coolant)}};
+}
+
+/// The setup's machine, or why it has none (an unknown machine is reported, never replaced).
+Json machineJson(const Project& p, const Setup& s) {
+    if (const machine::Machine* m = findMachineFor(p, s)) {
+        return Json{{"id", m->id}, {"name", m->name}};
+    }
+    return Json{{"id", nullptr}, {"name", nullptr}, {"problem", machineProblem(p, s)}};
 }
 
 std::string_view holeBottomName(cad::HoleBottom b) {
@@ -553,7 +679,7 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
     for (const Setup& s : p.setups) {
         setups.push_back(Json{{"id", s.id.toString()},
                               {"name", s.name},
-                              {"machine", machineFor(p, s).name},
+                              {"machine", machineJson(p, s)},
                               {"work_offset", workOffsetName(p, s, s.workOffset)},
                               {"operations", s.operations.size()}});
     }
@@ -573,10 +699,9 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
 Json setupGet(const Document& doc, const Json& args) {
     const Project& p = doc.project();
     const Setup& s = findSetupArg(p, args.at("setup"), "setup.get", "/setup");
-    const machine::Machine& machine = machineFor(p, s);
     Json j{{"id", s.id.toString()},
            {"name", s.name},
-           {"machine", {{"id", machine.id}, {"name", machine.name}}},
+           {"machine", machineJson(p, s)},
            {"work_offset", workOffsetName(p, s, s.workOffset)},
            {"wcs",
             {{"origin", vec(s.wcs.origin)},
@@ -650,12 +775,12 @@ Json operationGet(const Document& doc, const Json& args) {
         j["comment"] = op.comment;
     }
     const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+    const tooling::CuttingPreset* preset = nullptr;
     if (tool) {
         j["tool"] = Json{{"id", tool->id.toString()},
                          {"number", tool->number},
                          {"name", tool->name},
                          {"label", toolLabel(*tool)}};
-        const tooling::CuttingPreset* preset = nullptr;
         if (op.presetId) {
             const auto it =
                 std::find_if(tool->presets.begin(), tool->presets.end(),
@@ -663,16 +788,19 @@ Json operationGet(const Document& doc, const Json& args) {
             preset = it == tool->presets.end() ? nullptr : &*it;
         }
         if (preset) {
-            j["preset"] = presetJson(*preset);
-            j["preset_overrides"] = overridesJson(op.presetOverrides);
-            j["derived"] = derivedJson(*tool, op.presetOverrides.appliedTo(*preset));
+            const FeedsKind kind = feedsKind(*tool, op);
+            j["preset"] = presetJson(*preset, kind, op);
+            j["preset_overrides"] = overridesJson(op.presetOverrides, kind, op);
+            if (auto derived = derivedJson(*tool, kind, op.presetOverrides.appliedTo(*preset))) {
+                j["derived"] = std::move(*derived);
+            }
         } else {
             j["preset"] = nullptr;
         }
     } else {
         j["tool"] = nullptr;
     }
-    j["parameters"] = parametersJson(op, tool);
+    j["parameters"] = parametersJson(op, tool, preset);
     j["heights"] = heightsJson(doc, *in.setup, op);
     Json geometry = Json::array();
     for (const ShapeRef& ref : op.geometry) {

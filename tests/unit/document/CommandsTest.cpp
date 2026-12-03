@@ -11,7 +11,9 @@
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/GeometryIds.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Units.hpp>
 #include <ocam/strategies/Common.hpp>
+#include <ocam/strategies/Strategies.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -155,6 +157,9 @@ TEST_CASE("arguments are checked against their declaration, as the schema says",
         }
     }
     CHECK_THROWS_AS(cmd::checkArgs(faces, Json::array()), cmd::CommandError);
+    // 200.0 is an integer in JSON Schema, and clients that have only one number type send it.
+    // (The validator the tests use refuses it, so it is not asked here.)
+    CHECK_NOTHROW(cmd::checkArgs(faces, Json{{"model", "m"}, {"limit", 200.0}}));
 }
 
 TEST_CASE("errors come out as structured JSON", "[document][commands]") {
@@ -366,4 +371,130 @@ TEST_CASE("project.get, setup.get and operation.get", "[document][commands]") {
     f.addDrill("Lost", {lost}, Json::object());
     const Json broken = cmd::query(f.doc, "operation.get", Json{{"operation", "Lost"}});
     CHECK(broken.at("geometry")[0].at("broken") == true);
+}
+
+TEST_CASE("operation.get: nothing set is no problem, in any strategy", "[document][commands]") {
+    // Generation reads many parameters only when they are set (a peck depth, a lead radius), so
+    // a default outside the range is not one the operation uses.
+    HoleProject f;
+    for (const strategies::StrategyInfo& info : strategies::strategies()) {
+        Operation op;
+        op.name = "Op " + info.id;
+        op.type = info.id;
+        op.toolId = f.drill.id;
+        op.parameters = Json::object();
+        f.doc.modify("op", [&](Project& p) { p.findSetup(f.setupId)->operations.push_back(op); });
+        const Json got = cmd::query(f.doc, "operation.get", Json{{"operation", op.name}});
+        for (const Json& param : got.at("parameters")) {
+            INFO(info.id << " " << param.dump());
+            CHECK_FALSE(param.contains("problem"));
+            CHECK(param.at("set") == false);
+            CHECK(param.at("from") != "operation");
+            if (param.at("kind") == "integer") {
+                CHECK(param.at("value").is_number_integer());
+            }
+        }
+    }
+    // A value the operation sets outside the range is.
+    const Uuid bad = f.addDrill("Bad", {}, Json{{"peck_depth", -1.0}});
+    const Json got = cmd::query(f.doc, "operation.get", Json{{"operation", bad.toString()}});
+    const auto peck = std::find_if(got.at("parameters").begin(), got.at("parameters").end(),
+                                   [](const Json& p) { return p.at("key") == "peck_depth"; });
+    REQUIRE(peck != got.at("parameters").end());
+    CHECK_THAT(peck->at("problem").get<std::string>(), ContainsSubstring("peck_depth"));
+}
+
+TEST_CASE("operation.get: an unset ramp angle is the preset's, as generation reads it",
+          "[document][commands]") {
+    HoleProject f;
+    tooling::Tool mill = testing::withPreset(tooling::makeFlatEndMill(4, 6.0, 20.0, 60.0));
+    mill.presets.front().rampAngle = degToRad(5.0);
+    f.doc.modify("tool", [&](Project& p) { p.tools.tools.push_back(mill); });
+    const auto addPocket = [&](const std::string& name, Json params) {
+        Operation op;
+        op.name = name;
+        op.type = "pocket2d";
+        op.toolId = mill.id;
+        op.presetId = mill.presets.front().id;
+        op.parameters = std::move(params);
+        f.doc.modify("op", [&](Project& p) { p.findSetup(f.setupId)->operations.push_back(op); });
+        return cmd::query(f.doc, "operation.get", Json{{"operation", name}});
+    };
+    const auto rampAngle = [](const Json& op) {
+        for (const Json& p : op.at("parameters")) {
+            if (p.at("key") == "ramp_angle") {
+                return p;
+            }
+        }
+        FAIL("no ramp_angle");
+        return Json();
+    };
+    const Json values = Json{{"entry", "ramp"}};
+    const Json unset = rampAngle(addPocket("From preset", values));
+    CHECK(unset.at("from") == "preset");
+    const double generated =
+        strategies::pocketParams(values, mill, &mill.presets.front()).rampAngle;
+    CHECK_THAT(unset.at("value").get<double>(), WithinAbs(radToDeg(generated), 1e-6));
+    CHECK_THAT(unset.at("value").get<double>(), WithinAbs(5.0, 1e-6));
+
+    Json own = values;
+    own["ramp_angle"] = 3.0;
+    const Json set = rampAngle(addPocket("Own", own));
+    CHECK(set.at("from") == "operation");
+    CHECK_THAT(radToDeg(strategies::pocketParams(own, mill, &mill.presets.front()).rampAngle),
+               WithinAbs(set.at("value").get<double>(), 1e-6));
+
+    const Json preset = cmd::query(f.doc, "operation.get", Json{{"operation", "Own"}});
+    CHECK_THAT(preset.at("preset").at("ramp_angle_deg").get<double>(), WithinAbs(5.0, 1e-6));
+    CHECK(preset.at("preset").contains("feed_per_tooth_mm"));
+    CHECK(preset.at("derived").contains("cut_feed_mm_min"));
+}
+
+TEST_CASE("operation.get: the feeds each kind of tool is set with", "[document][commands]") {
+    HoleProject f;
+    const auto add = [&](tooling::ToolType type, int number, const std::string& strategy) {
+        tooling::Tool tool = testing::withPreset(tooling::makeDefaultTool(type, number));
+        f.doc.modify("tool", [&](Project& p) { p.tools.tools.push_back(tool); });
+        Operation op;
+        op.name = strategy;
+        op.type = strategy;
+        op.toolId = tool.id;
+        op.presetId = tool.presets.front().id;
+        f.doc.modify("op", [&](Project& p) { p.findSetup(f.setupId)->operations.push_back(op); });
+        return cmd::query(f.doc, "operation.get", Json{{"operation", strategy}});
+    };
+    // Turning: per revolution; the spindle speed follows the cutting diameter, so none derived.
+    const Json turn = add(tooling::ToolType::TurningInsert, 10, "turn_face");
+    CHECK(turn.at("preset").contains("feed_per_rev_mm"));
+    CHECK(turn.at("preset").contains("lead_feed_per_rev_mm"));
+    CHECK_FALSE(turn.at("preset").contains("feed_per_tooth_mm"));
+    CHECK_FALSE(turn.at("preset").contains("part_off_end_feed_per_rev_mm"));
+    CHECK_FALSE(turn.contains("derived"));
+    const Json partOff = add(tooling::ToolType::GroovingInsert, 11, "turn_partoff");
+    CHECK(partOff.at("preset").contains("part_off_end_feed_per_rev_mm"));
+    // A bar puller: the spindle stands still; a feed onto the bar and a pull feed.
+    const Json pull = add(tooling::ToolType::BarPuller, 12, "bar_pull");
+    CHECK(pull.at("preset").contains("pull_feed_mm_min"));
+    CHECK_FALSE(pull.at("preset").contains("surface_speed_m_min"));
+    CHECK(pull.at("derived").at("spindle_rpm") == 0);
+    CHECK(pull.at("derived").contains("pull_feed_mm_min"));
+    // A drill: the feed per revolution it is shown with.
+    const Json drill =
+        cmd::query(f.doc, "operation.get",
+                   Json{{"operation", f.addDrill("D", {}, Json::object()).toString()}});
+    CHECK_THAT(drill.at("derived").at("feed_per_rev_mm").get<double>(),
+               WithinAbs(f.drill.presets.front().feedPerTooth * f.drill.mill.flutes, 1e-6));
+}
+
+TEST_CASE("project.get and setup.get report a machine the project does not have",
+          "[document][commands]") {
+    HoleProject f;
+    f.doc.modify("machine",
+                 [&](Project& p) { p.findSetup(f.setupId)->machine = "no-such-machine"; });
+    const Json project = cmd::query(f.doc, "project.get", Json::object());
+    const Json& machine = project.at("setups")[0].at("machine");
+    CHECK(machine.at("id").is_null());
+    CHECK_THAT(machine.at("problem").get<std::string>(), ContainsSubstring("no-such-machine"));
+    const Json setup = cmd::query(f.doc, "setup.get", Json{{"setup", "Op 1"}});
+    CHECK(setup.at("machine") == machine);
 }

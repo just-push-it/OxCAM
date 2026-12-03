@@ -1085,10 +1085,7 @@ RotaryContourParams rotaryContourParams(const Json& values, const tooling::Tool&
     }
     p.leadLength = r.number("lead_length");
     p.entry = r.choice("entry") == "ramp" ? EntryKind::Ramp : EntryKind::Plunge;
-    p.rampAngle = r.number("ramp_angle");
-    if (!r.isSet("ramp_angle") && preset && preset->rampAngle > 0.0) {
-        p.rampAngle = preset->rampAngle;
-    }
+    p.rampAngle = numberOrPreset(r, "ramp_angle", preset);
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
     return p;

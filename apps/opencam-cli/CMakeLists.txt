@@ -228,9 +228,51 @@ if(OCAM_BUILD_TESTS)
     add_test(NAME cli.mcp_session
         COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
                 -DCLI=$<TARGET_FILE:oxcam-cli> -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam
+                -DPROJECT2=${OCAM_FIXTURE_DIR}/vise_project.ocam
                 -DWORK_DIR=${PROJECT_BINARY_DIR}/mcp-session
                 -P ${PROJECT_SOURCE_DIR}/tests/cmake/McpSession.cmake)
     set_tests_properties(cli.mcp_session PROPERTIES
-        PASS_REGULAR_EXPRESSION "MCP session: 9 answers checked"
+        PASS_REGULAR_EXPRESSION "MCP session: 31 answers checked"
         LABELS cli)
+
+    # The whole of stdout: the text people read stays as it was (golden), and with --json it is
+    # one JSON document and nothing else (tests/cmake/CliOutput.cmake).
+    function(ocam_cli_output name exit)
+        cmake_parse_arguments(arg "MASK" "GOLDEN;EXPECT" "ARGS" ${ARGN})
+        set(defines -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run> -DCLI=$<TARGET_FILE:oxcam-cli>
+                    -DEXIT=${exit})
+        list(JOIN arg_ARGS "|" args)
+        list(APPEND defines "-DARGS=${args}")
+        if(arg_GOLDEN)
+            list(APPEND defines -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/golden/cli/${arg_GOLDEN})
+        endif()
+        if(arg_MASK)
+            list(APPEND defines -DMASK=ON)
+        endif()
+        if(arg_EXPECT)
+            list(APPEND defines "-DEXPECT=${arg_EXPECT}")
+        endif()
+        add_test(NAME ${name} COMMAND ${CMAKE_COMMAND} ${defines}
+                 -P ${PROJECT_SOURCE_DIR}/tests/cmake/CliOutput.cmake)
+        set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "output checked"
+                             LABELS cli)
+    endfunction()
+    ocam_cli_output(cli.text_project_info 0 GOLDEN project_info.txt
+        ARGS project info ${OCAM_FIXTURE_DIR}/sample_project.ocam)
+    ocam_cli_output(cli.text_project_info_problems 1 GOLDEN project_info_problems.txt
+        ARGS project info ${OCAM_FIXTURE_DIR}/problems_project.ocam)
+    ocam_cli_output(cli.text_project_toolpaths 0 GOLDEN project_toolpaths.txt MASK
+        ARGS project toolpaths ${OCAM_FIXTURE_DIR}/sample_project.ocam)
+    ocam_cli_output(cli.text_project_simulate 0 GOLDEN project_simulate.txt MASK
+        ARGS project simulate ${OCAM_FIXTURE_DIR}/sample_project.ocam --resolution 1.0)
+    ocam_cli_output(cli.json_project_info_problems 1
+        EXPECT "ok=OFF|exit_code=1|commands_version=1|result/problems/0=tools: tool number 1 is used more than once|result/setups/0/machine/id="
+        ARGS --json project info ${OCAM_FIXTURE_DIR}/problems_project.ocam)
+    ocam_cli_output(cli.json_project_post_output 0
+        EXPECT "ok=ON|result/verified=ON"
+        ARGS --json project post ${OCAM_FIXTURE_DIR}/sample_project.ocam
+             -o ${PROJECT_BINARY_DIR}/sample_project_json.nc --verify)
+    ocam_cli_output(cli.json_project_simulate 0
+        EXPECT "ok=ON|exit_code=0|result/result=ok"
+        ARGS --json project simulate ${OCAM_FIXTURE_DIR}/sample_project.ocam --resolution 1.0)
 endif()

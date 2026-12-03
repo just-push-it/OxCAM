@@ -137,7 +137,10 @@ bool hasType(const Json& value, ArgType type) {
     case ArgType::Number:
         return value.is_number() && std::isfinite(value.get<double>());
     case ArgType::Integer:
-        return value.is_number_integer();
+        // As JSON Schema: 200.0 is an integer too.
+        return value.is_number_integer() ||
+               (value.is_number_float() && std::isfinite(value.get<double>()) &&
+                std::trunc(value.get<double>()) == value.get<double>());
     case ArgType::Boolean:
         return value.is_boolean();
     case ArgType::Point:

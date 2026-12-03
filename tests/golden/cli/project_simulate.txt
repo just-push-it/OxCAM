@@ -1,0 +1,7 @@
+Setup 1 (G54): stock 102.000 x 62.000 x 31.000 mm, 1.000 mm rays (tri-dexel)
+  Face top             removed     6324.0 mm3  0 collision(s)
+  Pocket               removed     7800.0 mm3  0 collision(s)
+  Profile              removed     9720.0 mm3  0 collision(s)
+final stock 172200.0 mm3, part 172215.6 mm3
+comparison (tolerance 0.020 mm): excess 0.0 mm3 (max 0.000 mm), gouge 0.0 mm3 (max 0.000 mm)
+result: ok

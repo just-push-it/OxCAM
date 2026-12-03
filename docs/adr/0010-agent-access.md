@@ -1,6 +1,6 @@
 # ADR-0010: Agent access: one command layer for the GUI, CLI, Python and MCP
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-02
 
 ## Context
@@ -182,9 +182,9 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
   subcommands already had a `--json <path>` option of their own (`project toolpaths --json
   <dir>`, `project simulate --json <file>`), which keeps its meaning; for those the flag goes
   before the subcommand: `oxcam-cli --json project simulate part.ocam`.
-- **One shape of JSON output:** `{"ok": true, "exit_code": 0, "result": {...}}`, or with
-  problems found `"ok": false, "exit_code": 1` and the result. `project info --json` gives
-  `project.get`'s result.
+- **One shape of JSON output:** `{"ok": true, "exit_code": 0, "commands_version": 1,
+  "result": {...}}`, or with problems found `"ok": false, "exit_code": 1` and the result.
+  `project info --json` gives `project.get`'s result.
 - **A project open in the GUI is not edited behind its back.** While a project is open, the
   GUI keeps a lock file next to it (`part.ocam.lock`, holding the process id and the computer
   name), removed when the project closes. `oxcam-cli edit` (and `project new` over an existing
@@ -203,7 +203,7 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
 - **Errors** in `--json` mode:
 
   ```json
-  {"ok": false, "exit_code": 2,
+  {"ok": false, "exit_code": 2, "commands_version": 1,
    "error": {"code": "InvalidArgument", "command": "operation.set", "index": 1,
              "path": "/parameters/stock_to_leave_xy",
              "message": "Stock to leave (XY) of Rough pocket: 150 mm is above the maximum, 100 mm"}}
@@ -246,6 +246,11 @@ list stays short as commands grow):
 | `simulate` | Simulation report of a setup (and stock left on the part) |
 | `post` | G-code with a post and options; optionally the NC program |
 | `render` | A PNG of the project: view, size, what to show (part, stock, toolpaths of an operation, simulated stock at a position) |
+
+Every tool answers with the CLI's `--json` envelope as its structured content (and the same as
+text): `ok`, `exit_code`, `commands_version`, then `result` or `error`. A refusal is a tool
+result with `isError` set, never a protocol error; protocol errors are for messages that are
+not valid requests. A malformed message is answered, never ends the session.
 
 Long tools report progress and honour MCP cancellation through `ProgressSink` and
 `CancelToken`. Phase 1 answers one request at a time and has neither yet: a request waits for
@@ -323,8 +328,9 @@ server's tests live in `tests/`, and run `oxcam-cli mcp` from outside like the `
 project file version. Adding a command, an optional argument or a result field does not change
 it. Renaming or removing a command or argument, or changing what one means, raises it; the old
 name stays as an alias for at least one release. A command marked `experimental` in the
-catalog may still change. Results carry the version. Commands write projects through the
-normal file format, so files made by agents need no special handling.
+catalog may still change. Results carry the version (`commands_version` in every envelope).
+Commands write projects through the normal file format, so files made by agents need no special
+handling.
 
 ### 7. Phases
 

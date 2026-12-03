@@ -51,7 +51,7 @@ namespace cli = ocam::cli;
 namespace cmd = ocam::document::commands;
 
 void printJson(const ocam::Json& j) {
-    fmt::print("{}", ocam::dumpJson(j));
+    fmt::print("{}", cli::jsonText(j));
 }
 
 /// Prints a report as --json asks, and returns its exit code.
@@ -79,8 +79,7 @@ int listCommands() {
 }
 
 int runQuery(const std::string& file, const std::string& name, const std::string& argsText) {
-    const ocam::document::Document doc =
-        ocam::document::Document::open(std::filesystem::path(file));
+    const ocam::document::Document doc = ocam::document::Document::open(cli::pathFromUtf8(file));
     const ocam::Json args =
         argsText.empty() ? ocam::Json::object() : ocam::parseJson(argsText, "the arguments");
     cli::Report report;
@@ -197,6 +196,8 @@ int main(int argc, char** argv) {
         sub->fallthrough();
     }
 
+    // UTF-8 arguments on every platform (paths: cli::pathFromUtf8).
+    argv = app.ensure_utf8(argv);
     try {
         app.parse(argc, argv);
     } catch (const CLI::ParseError& e) {
@@ -220,16 +221,16 @@ int main(int argc, char** argv) {
             return runMcpServer();
         }
         if (check->parsed()) {
-            return finish(cli::checkToolLibrary(std::filesystem::path(toolLibraryFile)));
+            return finish(cli::checkToolLibrary(cli::pathFromUtf8(toolLibraryFile)));
         }
         if (postCmd->parsed()) {
             const ocam::document::Document doc =
-                ocam::document::Document::open(std::filesystem::path(postArgs.file));
+                ocam::document::Document::open(cli::pathFromUtf8(postArgs.file));
             return finish(cli::projectPost(doc, postArgs));
         }
         if (simulateCmd->parsed()) {
             const ocam::document::Document doc =
-                ocam::document::Document::open(std::filesystem::path(simArgs.file));
+                ocam::document::Document::open(cli::pathFromUtf8(simArgs.file));
             return finish(cli::projectSimulate(doc, simArgs));
         }
         if (backplotCmd->parsed()) {
@@ -237,12 +238,12 @@ int main(int argc, char** argv) {
         }
         if (toolpathsCmd->parsed()) {
             const ocam::document::Document doc =
-                ocam::document::Document::open(std::filesystem::path(toolpathFile));
+                ocam::document::Document::open(cli::pathFromUtf8(toolpathFile));
             return finish(cli::projectToolpaths(doc, toolpathJsonDir));
         }
         if (projectInfoCmd->parsed()) {
             const ocam::document::Document doc =
-                ocam::document::Document::open(std::filesystem::path(projectFile));
+                ocam::document::Document::open(cli::pathFromUtf8(projectFile));
             return finish(cli::projectInfo(doc));
         }
         if (commandsCmd->parsed()) {

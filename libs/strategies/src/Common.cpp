@@ -1411,6 +1411,23 @@ int ParamReader::integer(std::string_view key) const {
     return static_cast<int>(std::lround(number(key)));
 }
 
+std::optional<double> presetValue(std::string_view key, const tooling::CuttingPreset* preset) {
+    if (preset && key == "ramp_angle" && preset->rampAngle > 0.0) {
+        return preset->rampAngle;
+    }
+    return std::nullopt;
+}
+
+double numberOrPreset(const ParamReader& r, std::string_view key,
+                      const tooling::CuttingPreset* preset) {
+    if (!r.isSet(key)) {
+        if (const auto v = presetValue(key, preset)) {
+            return *v;
+        }
+    }
+    return r.number(key);
+}
+
 bool ParamReader::flag(std::string_view key) const {
     const ParamDef& d = def(key);
     if (!isSet(key)) {
@@ -1512,10 +1529,7 @@ PocketParams pocketParams(const Json& values, const tooling::Tool& tool,
     p.entry = entry == "ramp"     ? EntryKind::Ramp
               : entry == "plunge" ? EntryKind::Plunge
                                   : EntryKind::Helix;
-    p.rampAngle = r.number("ramp_angle");
-    if (!r.isSet("ramp_angle") && preset && preset->rampAngle > 0.0) {
-        p.rampAngle = preset->rampAngle;
-    }
+    p.rampAngle = numberOrPreset(r, "ramp_angle", preset);
     if (r.isSet("helix_radius")) {
         p.helixRadius = r.number("helix_radius");
     }
@@ -1648,10 +1662,7 @@ TraceParams traceParams(const Json& values, const tooling::CuttingPreset* preset
     p.reverse = r.flag("reverse");
     p.entry = r.choice("entry") == "ramp" ? EntryKind::Ramp : EntryKind::Plunge;
     if (p.entry == EntryKind::Ramp) {
-        p.rampAngle = r.number("ramp_angle");
-        if (!r.isSet("ramp_angle") && preset && preset->rampAngle > 0.0) {
-            p.rampAngle = preset->rampAngle;
-        }
+        p.rampAngle = numberOrPreset(r, "ramp_angle", preset);
     }
     p.sampleStep = r.number("sample_step");
     return p;

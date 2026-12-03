@@ -25,6 +25,16 @@ inline constexpr int kExitProblems = 1; ///< Done, but problems were found.
 inline constexpr int kExitRefused = 2;  ///< Refused: bad arguments, a file that does not read.
 inline constexpr int kExitInternal = 3; ///< An internal error.
 
+/// A path from UTF-8 text: the command line (UTF-8 on every platform, CLI::App::ensure_utf8) and
+/// JSON arguments. A std::string path would be read in the ANSI code page on Windows.
+std::filesystem::path pathFromUtf8(const std::string& text);
+/// A path as UTF-8 text.
+std::string utf8(const std::filesystem::path& path);
+
+/// JSON text for stdout: invalid UTF-8 in a string (a name from an old file) is replaced, not an
+/// exception.
+std::string jsonText(const Json& j);
+
 /// With JSON output, the subcommands print nothing to stdout themselves.
 void setJsonOutput(bool json);
 bool jsonOutput();

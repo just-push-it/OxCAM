@@ -132,15 +132,26 @@ Json toolResult(const Json& content, bool isError) {
                 {"isError", isError}};
 }
 
-std::filesystem::path fromUtf8(const std::string& text) {
-    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+/// Copies an optional argument into `field`, which keeps its default (the CLI's too) when the
+/// argument is absent. checkArgs has checked its type.
+template <typename T> void readArg(const Json& args, const char* key, T& field) {
+    if (args.contains(key)) {
+        field = args.at(key).get<T>();
+    }
+}
+
+/// A tool's successful result, in the CLI's --json envelope.
+Json okEnvelope(Json result) {
+    Report r;
+    r.json = std::move(result);
+    return envelope(r);
 }
 
 std::string pathKey(const std::string& path) {
     std::error_code ec;
-    const std::filesystem::path absolute = std::filesystem::weakly_canonical(fromUtf8(path), ec);
-    const std::u8string text = (ec ? fromUtf8(path) : absolute).u8string();
-    return std::string(text.begin(), text.end());
+    const std::filesystem::path absolute =
+        std::filesystem::weakly_canonical(pathFromUtf8(path), ec);
+    return utf8(ec ? pathFromUtf8(path) : absolute);
 }
 
 } // namespace
@@ -172,12 +183,13 @@ struct McpServer::State {
         cmd::checkArgs(tool, args);
         const std::string& name = tool.name;
         if (name == "open") {
+            // Opened and summarised aside: a project already open stays as it is if this fails.
             const std::string key = pathKey(args.at("path").get<std::string>());
-            documents.erase(key);
-            const auto it = documents.emplace(key, document::Document::open(fromUtf8(key))).first;
-            Json summary = cmd::query(it->second, "project.get", Json::object());
+            document::Document doc = document::Document::open(pathFromUtf8(key));
+            Json summary = cmd::query(doc, "project.get", Json::object());
             summary["project"] = key;
-            return summary;
+            documents.insert_or_assign(key, std::move(doc));
+            return okEnvelope(std::move(summary));
         }
         if (name == "close") {
             const document::Document& doc = documentFor(args, name);
@@ -185,10 +197,10 @@ struct McpServer::State {
                                          [&](const auto& d) { return &d.second == &doc; });
             const std::string key = it->first;
             documents.erase(it);
-            return Json{{"closed", key}};
+            return okEnvelope(Json{{"closed", key}});
         }
         if (name == "list_commands") {
-            return cmd::catalogJson();
+            return okEnvelope(cmd::catalogJson());
         }
         if (name == "describe_command") {
             const cmd::CommandInfo* c = cmd::findCommand(args.at("name").get<std::string>());
@@ -197,34 +209,37 @@ struct McpServer::State {
                     ErrorCode::InvalidArgument, name, "/name",
                     fmt::format("no command '{}'", args.at("name").get<std::string>()));
             }
-            return cmd::describe(*c);
+            return okEnvelope(cmd::describe(*c));
         }
         if (name == "query") {
             const document::Document& doc = documentFor(args, name);
-            return cmd::query(doc, args.at("command").get<std::string>(),
-                              args.value("args", Json::object()));
+            return okEnvelope(cmd::query(doc, args.at("command").get<std::string>(),
+                                         args.value("args", Json::object())));
         }
         Report report;
         if (name == "generate") {
-            report = projectToolpaths(documentFor(args, name), {}, args.value("setup", ""),
-                                      args.value("operation", ""));
+            std::string setup;
+            std::string operation;
+            readArg(args, "setup", setup);
+            readArg(args, "operation", operation);
+            report = projectToolpaths(documentFor(args, name), {}, setup, operation);
         } else if (name == "simulate") {
             SimulateArgs s;
-            s.setup = args.value("setup", "");
-            s.resolution = args.value("resolution", 0.0);
-            s.tolerance = args.value("tolerance", 0.02);
-            s.maxExcess = args.value("max_excess", -1.0);
+            readArg(args, "setup", s.setup);
+            readArg(args, "resolution", s.resolution);
+            readArg(args, "tolerance", s.tolerance);
+            readArg(args, "max_excess", s.maxExcess);
             report = projectSimulate(documentFor(args, name), s);
         } else if (name == "post") {
             PostArgs p;
-            p.setup = args.value("setup", "");
-            p.post = args.value("post", "");
-            p.optionValues = args.value("options", Json::object());
-            p.machine = args.value("machine", "");
-            p.output = args.value("output", "");
-            p.includeProgram = args.value("nc_program", false);
-            p.verify = args.value("verify", false);
-            p.tolerance = args.value("tolerance", 0.0015);
+            readArg(args, "setup", p.setup);
+            readArg(args, "post", p.post);
+            readArg(args, "options", p.optionValues);
+            readArg(args, "machine", p.machine);
+            readArg(args, "output", p.output);
+            readArg(args, "nc_program", p.includeProgram);
+            readArg(args, "verify", p.verify);
+            readArg(args, "tolerance", p.tolerance);
             report = projectPost(documentFor(args, name), p);
         } else {
             throw Error(ErrorCode::Internal, fmt::format("tool {} has no handler", name));
@@ -237,20 +252,44 @@ struct McpServer::State {
 McpServer::McpServer() : state_(std::make_unique<State>()) {}
 McpServer::~McpServer() = default;
 
-std::optional<Json> McpServer::handle(const Json& message) {
-    if (!message.is_object() || message.value("jsonrpc", "") != "2.0" ||
-        !message.contains("method") || !message.at("method").is_string()) {
-        return rpcError(message.is_object() ? message.value("id", Json()) : Json(), -32600,
-                        "invalid request");
+namespace {
+
+/// `object[key]` when it is a string; empty when absent or of another type.
+std::string stringField(const Json& object, const char* key) {
+    const auto it = object.find(key);
+    return it != object.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
+/// A request's id when it is one JSON-RPC allows (a string or a number); null otherwise.
+Json requestId(const Json& message) {
+    if (!message.is_object()) {
+        return Json();
     }
-    const std::string method = message.at("method").get<std::string>();
+    const auto it = message.find("id");
+    return it != message.end() && (it->is_string() || it->is_number()) ? *it : Json();
+}
+
+} // namespace
+
+std::optional<Json> McpServer::handle(const Json& message) {
+    if (!message.is_object() || stringField(message, "jsonrpc") != "2.0" ||
+        stringField(message, "method").empty()) {
+        return rpcError(requestId(message), -32600, "invalid request");
+    }
+    const std::string method = stringField(message, "method");
     if (!message.contains("id")) {
         return std::nullopt; // a notification (initialized, cancelled): nothing to answer
     }
     const Json& id = message.at("id");
+    if (!id.is_string() && !id.is_number()) {
+        return rpcError(Json(), -32600, "invalid request: the id must be a string or a number");
+    }
     const Json params = message.value("params", Json::object());
+    if (!params.is_object()) {
+        return rpcError(id, -32602, "invalid params: an object is expected");
+    }
     if (method == "initialize") {
-        const std::string asked = params.value("protocolVersion", "");
+        const std::string asked = stringField(params, "protocolVersion");
         const bool known = std::find(kProtocolVersions.begin(), kProtocolVersions.end(), asked) !=
                            kProtocolVersions.end();
         return rpcResult(id, Json{{"protocolVersion", known ? asked : kProtocolVersions.front()},
@@ -265,13 +304,16 @@ std::optional<Json> McpServer::handle(const Json& message) {
         return rpcResult(id, Json{{"tools", toolList()}});
     }
     if (method == "tools/call") {
-        const std::string name = params.value("name", "");
+        const std::string name = stringField(params, "name");
         const auto it = std::find_if(tools().begin(), tools().end(),
                                      [&](const cmd::CommandInfo& t) { return t.name == name; });
         if (it == tools().end()) {
             return rpcError(id, -32602, fmt::format("unknown tool '{}'", name));
         }
         const Json args = params.value("arguments", Json::object());
+        if (!args.is_object()) {
+            return rpcError(id, -32602, "invalid params: the arguments must be an object");
+        }
         try {
             bool isError = false;
             const Json result = state_->call(*it, args, isError);
@@ -299,10 +341,21 @@ int runMcp(std::istream& in, std::ostream& out) {
             continue;
         }
         std::optional<Json> answer;
+        Json message;
         try {
-            answer = server.handle(Json::parse(line));
+            message = Json::parse(line);
         } catch (const Json::parse_error& e) {
             answer = rpcError(Json(), -32700, fmt::format("parse error: {}", e.what()));
+        }
+        if (!answer) {
+            // Nothing a client sends may end the session: what handle() does not answer itself
+            // is an internal error of that request.
+            try {
+                answer = server.handle(message);
+            } catch (const std::exception& e) {
+                answer = rpcError(requestId(message), -32603,
+                                  fmt::format("internal error: {}", e.what()));
+            }
         }
         if (answer) {
             out << dump(*answer) << '\n';
