@@ -221,7 +221,8 @@ Long tools report progress and honour MCP cancellation through `ProgressSink` an
   user each time an agent restarts; "always allow" would leave the window open to agents the
   user has forgotten about.
 - **Visible.** While an agent is connected the status bar says so, with a button to
-  disconnect it. Every agent edit is one step on the window's undo stack, labelled "Agent: <label>", and the window updates as it does after any edit.
+  disconnect it. Every agent edit is one step on the window's undo stack,
+  labelled "Agent: <label>", and the window updates as it does after any edit.
 - Edits run on the GUI thread, between the user's own edits, through the same command layer.
 
 **Rendering without a window.** `render` draws with the GUI's own scene code, so an agent sees
