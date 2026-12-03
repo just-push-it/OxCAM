@@ -21,7 +21,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
-      # Deletes the superseded sccache entries of main (see "Prune old sccache entries").
+      # Deletes the superseded vcpkg and sccache entries of main (see the "Prune" steps).
       actions: write
     env:
       # Tests run in parallel, one per core of the hosted runners.
@@ -38,16 +38,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # deps distinguishes the vcpkg feature set (headless vs Qt). Jobs that install
-          # the same features share one binary cache for that OS and triplet.
-          - { os: windows-2022, preset: ci-msvc-headless, triplet: x64-windows, python: true, deps: headless }
-          - { os: ubuntu-24.04, preset: ci-linux-gcc-headless, triplet: x64-linux, python: true, deps: headless }
-          - { os: ubuntu-24.04, preset: ci-linux-clang-headless, triplet: x64-linux, deps: headless }
-          - { os: ubuntu-24.04, preset: ci-linux-clang-asan, triplet: x64-linux, deps: headless }
-          - { os: macos-15, preset: ci-macos-clang-headless, triplet: arm64-osx, deps: headless }
-          - { os: windows-2022, preset: ci-msvc-gui, triplet: x64-windows, deps: gui }
-          - { os: ubuntu-24.04, preset: ci-linux-gcc-gui, triplet: x64-linux, test-wrapper: xvfb-run -a, deps: gui }
-          - { os: macos-15, preset: ci-macos-clang-gui, triplet: arm64-osx, deps: gui }
+          # All jobs of one OS and triplet share one vcpkg binary cache. The gui job installs
+          # every port the headless jobs need plus Qt, so it is the one that saves it
+          # (save-vcpkg); the headless jobs restore the same entry.
+          - { os: windows-2022, preset: ci-msvc-headless, triplet: x64-windows, python: true }
+          - { os: ubuntu-24.04, preset: ci-linux-gcc-headless, triplet: x64-linux, python: true }
+          - { os: ubuntu-24.04, preset: ci-linux-clang-headless, triplet: x64-linux }
+          - { os: ubuntu-24.04, preset: ci-linux-clang-asan, triplet: x64-linux }
+          - { os: macos-15, preset: ci-macos-clang-headless, triplet: arm64-osx }
+          - { os: windows-2022, preset: ci-msvc-gui, triplet: x64-windows, save-vcpkg: true }
+          - { os: ubuntu-24.04, preset: ci-linux-gcc-gui, triplet: x64-linux, test-wrapper: xvfb-run -a, save-vcpkg: true }
+          - { os: macos-15, preset: ci-macos-clang-gui, triplet: arm64-osx, save-vcpkg: true }
     steps:
       - uses: actions/checkout@v7
 
@@ -128,9 +129,10 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-${{ matrix.deps }}
+          key: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          # After a vcpkg.json change, the previous entry still holds every port whose
+          # ABI did not change.
           restore-keys: |
-            vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-
             vcpkg-${{ runner.os }}-${{ matrix.triplet }}-
 
       - name: Record vcpkg cache result
@@ -198,12 +200,36 @@ jobs:
 
       # actions/cache only saves on a green job. Configure is the expensive part (OpenCASCADE,
       # Qt), so keep that cache when the project itself fails to compile.
+      # The repository has 10 GB of Actions cache, evicted least recently used first. An
+      # entry saved by a PR is only visible to that PR, so PR saves (1-1.5 GB each) only
+      # pushed main's entries out and made every later run rebuild Qt and OpenCASCADE.
+      # Only main saves, one entry per OS; PRs restore main's entry. A PR that changes
+      # vcpkg.json rebuilds the changed ports on each of its runs until it merges.
       - name: Save vcpkg binary cache
-        if: steps.configure.outcome == 'success' && steps.vcpkg-cache.outputs.cache-hit != 'true' && !cancelled()
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.save-vcpkg && steps.configure.outcome == 'success' && steps.vcpkg-cache.outputs.cache-hit != 'true' && !cancelled()
+        id: vcpkg-save
         uses: actions/cache/save@v6
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-${{ matrix.deps }}
+          key: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+
+      # Keep one vcpkg entry per OS on main: the one just saved. Older vcpkg.json hashes
+      # (and the former per-feature-set entries) would otherwise stay until evicted.
+      - name: Prune old vcpkg entries
+        if: steps.vcpkg-save.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          PREFIX: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-
+        run: |
+          set -euo pipefail
+          ids=$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/main --key "$PREFIX" \
+            --limit 100 --json id,key --jq ".[] | select(.key != \"$KEEP\") | .id")
+          for id in $ids; do
+            echo "Deleting vcpkg entry $id"
+            gh cache delete "$id" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not delete cache $id"
+          done
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
