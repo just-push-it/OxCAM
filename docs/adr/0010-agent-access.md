@@ -46,17 +46,37 @@ they cannot disagree.
 - **Where:** `libs/document` (`ocam/document/Commands.hpp`, namespace
   `ocam::document::commands`). The document library already owns `Project`, `Document` and the
   edit rules, and it is below every program in the module graph. No Qt.
-- **What a command is:** a typed C++ function (`void setOperation(Project&, const
-  SetOperationArgs&)`) plus a JSON adapter generated from one declaration of its arguments. The
-  declaration gives the schema, so the schema cannot drift from the code.
-- **Running one:** `run(Document&, name, args)` validates the arguments against the schema,
-  resolves names and ids, and applies the function inside one `Document::modify` step. The undo
-  label is the command's label ("Edit Rough pocket"). Snapshot undo stays as it is: a command
-  needs no inverse.
-- **Batches:** `runBatch(Document&, commands, label)` applies several commands as **one** undo
-  step: all of them or none. This needs a small addition to `Document`: a step that spans
-  several changes. Runtime caches (imported models by sha256) only grow and are keyed by
-  content, so a batch that fails leaves nothing behind that matters.
+- **What a command is:** a typed C++ function plus a JSON adapter generated from one
+  declaration of its arguments. The declaration gives the schema, so the schema cannot drift
+  from the code.
+- **Three kinds,** each with its own entry point and transaction rule:
+
+  | Kind | Works on | Entry point | Undo | In a batch |
+  |---|---|---|---|---|
+  | Project edit | `Project&` (`void setOperation(Project&, const SetOperationArgs&)`) | `run(Document&, name, args)`, `runBatch` | One step | Yes |
+  | Document action | `Document&` (undo, redo, save, save as) | `runAction(Document&, name, args)` | None: it moves along or marks the history | No |
+  | Tool-library command | `ToolLibrary&`, loaded from a `*.ocamtools` file and saved back | `runLibrary(path, name, args)` | None: outside any project | No |
+
+  The catalog records each command's kind, and `commands` lists it. The front ends dispatch by
+  kind: the CLI's `edit`, the Python `doc.edit` and MCP's `edit` call `run` or `runBatch`; document
+  actions are their own Python methods and MCP tools (`undo`, `save`, ...) that call
+  `runAction`, and the CLI runs `project new` and the save after `edit` through it; `oxcam-cli toollib edit`, `oxcam.ToolLibrary` and MCP's `toollib_edit` call
+  `runLibrary`. Calling one kind's command through another kind's entry point is refused, naming
+  the right one.
+- **Running a project edit:** `run` validates the arguments against the schema, resolves names
+  and ids, and applies the function inside one `Document::modify` step. The undo label is the
+  command's label ("Edit Rough pocket"). Snapshot undo stays as it is: a command needs no
+  inverse. Edits that bring in a file (`model.import`, `model.replace`, `setup.workholding`)
+  read and import it before the step and hand the result to the document's caches, as
+  `addImportedModel` does today; the step itself only changes the `Project`.
+- **Batches are project edits only.** `runBatch(Document&, commands, label)` applies several
+  project edits as **one** undo step: all of them or none. This needs a small addition to
+  `Document`: a step that spans several changes. A batch writes no file: a document action or
+  a tool-library command inside one is refused before anything runs ("save cannot be part of
+  a batch: save after it"), so a failed batch never leaves a written file behind. Runtime
+  caches (imported models by sha256) only grow and are keyed by content, so a batch that fails
+  leaves nothing behind that matters. Saving is a separate call after the batch succeeds; the
+  CLI's `edit` does exactly that (section 3).
 - **Validation:** schema first (types, required fields, unknown keys refused). Then the domain:
   operation parameters against their `ParamDef` (kind, min, max, choices; unknown keys
   refused), references must exist, names must be unique. Finally `Project::validate()`: a
@@ -75,47 +95,55 @@ Command names are `<object>.<verb>`. The first catalog:
 
 | Object | Commands |
 |---|---|
-| project | `project.new`, `project.set` (name, units, notes) |
+| project | `project.set` (name, units, notes) |
 | model | `model.import`, `model.replace` (a revised STEP; references re-matched), `model.remove`, `model.place` |
 | setup | `setup.add`, `setup.set` (machine, WCS origin and axes, work offset), `setup.stock`, `setup.workholding`, `setup.remove`, `setup.duplicate` |
 | operation | `operation.add`, `operation.set` (name, tool, preset, parameters, heights, preset overrides, enabled), `operation.geometry`, `operation.move`, `operation.duplicate`, `operation.remove` |
 | tool | `tool.add`, `tool.set`, `tool.remove`, `tool.from_library`, `preset.add`, `preset.set` |
-| tool library | `toollib.new`, `toollib.add`, `toollib.set` (edit `*.ocamtools` files, no project) |
-| document | `undo`, `redo`, `save` |
 
-`commands` lists every command with its schema and label; `operation.add` publishes one schema
+Document actions: `project.new`, `undo`, `redo`, `save`, `save_as`. Tool-library commands:
+`toollib.new`, `toollib.add`, `toollib.set`, `toollib.remove` (on `*.ocamtools` files).
+
+`commands` lists every command with its kind, schema and label; `operation.add` publishes one schema
 per strategy, built from its `ParamDef`s.
 
 ### 2. Geometry an agent can name without a screen
 
 An agent picks the same `ShapeRef`s the GUI does, by id instead of by click.
 
-- **Ids:** `<model>:f12`, `<model>:e40`, `<model>:v3` for face, edge and vertex 12, 40 and 3
-  (the 1-based TopExp index the GUI's pick already uses); `<model>` is the model's id or unique
-  name. Ids are stable for one model file: the same STEP bytes give the same indices.
+- **Ids:** `<model>@<rev>:f12`, `:e40`, `:v3` for face, edge and vertex 12, 40 and 3 (the
+  1-based TopExp index the GUI's pick already uses), for example `bracket@3f9a1c:f12`.
+  `<model>` is the model's id or unique name; `<rev>` is the first six hex digits of the
+  sha256 of the model's STEP file. The same STEP bytes give the same indices, so an id names
+  one face of one revision of the model.
+- **Stale ids are refused.** A command checks every id's `<rev>` against the model's current
+  file. When the model has been replaced since the query (by the agent, or by the user in the
+  GUI), the command is refused, changing nothing: "stale id bracket@3f9a1c:f12: bracket is now
+  revision 77b0e2, query again". An index is never applied to a different file than the one
+  it was read from.
 - **Queries describe geometry in words an agent can filter:**
 
   ```
   model.faces  {model, kind?: plane|cylinder|cone|..., normal?, near?: [x,y,z]}
-  model.edges  {model, kind?: line|circle|..., on_face?: "bracket:f7"}
+  model.edges  {model, kind?: line|circle|..., on_face?: "bracket@3f9a1c:f7"}
   model.holes  {setup | operation, bosses?: false}
   ```
 
   Each result has the id, kind, point, direction, radius, area or length, in the setup's WCS
   when a setup is given, else the project frame. `model.holes` uses the tool axis of the setup
-  or operation (`holesAlongToolAxis`), and returns per hole an id (`bracket:h12`, named after
+  or operation (`holesAlongToolAxis`), and returns per hole an id (`bracket@3f9a1c:h12`, named after
   its first wall face), entry point, direction, diameter, depth, bottom (through, flat, cone)
   and its wall faces.
 - **Selecting:** `operation.geometry {operation, set|add|remove: [ids], side?}`. A hole id
   selects its wall faces, as a click does. Helpers mirror the GUI's: `{"same_size_as":
-  "bracket:h12", "same_z": true}` (`sameSizeHoles`), `{"loop_of": "bracket:e40"}` (an
-  outline from one edge). The command stores full `ShapeRef`s with signatures, exactly as a
-  pick in the GUI does.
+  "bracket@3f9a1c:h12", "same_z": true}` (`sameSizeHoles`), `{"loop_of":
+  "bracket@3f9a1c:e40"}` (an outline from one edge). The command stores full `ShapeRef`s
+  with signatures, exactly as a pick in the GUI does.
 - **Re-import:** `model.replace` swaps in a revised STEP file and re-matches every reference by
   signature (DL-0005). The result lists what moved to a new index and what broke. Broken
   references stay in the project, reported by `project.check` with the operation and the old
-  geometry, until the agent or the user selects again. Ids from before a replace are stale:
-  the agent queries again.
+  geometry, until the agent or the user selects again. Ids from before a replace carry the old
+  revision and are refused; the agent queries again.
 
 ### 3. The CLI
 
@@ -127,6 +155,7 @@ oxcam-cli query <project.ocam> <query> [<args-json>]
 oxcam-cli edit  <project.ocam> <command> [<args-json>] [-o out.ocam]
 oxcam-cli edit  <project.ocam> --batch <edits.json | ->
 oxcam-cli project new <out.ocam> [--name N] [--model part.step]
+oxcam-cli toollib edit <tools.ocamtools> <command> [<args-json>]
 ```
 
 For example:
@@ -134,11 +163,13 @@ For example:
 ```
 oxcam-cli query part.ocam model.holes '{"setup":"Op 1"}' --json
 oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"Drill 6.8",
-    "tool":"T3 6.8 drill","geometry":{"same_size_as":"bracket:h12"}}'
+    "tool":"T3 6.8 drill","geometry":{"same_size_as":"bracket@3f9a1c:h12"}}'
 ```
 
-- **One file, one call:** `edit` opens the project, runs the command or batch, and saves
-  atomically. A batch is all or nothing; nothing is written when any command fails.
+- **One file, one call:** `edit` opens the project, runs the command or batch as one
+  project-edit step, and only when it succeeds saves the project (atomically, to the same file
+  or `-o`). Nothing is written when any command fails. Undo and redo have no meaning across
+  calls, so the CLI does not offer them; MCP and Python, which keep the document open, do.
 - **Text by default, JSON with `--json`**, on every subcommand, old and new. With `--json`,
   stdout carries exactly one JSON object and logs go to stderr. Without it, output stays text
   for people: the CLI is also a tool for users, and today's output and scripts keep working.
@@ -173,10 +204,11 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
 ### 4. The C++ API and the Python bindings
 
 - **C++:** the typed command functions and their argument structs are the API
-  (`ocam::document::commands`). `run`, `runBatch`, `catalog()` and the queries are the generic
-  entry points every front end uses.
+  (`ocam::document::commands`). `run`, `runBatch`, `runAction`, `runLibrary`, `catalog()` and the
+  queries are the generic entry points every front end uses.
 - **Python:** `Document` becomes editable. `oxcam.Document.new()`, `doc.edit(command, **args)`,
-  `doc.batch([...])`, `doc.query(name, **args)`, `doc.undo()`, `doc.save(path)`. Arguments and
+  `doc.batch([...])`, `doc.query(name, **args)`, `doc.undo()`, `doc.save(path)`, and
+  `oxcam.ToolLibrary.open(path).edit(command, **args)` for tool-library files. Arguments and
   results are the same JSON as the CLI's, as dicts. The binding is generic over the catalog,
   so a new command needs no binding code; a `.pyi` stub generated from the catalog at build
   time gives editors the names and arguments.
@@ -195,8 +227,9 @@ list stays short as commands grow):
 | `open`, `new`, `save`, `close` | Documents by path |
 | `list_commands`, `describe_command` | The catalog and one command's schema |
 | `query` | Any query (project, setups, operations with their effective values, faces, edges, holes) |
-| `edit` | A batch of commands, one undo step, all or none |
+| `edit` | A batch of project edits, one undo step, all or none; never saves |
 | `undo`, `redo` | The document's undo stack |
+| `toollib_edit` | A tool-library command on a `*.ocamtools` file |
 | `generate` | Toolpaths of an operation or setup, with statistics and errors |
 | `simulate` | Simulation report of a setup (and stock left on the part) |
 | `post` | G-code with a post and options; optionally the NC program |
