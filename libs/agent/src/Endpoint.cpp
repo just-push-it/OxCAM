@@ -33,6 +33,10 @@
 #include <sys/types.h>
 #include <sys/un.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <libproc.h>
+#include <sys/proc_info.h>
+#endif
 
 #include <cerrno>
 #include <climits>
@@ -87,6 +91,23 @@ std::filesystem::path privateFolder(const std::filesystem::path& dir) {
     return dir;
 }
 
+#if defined(__APPLE__)
+/// A process's executable, and its parent.
+std::string programOf(long long pid) {
+    char path[PROC_PIDPATHINFO_MAXSIZE] = {};
+    const int size = proc_pidpath(static_cast<int>(pid), path, sizeof(path));
+    return size > 0 ? std::string(path, static_cast<std::size_t>(size)) : std::string();
+}
+
+long long parentOf(long long pid) {
+    proc_bsdinfo info{};
+    if (proc_pidinfo(static_cast<int>(pid), PROC_PIDTBSDINFO, 0, &info, PROC_PIDTBSDINFO_SIZE) !=
+        PROC_PIDTBSDINFO_SIZE) {
+        return 0;
+    }
+    return static_cast<long long>(info.pbi_ppid);
+}
+#else
 std::string readText(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     std::stringstream s;
@@ -113,6 +134,37 @@ long long parentOf(long long pid) {
     long long ppid = 0;
     rest >> state >> ppid;
     return ppid;
+}
+#endif
+
+/// The process at the other end of a connected Unix socket, and its user; false when the
+/// system cannot say.
+bool socketPeer(int fd, long long& pid, uid_t& uid) {
+#if defined(SO_PEERCRED)
+    ucred peer{};
+    socklen_t size = sizeof(peer);
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) != 0) {
+        return false;
+    }
+    pid = static_cast<long long>(peer.pid);
+    uid = peer.uid;
+    return true;
+#elif defined(LOCAL_PEERPID)
+    pid_t peer = 0;
+    socklen_t size = sizeof(peer);
+    gid_t gid = 0;
+    if (getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &peer, &size) != 0 ||
+        getpeereid(fd, &uid, &gid) != 0) {
+        return false;
+    }
+    pid = static_cast<long long>(peer);
+    return true;
+#else
+    (void)fd;
+    (void)pid;
+    (void)uid;
+    return false;
+#endif
 }
 #endif
 
@@ -591,19 +643,16 @@ std::unique_ptr<Connection> connectEndpoint(const Endpoint& endpoint, std::strin
         ::close(fd);
         return nullptr;
     }
-#if defined(SO_PEERCRED)
     // What answers must be the window's process, and the user's.
-    ucred peer{};
-    socklen_t size = sizeof(peer);
-    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) != 0 || peer.uid != getuid() ||
-        static_cast<long long>(peer.pid) != endpoint.pid) {
+    long long peerPid = 0;
+    uid_t peerUid = 0;
+    if (!socketPeer(fd, peerPid, peerUid) || peerUid != getuid() || peerPid != endpoint.pid) {
         error = fmt::format("the socket {} is served by process {}, not by OxCAM's window "
                             "(process {}): not connecting to it",
-                            name, static_cast<long long>(peer.pid), endpoint.pid);
+                            name, peerPid, endpoint.pid);
         ::close(fd);
         return nullptr;
     }
-#endif
     return std::make_unique<SocketConnection>(fd);
 #endif
 }
@@ -619,14 +668,12 @@ Peer connectionPeer(std::intptr_t handle) {
     if (GetNamedPipeClientProcessId(pipe, &pid)) {
         p.pid = static_cast<long long>(pid);
     }
-#elif defined(SO_PEERCRED)
-    ucred peer{};
-    socklen_t size = sizeof(peer);
-    if (getsockopt(static_cast<int>(handle), SOL_SOCKET, SO_PEERCRED, &peer, &size) == 0) {
-        p.pid = static_cast<long long>(peer.pid);
-    }
 #else
-    (void)handle;
+    long long pid = 0;
+    uid_t uid = 0;
+    if (socketPeer(static_cast<int>(handle), pid, uid)) {
+        p.pid = pid;
+    }
 #endif
     if (p.pid > 0 && !p.remote) {
         p.program = programOf(p.pid);

@@ -150,6 +150,10 @@ geom3d::Aabb3 originBox(const Document& doc, const Setup& setup, OriginFrom from
             for (const Vec3& c : stock->corners()) {
                 add(c);
             }
+        } else if (stock->kind == StockShape::Kind::Hex) {
+            for (const Vec3& c : stock->hexCorners()) {
+                add(c);
+            }
         } else {
             // A cylinder's exact extent along each axis.
             const Vec3 a = stock->axis.normalized();

@@ -718,6 +718,43 @@ TEST_CASE("tube stock is hollow, in milling and on a lathe", "[document][simulat
     }
 }
 
+TEST_CASE("hex bar stock is a closed hexagonal prism", "[document][simulate][stock]") {
+    using namespace fixtures::block_pocket;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
+    constexpr double kFlats = 140, kHexLength = 40;
+    ::ocam::test::edit(doc).modify("hex", [&](Project& p) {
+        Stock& st = p.findSetup(setupId)->stock;
+        st.kind = StockKind::Hex;
+        st.size = StockSize::Fixed;
+        st.axis = 2;
+        st.diameter = kFlats;
+        st.length = kHexLength;
+    });
+    const Setup& setup = *doc.project().findSetup(setupId);
+    const std::optional<geom3d::Mesh> mesh = stockMeshInWcs(doc, setup);
+    REQUIRE(mesh.has_value());
+    CHECK(mesh->isClosed());
+    const double volume = std::sqrt(3.0) / 2.0 * kFlats * kFlats * kHexLength;
+    CHECK(mesh->signedVolume() == Approx(volume).epsilon(1e-9));
+    // A pair of flats faces WCS Y: the stock is the size across flats there.
+    geom3d::Aabb3 box;
+    for (const Vec3& v : mesh->vertices) {
+        box.extend(v);
+    }
+    CHECK(box.size().y() == Approx(kFlats));
+    CHECK(box.size().x() == Approx(2.0 * kFlats / std::sqrt(3.0)));
+    SimulationOptions options;
+    options.resolution = 0.5;
+    options.compare = false;
+    const SetupSimulation sim = simulateSetup(doc, setupId, options, cancel, progress);
+    CHECK(sim.initialStock.volume() == Approx(volume).epsilon(0.01));
+}
+
 TEST_CASE("stock from an earlier setup carries what it cut", "[document][simulate][setups]") {
     using namespace fixtures::block_pocket;
     CancelToken cancel;

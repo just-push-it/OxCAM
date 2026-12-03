@@ -25,12 +25,17 @@
 #include <Aspect_DisplayConnection.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <Image_PixMap.hxx>
+#include <Message.hxx>
+#include <Message_Messenger.hxx>
+#include <Message_PrinterOStream.hxx>
+#include <OpenGl_Context.hxx>
 #include <OpenGl_GraphicDriver.hxx>
 #include <Standard_Failure.hxx>
 #include <V3d_View.hxx>
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <mutex>
 
 #if defined(_WIN32)
 #include <WNT_WClass.hxx>
@@ -185,6 +190,23 @@ occ::handle<Aspect_Window> offscreenWindow(const occ::handle<Aspect_DisplayConne
     window->SetVirtual(true);
     return window;
 #endif
+}
+
+/// OpenCASCADE's messages (an old OpenGL driver's warnings, for one) on stderr: stdout is the
+/// caller's, the CLI's JSON or the MCP stream.
+void messagesToStderr() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        const occ::handle<Message_Messenger>& messenger = Message::DefaultMessenger();
+        Message_Gravity level = Message_Info;
+        for (const auto& printer : messenger->Printers()) {
+            if (printer->IsKind(STANDARD_TYPE(Message_PrinterOStream))) {
+                level = printer->GetTraceLevel();
+            }
+        }
+        messenger->RemovePrinters(STANDARD_TYPE(Message_PrinterOStream));
+        messenger->AddPrinter(new Message_PrinterOStream("cerr", false, level));
+    });
 }
 
 } // namespace
@@ -452,6 +474,7 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
         simulation = std::move(scene);
     }
 
+    messagesToStderr();
     occ::handle<Aspect_DisplayConnection> display;
     try {
         display = new Aspect_DisplayConnection();
@@ -486,6 +509,17 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
         view = viewer->CreateView();
         view->SetWindow(offscreenWindow(display, options.width, options.height));
         styleView(view, options.colors);
+        // OpenCASCADE draws with OpenGL 2.1 or later; an older driver (Windows' own "GDI
+        // Generic", where there is no graphics driver) draws the background alone.
+        const occ::handle<OpenGl_Context>& context = driver->GetSharedContext();
+        if (context.IsNull() || !context->IsGlGreaterEqual(2, 1)) {
+            throw RenderUnavailable(
+                RenderUnavailable::Reason::NoOpenGL,
+                fmt::format("OpenGL cannot draw here: the driver has OpenGL {}.{}, and render "
+                            "needs 2.1 or later",
+                            context.IsNull() ? 0 : context->VersionMajor(),
+                            context.IsNull() ? 0 : context->VersionMinor()));
+        }
     } catch (const Standard_Failure& e) {
         throw noOpenGL(e);
     }

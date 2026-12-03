@@ -6,8 +6,11 @@
 #include "ocam/cad/occt/ShapeAccess.hpp"
 
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
 #include <gp_Ax2.hxx>
 
 namespace ocam::cad {
@@ -31,6 +34,17 @@ Model cylinderSolid(const Vec3& base, const Vec3& axis, double radius, double le
                     .Shape();
     }
     return modelFromShape(shape);
+}
+
+Model prismSolid(std::span<const Vec3> outline, const Vec3& along) {
+    BRepBuilderAPI_MakePolygon polygon;
+    for (const Vec3& p : outline) {
+        polygon.Add(gp_Pnt(p.x(), p.y(), p.z()));
+    }
+    polygon.Close();
+    return modelFromShape(BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(polygon.Wire()).Face(),
+                                                gp_Vec(along.x(), along.y(), along.z()))
+                              .Shape());
 }
 
 } // namespace ocam::cad

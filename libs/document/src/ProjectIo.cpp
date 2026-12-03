@@ -69,6 +69,9 @@ Json stockJson(const Stock& s) {
     j["size"] = std::string(toString(s.size));
     j["box_size"] = vec(s.boxSize);
     j["axis"] = std::string(1, static_cast<char>('x' + std::clamp(s.axis, 0, 2)));
+    if (s.kind == StockKind::Hex) {
+        j["flats"] = std::string(1, static_cast<char>('x' + std::clamp(s.flats, 0, 2)));
+    }
     j["diameter"] = s.diameter;
     j["length"] = s.length;
     j["inner_diameter"] = s.innerDiameter;
@@ -113,6 +116,7 @@ Stock stockFrom(const Json& j) {
             s.size = parseStockSize(j.at("size").get<std::string>()).value();
         }
         s.axis = j.value("axis", std::string("z")).at(0) - 'x';
+        s.flats = j.value("flats", std::string("y")).at(0) - 'x';
         s.boxSize = v3("box_size", s.boxSize);
         s.diameter = j.value("diameter", s.diameter);
         s.length = j.value("length", s.length);

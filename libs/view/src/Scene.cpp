@@ -22,6 +22,7 @@
 #include <V3d_DirectionalLight.hxx>
 #include <algorithm>
 #include <gp_Ax2.hxx>
+#include <span>
 
 namespace ocam::view {
 namespace {
@@ -161,6 +162,13 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
             const Vec3 size = stock->box.size();
             if ((size.array() > 1e-9).all()) {
                 solid = cad::boxSolid(stock->box.min, size);
+            }
+        } else if (stock->kind == document::StockShape::Kind::Hex) {
+            if (stock->diameter > 0.0 && stock->length > 0.0) {
+                // The bottom hexagon swept along the axis.
+                const auto corners = stock->hexCorners();
+                solid = cad::prismSolid(std::span<const Vec3>(corners.data(), 6),
+                                        stock->axis.normalized() * stock->length);
             }
         } else if (stock->diameter > 0.0 && stock->length > 0.0) {
             solid = cad::cylinderSolid(stock->base, stock->axis, stock->diameter / 2.0,

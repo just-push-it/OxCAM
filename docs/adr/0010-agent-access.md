@@ -352,8 +352,8 @@ As built (phase 4):
   window listens) that only the endpoint file holds, so nobody can make the pipe before the
   window does; the bridge opens it with `SECURITY_IDENTIFICATION` (the server cannot act as the
   user) and connects only when `GetNamedPipeServerProcessId` is the window's process and the
-  pipe's owner the user; on Linux the socket's `SO_PEERCRED` must be the window's process and
-  the user. The window turns away a client that came over the network (SMB), and names the
+  pipe's owner the user; on Linux the socket's `SO_PEERCRED` (on macOS `LOCAL_PEERPID` and
+  `getpeereid`) must be the window's process and the user. The window turns away a client that came over the network (SMB), and names the
   program that connected, and the program that started it, in its question.
 - **`oxcam-cli mcp --attach [--window <project path | process id>]`.** Without `--window`, the
   one window that lets agents connect. What the window cannot answer is answered by the bridge,
@@ -436,10 +436,12 @@ simulation) and `simulation` (`{operation, move, tool}`: the simulated stock aft
 of the operation, with the tool there; a move past the last shows the last, with a warning, and
 `stock` does not hide it). The MCP tool returns the picture as PNG image content after the
 envelope and writes it to `path` when given. Where there is no display (Linux without X), or the
-OpenGL driver cannot draw offscreen, `render` refuses with the error code `NoDisplay` or
+OpenGL driver cannot draw offscreen or is older than OpenGL 2.1 (Windows' own "GDI Generic"),
+`render` refuses with the error code `NoDisplay` or
 `NoOpenGL` (only the display, the OpenGL driver and reading the picture back give those: a scene
 that cannot be drawn is an error of its own; exit code 2; `oxcam.RenderUnavailable` in Python),
-and macOS answers `Unsupported` until it has an offscreen window; nothing crashes. The view cube
+and macOS answers `Unsupported` until it has an offscreen window; nothing crashes.
+OpenCASCADE's own messages go to stderr: stdout carries the JSON or the MCP stream. The view cube
 in the GUI's corner is the window's, not the scene's, and is not drawn. The view is framed as
 the GUI frames a project it opens: on the models, stock and WCS, with the toolpaths drawn after
 (they may run past the edges); with none of those shown, on what is. The picture is the one the

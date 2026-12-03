@@ -726,6 +726,11 @@ Json setupGet(const Document& doc, const Json& args) {
                     st["inner_diameter"] = num(stock->innerDiameter);
                 }
                 break;
+            case StockShape::Kind::Hex:
+                st["kind"] = "hex";
+                st["across_flats"] = num(stock->diameter);
+                st["length"] = num(stock->length);
+                break;
             case StockShape::Kind::Model:
                 st["kind"] = "model";
                 if (stock->model) {

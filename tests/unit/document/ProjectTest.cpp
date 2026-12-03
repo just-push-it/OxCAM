@@ -14,7 +14,9 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <cmath>
 #include <filesystem>
+#include <numbers>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -79,6 +81,13 @@ TEST_CASE("project validation finds dangling references", "[document][project]")
     CHECK(badStock.validate().size() == 1);
     badStock.setups[0].stock.innerDiameter = 30;
     CHECK(badStock.validate().empty());
+    badStock.setups[0].stock.kind = StockKind::Hex;
+    CHECK(badStock.validate().empty());
+    badStock.setups[0].stock.diameter = 0; // no size across flats
+    CHECK(badStock.validate().size() == 1);
+    badStock.setups[0].stock.diameter = 40;
+    badStock.setups[0].stock.flats = 3;
+    CHECK(badStock.validate().size() == 1);
 }
 
 TEST_CASE("fixtures: validation and round-trip", "[document][project][io]") {
@@ -847,6 +856,94 @@ TEST_CASE("stock shapes and sizes", "[document][stock]") {
         st.innerDiameter = 0.0;
         CHECK_FALSE(resolveStock(p, setup, bounds, radius));
     }
+    SECTION("hex bar, fixed along Z, a pair of flats facing WCS Y") {
+        st = Stock{};
+        st.kind = StockKind::Hex;
+        st.size = StockSize::Fixed;
+        st.diameter = 50; // across flats
+        st.length = 30;
+        CHECK(hexFlatsAxis(st) == 1);
+        auto h = resolveStock(p, setup, bounds, radius);
+        REQUIRE(h);
+        CHECK(h->kind == StockShape::Kind::Hex);
+        CHECK(h->diameter == 50);
+        CHECK(h->outerRadius() == Catch::Approx(50 / std::sqrt(3.0)));
+        CHECK(near(h->base, Vec3(50, 30, 0)));
+        CHECK(near(h->axis, Vec3::UnitZ()));
+        CHECK(near(h->flatNormal, Vec3::UnitY()));
+        // Flats at Y ±25, corners at X ±50/√3.
+        const geom3d::Aabb3 b = h->bounds();
+        CHECK_THAT(b.min.y(), WithinAbs(5.0, 1e-9));
+        CHECK_THAT(b.max.y(), WithinAbs(55.0, 1e-9));
+        CHECK_THAT(b.max.x() - b.min.x(), WithinAbs(100 / std::sqrt(3.0), 1e-9));
+        CHECK_THAT(b.max.z() - b.min.z(), WithinAbs(30.0, 1e-9));
+        // Each corner is on the circle through the corners, every edge one side long.
+        const auto corners = h->hexCorners();
+        for (std::size_t i = 0; i < 6; ++i) {
+            const Vec3 radial = corners[i] - h->base;
+            CHECK_THAT(radial.norm(), WithinAbs(h->outerRadius(), 1e-9));
+            CHECK_THAT((corners[(i + 1) % 6] - corners[i]).norm(),
+                       WithinAbs(h->outerRadius(), 1e-9));
+            CHECK(near(corners[i + 6] - corners[i], Vec3(0, 0, 30)));
+        }
+        // Flats facing X; flats facing the bar's own axis face the next axis (X) as well.
+        st.flats = 0;
+        h = resolveStock(p, setup, bounds, radius);
+        CHECK(near(h->flatNormal, Vec3::UnitX()));
+        CHECK_THAT(h->bounds().max.x() - h->bounds().min.x(), WithinAbs(50.0, 1e-9));
+        st.flats = 2;
+        CHECK(hexFlatsAxis(st) == 0);
+        CHECK(resolveStock(p, setup, bounds, radius) == h);
+        // Its end placed by a side, as a cylinder's.
+        st.position[2] = {StockSide::Max, 2.0};
+        h = resolveStock(p, setup, bounds, radius);
+        CHECK(near(h->base, Vec3(50, 30, 2)));
+    }
+    SECTION("hex bar offset from the part: the smallest hex about the part, rounded up") {
+        st = Stock{};
+        st.kind = StockKind::Hex;
+        st.offsetSide = 2.0;
+        st.offsetTop = 1.5;
+        st.offsetBottom = 0.5;
+        // The 100 × 60 section: towards the flats at ±60° from Y it reaches 25√3 + 15.
+        auto h = resolveStock(p, setup, bounds); // no radius needed
+        REQUIRE(h);
+        CHECK(h->kind == StockShape::Kind::Hex);
+        CHECK(h->diameter == Catch::Approx(2.0 * (25.0 * std::sqrt(3.0) + 15.0 + 2.0)));
+        CHECK(near(h->base, Vec3(50, 30, -0.5)));
+        CHECK(h->length == Catch::Approx(32.0));
+        // Every corner of the part's box is inside, 2 mm from the nearest flat at least.
+        const Vec3 a = h->axis;
+        for (int i = 0; i < 8; ++i) {
+            const Vec3 c((i & 1) ? 100 : 0, (i & 2) ? 60 : 0, (i & 4) ? 30 : 0);
+            for (int f = 0; f < 3; ++f) {
+                const double t = std::numbers::pi / 3.0 * f;
+                const Vec3 n = std::cos(t) * h->flatNormal + std::sin(t) * a.cross(h->flatNormal);
+                CHECK(std::abs(n.dot(c - h->base)) <= h->diameter / 2.0 - 2.0 + 1e-9);
+            }
+        }
+        // Flats facing X fit the long side better.
+        st.flats = 0;
+        h = resolveStock(p, setup, bounds);
+        CHECK(h->diameter == Catch::Approx(2.0 * (15.0 * std::sqrt(3.0) + 25.0 + 2.0)));
+        // Rounded up across flats and in length.
+        st.roundTo = 10.0;
+        h = resolveStock(p, setup, bounds);
+        CHECK(h->diameter == Catch::Approx(110.0));
+        CHECK(h->length == Catch::Approx(40.0));
+        // Along Y.
+        st = Stock{};
+        st.kind = StockKind::Hex;
+        st.size = StockSize::Part;
+        st.axis = 1;
+        h = resolveStock(p, setup, bounds);
+        REQUIRE(h);
+        CHECK(hexFlatsAxis(st) == 2);
+        CHECK(near(h->axis, Vec3::UnitY()));
+        CHECK(near(h->flatNormal, Vec3::UnitZ()));
+        CHECK(near(h->base, Vec3(50, 0, 15)));
+        CHECK(h->length == Catch::Approx(60.0));
+    }
 }
 
 TEST_CASE("fixed stock placed from its centre or a side", "[document][stock]") {
@@ -1040,13 +1137,17 @@ TEST_CASE("stock shapes and sizes round-trip; earlier kinds open as the same sto
     const Project p = testing::sampleProject();
     // Every shape and size reads back as written.
     std::vector<Stock> stocks;
-    for (const StockKind kind : {StockKind::Box, StockKind::Cylinder, StockKind::Tube}) {
+    for (const StockKind kind :
+         {StockKind::Box, StockKind::Cylinder, StockKind::Tube, StockKind::Hex}) {
         for (const StockSize size :
              {StockSize::Fixed, StockSize::OffsetFromPart, StockSize::Part}) {
             Stock st;
             st.kind = kind;
             st.size = size;
             st.axis = static_cast<int>(stocks.size()) % 3;
+            if (kind == StockKind::Hex) {
+                st.flats = (st.axis + 2) % 3;
+            }
             st.boxSize = Vec3(10, 20, 30);
             st.diameter = 40;
             st.length = 50;

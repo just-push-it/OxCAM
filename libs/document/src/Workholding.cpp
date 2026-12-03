@@ -2089,6 +2089,28 @@ DatumValue workholdingPoint(const Document& doc, const Setup& setup,
 
 namespace {
 
+/// In soft jaws (DL-0069), the length of the stock in them from its held end: the depth bored less
+/// how far the stock stands out from the bore's floor. None without soft jaws or a depth bored.
+std::optional<double> softJawLength(const Document& doc, const SetupWorkholding& sw) {
+    if (!sw.jawSet || !sw.softBore || sw.softBore->depth <= 0.0) {
+        return std::nullopt;
+    }
+    const WorkholdingTemplate* set = doc.project().findWorkholding(*sw.jawSet);
+    if (!set || !set->jawSet || set->jawSet->kind != JawSet::Kind::Soft) {
+        return std::nullopt;
+    }
+    return sw.softBore->depth - sw.stopOffset;
+}
+
+/// The length of the stock a chuck closes on, from its held end: in soft jaws, as above;
+/// otherwise the grip length.
+double gripLength(const Document& doc, const SetupWorkholding& sw, const StockHolding* held) {
+    if (const std::optional<double> soft = softJawLength(doc, sw)) {
+        return *soft;
+    }
+    return sw.gripDepth.value_or(held ? held->gripDepth : 0.0);
+}
+
 std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& setup) {
     if (!setup.workholding) {
         return std::nullopt;
@@ -2112,18 +2134,12 @@ std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& s
         // width and middle over the length in its jaws from its bottom end, not its largest. That
         // is the grip length; in soft jaws, the depth bored less how far the stock stands out
         // from the bore's floor. A hard jaw set's step holds the stock as a whole, as before.
-        std::optional<double> inJawsLength;
         const SetupWorkholding& sw = *setup.workholding;
-        if (!sw.jawSet) {
-            inJawsLength = sw.gripDepth.value_or(held ? held->gripDepth : 0.0);
-        } else if (const WorkholdingTemplate* set = doc.project().findWorkholding(*sw.jawSet);
-                   set && set->jawSet && set->jawSet->kind == JawSet::Kind::Soft && sw.softBore &&
-                   sw.softBore->depth > 0.0) {
-            inJawsLength = sw.softBore->depth - sw.stopOffset;
-        }
-        if (held && held->kind == HoldingKind::Chuck && inJawsLength && *inJawsLength > 0.0) {
-            const geom3d::Aabb3 inJaws = boundsBetween(
-                *stock, bounds.min.z(), bounds.min.z() + std::max(*inJawsLength, 0.1));
+        const double inJawsLength = gripLength(doc, sw, held);
+        if (held && held->kind == HoldingKind::Chuck && (!sw.jawSet || softJawLength(doc, sw)) &&
+            inJawsLength > 0.0) {
+            const geom3d::Aabb3 inJaws =
+                boundsBetween(*stock, bounds.min.z(), bounds.min.z() + std::max(inJawsLength, 0.1));
             if (!inJaws.isEmpty()) {
                 bounds.min.head<2>() = inJaws.min.head<2>();
                 bounds.max.head<2>() = inJaws.max.head<2>();
@@ -2137,8 +2153,9 @@ std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& s
             all.extend(r.bounds());
         }
         double radius = all.max.y();
+        // A chuck closes on what is there over the length in its jaws, as above.
         if (held && held->kind == HoldingKind::Chuck) {
-            const double grip = setup.workholding->gripDepth.value_or(held->gripDepth);
+            const double grip = gripLength(doc, *setup.workholding, held);
             geom2d::Aabb2 gripped;
             for (const auto& r : geom2d::intersect(
                      carried,

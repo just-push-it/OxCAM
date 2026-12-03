@@ -4,6 +4,7 @@
 #include "ocam/document/Stock.hpp"
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Math.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -26,10 +27,37 @@ std::array<Vec3, 8> StockShape::corners() const {
     return out;
 }
 
+double StockShape::outerRadius() const {
+    return kind == Kind::Hex ? diameter / std::sqrt(3.0) : diameter / 2.0;
+}
+
+std::array<Vec3, 12> StockShape::hexCorners() const {
+    const Vec3 a = axis.normalized();
+    // The flat's normal across the axis; its corners are 30° either side of it.
+    const Vec3 n = (flatNormal - a * a.dot(flatNormal)).normalized();
+    const Vec3 m = a.cross(n);
+    const double r = outerRadius();
+    std::array<Vec3, 12> out;
+    for (int i = 0; i < 6; ++i) {
+        const double t = kPi / 6.0 + kPi / 3.0 * i;
+        const Vec3 corner = base + r * (std::cos(t) * n + std::sin(t) * m);
+        out[static_cast<std::size_t>(i)] = corner;
+        out[static_cast<std::size_t>(i + 6)] = corner + a * length;
+    }
+    return out;
+}
+
 geom3d::Aabb3 StockShape::bounds() const {
     if (kind == Kind::Box || kind == Kind::Model) {
         geom3d::Aabb3 b;
         for (const Vec3& c : corners()) {
+            b.extend(c);
+        }
+        return b;
+    }
+    if (kind == Kind::Hex) {
+        geom3d::Aabb3 b;
+        for (const Vec3& c : hexCorners()) {
             b.extend(c);
         }
         return b;
@@ -56,7 +84,41 @@ double roundUp(double size, double step) {
     return std::max(size, std::ceil(size / step - 1e-9) * step);
 }
 
+/// Half the size across flats of the smallest hex bar along WCS axis `k` (a pair of flats facing
+/// WCS axis `f`) whose axis runs through `centre` (WCS coordinates) and that holds the part: the
+/// part's largest distance from the axis along each flat's normal, from its bounds along axes
+/// that have that normal (`axes`: the WCS axes in the project frame).
+std::optional<double> hexHalfFlats(const Uuid& model, const Mat3& axes, const Vec3& centre, int k,
+                                   int f, const ModelBoundsFn& modelBounds) {
+    const Vec3 a = axes.col(k);
+    const Vec3 n0 = axes.col(f);
+    const Vec3 m0 = a.cross(n0);
+    const Vec3 c = axes * centre; // project frame
+    double half = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        const double t = kPi / 3.0 * i;
+        const Vec3 n = std::cos(t) * n0 + std::sin(t) * m0;
+        Mat3 along;
+        along.col(0) = n;
+        along.col(1) = a.cross(n);
+        along.col(2) = a;
+        const auto box = modelBounds(model, along);
+        if (!box || box->isEmpty()) {
+            return std::nullopt;
+        }
+        const double mid = n.dot(c);
+        half = std::max({half, box->max.x() - mid, mid - box->min.x()});
+    }
+    return half;
+}
+
 } // namespace
+
+int hexFlatsAxis(const Stock& stock) noexcept {
+    const int k = std::clamp(stock.axis, 0, 2);
+    const int f = std::clamp(stock.flats, 0, 2);
+    return f == k ? (k + 1) % 3 : f;
+}
 
 StockPositionUse stockPositionUse(const Stock& stock, int axis) noexcept {
     if (axis < 0 || axis > 2 || stock.kind == StockKind::FromSetup ||
@@ -130,6 +192,10 @@ stockAroundPart(const Project& project, const Setup& setup, const ModelBoundsFn&
         for (const Vec3& c : shape->corners()) {
             stock.extend(axes.transpose() * c);
         }
+    } else if (shape->kind == StockShape::Kind::Hex) {
+        for (const Vec3& c : shape->hexCorners()) {
+            stock.extend(axes.transpose() * c);
+        }
     } else {
         StockShape inWcs = *shape;
         inWcs.base = axes.transpose() * shape->base;
@@ -181,7 +247,8 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
         shape.box.extend((*s.boxCorners)[1]);
         return shape;
     }
-    if (fixed && s.kind != StockKind::Box && s.cylinderPlacement) {
+    if (fixed && (s.kind == StockKind::Cylinder || s.kind == StockKind::Tube) &&
+        s.cylinderPlacement) {
         // Project frame (files of earlier versions).
         if ((*s.cylinderPlacement)[1].isZero()) {
             return std::nullopt;
@@ -261,7 +328,11 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
             return std::nullopt;
         }
         const int k = s.axis;
-        shape.kind = StockShape::Kind::Cylinder;
+        const bool hex = s.kind == StockKind::Hex;
+        shape.kind = hex ? StockShape::Kind::Hex : StockShape::Kind::Cylinder;
+        if (hex) {
+            shape.flatNormal = axes.col(hexFlatsAxis(s));
+        }
         double a0 = 0.0, a1 = 0.0; // the ends along the axis, WCS coordinates
         Vec3 base = centre;
         if (fixed) {
@@ -278,10 +349,12 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
                 base[k] = a0;
             }
         } else {
-            // The axis through the centre of the part's box; the part's largest radius about it.
-            const auto radius = modelRadius
-                                    ? modelRadius(*setup.modelId, axes * centre, axes.col(k))
-                                    : std::nullopt;
+            // The axis through the centre of the part's box; the part's largest radius about it,
+            // or for a hex the part's largest distance from it towards any flat.
+            const auto radius =
+                hex ? hexHalfFlats(*setup.modelId, axes, centre, k, hexFlatsAxis(s), modelBounds)
+                : modelRadius ? modelRadius(*setup.modelId, axes * centre, axes.col(k))
+                              : std::nullopt;
             if (!radius) {
                 return std::nullopt;
             }
