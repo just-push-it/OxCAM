@@ -19,6 +19,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class QButtonGroup;
@@ -35,6 +36,11 @@ class QWidget;
 namespace ocam::gui {
 
 class OcctView;
+
+/// A trial stock's outline in template coordinates, as lines: a box, or for a chuck (`round`) a
+/// cylinder along Z inscribed in it. `toTemplate` takes WCS to the template.
+std::vector<std::pair<Vec3, Vec3>> trialStockOutline(const geom3d::Aabb3& stock, bool round,
+                                                     const Transform3& toTemplate);
 
 namespace test {
 class WorkholdingWizardProbe;

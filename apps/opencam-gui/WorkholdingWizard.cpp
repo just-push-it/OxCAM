@@ -29,6 +29,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace ocam::gui {
 namespace {
@@ -1114,18 +1115,8 @@ void WorkholdingWizard::updateView() {
         try {
             const Transform3 toTemplate =
                 document::poseWorkholding(*built_, placement, stock).templateToWcs.inverse();
-            Vec3 c[8];
-            for (int i = 0; i < 8; ++i) {
-                c[i] = toTemplate * Vec3((i & 1) ? stock.max.x() : stock.min.x(),
-                                         (i & 2) ? stock.max.y() : stock.min.y(),
-                                         (i & 4) ? stock.max.z() : stock.min.z());
-            }
-            for (int i = 0; i < 8; ++i) {
-                for (const int bit : {1, 2, 4}) {
-                    if (!(i & bit)) {
-                        scene.lines.push_back({c[i], c[i | bit], true, kStock});
-                    }
-                }
+            for (const auto& [from, to] : trialStockOutline(stock, chuck(), toTemplate)) {
+                scene.lines.push_back({from, to, true, kStock});
             }
         } catch (const Error&) {
             // the problem line says why
@@ -1140,6 +1131,45 @@ void WorkholdingWizard::updateView() {
 
 bool WorkholdingWizard::chuck() const noexcept {
     return answers_.type == FixtureType::Chuck || answers_.type == FixtureType::Collet;
+}
+
+std::vector<std::pair<Vec3, Vec3>> trialStockOutline(const geom3d::Aabb3& stock, bool round,
+                                                     const Transform3& toTemplate) {
+    std::vector<std::pair<Vec3, Vec3>> out;
+    if (round) {
+        // Both ends' circles and four lines along the axis.
+        constexpr int kSegments = 48;
+        const Vec3 c = stock.center();
+        const double r =
+            0.5 * std::min(stock.max.x() - stock.min.x(), stock.max.y() - stock.min.y());
+        const auto at = [&](int k, double z) {
+            const double a = 2.0 * std::numbers::pi * k / kSegments;
+            return toTemplate * Vec3(c.x() + r * std::cos(a), c.y() + r * std::sin(a), z);
+        };
+        for (int k = 0; k < kSegments; ++k) {
+            for (const double z : {stock.min.z(), stock.max.z()}) {
+                out.emplace_back(at(k, z), at(k + 1, z));
+            }
+            if (k % (kSegments / 4) == 0) {
+                out.emplace_back(at(k, stock.min.z()), at(k, stock.max.z()));
+            }
+        }
+        return out;
+    }
+    Vec3 c[8];
+    for (int i = 0; i < 8; ++i) {
+        c[i] = toTemplate * Vec3((i & 1) ? stock.max.x() : stock.min.x(),
+                                 (i & 2) ? stock.max.y() : stock.min.y(),
+                                 (i & 4) ? stock.max.z() : stock.min.z());
+    }
+    for (int i = 0; i < 8; ++i) {
+        for (const int bit : {1, 2, 4}) {
+            if (!(i & bit)) {
+                out.emplace_back(c[i], c[i | bit]);
+            }
+        }
+    }
+    return out;
 }
 
 geom3d::Aabb3 WorkholdingWizard::trialStock() const {

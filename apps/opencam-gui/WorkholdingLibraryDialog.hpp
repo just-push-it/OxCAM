@@ -170,7 +170,7 @@ private:
 
     QListWidget* list_ = nullptr;
     QWidget* editor_ = nullptr;
-    QLabel* summary_ = nullptr;
+    QLabel* rangeLabel_ = nullptr;
     QWidget* rangeRow_ = nullptr;
     QDoubleSpinBox* minOpening_ = nullptr;
     QDoubleSpinBox* maxOpening_ = nullptr;
@@ -182,6 +182,7 @@ private:
     QLabel* openingValue_ = nullptr;
     QCheckBox* trial_ = nullptr;
     QDoubleSpinBox* trialSize_[3] = {nullptr, nullptr, nullptr};
+    QLabel* trialLabel_[3] = {nullptr, nullptr, nullptr};
     QLineEdit* name_ = nullptr;
     QLineEdit* description_ = nullptr;
     QComboBox* up_ = nullptr;
