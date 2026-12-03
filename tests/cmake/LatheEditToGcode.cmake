@@ -55,7 +55,7 @@ expect("${out}" "result/number" "4")
 # A refusal leaves the file as it was.
 file(SHA256 "${library}" before)
 cli(2 out toollib edit "${library}" toollib.add [=[{"type": "drill", "number": 4}]=])
-expect("${out}" "error/path" "/number")
+expect_match("${out}" "error/message" "used more than once")
 file(SHA256 "${library}" after)
 if(NOT before STREQUAL after)
     message(FATAL_ERROR "a refused toollib.add changed ${library}")
@@ -85,6 +85,10 @@ cli(0 out query "${project}" setup.get [=[{"setup": "On the spindle"}]=])
 string(JSON chuck GET "${out}" result workholding)
 cli(0 out edit "${project}" fitting.add [=[{"source": "Live centre (generic)"}]=])
 expect("${out}" "result/name" "Live centre (generic)")
+string(JSON centre GET "${out}" result id)
+cli(0 out edit "${project}" fitting.add
+    [=[{"source": "Block for a 25 mm shank across (generic)"}]=])
+string(JSON block GET "${out}" result id)
 # The chuck's template is the setup's: not removed.
 cli(2 out edit "${project}" workholding.remove "{\"workholding\": \"${chuck}\"}")
 expect_match("${out}" "error/message" "setup On the spindle")
@@ -92,6 +96,7 @@ expect_match("${out}" "error/message" "setup On the spindle")
 # The turning tool from the library, then facing, roughing and finishing with it.
 cli(0 out edit "${project}" tool.from_library "{\"library\": \"${library}\", \"tool\": \"T4\"}")
 expect("${out}" "result/name" "CNMG 120404")
+string(JSON tool GET "${out}" result id)
 foreach(op "turn_face;Face" "turn_rough;Rough" "turn_finish;Finish")
     list(GET op 0 type)
     list(GET op 1 name)
@@ -100,6 +105,17 @@ foreach(op "turn_face;Face" "turn_rough;Rough" "turn_finish;Finish")
     expect("${out}" "result/tool/name" "CNMG 120404")
     expect("${out}" "result/preset/name" "Default")
 endforeach()
+
+# The live centre on the tailstock, the tool in a block on station 4 of the turret.
+cli(0 out edit "${project}" setup.set "{\"setup\": \"On the spindle\", \"fields\": {
+    \"tailstock\": {\"tip_z\": 120, \"centre\": \"${centre}\"},
+    \"turret\": [{\"tool\": \"${tool}\"}],
+    \"turret_blocks\": [{\"station\": 4, \"block\": \"${block}\"}]}}")
+# What the setup holds stays: the centre on its tailstock, the block on its turret.
+cli(2 out edit "${project}" fitting.remove "{\"fitting\": \"${centre}\"}")
+expect_match("${out}" "error/message" "setup On the spindle")
+cli(2 out edit "${project}" fitting.remove "{\"fitting\": \"${block}\"}")
+expect_match("${out}" "error/message" "setup On the spindle")
 
 # A post copied into the project and chosen for the setup; while the setup uses it, it stays.
 cli(0 out edit "${project}" post.add "{\"path\": \"${DATA}/posts/fanuc-generic-lathe.js\"}")
@@ -122,25 +138,41 @@ foreach(expected "(FACE)" "(ROUGH)" "(FINISH)" "T0404" "G96 S200" "M30")
     endif()
 endforeach()
 
-# The project's own copy posts it: a broken copy is what fails, and the file's source back
-# gives the same program.
-cli(0 out edit "${project}" post.set
-    [=[{"post": "fanuc-generic-lathe.js", "fields": {"source": "no_such_name\n"}}]=])
-cli(2 out project post "${project}" -o "${WORK_DIR}/broken.nc")
-expect_match("${out}" "error/message" "fanuc-generic-lathe.js")
+# The project's own copy posts it: a copy that ends with M99 posts M99, and the file's source
+# back gives the same program. A copy that does not load, or that names another post while the
+# setup uses it, is refused.
 file(READ "${DATA}/posts/fanuc-generic-lathe.js" source)
-string(REPLACE "\\" "\\\\" escaped "${source}")
-string(REPLACE "\"" "\\\"" escaped "${escaped}")
-string(REPLACE "\r" "\\r" escaped "${escaped}")
-string(REPLACE "\n" "\\n" escaped "${escaped}")
-string(REPLACE "\t" "\\t" escaped "${escaped}")
-file(WRITE "${WORK_DIR}/restore.json" "[{\"command\": \"post.set\", \"args\": {\"post\": "
-     "\"fanuc-generic-lathe.js\", \"fields\": {\"source\": \"${escaped}\"}}}]")
+function(post_source name text)
+    string(REPLACE "\\" "\\\\" escaped "${text}")
+    string(REPLACE "\"" "\\\"" escaped "${escaped}")
+    string(REPLACE "\r" "\\r" escaped "${escaped}")
+    string(REPLACE "\n" "\\n" escaped "${escaped}")
+    string(REPLACE "\t" "\\t" escaped "${escaped}")
+    file(WRITE "${WORK_DIR}/${name}.json" "[{\"command\": \"post.set\", \"args\": {\"post\": "
+         "\"fanuc-generic-lathe.js\", \"fields\": {\"source\": \"${escaped}\"}}}]")
+endfunction()
+string(REPLACE [=[default: "end", choices]=] [=[default: "repeat", choices]=] repeat "${source}")
+post_source(repeat "${repeat}")
+cli(0 out edit "${project}" --batch "${WORK_DIR}/repeat.json")
+cli(0 out project post "${project}" -o "${WORK_DIR}/repeat.nc")
+file(READ "${WORK_DIR}/repeat.nc" repeated)
+string(FIND "${repeated}" "M99" at)
+if(at EQUAL -1)
+    message(FATAL_ERROR "the project's copy of the post was not used:\n${repeated}")
+endif()
+post_source(restore "${source}")
 cli(0 out edit "${project}" --batch "${WORK_DIR}/restore.json")
 cli(0 out project post "${project}" -o "${WORK_DIR}/again.nc")
 file(READ "${WORK_DIR}/again.nc" again)
 if(NOT again STREQUAL gcode)
     message(FATAL_ERROR "the restored post gives other G-code")
 endif()
+cli(2 out edit "${project}" post.set
+    [=[{"post": "fanuc-generic-lathe.js", "fields": {"source": "no_such_name\n"}}]=])
+expect("${out}" "error/path" "/fields")
+string(REPLACE [=[id: "fanuc-generic-lathe"]=] [=[id: "my-lathe"]=] renamed "${source}")
+post_source(renamed "${renamed}")
+cli(2 out edit "${project}" --batch "${WORK_DIR}/renamed.json")
+expect_match("${out}" "error/message" "setup On the spindle")
 
 message(STATUS "lathe STEP to G-code through oxcam-cli: checked")

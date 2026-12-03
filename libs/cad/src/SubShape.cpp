@@ -13,13 +13,11 @@
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepGProp.hxx>
 #include <BRepTools.hxx>
+#include <BRepTools_WireExplorer.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
-#include <NCollection_IndexedDataMap.hxx>
-#include <NCollection_List.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
-#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
@@ -302,11 +300,22 @@ std::vector<std::vector<int>> faceEdgeLoops(const Model& model, int faceIndex) {
     const TopoDS_Wire outer = BRepTools::OuterWire(face);
     const auto addWire = [&](const TopoDS_Shape& wire) {
         std::vector<int> loop;
-        for (TopExp_Explorer ex(wire, TopAbs_EDGE); ex.More(); ex.Next()) {
-            const int index = edges.FindIndex(ex.Current());
+        const auto add = [&](const TopoDS_Edge& edge) {
+            if (BRep_Tool::Degenerated(edge)) {
+                return; // a pole: no edge one can see or pick
+            }
+            const int index = edges.FindIndex(edge);
             if (index > 0 && std::find(loop.begin(), loop.end(), index) == loop.end()) {
                 loop.push_back(index);
             }
+        };
+        // In the wire's order, one edge after the next; then any the walk did not reach (a wire
+        // that does not close).
+        for (BRepTools_WireExplorer ex(TopoDS::Wire(wire), face); ex.More(); ex.Next()) {
+            add(ex.Current());
+        }
+        for (TopExp_Explorer ex(wire, TopAbs_EDGE); ex.More(); ex.Next()) {
+            add(TopoDS::Edge(ex.Current()));
         }
         if (!loop.empty()) {
             loops.push_back(std::move(loop));
@@ -332,30 +341,6 @@ std::vector<int> faceEdges(const Model& model, int faceIndex) {
             }
         }
     }
-    return out;
-}
-
-std::vector<int> edgeFaceIndices(const Model& model, int edgeIndex) {
-    const ShapeIndexMap edges = mapOf(model, SubShapeType::Edge);
-    if (edgeIndex < 1 || edgeIndex > edges.Extent()) {
-        throw Error(ErrorCode::InvalidArgument,
-                    "edge " + std::to_string(edgeIndex) + " is out of range");
-    }
-    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>,
-                               TopTools_ShapeMapHasher>
-        ancestors;
-    TopExp::MapShapesAndAncestors(model.impl().shape, TopAbs_EDGE, TopAbs_FACE, ancestors);
-    const ShapeIndexMap faces = mapOf(model, SubShapeType::Face);
-    std::vector<int> out;
-    if (const int at = ancestors.FindIndex(edges(edgeIndex)); at > 0) {
-        for (const TopoDS_Shape& f : ancestors(at)) {
-            const int index = faces.FindIndex(f);
-            if (index > 0 && std::find(out.begin(), out.end(), index) == out.end()) {
-                out.push_back(index);
-            }
-        }
-    }
-    std::sort(out.begin(), out.end());
     return out;
 }
 

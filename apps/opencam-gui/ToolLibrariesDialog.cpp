@@ -378,7 +378,9 @@ bool ToolLibrariesDialog::leaveEntry() {
                     return true;
                 }
             }
-            project_.apply(edited);
+            if (!project_.apply(edited)) {
+                return false;
+            }
             projectShown_ = edited;
         }
     } else if (editor_->file() && fromPath(*editor_->file()) != editorKey_) {

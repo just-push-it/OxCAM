@@ -50,6 +50,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   `oxcam.ToolLibrary` in Python). `model.edges` lists the edges of a face (`on_face`), and an
   operation's geometry can be the outline an edge is on (`loop_of`), as a click selects it. Python
   editors get the commands and their arguments from a type stub
+- The tool library window asks before it saves over a library file that changed since it opened
+  it (another program or an agent edited it)
 
 ## 0.2.0
 

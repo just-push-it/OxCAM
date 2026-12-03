@@ -534,6 +534,20 @@ handling.
    those two places names them. An end-to-end test builds a lathe project from a STEP file to
    G-code through `oxcam-cli` alone (`cli.lathe_edit_step_to_gcode`).
 
+   Commands check what the window checks:
+   - A post must load, its manifest id must be the only one in the project, and its id cannot
+     change while a setup uses it.
+   - A tool number used twice is a problem of the project or library (`validate`). An agent's
+     command that adds one is refused, and the tool library window may still save one.
+   - Fields given to a command are read as given, without the migrations of old files: a preset
+     whose feeds are left out keeps them at 0 (ADR-0004).
+   - `applyChange` and the tool library window's save compare with what the file form gives
+     back, so values that do not survive the unit round trip (64 m/min, 75°) apply.
+
+   The tool library window asks before it saves over a file that changed since it opened it.
+   Attached to a window, MCP's `toollib_edit` is refused while a dialog, a menu or the
+   simulation is open there, as `edit` is.
+
 ## Alternatives considered
 
 - **Agents edit `project.json` directly.** No validation, no undo, and an agent cannot compute

@@ -13,11 +13,13 @@
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/GeometryIds.hpp>
 #include <ocam/document/LatheFitting.hpp>
+#include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Progress.hpp>
+#include <ocam/foundation/Units.hpp>
 #include <ocam/machine/Machine.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
 
@@ -169,17 +171,18 @@ TEST_CASE("posts: a JavaScript post copied into the project, by command",
     CHECK_THAT(refused(doc, "post.remove", Json{{"post", "fanuc-generic-mill.js"}}).what(),
                ContainsSubstring("setup Op 1"));
     (void)cmd::run(doc, "setup.set", Json{{"setup", "Op 1"}, {"fields", {{"post", nullptr}}}});
+    const std::string mine = readFileBytes(file) + "// mine\n";
     (void)exactly(doc, "post.set",
-                  Json{{"post", "fanuc-generic-mill.js"}, {"fields", {{"source", "// mine\n"}}}});
-    CHECK(doc.project().posts.front().source == "// mine\n");
+                  Json{{"post", "fanuc-generic-mill.js"}, {"fields", {{"source", mine}}}});
+    CHECK(doc.project().posts.front().source == mine);
     CHECK(
         refused(doc, "post.add", Json{{"fields", {{"file", "a/b.js"}, {"source", "x"}}}}).path() ==
         "/fields");
     CHECK(refused(doc, "post.set",
                   Json{{"post", "fanuc-generic-mill.js"}, {"fields", {{"file", "other.js"}}}})
               .path() == "/fields/file");
-    (void)exactly(doc, "post.add",
-                  Json{{"fields", {{"file", "second.js"}, {"source", "// second\n"}}}});
+    const std::string second = readFileBytes(kData / "posts" / "fanuc-generic-lathe.js");
+    (void)exactly(doc, "post.add", Json{{"fields", {{"file", "second.js"}, {"source", second}}}});
     (void)exactly(doc, "post.remove", Json{{"post", "second.js"}});
     CHECK(doc.project().posts.size() == 1);
 }
@@ -286,8 +289,9 @@ TEST_CASE("the editors' changes of what a project carries run as commands",
         p.tools.tools.front().name = "Renamed";
         std::swap(p.tools.tools[0].number, p.tools.tools[1].number);
     });
-    both("Add post", [](Project& p) { p.posts.push_back({"mine.js", "// mine\n"}); });
-    both("Edit post", [](Project& p) { p.posts.back().source = "// changed\n"; });
+    const std::string post = readFileBytes(kData / "posts" / "fanuc-generic-mill.js");
+    both("Add post", [&](Project& p) { p.posts.push_back({"mine.js", post}); });
+    both("Edit post", [&](Project& p) { p.posts.back().source = post + "// changed\n"; });
     byCommands.keepFittingFile(builtinFittings().front());
     byModify.keepFittingFile(builtinFittings().front());
     both("Use fitting",
@@ -375,7 +379,7 @@ TEST_CASE("the edges of a face, and an outline from one edge", "[document][comma
     (void)cmd::run(doc, "setup.add", Json{{"name", "Op 1"}});
     const cad::Model& m = *doc.model(doc.project().models.front().id);
 
-    // The top face: the highest plane facing up.
+    // The top face, around the pocket: its outline and the pocket's.
     const Json faces = cmd::query(doc, "model.faces",
                                   Json{{"model", model.at("id")},
                                        {"kind", "plane"},
@@ -383,37 +387,305 @@ TEST_CASE("the edges of a face, and an outline from one edge", "[document][comma
                                        {"limit", 1}});
     const std::string top = faces.at("faces").at(0).at("id").get<std::string>();
     const int topIndex = parseGeometryId(top)->index;
+    const std::vector<std::vector<int>> loops = cad::faceEdgeLoops(m, topIndex);
+    REQUIRE(loops.size() == 2);
+    const std::string prefix = top.substr(0, top.rfind(':') + 1);
+    const auto edgeId = [&](int index) {
+        return prefix + "e" + std::to_string(index);
+    };
+
     const Json edges =
         cmd::query(doc, "model.edges", Json{{"model", model.at("id")}, {"on_face", top}});
-    REQUIRE(edges.at("total").get<int>() > 0);
-    CHECK(edges.at("total").get<std::size_t>() == cad::faceEdges(m, topIndex).size());
+    const std::vector<int> onTop = cad::faceEdges(m, topIndex);
+    CHECK(edges.at("total").get<std::size_t>() == loops[0].size() + loops[1].size());
+    CHECK(onTop.size() == loops[0].size() + loops[1].size());
     for (const Json& e : edges.at("edges")) {
-        const auto faceIds =
-            cad::edgeFaceIndices(m, parseGeometryId(e.at("id").get<std::string>())->index);
-        CHECK(std::find(faceIds.begin(), faceIds.end(), topIndex) != faceIds.end());
+        const int index = parseGeometryId(e.at("id").get<std::string>())->index;
+        CHECK(std::find(onTop.begin(), onTop.end(), index) != onTop.end());
     }
-    const std::string anEdge = edges.at("edges").at(0).at("id").get<std::string>();
 
-    // The outline of the top face that edge is on, as a click on it selects.
     (void)cmd::run(doc, "tool.add", Json{{"type", "flat_end_mill"}, {"diameter", 6.0}});
-    (void)cmd::run(doc, "operation.add",
-                   Json{{"setup", "Op 1"}, {"type", "contour2d"}, {"name", "Outline"}});
-    int loopSize = 0;
-    for (const std::vector<int>& l : cad::faceEdgeLoops(m, topIndex)) {
-        if (std::find(l.begin(), l.end(), parseGeometryId(anEdge)->index) != l.end()) {
-            loopSize = static_cast<int>(l.size());
+    const auto outline = [&](const std::string& name, const Json& geometry) {
+        Json args{{"setup", "Op 1"}, {"type", "contour2d"}, {"name", name}};
+        (void)cmd::run(doc, "operation.add", args);
+        Json select = geometry;
+        select["operation"] = name;
+        (void)exactly(doc, "operation.geometry", select);
+        std::vector<int> picked;
+        for (const Setup& s : doc.project().setups) {
+            for (const Operation& op : s.operations) {
+                if (op.name == name) {
+                    for (const ShapeRef& r : op.geometry) {
+                        picked.push_back(r.index);
+                    }
+                }
+            }
+        }
+        std::sort(picked.begin(), picked.end());
+        return picked;
+    };
+    const auto sorted = [](std::vector<int> v) {
+        std::sort(v.begin(), v.end());
+        return v;
+    };
+    // As a click selects: the loop of the face across the tool axis, without loop_face.
+    CHECK(outline("Outside", Json{{"loop_of", edgeId(loops[0][0])}}) == sorted(loops[0]));
+    CHECK(outline("Pocket", Json{{"loop_of", edgeId(loops[1][0])}}) == sorted(loops[1]));
+    // The face's inner loop, named by the face.
+    CHECK(outline("Pocket 2", Json{{"loop_of", edgeId(loops[1][1])}, {"loop_face", top}}) ==
+          sorted(loops[1]));
+
+    CHECK(refused(doc, "operation.geometry", Json{{"operation", "Outside"}, {"loop_of", top}})
+              .path() == "/loop_of");
+    CHECK(refused(doc, "operation.geometry", Json{{"operation", "Outside"}, {"loop_face", top}})
+              .path() == "/loop_face");
+    // An outline edge that does not bound the face named.
+    const Json walls = cmd::query(doc, "model.faces",
+                                  Json{{"model", model.at("id")},
+                                       {"kind", "plane"},
+                                       {"near", {0.0, 0.0, -1000.0}},
+                                       {"limit", 1}});
+    CHECK(refused(doc, "operation.geometry",
+                  Json{{"operation", "Outside"},
+                       {"loop_of", edgeId(loops[1][0])},
+                       {"loop_face", walls.at("faces").at(0).at("id")}})
+              .path() == "/loop_of");
+    // Ids of another revision of the model, and an edge where a face is meant: refused.
+    const std::string stale = model.at("ref").get<std::string>() + "@000000:";
+    CHECK(refused(doc, "operation.geometry",
+                  Json{{"operation", "Outside"}, {"loop_of", stale + "e1"}})
+              .path() == "/loop_of");
+    CHECK_THROWS_AS(
+        cmd::query(doc, "model.edges", Json{{"model", model.at("id")}, {"on_face", stale + "f1"}}),
+        cmd::CommandError);
+    CHECK_THROWS_AS(cmd::query(doc, "model.edges",
+                               Json{{"model", model.at("id")}, {"on_face", edgeId(loops[0][0])}}),
+                    cmd::CommandError);
+}
+
+TEST_CASE("a round face's edges: its seam once", "[document][commands][geometry]") {
+    Document doc = cmd::newProject(Json{{"name", "Holes"}});
+    const Json model =
+        cmd::run(doc, "model.import", Json{{"path", utf8(kFixtures / "hole_levels.step")}});
+    const cad::Model& m = *doc.model(doc.project().models.front().id);
+    const Json faces =
+        cmd::query(doc, "model.faces", Json{{"model", model.at("id")}, {"kind", "cylinder"}});
+    REQUIRE(faces.at("total").get<int>() > 0);
+    const std::string wall = faces.at("faces").at(0).at("id").get<std::string>();
+    std::vector<int> edges = cad::faceEdges(m, parseGeometryId(wall)->index);
+    const std::size_t count = edges.size();
+    std::sort(edges.begin(), edges.end());
+    CHECK(std::unique(edges.begin(), edges.end()) == edges.end());
+    CHECK(cmd::query(doc, "model.edges", Json{{"model", model.at("id")}, {"on_face", wall}})
+              .at("total")
+              .get<std::size_t>() == count);
+}
+
+TEST_CASE("tool values the file form does not give back exactly apply and save",
+          "[document][commands][toollib]") {
+    // 64 m/min as the GUI keeps it (mm/s), and 75 degrees: m/min and back, or degrees and
+    // back, is not always the same double.
+    const auto odd = [](tooling::Tool& t) {
+        REQUIRE_FALSE(t.presets.empty());
+        t.presets.front().surfaceSpeed = 64.0 / 0.06;
+        t.presets.front().rampAngle = degToRad(75.0);
+        t.insert.cuttingEdgeAngle = degToRad(75.0);
+        t.insert.reliefAngle = degToRad(69.0);
+    };
+    Document doc = Document::open(kFixtures / "holders_project.ocam");
+    const Uuid id = doc.project().tools.tools.front().id;
+    CHECK_NOTHROW(cmd::applyChange(doc, "Edit project tools",
+                                   [&](Project& p) { odd(*p.tools.findTool(id)); }));
+    CHECK(doc.undoLabel() == "Edit project tools");
+    for (const double mPerMin : {65.0, 130.0, 257.0, 260.0}) {
+        CHECK_NOTHROW(cmd::applyChange(doc, "Edit project tools", [&](Project& p) {
+            p.tools.findTool(id)->presets.front().surfaceSpeed = mPerMin / 0.06;
+        }));
+        // A later edit of the same tool.
+        CHECK_NOTHROW(cmd::applyChange(doc, "Edit project tools",
+                                       [&](Project& p) { p.tools.findTool(id)->name += "+"; }));
+    }
+
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / "oxcam-toollib-round-trip";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path file = dir / "odd.ocamtools";
+    tooling::ToolLibrary lib = doc.project().tools;
+    tooling::ToolLibrary written = cmd::saveLibraryChange(file, lib);
+    CHECK(written == tooling::loadToolLibrary(file));
+    odd(lib.tools.front());
+    lib.tools.front().presets.front().surfaceSpeed = 850.0 * 0.3048 / 0.06; // 850 ft/min
+    CHECK_NOTHROW(written = cmd::saveLibraryChange(file, lib));
+    CHECK(written == tooling::loadToolLibrary(file));
+    CHECK_FALSE(cmd::libraryFileChanged(file, written));
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("clearing a tool's or a holder's optional fields applies and saves",
+          "[document][commands][toollib]") {
+    Document doc = Document::open(kFixtures / "holders_project.ocam");
+    const tooling::Tool* held = nullptr;
+    for (const tooling::Tool& t : doc.project().tools.tools) {
+        if (t.holderId) {
+            held = &t;
         }
     }
-    REQUIRE(loopSize > 0);
-    (void)exactly(doc, "operation.geometry",
-                  Json{{"operation", "Outline"}, {"loop_of", anEdge}, {"loop_face", top}});
-    CHECK(static_cast<int>(doc.project().setups.front().operations.front().geometry.size()) ==
-          loopSize);
-    CHECK(refused(doc, "operation.geometry", Json{{"operation", "Outline"}, {"loop_of", top}})
-              .path() == "/loop_of");
-    CHECK(refused(doc, "operation.geometry", Json{{"operation", "Outline"}, {"loop_face", top}})
-              .path() == "/loop_face");
+    REQUIRE(held);
+    const Uuid id = held->id;
+    const Uuid holderId = *held->holderId;
+    const auto holderOf = [&](tooling::ToolLibrary& tools) -> tooling::Holder& {
+        return *std::find_if(tools.holders.begin(), tools.holders.end(),
+                             [&](const tooling::Holder& h) { return h.id == holderId; });
+    };
+    const auto fill = [&](tooling::ToolLibrary& tools) {
+        tooling::Tool& t = *tools.findTool(id);
+        t.productUrl = "https://example.com/tool";
+        t.insertUrl = "https://example.com/insert";
+        t.live = true;
+        t.unit = LengthUnit::Inch;
+        holderOf(tools).vendor = "Maker";
+        holderOf(tools).partNumber = "H-1";
+    };
+    const auto clear = [&](tooling::ToolLibrary& tools) {
+        tooling::Tool& t = *tools.findTool(id);
+        t.holderId.reset();
+        t.productUrl.clear();
+        t.insertUrl.clear();
+        t.live = false;
+        t.unit = LengthUnit::Millimeter;
+        holderOf(tools).vendor.clear();
+        holderOf(tools).partNumber.clear();
+    };
+    CHECK_NOTHROW(cmd::applyChange(doc, "Edit project tools", [&](Project& p) { fill(p.tools); }));
+    CHECK_NOTHROW(cmd::applyChange(doc, "Edit project tools", [&](Project& p) { clear(p.tools); }));
+    const tooling::Tool& t = *doc.project().tools.findTool(id);
+    CHECK_FALSE(t.holderId);
+    CHECK_FALSE(t.live);
+    CHECK(t.productUrl.empty());
+    CHECK(doc.project().tools.findHolder(holderId)->vendor.empty());
+
+    // A tool new to the project with what a new tool has and it has not.
+    tooling::Tool fresh = tooling::makeDefaultTool(tooling::ToolType::FlatEndMill, 40);
+    fresh.name = "Bare";
+    CHECK_NOTHROW(cmd::applyChange(doc, "Edit project tools",
+                                   [&](Project& p) { p.tools.tools.push_back(fresh); }));
+
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / "oxcam-toollib-clear";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path file = dir / "clear.ocamtools";
+    Document source = Document::open(kFixtures / "holders_project.ocam");
+    tooling::ToolLibrary lib = source.project().tools;
+    (void)cmd::saveLibraryChange(file, lib);
+    fill(lib);
+    CHECK_NOTHROW(cmd::saveLibraryChange(file, lib));
+    clear(lib);
+    tooling::ToolLibrary written;
+    CHECK_NOTHROW(written = cmd::saveLibraryChange(file, lib));
+    CHECK_FALSE(written.findTool(id)->holderId);
+    CHECK_FALSE(written.findTool(id)->live);
+
+    // A number another tool has: the window saves it (its problems are shown there); an agent's
+    // command is refused, the file as it was.
+    lib = written;
+    lib.tools.back().number = lib.tools.front().number;
+    CHECK_NOTHROW(written = cmd::saveLibraryChange(file, lib));
+    const std::string bytes = readFileBytes(file);
+    CHECK_THROWS_AS(cmd::runLibrary(file, "toollib.add",
+                                    Json{{"type", "drill"}, {"number", lib.tools.front().number}}),
+                    cmd::CommandError);
+    CHECK(readFileBytes(file) == bytes);
+    CHECK(cmd::libraryFileChanged(file, source.project().tools));
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("a preset a command gives without its other feeds leaves them at 0 (ADR-0004)",
+          "[document][commands][toollib]") {
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / "oxcam-toollib-feeds";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path file = dir / "feeds.ocamtools";
+    (void)cmd::runLibrary(file, "toollib.new", Json::object());
+    const auto onlyCutting = [](const Json& tool) {
+        return Json{{"presets", Json::array({Json{{"id", tool.at("presets").at(0).at("id")},
+                                                  {"name", "Mine"},
+                                                  {"surface_speed", 120.0},
+                                                  {"feed_per_tooth", 0.05}}})}};
+    };
+    for (const char* type : {"flat_end_mill", "parting_insert", "turning_insert"}) {
+        const Json tool = cmd::runLibrary(file, "toollib.add", Json{{"type", type}});
+        (void)cmd::runLibrary(file, "toollib.set",
+                              Json{{"tool", tool.at("id")}, {"fields", onlyCutting(tool)}});
+    }
+    for (const tooling::Tool& t : tooling::loadToolLibrary(file).tools) {
+        INFO(std::string(tooling::toString(t.type)));
+        const tooling::CuttingPreset& p = t.presets.at(0);
+        CHECK(p.rampFeed == 0.0);
+        CHECK(p.leadFeed == 0.0);
+        CHECK(p.plungeFeed == 0.0);
+        CHECK(p.partOffEndFeed == 0.0);
+        CHECK(p.leadFeedPerRev == 0.0);
+    }
+    // In a project the same.
+    Document doc = plate();
+    const Json tool = cmd::run(doc, "tool.add", Json{{"type", "flat_end_mill"}});
+    (void)cmd::run(doc, "tool.set", Json{{"tool", tool.at("id")}, {"fields", onlyCutting(tool)}});
+    const tooling::CuttingPreset& p = doc.project().tools.tools.back().presets.at(0);
+    CHECK(p.rampFeed == 0.0);
+    CHECK(p.leadFeed == 0.0);
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("posts are checked as the GUI checks them", "[document][commands][items]") {
+    Document doc = plate();
+    const std::string source = readFileBytes(kData / "posts" / "fanuc-generic-mill.js");
+    // One that does not load is refused.
+    CHECK(refused(doc, "post.add",
+                  Json{{"fields", {{"file", "broken.js"}, {"source", "no_such_name;"}}}})
+              .path() == "/fields");
+    (void)cmd::run(doc, "post.add", Json{{"fields", {{"file", "mine.js"}, {"source", source}}}});
+    // A second of the same id is a problem of the project: refused for an agent.
     CHECK_THROWS_AS(
-        cmd::query(doc, "model.edges", Json{{"model", model.at("id")}, {"on_face", anEdge}}),
+        cmd::run(doc, "post.add", Json{{"fields", {{"file", "copy.js"}, {"source", source}}}}),
         cmd::CommandError);
+    CHECK(refused(doc, "post.set", Json{{"post", "mine.js"}, {"fields", {{"source", "x("}}}})
+              .path() == "/fields");
+    CHECK(refused(doc, "post.set", Json{{"post", "mine.js"}, {"name", "other.js"}}).path() ==
+          "/name");
+
+    // In use, its id cannot change.
+    (void)cmd::run(
+        doc, "setup.set",
+        Json{{"setup", "Op 1"},
+             {"fields", {{"post", {{"id", "fanuc-generic-mill"}, {"source", "project"}}}}}});
+    std::string renamed = source;
+    const std::string id = "id: \"fanuc-generic-mill\"";
+    REQUIRE(renamed.find(id) != std::string::npos);
+    renamed.replace(renamed.find(id), id.size(), "id: \"my-mill\"");
+    CHECK(refused(doc, "post.set", Json{{"post", "mine.js"}, {"fields", {{"source", renamed}}}})
+              .path() == "/fields/source");
+
+    // The GUI replaces it with a library copy of the same id under its own file name.
+    CHECK_NOTHROW(cmd::applyChange(doc, "Use post", [&](Project& p) {
+        p.posts.front() = ProjectPost{"fanuc-generic-mill.js", source + "// newer" + "\n"};
+    }));
+    REQUIRE(doc.project().posts.size() == 1);
+    CHECK(doc.project().posts.front().file == "fanuc-generic-mill.js");
+    CHECK(doc.project().validate().empty());
+}
+
+TEST_CASE("setup.workholding's fields are the setup's workholding", "[document][commands][items]") {
+    Document doc = plate();
+    const std::string vise = utf8(kFixtures / "vise.ocamhold");
+    (void)exactly(doc, "setup.workholding",
+                  Json{{"setup", "Op 1"}, {"library", vise}, {"fields", {{"rotation", 90}}}});
+    CHECK(doc.project().setups.front().workholding->rotation == 90);
+    const cmd::CommandError e =
+        refused(doc, "setup.workholding", Json{{"setup", "Op 1"}, {"fields", {{"rotation", 45}}}});
+    CHECK(e.command() == "setup.workholding");
+    CHECK(e.path().starts_with("/fields"));
+    CHECK(e.path().find("workholding") == std::string::npos);
 }

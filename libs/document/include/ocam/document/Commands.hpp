@@ -147,13 +147,16 @@ void applyChange(Document& doc, const std::string& label,
 /// not add a problem the library did not have (ToolLibrary::validate). A refused command changes
 /// nothing and throws CommandError; a file that cannot be read or written throws ocam::Error.
 Json runLibrary(const std::filesystem::path& path, std::string_view name, const Json& args);
-/// A tool-library command (not toollib.new) on a library in memory.
-Json runLibrary(tooling::ToolLibrary& library, std::string_view name, const Json& args);
 /// Writes `edited` to the library file `path` (a new one when there is none) as the tool-library
-/// commands that make it from the file as it is, as the GUI's tool library window saves. The
-/// file's own library id is kept. Throws CommandError when a command refuses and Error(Internal)
-/// when the commands would not make `edited` exactly, writing nothing.
-void saveLibraryChange(const std::filesystem::path& path, const tooling::ToolLibrary& edited);
+/// commands that make it from the file as it is, as the GUI's tool library window saves, and
+/// returns the library as written (its values as the file's form gives them back). The file's own
+/// library id is kept. Throws CommandError when a command refuses and Error(Internal) when the
+/// commands would not make `edited` exactly, writing nothing.
+tooling::ToolLibrary saveLibraryChange(const std::filesystem::path& path,
+                                       const tooling::ToolLibrary& edited);
+/// Whether the library file `path` is no longer `opened` (another program or an AI agent changed
+/// or removed it since): saving over it would drop that change.
+bool libraryFileChanged(const std::filesystem::path& path, const tooling::ToolLibrary& opened);
 
 /// project.new: a new project, named `name` when given, with the STEP file `model` imported
 /// when given. Nothing is written until it is saved.

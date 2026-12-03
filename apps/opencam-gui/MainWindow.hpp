@@ -160,8 +160,8 @@ private:
     /// is shown and changes nothing. Returns the command's result, null when refused.
     Json runCommand(const std::string& label, std::string_view command, const Json& args);
     /// A change of the project's fields, run as the commands that make it
-    /// (commands::applyChange); a refusal is shown and changes nothing.
-    void changeProject(const std::string& label,
+    /// (commands::applyChange); a refusal is shown and changes nothing (false).
+    bool changeProject(const std::string& label,
                        const std::function<void(document::Project&)>& change);
     void showContextMenu(const Selection& selection, const QString& group, const QPoint& pos);
     void renameSelected();

@@ -1314,9 +1314,24 @@ bool ToolLibraryDialog::saveFile(bool askForPath) {
         if (libraryName_) {
             lib_.name = libraryName_->text().trimmed().toStdString();
         }
-        // As the tool-library commands that make it (ADR-0010).
-        document::commands::saveLibraryChange(*target, lib_);
-        saved_ = lib_;
+        // Another program or an AI agent may have changed the file since it was opened here:
+        // saving would drop that change, so the user decides.
+        if (target == file_ && document::commands::libraryFileChanged(*target, saved_)) {
+            const auto answer = QMessageBox::question(
+                this, tr("Save tool library"),
+                tr("%1 was changed since it was opened here (by another program or an AI agent). "
+                   "Save this window's library over it?")
+                    .arg(QString::fromStdU16String(target->filename().u16string())),
+                QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel);
+            if (answer != QMessageBox::Save) {
+                return false;
+            }
+        }
+        // As the tool-library commands that make it (ADR-0010); the window then holds what the
+        // file does.
+        const tooling::ToolLibrary written = document::commands::saveLibraryChange(*target, lib_);
+        lib_ = written;
+        saved_ = written;
         setFile(target);
         return true;
     } catch (const Error& e) {

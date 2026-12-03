@@ -30,6 +30,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QEventLoop>
 #include <QFile>
 #include <QGroupBox>
 #include <QLabel>
@@ -324,13 +325,19 @@ void MainWindowProbe::selectModel(const Uuid& id) {
     w_.tree_->select({Selection::Kind::Model, id});
 }
 
-Uuid MainWindowProbe::importModel(const QString& path) {
-    CancelToken cancel;
-    NullProgress progress;
-    const Uuid id = ::ocam::test::edit(*w_.doc_).addImportedModel(
-        document::importModelFile(std::filesystem::path(path.toStdU16String()), cancel, progress));
-    w_.refresh();
-    return id;
+bool MainWindowProbe::importInBackground(const QString& path) {
+    QEventLoop loop;
+    bool done = false;
+    const QMetaObject::Connection finished =
+        QObject::connect(&w_, &MainWindow::loadFinished, &loop, [&](bool success) {
+            done = success;
+            loop.quit();
+        });
+    QTimer::singleShot(120000, &loop, &QEventLoop::quit);
+    w_.importStep(path);
+    loop.exec();
+    QObject::disconnect(finished);
+    return done;
 }
 
 bool MainWindowProbe::holdsLock() const {

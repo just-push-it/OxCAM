@@ -318,6 +318,16 @@ Json postOptionsFor(const Project& project, const Setup& setup, const machine::M
     return options;
 }
 
+std::string projectPostId(const ProjectPost& post) {
+    Project one;
+    one.posts = {post};
+    try {
+        return projectPosts(one).front().manifest().id;
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
 post::PostScript postFor(const Project& project, const Setup& setup,
                          const machine::Machine& machine) {
     auto inProject = [&](const std::string& id) -> std::optional<post::PostScript> {

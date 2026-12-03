@@ -110,7 +110,7 @@ add_test(NAME modulegraph.document_edits
 set_tests_properties(modulegraph.document_edits PROPERTIES
     PASS_REGULAR_EXPRESSION "Document edits: [0-9]+ files checked, all by command"
     LABELS modulegraph)
-foreach(case probe_in_app modify_public extra_friend)
+foreach(case probe_in_app probe_in_inl modify_public add_setup_public extra_friend)
     add_test(NAME modulegraph.rejects_document_${case}
         COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DCASE=${case}
                 -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/document-edits/${case}

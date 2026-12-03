@@ -62,11 +62,12 @@ private:
     void fillPlacement();
     /// Rebuilds once the current signal has returned (its widget is replaced).
     void rebuildLater();
-    /// Changes the setup's workholding in the snapshot, then rebuilds.
-    void place(const std::string& label,
+    /// Changes the setup's workholding in the snapshot, then rebuilds; false when refused (said).
+    bool place(const std::string& label,
                const std::function<void(document::SetupWorkholding&)>& change);
-    /// Changes the soft jaws' bore. The project file needs its clamping diameter, so until that is
-    /// typed the bore is kept here (softDraft_) and the setup has none.
+    /// Changes the soft jaws' bore. The project file needs its depth and clamping diameter (and a
+    /// typed diameter) more than 0, so until they are the bore is kept here (softDraft_), shown in
+    /// the fields, and the setup has none.
     void placeSoftBore(const std::function<void(document::SoftBore&)>& apply);
     void updatePreview();
     void holdingChosen();

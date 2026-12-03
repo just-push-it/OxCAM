@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Smoke tests of the Python bindings: python test_oxcam.py <fixture dir> <data dir>."""
 
+import ast
 import os
 import struct
 import sys
@@ -228,7 +229,41 @@ export default class extends FanucMill {
         check("missing" in str(e) or e, "missing files raise oxcam.Error")
     else:
         raise AssertionError("opening a missing file did not raise")
+    check_stub()
     print("all Python binding checks passed")
+
+
+def check_stub():
+    """The type stub parses, names what the module has, and has an overload per command."""
+    path = os.path.join(os.path.dirname(oxcam.__file__), "_oxcam.pyi")
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read(), path)
+    check(os.path.exists(os.path.join(os.path.dirname(path), "py.typed")), "py.typed is written")
+
+    def public(names):
+        return {n for n in names if not n.startswith("_")}
+
+    top = public(n.name for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef)))
+    check(top == public(dir(oxcam)) - {"annotations"}, f"the stub's names are the module's: {top}")
+    literals = {}
+    for cls in (n for n in tree.body if isinstance(n, ast.ClassDef)):
+        methods = [n for n in cls.body if isinstance(n, ast.FunctionDef)]
+        if hasattr(oxcam, cls.name) and cls.name in ("Document", "ToolLibrary"):
+            check(public(m.name for m in methods) == public(dir(getattr(oxcam, cls.name))),
+                  f"the stub's {cls.name} has the module's methods")
+        for m in methods:
+            first = m.args.args[1] if len(m.args.args) > 1 else None
+            if first is not None and isinstance(first.annotation, ast.Subscript) \
+                    and getattr(first.annotation.value, "id", "") == "Literal":
+                literals.setdefault((cls.name, m.name), set()).add(first.annotation.slice.value)
+    kinds = {}
+    for c in oxcam.commands()["commands"]:
+        kinds.setdefault(c["kind"], set()).add(c["name"])
+    check(literals[("Document", "edit")] == kinds["project_edit"], "an edit overload per edit")
+    check(literals[("Document", "query")] == kinds["query"], "a query overload per query")
+    library = literals[("ToolLibrary", "edit")]
+    check(library <= kinds["library_command"] and len(library) >= len(kinds["library_command"]) - 1,
+          "a ToolLibrary.edit overload per library command")
 
 
 if __name__ == "__main__":

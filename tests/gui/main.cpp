@@ -1217,7 +1217,15 @@ int modelStockTest(ocam::gui::MainWindow& window, const QString& step) {
         return 2;
     }
     const Uuid partId = *doc.project().setups.front().modelId;
-    const Uuid stockId = probe.importModel(step);
+    // Imported as the menu does: kept in the background, then one command (ADR-0010).
+    const document::Project beforeImport = doc.project();
+    check(probe.importInBackground(step), "the import in the background succeeds");
+    check(doc.project().models.size() == beforeImport.models.size() + 1, "the import adds a model");
+    if (doc.project().models.size() != beforeImport.models.size() + 1) {
+        return 14;
+    }
+    check(undoesExactly(window, beforeImport), "Undo and Redo of the import are exact");
+    const Uuid stockId = doc.project().models.back().id;
     const QString stockData = QString::fromStdString(stockId.toString());
     settle();
 
@@ -3144,7 +3152,13 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "--smoke-test requires a file\n");
             return 2;
         }
+        // Once, for the project opened: an import a test makes later finishes loading too.
+        static bool smokeStarted = false;
         QObject::connect(&window, &ocam::gui::MainWindow::loadFinished, &app, [&](bool ok) {
+            if (smokeStarted) {
+                return;
+            }
+            smokeStarted = true;
             if (!ok) {
                 QApplication::exit(3);
                 return;
@@ -4283,6 +4297,7 @@ int main(int argc, char** argv) {
                                     builtinsListed() == 1);
                         } else {
                             // Manage machine library..., then Use for the setup.
+                            const ocam::document::Project beforeUse = project();
                             QString useText;
                             onOpen("ocam::gui::MachineLibraryDialog", [&](QDialog* d) {
                                 opened = true;
@@ -4320,6 +4335,8 @@ int main(int argc, char** argv) {
                             check("one undo step",
                                   MainWindowProbe(window).document()->undoLabel() ==
                                       "Use machine My lathe (test)");
+                            check("Undo and Redo of taking the machine are exact",
+                                  undoesExactly(window, beforeUse));
                             std::printf("machine list shows: %s\n",
                                         machineList() ? qPrintable(machineList()->currentText())
                                                       : "(no list)");
@@ -4386,6 +4403,7 @@ int main(int argc, char** argv) {
                                       newerHint()->text().contains(QStringLiteral("revision 2")) &&
                                       update && machineList() &&
                                       update->parentWidget() == machineList()->parentWidget());
+                            const ocam::document::Project beforeUpdate = project();
                             if (update) {
                                 update->click();
                                 settle();
@@ -4403,6 +4421,9 @@ int main(int argc, char** argv) {
                             check("its own undo step",
                                   MainWindowProbe(window).document()->undoLabel() ==
                                       "Update machine My lathe (test) from the library");
+                            check("Undo and Redo of the update are exact",
+                                  undoesExactly(window, beforeUpdate));
+                            own = project().findMachine("my-test-lathe");
                             check("the note is gone", newerHint() == nullptr &&
                                                           updateButton() == nullptr &&
                                                           setup().machine == "my-test-lathe");
@@ -5129,10 +5150,15 @@ int main(int argc, char** argv) {
                         check("the turning tool put on station 2",
                               click(list("Tool", 2), QStringLiteral("CNMG")) &&
                                   numberOf("CNMG 120404") == 2);
+                        // The block from the library: the project takes the fitting with it.
+                        const doc::Project beforeBlock = project();
                         check("the OD holder put under it",
                               click(list("Block", 2), QStringLiteral("OD holder")) &&
                                   blockOn(2) == "OD holder (test)" &&
                                   list("Tool", 2)->currentText().contains(QStringLiteral("CNMG")));
+                        check("Undo and Redo of the block are exact",
+                              undoesExactly(window, beforeBlock));
+                        settle();
                         const auto load = [&] {
                             return doc::turretLoad(
                                 *MainWindowProbe(window).document(), project().setups.front(),

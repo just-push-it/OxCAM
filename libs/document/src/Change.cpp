@@ -25,28 +25,6 @@ namespace ocam::document::commands {
 
 namespace {
 
-/// The RFC 7386 merge patch that makes `to` from `from`.
-Json mergePatch(const Json& from, const Json& to) {
-    if (!from.is_object() || !to.is_object()) {
-        return to;
-    }
-    Json patch = Json::object();
-    for (const auto& [key, value] : from.items()) {
-        if (!to.contains(key)) {
-            patch[key] = nullptr;
-        }
-    }
-    for (const auto& [key, value] : to.items()) {
-        const auto it = from.find(key);
-        if (it == from.end()) {
-            patch[key] = value;
-        } else if (*it != value) {
-            patch[key] = it->is_object() && value.is_object() ? mergePatch(*it, value) : value;
-        }
-    }
-    return patch;
-}
-
 Json setupFields(const Setup& s) {
     Json j = setupToJson(s);
     j.erase("operations");
@@ -149,7 +127,7 @@ void diffItems(const std::vector<T>& before, const std::vector<T>& after, const 
         if (!b) {
             exec(noun + ".add", Json{{"fields", form(a)}});
         } else if (!(*b == a)) {
-            const Json patch = mergePatch(form(*b), form(a));
+            const Json patch = edits::mergePatch(form(*b), form(a));
             if (!patch.empty()) {
                 exec(noun + ".set", Json{{noun, key(a)}, {"fields", patch}});
             }
@@ -168,23 +146,17 @@ std::string uuidKey(const auto& item) {
     return item.id.toString();
 }
 
-Json holderForm(const tooling::Holder& holder) {
-    tooling::ToolLibrary lib;
-    lib.holders.push_back(holder);
-    return tooling::toJson(lib).at("holders").at(0);
-}
-
 /// The tools: holders added and changed, tools removed (freeing their numbers), changed and
 /// added, then holders removed.
 void diffTools(const tooling::ToolLibrary& before, const tooling::ToolLibrary& after,
-               const Exec& exec) {
+               tooling::ToolLibrary& expected, const Exec& exec) {
     if (before.id != after.id || before.name != after.name) {
         throw Error(ErrorCode::InvalidArgument,
                     "the project's tool library cannot be renamed or replaced by commands");
     }
     std::vector<std::pair<std::string, Json>> holderRemoves;
-    diffItems(before.holders, after.holders, "holder", uuidKey<tooling::Holder>, holderForm, exec,
-              &holderRemoves);
+    diffItems(before.holders, after.holders, "holder", uuidKey<tooling::Holder>, edits::holderJson,
+              exec, &holderRemoves);
     for (const tooling::Tool& b : before.tools) {
         if (!after.findTool(b.id)) {
             exec("tool.remove", Json{{"tool", b.id.toString()}});
@@ -194,12 +166,26 @@ void diffTools(const tooling::ToolLibrary& before, const tooling::ToolLibrary& a
         const tooling::Tool* b = before.findTool(a.id);
         const Json form = edits::toolJson(a);
         if (!b) {
-            exec("tool.add", Json{{"type", form.at("type")}, {"fields", form}});
+            exec("tool.add", Json{{"type", form.at("type")}, {"fields", edits::toolAddFields(a)}});
         } else if (!(*b == a)) {
-            const Json patch = mergePatch(edits::toolJson(*b), form);
+            const Json patch = edits::mergePatch(edits::toolJson(*b), form);
             if (!patch.empty()) {
                 exec("tool.set", Json{{"tool", a.id.toString()}, {"fields", patch}});
             }
+        }
+    }
+    // What the commands make of the changed and added tools and holders: their values as the
+    // form gives them back (a speed in m/min and back is not always the same double).
+    for (tooling::Tool& t : expected.tools) {
+        const tooling::Tool* b = before.findTool(t.id);
+        if (!b || !(*b == t)) {
+            t = edits::toolThroughForm(t);
+        }
+    }
+    for (tooling::Holder& h : expected.holders) {
+        const tooling::Holder* b = before.findHolder(h.id);
+        if (!b || !(*b == h)) {
+            h = edits::holderThroughForm(h);
         }
     }
     for (const auto& [name, args] : holderRemoves) {
@@ -251,7 +237,7 @@ void applyChange(Document& doc, const std::string& label,
             };
             // What setups use first (a setup may choose a machine the change adds), then the
             // project, models and setups, then what no setup uses any more.
-            diffTools(before.tools, after.tools, exec);
+            diffTools(before.tools, after.tools, expected.tools, exec);
             std::vector<std::pair<std::string, Json>> removes;
             diffItems(
                 before.machines, after.machines, "machine",
@@ -308,7 +294,7 @@ void applyChange(Document& doc, const std::string& label,
             }
             for (const Setup& a : after.setups) {
                 const Setup& b = *byId(before.setups, a.id);
-                const Json setupPatch = mergePatch(setupFields(b), setupFields(a));
+                const Json setupPatch = edits::mergePatch(setupFields(b), setupFields(a));
                 if (!setupPatch.empty()) {
                     exec("setup.set", Json{{"setup", a.id.toString()}, {"fields", setupPatch}});
                 }
@@ -333,7 +319,7 @@ void applyChange(Document& doc, const std::string& label,
                     }
                     // The parameters as operation.set's own argument, diffed on the operation: the
                     // file form writes "multiple_step_downs": false while it is unset.
-                    Json fields = mergePatch(from, operationFields(op));
+                    Json fields = edits::mergePatch(from, operationFields(op));
                     fields.erase("parameters");
                     const Json parameters = parameterChanges(
                         doc.project().findOperation(id)->parameters, op.parameters);

@@ -17,6 +17,11 @@ if(CASE STREQUAL "probe_in_app")
          "#include \"DocumentProbe.hpp\"\nvoid f(Doc& d) { ocam::test::edit(d); }\n")
 elseif(CASE STREQUAL "modify_public")
     string(REPLACE "\nprivate:" "\npublic:" header "${header}")
+elseif(CASE STREQUAL "add_setup_public")
+    string(REPLACE "\n    Uuid addSetup(" "\npublic:\n    Uuid addSetup(" header
+                   "${header}")
+elseif(CASE STREQUAL "probe_in_inl")
+    file(WRITE "${WORK_DIR}/libs/view/src/Edit.inl" "void f(Doc& d) { DocumentEditor::modify(d); }\n")
 elseif(CASE STREQUAL "extra_friend")
     string(REPLACE "    friend class DocumentEditor;"
                    "    friend class DocumentEditor;\n    friend class gui::MainWindow;" header

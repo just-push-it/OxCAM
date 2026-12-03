@@ -100,5 +100,16 @@ Json toollibRemove(tooling::ToolLibrary& lib, const Json& args);
 /// oxcam.toollib file, in mm: speeds in m/min, feeds in mm/min, angles in degrees), presets
 /// included.
 Json toolJson(const tooling::Tool& tool);
+/// A holder in the same form.
+Json holderJson(const tooling::Holder& holder);
+/// The RFC 7386 merge patch that makes `to` from `from` (null for what `to` leaves out).
+Json mergePatch(const Json& from, const Json& to);
+/// A tool or holder as its form gives it back: what tool.set, tool.add and the toollib commands
+/// make of it (a speed in m/min and back is not always the same double).
+tooling::Tool toolThroughForm(const tooling::Tool& tool);
+tooling::Holder holderThroughForm(const tooling::Holder& holder);
+/// The fields of tool.add or toollib.add that make `tool` exactly: its form, with null for what
+/// the new tool's starting form has and it does not.
+Json toolAddFields(const tooling::Tool& tool);
 
 } // namespace ocam::document::commands::edits

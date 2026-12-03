@@ -268,13 +268,16 @@ void addEdits(std::vector<Entry>& r) {
                                   (key == "id" ? " (an id is made when it has none)." : ".")));
         addEdit(r, noun + ".add", "Add " + noun, "Adds a " + noun + " to the project.",
                 std::move(addArgs), std::move(add));
+        std::vector<Arg> setArgs{
+            arg(noun, ArgType::String, true, "The " + noun + " (" + key + " or unique name).")};
+        if (key == "id") { // a post is named by its file
+            setArgs.push_back(arg("name", ArgType::String, false, "Its name."));
+        }
+        setArgs.push_back(arg("fields", ArgType::Object, false, "Fields to merge in."));
         addEdit(r, noun + ".set", "Edit " + noun,
                 "Sets fields of a " + noun + " of the project: " + what +
                     " form, merged in (RFC 7386).",
-                {arg(noun, ArgType::String, true, "The " + noun + " (" + key + " or unique name)."),
-                 arg("name", ArgType::String, false, "Its name."),
-                 arg("fields", ArgType::Object, false, "Fields to merge in.")},
-                std::move(set));
+                std::move(setArgs), std::move(set));
         addEdit(
             r, noun + ".remove", "Delete " + noun, "Deletes a " + noun + " no setup or tool uses.",
             {arg(noun, ArgType::String, true, "The " + noun + " (" + key + " or unique name).")},
@@ -1119,17 +1122,6 @@ std::string fileStem(const std::filesystem::path& path) {
 
 } // namespace
 
-Json runLibrary(tooling::ToolLibrary& library, std::string_view name, const Json& args) {
-    const Entry& e = libraryEntry(name);
-    if (!e.library) {
-        throw CommandError(ErrorCode::InvalidArgument, e.info.name, "",
-                           fmt::format("{} makes a file: run it on a path", e.info.name));
-    }
-    const Json given = args.is_null() ? Json::object() : args;
-    checkArgs(e.info, given);
-    return runOnLibrary(library, e, given);
-}
-
 Json runLibrary(const std::filesystem::path& path, std::string_view name, const Json& args) {
     const Entry& e = libraryEntry(name);
     const Json given = args.is_null() ? Json::object() : args;
@@ -1151,7 +1143,19 @@ Json runLibrary(const std::filesystem::path& path, std::string_view name, const 
     return result;
 }
 
-void saveLibraryChange(const std::filesystem::path& path, const tooling::ToolLibrary& edited) {
+bool libraryFileChanged(const std::filesystem::path& path, const tooling::ToolLibrary& opened) {
+    if (!std::filesystem::exists(path)) {
+        return true;
+    }
+    try {
+        return !(tooling::loadToolLibrary(path) == opened);
+    } catch (const Error&) {
+        return true;
+    }
+}
+
+tooling::ToolLibrary saveLibraryChange(const std::filesystem::path& path,
+                                       const tooling::ToolLibrary& edited) {
     tooling::ToolLibrary lib;
     const bool exists = std::filesystem::exists(path);
     if (exists) {
@@ -1165,19 +1169,35 @@ void saveLibraryChange(const std::filesystem::path& path, const tooling::ToolLib
         checkArgs(e.info, args);
         return e.library(lib, args); // its problems are the window's to show (as before)
     };
+    // What the commands make of the window's values: each changed or added tool and holder as
+    // its file form gives it back (a speed in m/min and back is not always the same double).
+    tooling::ToolLibrary expected = edited;
+    expected.id = lib.id;
+    for (tooling::Tool& t : expected.tools) {
+        const tooling::Tool* b = lib.findTool(t.id);
+        if (!b || !(*b == t)) {
+            t = edits::toolThroughForm(t);
+        }
+    }
+    for (tooling::Holder& h : expected.holders) {
+        const tooling::Holder* b = lib.findHolder(h.id);
+        if (!b || !(*b == h)) {
+            h = edits::holderThroughForm(h);
+        }
+    }
     // Holders first (tools may use new ones), tools removed (freeing their numbers), changed and
-    // added, then holders removed.
+    // added, then holders removed. A change is the merge patch from the old form to the new one,
+    // so a field the window cleared is taken away (null).
     for (const tooling::Holder& a : edited.holders) {
         const tooling::Holder* b = lib.findHolder(a.id);
-        tooling::ToolLibrary one;
-        one.holders.push_back(a);
-        const Json form = tooling::toJson(one).at("holders").at(0);
+        const Json form = edits::holderJson(a);
         if (!b) {
             exec("toollib.add", Json{{"holder", form}});
         } else if (!(*b == a)) {
-            Json patch = form;
-            patch.erase("id");
-            exec("toollib.set", Json{{"holder", a.id.toString()}, {"fields", patch}});
+            const Json patch = edits::mergePatch(edits::holderJson(*b), form);
+            if (!patch.empty()) {
+                exec("toollib.set", Json{{"holder", a.id.toString()}, {"fields", patch}});
+            }
         }
     }
     std::vector<Uuid> gone;
@@ -1208,12 +1228,14 @@ void saveLibraryChange(const std::filesystem::path& path, const tooling::ToolLib
     }
     for (const tooling::Tool& a : edited.tools) {
         const tooling::Tool* b = lib.findTool(a.id);
-        Json form = edits::toolJson(a);
         if (!b) {
-            exec("toollib.add", Json{{"type", form.at("type")}, {"fields", form}});
+            exec("toollib.add", Json{{"type", edits::toolJson(a).at("type")},
+                                     {"fields", edits::toolAddFields(a)}});
         } else if (!(*b == a)) {
-            form.erase("id");
-            exec("toollib.set", Json{{"tool", a.id.toString()}, {"fields", form}});
+            const Json patch = edits::mergePatch(edits::toolJson(*b), edits::toolJson(a));
+            if (!patch.empty()) {
+                exec("toollib.set", Json{{"tool", a.id.toString()}, {"fields", patch}});
+            }
         }
     }
     std::vector<Uuid> goneHolders;
@@ -1237,8 +1259,6 @@ void saveLibraryChange(const std::filesystem::path& path, const tooling::ToolLib
     for (std::size_t i = 0; i < edited.holders.size() && i < ordered.holders.size(); ++i) {
         ordered.holders[i] = *lib.findHolder(edited.holders[i].id);
     }
-    tooling::ToolLibrary expected = edited;
-    expected.id = ordered.id;
     if (!(ordered == expected)) {
         throw Error(ErrorCode::Internal,
                     fmt::format("{}: the tool-library commands did not make the library as "
@@ -1246,6 +1266,7 @@ void saveLibraryChange(const std::filesystem::path& path, const tooling::ToolLib
                                 pathText(path)));
     }
     tooling::saveToolLibrary(ordered, path);
+    return ordered;
 }
 
 Document newProject(const Json& args) {

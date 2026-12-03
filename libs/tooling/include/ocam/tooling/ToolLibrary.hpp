@@ -68,6 +68,9 @@ Json toJson(const ToolLibrary& library, LengthUnit fileUnit = LengthUnit::Millim
 
 /// Migrates, validates against the schema and converts. Throws ocam::Error (Parse/Unsupported).
 ToolLibrary toolLibraryFromJson(Json doc, std::string_view sourceName = "tool library");
+/// The same for what a command is given in the file's form: read as it is, without the
+/// migrations of older files that fill a value left out from another (ADR-0004).
+ToolLibrary toolLibraryFromForm(Json doc, std::string_view sourceName);
 
 ToolLibrary loadToolLibrary(const std::filesystem::path& path);
 void saveToolLibrary(const ToolLibrary& library, const std::filesystem::path& path,

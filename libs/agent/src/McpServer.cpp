@@ -651,6 +651,9 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             return okEnvelope(std::move(result));
         }
         if (name == "toollib_edit") {
+            // The tool library window edits a library and saves it when the user closes it: not
+            // while it, or any dialog, is open.
+            checkEditable(name);
             const std::string text = args.at("path").get<std::string>();
             return okEnvelope(cmd::runLibrary(
                 std::filesystem::path(std::u8string(text.begin(), text.end())),

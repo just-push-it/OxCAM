@@ -334,8 +334,10 @@ TEST_CASE("setups, tools and presets by command", "[document][commands][edits]")
     }
     SECTION("a duplicate tool number is a consistency problem: refused") {
         (void)cmd::run(f.doc, "tool.add", Json{{"type", "flat_end_mill"}, {"number", 2}});
-        CHECK(refused(f.doc, "tool.add", Json{{"type", "flat_end_mill"}, {"number", 2}}).path() ==
-              "/number");
+        CHECK_THAT(
+            std::string(
+                refused(f.doc, "tool.add", Json{{"type", "flat_end_mill"}, {"number", 2}}).what()),
+            ContainsSubstring("inconsistent"));
         const cmd::CommandError e = refused(f.doc, "tool.set", Json{{"tool", "T2"}, {"number", 1}});
         CHECK_THAT(std::string(e.what()), ContainsSubstring("inconsistent"));
     }

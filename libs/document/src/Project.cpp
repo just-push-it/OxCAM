@@ -3,12 +3,15 @@
 
 #include "ocam/document/Project.hpp"
 
+#include "ocam/document/PostSetup.hpp"
+
 #include <ocam/foundation/Error.hpp>
 
 #include <fmt/format.h>
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <set>
 
 namespace ocam::document {
@@ -693,6 +696,20 @@ std::vector<std::string> Project::validate() const {
 
     for (const auto& issue : tools.validate()) {
         issues.push_back("tools: " + issue);
+    }
+
+    // Setups and machines name a project post by its manifest's id: two with one id are one too
+    // many (the GUI replaces a post of the same id).
+    std::map<std::string, std::string> postIds;
+    for (const ProjectPost& post : posts) {
+        const std::string postId = projectPostId(post);
+        if (postId.empty()) {
+            continue;
+        }
+        if (const auto [it, fresh] = postIds.emplace(postId, post.file); !fresh) {
+            issues.push_back(fmt::format("posts '{}' and '{}' have the same id '{}'", it->second,
+                                         post.file, postId));
+        }
     }
 
     std::set<std::string> machineIds;

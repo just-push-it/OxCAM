@@ -90,6 +90,9 @@ post::PostScript postFor(const Project& project, const Setup& setup,
 /// The posts the project carries, compiled (once per source), in Project::posts order. Throws
 /// as postFor.
 std::vector<post::PostScript> projectPosts(const Project& project);
+/// The id a project post's manifest gives it (what setups and machines name it by), or "" when it
+/// does not load.
+std::string projectPostId(const ProjectPost& post);
 
 /// The option values a setup is posted with by `post`: the setup's (Setup::postOptions, when
 /// `post` is the setup's post) over the machine's (Machine::postOptions, when `post` is the

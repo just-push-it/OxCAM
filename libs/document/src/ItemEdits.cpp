@@ -31,6 +31,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace ocam::document::commands::edits {
@@ -150,6 +151,19 @@ template <typename T> Json setItem(const Items<T>& kind, Document& doc, const Js
     Json merged = kind.toJson(was);
     merged.merge_patch(patch);
     const T next = itemFromJson(kind, doc, merged, command, "/fields");
+    if constexpr (std::is_same_v<T, ProjectPost>) {
+        // Setups name it by its manifest's id: a new id would leave them without their post.
+        const std::string id = projectPostId(was);
+        const std::string nextId = projectPostId(next);
+        if (id != nextId) {
+            if (const std::string user = kind.usedBy(doc.project(), was); !user.empty()) {
+                refuse(command, "/fields/source",
+                       fmt::format("post {} is used by {} by its id '{}', and the new source has "
+                                   "the id '{}': choose another post there first",
+                                   was.file, user, id, nextId));
+            }
+        }
+    }
     DocumentEditor::modify(doc, fmt::format("Edit {} {}", kind.noun, kind.name(was)),
                            [&](Project& p) {
                                for (T& item : kind.of(p)) {
@@ -200,12 +214,6 @@ void needBody(const Document& doc, const std::string& sha256, const std::string&
 
 // -- Holders ------------------------------------------------------------------------------------
 
-Json holderJson(const tooling::Holder& holder) {
-    tooling::ToolLibrary lib;
-    lib.holders.push_back(holder);
-    return tooling::toJson(lib).at("holders").at(0);
-}
-
 const Items<tooling::Holder>& holders() {
     static const Items<tooling::Holder> kind{
         "holder",
@@ -217,7 +225,7 @@ const Items<tooling::Holder>& holders() {
             tooling::ToolLibrary lib;
             Json doc = tooling::toJson(lib);
             doc["holders"] = Json::array({json});
-            return tooling::toolLibraryFromJson(doc, "the holder").holders.at(0);
+            return tooling::toolLibraryFromForm(doc, "the holder").holders.at(0);
         },
         [](const tooling::Holder& h) { return h.id.toString(); },
         [](const tooling::Holder& h) { return h.name; },
@@ -266,17 +274,6 @@ const Items<machine::Machine>& machines() {
 
 // -- Posts --------------------------------------------------------------------------------------
 
-/// The id a post's manifest gives it, or "" when it does not load.
-std::string postManifestId(const ProjectPost& post) {
-    Project one;
-    one.posts = {post};
-    try {
-        return projectPosts(one).front().manifest().id;
-    } catch (const std::exception&) {
-        return {};
-    }
-}
-
 const Items<ProjectPost>& posts() {
     static const Items<ProjectPost> kind{
         "post",
@@ -310,12 +307,22 @@ const Items<ProjectPost>& posts() {
                 throw Error(ErrorCode::InvalidArgument,
                             fmt::format("post {} has no source", post.file));
             }
+            // It loads, as the GUI checks when it copies a post in: one that does not would
+            // stop every setup posting with a project post.
+            Project one;
+            one.posts = {post};
+            (void)projectPosts(one);
         },
         [](const Project& p, const ProjectPost& post) {
             // Setups name a project post by its manifest id, chosen or through their machine.
-            const std::string id = postManifestId(post);
+            const std::string id = projectPostId(post);
             if (id.empty()) {
                 return std::string(); // it does not load: nothing can post with it
+            }
+            if (std::any_of(p.posts.begin(), p.posts.end(), [&](const ProjectPost& other) {
+                    return other.file != post.file && projectPostId(other) == id;
+                })) {
+                return std::string(); // they post with the other one of that id
             }
             return setupsUsing(p, [&](const Setup& s) {
                 if (s.post) {
@@ -583,8 +590,18 @@ Json setupWorkholding(Document& doc, const Json& args) {
         if (!doc.project().findSetup(setupId)->workholding) {
             refuse(command, "/fields", "the setup has no workholding to set fields of");
         }
-        (void)setupSet(
-            doc, Json{{"setup", setupId.toString()}, {"fields", Json{{"workholding", fields}}}});
+        try {
+            (void)setupSet(doc, Json{{"setup", setupId.toString()},
+                                     {"fields", Json{{"workholding", fields}}}});
+        } catch (const CommandError& e) {
+            // Said as this command's: its fields are the setup's workholding.
+            std::string at = e.path();
+            const std::string prefix = "/fields/workholding";
+            if (at.starts_with(prefix)) {
+                at = "/fields" + at.substr(prefix.size());
+            }
+            throw CommandError(e.code(), std::string(command), at, e.what());
+        }
         DocumentEditor::modify(doc, "Set up workholding",
                                [&](Project& p) { removeUnusedWorkholdings(p); });
     }

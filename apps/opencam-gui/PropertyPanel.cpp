@@ -61,6 +61,22 @@
 namespace ocam::gui {
 namespace {
 
+/// Puts a fitting from the library into the project, replacing the project's copy of the same
+/// id: in the same step as choosing it, so one choice is one undo step.
+void putFitting(document::Project& p, const std::optional<document::LatheFitting>& fitting) {
+    if (!fitting) {
+        return;
+    }
+    const auto it =
+        std::find_if(p.fittings.begin(), p.fittings.end(),
+                     [&](const document::LatheFitting& f) { return f.id == fitting->id; });
+    if (it != p.fittings.end()) {
+        *it = *fitting;
+    } else {
+        p.fittings.push_back(*fitting);
+    }
+}
+
 /// Operations that follow closed loops of edges (contours, chamfers).
 bool takesEdges(const std::string& type) {
     const strategies::StrategyInfo* info = strategies::findStrategy(type);
@@ -1821,7 +1837,7 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
         }
         centreBox->insertSeparator(centreBox->count());
         centreBox->addItem(tr("Manage centres..."), QStringLiteral("manage"));
-        connect(centreBox, &QComboBox::activated, this, [this, edit, centreBox, centres](int i) {
+        connect(centreBox, &QComboBox::activated, this, [this, id, centreBox, centres](int i) {
             const QString itemText = centreBox->itemData(i).toString();
             if (itemText == QLatin1String("manage")) {
                 // Once the list is done with its signal: the library rebuilds this page.
@@ -1829,22 +1845,25 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
                 return;
             }
             const auto chosen = Uuid::parse(ss(itemText));
+            std::optional<document::LatheFitting> taken;
             if (chosen) {
                 const auto it = std::find_if(
                     centres.begin(), centres.end(),
                     [&](const document::FittingPackage& pkg) { return pkg.fitting.id == *chosen; });
                 if (it != centres.end()) {
                     try {
-                        doc_->useFitting(*it);
+                        doc_->keepFittingFile(*it);
                     } catch (const Error& e) {
                         QMessageBox::warning(this, tr("Tailstock"), QString::fromUtf8(e.what()));
                         return;
                     }
+                    taken = it->fitting;
                 }
             }
-            edit("Change the tailstock's centre", [&](document::Setup& st) {
-                if (st.tailstock) {
-                    st.tailstock->centre = chosen;
+            commit("Change the tailstock's centre", [&](Project& p) {
+                putFitting(p, taken);
+                if (Setup* st = p.findSetup(id); st && st->tailstock) {
+                    st->tailstock->centre = chosen;
                 }
             });
         });
@@ -3570,7 +3589,7 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
         // Its row is the one chosen, for the turret preview (connected first: called first).
         connect(box, &QComboBox::activated, this,
                 [this, station] { selectTurretStation(station); });
-        connect(box, &QComboBox::activated, this, [this, edit, box, library, label, chosen](int i) {
+        connect(box, &QComboBox::activated, this, [this, id, box, library, label, chosen](int i) {
             const auto source = static_cast<BlockSource>(box->itemData(i, kSourceRole).toInt());
             const auto blockId = Uuid::parse(ss(box->itemData(i).toString()));
             if (source == ManageBlocks) {
@@ -3578,20 +3597,25 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
                 QTimer::singleShot(0, this, [this] { emit manageFittingsRequested(); });
                 return;
             }
+            std::optional<document::LatheFitting> taken;
             if (source == LibraryBlock && blockId) {
                 const auto it = std::find_if(library.begin(), library.end(),
                                              [&](const document::FittingPackage& pkg) {
                                                  return pkg.fitting.id == *blockId;
                                              });
                 try {
-                    doc_->useFitting(*it);
+                    doc_->keepFittingFile(*it);
                 } catch (const Error& e) {
                     QMessageBox::warning(this, tr("Turret"), QString::fromUtf8(e.what()));
                     return;
                 }
+                taken = it->fitting;
             }
-            edit(ss(label), [&](document::Setup& st) {
-                chosen(st, source != NoBlock ? blockId : std::nullopt);
+            commit(ss(label), [&](Project& p) {
+                putFitting(p, taken);
+                if (Setup* st = p.findSetup(id)) {
+                    chosen(*st, source != NoBlock ? blockId : std::nullopt);
+                }
             });
         });
         return box;

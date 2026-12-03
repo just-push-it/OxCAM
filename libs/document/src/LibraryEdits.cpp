@@ -24,18 +24,12 @@ using detail::refuse;
 
 namespace {
 
-Json holderForm(const tooling::Holder& holder) {
-    tooling::ToolLibrary lib;
-    lib.holders.push_back(holder);
-    return tooling::toJson(lib).at("holders").at(0);
-}
-
 tooling::Holder holderFromForm(const Json& form, std::string_view command, std::string_view path) {
     tooling::ToolLibrary lib;
     Json doc = tooling::toJson(lib);
     doc["holders"] = Json::array({form});
     try {
-        return tooling::toolLibraryFromJson(doc, "the holder").holders.at(0);
+        return tooling::toolLibraryFromForm(doc, "the holder").holders.at(0);
     } catch (const std::exception& e) {
         refuse(command, path, e.what());
     }
@@ -106,7 +100,7 @@ Json toollibAdd(tooling::ToolLibrary& lib, const Json& args) {
         }
         const tooling::Holder holder = holderFromForm(form, command, "/holder");
         lib.holders.push_back(holder);
-        return holderForm(holder);
+        return holderJson(holder);
     }
     if (!args.contains("type")) {
         refuse(command, "", "give the tool's type (or holder: a holder's fields)");
@@ -121,9 +115,6 @@ Json toollibAdd(tooling::ToolLibrary& lib, const Json& args) {
         number = args.at("number").get<int>();
         if (number < 1) {
             refuse(command, "/number", "a tool number is 1 or more");
-        }
-        if (lib.findToolByNumber(number)) {
-            refuse(command, "/number", fmt::format("the library has a T{} already", number));
         }
     }
     tooling::Tool tool =
@@ -144,10 +135,6 @@ Json toollibAdd(tooling::ToolLibrary& lib, const Json& args) {
             fields.erase("id");
         }
         tool = patchTool(tool, fields, command, "/fields");
-    }
-    if (tool.number != number && lib.findToolByNumber(tool.number)) {
-        refuse(command, "/fields/number",
-               fmt::format("the library has a T{} already", tool.number));
     }
     lib.tools.push_back(tool);
     return toolJson(tool);
@@ -170,7 +157,7 @@ Json toollibSet(tooling::ToolLibrary& lib, const Json& args) {
         if (patch.contains("id")) {
             refuse(command, "/fields/id", "id cannot be changed");
         }
-        Json form = holderForm(was);
+        Json form = holderJson(was);
         form.merge_patch(patch);
         const tooling::Holder next = holderFromForm(form, command, "/fields");
         const Uuid id = was.id;
@@ -179,7 +166,7 @@ Json toollibSet(tooling::ToolLibrary& lib, const Json& args) {
                 h = next;
             }
         }
-        return holderForm(next);
+        return holderJson(next);
     }
     if (args.contains("tool")) {
         const tooling::Tool& was = findTool(lib, args.at("tool"), command);
@@ -190,14 +177,9 @@ Json toollibSet(tooling::ToolLibrary& lib, const Json& args) {
         if (args.contains("number")) {
             patch["number"] = args.at("number");
         }
+        // A number another tool has is a problem of the library (validate), refused by
+        // runLibrary for agents and shown by the tool library window, as in a project.
         const tooling::Tool next = patchTool(was, patch, command, "/fields");
-        if (next.number != was.number) {
-            if (const tooling::Tool* other = lib.findToolByNumber(next.number)) {
-                refuse(command, args.contains("number") ? "/number" : "/fields/number",
-                       fmt::format("the library has a T{} already ({})", next.number,
-                                   toolLabel(*other)));
-            }
-        }
         const Uuid id = was.id;
         for (tooling::Tool& t : lib.tools) {
             if (t.id == id) {

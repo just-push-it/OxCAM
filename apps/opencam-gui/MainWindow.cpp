@@ -1911,7 +1911,8 @@ void MainWindow::openToolLibraryWindow(bool project,
             return doc_->project().tools;
         };
         hooks.apply = [this](const tooling::ToolLibrary& edited) {
-            changeProject("Edit project tools", [&](document::Project& p) { p.tools = edited; });
+            return changeProject("Edit project tools",
+                                 [&](document::Project& p) { p.tools = edited; });
         };
         hooks.copy = [this, forOperation, &window](const std::vector<tooling::Tool>& tools,
                                                    const std::vector<tooling::Holder>& holders) {
@@ -2139,12 +2140,14 @@ void MainWindow::renameSelected() {
     }
 }
 
-void MainWindow::changeProject(const std::string& label,
+bool MainWindow::changeProject(const std::string& label,
                                const std::function<void(document::Project&)>& change) {
     try {
         document::commands::applyChange(*doc_, label, change);
+        return true;
     } catch (const Error& e) {
         QMessageBox::warning(this, QString::fromStdString(label), QString::fromUtf8(e.what()));
+        return false;
     }
 }
 

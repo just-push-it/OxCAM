@@ -455,6 +455,7 @@ void WorkholdingSetupDialog::holdingChosen() {
     if (filling_) {
         return;
     }
+    softDraft_.reset(); // a bore being typed was for the jaws that were on
     const QTreeWidgetItem* item = holdings_->currentItem();
     if (!item) {
         return;
@@ -516,6 +517,7 @@ void WorkholdingSetupDialog::jawsChosen() {
     if (filling_) {
         return;
     }
+    softDraft_.reset(); // a bore being typed was for the jaws that were on
     const QTreeWidgetItem* item = jaws_->currentItem();
     if (!item || !setup().workholding) {
         return;
@@ -670,8 +672,9 @@ void WorkholdingSetupDialog::rebuildLater() {
     });
 }
 
-void WorkholdingSetupDialog::place(const std::string& label,
+bool WorkholdingSetupDialog::place(const std::string& label,
                                    const std::function<void(SetupWorkholding&)>& change) {
+    bool placed = true;
     try {
         document::commands::applyChange(doc_, label, [&](document::Project& p) {
             if (document::Setup* s = p.findSetup(setupId_); s && s->workholding) {
@@ -681,8 +684,10 @@ void WorkholdingSetupDialog::place(const std::string& label,
         });
     } catch (const Error& e) {
         QMessageBox::warning(this, tr("Workholding"), QString::fromUtf8(e.what()));
+        placed = false;
     }
     rebuildLater();
+    return placed;
 }
 
 void WorkholdingSetupDialog::placeSoftBore(const std::function<void(document::SoftBore&)>& apply) {
@@ -693,9 +698,15 @@ void WorkholdingSetupDialog::placeSoftBore(const std::function<void(document::So
     document::SoftBore b = s->workholding->softBore ? *s->workholding->softBore
                                                     : softDraft_.value_or(document::SoftBore{});
     apply(b);
-    if (b.clampDiameter > 0.0) {
-        softDraft_.reset();
-        place("Change soft jaw bore", [&](SetupWorkholding& h) { h.softBore = b; });
+    // What the project file needs of a bore (project.v2.schema.json, soft_bore): a depth, a
+    // clamping diameter and, when typed, a diameter, each more than 0.
+    const bool complete =
+        b.clampDiameter > 0.0 && b.depth > 0.0 && (!b.diameter || *b.diameter > 0.0);
+    if (complete) {
+        softDraft_ = b; // kept should the change be refused
+        if (place("Change soft jaw bore", [&](SetupWorkholding& h) { h.softBore = b; })) {
+            softDraft_.reset();
+        }
         return;
     }
     softDraft_ = b;

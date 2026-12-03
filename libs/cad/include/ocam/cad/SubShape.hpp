@@ -72,16 +72,13 @@ std::optional<int> matchSubShape(const Model& model, SubShapeType type,
 std::vector<int> edgeLoopOf(const Model& model, int edgeIndex, const Vec3& axis);
 
 /// The edges (1-based) bounding a face (1-based), loop by loop: each of the face's wires in its
-/// own order, its outer one first, an edge once in each (a seam is one edge). Throws
+/// order (edge after edge), its outer one first, an edge once in each (a seam is one edge),
+/// degenerate edges (poles) left out. Throws
 /// Error(InvalidArgument) for a face index out of range.
 std::vector<std::vector<int>> faceEdgeLoops(const Model& model, int faceIndex);
 
 /// The edges (1-based) of a face (1-based), its loops one after another (faceEdgeLoops).
 std::vector<int> faceEdges(const Model& model, int faceIndex);
-
-/// The faces (1-based) an edge (1-based) bounds: two for an edge between faces, one for a free
-/// edge or a seam. Throws Error(InvalidArgument) for an edge index out of range.
-std::vector<int> edgeFaceIndices(const Model& model, int edgeIndex);
 
 /// True when the edge (1-based) lies across `axis` (model coordinates): all of it at one height
 /// along the axis, within `tolerance` (a horizontal line, circle or curve for a vertical axis).

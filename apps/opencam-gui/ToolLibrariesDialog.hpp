@@ -35,8 +35,9 @@ public:
     struct ProjectHooks {
         /// The project's tools as they are now.
         std::function<tooling::ToolLibrary()> tools;
-        /// Replaces the project's tools with the edited ones (one undo step).
-        std::function<void(const tooling::ToolLibrary&)> apply;
+        /// Replaces the project's tools with the edited ones (one undo step); false when that is
+        /// refused (the user was told why), and the window stays on the edits.
+        std::function<bool(const tooling::ToolLibrary&)> apply;
         /// Copies library tools, with the holders they use, into the project.
         std::function<void(const std::vector<tooling::Tool>&, const std::vector<tooling::Holder>&)>
             copy;

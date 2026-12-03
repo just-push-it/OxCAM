@@ -111,9 +111,9 @@ public:
     void selectOperation(int index);
     /// Selects a model in the project tree (its page shows).
     void selectModel(const Uuid& id);
-    /// Imports a STEP file into the open project at once (not in the background, as the menu
-    /// does) and returns its model's id.
-    Uuid importModel(const QString& path);
+    /// Imports a STEP file as the menu does, in the background, and returns when it is done
+    /// (or after two minutes): whether it succeeded.
+    bool importInBackground(const QString& path);
     /// The dialogs of Place on machine and Set up workholding, shown (not modal); OK commits
     /// what they hold, as it does from the menus. nullptr when the setup cannot have one.
     SetupPlacementDialog* placeOnMachine(std::optional<Uuid> setupId = std::nullopt);

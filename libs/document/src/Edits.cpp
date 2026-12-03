@@ -791,7 +791,7 @@ tooling::Tool patchedTool(const tooling::Tool& tool, const Json& patch, std::str
     Json doc = tooling::toJson(lib);
     doc["tools"] = Json::array({merged});
     try {
-        tooling::Tool next = tooling::toolLibraryFromJson(doc, "the tool").tools.at(0);
+        tooling::Tool next = tooling::toolLibraryFromForm(doc, "the tool").tools.at(0);
         next.id = tool.id;
         return next;
     } catch (const std::exception& e) {
@@ -813,6 +813,56 @@ Json toolJson(const tooling::Tool& tool) {
     tooling::ToolLibrary lib;
     lib.tools.push_back(tool);
     return tooling::toJson(lib).at("tools").at(0);
+}
+
+Json holderJson(const tooling::Holder& holder) {
+    tooling::ToolLibrary lib;
+    lib.holders.push_back(holder);
+    return tooling::toJson(lib).at("holders").at(0);
+}
+
+Json mergePatch(const Json& from, const Json& to) {
+    if (!from.is_object() || !to.is_object()) {
+        return to;
+    }
+    Json patch = Json::object();
+    for (const auto& [key, value] : from.items()) {
+        if (!to.contains(key)) {
+            patch[key] = nullptr;
+        }
+    }
+    for (const auto& [key, value] : to.items()) {
+        const auto it = from.find(key);
+        if (it == from.end()) {
+            patch[key] = value;
+        } else if (*it != value) {
+            patch[key] = it->is_object() && value.is_object() ? mergePatch(*it, value) : value;
+        }
+    }
+    return patch;
+}
+
+tooling::Tool toolThroughForm(const tooling::Tool& tool) {
+    tooling::ToolLibrary lib;
+    lib.tools.push_back(tool);
+    tooling::Tool next = tooling::toolLibraryFromForm(tooling::toJson(lib), "the tool").tools.at(0);
+    next.id = tool.id;
+    return next;
+}
+
+tooling::Holder holderThroughForm(const tooling::Holder& holder) {
+    tooling::ToolLibrary lib;
+    lib.holders.push_back(holder);
+    return tooling::toolLibraryFromForm(tooling::toJson(lib), "the holder").holders.at(0);
+}
+
+Json toolAddFields(const tooling::Tool& tool) {
+    // From the tool .add starts with: the fields it does not have are taken away (null).
+    Json fields =
+        mergePatch(toolJson(tooling::makeDefaultTool(tool.type, tool.number)), toolJson(tool));
+    fields["number"] = tool.number;
+    fields["id"] = tool.id.toString();
+    return fields;
 }
 
 // -- Project ------------------------------------------------------------------------------------
@@ -1138,10 +1188,9 @@ Json toolAdd(Document& doc, const Json& args) {
         if (number < 1) {
             refuse(command, "/number", "a tool number is 1 or more");
         }
-        if (p.tools.findToolByNumber(number)) {
-            refuse(command, "/number", fmt::format("the project has a T{} already", number));
-        }
     }
+    // A number another tool has is a consistency problem (validate): refused for agents by
+    // runEdit, shown by the editors, as tool.set's.
     // As the GUI's New tool: its starting sizes and its Default preset (ADR-0010 section 6).
     tooling::Tool tool =
         args.contains("diameter")
@@ -1168,10 +1217,6 @@ Json toolAdd(Document& doc, const Json& args) {
             fields.erase("id");
         }
         tool = patchedTool(tool, fields, command, "/fields");
-    }
-    if (tool.number != number && p.tools.findToolByNumber(tool.number)) {
-        refuse(command, "/fields/number",
-               fmt::format("the project has a T{} already", tool.number));
     }
     DocumentEditor::modify(doc, "Add " + libraryName(tool),
                            [&](Project& pr) { pr.tools.tools.push_back(tool); });
