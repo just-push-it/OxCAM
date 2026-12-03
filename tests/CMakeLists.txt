@@ -33,35 +33,6 @@ if(TARGET oxcam_gui_lib)
     add_subdirectory(gui)
 endif()
 
-# No test code in the shipped programs (ADR-0009): texts that only test code has. Add a marker
-# here when test code moves out of a program, so that it cannot come back.
-set(OCAM_TEST_CODE_MARKERS
-    "smoke-test|screenshot-|settings-dir|check-holder-editor|list-commands|press-shortcut|write-library-strings|quiet-windows")
-# The test memory cap (tests/support/MemoryCap.cpp). The shipped programs run under it only as
-# tests, through oxcam-capped-run (ocam_capped_command).
-set(OCAM_MEMORY_CAP_MARKERS "Test stopped|OCAM_MEMORY_CAP_GB")
-set(OCAM_RELEASE_MARKERS_oxcam-gui "${OCAM_TEST_CODE_MARKERS}|${OCAM_MEMORY_CAP_MARKERS}")
-set(OCAM_RELEASE_MARKERS_oxcam-cli "${OCAM_TEST_CODE_MARKERS}|${OCAM_MEMORY_CAP_MARKERS}")
-foreach(program oxcam-gui oxcam-cli)
-    if(TARGET ${program})
-        add_test(NAME release.no_test_code_${program}
-            COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:${program}>
-                    -DMARKERS=${OCAM_RELEASE_MARKERS_${program}}
-                    -P ${PROJECT_SOURCE_DIR}/cmake/CheckReleaseClean.cmake)
-        set_tests_properties(release.no_test_code_${program} PROPERTIES LABELS release)
-    endif()
-endforeach()
-# The check finds what it looks for: the GUI test program holds the markers.
-if(TARGET oxcam-gui-test)
-    add_test(NAME release.no_test_code_finds_markers
-        COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:oxcam-gui-test>
-                -DMARKERS=${OCAM_TEST_CODE_MARKERS}
-                -P ${PROJECT_SOURCE_DIR}/cmake/CheckReleaseClean.cmake)
-    set_tests_properties(release.no_test_code_finds_markers PROPERTIES
-        PASS_REGULAR_EXPRESSION "oxcam-gui-test[^ ]* holds test code"
-        LABELS release)
-endif()
-
 # Every version has its section in CHANGELOG.md, which the start hub shows (README.md, Releasing).
 add_test(NAME release.changelog_describes_version
     COMMAND ${CMAKE_COMMAND} -DCHANGELOG=${PROJECT_SOURCE_DIR}/CHANGELOG.md

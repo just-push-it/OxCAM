@@ -46,8 +46,6 @@ Test code never goes in `apps/` or `libs/`: they are linked into what users inst
   to the class for it, and do not call something a test hook in the product.
 - **Library helpers only tests use** go in `tests/support`. **Diagnostics** go behind
   `#if OCAM_DEV_TRACES`. No environment variable may change what a release program computes.
-- When you move test code out of a program, add its marker texts to `OCAM_TEST_CODE_MARKERS`
-  in [tests/CMakeLists.txt](tests/CMakeLists.txt), so the `release.*` tests keep it out.
 
 ## Looking at the app: screenshots with `oxcam-gui-test`
 

@@ -1,6 +1,6 @@
 # ADR-0009: No test code in the shipped programs
 
-- **Status:** accepted
+- **Status:** accepted, amended 2026-12-03 (no marker check; see the end)
 - **Date:** 2026-11-30
 
 ## Context
@@ -65,3 +65,11 @@ back.
   a folder of its own.
 - The marker check finds only what it is told to look for; the rule in CONTRIBUTING.md
   (section 5) covers the rest in review.
+
+## Amendment (2026-12-03): no marker check
+
+The rule stands; the check described under "The check" is gone. Its three `release.*` tests
+scanned the programs with CMake's `file(STRINGS)` and took 70 to 100 seconds each in every CI
+build, for a rule review already enforces. Test code kept out of `apps/` and `libs/` is now a
+matter for review (CONTRIBUTING.md, section 5); `cmake/CheckReleaseClean.cmake` and the marker
+lists in `tests/CMakeLists.txt` were removed.
