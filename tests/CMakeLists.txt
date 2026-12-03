@@ -34,17 +34,36 @@ if(TARGET oxcam_gui_lib)
     add_subdirectory(gui)
     add_subdirectory(support/agent-endpoint)
     # oxcam-cli mcp --attach through the named pipe or socket a window listens on (ADR-0010
-    # section 5), with an endpoint folder of the test's own; where GUI tests do not run too.
+    # section 5): AgentLink on Qt's offscreen platform, with an endpoint folder and settings of
+    # the test's own; where GUI tests do not run too (no window shows).
+    set(_ocam_endpoint_dir ${PROJECT_BINARY_DIR}/agent-endpoint)
     add_test(NAME cli.mcp_attach_endpoint
-        COMMAND ${CMAKE_COMMAND} -E env "XDG_RUNTIME_DIR=${PROJECT_BINARY_DIR}/agent-endpoint"
-                "TMP=${PROJECT_BINARY_DIR}/agent-endpoint" "TEMP=${PROJECT_BINARY_DIR}/agent-endpoint"
+        COMMAND ${CMAKE_COMMAND} -E env "XDG_RUNTIME_DIR=${_ocam_endpoint_dir}/runtime"
+                "TMP=${_ocam_endpoint_dir}/runtime" "TEMP=${_ocam_endpoint_dir}/runtime"
+                QT_QPA_PLATFORM=offscreen
                 $<TARGET_FILE:oxcam-agent-endpoint-check> $<TARGET_FILE:oxcam-cli>
-                ${OCAM_FIXTURE_DIR}/sample_project.ocam)
+                ${OCAM_FIXTURE_DIR}/sample_project.ocam ${_ocam_endpoint_dir}/work)
     set_tests_properties(cli.mcp_attach_endpoint PROPERTIES
         PASS_REGULAR_EXPRESSION "endpoint check: passed"
         FAIL_REGULAR_EXPRESSION "FAILED"
-        LABELS cli TIMEOUT 300)
-    file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/agent-endpoint)
+        LABELS cli TIMEOUT 600 RUN_SERIAL TRUE)
+    file(MAKE_DIRECTORY ${_ocam_endpoint_dir}/runtime)
+    if(NOT WIN32)
+        # A runtime folder too deep for a socket's path (sockaddr_un): the endpoints go to
+        # /tmp/oxcam-<uid> instead, and everything works the same.
+        set(_ocam_deep_runtime
+            ${_ocam_endpoint_dir}/deep/a-folder-deep-enough/that-a-socket-path-in-it/would-not-fit-in-sockaddr-un)
+        add_test(NAME cli.mcp_attach_endpoint_deep
+            COMMAND ${CMAKE_COMMAND} -E env "XDG_RUNTIME_DIR=${_ocam_deep_runtime}"
+                    QT_QPA_PLATFORM=offscreen
+                    $<TARGET_FILE:oxcam-agent-endpoint-check> $<TARGET_FILE:oxcam-cli>
+                    ${OCAM_FIXTURE_DIR}/sample_project.ocam ${_ocam_endpoint_dir}/work-deep)
+        set_tests_properties(cli.mcp_attach_endpoint_deep PROPERTIES
+            PASS_REGULAR_EXPRESSION "endpoint check: passed"
+            FAIL_REGULAR_EXPRESSION "FAILED"
+            LABELS cli TIMEOUT 600 RUN_SERIAL TRUE)
+        file(MAKE_DIRECTORY ${_ocam_deep_runtime})
+    endif()
 endif()
 
 # No test code in the shipped programs (ADR-0009): texts that only test code has. Add a marker

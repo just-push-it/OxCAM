@@ -34,8 +34,10 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QLocalServer>
+#include <QLocalSocket>
 #include <QMessageBox>
 #include <QPainter>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
@@ -142,6 +144,37 @@ QString AgentLinkProbe::indicatorText() const {
 
 void AgentLinkProbe::clickDisconnect() {
     l_.disconnect_->click();
+}
+
+QString AgentLinkProbe::questionText() const {
+    QMessageBox* box = question();
+    return box ? box->text() + QLatin1Char('\n') + box->informativeText() : QString();
+}
+
+bool AgentLinkProbe::defaultIsDontAllow() const {
+    QMessageBox* box = question();
+    return box && box->defaultButton() &&
+           box->buttonRole(box->defaultButton()) == QMessageBox::RejectRole;
+}
+
+bool AgentLinkProbe::escapeIsDontAllow() const {
+    QMessageBox* box = question();
+    auto* escape = box ? qobject_cast<QAbstractButton*>(box->escapeButton()) : nullptr;
+    return escape && box->buttonRole(escape) == QMessageBox::RejectRole;
+}
+
+void AgentLinkProbe::setPromptWait(int ms) {
+    l_.promptWaitMs_ = ms;
+}
+
+qintptr AgentLinkProbe::firstConnection() const {
+    return l_.sessions_.empty() || !l_.sessions_.front()->socket
+               ? qintptr{-1}
+               : l_.sessions_.front()->socket->socketDescriptor();
+}
+
+std::string AgentLinkProbe::endpointName() const {
+    return l_.name_;
 }
 
 // -- OcctView ---------------------------------------------------------------------------------
@@ -305,6 +338,15 @@ bool MainWindowProbe::holdsLock() const {
 
 AgentLink& MainWindowProbe::agentLink() const {
     return *w_.agentLink_;
+}
+
+void MainWindowProbe::setSimulationMode(bool on) {
+    w_.setSimulationMode(on);
+}
+
+void MainWindowProbe::renameFirstOperation(const std::string& name) {
+    w_.doc_->modify("Rename operation",
+                    [&](document::Project& p) { p.setups.front().operations.front().name = name; });
 }
 
 void MainWindowProbe::newDocument() {

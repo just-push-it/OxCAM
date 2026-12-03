@@ -13,12 +13,14 @@
 
 #include <fmt/format.h>
 
+#include <charconv>
 #include <condition_variable>
 #include <filesystem>
 #include <istream>
 #include <list>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <ostream>
 #include <thread>
 #include <variant>
@@ -56,6 +58,24 @@ struct Refusal {
     std::string text;
 };
 
+/// A process id, when `window` is one: digits that do not name a file.
+std::optional<long long> pidOf(const std::string& window) {
+    if (window.empty() || window.find_first_not_of("0123456789") != std::string::npos) {
+        return std::nullopt;
+    }
+    std::error_code ec;
+    if (std::filesystem::exists(std::filesystem::path(std::u8string(window.begin(), window.end())),
+                                ec)) {
+        return std::nullopt; // a project file whose name is a number
+    }
+    long long pid = 0;
+    const auto [end, error] = std::from_chars(window.data(), window.data() + window.size(), pid);
+    if (error != std::errc() || end != window.data() + window.size()) {
+        return -1; // too large for a process id: matches none
+    }
+    return pid;
+}
+
 /// The window to attach to: `window` names it by project path or process id; without it, the
 /// one window that lets agents connect.
 std::variant<Endpoint, Refusal> chooseWindow(const std::string& window) {
@@ -67,13 +87,9 @@ std::variant<Endpoint, Refusal> chooseWindow(const std::string& window) {
     }
     std::vector<Endpoint> candidates;
     if (!window.empty()) {
-        long long pid = 0;
-        const bool number = window.find_first_not_of("0123456789") == std::string::npos;
-        if (number) {
-            pid = std::stoll(window);
-        }
+        const std::optional<long long> pid = pidOf(window);
         for (const Endpoint& e : all) {
-            if ((number && e.pid == pid) || (!number && sameFile(e.project, window))) {
+            if ((pid && e.pid == *pid) || (!pid && sameFile(e.project, window))) {
                 candidates.push_back(e);
             }
         }
@@ -107,6 +123,14 @@ std::variant<Endpoint, Refusal> chooseWindow(const std::string& window) {
         }
     }
     if (allowing.empty()) {
+        for (const Endpoint& e : candidates) {
+            if (!e.problem.empty()) {
+                return Refusal{"EndpointError",
+                               fmt::format("OxCAM's window {} lets AI agents connect but cannot "
+                                           "listen for them: {}",
+                                           describe(e), e.problem)};
+            }
+        }
         return Refusal{"AgentsOff",
                        fmt::format("OxCAM is running ({}) but does not let AI agents connect: the "
                                    "user can turn on {}",
@@ -210,10 +234,11 @@ private:
         }
         const Endpoint& e = std::get<Endpoint>(chosen);
         std::string error;
-        std::shared_ptr<Connection> connection = connectEndpoint(e.name, error);
+        std::shared_ptr<Connection> connection = connectEndpoint(e, error);
         if (!connection) {
-            refusal = Refusal{"NoWindow", fmt::format("cannot connect to OxCAM's window {}: {}",
-                                                      describe(e), error)};
+            refusal =
+                Refusal{"EndpointError",
+                        fmt::format("cannot connect to OxCAM's window {}: {}", describe(e), error)};
             return;
         }
         connection_ = connection;

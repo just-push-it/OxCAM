@@ -12,19 +12,18 @@
 #include <ocam/document/ProjectLock.hpp>
 #include <ocam/foundation/Json.hpp>
 
+#include <agent-client/AgentClient.hpp>
+
 #include <QApplication>
-#include <QElapsedTimer>
-#include <QEventLoop>
+#include <QDialog>
 #include <QImage>
 #include <QMessageBox>
-#include <QProcess>
 #include <QSettings>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <cstdio>
 #include <filesystem>
-#include <functional>
 #include <set>
 
 namespace ocam::gui {
@@ -36,137 +35,13 @@ std::string utf8(const std::filesystem::path& path) {
     return std::string(text.begin(), text.end());
 }
 
-/// Runs the event loop for `ms` milliseconds, or until `done` holds.
-bool pumpUntil(const std::function<bool()>& done, int ms) {
-    QElapsedTimer timer;
-    timer.start();
-    while (!done()) {
-        if (timer.elapsed() > ms) {
-            return false;
-        }
-        QEventLoop loop;
-        QTimer::singleShot(10, &loop, &QEventLoop::quit);
-        loop.exec();
-    }
-    return true;
-}
-
-/// An agent: `oxcam-cli mcp --attach ...`, driven over its stdio.
-class Agent {
-public:
-    Agent(const QString& cli, const QStringList& args) {
-        process_.setProgram(cli);
-        process_.setArguments(QStringList{QStringLiteral("mcp"), QStringLiteral("--attach")} +
-                              args);
-        process_.setProcessChannelMode(QProcess::SeparateChannels);
-        QObject::connect(&process_, &QProcess::readyReadStandardOutput, [this] { read(); });
-        process_.start();
-        process_.waitForStarted(10000);
-    }
-
-    ~Agent() {
-        if (process_.state() != QProcess::NotRunning) {
-            process_.closeWriteChannel();
-            pumpUntil([this] { return process_.state() == QProcess::NotRunning; }, 10000);
-            if (process_.state() != QProcess::NotRunning) {
-                process_.kill();
-                process_.waitForFinished(5000);
-            }
-        }
-    }
-
-    void send(const Json& message) { sendLine(message.dump()); }
-    void sendLine(const std::string& line) {
-        process_.write(QByteArray::fromStdString(line + "\n"));
-    }
-
-    Json call(int id, const std::string& tool, const Json& arguments, const Json& meta = nullptr) {
-        Json params{{"name", tool}, {"arguments", arguments}};
-        if (!meta.is_null()) {
-            params["_meta"] = meta;
-        }
-        return Json{{"jsonrpc", "2.0"}, {"id", id}, {"method", "tools/call"}, {"params", params}};
-    }
-
-    /// The answer to request `id`, waited for up to `ms`; null when none came.
-    Json answer(const Json& id, int ms = 60000) {
-        Json found;
-        pumpUntil(
-            [&] {
-                for (auto it = messages_.begin(); it != messages_.end(); ++it) {
-                    if (!it->contains("method") && it->contains("id") && it->at("id") == id) {
-                        found = *it;
-                        messages_.erase(it);
-                        return true;
-                    }
-                }
-                return false;
-            },
-            ms);
-        return found;
-    }
-
-    /// Whether a progress notification for `token` came.
-    bool progressed(const std::string& token, int ms) {
-        return pumpUntil(
-            [&] {
-                for (const Json& m : messages_) {
-                    if (m.value("method", std::string()) == "notifications/progress" &&
-                        m.at("params").value("progressToken", std::string()) == token) {
-                        return true;
-                    }
-                }
-                return false;
-            },
-            ms);
-    }
-
-    void kill() {
-        process_.kill();
-        process_.waitForFinished(5000);
-    }
-
-    QProcess& process() { return process_; }
-
-private:
-    void read() {
-        buffer_ += process_.readAllStandardOutput();
-        for (qsizetype end = buffer_.indexOf('\n'); end >= 0; end = buffer_.indexOf('\n')) {
-            const QByteArray line = buffer_.left(end);
-            buffer_.remove(0, end + 1);
-            try {
-                messages_.push_back(Json::parse(line.toStdString()));
-            } catch (const std::exception&) {
-                std::printf("not JSON from oxcam-cli: %s\n", line.constData());
-            }
-        }
-    }
-
-    QProcess process_;
-    QByteArray buffer_;
-    std::vector<Json> messages_;
-};
+using agenttest::Agent;
+using agenttest::errorCode;
+using agenttest::pumpUntil;
+using agenttest::structured;
 
 Json initialize(int id) {
-    return Json{{"jsonrpc", "2.0"},
-                {"id", id},
-                {"method", "initialize"},
-                {"params",
-                 {{"protocolVersion", "2025-06-18"},
-                  {"capabilities", Json::object()},
-                  {"clientInfo", {{"name", "oxcam-gui-test"}, {"version", "1"}}}}}};
-}
-
-Json structured(const Json& answer) {
-    return answer.is_object() && answer.contains("result")
-               ? answer.at("result").value("structuredContent", Json())
-               : Json();
-}
-
-std::string errorCode(const Json& answer) {
-    const Json s = structured(answer);
-    return s.is_object() && s.contains("error") ? s.at("error").value("code", std::string())
-                                                : std::string();
+    return Agent::initialize(id);
 }
 
 /// The picture of a screenshot's answer (its image content).
@@ -352,6 +227,62 @@ int agentAttachTest(MainWindow& window, const QString& cli) {
         check(item.is_object() && item.value("kind", std::string()) == "setup" &&
                   selection.at("result").value("geometry", Json()) == Json::array({face}),
               "get_selection gives what was selected: " + selection.dump());
+
+        // select without an item: nothing stays selected in the tree.
+        agent.send(agent.call(90, "select", Json::object()));
+        const Json cleared = structured(agent.answer(90));
+        check(cleared.value("ok", false) && cleared.contains("result") &&
+                  cleared.at("result").value("item", Json()).is_null(),
+              "select without an item clears the tree's selection");
+
+        // While a dialog of the window is open, the project does not change under it.
+        {
+            QDialog dialog(&window);
+            dialog.setWindowTitle(QStringLiteral("Agent check dialog"));
+            dialog.open(); // modal, without a loop of its own
+            agent.send(
+                agent.call(91, "edit",
+                           {{"command", "operation.set"},
+                            {"args", {{"operation", operation}, {"name", "During a dialog"}}}}));
+            const Json refused = agent.answer(91);
+            check(errorCode(refused) == "InvalidArgument" &&
+                      refused.dump().find("Agent check dialog") != std::string::npos,
+                  "an edit while a dialog is open is refused, naming it: " + refused.dump());
+            agent.send(agent.call(92, "undo", Json::object()));
+            check(errorCode(agent.answer(92)) == "InvalidArgument",
+                  "so is undo while a dialog is open");
+            agent.send(agent.call(93, "query", {{"command", "project.get"}}));
+            check(structured(agent.answer(93)).value("ok", false),
+                  "a query is answered while a dialog is open");
+            dialog.reject();
+        }
+        check(doc.project().setups.front().operations.front().name == "Agent pocket",
+              "the dialog's time changed nothing");
+
+        // While simulating, the program is locked for agents as for the user.
+        probe.setSimulationMode(true);
+        agent.send(agent.call(
+            94, "edit",
+            {{"command", "operation.set"},
+             {"args", {{"operation", "Agent pocket"}, {"name", "During the simulation"}}}}));
+        const Json simulating = agent.answer(94);
+        check(errorCode(simulating) == "InvalidArgument" &&
+                  simulating.dump().find("simulation") != std::string::npos,
+              "an edit while the simulation is open is refused");
+        probe.setSimulationMode(false);
+
+        // The user's own step is theirs: the agent's undo does not take it back.
+        probe.renameFirstOperation("User pocket");
+        check(doc.undoLabel().rfind("Agent: ", 0) != 0, "the user made a step of their own");
+        agent.send(agent.call(95, "undo", Json::object()));
+        const Json usersStep = agent.answer(95);
+        check(errorCode(usersStep) == "InvalidArgument" &&
+                  usersStep.dump().find("user's") != std::string::npos,
+              "undo of the user's own step is refused: " + usersStep.dump());
+        check(doc.project().setups.front().operations.front().name == "User pocket",
+              "and the user's step stays");
+        agent.send(agent.call(96, "save", Json::object()));
+        check(structured(agent.answer(96)).value("ok", false) && !doc.isModified(), "saved again");
 
         // Screenshots: the window and its 3D view, as the user sees them.
         const std::filesystem::path shotFile = to.parent_path() / "agent-window.png";

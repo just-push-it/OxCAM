@@ -131,6 +131,20 @@ public:
             return "the simulation is open in OxCAM's window: the project cannot change until the "
                    "user closes it";
         }
+        // A dialog edits a copy of the project and applies it when the user closes it: an
+        // agent's edit meanwhile would be lost, or pull the project from under the dialog.
+        if (const QWidget* dialog = QApplication::activeModalWidget()) {
+            const QString title = dialog->windowTitle();
+            return (title.isEmpty() ? QStringLiteral("a dialog")
+                                    : QStringLiteral("the dialog \"%1\"").arg(title))
+                       .toStdString() +
+                   " is open in OxCAM's window: the project cannot change until the user closes "
+                   "it";
+        }
+        if (QApplication::activePopupWidget()) {
+            return "a menu is open in OxCAM's window: the project cannot change until the user "
+                   "closes it";
+        }
         return {};
     }
 
@@ -199,6 +213,9 @@ public:
         item.id = s.id;
         if (item.kind != Selection::Kind::None) {
             w_.tree_->select(item);
+        } else {
+            w_.tree_->setCurrentItem(nullptr); // no item given: none selected
+            w_.tree_->clearSelection();
         }
         std::vector<OcctView::PickedShape> picked;
         for (const auto& shape : s.shapes) {
@@ -221,6 +238,12 @@ public:
                               picture);
             painter.end();
             picture = window;
+        }
+        // A screen of any size gives a picture an agent can take.
+        constexpr int kLargest = 4096;
+        if (picture.width() > kLargest || picture.height() > kLargest) {
+            picture =
+                picture.scaled(kLargest, kLargest, Qt::KeepAspectRatio, Qt::SmoothTransformation);
         }
         QByteArray bytes;
         QBuffer buffer(&bytes);
@@ -1821,9 +1844,14 @@ bool MainWindow::configurePost(const Uuid& setupId, bool forPosting) {
     if (settings.exec() != QDialog::Accepted) {
         return false;
     }
+    // The setup may have gone while the dialog was open.
+    const document::Setup* still = doc_->project().findSetup(setupId);
+    if (!still) {
+        return false;
+    }
     document::Project changed = doc_->project();
     if (settings.apply(changed)) {
-        const std::string setupName = doc_->project().findSetup(setupId)->name;
+        const std::string setupName = still->name;
         doc_->modify("Post settings of " + setupName,
                      [&](document::Project& p) { settings.apply(p); });
     }

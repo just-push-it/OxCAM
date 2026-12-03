@@ -127,6 +127,10 @@ public:
     void newDocument();
     /// The window's link to AI agents.
     AgentLink& agentLink() const;
+    /// Simulation mode on or off, as opening and closing the simulation sets it.
+    void setSimulationMode(bool on);
+    /// Renames the first operation of the first setup as the user's own undo step.
+    void renameFirstOperation(const std::string& name);
 
 private:
     MainWindow& w_;
@@ -149,6 +153,17 @@ public:
     QString indicatorText() const;
     /// The indicator's Disconnect button, clicked.
     void clickDisconnect();
+    /// The question's text (what it says of who connected), its default and escape buttons'
+    /// roles.
+    QString questionText() const;
+    bool defaultIsDontAllow() const;
+    bool escapeIsDontAllow() const;
+    /// How long tool calls wait for the user's answer.
+    void setPromptWait(int ms);
+    /// The native handle of the first agent's connection (a socket, or the pipe's HANDLE).
+    qintptr firstConnection() const;
+    /// The endpoint's name.
+    std::string endpointName() const;
 
 private:
     AgentLink& l_;

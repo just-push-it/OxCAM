@@ -20,3 +20,7 @@ ocam_add_library(agent
         ocam::machine
         ocam::post
         ocam::view)
+if(WIN32)
+    # The endpoint folder's and pipe's security (advapi32) and the pipe name's random part.
+    target_link_libraries(ocam_agent PRIVATE advapi32 bcrypt)
+endif()

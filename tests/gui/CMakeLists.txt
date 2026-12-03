@@ -15,6 +15,7 @@ ocam_add_executable(oxcam-gui-test
         probes/Probes.hpp
     DEPS
         oxcam_gui_lib)
+target_include_directories(oxcam-gui-test PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
 ocam_add_memory_cap(oxcam-gui-test 0)
 # Runs from bin/ beside oxcam-gui, which copies Qt's platform plugin there.
 add_dependencies(oxcam-gui-test oxcam-gui)

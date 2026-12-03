@@ -323,49 +323,82 @@ As built (phase 4):
 - **Requests answered while others run.** `generate`, `simulate` and `post` take a snapshot of
   the project where the documents live (in the GUI, its thread) and run on a thread of their
   own with a `CancelToken` and a progress sink: `notifications/progress` for a request that
-  gives `_meta.progressToken` (at most one a percent, and one when the stage changes).
+  gives `_meta.progressToken` (at most one a percent, and one when the stage changes; the
+  progress always increases).
   `notifications/cancelled` stops one, which then gets no answer, as MCP says. Everything else
   runs where the documents live, in the order received. A second request with the id of one
   still running is refused.
 - **Finding the window.** Each window writes `agent-<pid>-<window>.json` (process, start time,
   project, whether agents may connect, endpoint) in `$XDG_RUNTIME_DIR/oxcam` (else
-  `/tmp/oxcam-<uid>`, made 0700 and checked to be the user's own), or `%TEMP%\oxcam-agents` on
-  Windows. Not `%APPDATA%`: a packaged (MSIX) desktop app, an agent's among them, sees a private
-  copy of it. The file is there while the window is open, the setting off included, so that
-  `--attach` tells "not running" from "not allowed". The endpoint is there only while the
-  setting is on: a socket beside the file, or the named pipe `oxcam-agent-<user>-<pid>-<window>`,
-  both opened only by the user's account (`QLocalServer::UserAccessOption`). The window
-  removes its files when it closes; the files of one that crashed are removed by the next
-  window that starts or the next `--attach` that looks.
+  `/tmp/oxcam-<uid>`, made 0700 and checked to be the user's own; also `/tmp/oxcam-<uid>` when
+  the runtime folder is too deep for a socket's path), or `%TEMP%\oxcam-agents` on Windows, made
+  with a DACL for the user alone and the system, and refused when another account owns it or it
+  is a link. Not `%APPDATA%`: a packaged (MSIX) desktop app, an agent's among them, sees a
+  private copy of it. The file is there while the window is open, the setting off included, so
+  that `--attach` tells "not running" from "not allowed". The endpoint is there only while the
+  setting is on: a socket beside the file, or the named pipe
+  `oxcam-agent-<user>-<pid>-<window>-<random>`, both opened only by the user's account
+  (`QLocalServer::UserAccessOption`). The window removes its files when it closes; the files of
+  one that crashed are removed by the next window that starts or the next `--attach` that
+  looks.
+- **Who is at the other end.** Qt makes the pipe without `FILE_FLAG_FIRST_PIPE_INSTANCE` or
+  `PIPE_REJECT_REMOTE_CLIENTS` and cannot take a pipe made otherwise (Qt 6.11,
+  `qlocalserver_win.cpp`), so: the pipe's name has a random part (128 bits, new each time the
+  window listens) that only the endpoint file holds, so nobody can make the pipe before the
+  window does; the bridge opens it with `SECURITY_IDENTIFICATION` (the server cannot act as the
+  user) and connects only when `GetNamedPipeServerProcessId` is the window's process and the
+  pipe's owner the user; on Linux the socket's `SO_PEERCRED` must be the window's process and
+  the user. The window turns away a client that came over the network (SMB), and names the
+  program that connected, and the program that started it, in its question.
 - **`oxcam-cli mcp --attach [--window <project path | process id>]`.** Without `--window`, the
   one window that lets agents connect. What the window cannot answer is answered by the bridge,
   as a tool error with a code: `NoWindow` (none runs, or none has that project; the message says
   what to do), `AgentsOff` (the setting is off; the message names it), `SeveralWindows` (lists
-  them, for `--window`) and `Disconnected` (the window closed during the request). `initialize`,
+  them, for `--window`), `EndpointError` (the window could not listen, or what answers is not
+  the window) and `Disconnected` (the window closed during the request). A `--window` of digits
+  is a process id unless a file of that name exists. `initialize`,
   `ping` and `tools/list` are answered either way. The bridge looks for the window again at the
   next request, so an agent started before OxCAM attaches once the window is there.
 - **Asking.** The handshake (`initialize`, `ping`, `tools/list`) is answered while the user is
-  asked; tool calls wait for the answer. Allowed, agents connect without asking until OxCAM
-  closes or the user presses Disconnect in the status bar, after which the next connection is
-  asked about again. Refused, tool calls are answered `NotAllowed` until the setting is turned
-  off and on or OxCAM starts again.
+  asked; tool calls wait for the answer, at most 16 of them and 1 MiB per agent, and at most two
+  minutes, after which they are answered `WaitingForUser`. The question is not modal and may
+  pop up while the user types, so Don't Allow is its default and escape button. When every
+  agent it asks about has gone, it goes too, so that a later Allow lets in nobody else.
+  Allowed, agents connect without asking until OxCAM closes or the user presses Disconnect in
+  the status bar, after which the next connection is asked about again. Refused, tool calls are
+  answered `NotAllowed` until the setting is turned off and on or OxCAM starts again. The
+  setting is shared by every OxCAM, one window per process: each reads it again twice a second,
+  when an agent connects and before each message, so turning it off anywhere stops them all.
 - **Attached tools.** `open`, `new` and `close` are refused: the window has its own project,
   and a `project` argument must name it. Edits, `undo` and `redo` are refused while the
-  simulation is open, which locks the program for the user too. `save` saves as the window
-  does (its lock, recent projects, title). `select` takes an item of the tree (a setup,
+  simulation is open, which locks the program for the user too, and while a dialog or menu of
+  the window is open: a dialog edits a copy of the project and applies it when it closes.
+  `undo` and `redo` take back only an agent's own steps; the user's are theirs. `save` saves as
+  the window does (its lock, recent projects, title). `select` takes an item of the tree (a setup,
   operation, model or tool, by id or name) and geometry ids (a hole's selects its first wall
-  face); `get_selection` gives both back, as ids. `screenshot` is PNG image content, also
-  written to `path` when given: the window with its 3D view drawn in, or the view alone.
-- **Robustness.** A message is at most 64 MiB; a malformed one is answered with a parse error,
-  and the session goes on. An agent that goes away in the middle of a request has what it ran
-  cancelled; its session is dropped once that has stopped.
+  face), and what is not given is cleared; `get_selection` gives both back, as ids.
+  `screenshot` is PNG image content, at most 4096 pixels a side, also written to `path` when
+  given: the window with its 3D view drawn in, or the view alone.
+- **Robustness.** A message is at most 64 MiB, 1 MiB before the user allows the agent; a
+  malformed or larger one is answered with a parse error, and the session goes on. At most 8
+  agents are connected at once. An agent that goes away in the middle of a request has what it
+  ran cancelled and gets no answer; its session is dropped once that has stopped. When the
+  window closes, it waits for what agents run to stop (they stop at their next cancellation
+  check) before it goes.
 - **Tests.** `gui.agent_attach` (`oxcam-gui-test --agent-attach-test` drives `oxcam-cli mcp
   --attach` against its own window: off by default, the question, queries, "Agent:" undo steps,
   undo, save, select and `get_selection`, screenshots, progress and cancellation, an agent killed
   mid-request, Disconnect, a refusal, and the endpoint files gone after exit and after a crash),
-  `cli.mcp_attach_endpoint` (the transport without a window, the Windows named pipe included),
-  `cli.mcp_attach_no_window` and `cli.mcp_async` (progress, cancellation, a ping answered during
-  a simulation).
+  and, since the review of phase 4, edits refused while a dialog or the simulation is open, the
+  user's own step not undone, `select` clearing), `cli.mcp_attach_endpoint` (`AgentLink` itself
+  on Qt's offscreen platform, so it runs on Windows through the named pipe too: the setting
+  turned on and off by another OxCAM, the question's text and default, a second agent while
+  asking, the question gone with its agents, `WaitingForUser`, the caps, a message over 64 MiB,
+  progress that increases, the window closing during a request, several windows and
+  `--window`, a project file named by digits, a pipe or socket served by another process, the
+  pipe's DACL), `cli.mcp_attach_endpoint_deep` (the same with a runtime folder too deep for a
+  socket's path), `cli.mcp_attach_no_window` and `cli.mcp_async` (progress, cancellation, a
+  ping answered during a simulation). A client over SMB is not tested.
 
 **Rendering without a window.** `render` draws with the GUI's own scene code, so an agent sees
 the picture the user sees. The OCCT scene building (the presentations of models, stock,

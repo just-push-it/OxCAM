@@ -21,6 +21,7 @@
 #include <fmt/ranges.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <optional>
 
@@ -28,7 +29,8 @@ namespace ocam::agent {
 
 namespace {
 
-bool gJson = true;
+/// Set once before any work; read by worker threads (MCP's long tools) as well.
+std::atomic<bool> gJson{true};
 
 /// Text for people: printed only without --json.
 template <typename... Args> void say(fmt::format_string<Args...> format, Args&&... args) {

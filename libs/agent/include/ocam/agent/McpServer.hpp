@@ -53,7 +53,8 @@ class AttachedWindow {
 public:
     virtual ~AttachedWindow() = default;
     virtual document::Document& document() = 0;
-    /// Why the project cannot be edited now (the window is simulating), or empty.
+    /// Why the project cannot be edited now (the window is simulating, or a dialog of it is
+    /// open), or empty.
     virtual std::string editBlocked() = 0;
     /// Saves the window's project as the window does: to `path` when given (it is then that
     /// file), else to its file. Throws Error.
@@ -89,7 +90,7 @@ public:
     std::size_t pending() const;
     /// Waits until no request is pending (the input has ended).
     void waitIdle();
-    /// Asks every running tool to stop.
+    /// Asks every running tool to stop; none is answered (whoever asked has gone).
     void cancelAll();
 
 private:

@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
@@ -106,8 +107,15 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
           arg("label", T::String, false, "The undo step's label (default: the first change's).")});
     // args belongs to command; with commands, each command has its own.
     t.back().oneOf = {"command", "commands"};
-    tool("undo", "Undoes the last change of an open project.", {projectArg()});
-    tool("redo", "Redoes the change last undone.", {projectArg()});
+    tool("undo",
+         attached ? "Undoes the last change of the project in OxCAM's window, when it is an "
+                    "agent's (labelled \"Agent: ...\"): the user's own steps are theirs."
+                  : "Undoes the last change of an open project.",
+         {projectArg()});
+    tool("redo",
+         attached ? "Redoes the change last undone in OxCAM's window, when it is an agent's."
+                  : "Redoes the change last undone.",
+         {projectArg()});
     tool("save",
          "Writes an open project to its file, or to path (which it then is). Refused while the "
          "file is open in another OxCAM.",
@@ -173,12 +181,14 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
         tool("select",
              "Selects in OxCAM's window, to show the user what you mean: an item of the project "
              "tree (a setup, operation, model or tool, by id or name) and faces, edges, vertices "
-             "or holes in the 3D view, by geometry id. What is not given is cleared.",
+             "or holes in the 3D view, by geometry id. What is not given is cleared: no item "
+             "leaves none selected in the tree, no geometry none in the view.",
              {arg("item", T::String, false, "A setup, operation, model or tool (id or name)."),
               arg("geometry", T::StringList, false, "Geometry ids, e.g. bracket@3f9a1c:f12.")});
         tool("screenshot",
-             "A PNG of OxCAM's window as the user sees it, or of its 3D view alone. The picture "
-             "comes back as image content (and is written to path when given).",
+             "A PNG of OxCAM's window as the user sees it, or of its 3D view alone, at most 4096 "
+             "pixels a side. The picture comes back as image content (and is written to path "
+             "when given).",
              {arg("view", T::Boolean, false, "Only the 3D view (default false: the window)."),
               arg("path", T::String, false, "Also write the PNG to this file.")});
     }
@@ -311,21 +321,25 @@ bool isLong(const std::string& tool) {
 }
 
 /// notifications/progress for a request's progressToken: at most one per percent, or when the
-/// stage changes. Thread-safe.
+/// stage changes; the progress always increases, as MCP requires. Thread-safe.
 class McpProgress final : public ProgressSink {
 public:
     McpProgress(McpServer::Send send, Json token)
         : send_(std::move(send)), token_(std::move(token)) {}
 
     void report(double fraction, std::string_view stage) override {
-        const int percent = static_cast<int>(std::clamp(fraction, 0.0, 1.0) * 100.0);
+        const double progress = std::clamp(fraction, 0.0, 1.0) * 100.0;
         std::lock_guard lock(mutex_);
-        if (percent <= last_ && stage == stage_) {
+        const bool nextPercent = static_cast<int>(progress) > static_cast<int>(last_);
+        const bool newStage = stage != stage_ && progress > last_;
+        if (last_ >= 0.0 && !nextPercent && !newStage) {
             return;
         }
-        last_ = std::max(last_, percent);
+        last_ = progress;
         stage_ = std::string(stage);
-        Json params{{"progressToken", token_}, {"progress", last_}, {"total", 100}};
+        Json params{{"progressToken", token_},
+                    {"progress", std::round(last_ * 1000.0) / 1000.0},
+                    {"total", 100}};
         if (!stage_.empty()) {
             params["message"] = stage_;
         }
@@ -336,7 +350,7 @@ private:
     McpServer::Send send_;
     Json token_;
     std::mutex mutex_;
-    int last_ = -1;
+    double last_ = -1.0;
     std::string stage_;
 };
 
@@ -408,6 +422,15 @@ struct McpServer::State : std::enable_shared_from_this<State> {
     bool attached() const { return window != nullptr; }
 
     /// Answers request `id` (unless it was cancelled) and takes it off the pending ones.
+    /// A request that gets no answer.
+    void forget(const Json& id) {
+        {
+            std::lock_guard lock(mutex);
+            running.erase(dump(id));
+        }
+        idle.notify_all();
+    }
+
     void answer(const Json& id, const Json& message) {
         bool cancelled = false;
         {
@@ -567,6 +590,19 @@ struct McpServer::State : std::enable_shared_from_this<State> {
         if (name == "undo" || name == "redo") {
             document::Document& doc = documentFor(args, name);
             checkEditable(name);
+            if (window) {
+                // Attached, an agent takes back (or does again) its own steps, not the user's.
+                const bool undo = name == "undo";
+                const bool can = undo ? doc.canUndo() : doc.canRedo();
+                const std::string step = undo ? doc.undoLabel() : doc.redoLabel();
+                if (can && !step.starts_with("Agent: ")) {
+                    throw cmd::CommandError(
+                        ErrorCode::InvalidArgument, name, "",
+                        fmt::format("the step to {} in OxCAM's window is the user's (\"{}\"), not "
+                                    "an agent's: an agent may only {} its own steps",
+                                    name, step, name));
+                }
+            }
             return okEnvelope(cmd::runAction(doc, name, Json::object()));
         }
         if (name == "save") {
@@ -797,7 +833,7 @@ struct McpServer::State : std::enable_shared_from_this<State> {
         const std::string name = tool.name;
         try {
             if (cancel->isCancelled()) {
-                answer(id, Json());
+                forget(id); // cancelled before it ran: nobody waits for an answer
                 return;
             }
             if (isLong(name)) {
@@ -991,8 +1027,10 @@ void McpServer::waitIdle() {
 }
 
 void McpServer::cancelAll() {
+    // Whoever asked is gone: what runs stops, and nothing is answered.
     std::lock_guard lock(state_->mutex);
     for (auto& [id, r] : state_->running) {
+        r.cancelled = true;
         r.cancel->requestCancel();
     }
 }
