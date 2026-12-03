@@ -228,6 +228,22 @@ TEST_CASE("geometry ids are resolved and stale ones refused", "[document][comman
         // The same file again changes nothing, so there is nothing to undo either.
         CHECK(f.doc.undoLabel() == "Select geometry of Drill");
     }
+    SECTION("fields may not bring in a face: ids only") {
+        (void)cmd::run(f.doc, "operation.geometry", Json{{"operation", "Drill"}, {"add", {face}}});
+        const Operation& op = f.doc.project().setups.front().operations.front();
+        Json geometry = operationToJson(op).at("geometry");
+        // As it is: fine (a panel change of another field carries it along).
+        CHECK_NOTHROW(cmd::run(f.doc, "operation.set",
+                               Json{{"operation", "Drill"}, {"fields", {{"geometry", geometry}}}}));
+        geometry[0]["index"] = geometry[0].at("index").get<int>() + 1;
+        CHECK(refused(f.doc, "operation.set",
+                      Json{{"operation", "Drill"}, {"fields", {{"geometry", geometry}}}})
+                  .path() == "/fields");
+        // The property panel's own picks go that way.
+        CHECK(cmd::applyChange(f.doc, "Pick", [&](Project& p) {
+            p.setups.front().operations.front().geometry.front().index += 1;
+        }));
+    }
     SECTION("an id of another revision of the model") {
         f.doc.modify("revise", [&](Project& p) { p.models.front().sha256 = std::string(64, 'c'); });
         const cmd::CommandError e =
@@ -334,7 +350,8 @@ TEST_CASE("setups, tools and presets by command", "[document][commands][edits]")
         (void)cmd::run(f.doc, "operation.add",
                        Json{{"setup", "Op 1"}, {"type", "drill"}, {"name", "Drill"}});
         const Json r = cmd::run(f.doc, "tool.remove", Json{{"tool", "T1"}});
-        CHECK(r.at("operations_without_tool") == 1);
+        REQUIRE(r.at("operations_without_tool").size() == 1);
+        CHECK(r.at("operations_without_tool")[0].at("name") == "Drill");
         CHECK(cmd::query(f.doc, "operation.get", Json{{"operation", "Drill"}}).at("tool") ==
               nullptr);
     }
@@ -422,7 +439,7 @@ TEST_CASE("a GUI change run as commands gives the project the change gives",
     const Uuid setupId = byCommands.project().setups.front().id;
 
     const auto both = [&](const std::string& label, const std::function<void(Project&)>& change) {
-        cmd::applyChange(byCommands, label, change);
+        CHECK(cmd::applyChange(byCommands, label, change)); // by commands, not taken as it is
         byModify.modify(label, change);
         // What differs in the file, if anything.
         INFO(label << ": "
@@ -450,6 +467,33 @@ TEST_CASE("a GUI change run as commands gives the project the change gives",
             op.heights.clearance.offset = 7.5;
         });
         both("Disable", [&](Project& p) { p.findOperation(opId)->enabled = false; });
+        // A parameter set to its default (so it is set), then unset again.
+        const Operation& first = *byModify.project().findOperation(opId);
+        const strategies::StrategyInfo* info = strategies::findStrategy(first.type);
+        REQUIRE(info);
+        for (const strategies::ParamDef& d : info->params) {
+            if (d.kind == strategies::ParamKind::Length &&
+                (!first.parameters.is_object() || !first.parameters.contains(d.key))) {
+                both("Set " + d.key, [&](Project& p) {
+                    p.findOperation(opId)->parameters[d.key] = d.defaultValue;
+                });
+                both("Unset " + d.key,
+                     [&](Project& p) { p.findOperation(opId)->parameters.erase(d.key); });
+                break;
+            }
+        }
+        // Multiple step downs on and off, where the type has it (written while unset).
+        if (info->find(std::string(strategies::kMultipleStepDownsKey))) {
+            const std::string key(strategies::kMultipleStepDownsKey);
+            const Json& now = byModify.project().findOperation(opId)->parameters;
+            const bool on = now.is_object() && now.value(key, false);
+            both("Step downs toggled",
+                 [&](Project& p) { p.findOperation(opId)->parameters[key] = !on; });
+            both("Step downs back",
+                 [&](Project& p) { p.findOperation(opId)->parameters[key] = on; });
+            both("Step downs unset",
+                 [&](Project& p) { p.findOperation(opId)->parameters.erase(key); });
+        }
         // Added at the front, as the soft jaw boring is; its id is the command's own.
         const auto addFront = [&](Project& p) {
             Operation op;
@@ -502,4 +546,100 @@ TEST_CASE("the property panel may leave a problem it shows; an agent's edit may 
     CHECK(doc.project().findSetup(setupId)->stock.kind == StockKind::Model);
     CHECK(doc.undoLabel() == "Change stock");
     CHECK_FALSE(doc.project().validate().empty()); // shown as a problem, as before
+}
+
+TEST_CASE("integer arguments fit an int, and a batch's args are objects",
+          "[document][commands][edits]") {
+    Built f;
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"}, {"type", "drill"}, {"name", "Drill"}});
+    CHECK(refused(f.doc, "operation.move", Json{{"operation", "Drill"}, {"index", 1e30}}).path() ==
+          "/index");
+    CHECK(refused(f.doc, "tool.add",
+                  Json{{"type", "drill"}, {"diameter", 3.0}, {"number", 4294967297LL}})
+              .path() == "/number");
+    CHECK(refused(f.doc, "setup.set", Json{{"setup", "Op 1"}, {"work_offset", -4294967295LL}})
+              .path() == "/work_offset");
+    CHECK(refused(f.doc, "operation.move", Json{{"operation", "Drill"}, {"index", 0.5}}).path() ==
+          "/index");
+    try {
+        (void)cmd::runBatch(f.doc, Json::array({Json{{"command", "project.set"}, {"args", 5}}}));
+        FAIL("a batch with args that are not an object ran");
+    } catch (const cmd::CommandError& e) {
+        CHECK(e.index() == 0);
+    }
+}
+
+TEST_CASE("names a command chooses are free; a problem like one there is still added",
+          "[document][commands][edits]") {
+    Built f;
+    const Json a = cmd::run(f.doc, "operation.add", Json{{"setup", "Op 1"}, {"type", "drill"}});
+    const Json b = cmd::run(f.doc, "operation.add", Json{{"setup", "Op 1"}, {"type", "drill"}});
+    CHECK(a.at("name") != b.at("name"));
+    const Json c1 = cmd::run(f.doc, "operation.duplicate", Json{{"operation", a.at("id")}});
+    const Json c2 = cmd::run(f.doc, "operation.duplicate", Json{{"operation", a.at("id")}});
+    CHECK(c1.at("name") != c2.at("name"));
+    const Json s1 = cmd::run(f.doc, "setup.duplicate", Json{{"setup", "Op 1"}});
+    const Json s2 = cmd::run(f.doc, "setup.duplicate", Json{{"setup", "Op 1"}});
+    CHECK(s1.at("name") == "Op 1 (copy)");
+    CHECK(s2.at("name") == "Op 1 (copy 2)");
+    // A name given is taken as given (the GUI adds "Pocket" twice), and names refer only
+    // while one object has them.
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"}, {"type", "drill"}, {"name", "Same"}});
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"}, {"type", "drill"}, {"name", "Same"}});
+    CHECK(refused(f.doc, "operation.set", Json{{"operation", "Same"}, {"comment", "x"}}).path() ==
+          "/operation");
+
+    // Two tools of one number is a problem; a third is that problem again, and refused.
+    (void)cmd::run(f.doc, "tool.add", Json{{"type", "drill"}, {"diameter", 3.0}});
+    (void)cmd::run(f.doc, "tool.add", Json{{"type", "drill"}, {"diameter", 4.0}});
+    f.doc.modify("same numbers",
+                 [](Project& p) { p.tools.tools[1].number = p.tools.tools[0].number; });
+    REQUIRE_FALSE(f.doc.project().validate().empty());
+    const Json third{{"tool", f.doc.project().tools.tools[2].id.toString()},
+                     {"number", f.doc.project().tools.tools[0].number}};
+    CHECK_THAT(std::string(refused(f.doc, "tool.set", third).what()),
+               ContainsSubstring("would make the project inconsistent"));
+}
+
+TEST_CASE("project.check lists problems and picks that broke", "[document][commands][edits]") {
+    Built f;
+    const Json faces =
+        cmd::query(f.doc, "model.faces", Json{{"model", f.model.at("ref")}, {"kind", "cylinder"}});
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"},
+                        {"type", "drill"},
+                        {"name", "Drill"},
+                        {"geometry", {{"set", {faces.at("faces")[0].at("id")}}}}});
+    Json check = cmd::query(f.doc, "project.check", Json::object());
+    CHECK(check.at("broken").empty());
+    // A pick no face matches any more, as after a replace that lost it.
+    f.doc.modify("lose it", [](Project& p) {
+        ShapeRef& r = p.setups.front().operations.front().geometry.front();
+        r.index = 9999;
+        r.signature.centroid = Vec3(1.0e4, 1.0e4, 1.0e4);
+    });
+    check = cmd::query(f.doc, "project.check", Json::object());
+    REQUIRE(check.at("broken").size() == 1);
+    CHECK(check.at("broken")[0].at("operation").at("name") == "Drill");
+    CHECK(check.at("broken")[0].at("what") == "geometry");
+    CHECK(check.at("ok") == false);
+}
+
+TEST_CASE("changing an operation's type drops the parameters the new type lacks; "
+          "setup.stock names itself in errors",
+          "[document][commands][edits]") {
+    Built f;
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"},
+                        {"type", "drill"},
+                        {"name", "Drill"},
+                        {"parameters", {{"peck_depth", 2.0}}}});
+    (void)cmd::run(f.doc, "operation.set", Json{{"operation", "Drill"}, {"type", "pocket2d"}});
+    const Operation& op = f.doc.project().setups.front().operations.front();
+    CHECK_FALSE(op.parameters.contains("peck_depth"));
+    CHECK(refused(f.doc, "setup.stock", Json{{"setup", "Op 1"}, {"stock", {{"shape", "nope"}}}})
+              .command() == "setup.stock");
 }

@@ -137,8 +137,10 @@ Json runAction(Document& doc, std::string_view name, const Json& args);
 /// (the project's tool library, machines, workholding templates, lathe fittings and posts:
 /// ADR-0010 phase 5) is taken from the change as it is. A change that adds models or setups,
 /// reorders setups or moves an operation to another setup is made as it is (the GUI's tree does
-/// those by command). Throws CommandError, changing nothing, when a command refuses.
-void applyChange(Document& doc, const std::string& label,
+/// those by command), and so is one the commands would not make exactly (a field the project
+/// file does not carry). Returns whether the change ran as commands. Throws CommandError,
+/// changing nothing, when a command refuses.
+bool applyChange(Document& doc, const std::string& label,
                  const std::function<void(Project&)>& change);
 
 /// project.new: a new project, named `name` when given, with the STEP file `model` imported

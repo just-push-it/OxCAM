@@ -247,6 +247,14 @@ Uuid MainWindowProbe::importModel(const QString& path) {
     return id;
 }
 
+bool MainWindowProbe::holdsLock() const {
+    return w_.lock_ && w_.lock_->held();
+}
+
+void MainWindowProbe::newDocument() {
+    w_.setDocument(w_.newDocument());
+}
+
 SetupPlacementDialog* MainWindowProbe::placeOnMachine(std::optional<Uuid> setupId) {
     SetupPlacementDialog* dialog = w_.placementDialog(setupId);
     if (dialog) {

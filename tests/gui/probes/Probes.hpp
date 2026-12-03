@@ -118,6 +118,10 @@ public:
     /// Opens the tool library to choose a tool for the operation, as its tool picker's Select
     /// from library does; returns when the window closes.
     void chooseLibraryTool(const Uuid& operationId);
+    /// Whether the window holds its project's lock file (ADR-0010 section 3).
+    bool holdsLock() const;
+    /// Puts a new, unsaved document in the window, as File > New does without asking.
+    void newDocument();
 
 private:
     MainWindow& w_;

@@ -80,12 +80,17 @@ they cannot disagree.
   CLI's `edit` does exactly that (section 3).
 - **Validation:** schema first (types, required fields, unknown keys refused). Then the domain:
   operation parameters against their `ParamDef` (kind, min, max, choices; unknown keys
-  refused), references must exist, names must be unique. Finally `Project::validate()`: a
-  command may not add a consistency problem. A refused command changes nothing and says why.
+  refused), references must exist. Finally `Project::validate()`: a command may not add a
+  consistency problem (counted: a second one like one already there is added too). A refused
+  command changes nothing and says why.
+- **Names** (amended in phase 2): a name a command chooses itself is one no other object of
+  its kind has ("Drill 2", "Op 1 (copy 2)"), so it can be used to refer to what it names. A
+  name given is taken as it is, as the GUI takes it (adding two "Pocket" operations is
+  common); referring to an object by a name several have is refused, asking for its id.
 - **Objects by id or name:** an argument that names a setup, operation, tool or model takes its
   id or its unique name. Create commands return the new id and accept a name, so later
   commands in a batch can refer to it.
-- **Reads are queries, not commands:** `project.get`, `setup.get`, `operation.get`,
+- **Reads are queries, not commands:** `project.get`, `project.check`, `setup.get`, `operation.get`,
   `model.faces`, `model.holes`, ... They never change the document and record no undo step.
 - **The GUI moves onto commands.** New edits are written as commands and the GUI calls them.
   Existing `modify` lambdas move area by area (section 7). When the GUI's last edit is a
@@ -168,7 +173,8 @@ An agent picks the same `ShapeRef`s the GUI does, by id instead of by click.
   signature (DL-0005). The result lists what moved to a new index and what broke. Broken
   references stay in the project, reported by `project.check` with the operation and the old
   geometry, until the agent or the user selects again. Ids from before a replace carry the old
-  revision and are refused; the agent queries again.
+  revision and are refused; the agent queries again. A project-file `fields` patch (section 1)
+  may not bring in a face or edge either: only the property panel's own picks go that way.
 
 ### 3. The CLI
 
@@ -208,17 +214,22 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
 - **A project open in the GUI is not edited behind its back.** While a project is open, the
   GUI keeps a lock file next to it (`part.ocam.lock`, holding the process id and the computer
   name), removed when the project closes. `oxcam-cli edit` (and `project new` over an existing
-  file) checks it:
+  file), and the `save` and `save_as` document actions behind MCP and Python, check it:
   - held by a running GUI: refused, exit 2, with "part.ocam is open in OxCAM. Edit it there
     with `oxcam-cli mcp --attach`, or close it first.";
   - left by a GUI that is no longer running: a warning, then the edit goes ahead.
 
   Commands that only read (`query`, `project post`, `project simulate`, ...) ignore the lock.
   Without it, the GUI's next save would overwrite the CLI's edit, or the two copies would
-  silently differ. The lock file is JSON: `{"pid": ..., "computer": ..., "program":
-  "OxCAM"}`. One that does not read, or whose process is gone on this computer, is left
-  over; one from another computer is taken as held. Until phase 4 the message's
-  `--attach` names the way that is coming: for now the user closes the project.
+  silently differ. The lock file is JSON: `{"pid": ..., "started": ..., "computer": ...,
+  "program": "OxCAM"}`, written aside and moved in place only while there is no lock, so no
+  reader sees half of one and of two windows opening a project only the first holds it (the
+  second says so in its status bar). One that does not read, or whose process is gone on this
+  computer (`started` tells a process given the same id since), is left over. One of this
+  process is no obstacle. One from another computer is taken as held: `--ignore-lock` (CLI)
+  or `ignore_lock` (`save`, `save_as`) writes anyway, for a computer that crashed. Until
+  phase 4 the message's `--attach` names the way that is coming: for now the user closes the
+  project.
 - **Exit codes** keep today's meaning and become documented: 0 done, 1 done but problems found
   (validation issues, simulation excess, `--verify` deviation), 2 refused (bad arguments, a
   command's validation, a file that does not read), 3 internal error. Usage errors from CLI11
@@ -246,7 +257,9 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
   `oxcam.ToolLibrary.open(path).edit(command, **args)` for tool-library files. Arguments and
   results are the same JSON as the CLI's, as dicts. The binding is generic over the catalog,
   so a new command needs no binding code; a `.pyi` stub generated from the catalog at build
-  time gives editors the names and arguments.
+  time gives editors the names and arguments. Phase 2 has the `Document` part;
+  `oxcam.ToolLibrary` comes with the tool-library commands, and the `.pyi` stub with them, in
+  phase 5.
 
 ### 5. MCP
 

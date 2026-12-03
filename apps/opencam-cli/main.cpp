@@ -14,9 +14,9 @@
 //   oxcam-cli backplot <file.nc>
 //   oxcam-cli commands
 //   oxcam-cli query <file.ocam> <query> [<args-json>]
-//   oxcam-cli edit <file.ocam> <command> [<args-json>] [-o out.ocam]
-//   oxcam-cli edit <file.ocam> --batch <edits.json | -> [-o out.ocam]
-//   oxcam-cli project new <out.ocam> [--name N] [--model part.step]
+//   oxcam-cli edit <file.ocam> <command> [<args-json>] [-o out.ocam] [--ignore-lock]
+//   oxcam-cli edit <file.ocam> --batch <edits.json | -> [-o out.ocam] [--ignore-lock]
+//   oxcam-cli project new <out.ocam> [--name N] [--model part.step] [--ignore-lock]
 //   oxcam-cli mcp
 //
 // Every subcommand prints text for people; with --json (before the subcommand, or after it where
@@ -96,27 +96,13 @@ int runQuery(const std::string& file, const std::string& name, const std::string
     return finish(report);
 }
 
-/// Refuses to write a project a running GUI has open (ADR-0010 section 3); warns about a lock a
-/// program left behind.
-void checkLock(const std::filesystem::path& project) {
-    switch (ocam::document::projectLockState(project)) {
-    case ocam::document::LockState::Held:
-        throw ocam::Error(ocam::ErrorCode::InvalidArgument, ocam::document::heldMessage(project));
-    case ocam::document::LockState::Stale:
-        ocam::logWarn("{} was left by an OxCAM that is no longer running; editing anyway",
-                      cli::utf8(ocam::document::lockFilePath(project)));
-        break;
-    case ocam::document::LockState::None:
-        break;
-    }
-}
-
 struct EditArgs {
     std::string file;
     std::string command;
     std::string args;
     std::string batch;
     std::string output;
+    bool ignoreLock = false;
 };
 
 /// Opens the project, runs one edit or a batch as one change, and saves only when it succeeds.
@@ -131,7 +117,8 @@ int runEdit(const EditArgs& e) {
     }
     const std::filesystem::path in = cli::pathFromUtf8(e.file);
     const std::filesystem::path out = e.output.empty() ? in : cli::pathFromUtf8(e.output);
-    checkLock(out);
+    // Not behind the back of an OxCAM window that has it open (ADR-0010 section 3).
+    ocam::document::checkLockForWrite(out, e.ignoreLock);
     ocam::document::Document doc = ocam::document::Document::open(in);
     cli::Report report;
     if (e.batch.empty()) {
@@ -171,9 +158,10 @@ int runEdit(const EditArgs& e) {
     return finish(report);
 }
 
-int projectNew(const std::string& file, const std::string& name, const std::string& model) {
+int projectNew(const std::string& file, const std::string& name, const std::string& model,
+               bool ignoreLock) {
     const std::filesystem::path out = cli::pathFromUtf8(file);
-    checkLock(out);
+    ocam::document::checkLockForWrite(out, ignoreLock);
     ocam::Json args = ocam::Json::object();
     if (!name.empty()) {
         args["name"] = name;
@@ -306,6 +294,9 @@ int main(int argc, char** argv) {
                         "A JSON array of {\"command\", \"args\"}, from a file or - (stdin): "
                         "one change, all or none");
     editCmd->add_option("-o,--output", editArgs.output, "Save to this file instead");
+    const char* ignoreLockHelp = "Write even though another OxCAM holds the file's lock (one "
+                                 "that crashed on another computer)";
+    editCmd->add_flag("--ignore-lock", editArgs.ignoreLock, ignoreLockHelp);
 
     std::string newFile;
     std::string newName;
@@ -314,6 +305,8 @@ int main(int argc, char** argv) {
     newCmd->add_option("file", newFile, "The new project (*.ocam)")->required();
     newCmd->add_option("--name", newName, "Its name");
     newCmd->add_option("--model", newModel, "A STEP file to import into it");
+    bool newIgnoreLock = false;
+    newCmd->add_flag("--ignore-lock", newIgnoreLock, ignoreLockHelp);
 
     auto* mcpCmd = app.add_subcommand("mcp", "Serve the Model Context Protocol on stdin/stdout");
 
@@ -383,7 +376,7 @@ int main(int argc, char** argv) {
             return runEdit(editArgs);
         }
         if (newCmd->parsed()) {
-            return projectNew(newFile, newName, newModel);
+            return projectNew(newFile, newName, newModel, newIgnoreLock);
         }
         if (info->parsed() || app.get_subcommands().empty()) {
             return finish(cli::info());

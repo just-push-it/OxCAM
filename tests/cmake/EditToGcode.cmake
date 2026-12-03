@@ -129,6 +129,8 @@ string(JSON message GET "${out}" error message)
 if(NOT message MATCHES "plate.ocam is open in OxCAM.*--attach")
     message(FATAL_ERROR "unexpected refusal: ${message}")
 endif()
+# The user's override, for a computer that crashed.
+cli(0 out edit "${project}" project.set [=[{"notes": "x"}]=] --ignore-lock)
 # A lock left by a program that is gone (unreadable): a warning, then the edit.
 file(WRITE "${project}.lock" "garbage")
 cli(0 out edit "${project}" project.set [=[{"notes": "x"}]=])

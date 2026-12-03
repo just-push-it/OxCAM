@@ -6,7 +6,6 @@
 #include "Reports.hpp"
 
 #include <ocam/document/Commands.hpp>
-#include <ocam/document/ProjectLock.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Log.hpp>
 #include <ocam/foundation/Version.hpp>
@@ -61,7 +60,9 @@ std::vector<cmd::CommandInfo> makeTools() {
         c.args = std::move(args);
         t.push_back(std::move(c));
     };
-    tool("open", "Opens a project file (*.ocam) and returns its summary (as project.get).",
+    tool("open",
+         "Opens a project file (*.ocam) and returns its summary (as project.get). A project "
+         "already open is read again, unless it has unsaved changes.",
          {arg("path", T::String, true, "The project file.")});
     tool("new",
          "Makes a new project, to be saved at path (nothing is written until save), with a STEP "
@@ -75,8 +76,8 @@ std::vector<cmd::CommandInfo> makeTools() {
     tool("describe_command", "One command's kind, help and argument schema.",
          {arg("name", T::String, true, "The command, e.g. model.holes.")});
     tool("query",
-         "Runs a query on an open project: project.get, setup.get, operation.get, model.faces, "
-         "model.edges, model.holes. Changes nothing.",
+         "Runs a query on an open project: project.get, project.check, setup.get, operation.get, "
+         "model.faces, model.edges, model.holes. Changes nothing.",
          {projectArg(), arg("command", T::String, true, "The query's name."),
           arg("args", T::Object, false, "Its arguments (see describe_command).")});
     tool("edit",
@@ -89,13 +90,17 @@ std::vector<cmd::CommandInfo> makeTools() {
               "A batch: [{\"command\": name, \"args\": {...}}, ...]. Later commands see what "
               "earlier ones made, by name or by the ids their results give."),
           arg("label", T::String, false, "The undo step's label (default: the first change's).")});
+    // args belongs to command; with commands, each command has its own.
     t.back().oneOf = {"command", "commands"};
     tool("undo", "Undoes the last change of an open project.", {projectArg()});
     tool("redo", "Redoes the change last undone.", {projectArg()});
     tool("save",
          "Writes an open project to its file, or to path (which it then is). Refused while the "
-         "file is open in the OxCAM window.",
-         {projectArg(), arg("path", T::String, false, "Another file to save to.")});
+         "file is open in another OxCAM.",
+         {projectArg(), arg("path", T::String, false, "Another file to save to."),
+          arg("ignore_lock", T::Boolean, false,
+              "Write even though another OxCAM holds the file's lock (one that crashed on "
+              "another computer). Default false.")});
     tool("generate",
          "Generates the toolpaths of every enabled operation, or of one setup or operation: "
          "moves, lengths, times, warnings and errors per operation.",
@@ -182,14 +187,32 @@ std::string pathKey(const std::string& path) {
     return utf8(ec ? pathFromUtf8(path) : absolute);
 }
 
+/// Open projects by path: on Windows, as its file system does, whatever the letters' case.
+struct PathLess {
+    bool operator()(const std::string& a, const std::string& b) const {
+#if defined(_WIN32)
+        const auto lower = [](unsigned char c) {
+            return static_cast<unsigned char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+        };
+        return std::lexicographical_compare(
+            a.begin(), a.end(), b.begin(), b.end(), [&](char x, char y) {
+                return lower(static_cast<unsigned char>(x)) < lower(static_cast<unsigned char>(y));
+            });
+#else
+        return a < b;
+#endif
+    }
+};
+
+using Documents = std::map<std::string, document::Document, PathLess>;
+
 } // namespace
 
 struct McpServer::State {
-    std::map<std::string, document::Document> documents;
+    Documents documents;
 
     /// The open project the arguments name (or the only one), with its key: its path.
-    std::map<std::string, document::Document>::iterator find(const Json& args,
-                                                             std::string_view tool) {
+    Documents::iterator find(const Json& args, std::string_view tool) {
         if (args.contains("project")) {
             const auto it = documents.find(pathKey(args.at("project").get<std::string>()));
             if (it == documents.end()) {
@@ -218,11 +241,22 @@ struct McpServer::State {
         const std::string& name = tool.name;
         if (name == "open") {
             // Opened and summarised aside: a project already open stays as it is if this fails.
-            const std::string key = pathKey(args.at("path").get<std::string>());
+            std::string key = pathKey(args.at("path").get<std::string>());
+            if (const auto open = documents.find(key);
+                open != documents.end() && open->second.isModified()) {
+                throw cmd::CommandError(
+                    ErrorCode::InvalidArgument, name, "/path",
+                    fmt::format("{} is open with unsaved changes: save or close it first",
+                                open->first));
+            }
             document::Document doc = document::Document::open(pathFromUtf8(key));
+            if (const auto open = documents.find(key); open != documents.end()) {
+                key = open->first; // read again, under the name it has
+                documents.erase(open);
+            }
             Json summary = cmd::query(doc, "project.get", Json::object());
             summary["project"] = key;
-            documents.insert_or_assign(key, std::move(doc));
+            documents.emplace(key, std::move(doc));
             return okEnvelope(std::move(summary));
         }
         if (name == "new") {
@@ -253,6 +287,11 @@ struct McpServer::State {
             document::Document& doc = documentFor(args, name);
             const std::string label = args.value("label", std::string());
             if (args.contains("commands")) {
+                if (args.contains("args")) {
+                    throw cmd::CommandError(ErrorCode::InvalidArgument, name, "/args",
+                                            "args goes with command; in a batch each of the "
+                                            "commands has its own");
+                }
                 return okEnvelope(cmd::runBatch(doc, args.at("commands"), label));
             }
             const std::string command = args.at("command").get<std::string>();
@@ -273,18 +312,24 @@ struct McpServer::State {
             const auto it = find(args, name);
             const std::string key =
                 args.contains("path") ? pathKey(args.at("path").get<std::string>()) : it->first;
-            if (key != it->first && documents.contains(key)) {
+            const bool same = !PathLess{}(key, it->first) && !PathLess{}(it->first, key);
+            if (!same && documents.contains(key)) {
                 throw cmd::CommandError(ErrorCode::InvalidArgument, name, "/path",
                                         fmt::format("{} is open: close it first", key));
             }
-            // Not behind the back of an OxCAM window that has it open (ADR-0010 section 3).
-            if (document::projectLockState(pathFromUtf8(key)) == document::LockState::Held) {
-                throw cmd::CommandError(ErrorCode::InvalidArgument, name,
-                                        args.contains("path") ? "/path" : "",
-                                        document::heldMessage(pathFromUtf8(key)));
+            // Refused while another OxCAM has it open (ADR-0010 section 3).
+            Json saveArgs{{"path", key}};
+            if (args.contains("ignore_lock")) {
+                saveArgs["ignore_lock"] = args.at("ignore_lock");
             }
-            Json result = cmd::runAction(it->second, "save", Json{{"path", key}});
-            if (key != it->first) {
+            Json result;
+            try {
+                result = cmd::runAction(it->second, "save", saveArgs);
+            } catch (const cmd::CommandError& c) {
+                throw cmd::CommandError(c.code(), name, args.contains("path") ? c.path() : "",
+                                        c.what());
+            }
+            if (!same) {
                 // Saved as another file: it is now that one.
                 auto node = documents.extract(it);
                 node.key() = key;

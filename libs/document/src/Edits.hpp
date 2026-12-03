@@ -21,6 +21,20 @@ namespace ocam::document::commands {
 /// the problems meanwhile, as it always has (applyChange). Agents' edits never come here.
 Json runPanelEdit(Document& doc, std::string_view name, const Json& args);
 
+/// While one lives, the edits run are the property panel's (runPanelEdit): `fields` may carry
+/// the faces and edges the user picked in the view. An agent picks them by id only.
+class PanelEditScope {
+public:
+    PanelEditScope();
+    ~PanelEditScope();
+    PanelEditScope(const PanelEditScope&) = delete;
+    PanelEditScope& operator=(const PanelEditScope&) = delete;
+    static bool active() noexcept;
+
+private:
+    bool was_;
+};
+
 } // namespace ocam::document::commands
 
 namespace ocam::document::commands::edits {
@@ -34,6 +48,7 @@ Json modelSet(Document& doc, const Json& args);
 
 Json setupAdd(Document& doc, const Json& args);
 Json setupSet(Document& doc, const Json& args);
+Json setupStock(Document& doc, const Json& args);
 Json setupRemove(Document& doc, const Json& args);
 Json setupDuplicate(Document& doc, const Json& args);
 

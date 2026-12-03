@@ -164,8 +164,12 @@ public:
         return toPy(cmd::runAction(doc_, name, args));
     }
 
-    nb::object save(const std::optional<std::string>& path) {
-        return action("save", path ? Json{{"path", *path}} : Json::object());
+    nb::object save(const std::optional<std::string>& path, bool ignoreLock) {
+        Json args = path ? Json{{"path", *path}} : Json::object();
+        if (ignoreLock) {
+            args["ignore_lock"] = true;
+        }
+        return action("save", args);
     }
 
     bool modified() const { return doc_.isModified(); }
@@ -427,8 +431,9 @@ NB_MODULE(_oxcam, m) {
         .def(
             "redo", [](PyDocument& d) { return d.action("redo", Json::object()); },
             "Redoes the change last undone.")
-        .def("save", &PyDocument::save, "path"_a = nb::none(),
-             "Writes the project to its file, or to path (which it then is).")
+        .def("save", &PyDocument::save, "path"_a = nb::none(), "ignore_lock"_a = false,
+             "Writes the project to its file, or to path (which it then is). Refused "
+             "(CommandError) while another OxCAM has the file open, unless ignore_lock.")
         .def_prop_ro("modified", &PyDocument::modified, "Changed since it was opened or saved.")
         .def_prop_ro("name", &PyDocument::name)
         .def_prop_ro("setups", &PyDocument::setups, "Setups with their operations.")

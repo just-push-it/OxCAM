@@ -144,4 +144,32 @@ foreach(expected "(DRILL 6)" "T1 M06" "G83" "M30")
     endif()
 endforeach()
 
+# Session 3: what must be refused. Opening a project again over unsaved changes; args with a
+# batch; saving a project another OxCAM (here: on another computer) has open, unless told to.
+call(1 open "{\"path\":\"${project}\"}" open)
+call(2 edit [=[{"command":"project.set","args":{"notes":"unsaved"}}]=] change)
+call(3 open "{\"path\":\"${project}\"}" reopen)
+call(4 edit [=[{"commands":[{"command":"project.set","args":{"notes":"x"}}],"args":{}}]=] both)
+call(5 save "{}" held)
+call(6 save [=[{"ignore_lock":true}]=] forced)
+call(7 open "{\"path\":\"${project}\"}" again)
+set(requests "${init}" "${open}" "${change}" "${reopen}" "${both}" "${held}" "${forced}"
+    "${again}")
+file(WRITE "${project}.lock" [=[{"pid": 1, "computer": "another computer"}]=])
+session(refuse)
+file(REMOVE "${project}.lock")
+expect(2 "ok" "ON")
+expect(3 "ok" "OFF")
+expect(3 "error/path" "/path")
+expect(4 "ok" "OFF")
+expect(4 "error/path" "/args")
+expect(5 "ok" "OFF")
+string(JSON message GET "${answer_5}" result structuredContent error message)
+if(NOT message MATCHES "plate.ocam is open in OxCAM")
+    message(FATAL_ERROR "unexpected refusal: ${message}")
+endif()
+expect(6 "ok" "ON")
+expect(7 "ok" "ON") # saved, so it opens again
+expect(7 "result/notes" "unsaved")
+
 message(STATUS "STEP to G-code through oxcam-cli mcp: checked")

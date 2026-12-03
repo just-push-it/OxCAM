@@ -109,6 +109,10 @@
 //   --toolpath-data-long <png>      with --smoke-test: list a toolpath of 500000 moves
 //   --model-stock-test <step>       with --smoke-test: import <step> as the first setup's stock
 //                                   (setup page), turn it and offset it from the part (model page)
+//   --lock-test <copy.ocam>         with --smoke-test: copy the project to <copy.ocam> and open
+//                                   it: the window holds its lock file, a second lock of this
+//                                   process leaves the file to it, and a new document gives it
+//                                   back
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
 //   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
@@ -166,6 +170,7 @@
 #include <ocam/document/LatheFitting.hpp>
 #include <ocam/document/LatheMachine.hpp>
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/document/ProjectLock.hpp>
 #include <ocam/document/StepBodies.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -184,6 +189,7 @@
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QGroupBox>
@@ -1119,6 +1125,53 @@ template <typename T> T* namedChild(QWidget& root, const QString& name) {
     return nullptr;
 }
 
+/// The project's lock file while a window has it open (ADR-0010 section 3; --lock-test). The
+/// exit code of the test: 0 when all hold, 15 otherwise.
+int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
+    using namespace ocam;
+    MainWindowProbe probe(window);
+    int failed = 0;
+    auto check = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+        failed += ok ? 0 : 1;
+    };
+    const std::filesystem::path from = *probe.document()->path();
+    const std::filesystem::path to(copy.toStdU16String());
+    std::error_code ec;
+    std::filesystem::remove(to, ec);
+    std::filesystem::remove(document::lockFilePath(to), ec);
+    std::filesystem::copy_file(from, to, ec);
+    if (ec) {
+        std::fprintf(stderr, "cannot copy the project to %s\n", copy.toUtf8().constData());
+        return 2;
+    }
+    bool loaded = false;
+    QEventLoop loop;
+    QObject::connect(&window, &gui::MainWindow::loadFinished, &loop, [&](bool ok) {
+        loaded = ok;
+        loop.quit();
+    });
+    QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+    window.openFile(copy);
+    loop.exec();
+    check(loaded, "the copy opens");
+    check(probe.holdsLock(), "the window holds the copy's lock");
+    check(document::projectLockState(to) == document::LockState::Own,
+          "the lock file names this process");
+    {
+        // A second lock of this process counts as held and leaves the file to the window.
+        const document::ProjectLock second(to);
+        check(second.held(), "this process's own lock counts as held here");
+    }
+    check(std::filesystem::exists(document::lockFilePath(to)),
+          "the lock stays while the window has the project open");
+    probe.newDocument();
+    check(!probe.holdsLock(), "a new document holds no lock");
+    check(!std::filesystem::exists(document::lockFilePath(to)), "the lock file is given back");
+    std::filesystem::remove(to, ec);
+    return failed == 0 ? 0 : 15;
+}
+
 /// A model of the project as the first setup's stock, then placed against the part on its page
 /// (DL-0096; --model-stock-test). The exit code of the test: 0 when all hold, 14 otherwise.
 int modelStockTest(ocam::gui::MainWindow& window, const QString& step) {
@@ -1517,6 +1570,13 @@ int main(int argc, char** argv) {
                        "above the part's on its page; exit 0 when all hold, 14 otherwise."),
         QStringLiteral("step"));
     parser.addOption(modelStock);
+    const QCommandLineOption lockTestOption(
+        QStringLiteral("lock-test"),
+        QStringLiteral("With --smoke-test: copy the project to <copy.ocam> and open it; exit 0 "
+                       "when the window holds its lock and gives it back for a new document, "
+                       "15 otherwise."),
+        QStringLiteral("copy.ocam"));
+    parser.addOption(lockTestOption);
     const QCommandLineOption toolpathIssues(
         QStringLiteral("toolpath-issues-test"),
         QStringLiteral("With --select-operation, exit 0 when the box at the top of the operation's "
@@ -3354,6 +3414,10 @@ int main(int argc, char** argv) {
                 if (parser.isSet(chooseTool)) {
                     QApplication::exit(chooseToolTest(window, parser.value(chooseTool),
                                                       parser.value(toolLibrary)));
+                    return;
+                }
+                if (parser.isSet(lockTestOption)) {
+                    QApplication::exit(lockTest(window, parser.value(lockTestOption)));
                     return;
                 }
                 if (parser.isSet(modelStock)) {

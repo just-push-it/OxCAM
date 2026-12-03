@@ -23,10 +23,33 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
+
+namespace ocam::document::commands {
+
+namespace {
+thread_local bool tPanelEdit = false;
+} // namespace
+
+PanelEditScope::PanelEditScope() : was_(tPanelEdit) {
+    tPanelEdit = true;
+}
+
+PanelEditScope::~PanelEditScope() {
+    tPanelEdit = was_;
+}
+
+bool PanelEditScope::active() noexcept {
+    return tPanelEdit;
+}
+
+} // namespace ocam::document::commands
 
 namespace ocam::document::commands::edits {
 
@@ -34,12 +57,84 @@ using namespace detail;
 
 namespace {
 
+/// The face, edge and vertex references in a project-file form, without their sides.
+void collectShapeRefs(const Json& j, std::vector<Json>& out) {
+    if (j.is_object()) {
+        if (j.contains("model") && j.contains("index") && j.contains("signature")) {
+            Json shape = j;
+            shape.erase("side");
+            out.push_back(std::move(shape));
+            return;
+        }
+        for (const auto& [key, value] : j.items()) {
+            collectShapeRefs(value, out);
+        }
+    } else if (j.is_array()) {
+        for (const Json& value : j) {
+            collectShapeRefs(value, out);
+        }
+    }
+}
+
+/// `fields` may not bring in a face, edge or vertex: an agent names them by the ids a query gives,
+/// which are checked against the model's revision (ADR-0010 section 2). Kept, moved or dropped
+/// ones are fine; the property panel's picks (PanelEditScope) are too.
+void refuseNewShapeRefs(const Json& before, const Json& after, std::string_view command,
+                        std::string_view path) {
+    if (PanelEditScope::active()) {
+        return;
+    }
+    std::vector<Json> had;
+    std::vector<Json> has;
+    collectShapeRefs(before, had);
+    collectShapeRefs(after, has);
+    for (const Json& shape : has) {
+        const auto it = std::find(had.begin(), had.end(), shape);
+        if (it == had.end()) {
+            refuse(command, path,
+                   "faces, edges and points are chosen by the ids a query gives "
+                   "(operation.geometry, the shape of operation.set's heights), not in "
+                   "fields");
+        }
+        had.erase(it);
+    }
+}
+
 std::filesystem::path pathFromUtf8(const std::string& text) {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }
 
 Vec3 vecArg(const Json& j) {
     return Vec3(j[0].get<double>(), j[1].get<double>(), j[2].get<double>());
+}
+
+/// The first of nth(1), nth(2), ... no operation (or setup) of the project is named: a name a
+/// command chooses itself can always be used to refer to what it names.
+std::string freeName(const Project& p, bool setups, const std::function<std::string(int)>& nth) {
+    const auto taken = [&](const std::string& name) {
+        for (const Setup& s : p.setups) {
+            if (setups && s.name == name) {
+                return true;
+            }
+            if (!setups && std::any_of(s.operations.begin(), s.operations.end(),
+                                       [&](const Operation& op) { return op.name == name; })) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (int n = 1;; ++n) {
+        std::string name = nth(n);
+        if (!taken(name)) {
+            return name;
+        }
+    }
+}
+
+std::string copyName(const Project& p, bool setups, const std::string& of) {
+    return freeName(p, setups, [&](int n) {
+        return n == 1 ? of + " (copy)" : fmt::format("{} (copy {})", of, n);
+    });
 }
 
 /// Refuses a text that is empty or only spaces as a name.
@@ -224,11 +319,13 @@ void mergeParameters(Json& parameters, const Json& given) {
 struct OverrideKey {
     const char* key;
     std::optional<double> PresetOverrides::*field;
-    double toInternal; ///< Multiplies the given value.
+    /// Divides the given value, as the GUI's editors do (a product would differ by an ulp for
+    /// some values, and so would the project and its toolpath cache key).
+    double divisor;
 };
-constexpr double kPerMinute = 1.0 / 60.0;
+constexpr double kPerMinute = 60.0; // mm/min -> mm/s
 const OverrideKey kOverrideKeys[] = {
-    {"surface_speed_m_min", &PresetOverrides::surfaceSpeed, 1000.0 / 60.0},
+    {"surface_speed_m_min", &PresetOverrides::surfaceSpeed, 0.06}, // as surfaceSpeedToMmPerSecond
     {"feed_per_tooth_mm", &PresetOverrides::feedPerTooth, 1.0},
     {"feed_per_rev_mm", &PresetOverrides::feedPerTooth, 1.0}, // turning: one cutting edge
     {"axial_depth_mm", &PresetOverrides::axialDepth, 1.0},
@@ -261,7 +358,7 @@ void applyOverrides(PresetOverrides& o, const Json& given, std::string_view comm
             value.get<double>() < 0.0) {
             refuse(command, at, fmt::format("{} must be a number, 0 or more", key));
         }
-        o.*(it->field) = value.get<double>() * it->toInternal;
+        o.*(it->field) = value.get<double>() / it->divisor;
     }
 }
 
@@ -385,10 +482,21 @@ void applyOperationArgs(const Document& doc, Operation& op, const Json& args,
     }
     if (args.contains("type")) {
         const std::string type = args.at("type").get<std::string>();
-        if (!strategies::findStrategy(type)) {
+        const strategies::StrategyInfo* info = strategies::findStrategy(type);
+        if (!info) {
             refuse(command, "/type", fmt::format("no operation type '{}'", type));
         }
         op.type = type;
+        // Values of parameters the new type does not have would only lie in the file.
+        if (op.parameters.is_object()) {
+            for (auto it = op.parameters.begin(); it != op.parameters.end();) {
+                if (!info->find(it.key()) && it.key() != strategies::kMultipleStepDownsKey) {
+                    it = op.parameters.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
     }
     if (args.contains("tool")) {
         const std::string ref = args.at("tool").get<std::string>();
@@ -446,8 +554,9 @@ void applyOperationArgs(const Document& doc, Operation& op, const Json& args,
             ToolOrientation o = op.orientation.value_or(ToolOrientation{});
             Json frame = v;
             if (frame.contains("work_offset")) {
-                if (!frame.at("work_offset").is_number_integer() ||
-                    frame.at("work_offset").get<int>() < 0) {
+                const Json& offset = frame.at("work_offset");
+                if (!offset.is_number_integer() || offset.get<std::int64_t>() < 0 ||
+                    offset.get<std::int64_t>() > std::numeric_limits<int>::max()) {
                     refuse(command, "/tool_orientation/work_offset",
                            "work_offset must be an integer, 0 or more");
                 }
@@ -540,8 +649,10 @@ Operation patchedOperation(const Operation& op, const Json& patch, std::string_v
         refuse(command, "/fields/id", "id cannot be changed");
     }
     static const SchemaValidator schema(projectSchemaDefinition("operation"));
-    Json merged = operationToJson(op);
+    const Json was = operationToJson(op);
+    Json merged = was;
     merged.merge_patch(patch);
+    refuseNewShapeRefs(was, merged, command, "/fields");
     Operation next;
     try {
         schema.validate(merged, "the operation");
@@ -586,8 +697,10 @@ Setup patchedSetup(const Setup& setup, const Json& patch, std::string_view comma
                    fmt::format("{} cannot be changed here", fixed));
         }
     }
-    Json merged = setupToJson(setup);
+    const Json was = setupToJson(setup);
+    Json merged = was;
     merged.merge_patch(patch);
+    refuseNewShapeRefs(was, merged, command, path);
     try {
         setupSchema().validate(merged, "the setup");
         Setup next = setupFromJson(merged);
@@ -784,8 +897,10 @@ Json modelSet(Document& doc, const Json& args) {
 
 // -- Setups -------------------------------------------------------------------------------------
 
-Json setupSet(Document& doc, const Json& args) {
-    constexpr std::string_view command = "setup.set";
+namespace {
+
+/// setup.set, and setup.stock (its stock alone) under its own name in errors.
+Json setSetup(Document& doc, const Json& args, std::string_view command) {
     const Project& p = doc.project();
     const Setup& setup = findSetupArg(p, args.at("setup"), command, "/setup");
     const Uuid id = setup.id;
@@ -834,6 +949,16 @@ Json setupSet(Document& doc, const Json& args) {
     return setupResult(doc, id);
 }
 
+} // namespace
+
+Json setupSet(Document& doc, const Json& args) {
+    return setSetup(doc, args, "setup.set");
+}
+
+Json setupStock(Document& doc, const Json& args) {
+    return setSetup(doc, args, "setup.stock");
+}
+
 Json setupAdd(Document& doc, const Json& args) {
     constexpr std::string_view command = "setup.add";
     const Project& p = doc.project();
@@ -871,7 +996,7 @@ Json setupDuplicate(Document& doc, const Json& args) {
     Setup copy = source;
     copy.id = Uuid::generate();
     copy.name = args.contains("name") ? nameArg(args.at("name"), command, "/name")
-                                      : source.name + " (copy)";
+                                      : copyName(doc.project(), true, source.name);
     for (Operation& op : copy.operations) {
         op.id = Uuid::generate();
     }
@@ -938,7 +1063,7 @@ Json toolRemove(Document& doc, const Json& args) {
     const tooling::Tool& tool = findToolArg(doc.project(), args.at("tool"), "tool.remove", "/tool");
     const Uuid id = tool.id;
     const std::string name = libraryName(tool);
-    int released = 0;
+    Json released = Json::array();
     doc.modify("Delete " + name, [&](Project& pr) {
         std::erase_if(pr.tools.tools, [&](const tooling::Tool& t) { return t.id == id; });
         // Operations that had it have no tool now (and say so), rather than a missing one.
@@ -947,7 +1072,7 @@ Json toolRemove(Document& doc, const Json& args) {
                 if (op.toolId == id) {
                     op.toolId.reset();
                     op.presetId.reset();
-                    ++released;
+                    released.push_back(Json{{"id", op.id.toString()}, {"name", op.name}});
                 }
             }
             std::erase_if(s.turret, [&](const TurretEntry& e) { return e.tool == id; });
@@ -983,17 +1108,18 @@ Json toolFromLibrary(Document& doc, const Json& args) {
         }
         tool.number = p.tools.nextFreeNumber();
     }
+    std::optional<tooling::Holder> holder; // its holder comes along
     if (tool.holderId) {
         if (const tooling::Holder* h = lib.findHolder(*tool.holderId)) {
-            const tooling::Holder holder = *h;
-            doc.modify("Add holder", [&](Project& pr) {
-                if (!pr.tools.findHolder(holder.id)) {
-                    pr.tools.holders.push_back(holder);
-                }
-            });
+            holder = *h;
         }
     }
-    doc.modify("Add " + libraryName(tool), [&](Project& pr) { pr.tools.tools.push_back(tool); });
+    doc.modify("Add " + libraryName(tool), [&](Project& pr) {
+        if (holder && !pr.tools.findHolder(holder->id)) {
+            pr.tools.holders.push_back(*holder);
+        }
+        pr.tools.tools.push_back(tool);
+    });
     return toolJson(tool);
 }
 
@@ -1052,7 +1178,11 @@ Json operationAdd(Document& doc, const Json& args) {
         refuse(command, "/type", fmt::format("no operation type '{}' (there are {})", type, known));
     }
     const std::string name =
-        args.contains("name") ? nameArg(args.at("name"), command, "/name") : info->label;
+        args.contains("name")
+            ? nameArg(args.at("name"), command, "/name")
+            : freeName(p, false, [&](int n) {
+                  return n == 1 ? info->label : fmt::format("{} {}", info->label, n);
+              });
     const Json parameters = args.value("parameters", Json::object());
     checkParameters(type, name, parameters, parameters, command, "/parameters");
     // As the GUI's Add operation: the first suitable tool, its first preset, measured heights.
@@ -1147,7 +1277,7 @@ Json operationDuplicate(Document& doc, const Json& args) {
     Operation copy = *in.op;
     copy.id = Uuid::generate();
     copy.name = args.contains("name") ? nameArg(args.at("name"), command, "/name")
-                                      : in.op->name + " (copy)";
+                                      : copyName(doc.project(), false, in.op->name);
     const Uuid sourceId = in.op->id;
     const Uuid setupId = in.setup->id;
     doc.modify("Duplicate " + in.op->name, [&](Project& pr) {

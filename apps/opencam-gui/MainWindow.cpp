@@ -897,9 +897,19 @@ void MainWindow::holdLock() {
     const std::optional<std::filesystem::path>& path = doc_->path();
     if (!path) {
         lock_.reset();
-    } else if (!lock_ || lock_->project() != *path) {
+    } else if (!lock_ || lock_->project() != *path || !lock_->held()) {
         lock_.reset(); // the old file's first
         lock_ = std::make_unique<document::ProjectLock>(*path);
+        if (const auto& other = lock_->heldBy()) {
+            // Another OxCAM has it open: its lock stays its own. Said in the status bar, not in
+            // a dialog: opening goes on as it always has.
+            statusBar()->showMessage(
+                tr("%1 is also open in another OxCAM (process %2 on %3): saving here may "
+                   "overwrite its changes.")
+                    .arg(fromPath(path->filename()))
+                    .arg(other->pid)
+                    .arg(QString::fromStdString(other->computer)));
+        }
     }
 }
 

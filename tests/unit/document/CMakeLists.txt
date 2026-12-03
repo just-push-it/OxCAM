@@ -17,6 +17,7 @@ ocam_add_test(document
         ModelPlacementTest.cpp
         PlacementTest.cpp
         ProbingTest.cpp
+        ProjectLockTest.cpp
         ProjectTest.cpp
         RobustnessTest.cpp
         LatheHoleTest.cpp

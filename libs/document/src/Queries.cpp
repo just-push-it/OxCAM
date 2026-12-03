@@ -622,6 +622,52 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
     return j;
 }
 
+Json projectCheck(const Document& doc, const Json& /*args*/) {
+    const Project& p = doc.project();
+    Json broken = Json::array();
+    const auto check = [&](const Setup& s, const Operation* op, const std::string& what,
+                           const ShapeRef& ref) {
+        Json j = shapeRefJson(doc, ref);
+        if (!j.value("broken", false)) {
+            return;
+        }
+        j.erase("broken");
+        j["setup"] = Json{{"id", s.id.toString()}, {"name", s.name}};
+        if (op) {
+            j["operation"] = Json{{"id", op->id.toString()}, {"name", op->name}};
+        }
+        j["what"] = what;
+        broken.push_back(std::move(j));
+    };
+    for (const Setup& s : p.setups) {
+        if (s.originFrom && s.originFrom->point) {
+            check(s, nullptr, "origin", *s.originFrom->point);
+        }
+        for (const Operation& op : s.operations) {
+            for (const ShapeRef& ref : op.geometry) {
+                check(s, &op, "geometry", ref);
+            }
+            if (op.startPoint) {
+                check(s, &op, "start_point", *op.startPoint);
+            }
+            const std::pair<const char*, const HeightSetting*> heights[] = {
+                {"clearance", &op.heights.clearance},
+                {"retract", &op.heights.retract},
+                {"feed", &op.heights.feed},
+                {"top", &op.heights.top},
+                {"bottom", &op.heights.bottom}};
+            for (const auto& [name, h] : heights) {
+                if (h->shape) {
+                    check(s, &op, std::string("heights/") + name, *h->shape);
+                }
+            }
+        }
+    }
+    const std::vector<std::string> problems = p.validate();
+    return Json{
+        {"ok", problems.empty() && broken.empty()}, {"problems", problems}, {"broken", broken}};
+}
+
 Json setupGet(const Document& doc, const Json& args) {
     const Project& p = doc.project();
     const Setup& s = findSetupArg(p, args.at("setup"), "setup.get", "/setup");

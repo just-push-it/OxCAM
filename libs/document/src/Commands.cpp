@@ -5,6 +5,7 @@
 
 #include "Edits.hpp"
 #include "Queries.hpp"
+#include "ocam/document/ProjectLock.hpp"
 
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Progress.hpp>
@@ -14,8 +15,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <limits>
+#include <map>
 
 namespace ocam::document::commands {
 
@@ -175,7 +179,7 @@ void addEdits(std::vector<Entry>& r) {
             {arg("setup", ArgType::String, true, "The setup's id or unique name."),
              arg("stock", ArgType::Object, true,
                  "e.g. {\"shape\": \"box\", \"size\": \"fixed\", \"box_size\": [100, 60, 25]}.")},
-            e::setupSet);
+            e::setupStock);
     addEdit(r, "setup.remove", "Delete setup", "Deletes a setup and its operations.",
             {arg("setup", ArgType::String, true, "The setup's id or unique name.")},
             e::setupRemove);
@@ -290,10 +294,17 @@ void addActions(std::vector<Entry>& r) {
             arg("model", ArgType::String, false, "A STEP file to import.")});
     action("undo", "Undo", "Undoes the last change; returns what it undid.", {});
     action("redo", "Redo", "Redoes the change last undone.", {});
-    action("save", "Save", "Saves the project to its file (or to path).",
-           {arg("path", ArgType::String, false, "Where to save (default: its file).")});
-    action("save_as", "Save as", "Saves the project to another file, which it then is.",
-           {arg("path", ArgType::String, true, "Where to save.")});
+    const Arg ignoreLock = arg("ignore_lock", ArgType::Boolean, false,
+                               "Write even though another OxCAM holds the file's lock (one that "
+                               "crashed on another computer). Default false.");
+    action("save", "Save",
+           "Saves the project to its file (or to path). Refused while another OxCAM has the "
+           "file open.",
+           {arg("path", ArgType::String, false, "Where to save (default: its file)."), ignoreLock});
+    action("save_as", "Save as",
+           "Saves the project to another file, which it then is. Refused while another OxCAM "
+           "has the file open.",
+           {arg("path", ArgType::String, true, "Where to save."), ignoreLock});
 }
 
 std::vector<Entry> makeRegistry() {
@@ -306,6 +317,15 @@ std::vector<Entry> makeRegistry() {
                   {},
                   {}},
                  queries::projectGet});
+    r.push_back({{"project.check",
+                  "Check project",
+                  "The project's consistency problems, and every pick (an operation's geometry, "
+                  "start point or height, a setup's origin point) no face or edge of its model "
+                  "matches any more, as after model.replace: where it is and the id it had.",
+                  Kind::Query,
+                  {},
+                  {}},
+                 queries::projectCheck});
     r.push_back({{"setup.get",
                   "Setup",
                   "A setup: machine, work offset, WCS, stock, part, fixtures, workholding and "
@@ -387,7 +407,7 @@ std::string_view typeName(ArgType type) {
     case ArgType::Number:
         return "a number";
     case ArgType::Integer:
-        return "an integer";
+        return "an integer from -2147483648 to 2147483647";
     case ArgType::Boolean:
         return "true or false";
     case ArgType::Point:
@@ -409,10 +429,20 @@ bool hasType(const Json& value, ArgType type) {
     case ArgType::Number:
         return value.is_number() && std::isfinite(value.get<double>());
     case ArgType::Integer:
-        // As JSON Schema: 200.0 is an integer too.
-        return value.is_number_integer() ||
-               (value.is_number_float() && std::isfinite(value.get<double>()) &&
-                std::trunc(value.get<double>()) == value.get<double>());
+        // As JSON Schema: 200.0 is an integer too. And one that fits an int, as the edits read
+        // it.
+        if (value.is_number_unsigned()) {
+            return value.get<std::uint64_t>() <=
+                   static_cast<std::uint64_t>(std::numeric_limits<int>::max());
+        }
+        if (value.is_number_integer()) {
+            const std::int64_t v = value.get<std::int64_t>();
+            return v >= std::numeric_limits<int>::min() && v <= std::numeric_limits<int>::max();
+        }
+        return value.is_number_float() && std::isfinite(value.get<double>()) &&
+               std::trunc(value.get<double>()) == value.get<double>() &&
+               value.get<double>() >= std::numeric_limits<int>::min() &&
+               value.get<double>() <= std::numeric_limits<int>::max();
     case ArgType::Boolean:
         return value.is_boolean();
     case ArgType::Point:
@@ -446,6 +476,8 @@ Json argSchema(const Arg& a) {
         break;
     case ArgType::Integer:
         s["type"] = "integer";
+        s["minimum"] = std::numeric_limits<int>::min();
+        s["maximum"] = std::numeric_limits<int>::max();
         break;
     case ArgType::Boolean:
         s["type"] = "boolean";
@@ -754,12 +786,16 @@ Json runEdit(Document& doc, const Entry& e, const Json& args, bool checkProblems
     if (!checkProblems) {
         return e.edit(doc, given);
     }
-    const std::vector<std::string> before = doc.project().validate();
+    // Problems by count: a second one like one already there is a problem added too.
+    std::map<std::string, int> before;
+    for (const std::string& problem : doc.project().validate()) {
+        ++before[problem];
+    }
     Json result = e.edit(doc, given);
     // An edit may not add a consistency problem (ADR-0010 section 1).
     std::string added;
     for (const std::string& problem : doc.project().validate()) {
-        if (std::find(before.begin(), before.end(), problem) == before.end()) {
+        if (--before[problem] < 0) {
             added += added.empty() ? problem : "; " + problem;
         }
     }
@@ -817,6 +853,7 @@ Json runPanelEdit(Document& doc, std::string_view name, const Json& args) {
         throw CommandError(ErrorCode::InvalidArgument, e.info.name, "",
                            fmt::format("{} is not a project edit", e.info.name));
     }
+    const PanelEditScope panel;
     Json result;
     doc.transaction({}, [&] { result = runEdit(doc, e, args, false); });
     return result;
@@ -900,6 +937,15 @@ Json runAction(Document& doc, std::string_view name, const Json& args) {
         } else {
             throw CommandError(ErrorCode::InvalidArgument, e.info.name, "/path",
                                "the project has no file yet: give path");
+        }
+        // Not behind the back of an OxCAM window that has it open (ADR-0010 section 3).
+        try {
+            checkLockForWrite(path, given.value("ignore_lock", false));
+        } catch (const CommandError&) {
+            throw;
+        } catch (const Error& held) {
+            throw CommandError(held.code(), e.info.name, given.contains("path") ? "/path" : "",
+                               held.what());
         }
         doc.save(path);
         Json result{{"saved", pathText(path)}};
