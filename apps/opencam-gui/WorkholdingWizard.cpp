@@ -161,10 +161,6 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
     tenonDepth_ = length(0, 1e4, 5);
     tenonDepth_->setToolTip(tr("The tenon's height below the stock's shoulder"));
     form->addRow(tr("Tenon depth"), tenonDepth_);
-    gripRange_ = length(0, 100, 0.5);
-    gripRange_->setDecimals(3);
-    gripRange_->setToolTip(tr("How much smaller than its bore a bar may be and still be gripped"));
-    form->addRow(tr("Grips bars smaller by up to"), gripRange_);
     anchor_ = new QComboBox;
     anchor_->addItem(tr("Its bottom centre"), QStringLiteral("1,1,0"));
     anchor_->addItem(tr("Its bottom corner (min X, min Y)"), QStringLiteral("0,0,0"));
@@ -271,7 +267,7 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
         }
         showStep(row);
     });
-    for (QDoubleSpinBox* s : {minOpening_, maxOpening_, gripDepth_, tenonDepth_, gripRange_}) {
+    for (QDoubleSpinBox* s : {minOpening_, maxOpening_, gripDepth_, tenonDepth_}) {
         connect(s, &QDoubleSpinBox::valueChanged, this, [this] { rebuild(); });
     }
     for (QLineEdit* e : {name_, description_}) {
@@ -690,11 +686,10 @@ void WorkholdingWizard::showStep(int index) {
         const bool seat = answers_.type == FixtureType::Seat;
         const bool moving = !(answers_.type == FixtureType::Dovetail && answers_.moving.empty());
         const bool collet = answers_.type == FixtureType::Collet;
-        openingRow_->setVisible(!seat && moving && !collet);
+        openingRow_->setVisible(!seat && moving);
         gripDepth_->setVisible(answers_.type == FixtureType::Vise ||
                                answers_.type == FixtureType::SelfCentringVise || chuck());
         tenonDepth_->setVisible(answers_.type == FixtureType::Dovetail);
-        gripRange_->setVisible(collet);
         anchor_->setVisible(seat);
         trial_->setText(chuck() ? tr("Grip a trial round stock") : tr("Close on a trial stock"));
         gripDepth_->setToolTip(chuck() ? tr("How far the stock reaches into the jaws behind "
@@ -702,8 +697,8 @@ void WorkholdingWizard::showStep(int index) {
                                        : tr("How far the stock reaches below the jaw tops "
                                             "(setups can change it)"));
         auto* form = qobject_cast<QFormLayout*>(finishPage_->layout());
-        for (QWidget* w : std::initializer_list<QWidget*>{openingRow_, gripDepth_, tenonDepth_,
-                                                          gripRange_, anchor_}) {
+        for (QWidget* w :
+             std::initializer_list<QWidget*>{openingRow_, gripDepth_, tenonDepth_, anchor_}) {
             if (QWidget* label = form->labelForField(w)) {
                 label->setVisible(w->isVisibleTo(finishPage_));
             }
@@ -711,6 +706,9 @@ void WorkholdingWizard::showStep(int index) {
         if (auto* label = qobject_cast<QLabel*>(form->labelForField(openingRow_))) {
             label->setText(chuck() ? tr("Diameters gripped") : tr("Opening range"));
         }
+        openingRow_->setToolTip(collet ? tr("The smallest and largest stock diameters it grips, "
+                                            "with any of its collets")
+                                       : QString());
         if (auto* label = qobject_cast<QLabel*>(form->labelForField(gripDepth_))) {
             label->setText(chuck() ? tr("Grip length") : tr("Grip depth"));
         }
@@ -895,8 +893,11 @@ void WorkholdingWizard::setFinishDefaults() {
             } catch (const Error&) {
             }
         }
+        // A collet chuck: up to its bore as modelled (the user sets its collets' range).
         minOpening_->setValue(0.0);
-        maxOpening_->setValue(std::max(100.0, std::ceil(2.0 * gap / 10.0) * 10.0));
+        maxOpening_->setValue(answers_.type == FixtureType::Collet
+                                  ? std::ceil(gap)
+                                  : std::max(100.0, std::ceil(2.0 * gap / 10.0) * 10.0));
         gripDepth_->setValue(answers_.type == FixtureType::Collet ? 20.0 : 15.0);
         trialSize_[0]->setValue(std::round(gap * 10.0) / 10.0);
         trialSize_[2]->setValue(80.0);
@@ -923,7 +924,6 @@ void WorkholdingWizard::rebuild() {
     answers_.maxOpening = maxOpening_->value();
     answers_.gripDepth = gripDepth_->value();
     answers_.tenonDepth = tenonDepth_->value();
-    answers_.gripRange = gripRange_->value();
     const QStringList anchor = anchor_->currentData().toString().split(QLatin1Char(','));
     for (int k = 0; k < 3 && k < anchor.size(); ++k) {
         answers_.anchor[static_cast<std::size_t>(k)] = anchor[k].toInt();
@@ -952,7 +952,14 @@ void WorkholdingWizard::rebuild() {
             break;
         case document::HoldingKind::Chuck:
             h.gripDepth = answers_.gripDepth;
-            h.gripRange = answers_.type == FixtureType::Collet ? answers_.gripRange : 0.0;
+            if (answers_.type == FixtureType::Collet) {
+                if (!(answers_.maxOpening > answers_.minOpening)) {
+                    throw Error(ErrorCode::InvalidArgument,
+                                "the largest diameter gripped must be larger than the smallest");
+                }
+                h.minDiameter = answers_.minOpening;
+                h.maxDiameter = answers_.maxOpening;
+            }
             break;
         case document::HoldingKind::Seat:
             h.anchor = answers_.anchor;

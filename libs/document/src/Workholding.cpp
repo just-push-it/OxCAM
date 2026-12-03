@@ -692,7 +692,8 @@ Json toJson(const WorkholdingTemplate& w) {
             j["axis"] = h.axis;
             j["face_a"] = h.faceA;
             j["grip_depth"] = h.gripDepth;
-            j["grip_range"] = h.gripRange;
+            j["min_diameter"] = h.minDiameter;
+            j["max_diameter"] = h.maxDiameter;
             break;
         }
         holdings.push_back(std::move(j));
@@ -782,13 +783,28 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
             h.seat = j.value("seat", "");
             h.xDatum = j.value("x_datum", "");
             h.axis = j.value("axis", "");
-            h.gripRange = j.value("grip_range", h.gripRange);
+            h.minDiameter = j.value("min_diameter", h.minDiameter);
+            h.maxDiameter = j.value("max_diameter", h.maxDiameter);
             h.gripDepth = j.value("grip_depth", h.gripDepth);
             h.depth = j.value("depth", h.depth);
             h.tenonWidth = j.value("tenon_width", h.tenonWidth);
             if (j.contains("anchor")) {
                 for (int k = 0; k < 3; ++k) {
                     h.anchor[static_cast<std::size_t>(k)] = j.at("anchor").at(k).get<int>();
+                }
+            }
+            if (h.kind == HoldingKind::Chuck && j.contains("grip_range") &&
+                !j.contains("max_diameter")) {
+                // An earlier draft: a collet gripped stock up to `grip_range` smaller than its
+                // bore as modelled.
+                try {
+                    if (!openingRange(w, h, {})) {
+                        h.maxDiameter = holdingOpening(w, h, memberTravels(w, {}));
+                        h.minDiameter =
+                            std::max(0.0, h.maxDiameter - j.at("grip_range").get<double>());
+                    }
+                } catch (const Error&) {
+                    // Its datums are broken: validate() names them.
                 }
             }
             w.holdings.push_back(std::move(h));
@@ -1323,14 +1339,16 @@ std::vector<std::string> missingAnswers(const WorkholdingAnswers& a) {
                     ? "click the front of the jaws (or the step the stock sits against)"
                     : "click the front of the collet");
         }
-        if (a.gripDepth < 0.0 || a.gripRange < 0.0) {
-            out.emplace_back("the grip length and range must not be negative");
+        if (a.gripDepth < 0.0) {
+            out.emplace_back("the grip length must not be negative");
         }
         break;
     }
-    if (a.type != FixtureType::Seat && a.type != FixtureType::Collet &&
-        !(a.type == FixtureType::Dovetail && a.moving.empty()) && !(a.maxOpening > a.minOpening)) {
-        out.emplace_back("the largest opening must be larger than the smallest");
+    if (a.type != FixtureType::Seat && !(a.type == FixtureType::Dovetail && a.moving.empty()) &&
+        !(a.maxOpening > a.minOpening)) {
+        out.emplace_back(a.type == FixtureType::Chuck || a.type == FixtureType::Collet
+                             ? "the largest diameter gripped must be larger than the smallest"
+                             : "the largest opening must be larger than the smallest");
     }
     return out;
 }
@@ -1454,7 +1472,10 @@ void buildChuck(WorkholdingTemplate& w, const WorkholdingAnswers& a,
     h.faceA = face.name;
     h.seat = front.name;
     h.gripDepth = a.gripDepth;
-    h.gripRange = collet ? a.gripRange : 0.0;
+    if (collet) {
+        h.minDiameter = std::max(0.0, a.minOpening);
+        h.maxDiameter = a.maxOpening;
+    }
     w.holdings.push_back(h);
     if (!w.members.empty()) {
         setOpeningRange(w, w.holdings.front(), a.minOpening, a.maxOpening);
@@ -1988,14 +2009,15 @@ WorkholdingPose poseWorkholding(const WorkholdingTemplate& w, const SetupWorkhol
                                std::max(out.outOfReach->from, out.outOfReach->to));
             }
         } else {
-            // A collet: its bore as modelled, closing by up to its grip range.
+            // A collet chuck: the collet as modelled (no collet is resized or swapped), gripping
+            // stock from its smallest diameter to its largest.
             checkRanges("the setup's member travel");
-            const double bore = opening(travel);
-            if (out.opening > bore + kTol || out.opening < bore - holding->gripRange - kTol) {
+            if (out.opening > holding->maxDiameter + kTol ||
+                out.opening < holding->minDiameter - kTol) {
                 out.outOfReach = WorkholdingReach{WorkholdingReach::Kind::Collet,
                                                   out.opening,
-                                                  bore - holding->gripRange,
-                                                  bore,
+                                                  holding->minDiameter,
+                                                  holding->maxDiameter,
                                                   {}};
                 if (!asFarAsItGoes) {
                     throw userError(reachMessage(*out.outOfReach, LengthUnit::Millimeter));
@@ -2003,8 +2025,9 @@ WorkholdingPose poseWorkholding(const WorkholdingTemplate& w, const SetupWorkhol
                 for (const WorkholdingPart& part : w.parts) {
                     stopped.insert(part.member); // the whole collet
                 }
+                out.opening = std::clamp(out.opening, holding->minDiameter,
+                                         std::max(holding->minDiameter, holding->maxDiameter));
             }
-            out.opening = bore;
         }
         if (!out.outOfReach && out.opening < out.stockWidth - kTol) {
             out.warnings.push_back(fmt::format("the chuck '{}' is open to {:.3f} mm, less than "

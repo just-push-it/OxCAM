@@ -345,10 +345,11 @@ struct WorkholdingAnswers {
     std::optional<WorkholdingPick> axis;  ///< Chuck and collet: a round face on their axis.
     std::optional<WorkholdingPick> xEdge; ///< Seat: the stock's X along this edge (else X).
     std::optional<WorkholdingPick> mount; ///< What it stands on; unset = its bottom centre.
-    double minOpening = 0.0; ///< Vises: the jaws' range; dovetail: the tenon's; chuck: diameters.
+    /// Vises: the jaws' range; dovetail: the tenon's; chuck and collet: the stock diameters
+    /// gripped.
+    double minOpening = 0.0;
     double maxOpening = 150.0;
     double gripDepth = 5.0;             ///< Vises; chuck and collet: the grip length.
-    double gripRange = 0.5;             ///< Collet: how much smaller than its bore it grips.
     double tenonDepth = 5.0;            ///< Dovetail.
     std::array<int, 3> anchor{1, 1, 0}; ///< Seat: the stock's point on it (StockHolding::anchor).
 };

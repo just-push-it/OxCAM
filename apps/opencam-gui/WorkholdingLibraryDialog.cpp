@@ -121,7 +121,8 @@ enum HoldingColumn {
     kGrip,
     kDepth,
     kTenon,
-    kGripRange,
+    kMinDiameter,
+    kMaxDiameter,
     kAnchor
 };
 
@@ -464,15 +465,15 @@ void WorkholdingLibraryDialog::buildUi() {
            "direction and its X along the X datum's. <b>Chuck</b>: a bar centred on the axis "
            "datum, gripped on its diameter by face A (its distance from the axis the radius "
            "gripped), its end the grip depth behind the seat (the front of the jaws); with no "
-           "member moving face A (a collet), bars up to the grip range smaller. In a setup the "
-           "members close on the stock and the workholding is placed around it."));
+           "member moving face A (a collet chuck), stock from the collet min to max diameter. In a "
+           "setup the members close on the stock and the workholding is placed around it."));
     holdingsHelp->setWordWrap(true);
     holdingsLayout->addWidget(holdingsHelp);
-    holdings_ = new QTableWidget(0, 12);
-    holdings_->setHorizontalHeaderLabels({tr("Holding"), tr("Kind"), tr("Face A"), tr("Face B"),
-                                          tr("Seat / tops"), tr("X datum"), tr("Axis"),
-                                          tr("Grip depth"), tr("Tenon depth"), tr("Tenon width"),
-                                          tr("Grip range"), tr("Stock point")});
+    holdings_ = new QTableWidget(0, 13);
+    holdings_->setHorizontalHeaderLabels(
+        {tr("Holding"), tr("Kind"), tr("Face A"), tr("Face B"), tr("Seat / tops"), tr("X datum"),
+         tr("Axis"), tr("Grip depth"), tr("Tenon depth"), tr("Tenon width"), tr("Collet min Ø"),
+         tr("Collet max Ø"), tr("Stock point")});
     holdings_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     holdings_->verticalHeader()->hide();
     holdings_->setMinimumHeight(110);
@@ -1186,8 +1187,9 @@ void WorkholdingLibraryDialog::refreshSimple() {
             summary =
                 range
                     ? tr("A chuck: its %1 jaws grip the bar together.").arg(std::max(1, linked + 1))
-                    : tr("A collet: it grips bars up to %1 mm smaller than its bore.")
-                          .arg(h->gripRange, 0, 'f', 3);
+                    : tr("A collet chuck: it grips stock from Ø%1 to Ø%2 mm.")
+                          .arg(h->minDiameter, 0, 'f', 3)
+                          .arg(h->maxDiameter, 0, 'f', 3);
             break;
         }
         if (w.holdings.size() > 1) {
@@ -1195,10 +1197,14 @@ void WorkholdingLibraryDialog::refreshSimple() {
         }
     }
     summary_->setText(summary);
-    rangeRow_->setEnabled(range.has_value());
-    if (range) {
-        minOpening_->setValue(range->first);
-        maxOpening_->setValue(range->second);
+    // A collet chuck's range is its stock diameters, not its members' travel.
+    const bool collet = h && h->kind == HoldingKind::Chuck && !range;
+    const std::optional<std::pair<double, double>> shown =
+        collet ? std::optional(std::pair{h->minDiameter, h->maxDiameter}) : range;
+    rangeRow_->setEnabled(shown.has_value());
+    if (shown) {
+        minOpening_->setValue(shown->first);
+        maxOpening_->setValue(shown->second);
     }
     gripDepth_->setEnabled(h && (h->kind == HoldingKind::Jaws || h->kind == HoldingKind::Chuck));
     if (h) {
@@ -1230,6 +1236,23 @@ void WorkholdingLibraryDialog::openingRangeEdited() {
     }
     document::WorkholdingTemplate w = editedPackage().workholding;
     if (w.holdings.empty() || !(maxOpening_->value() > minOpening_->value())) {
+        return;
+    }
+    bool collet = false;
+    try {
+        const StockHolding& h = w.holdings.front();
+        collet = h.kind == HoldingKind::Chuck && !document::openingRange(w, h);
+    } catch (const Error&) {
+    }
+    if (collet) {
+        // A collet chuck: the diameters are the holding's (its table is what is saved).
+        {
+            const QSignalBlocker block(holdings_);
+            holdings_->setItem(0, kMinDiameter, numberItem(minOpening_->value()));
+            holdings_->setItem(0, kMaxDiameter, numberItem(maxOpening_->value()));
+        }
+        markDirty();
+        refreshSimple();
         return;
     }
     try {
@@ -1886,7 +1909,8 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
     holdings_->setItem(r, kGrip, numberItem(h.gripDepth));
     holdings_->setItem(r, kDepth, numberItem(h.depth));
     holdings_->setItem(r, kTenon, numberItem(h.tenonWidth));
-    holdings_->setItem(r, kGripRange, numberItem(h.gripRange));
+    holdings_->setItem(r, kMinDiameter, numberItem(h.minDiameter));
+    holdings_->setItem(r, kMaxDiameter, numberItem(h.maxDiameter));
     auto* anchor = new QComboBox;
     for (int z = 0; z < 3; ++z) {
         for (int y = 0; y < 3; ++y) {
@@ -1920,7 +1944,8 @@ std::vector<StockHolding> WorkholdingLibraryDialog::editedHoldings() const {
         h.depth = cellNumber(holdings_, r, kDepth);
         h.tenonWidth = cellNumber(holdings_, r, kTenon);
         h.axis = comboText(holdings_, r, kAxis);
-        h.gripRange = cellNumber(holdings_, r, kGripRange);
+        h.minDiameter = cellNumber(holdings_, r, kMinDiameter);
+        h.maxDiameter = cellNumber(holdings_, r, kMaxDiameter);
         if (const auto* anchor =
                 qobject_cast<const QComboBox*>(holdings_->cellWidget(r, kAnchor))) {
             const int i = anchor->currentData().toInt();

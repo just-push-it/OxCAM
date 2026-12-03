@@ -547,8 +547,12 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
             need(h.axis, "the spindle axis");
             need(h.faceA, "a jaw's gripping face");
             need(h.seat, "the front of the jaws");
-            if (h.gripDepth < 0.0 || h.gripRange < 0.0) {
-                issues.push_back(label + ": the grip length and range must not be negative");
+            if (h.gripDepth < 0.0) {
+                issues.push_back(label + ": the grip length must not be negative");
+            }
+            if (h.minDiameter < 0.0 || h.maxDiameter < h.minDiameter) {
+                issues.push_back(label + ": the largest diameter gripped must not be smaller "
+                                         "than the smallest");
             }
             break;
         case HoldingKind::Seat:

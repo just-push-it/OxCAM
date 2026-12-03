@@ -304,7 +304,7 @@ inline constexpr double kGripLength = 15;
 namespace collet {
 inline constexpr double kBodyDiameter = 60, kBodyLength = 40;
 inline constexpr double kOuter = 40, kBore = 20, kFront = 45;
-inline constexpr double kGripRange = 0.5, kGripLength = 20;
+inline constexpr double kMinStock = 19.5, kMaxStock = 20, kGripLength = 20;
 } // namespace collet
 
 } // namespace ocam::fixtures

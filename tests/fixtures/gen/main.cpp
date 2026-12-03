@@ -1197,7 +1197,8 @@ int main(int argc, char** argv) {
                            a.axis = face(1, round(kBore / 2.0));
                            a.faceA = face(1, round(kBore / 2.0));
                            a.top = face(1, flat(Vec3::UnitZ(), kFront));
-                           a.gripRange = kGripRange;
+                           a.minOpening = kMinStock;
+                           a.maxOpening = kMaxStock;
                            a.gripDepth = kGripLength;
                            return a;
                        });

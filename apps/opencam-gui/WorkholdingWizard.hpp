@@ -131,7 +131,6 @@ private:
     QDoubleSpinBox* maxOpening_ = nullptr;
     QDoubleSpinBox* gripDepth_ = nullptr;
     QDoubleSpinBox* tenonDepth_ = nullptr;
-    QDoubleSpinBox* gripRange_ = nullptr;
     QComboBox* anchor_ = nullptr;
     QSlider* opening_ = nullptr;
     QLabel* openingValue_ = nullptr;
