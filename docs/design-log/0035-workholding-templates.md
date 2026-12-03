@@ -154,10 +154,12 @@ the fixture is and then for clicks in a 3D view, one question at a time:
   seat, what it stands on.
 - **Plate or custom seat**: the face the stock sits on, an edge along the stock's X (optional),
   what it stands on.
-- **Chuck**: every jaw's parts, a round face on the spindle axis (the body's outside or bore), a
-  jaw's gripping face, the front of the jaws (or the step the bar sits against), the back of the
+- **Chuck**: every jaw's parts, a round face on the chuck's axis (the body's outside or bore), a
+  jaw's gripping face, the front of the jaws (or the step the stock sits against), the back of the
   chuck (optional).
-- **Collet**: its bore, its front face, the back (optional).
+- **Collet** (a lathe's collet, or a collet chuck such as an ER chuck on a mill): its bore, its
+  front face, the back (optional). The finish page asks for the smallest and largest stock
+  diameters it grips.
 
 Makers' files often carry more than the fixture in hand (other jaw sets, optional risers) or
 split one part into several bodies. The wizard's parts list removes parts
@@ -205,7 +207,7 @@ load: it shows it as its own entry. `upMismatch` compares up with each holding's
 more than 1 degree apart, the editor warns, with a one-click "Use the jaw tops' direction". The
 wizard's up already comes from the jaw-top datum (`buildWorkholding`), so its templates agree.
 
-### Chucks and collets on the lathe
+### Chucks and collets, on lathes and mills
 
 A chuck holding (`HoldingKind::Chuck`, format version 3) grips a bar on its diameter, centred on
 an axis: `axis` is a datum on the spindle axis, `faceA` a jaw's gripping face (its distance from
@@ -217,13 +219,27 @@ length above the stock's bottom end, and the face A jaw towards the setup's rota
 The members close through the same opening functions as vises (`travelsForOpening` with the
 gripping face's member as the driver).
 
+Nothing in a chuck or collet is particular to the lathe: on a mill it stands on the table, a
+fixture plate or a zero-point receiver (its mount, the back of the chuck, snaps onto the machine
+as a vise's does), and holds the stock standing up along WCS Z, the axis the mill's spindle works
+along. The wizard says so, and names the axis datum "Chuck axis" ("Collet axis"; templates of
+earlier versions keep "Spindle axis", which holdings name). A collet chuck needs no set of
+collets: it grips stock from its smallest diameter to its largest (`minDiameter`,
+`maxDiameter`: an ER40 chuck, 3 to 26 mm, with whichever collet fits), and the collet in the
+model stays as modelled, neither resized nor swapped. The jaws close on
+the stock where it is held (`posedForSetup`): its width and middle over the grip length from its
+bottom end (the stock's mesh clipped to that slab), not its largest, so a stepped stock (from a
+model) is gripped on its step. On a lathe, stock from an earlier setup is what that setup left
+(DL-0044); elsewhere, the stock as the setup defines it.
+
 The wizard groups the clicked jaw parts by their angle about the axis (within 10 degrees: a
 master jaw and its top jaw are one jaw), makes each group a member moving radially outward
 through its centre, and links every jaw to the one with the gripping face at ratio 1, so 3-, 4-
 and 6-jaw chucks (any number from two) close together. A round gripping face (soft jaws bored to
 size, a collet's bore) is picked at a point on it at its radius. A collet has no members: its
-bore is the opening, and `gripRange` says how much smaller a bar it still grips; a bar outside
-that range is refused with the range.
+bore places its axis, and stock outside its diameters is refused with them. An earlier draft of
+version 4 gave a collet a `grip_range` instead (stock up to that much smaller than its bore as
+modelled); such a template is read as the bore less the range to the bore.
 
 Turning keeps clear of what turns with the spindle. `latheBodies` turns each colliding body of
 the setup's fixtures and workholding into the area it sweeps about the spindle axis in the lathe
@@ -289,7 +305,8 @@ None.
   diameters, every jaw closing by the same amount, the bar centred with the jaw front the grip
   length up, a typed grip length and opening, too large a bar, the gripping face on the body and
   one jaw alone refused); the collet gripping its bore and a bar 0.4 mm smaller, refusing bars
-  outside its range; the generated templates' files and JSON. The shaft held in the chuck
+  outside its range, and an ER collet chuck gripping stock from 3 to 25 mm, larger than its
+  collet as modelled; an earlier draft's grip range read as diameters; the generated templates' files and JSON. The shaft held in the chuck
   (`chuck_project.ocam`) generates every turning operation clear of the jaws and simulates with no
   contact; gripped deeper, roughing and finishing stop in front of the jaws and say so, and
   parting off into them is refused, naming the jaw. The revolved area of a jaw block and the

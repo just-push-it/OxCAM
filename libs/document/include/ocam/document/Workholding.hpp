@@ -311,8 +311,8 @@ enum class FixtureType {
     SelfCentringVise, ///< Two jaws moving apart symmetrically.
     Dovetail,         ///< Flanks holding a tenon; one may move.
     Seat,             ///< A face the stock sits on (a plate, a custom fixture).
-    Chuck,            ///< Jaws (3, 4, 6 or any number) moving together on a bar's diameter.
-    Collet,           ///< A bore gripping bars a little smaller than itself.
+    Chuck,            ///< Jaws (3, 4, 6 or any number) moving together on round stock.
+    Collet,           ///< A bore gripping round stock a little smaller than itself.
 };
 
 /// A face, edge or vertex clicked on a part (or, with `onFace`, a point clicked on a face).
@@ -342,13 +342,14 @@ struct WorkholdingAnswers {
     /// stock sits on. Chuck and collet: the front of the jaws or collet (or the step the bar's end
     /// sits against).
     std::optional<WorkholdingPick> top;
-    std::optional<WorkholdingPick> axis;  ///< Chuck and collet: a round face on the spindle axis.
+    std::optional<WorkholdingPick> axis;  ///< Chuck and collet: a round face on their axis.
     std::optional<WorkholdingPick> xEdge; ///< Seat: the stock's X along this edge (else X).
     std::optional<WorkholdingPick> mount; ///< What it stands on; unset = its bottom centre.
-    double minOpening = 0.0; ///< Vises: the jaws' range; dovetail: the tenon's; chuck: diameters.
+    /// Vises: the jaws' range; dovetail: the tenon's; chuck and collet: the stock diameters
+    /// gripped.
+    double minOpening = 0.0;
     double maxOpening = 150.0;
     double gripDepth = 5.0;             ///< Vises; chuck and collet: the grip length.
-    double gripRange = 0.5;             ///< Collet: how much smaller than its bore it grips.
     double tenonDepth = 5.0;            ///< Dovetail.
     std::array<int, 3> anchor{1, 1, 0}; ///< Seat: the stock's point on it (StockHolding::anchor).
 };
