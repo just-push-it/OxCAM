@@ -30,8 +30,9 @@
 #include <signal.h>
 #include <unistd.h>
 #if defined(__APPLE__)
-#include <libproc.h>
-#include <sys/proc_info.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
+#include <sys/types.h>
 #endif
 
 #include <cerrno>
@@ -156,13 +157,17 @@ long long processStarted(long long pid) {
     }
     return 0;
 #elif defined(__APPLE__)
-    proc_bsdinfo info{};
-    if (proc_pidinfo(static_cast<int>(pid), PROC_PIDTBSDINFO, 0, &info, PROC_PIDTBSDINFO_SIZE) !=
-        PROC_PIDTBSDINFO_SIZE) {
+    // The kernel's process list, which any user may read (proc_pidinfo refuses another user's
+    // processes, launchd's among them).
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(pid)};
+    kinfo_proc info{};
+    size_t size = sizeof(info);
+    if (sysctl(mib, 4, &info, &size, nullptr, 0) != 0 || size == 0) {
         return 0;
     }
-    return static_cast<long long>(info.pbi_start_tvsec) * 1000000 +
-           static_cast<long long>(info.pbi_start_tvusec);
+    const timeval& started = info.kp_proc.p_starttime;
+    return static_cast<long long>(started.tv_sec) * 1000000 +
+           static_cast<long long>(started.tv_usec);
 #else
     return 0;
 #endif

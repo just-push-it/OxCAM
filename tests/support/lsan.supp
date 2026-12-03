@@ -12,3 +12,7 @@ leak:libX11.so
 leak:libxcb.so
 leak:libfontconfig.so
 leak:libEGL_mesa.so
+# OpenCASCADE's OpenGL frame buffers: blocks its constructor and Init allocate are not freed
+# with it (about 20 KB a render, inside OpenCASCADE; render's own view and viewer are freed).
+leak:OpenGl_FrameBuffer::OpenGl_FrameBuffer
+leak:OpenGl_FrameBuffer::Init
