@@ -30,6 +30,7 @@
 #include <map>
 #include <numbers>
 #include <set>
+#include <tuple>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -1051,7 +1052,7 @@ TEST_CASE("the setup wizard's chuck grips a bar, its jaws together",
                       ContainsSubstring("every jaw"));
 }
 
-TEST_CASE("the setup wizard's collet grips bars a little smaller than its bore",
+TEST_CASE("the setup wizard's collet chuck grips stock from its smallest diameter to its largest",
           "[document][workholding][wizard][chuck]") {
     using namespace fixtures::collet;
     const Imported in = importParts("collet_assembly.step");
@@ -1061,25 +1062,48 @@ TEST_CASE("the setup wizard's collet grips bars a little smaller than its bore",
     a.axis = roundFace(in, 1, kBore / 2);
     a.faceA = roundFace(in, 1, kBore / 2); // the bore: a point on it at its radius
     a.top = in.face(1, plane(Vec3::UnitZ()));
-    a.gripRange = kGripRange;
+    a.minOpening = kMinStock;
+    a.maxOpening = kMaxStock;
     a.gripDepth = kGripLength;
     const WorkholdingTemplate w = buildWorkholding(a, in.package.workholding.parts, in.modelFn());
     CHECK(w.validate().empty());
     CHECK(w.members.empty());
     const StockHolding& h = w.holdings.front();
+    CHECK(h.minDiameter == kMinStock);
+    CHECK(h.maxDiameter == kMaxStock);
     CHECK_THAT(holdingOpening(w, h, {}), WithinAbs(kBore, 1e-6));
     CHECK_FALSE(openingRange(w, h));
     SetupWorkholding placement;
     placement.templateId = w.id;
     for (const double d : {20.0, 19.6}) {
         const WorkholdingPose pose = poseWorkholding(w, placement, bar(d));
-        CHECK_THAT(pose.opening, WithinAbs(kBore, 1e-6));
+        CHECK_THAT(pose.opening, WithinAbs(d, 1e-6));
         CHECK(near(pose.templateToWcs * Vec3(0, 0, kFront), Vec3(0, 0, -105 + kGripLength)));
     }
     CHECK_THROWS_WITH(poseWorkholding(w, placement, bar(19.4)),
                       StartsWith("the collet can't hold \u00d819.400 mm"));
     CHECK_THROWS_WITH(poseWorkholding(w, placement, bar(20.2)),
                       StartsWith("the collet can't hold \u00d820.200 mm"));
+
+    // An ER collet chuck: any of its collets, so stock larger than the collet as modelled. The
+    // collet is not resized.
+    WorkholdingAnswers er = a;
+    er.minOpening = 3;
+    er.maxOpening = 26;
+    const WorkholdingTemplate erChuck =
+        buildWorkholding(er, in.package.workholding.parts, in.modelFn());
+    for (const double d : {3.0, 25.0}) {
+        const WorkholdingPose pose = poseWorkholding(erChuck, placement, bar(d));
+        CHECK_THAT(pose.opening, WithinAbs(d, 1e-6));
+        CHECK(pose.warnings.empty());
+        CHECK(near(pose.templateToWcs * Vec3(0, 0, kFront), Vec3(0, 0, -105 + kGripLength)));
+    }
+    CHECK_THROWS_WITH(poseWorkholding(erChuck, placement, bar(27)),
+                      StartsWith("the collet can't hold \u00d827.000 mm: it holds \u00d83.000"));
+    // The largest diameter must be larger than the smallest.
+    er.maxOpening = 3;
+    REQUIRE_FALSE(missingAnswers(er).empty());
+    CHECK_THAT(missingAnswers(er).front(), ContainsSubstring("largest diameter"));
 }
 
 TEST_CASE("chuck templates: files and JSON", "[document][workholding][chuck]") {
@@ -1091,6 +1115,24 @@ TEST_CASE("chuck templates: files and JSON", "[document][workholding][chuck]") {
         CHECK(j.at("version") == kWorkholdingVersion);
         CHECK(j.at("holdings").at(0).at("kind") == "chuck");
         CHECK(workholdingFromJson(j, file) == w);
+    }
+    // An earlier draft gave a collet a grip range below its bore as modelled.
+    {
+        const WorkholdingTemplate collet = fixture("collet.ocamhold").workholding;
+        Json j = toJson(collet);
+        Json& h = j.at("holdings").at(0);
+        h.erase("min_diameter");
+        h.erase("max_diameter");
+        h["grip_range"] = 0.5;
+        const WorkholdingTemplate read = workholdingFromJson(j, "draft");
+        CHECK_THAT(read.holdings.front().minDiameter,
+                   WithinAbs(fixtures::collet::kBore - 0.5, 1e-6));
+        CHECK_THAT(read.holdings.front().maxDiameter, WithinAbs(fixtures::collet::kBore, 1e-6));
+        // No grip range either: its bore exactly.
+        h.erase("grip_range");
+        const WorkholdingTemplate bore = workholdingFromJson(j, "draft");
+        CHECK_THAT(bore.holdings.front().minDiameter, WithinAbs(fixtures::collet::kBore, 1e-6));
+        CHECK_THAT(bore.holdings.front().maxDiameter, WithinAbs(fixtures::collet::kBore, 1e-6));
     }
     // A holding without its axis is reported.
     WorkholdingTemplate w = fixture("chuck.ocamhold").workholding;
@@ -1758,5 +1800,85 @@ TEST_CASE("turning keeps clear of the chuck", "[document][workholding][chuck]") 
             CHECK_THROWS_WITH(generateToolpath(doc, deep, op, cancel, progress),
                               ContainsSubstring("comes within") && ContainsSubstring("Jaw"));
         }
+    }
+}
+
+TEST_CASE("soft jaws grip the stock over the depth bored", "[document][workholding][jaws]") {
+    JawSetup f;
+    CancelToken cancel;
+    NullProgress progress;
+    // The bored part upside down: its Ø30 shoulder (20 long) at the bottom, its Ø40 body above.
+    const Uuid stockId =
+        ::ocam::test::edit(f.doc).importModel(kFixtures / "bored.step", cancel, progress);
+    ::ocam::test::edit(f.doc).modify("Stock", [&](Project& p) {
+        Setup& s = *p.findSetup(f.setupId);
+        s.wcs.origin = Vec3::Zero();
+        s.wcs.zAxis = -Vec3::UnitZ();
+        s.wcs.xAxis = Vec3::UnitX();
+        s.stock = Stock{};
+        s.stock.kind = StockKind::Model;
+        s.stock.model = stockId;
+    });
+    using fixtures::bored::kOuterDiameter;
+    using fixtures::bored::kShoulderDiameter;
+    // The chuck's grip length (15) is not what is in soft jaws: the bore's depth is, less how far
+    // the stock stands out from its floor.
+    for (const auto& [depth, standOut, diameter] :
+         {std::tuple{12.0, 0.0, kShoulderDiameter}, std::tuple{30.0, 0.0, kOuterDiameter},
+          std::tuple{30.0, 15.0, kShoulderDiameter}}) {
+        INFO(depth << " deep, standing " << standOut << " out");
+        f.choose([&](SetupWorkholding& w) {
+            w.jawSet = f.softId;
+            w.stopOffset = standOut;
+            w.softBore = SoftBore{std::nullopt, 0.0, depth, 30.0};
+        });
+        const auto p = setupWorkholdingPose(f.doc, f.setup());
+        REQUIRE(p);
+        REQUIRE(p->jaws);
+        REQUIRE(p->jaws->boreDiameter);
+        CHECK_THAT(*p->jaws->boreDiameter, WithinAbs(diameter, 0.02));
+    }
+}
+
+TEST_CASE("a chuck on a mill grips the stock where it is held", "[document][workholding][chuck]") {
+    using namespace fixtures::chuck;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc = Document::open(kFixtures / "chuck_project.ocam");
+    // The bored part as the stock, upside down in the WCS: its Ø30 shoulder (20 long) at the
+    // bottom, in the jaws, and its Ø40 body above (Z -40..0).
+    const Uuid stockId =
+        ::ocam::test::edit(doc).importModel(kFixtures / "bored.step", cancel, progress);
+    const auto hold = [&](const char* machine, std::optional<double> grip) {
+        ::ocam::test::edit(doc).modify("Hold it", [&](Project& p) {
+            Setup& s = p.setups.front();
+            s.machine = machine;
+            s.wcs.origin = Vec3::Zero();
+            s.wcs.zAxis = -Vec3::UnitZ();
+            s.wcs.xAxis = Vec3::UnitX();
+            s.stock = Stock{};
+            s.stock.kind = StockKind::Model;
+            s.stock.model = stockId;
+            s.workholding->gripDepth = grip;
+        });
+        const auto pose = setupWorkholdingPose(doc, doc.project().setups.front());
+        REQUIRE(pose);
+        return *pose;
+    };
+    using fixtures::bored::kLength;
+    // The stock model's mesh is within 0.01 mm of its surface.
+    constexpr double kMesh = 0.02;
+    for (const char* machine : {"generic-3axis-vmc", "generic-2axis-lathe"}) {
+        INFO(machine);
+        // 15 mm in the jaws: on the shoulder, not on the body's Ø40; on the axis, standing up.
+        const WorkholdingPose pose = hold(machine, std::nullopt);
+        CHECK_THAT(pose.opening, WithinAbs(fixtures::bored::kShoulderDiameter, kMesh));
+        CHECK(near(pose.templateToWcs * Vec3(0, 0, kJawFront), Vec3(0, 0, -kLength + kGripLength),
+                   kMesh));
+        CHECK(near(pose.templateToWcs.linear() * Vec3::UnitZ(), Vec3::UnitZ()));
+        // 30 mm in: past the shoulder, on the body.
+        const WorkholdingPose deep = hold(machine, 30.0);
+        CHECK_THAT(deep.opening, WithinAbs(fixtures::bored::kOuterDiameter, kMesh));
+        CHECK(near(deep.templateToWcs * Vec3(0, 0, kJawFront), Vec3(0, 0, -kLength + 30.0), kMesh));
     }
 }

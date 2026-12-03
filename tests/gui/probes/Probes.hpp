@@ -353,6 +353,9 @@ public:
     void resetFrameCount();
     /// The trail's length in millimetres (0: all of the operation).
     void setTrailLengthMm(double mm);
+    /// The ray spacing of the next simulation in millimetres (0: automatic), not saved in the
+    /// settings as the field saves it.
+    void setResolutionMm(double mm);
     /// How far the simulation running has got, 0 to 1 (0 when none runs).
     double simulationProgress() const;
     bool hasSimulation() const;

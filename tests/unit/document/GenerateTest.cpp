@@ -807,8 +807,10 @@ TEST_CASE("3D operations on the dome fixture", "[document][generate][3d]") {
             f.generate(f.addOperation("waterline3d", {}, Json::object(), testing::stepDown(2.0)));
         CHECK(wl.warnings.empty());
         CHECK(wl.moves.size() > 50);
-        const auto rough =
-            f.generate(f.addOperation("zlevel_rough", {}, Json::object(), testing::stepDown(4.0)));
+        // No fine levels, as on the dome fixtures: slow on the dome; a strategies test covers
+        // them.
+        const auto rough = f.generate(f.addOperation(
+            "zlevel_rough", {}, Json{{"fine_step_down", 0.0}}, testing::stepDown(4.0)));
         CHECK(rough.moves.size() > 50);
     }
 }

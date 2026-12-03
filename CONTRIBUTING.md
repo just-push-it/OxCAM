@@ -81,7 +81,7 @@ vendor's feature or product.
   environment variables or public methods only tests call. GUI checks go in `tests/gui`
   (`oxcam-gui-test`), and what they need inside a window goes in a friend probe in
   `tests/gui/probes`. Helpers only tests use go in `tests/support`. Developer diagnostics go
-  behind the `OCAM_DEV_TRACES` CMake option. The `release.*` tests check the programs for it.
+  behind the `OCAM_DEV_TRACES` CMake option. Review keeps it out; no test scans for it.
 - A change users will notice adds a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md).
   The start hub shows each version's section as "What's new", and the release notes come from
   it ([README.md](README.md#releasing)).

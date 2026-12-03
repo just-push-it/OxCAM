@@ -225,6 +225,11 @@ values are generic starting points, so always check your tool vendor's data.
 
 Library layering is enforced at configure time by [cmake/ModuleGraph.cmake](cmake/ModuleGraph.cmake).
 
+## Community
+
+Questions, ideas and show-and-tell: join the official
+[OxCAM Discord server](https://discord.gg/kUUKaJesYF).
+
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Every commit needs a DCO `Signed-off-by` line,

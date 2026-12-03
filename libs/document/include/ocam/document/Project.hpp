@@ -273,9 +273,10 @@ struct StockHolding {
     std::string axis;       ///< Chuck: the spindle axis (a datum on it, along it).
     double gripDepth = 5.0; ///< Jaws: how far the stock reaches below the jaw tops; chuck: into
                             ///< the jaws behind the seat [mm].
-    /// Chuck whose faces no member moves (a collet): how much smaller than its bore a bar may be
-    /// and still be gripped [mm].
-    double gripRange = 0.0;
+    /// Chuck whose faces no member moves (a collet chuck): the smallest and largest stock
+    /// diameters it grips, with any of its collets [mm]. The collet as modelled is not resized.
+    double minDiameter = 0.0;
+    double maxDiameter = 0.0;
     double depth = 5.0; ///< Dovetail: the tenon's height below the shoulder [mm].
     /// Dovetail: the tenon's width at the shoulder it is made for [mm]; 0 = the flanks as
     /// modelled.

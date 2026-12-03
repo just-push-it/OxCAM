@@ -121,7 +121,8 @@ enum HoldingColumn {
     kGrip,
     kDepth,
     kTenon,
-    kGripRange,
+    kMinDiameter,
+    kMaxDiameter,
     kAnchor
 };
 
@@ -236,7 +237,8 @@ void WorkholdingLibraryDialog::buildUi() {
         trialSize_[k]->setValue(sizeValues[k]);
         trialSize_[k]->setSuffix(QStringLiteral(" mm"));
         trialSize_[k]->setToolTip(tr(sizeTips[k]));
-        openingLayout->addWidget(new QLabel(tr(sizes[k])));
+        trialLabel_[k] = new QLabel(tr(sizes[k]));
+        openingLayout->addWidget(trialLabel_[k]);
         openingLayout->addWidget(trialSize_[k]);
     }
     previewLayout->addWidget(openingBar_);
@@ -292,9 +294,6 @@ void WorkholdingLibraryDialog::buildUi() {
                           "it onto the machine): its base's bottom, a zero-point pin"));
     identityForm->addRow(tr("Name"), name_);
     identityForm->addRow(tr("Description"), description_);
-    summary_ = new QLabel;
-    summary_->setWordWrap(true);
-    identityForm->addRow(tr("What it is"), summary_);
     rangeRow_ = new QWidget;
     auto* rangeLayout = new QHBoxLayout(rangeRow_);
     rangeLayout->setContentsMargins(0, 0, 0, 0);
@@ -307,7 +306,8 @@ void WorkholdingLibraryDialog::buildUi() {
     rangeLayout->addWidget(new QLabel(tr("to")));
     rangeLayout->addWidget(maxOpening_);
     rangeLayout->addStretch(1);
-    identityForm->addRow(tr("Opening range"), rangeRow_);
+    rangeLabel_ = new QLabel(tr("Opening range"));
+    identityForm->addRow(rangeLabel_, rangeRow_);
     gripDepth_ = number(0, 1e4);
     gripDepth_->setSuffix(QStringLiteral(" mm"));
     gripDepth_->setToolTip(tr("How far the stock reaches below the jaw tops (setups can change "
@@ -464,15 +464,15 @@ void WorkholdingLibraryDialog::buildUi() {
            "direction and its X along the X datum's. <b>Chuck</b>: a bar centred on the axis "
            "datum, gripped on its diameter by face A (its distance from the axis the radius "
            "gripped), its end the grip depth behind the seat (the front of the jaws); with no "
-           "member moving face A (a collet), bars up to the grip range smaller. In a setup the "
-           "members close on the stock and the workholding is placed around it."));
+           "member moving face A (a collet chuck), stock from the collet min to max diameter. In a "
+           "setup the members close on the stock and the workholding is placed around it."));
     holdingsHelp->setWordWrap(true);
     holdingsLayout->addWidget(holdingsHelp);
-    holdings_ = new QTableWidget(0, 12);
-    holdings_->setHorizontalHeaderLabels({tr("Holding"), tr("Kind"), tr("Face A"), tr("Face B"),
-                                          tr("Seat / tops"), tr("X datum"), tr("Axis"),
-                                          tr("Grip depth"), tr("Tenon depth"), tr("Tenon width"),
-                                          tr("Grip range"), tr("Stock point")});
+    holdings_ = new QTableWidget(0, 13);
+    holdings_->setHorizontalHeaderLabels(
+        {tr("Holding"), tr("Kind"), tr("Face A"), tr("Face B"), tr("Seat / tops"), tr("X datum"),
+         tr("Axis"), tr("Grip depth"), tr("Tenon depth"), tr("Tenon width"), tr("Collet min Ø"),
+         tr("Collet max Ø"), tr("Stock point")});
     holdings_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     holdings_->verticalHeader()->hide();
     holdings_->setMinimumHeight(110);
@@ -1154,51 +1154,34 @@ void WorkholdingLibraryDialog::refreshSimple() {
     const document::WorkholdingTemplate w = editedPackage().workholding;
     const bool wasLoading = loading_;
     loading_ = true;
-    QString summary;
     std::optional<std::pair<double, double>> range;
     const document::StockHolding* h = w.holdings.empty() ? nullptr : &w.holdings.front();
-    if (!h) {
-        summary = w.parts.empty() ? tr("No parts yet: start with New from STEP.")
-                                  : tr("Not set up yet: run the wizard, or set it up by hand "
-                                       "under Advanced.");
-    } else {
+    if (h) {
         try {
             range = h->kind == HoldingKind::Seat ? std::nullopt : document::openingRange(w, *h);
         } catch (const Error&) {
             range.reset();
         }
-        const int linked = static_cast<int>(std::count_if(
-            w.members.begin(), w.members.end(), [](const auto& m) { return !m.linkedTo.empty(); }));
-        switch (h->kind) {
-        case HoldingKind::Jaws:
-            summary = linked > 0 ? tr("A self-centring vise: the jaws move together.")
-                      : range    ? tr("A vise: one jaw moves.")
-                                 : tr("Jaws that do not move.");
-            break;
-        case HoldingKind::Dovetail:
-            summary = range ? tr("A dovetail fixture: one flank moves to clamp the tenon.")
-                            : tr("A dovetail fixture with fixed flanks.");
-            break;
-        case HoldingKind::Seat:
-            summary = tr("A seat: the stock sits on '%1'.").arg(qs(h->seat));
-            break;
-        case HoldingKind::Chuck:
-            summary =
-                range
-                    ? tr("A chuck: its %1 jaws grip the bar together.").arg(std::max(1, linked + 1))
-                    : tr("A collet: it grips bars up to %1 mm smaller than its bore.")
-                          .arg(h->gripRange, 0, 'f', 3);
-            break;
-        }
-        if (w.holdings.size() > 1) {
-            summary += tr(" %1 stock holdings (the setup chooses one).").arg(w.holdings.size());
-        }
     }
-    summary_->setText(summary);
-    rangeRow_->setEnabled(range.has_value());
-    if (range) {
-        minOpening_->setValue(range->first);
-        maxOpening_->setValue(range->second);
+    // A chuck grips round stock: a diameter and a length along its axis.
+    const bool round = h && h->kind == HoldingKind::Chuck;
+    rangeLabel_->setText(round ? tr("Diameters gripped") : tr("Opening range"));
+    trialLabel_[0]->setText(round ? tr("Diameter") : tr("Width"));
+    trialSize_[0]->setToolTip(round ? tr("The diameter the jaws close on")
+                                    : tr("Across the jaws, from one clamping face to the other"));
+    trialLabel_[1]->setVisible(!round);
+    trialSize_[1]->setVisible(!round);
+    trialLabel_[2]->setText(round ? tr("Length") : tr("Height"));
+    trialSize_[2]->setToolTip(round ? tr("From the stock's end in the jaws to its front")
+                                    : tr("From the stock's bottom to its top"));
+    // A collet chuck's range is its stock diameters, not its members' travel.
+    const bool collet = h && h->kind == HoldingKind::Chuck && !range;
+    const std::optional<std::pair<double, double>> shown =
+        collet ? std::optional(std::pair{h->minDiameter, h->maxDiameter}) : range;
+    rangeRow_->setEnabled(shown.has_value());
+    if (shown) {
+        minOpening_->setValue(shown->first);
+        maxOpening_->setValue(shown->second);
     }
     gripDepth_->setEnabled(h && (h->kind == HoldingKind::Jaws || h->kind == HoldingKind::Chuck));
     if (h) {
@@ -1230,6 +1213,24 @@ void WorkholdingLibraryDialog::openingRangeEdited() {
     }
     document::WorkholdingTemplate w = editedPackage().workholding;
     if (w.holdings.empty() || !(maxOpening_->value() > minOpening_->value())) {
+        return;
+    }
+    bool collet = false;
+    try {
+        const StockHolding& h = w.holdings.front();
+        collet = h.kind == HoldingKind::Chuck && !document::openingRange(w, h);
+    } catch (const Error&) {
+    }
+    if (collet) {
+        // A collet chuck: the diameters are the holding's (its table is what is saved).
+        {
+            const QSignalBlocker block(holdings_);
+            holdings_->setItem(0, kMinDiameter, numberItem(minOpening_->value()));
+            holdings_->setItem(0, kMaxDiameter, numberItem(maxOpening_->value()));
+        }
+        markDirty();
+        refreshSimple();
+        updatePreview(); // a trial stock in or out of the new range
         return;
     }
     try {
@@ -1886,7 +1887,8 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
     holdings_->setItem(r, kGrip, numberItem(h.gripDepth));
     holdings_->setItem(r, kDepth, numberItem(h.depth));
     holdings_->setItem(r, kTenon, numberItem(h.tenonWidth));
-    holdings_->setItem(r, kGripRange, numberItem(h.gripRange));
+    holdings_->setItem(r, kMinDiameter, numberItem(h.minDiameter));
+    holdings_->setItem(r, kMaxDiameter, numberItem(h.maxDiameter));
     auto* anchor = new QComboBox;
     for (int z = 0; z < 3; ++z) {
         for (int y = 0; y < 3; ++y) {
@@ -1920,7 +1922,8 @@ std::vector<StockHolding> WorkholdingLibraryDialog::editedHoldings() const {
         h.depth = cellNumber(holdings_, r, kDepth);
         h.tenonWidth = cellNumber(holdings_, r, kTenon);
         h.axis = comboText(holdings_, r, kAxis);
-        h.gripRange = cellNumber(holdings_, r, kGripRange);
+        h.minDiameter = cellNumber(holdings_, r, kMinDiameter);
+        h.maxDiameter = cellNumber(holdings_, r, kMaxDiameter);
         if (const auto* anchor =
                 qobject_cast<const QComboBox*>(holdings_->cellWidget(r, kAnchor))) {
             const int i = anchor->currentData().toInt();
@@ -2158,25 +2161,17 @@ void WorkholdingLibraryDialog::updatePreview() {
     if (trial_->isChecked() && !w.holdings.empty()) {
         document::SetupWorkholding placement;
         placement.templateId = w.id;
-        const geom3d::Aabb3 stock{Vec3(0, 0, -trialSize_[2]->value()),
+        // A chuck's stock is round, standing along its axis.
+        const bool round = w.holdings.front().kind == HoldingKind::Chuck;
+        const double r = trialSize_[0]->value() / 2.0;
+        const geom3d::Aabb3 stock =
+            round ? geom3d::Aabb3{Vec3(-r, -r, -trialSize_[2]->value()), Vec3(r, r, 0)}
+                  : geom3d::Aabb3{Vec3(0, 0, -trialSize_[2]->value()),
                                   Vec3(trialSize_[0]->value(), trialSize_[1]->value(), 0)};
         try {
             const document::WorkholdingPose pose = document::poseWorkholding(w, placement, stock);
             travel = pose.travel;
-            const Transform3 toTemplate = pose.templateToWcs.inverse();
-            Vec3 c[8];
-            for (int i = 0; i < 8; ++i) {
-                c[i] = toTemplate * Vec3((i & 1) ? stock.max.x() : stock.min.x(),
-                                         (i & 2) ? stock.max.y() : stock.min.y(),
-                                         (i & 4) ? stock.max.z() : stock.min.z());
-            }
-            for (int i = 0; i < 8; ++i) {
-                for (const int bit : {1, 2, 4}) {
-                    if (!(i & bit)) {
-                        stockEdges.emplace_back(c[i], c[i | bit]);
-                    }
-                }
-            }
+            stockEdges = trialStockOutline(stock, round, pose.templateToWcs.inverse());
             if (w.holdings.front().kind != HoldingKind::Seat) {
                 openingValue_->setText(tr("%1 mm").arg(pose.opening, 0, 'f', 1));
             }

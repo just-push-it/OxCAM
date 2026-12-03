@@ -270,7 +270,7 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
 
 **Headless: `oxcam-cli mcp`**, an MCP server over stdio, in the program users already have.
 There is no separate `oxcam-mcp`: one program means one thing to install and configure, one
-set of `release.*` checks, and no second copy of the CLI's argument handling. It keeps
+set of checks, and no second copy of the CLI's argument handling. It keeps
 documents open in memory, so an agent works the way a user does: open, edit, undo,
 look, save. Tools (a small fixed set; the command schemas come from `describe_command`, so the
 list stays short as commands grow):

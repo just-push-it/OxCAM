@@ -117,8 +117,10 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // tools included) machine only the holes selected, and refuse with none (no longer every hole
 // that fits, nor a live tool on the spindle's axis); 30: drilling, tapping, boring and thread
 // milling go down to their Bottom height, per hole (their depths of earlier versions migrate to
-// it); a tap's breakthrough applies only with the Bottom at each hole's bottom
-inline constexpr int kToolpathRevision = 30;
+// it); a tap's breakthrough applies only with the Bottom at each hole's bottom; 31: a chuck or
+// collet (on a mill as on a lathe) closes on the stock's width over its grip length, not its
+// largest, and toolpaths keep clear of it where it then stands
+inline constexpr int kToolpathRevision = 31;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
