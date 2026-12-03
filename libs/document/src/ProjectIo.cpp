@@ -912,6 +912,28 @@ void adoptOutlineSides(Project& p) {
     }
 }
 
+// Drilling, tapping and boring on a lathe chose what turns with "drive": "spindle" (the default)
+// or "live". It is the Live tool flag now, on for "live" only, so each operation turns as before.
+void adoptLiveTool(Project& p) {
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            if (!op.parameters.is_object()) {
+                continue;
+            }
+            const auto it = op.parameters.find("drive");
+            if (it == op.parameters.end()) {
+                continue;
+            }
+            const bool live = it->is_string() && it->get<std::string>() == "live";
+            op.parameters.erase(it);
+            const std::string key(strategies::kLiveToolKey);
+            if (live && !op.parameters.contains(key)) {
+                op.parameters[key] = true;
+            }
+        }
+    }
+}
+
 // The front clearing (`zlevel_fronts`) and medial-axis (`zlevel_medial`) roughing types were
 // trials beside `zlevel_rough`; the medial-axis method is `zlevel_rough` now (DL-0031). Their
 // operations become `zlevel_rough`, and the traced clearing's "clearing" choice (an
@@ -1129,6 +1151,7 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
         adoptExplicitFeeds(p, doc);
         adoptToolLengths(p);
         adoptOutlineSides(p);
+        adoptLiveTool(p);
         return p;
     } catch (const Json::exception& e) {
         throw Error(ErrorCode::Parse, fmt::format("{}: {}", sourceName, e.what()));

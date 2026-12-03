@@ -159,15 +159,17 @@ add_test(NAME gui.threadmill_external_panel
             --screenshot-window ${PROJECT_BINARY_DIR}/threadmill_external_panel.png)
 set_tests_properties(gui.threadmill_external_part_way gui.threadmill_external_all
     gui.threadmill_external_panel PROPERTIES LABELS gui TIMEOUT 300)
-# The operation's page: Tool drive, the live tool's speed; set to the spindle it is refused.
+# The operation's page: Live tool on Cutting, the live tool's speed; with it cleared (the spindle)
+# it is refused.
 add_test(NAME gui.lathe_live_panel
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/live_project.ocam --select-operation 2
+            --expect-params live_tool@cutting --expect-no-params drive
             --screenshot-window ${PROJECT_BINARY_DIR}/lathe_live_panel.png)
 add_test(NAME gui.lathe_live_panel_spindle
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/live_project.ocam --select-operation 3
-            --panel-tab settings --set-choice drive=spindle
+            --panel-tab cutting --set-flag live_tool=off
             --screenshot-window ${PROJECT_BINARY_DIR}/lathe_live_panel_spindle.png)
 add_test(NAME gui.lathe_setup_turret
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings

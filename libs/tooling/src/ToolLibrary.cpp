@@ -83,6 +83,9 @@ struct Writer {
         if (t.unit == LengthUnit::Inch) {
             j["units"] = "in";
         }
+        if (t.live) {
+            j["live"] = true;
+        }
         if (isTurningTool(t.type)) {
             const TurningInsert& in = t.insert;
             j["insert"] = {{"shape", in.shape},
@@ -232,6 +235,7 @@ struct Reader {
         t.insertUrl = j.value("insert_url", "");
         t.stickout = len(j, "stickout");
         t.unit = parseLengthUnit(j.value("units", "mm")).value_or(LengthUnit::Millimeter);
+        t.live = j.value("live", false);
         if (j.contains("holder")) {
             t.holderId = parseUuid(j.at("holder"));
         }

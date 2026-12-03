@@ -771,9 +771,10 @@ struct LiveFixture {
     void machine(const char* id) {
         doc.modify("machine", [&](Project& p) { p.setups.front().machine = id; });
     }
-    void drive(std::size_t k, const char* value) {
-        doc.modify("drive",
-                   [&](Project& p) { p.setups.front().operations[k].parameters["drive"] = value; });
+    void live(std::size_t k, bool value) {
+        doc.modify("live tool", [&](Project& p) {
+            p.setups.front().operations[k].parameters["live_tool"] = value;
+        });
     }
 };
 
@@ -815,17 +816,17 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
             op.orientation.reset();
             op.geometry = {ShapeRef{}};
         });
-        f.drive(kCross, "spindle");
-        CHECK_THROWS_WITH(f.generate(kCross), ContainsSubstring("Tool drive"));
+        f.live(kCross, false);
+        CHECK_THROWS_WITH(f.generate(kCross), ContainsSubstring("Live tool"));
         // A tool orientation with the spindle too.
         LiveFixture g;
-        g.drive(kCross, "spindle");
-        CHECK_THROWS_WITH(g.generate(kCross), ContainsSubstring("Tool drive"));
+        g.live(kCross, false);
+        CHECK_THROWS_WITH(g.generate(kCross), ContainsSubstring("Live tool"));
     }
     SECTION("a machine without live tooling refuses it, and says what to do") {
         f.machine("generic-2axis-lathe");
         CHECK_THROWS_WITH(f.generate(kBolts), ContainsSubstring("no live tooling"));
-        CHECK_THROWS_WITH(f.generate(kBolts), ContainsSubstring("Tool drive"));
+        CHECK_THROWS_WITH(f.generate(kBolts), ContainsSubstring("Live tool"));
     }
     SECTION("without a Y axis what crosses the part's axis still goes, by C alone") {
         f.machine("generic-lathe-live");
@@ -859,7 +860,7 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
             op.type = "tap";
             op.toolId = tap.id;
             op.presetId = tap.presets.front().id;
-            op.parameters = Json{{"drive", "live"}};
+            op.parameters = Json{{"live_tool", true}};
             op.heights = defaultHeights(op);
             p.setups.front().operations.push_back(op);
         });
@@ -883,7 +884,7 @@ TEST_CASE("the spindle drills on its axis; a live tool only the holes selected",
     centre.mill.diameter = 10.0;
     centre.mill.shankDiameter = 10.0;
     centre.presets = {tooling::defaultPreset(centre)};
-    const auto onAxis = [&](LiveFixture& g, const char* drive) {
+    const auto onAxis = [&](LiveFixture& g, bool live) {
         g.doc.modify("hole", [&](Project& p) {
             p.tools.tools.push_back(centre);
             Operation op;
@@ -891,7 +892,7 @@ TEST_CASE("the spindle drills on its axis; a live tool only the holes selected",
             op.type = "drill";
             op.toolId = centre.id;
             op.presetId = centre.presets.front().id;
-            op.parameters = Json{{"drive", drive}};
+            op.parameters = Json{{"live_tool", live}};
             op.heights = defaultHeights(op);
             op.heights.bottom = document::testing::belowHoleTop(10.0);
             p.setups.front().operations.push_back(op);
@@ -899,12 +900,12 @@ TEST_CASE("the spindle drills on its axis; a live tool only the holes selected",
     };
     SECTION("a live tool with nothing selected is refused, as on a mill: not on the axis") {
         LiveFixture g;
-        onAxis(g, "live");
+        onAxis(g, true);
         CHECK_THROWS_WITH(g.generate(5), "No holes selected: pick hole faces in the Geometry tab");
     }
     SECTION("the spindle drills on its axis, with nothing to select") {
         LiveFixture g;
-        onAxis(g, "spindle");
+        onAxis(g, false);
         const toolpath::Toolpath tp = g.generate(5);
         CHECK_FALSE(tp.live);
         for (const auto& m : tp.moves) {
@@ -979,7 +980,7 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
                 op.type = "tap";
                 op.toolId = tap.id;
                 op.presetId = tap.presets.front().id;
-                op.parameters = Json{{"drive", "live"}};
+                op.parameters = Json{{"live_tool", true}};
                 op.geometry.clear();
                 p.setups.front().operations.push_back(op);
             }

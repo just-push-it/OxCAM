@@ -14,6 +14,7 @@
 #include <ocam/tooling/TurningHolder.hpp>
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -542,6 +543,14 @@ void ToolLibraryDialog::buildUi() {
     form_->addRow(QString(), holderNote_);
     form_->addRow(tr("Stickout"), stickout_);
     form_->addRow(tr("Gauge length"), gauge_);
+    live_ = new QCheckBox(tr("Live tool"));
+    live_->setObjectName(QStringLiteral("toolLive"));
+    live_->setToolTip(tr("On a lathe: a driven tool in the turret, turning itself while the part "
+                         "stands still. Drilling, tapping and boring operations start with their "
+                         "Live tool checked when they take this tool; each operation can change "
+                         "it. Changing it here leaves operations that already have the tool as "
+                         "they are."));
+    form_->addRow(QString(), live_);
     form_->addRow(tr("Material"), material_);
     form_->addRow(tr("Coating"), coating_);
     form_->addRow(tr("Vendor"), vendor_);
@@ -647,6 +656,7 @@ void ToolLibraryDialog::buildUi() {
         connect(spin, &QDoubleSpinBox::valueChanged, this, &ToolLibraryDialog::commitEditor);
     }
     connect(stickout_, &QDoubleSpinBox::valueChanged, this, &ToolLibraryDialog::commitEditor);
+    connect(live_, &QCheckBox::toggled, this, &ToolLibraryDialog::commitEditor);
     connect(gauge_, &QDoubleSpinBox::valueChanged, this, &ToolLibraryDialog::commitGauge);
     for (auto* combo : {type_, holder_, hand_, unit_, insertShape_, locking_}) {
         connect(combo, &QComboBox::currentIndexChanged, this, &ToolLibraryDialog::commitEditor);
@@ -849,6 +859,7 @@ void ToolLibraryDialog::loadEditor() {
     locking_->setCurrentIndex(locking_->findData(static_cast<int>(in.locking)));
     refreshHolderCombo();
     stickout_->setValue(t->stickout / f);
+    live_->setChecked(t->live);
     loading_ = false;
 
     updateFieldVisibility();
@@ -947,6 +958,8 @@ void ToolLibraryDialog::updateFieldVisibility() {
     // Turning tools sit in their holder by their insert: no stickout or gauge length.
     form_->setRowVisible(stickout_, !turning);
     form_->setRowVisible(gauge_, !turning);
+    // Turning tools stand still; a probe or a bar puller cuts nothing.
+    form_->setRowVisible(live_, !turning && !probe && !puller);
     // What an ISO holder gives is shown, not edited here.
     const tooling::Holder* holder = t->holderId ? lib_.findHolder(*t->holderId) : nullptr;
     const bool byHolder = holder && holder->iso && t->type == ToolType::TurningInsert;
@@ -1017,6 +1030,7 @@ void ToolLibraryDialog::commitEditor() {
     t->insertPartNumber = ss(insertPartNumber_->text());
     t->insertUrl = ss(insertUrl_->text());
     t->comment = ss(comment_->text());
+    t->live = live_->isChecked() && !tooling::isTurningTool(t->type);
     tooling::MillGeometry& g = t->mill;
     g.diameter = lengths_["diameter"]->value() * f;
     g.cornerRadius = lengths_["cornerRadius"]->value() * f;

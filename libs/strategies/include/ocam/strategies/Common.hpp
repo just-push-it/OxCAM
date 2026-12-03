@@ -143,6 +143,10 @@ struct StrategyInfo {
 /// flag is on; then in levels a step down apart (stepDownOf, presetStepDown).
 inline constexpr std::string_view kMultipleStepDownsKey = "multiple_step_downs";
 
+/// Drilling, tapping and boring on a lathe: a live tool turns (on), or the spindle turns the part
+/// (off).
+inline constexpr std::string_view kLiveToolKey = "live_tool";
+
 const std::vector<StrategyInfo>& strategies();
 const StrategyInfo* findStrategy(std::string_view id);
 

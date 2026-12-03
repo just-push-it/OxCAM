@@ -1578,6 +1578,7 @@ void MainWindow::addOperation(const QString& type, const QString& name) {
     op.type = type.toStdString();
     op.name = name.toStdString();
     const auto& tools = doc_->project().tools.tools;
+    const tooling::Tool* tool = nullptr;
     if (!tools.empty() && op.type != "spindle_transfer") { // a transfer has no tool (ADR-0007)
         using tooling::ToolType;
         // Probing operations take probes, and nothing else does (DL-0090).
@@ -1659,16 +1660,17 @@ void MainWindow::addOperation(const QString& type, const QString& name) {
             });
         }
         if (it != tools.end()) {
-            op.toolId = it->id;
-            if (!it->presets.empty()) {
-                op.presetId = it->presets.front().id; // until another is chosen
-            }
+            tool = &*it;
         }
     }
     // The user's own starting values for this type (Edit > Preferences > Operation Defaults).
     const Json defaults = operationDefaults(op.type);
     for (const auto& [key, value] : defaults.items()) {
         op.parameters[key] = value;
+    }
+    // Its first preset until another is chosen, and its Live tool.
+    if (tool) {
+        document::assignTool(op, *tool);
     }
     // Its heights as they are measured, not "default" (0.2" above the stock, and so on).
     op.heights = document::defaultHeights(op);
@@ -1924,12 +1926,9 @@ void MainWindow::openToolLibraryWindow(bool project,
                                  if (!t || !PropertyPanel::toolSuitsOperation(op->type, *t)) {
                                      continue;
                                  }
-                                 op->toolId = t->id;
-                                 op->presetId.reset();
-                                 // The tool's first preset until another is chosen.
-                                 if (!t->presets.empty()) {
-                                     op->presetId = t->presets.front().id;
-                                 }
+                                 // The tool's first preset until another is chosen, and
+                                 // its Live tool.
+                                 document::assignTool(*op, *t);
                                  chosen = QString::fromStdString(t->name);
                                  break;
                              }

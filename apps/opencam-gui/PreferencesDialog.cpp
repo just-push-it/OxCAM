@@ -610,6 +610,9 @@ void PreferencesDialog::rebuildDefaultsPage() {
     };
     const Json shown = defaultsFor(type);
     for (const strategies::ParamDef& def : info->params) {
+        if (def.key == strategies::kLiveToolKey) {
+            continue; // the operation takes it from its tool (document::assignTool)
+        }
         const std::string key = def.key;
         const bool set = defaultsFor(type).contains(key);
         auto* label = new QLabel(trStrategy(def.label));

@@ -1092,8 +1092,8 @@ void detail::applyLimits(const Machine& machine, SolveResult& result) {
     if (out.live) {
         if (!machine.liveTooling) {
             result.errors.push_back(
-                fmt::format("machine '{}' has no live tooling: set the operation's Tool drive to "
-                            "Spindle, or choose a machine with it in the setup",
+                fmt::format("machine '{}' has no live tooling: uncheck the operation's Live "
+                            "tool, or choose a machine with it in the setup",
                             machine.name));
         } else if (out.spindleSpeed > machine.liveMaxSpindle) {
             result.errors.push_back(fmt::format(

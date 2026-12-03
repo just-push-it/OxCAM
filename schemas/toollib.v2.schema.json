@@ -53,6 +53,10 @@
           "$ref": "#/definitions/length"
         },
         "units": { "enum": ["mm", "in"] },
+        "live": {
+          "description": "Lathes: a driven tool, turning itself while the part stands still. Drilling, tapping and boring operations that take the tool start with it as their Live tool. Absent: false.",
+          "type": "boolean"
+        },
         "presets": { "type": "array", "items": { "$ref": "#/definitions/preset" } }
       },
       "additionalProperties": false

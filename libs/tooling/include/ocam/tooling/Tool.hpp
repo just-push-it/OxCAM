@@ -219,6 +219,9 @@ struct Tool {
     /// Rotating tools: from the holder's face to the tool tip [mm]; 0 = the overall length.
     /// With the holder it gives the assembly's gauge length (gaugeLength()).
     double stickout = 0.0;
+    /// Lathes: a driven tool in the turret, turning itself while the part stands still. A hole
+    /// operation that takes this tool takes it as its Live tool (document::assignTool).
+    bool live = false;
     /// Unit the tool is described in (display and entry only; values are stored in mm).
     LengthUnit unit = LengthUnit::Millimeter;
     std::vector<CuttingPreset> presets;

@@ -3,6 +3,7 @@
 
 #include "TestProject.hpp"
 
+#include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/Stock.hpp>
@@ -224,6 +225,65 @@ TEST_CASE("project JSON round-trip is exact and deterministic", "[document][io]"
     const Project back = projectFromJson(doc);
     CHECK(back == p);
     CHECK(dumpJson(toJson(back)) == dumpJson(doc));
+}
+
+TEST_CASE("an operation takes its tool's Live tool", "[document][project][live]") {
+    Project p = testing::sampleProject();
+    Operation& drill = p.setups[1].operations[0];
+    REQUIRE(drill.type == "drill");
+    tooling::Tool live = p.tools.tools[1];
+    live.id = Uuid::generate();
+    live.live = true;
+    live.presets = {tooling::defaultPreset(live)};
+    const tooling::Tool& still = p.tools.tools[1];
+    REQUIRE_FALSE(still.live);
+
+    // A new operation, or another tool: the tool's value, its first preset.
+    assignTool(drill, live);
+    CHECK(drill.toolId == live.id);
+    CHECK(drill.parameters.at("live_tool") == true);
+    CHECK(drill.presetId == live.presets.front().id);
+    CHECK(liveDrive(drill));
+    assignTool(drill, still);
+    CHECK(drill.parameters.at("live_tool") == false);
+    CHECK_FALSE(liveDrive(drill));
+    // The operation's own choice stands until it takes a tool again.
+    drill.parameters["live_tool"] = true;
+    CHECK(liveDrive(drill));
+    // Operations without the setting get none: a pocket's tool always turns.
+    Operation& pocket = p.setups[0].operations[1];
+    assignTool(pocket, live);
+    CHECK_FALSE(pocket.parameters.contains("live_tool"));
+}
+
+TEST_CASE("older files' Tool drive becomes Live tool", "[document][io][live]") {
+    for (const int version : {1, 2}) {
+        CAPTURE(version);
+        Project p = testing::sampleProject();
+        Operation spindle = p.setups[1].operations[0];
+        spindle.id = Uuid::generate();
+        Operation unset = spindle;
+        unset.id = Uuid::generate();
+        p.setups[1].operations.push_back(spindle);
+        p.setups[1].operations.push_back(unset);
+        Json doc = toJson(p);
+        doc["version"] = version;
+        Json& ops = doc.at("setups").at(1).at("operations");
+        ops.at(0)["parameters"]["drive"] = "live";
+        ops.at(1)["parameters"]["drive"] = "spindle";
+        const Project back = projectFromJson(doc);
+        const auto& read = back.setups[1].operations;
+        // A live tool stays one; the spindle, and no setting at all, stay the spindle.
+        CHECK(read.at(0).parameters.at("live_tool") == true);
+        CHECK(liveDrive(read.at(0)));
+        for (const Operation& op : read) {
+            CHECK_FALSE(op.parameters.contains("drive"));
+        }
+        CHECK_FALSE(read.at(1).parameters.contains("live_tool"));
+        CHECK_FALSE(liveDrive(read.at(1)));
+        CHECK_FALSE(read.at(2).parameters.contains("live_tool"));
+        CHECK_FALSE(liveDrive(read.at(2)));
+    }
 }
 
 TEST_CASE("older files' step parameters become preset overrides", "[document][io]") {

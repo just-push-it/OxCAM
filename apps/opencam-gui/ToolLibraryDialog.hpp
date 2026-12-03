@@ -21,6 +21,7 @@
 #include <optional>
 #include <utility>
 
+class QCheckBox;
 class QComboBox;
 class QDialogButtonBox;
 class QDoubleSpinBox;
@@ -187,6 +188,7 @@ private:
     QComboBox* locking_ = nullptr;
     QDoubleSpinBox* stickout_ = nullptr;
     QDoubleSpinBox* gauge_ = nullptr;
+    QCheckBox* live_ = nullptr;
     QLineEdit* filterText_ = nullptr;
     QComboBox* filterType_ = nullptr;
     LengthSpinBox* filterMin_ = nullptr;
