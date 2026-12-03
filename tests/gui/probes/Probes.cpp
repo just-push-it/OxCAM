@@ -169,7 +169,7 @@ int OcctViewProbe::hoverAt(const QPoint& position) {
 }
 
 bool OcctViewProbe::simulationShown() const {
-    return v_.scene_ && v_.scene_->simulationActive();
+    return v_.simulating_;
 }
 
 bool OcctViewProbe::showsModel(const Uuid& id) const {

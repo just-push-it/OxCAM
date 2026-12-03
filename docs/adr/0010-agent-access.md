@@ -338,20 +338,30 @@ is missing.
 
 As built (phase 3): `render`'s arguments are the same in `oxcam-cli render`, the MCP tool and
 Python's `Document.render`: `setup`, `view` (`iso`, `top`, `bottom`, `front`, `back`, `left`,
-`right`, as the setup's machine stands), `width` and `height` (16 to 4096 pixels, default
-1200 x 800), `part`, `stock` and `fixtures` (each on by default), `toolpaths` (`all`, `none` or
-an operation, drawn emphasized) and `simulation` (`{operation, move, tool}`: the simulated stock
-after `move` moves of the operation, with the tool there). The MCP tool returns the picture as
-PNG image content after the envelope and writes it to `path` when given. Where there is no
-display (Linux without X), or the OpenGL driver cannot draw offscreen, `render` refuses with
-the error code `NoDisplay` or `NoOpenGL` (exit code 2; `oxcam.RenderUnavailable` in Python),
-and macOS answers `Unsupported` until it has an offscreen window; nothing crashes. The view
-cube in the GUI's corner is the window's, not the scene's, and is not drawn. The view is framed
-as the GUI frames a project it opens: on the models, stock and WCS, with the toolpaths drawn
-after (they may run past the edges); with none of those shown, on what is. The picture is the
-one the GUI's 3D view shows on the same computer: where the OpenGL driver draws the GUI's
-shaded solids as wireframe (as on the Linux test machine under Xvfb), `render` does too. EGL without X is not done
-yet: run `render` under `xvfb-run` on a server.
+`right`, as the setup's machine stands), `width` and `height` (16 to 4096 pixels, default 1200 x
+800), `part`, `stock` and `fixtures` (each on by default), `toolpaths` (`all`, `none` or an
+enabled operation, drawn emphasized; `none` by default with a simulation, as in the GUI's
+simulation) and `simulation` (`{operation, move, tool}`: the simulated stock after `move` moves
+of the operation, with the tool there; a move past the last shows the last, with a warning, and
+`stock` does not hide it). The MCP tool returns the picture as PNG image content after the
+envelope and writes it to `path` when given. Where there is no display (Linux without X), or the
+OpenGL driver cannot draw offscreen, `render` refuses with the error code `NoDisplay` or
+`NoOpenGL` (only the display, the OpenGL driver and reading the picture back give those: a scene
+that cannot be drawn is an error of its own; exit code 2; `oxcam.RenderUnavailable` in Python),
+and macOS answers `Unsupported` until it has an offscreen window; nothing crashes. The view cube
+in the GUI's corner is the window's, not the scene's, and is not drawn. The view is framed as
+the GUI frames a project it opens: on the models, stock and WCS, with the toolpaths drawn after
+(they may run past the edges); with none of those shown, on what is. The picture is the one the
+GUI's 3D view shows on the same computer: where the OpenGL driver draws the GUI's shaded solids
+as wireframe (as on the Linux test machine under Xvfb), `render` does too. EGL without X is not
+done yet: run `render` under `xvfb-run` on a server. On Linux, `oxcam-cli` and the Python module
+link OpenGL and X11 (`libGL.so.1`, `libX11.so.6`) for `render`, so they need those libraries to
+load at all, as the GUI does; loading them only for `render` is left for later. The GUI's 3D
+view builds its scene with the same `projectScene` and turns its camera with the same
+`lookFromWorld`. `cmake/CheckOcctIncludes.cmake` (the `modulegraph.occt_includes` test) checks
+that only `cad` and `view` include OpenCASCADE, and `view` only the visualisation packages: its
+link list alone cannot, since `view` gets the modelling toolkits through `cad` and every
+OpenCASCADE header is in one directory.
 
 ### 6. Rules
 

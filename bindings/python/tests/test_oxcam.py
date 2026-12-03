@@ -3,7 +3,10 @@
 """Smoke tests of the Python bindings: python test_oxcam.py <fixture dir> <data dir>."""
 
 import os
+import struct
 import sys
+import tempfile
+import zlib
 
 import oxcam
 
@@ -12,6 +15,52 @@ def check(condition, message):
     if not condition:
         raise AssertionError(message)
     print("ok:", message)
+
+
+def png_pixels(png):
+    """Width, height and RGB rows of an 8-bit RGB PNG, as render writes it."""
+    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise AssertionError("not a PNG")
+    at, idat, width, height = 8, b"", 0, 0
+    while at < len(png):
+        length, kind = struct.unpack(">I4s", png[at:at + 8])
+        body = png[at + 8:at + 8 + length]
+        if kind == b"IHDR":
+            width, height, depth, colour = struct.unpack(">IIBB", body[:10])
+            if depth != 8 or colour != 2:
+                raise AssertionError("not an 8-bit RGB PNG")
+        elif kind == b"IDAT":
+            idat += body
+        at += 12 + length
+    raw, stride, rows, prev = zlib.decompress(idat), width * 3, [], bytearray(width * 3)
+    for y in range(height):
+        kind, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - 3] if i >= 3 else 0
+            b = prev[i]
+            c = prev[i - 3] if i >= 3 else 0
+            if kind == 1:
+                line[i] = (line[i] + a) & 0xFF
+            elif kind == 2:
+                line[i] = (line[i] + b) & 0xFF
+            elif kind == 3:
+                line[i] = (line[i] + (a + b) // 2) & 0xFF
+            elif kind == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 0xFF
+        rows.append(line)
+        prev = line
+    return width, height, rows
+
+
+def drawn_percent(rows):
+    """Percent of pixels unlike their row's background (its left edge), as oxcam-png-check."""
+    drawn = total = 0
+    for row in rows:
+        for x in range(0, len(row), 3):
+            drawn += max(abs(row[x + k] - row[k]) for k in range(3)) > 8
+            total += 1
+    return 100.0 * drawn / total
 
 
 def main(fixtures, data):
@@ -40,19 +89,29 @@ def main(fixtures, data):
     haas = doc.post(post="haas-classic-mill")
     check(haas.startswith("%\nO0") and "M30" in haas, "the Haas-style post by id")
 
-    # A picture of the project, without a window.
-    try:
-        png = doc.render(width=320, height=200, view="top", toolpaths="Pocket")
-    except oxcam.RenderUnavailable as e:
-        check(e.code in ("NoDisplay", "NoOpenGL", "Unsupported"), f"render unavailable: {e.code}")
-    else:
-        check(png.startswith(b"\x89PNG\r\n\x1a\n") and len(png) > 1000, "render gives a PNG")
+    # A picture of the project, without a window. Where render must work (a CI job with a
+    # display), being unavailable fails the test.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "top.png")
         try:
-            doc.render(view="sideways")
-        except oxcam.Error as e:
-            check("view" in str(e), "render refuses an unknown view")
+            png = doc.render(path=path, width=320, height=200, view="top", toolpaths="Pocket")
+        except oxcam.RenderUnavailable as e:
+            check(e.code in ("NoDisplay", "NoOpenGL", "Unsupported"), f"render unavailable: {e.code}")
+            if os.environ.get("OXCAM_TEST_REQUIRE_RENDER") == "1":
+                raise AssertionError(f"render must work here: {e.code}: {e}")
+            check(not os.path.exists(path), "an unavailable render writes nothing")
         else:
-            raise AssertionError("render drew an unknown view")
+            width, height, rows = png_pixels(png)
+            check((width, height) == (320, 200), "render gives a 320 x 200 PNG")
+            check(drawn_percent(rows) > 1.0, "the picture is not blank")
+            with open(path, "rb") as f:
+                check(f.read() == png, "render writes the same picture to path")
+            try:
+                doc.render(view="sideways")
+            except oxcam.Error as e:
+                check("view" in str(e), "render refuses an unknown view")
+            else:
+                raise AssertionError("render drew an unknown view")
 
     # What a post receives.
     program = doc.nc_program()
@@ -61,7 +120,6 @@ def main(fixtures, data):
           "NC program dict, version 7")
 
     # A JavaScript post file with an option.
-    import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "stop-post.js")
         with open(path, "w", encoding="utf-8") as f:
@@ -133,7 +191,6 @@ export default class extends FanucMill {
     check(plate.undo()["undone"] == "two edits", "a batch is one undo step")
     plate.redo()
     check("G83" in plate.post(), "the edited project posts")
-    import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "plate.ocam")
         plate.save(path)

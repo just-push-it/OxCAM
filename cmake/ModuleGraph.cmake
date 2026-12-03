@@ -33,6 +33,20 @@ set(OCAM_OCCT_ALLOWED cad view)
 # view draws: only OpenCASCADE's visualisation toolkits and the ones they need for shapes. The
 # B-rep modelling (import, topology, booleans, picking geometry) stays in cad.
 set(OCAM_OCCT_VIEW_TOOLKITS TKernel TKMath TKG3d TKBRep TKService TKV3d TKOpenGl)
+# view gets the modelling toolkits through cad, and every OpenCASCADE header is in one include
+# directory, so the link list alone does not keep the modelling out of view: the packages of
+# the toolkits above are the only OpenCASCADE headers it may include (Package_Class.hxx, or
+# gp_*.hxx). cmake/CheckOcctIncludes.cmake checks it, and that no other library includes
+# OpenCASCADE (the modulegraph.occt_includes test).
+set(OCAM_OCCT_VIEW_PACKAGES
+    # TKernel, TKMath
+    Standard NCollection TCollection TColStd Message Quantity OSD gp TColgp Bnd Precision
+    # TKG3d, TKBRep
+    Geom Poly TopoDS TopAbs TopLoc
+    # TKService, TKOpenGl
+    Aspect Graphic3d Image Font Xw WNT OpenGl
+    # TKV3d
+    V3d AIS Prs3d PrsMgr SelectMgr Select3D StdSelect StdPrs)
 set(OCAM_QT_PATTERN "^Qt[56]?::")
 
 # ocam_check_module_deps(<module> <dep>...)

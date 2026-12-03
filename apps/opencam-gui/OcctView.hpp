@@ -172,6 +172,7 @@ private:
     occ::handle<V3d_View> view_;
     /// The scene (made with the viewer); context_ is its context.
     std::unique_ptr<view::Scene> scene_;
+    bool simulating_ = false; ///< The scene shows a simulation.
     occ::handle<AIS_InteractiveContext> context_;
     occ::handle<Aspect_NeutralWindow> window_;
     ViewColors colors_;

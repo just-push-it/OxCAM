@@ -237,8 +237,8 @@ if(OCAM_BUILD_TESTS)
     add_test(NAME cli.mcp_render
         COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
                 -DCLI=$<TARGET_FILE:oxcam-cli> -DPNG_CHECK=$<TARGET_FILE:oxcam-png-check>
-                -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam
-                -DWORK_DIR=${PROJECT_BINARY_DIR}/mcp-render
+                -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam -DOPERATION=Pocket
+                -DWORK_DIR=${PROJECT_BINARY_DIR}/mcp-render -DREQUIRED=${OCAM_TESTS_REQUIRE_RENDER}
                 -P ${PROJECT_SOURCE_DIR}/tests/cmake/McpRender.cmake)
     set_tests_properties(cli.mcp_render PROPERTIES
         PASS_REGULAR_EXPRESSION "MCP render: checked"
@@ -250,7 +250,7 @@ if(OCAM_BUILD_TESTS)
         COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
                 -DCLI=$<TARGET_FILE:oxcam-cli> -DPNG_CHECK=$<TARGET_FILE:oxcam-png-check>
                 -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam -DOPERATION=Pocket
-                -DWORK_DIR=${PROJECT_BINARY_DIR}/render
+                -DWORK_DIR=${PROJECT_BINARY_DIR}/render -DREQUIRED=${OCAM_TESTS_REQUIRE_RENDER}
                 -P ${PROJECT_SOURCE_DIR}/tests/cmake/Render.cmake)
     set_tests_properties(cli.render PROPERTIES
         PASS_REGULAR_EXPRESSION "render: checked"
@@ -266,6 +266,28 @@ if(OCAM_BUILD_TESTS)
         set_tests_properties(cli.render_no_display PROPERTIES
             PASS_REGULAR_EXPRESSION "\"code\": \"NoDisplay\".*\"exit_code\": 2"
             LABELS cli)
+        add_test(NAME cli.mcp_render_no_display
+            COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY
+                    ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
+                    -DCLI=$<TARGET_FILE:oxcam-cli> -DPNG_CHECK=$<TARGET_FILE:oxcam-png-check>
+                    -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam -DOPERATION=Pocket
+                    -DWORK_DIR=${PROJECT_BINARY_DIR}/mcp-render-no-display -DEXPECT=NoDisplay
+                    -P ${PROJECT_SOURCE_DIR}/tests/cmake/McpRender.cmake)
+        set_tests_properties(cli.mcp_render_no_display PROPERTIES
+            PASS_REGULAR_EXPRESSION "MCP render: refused with NoDisplay"
+            LABELS cli)
+        # A display whose X server has no OpenGL (GLX): NoOpenGL, by name, not a crash.
+        find_program(OCAM_XVFB_RUN xvfb-run)
+        if(OCAM_XVFB_RUN)
+            add_test(NAME cli.render_no_opengl
+                COMMAND ${OCAM_XVFB_RUN} -a -s "-extension GLX"
+                        $<TARGET_FILE:oxcam-capped-run> $<TARGET_FILE:oxcam-cli> --json render
+                        ${OCAM_FIXTURE_DIR}/sample_project.ocam
+                        -o ${PROJECT_BINARY_DIR}/render-no-opengl.png)
+            set_tests_properties(cli.render_no_opengl PROPERTIES
+                PASS_REGULAR_EXPRESSION "\"code\": \"NoOpenGL\".*\"exit_code\": 2"
+                LABELS cli)
+        endif()
     endif()
 
     # An agent's project from a STEP file to G-code, through the CLI and through MCP alone.

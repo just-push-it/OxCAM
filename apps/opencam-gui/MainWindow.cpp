@@ -37,6 +37,7 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Version.hpp>
 #include <ocam/strategies/Common.hpp>
+#include <ocam/view/ProjectScene.hpp>
 
 #include <QActionGroup>
 #include <QApplication>
@@ -941,106 +942,26 @@ void MainWindow::refresh() {
 }
 
 void MainWindow::refreshView() {
-    const auto setupId = currentSetupId();
-    const document::Setup* setup = setupId ? doc_->project().findSetup(*setupId) : nullptr;
-    // Fixtures show with the current setup only (each setup holds the part its own way).
-    std::set<Uuid> fixtures;
-    for (const auto& s : doc_->project().setups) {
-        fixtures.insert(s.fixtures.begin(), s.fixtures.end());
+    // The scene render() draws too (libs/view): a model's page shows every model, to place it
+    // against any other (DL-0096), and the triad shows the selected operation's tool axis.
+    view::ProjectSceneOptions options;
+    options.setup = currentSetupId();
+    const Selection selected = tree_->selection();
+    options.allModels = selected.kind == Selection::Kind::Model;
+    if (selected.kind == Selection::Kind::Operation) {
+        options.operation = selected.id;
     }
-    // The setup's stock model shows as its stock, other setups' stock models not at all. A
-    // model's page shows every model, to place it against any other (DL-0096).
-    const bool modelPage = tree_->selection().kind == Selection::Kind::Model;
-    std::optional<Uuid> stockModel;
-    if (setup) {
-        if (const auto stock = doc_->stockShape(setup->id)) {
-            stockModel = stock->model;
-        }
-    }
-    std::vector<OcctView::ViewModel> models;
-    for (const auto& entry : doc_->project().models) {
-        const bool fixture = fixtures.contains(entry.id);
-        if (!modelPage && fixture &&
-            !(setup && std::find(setup->fixtures.begin(), setup->fixtures.end(), entry.id) !=
-                           setup->fixtures.end())) {
-            continue;
-        }
-        const bool anyStock = document::isStockModel(doc_->project(), entry.id);
-        if (!modelPage && anyStock && stockModel != entry.id) {
-            continue;
-        }
-        if (const cad::Model* m = doc_->model(entry.id)) {
-            OcctView::ViewModel shown{entry.id, *m, entry.placement.toParent(), fixture};
-            shown.stock = stockModel == entry.id || (modelPage && anyStock);
-            models.push_back(std::move(shown));
-        }
-    }
-    // The current setup's vise, placed around its stock (pickable only for a WCS origin on it:
-    // its parts are no project models).
-    if (setup) {
-        try {
-            // Stock beyond its reach: the jaws as far as they go, in red (the setup page says why).
-            if (const auto pose = document::shownWorkholdingPose(*doc_, *setup)) {
-                const Transform3 wcsToProject = setup->wcs.toParent();
-                for (const document::PosedPart& body : pose->parts) {
-                    if (!body.shown) {
-                        continue;
-                    }
-                    if (const cad::Model* m = document::posedPartModel(*doc_, body)) {
-                        models.push_back({body.id, *m, wcsToProject * body.toWcs, true,
-                                          workholdingPickable_,
-                                          body.outOfReach ? std::optional<std::uint32_t>(0xD03A2Fu)
-                                                          : std::nullopt});
-                    }
-                }
-            }
-        } catch (const Error&) {
-            // the setup page says why the vise cannot be placed
-        }
-        try {
-            for (const document::LatheSupport& support : document::latheSupports(*doc_, *setup)) {
-                models.push_back({support.id, support.model, setup->wcs.toParent(), true, false});
-            }
-        } catch (const Error&) {
-            // the simulation and the toolpaths say why
-        }
-    }
-    view_->setModels(models);
+    options.workholdingPickable = workholdingPickable_;
+    const view::ProjectScene scene = view::projectScene(*doc_, options);
+    const document::Setup* setup =
+        options.setup ? doc_->project().findSetup(*options.setup) : nullptr;
+    view_->setModels(scene.models);
     simPanel_->setCurrentSetup(setup ? std::optional(setup->id) : std::nullopt);
-    view_->setStock(setup ? doc_->stockShape(setup->id) : std::nullopt);
-    // The triad shows the tool axis: the selected operation's own orientation, else the WCS.
-    std::optional<document::Frame> triad;
-    if (setup) {
-        triad = setup->wcs;
-        const Selection selected = tree_->selection();
-        const document::Operation* op = selected.kind == Selection::Kind::Operation
-                                            ? doc_->project().findOperation(selected.id)
-                                            : nullptr;
-        if (op && op->orientation) {
-            try {
-                triad = document::operationSetup(*setup, *op).wcs;
-            } catch (const Error&) {
-                // an invalid orientation shows the setup's WCS
-            }
-        }
-    }
-    view_->setWcs(triad);
+    view_->setStock(scene.stock);
+    view_->setWcs(scene.wcs);
     // Standard views and the view cube follow the current setup's WCS, and how its machine stands
-    // (DL-0077): a lathe's spindle across the view, a mill's or a vertical lathe's Z up. Another
-    // machine's standing turns the view to it.
-    Mat3 frame = Mat3::Identity();
-    Mat3 standing = Mat3::Identity();
-    if (setup) {
-        try {
-            frame = setup->wcs.normalized().toParent().linear();
-        } catch (const Error&) {
-            // an invalid WCS keeps the project axes
-        }
-        if (const machine::Machine* m = document::findMachineFor(doc_->project(), *setup)) {
-            standing = m->standing().worldAxes();
-        }
-    }
-    if (view_->setReferenceFrame(frame, standing)) {
+    // (DL-0077). Another machine's standing turns the view to it.
+    if (view_->setReferenceFrame(scene.frame, scene.standing)) {
         view_->snapView(V3d_XposYnegZpos);
     }
     view_->setDisplayUnit(doc_->project().displayUnit);

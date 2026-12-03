@@ -32,9 +32,11 @@ add_test(NAME gui.render_as_screenshot
             -DGUI_TEST=$<TARGET_FILE:oxcam-gui-test>
             -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam -DOPERATION=Pocket
             -DWORK_DIR=${PROJECT_BINARY_DIR}/render-as-screenshot
+            -DREQUIRED=${OCAM_TESTS_REQUIRE_RENDER}
             -P ${PROJECT_SOURCE_DIR}/tests/cmake/Render.cmake)
 set_tests_properties(gui.render_as_screenshot PROPERTIES
     PASS_REGULAR_EXPRESSION "render: checked"
+    SKIP_REGULAR_EXPRESSION "render skipped"
     LABELS gui TIMEOUT 300)
 add_test(NAME gui.smoke_test_simulation
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam

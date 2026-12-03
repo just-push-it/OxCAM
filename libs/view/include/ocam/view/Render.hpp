@@ -32,12 +32,14 @@ struct RenderOptions {
     bool stock = true;    ///< The setup's stock.
     bool fixtures = true; ///< Fixtures and workholding.
     enum class Toolpaths { None, All, Operation };
-    /// The toolpaths of the setup's enabled operations, of one operation (drawn emphasized), or
-    /// none.
+    /// The toolpaths of the setup's enabled operations, of one enabled operation (drawn
+    /// emphasized), or none. renderOptionsFromJson makes none the default with a simulation, as
+    /// the GUI's simulation shows it.
     Toolpaths toolpaths = Toolpaths::All;
     std::optional<Uuid> operation; ///< With Toolpaths::Operation.
     /// The simulated stock at a playback position instead of the stock: after `move` moves of
-    /// `operation` (all of them when unset), with the tool where it is then.
+    /// `operation` (all of them when unset; past the last, the last with a warning), with the
+    /// tool where it is then. `stock` does not hide it.
     struct Simulation {
         Uuid operation;
         std::optional<std::size_t> move;

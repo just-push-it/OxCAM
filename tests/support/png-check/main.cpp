@@ -5,9 +5,12 @@
 // Prints what the render tests check, one "name: value" per line:
 //   size: <width> x <height>
 //   colours: <distinct colours>
-//   drawn: <fraction of pixels unlike their row's background (the left edge's colour)>
+//   drawn: <percent of pixels unlike their row's background (the left edge's colour)>%
 //   difference: <mean absolute difference per channel, 0..255> (with --compare; pictures of
 //               the same size; a square in the lower left left out, where the GUI's view cube is)
+//   differing: <percent of those pixels off by more than 32 in a channel>%
+// oxcam-png-check --decode-base64 <in.txt> <out.png> writes the bytes base64 text holds (an MCP
+// image's data).
 // Exit code 0, or 1 with a message when a file is not an 8-bit RGB or RGBA PNG. A binary PPM
 // (P6) reads too: OpenCASCADE saves the GUI's screenshots as one where it has no PNG writer.
 
@@ -165,9 +168,62 @@ Image readImage(const std::string& path) {
     return image;
 }
 
+/// The bytes of base64 text (whitespace skipped); throws on anything else.
+std::vector<std::uint8_t> decodeBase64(const std::string& text) {
+    static const std::string alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::vector<std::uint8_t> bytes;
+    std::uint32_t bits = 0;
+    int count = 0;
+    for (const char c : text) {
+        if (std::isspace(static_cast<unsigned char>(c))) {
+            continue;
+        }
+        if (c == '=') {
+            break;
+        }
+        const std::size_t value = alphabet.find(c);
+        if (value == std::string::npos) {
+            throw std::runtime_error("not base64 text");
+        }
+        bits = ((bits << 6) | static_cast<std::uint32_t>(value)) & 0xFFFFFFu;
+        count += 6;
+        if (count >= 8) {
+            count -= 8;
+            bytes.push_back(static_cast<std::uint8_t>((bits >> count) & 0xFF));
+        }
+    }
+    return bytes;
+}
+
+int decodeFile(const std::string& in, const std::string& out) {
+    std::ifstream input(in, std::ios::binary);
+    if (!input) {
+        throw std::runtime_error("cannot read " + in);
+    }
+    const std::string text((std::istreambuf_iterator<char>(input)),
+                           std::istreambuf_iterator<char>());
+    const std::vector<std::uint8_t> bytes = decodeBase64(text);
+    std::ofstream output(out, std::ios::binary);
+    output.write(reinterpret_cast<const char*>(bytes.data()),
+                 static_cast<std::streamsize>(bytes.size()));
+    if (!output) {
+        throw std::runtime_error("cannot write " + out);
+    }
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string(argv[1]) == "--decode-base64") {
+        try {
+            return decodeFile(argv[2], argv[3]);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "%s\n", e.what());
+            return 1;
+        }
+    }
     if (argc < 2) {
         std::fprintf(stderr, "usage: oxcam-png-check <a.png> [--compare <b.png>] "
                              "[--ignore-lower-left <pixels>]\n");
@@ -201,8 +257,8 @@ int main(int argc, char** argv) {
         }
         std::printf("size: %d x %d\n", a.width, a.height);
         std::printf("colours: %zu\n", colours.size());
-        std::printf("drawn: %.4f\n",
-                    static_cast<double>(drawn) / (static_cast<double>(a.width) * a.height));
+        std::printf("drawn: %.2f%%\n",
+                    100.0 * static_cast<double>(drawn) / (static_cast<double>(a.width) * a.height));
         if (!other.empty()) {
             const Image b = readImage(other);
             if (b.width != a.width || b.height != a.height) {
@@ -211,18 +267,28 @@ int main(int argc, char** argv) {
             }
             double sum = 0.0;
             std::size_t count = 0;
+            std::size_t pixels = 0;
+            std::size_t differing = 0;
             for (int y = 0; y < a.height; ++y) {
                 for (int x = 0; x < a.width; ++x) {
                     if (x < ignore && y >= a.height - ignore) {
                         continue;
                     }
+                    int far = 0;
                     for (int k = 0; k < 3; ++k) {
-                        sum += std::abs(a.at(x, y)[k] - b.at(x, y)[k]);
+                        const int d = std::abs(a.at(x, y)[k] - b.at(x, y)[k]);
+                        sum += d;
+                        far = std::max(far, d);
                     }
                     count += 3;
+                    ++pixels;
+                    differing += far > 32 ? 1 : 0;
                 }
             }
             std::printf("difference: %.3f\n", count ? sum / static_cast<double>(count) : 0.0);
+            std::printf("differing: %.2f%%\n", pixels ? 100.0 * static_cast<double>(differing) /
+                                                            static_cast<double>(pixels)
+                                                      : 0.0);
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());

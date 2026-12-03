@@ -18,6 +18,8 @@ option(OCAM_BUILD_GUI "Build the Qt 6 desktop application" OFF)
 option(OCAM_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(OCAM_BUILD_FUZZERS "Build libFuzzer targets (Clang only)" OFF)
 option(OCAM_BUILD_PYTHON "Build the Python bindings (needs nanobind)" OFF)
+option(OCAM_TESTS_REQUIRE_RENDER
+    "Render tests fail, instead of skipping, where render cannot draw (CI with a display)" OFF)
 option(OCAM_DEV_TRACES
        "Compile the developers' debug traces (switched on by environment variables) into the libraries"
        OFF)

@@ -48,6 +48,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <optional>
 #include <string>
 
 #if defined(_WIN32)
@@ -105,14 +106,14 @@ struct RenderArgs {
     std::string output;
     std::string setup;
     std::string view;
-    int width = 0;
-    int height = 0;
+    std::optional<long long> width;
+    std::optional<long long> height;
     std::string toolpaths;
     bool noPart = false;
     bool noStock = false;
     bool noFixtures = false;
     std::string simOperation;
-    long long simMove = -1;
+    std::optional<long long> simMove;
     bool noTool = false;
 };
 
@@ -125,11 +126,12 @@ int runRender(const RenderArgs& r) {
     if (!r.view.empty()) {
         args["view"] = r.view;
     }
-    if (r.width > 0) {
-        args["width"] = r.width;
+    // Every value given goes on, to be checked with the arguments (0 or less is refused).
+    if (r.width) {
+        args["width"] = *r.width;
     }
-    if (r.height > 0) {
-        args["height"] = r.height;
+    if (r.height) {
+        args["height"] = *r.height;
     }
     if (!r.toolpaths.empty()) {
         args["toolpaths"] = r.toolpaths;
@@ -145,14 +147,14 @@ int runRender(const RenderArgs& r) {
     }
     if (!r.simOperation.empty()) {
         ocam::Json sim{{"operation", r.simOperation}};
-        if (r.simMove >= 0) {
-            sim["move"] = r.simMove;
+        if (r.simMove) {
+            sim["move"] = *r.simMove;
         }
         if (r.noTool) {
             sim["tool"] = false;
         }
         args["simulation"] = sim;
-    } else if (r.simMove >= 0 || r.noTool) {
+    } else if (r.simMove || r.noTool) {
         throw ocam::Error(ocam::ErrorCode::InvalidArgument,
                           "--sim-move and --no-tool go with --sim-operation");
     }

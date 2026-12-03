@@ -46,7 +46,7 @@ jobs:
           - { os: ubuntu-24.04, preset: ci-linux-clang-asan, triplet: x64-linux, deps: headless }
           - { os: macos-15, preset: ci-macos-clang-headless, triplet: arm64-osx, deps: headless }
           - { os: windows-2022, preset: ci-msvc-gui, triplet: x64-windows, deps: gui }
-          - { os: ubuntu-24.04, preset: ci-linux-gcc-gui, triplet: x64-linux, test-wrapper: xvfb-run -a, deps: gui }
+          - { os: ubuntu-24.04, preset: ci-linux-gcc-gui, triplet: x64-linux, test-wrapper: xvfb-run -a, deps: gui, python: true, require-render: true }
           - { os: macos-15, preset: ci-macos-clang-gui, triplet: arm64-osx, deps: gui }
     steps:
       - uses: actions/checkout@v7
@@ -193,6 +193,10 @@ jobs:
           extra="-DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache"
           if [ "${{ matrix.python }}" = "true" ]; then
             extra="$extra -DOCAM_BUILD_PYTHON=ON -DPython_EXECUTABLE=$(python -c 'import sys; print(sys.executable)')"
+          fi
+          # Under xvfb, render must draw: its tests (CLI, MCP, GUI, Python) fail instead of skipping.
+          if [ "${{ matrix.require-render }}" = "true" ]; then
+            extra="$extra -DOCAM_TESTS_REQUIRE_RENDER=ON"
           fi
           cmake --preset ${{ matrix.preset }} $extra
 

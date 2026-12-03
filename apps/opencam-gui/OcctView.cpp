@@ -8,6 +8,7 @@
 #include <ocam/cad/occt/ShapeAccess.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/view/Occt.hpp>
+#include <ocam/view/ProjectScene.hpp>
 
 #include <AIS_AnimationCamera.hxx>
 #include <AIS_ViewCube.hxx>
@@ -253,6 +254,7 @@ void OcctView::setToolpaths(const std::vector<ToolpathView>& paths) {
 void OcctView::setSimulation(const std::optional<SimulationScene>& scene) {
     ensureViewer();
     scene_->setSimulation(scene);
+    simulating_ = scene.has_value();
     requestRedraw();
 }
 
@@ -580,17 +582,9 @@ void OcctView::snapView(V3d_TypeOfOrientation orientation, bool animate) {
 
 void OcctView::snapWorld(const Vec3& worldEye, bool animate) {
     ensureViewer();
-    // Directions in the world as the machine stands, from the target towards the eye. Looking
-    // down or up, away from the operator is up the view; otherwise up is up.
-    const Vec3 localUp = std::abs(worldEye.z()) > 0.999 ? Vec3::UnitY() : Vec3::UnitZ();
-    const Mat3 world = reference_ * standing_;
-    const Vec3 eye = (world * worldEye).normalized();
-    Vec3 up = world * localUp;
-    up = (up - up.dot(eye) * eye).normalized();
-
     const occ::handle<Graphic3d_Camera> start = new Graphic3d_Camera(view_->Camera());
-    view_->Camera()->SetDirection(gp_Dir(-eye.x(), -eye.y(), -eye.z()));
-    view_->Camera()->SetUp(gp_Dir(up.x(), up.y(), up.z()));
+    // As render() turns its camera (libs/view).
+    view::lookFromWorld(*view_->Camera(), reference_ * standing_, worldEye);
     view_->FitAll(0.05, false);
     const occ::handle<Graphic3d_Camera> end = new Graphic3d_Camera(view_->Camera());
     if (animate) {

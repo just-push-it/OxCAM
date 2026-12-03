@@ -156,7 +156,6 @@ public:
     /// The colours of the part, stock, toolpaths and selection. (A view's background:
     /// styleView.)
     void setColors(const Colors& colors);
-    const Colors& colors() const noexcept { return colors_; }
     /// Vertices of the models become pickable too (picking a start point).
     void setVertexPicking(bool on);
     /// A note in the top-left corner of the view (e.g. stock still being computed); empty removes
@@ -174,7 +173,6 @@ public:
         bool stock = false;
     };
     const std::map<Uuid, ShownModel>& models() const noexcept { return shown_; }
-    bool simulationActive() const noexcept { return simActive_; }
     /// The index of the machine part (MachineScene::parts) a picked presentation draws; -1 for
     /// anything else.
     int machinePartIndex(const occ::handle<AIS_InteractiveObject>& picked) const;

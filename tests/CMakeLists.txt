@@ -87,3 +87,21 @@ foreach(case upward_edge skip_layer occt_outside_cad occt_modelling_in_view qt_i
         PASS_REGULAR_EXPRESSION "ModuleGraph:"
         LABELS modulegraph)
 endforeach()
+
+# The link list cannot keep OpenCASCADE's modelling out of view (one include directory): its
+# includes are checked too, and no other library may include OpenCASCADE.
+add_test(NAME modulegraph.occt_includes
+    COMMAND ${CMAKE_COMMAND} -DLIBS_DIR=${PROJECT_SOURCE_DIR}/libs
+            -P ${PROJECT_SOURCE_DIR}/cmake/CheckOcctIncludes.cmake)
+set_tests_properties(modulegraph.occt_includes PROPERTIES
+    PASS_REGULAR_EXPRESSION "OpenCASCADE includes: [0-9]+ checked, all allowed"
+    LABELS modulegraph)
+foreach(case occt_include_outside_cad shape_access_outside_cad occt_modelling_include_in_view)
+    add_test(NAME modulegraph.rejects_${case}
+        COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DCASE=${case}
+                -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/occt-includes/${case}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/OcctIncludesCase.cmake)
+    set_tests_properties(modulegraph.rejects_${case} PROPERTIES
+        PASS_REGULAR_EXPRESSION "ModuleGraph: OpenCASCADE included where it may not be"
+        LABELS modulegraph)
+endforeach()

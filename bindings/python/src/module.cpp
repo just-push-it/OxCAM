@@ -26,9 +26,9 @@
 #include <nanobind/stl/vector.h>
 
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -184,12 +184,10 @@ public:
             result = ocam::view::render(doc_, options);
         }
         if (path) {
-            std::ofstream out(std::filesystem::u8path(*path), std::ios::binary);
-            out.write(reinterpret_cast<const char*>(result.png.data()),
-                      static_cast<std::streamsize>(result.png.size()));
-            if (!out) {
-                throw ocam::Error(ocam::ErrorCode::Io, "cannot write " + *path);
-            }
+            // Whole or not at all, as the CLI writes it.
+            ocam::writeFileAtomic(std::filesystem::u8path(*path),
+                                  std::string_view(reinterpret_cast<const char*>(result.png.data()),
+                                                   result.png.size()));
         }
         return nb::bytes(reinterpret_cast<const char*>(result.png.data()), result.png.size());
     }

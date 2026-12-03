@@ -220,18 +220,24 @@ Json renderArgsSchema() {
           {"width", {{"type", "integer"}, {"minimum", kMinSize}, {"maximum", kMaxSize}}},
           {"height", {{"type", "integer"}, {"minimum", kMinSize}, {"maximum", kMaxSize}}},
           {"part", {{"type", "boolean"}, {"description", "Show the part (default true)"}}},
-          {"stock", {{"type", "boolean"}, {"description", "Show the stock (default true)"}}},
+          {"stock",
+           {{"type", "boolean"},
+            {"description", "Show the stock (default true; the simulated stock shows anyway)"}}},
           {"fixtures",
            {{"type", "boolean"}, {"description", "Show fixtures and workholding (default true)"}}},
           {"toolpaths",
            {{"type", "string"},
-            {"description", "\"all\" (default: every enabled operation of the setup), \"none\", "
-                            "or one operation's id or name"}}},
+            {"description",
+             "\"all\" (every enabled operation of the setup; the default without a simulation), "
+             "\"none\" (the default with one), or one enabled operation's id or name (an "
+             "operation named \"all\" or \"none\": its id)"}}},
           {"simulation",
            {{"type", "object"},
             {"additionalProperties", false},
-            {"description", "Show the simulated stock after `move` moves of `operation` (all of "
-                            "them by default) instead of the stock"},
+            {"description",
+             "Show the simulated stock after `move` moves of `operation` (all of them by default; "
+             "past the last, the last, with a warning) instead of the stock. `stock` does not "
+             "hide it; toolpaths show only when `toolpaths` is given"},
             {"properties",
              {{"operation", ref},
               {"move", {{"type", "integer"}, {"minimum", 0}}},
@@ -275,11 +281,13 @@ RenderOptions renderOptionsFromJson(const document::Document& doc, const Json& a
     options.part = boolArg(args, "part", options.part);
     options.stock = boolArg(args, "stock", options.stock);
     options.fixtures = boolArg(args, "fixtures", options.fixtures);
+    bool toolpathsGiven = false;
     if (const auto it = args.find("toolpaths"); it != args.end()) {
         if (!it->is_string()) {
             throw invalid("toolpaths must be \"all\", \"none\" or an operation's id or name");
         }
         const std::string value = it->get<std::string>();
+        toolpathsGiven = true;
         if (value == "all" || value == "none") {
             options.toolpaths =
                 value == "all" ? RenderOptions::Toolpaths::All : RenderOptions::Toolpaths::None;
@@ -288,7 +296,11 @@ RenderOptions renderOptionsFromJson(const document::Document& doc, const Json& a
                 throw invalid("toolpaths: the project has no setup");
             }
             options.toolpaths = RenderOptions::Toolpaths::Operation;
-            options.operation = operationArg(*setup, *it, "toolpaths").id;
+            const document::Operation& op = operationArg(*setup, *it, "toolpaths");
+            if (!op.enabled) {
+                throw invalid(fmt::format("toolpaths: {} is disabled", op.name));
+            }
+            options.operation = op.id;
         }
     }
     if (const auto it = args.find("simulation"); it != args.end()) {
@@ -321,6 +333,10 @@ RenderOptions renderOptionsFromJson(const document::Document& doc, const Json& a
         }
         simulation.tool = boolArg(*it, "tool", simulation.tool);
         options.simulation = simulation;
+        // As in the GUI's simulation: the simulated stock, without the toolpaths over it.
+        if (!toolpathsGiven) {
+            options.toolpaths = RenderOptions::Toolpaths::None;
+        }
     }
     return options;
 }
@@ -390,8 +406,14 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
         SimFrameRequest request;
         request.sim = sim;
         request.target.op = static_cast<int>(found - sim->operations.begin());
-        request.target.move = std::min(options.simulation->move.value_or(op.toolpath.moves.size()),
-                                       op.toolpath.moves.size());
+        const std::size_t moves = op.toolpath.moves.size();
+        request.target.move = std::min(options.simulation->move.value_or(moves), moves);
+        if (options.simulation->move && *options.simulation->move > moves) {
+            const document::Operation* named = project.findOperation(op.operationId);
+            result.warnings.push_back(
+                fmt::format("simulation.move: {} has {} moves; shown after the last",
+                            named ? named->name : std::string("the operation"), moves));
+        }
         const sim::Rgb stockColour{static_cast<std::uint8_t>((options.colors.stock >> 16) & 0xFF),
                                    static_cast<std::uint8_t>((options.colors.stock >> 8) & 0xFF),
                                    static_cast<std::uint8_t>(options.colors.stock & 0xFF)};
@@ -439,15 +461,38 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
                                             "({}): run it under xvfb-run, or where there is one",
                                             e.what()));
     }
-    std::vector<std::uint8_t> rgb;
+    // The view, removed from its viewer however this ends: the MCP server lives on.
+    occ::handle<V3d_View> view;
+    struct ViewRemover {
+        occ::handle<V3d_View>& view;
+        ~ViewRemover() {
+            if (!view.IsNull()) {
+                try {
+                    view->Remove();
+                } catch (const Standard_Failure&) {
+                    // nothing more to free
+                }
+            }
+        }
+    } remover{view};
+    const auto noOpenGL = [](const Standard_Failure& e) {
+        return RenderUnavailable(RenderUnavailable::Reason::NoOpenGL,
+                                 fmt::format("OpenGL cannot draw here: {}", e.what()));
+    };
+    occ::handle<V3d_Viewer> viewer;
     try {
         occ::handle<OpenGl_GraphicDriver> driver = new OpenGl_GraphicDriver(display, true);
-        occ::handle<V3d_Viewer> viewer = makeViewer(driver);
-        Scene scene(viewer);
-        scene.setColors(options.colors);
-        occ::handle<V3d_View> view = viewer->CreateView();
+        viewer = makeViewer(driver);
+        view = viewer->CreateView();
         view->SetWindow(offscreenWindow(display, options.width, options.height));
         styleView(view, options.colors);
+    } catch (const Standard_Failure& e) {
+        throw noOpenGL(e);
+    }
+    // The scene: a failure here is the project's or a bug, not OpenGL's.
+    Scene scene(viewer);
+    try {
+        scene.setColors(options.colors);
         const auto named = std::find_if(kViews.begin(), kViews.end(),
                                         [&](const NamedView& v) { return options.view == v.name; });
         lookFromWorld(*view->Camera(), content.frame * content.standing,
@@ -469,27 +514,28 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
         if (!framed) {
             view->FitAll(0.05, false);
         }
-        Image_PixMap image;
+    } catch (const Standard_Failure& e) {
+        throw Error(ErrorCode::Internal, fmt::format("the scene could not be drawn: {}", e.what()));
+    }
+    Image_PixMap image;
+    try {
         if (!view->ToPixMap(image, options.width, options.height) ||
             image.Width() != static_cast<std::size_t>(options.width) ||
             image.Height() != static_cast<std::size_t>(options.height)) {
             throw RenderUnavailable(RenderUnavailable::Reason::NoOpenGL,
                                     "the OpenGL driver could not draw the picture offscreen");
         }
-        if (image.Format() != Image_Format_RGB) {
-            throw Error(ErrorCode::Internal, "the picture came back in an unexpected format");
-        }
-        // Row(0) is the top row whichever way the image is stored.
-        const std::size_t rowBytes = static_cast<std::size_t>(options.width) * 3;
-        rgb.resize(rowBytes * static_cast<std::size_t>(options.height));
-        for (std::size_t row = 0; row < image.Height(); ++row) {
-            std::memcpy(rgb.data() + row * rowBytes, image.Row(row), rowBytes);
-        }
-    } catch (const RenderUnavailable&) {
-        throw;
     } catch (const Standard_Failure& e) {
-        throw RenderUnavailable(RenderUnavailable::Reason::NoOpenGL,
-                                fmt::format("OpenGL cannot draw here: {}", e.what()));
+        throw noOpenGL(e);
+    }
+    if (image.Format() != Image_Format_RGB) {
+        throw Error(ErrorCode::Internal, "the picture came back in an unexpected format");
+    }
+    // Row(0) is the top row whichever way the image is stored.
+    const std::size_t rowBytes = static_cast<std::size_t>(options.width) * 3;
+    std::vector<std::uint8_t> rgb(rowBytes * static_cast<std::size_t>(options.height));
+    for (std::size_t row = 0; row < image.Height(); ++row) {
+        std::memcpy(rgb.data() + row * rowBytes, image.Row(row), rowBytes);
     }
     result.png = encodePng(rgb, options.width, options.height);
     return result;
