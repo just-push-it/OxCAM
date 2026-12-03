@@ -15,6 +15,7 @@
 #include <ocam/post/Engine.hpp>
 #include <ocam/post/Post.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
+#include <ocam/view/Render.hpp>
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -602,6 +603,42 @@ Report backplotFile(const std::string& file) {
                   {"rapid_length", stats.rapidLength}, {"time", stats.totalTime}};
     if (!stats.bounds.isEmpty()) {
         r.json["bounds"] = Json{{"min", vec(lo)}, {"max", vec(hi)}};
+    }
+    return r;
+}
+
+Report projectRender(const document::Document& doc, const Json& args, const std::string& output,
+                     std::vector<std::uint8_t>* png) {
+    view::RenderResult picture;
+    try {
+        picture = view::render(doc, view::renderOptionsFromJson(doc, args));
+    } catch (const view::RenderUnavailable& e) {
+        logError("{}", e.what());
+        Report r;
+        r.exitCode = kExitRefused;
+        r.error = Json{{"code", e.name()}, {"message", e.what()}};
+        return r;
+    }
+    for (const auto& w : picture.warnings) {
+        logWarn("{}", w);
+    }
+    Report r;
+    r.json = Json{{"width", picture.width},
+                  {"height", picture.height},
+                  {"bytes", picture.png.size()},
+                  {"warnings", picture.warnings}};
+    if (picture.setup) {
+        r.json["setup"] = picture.setup->toString();
+    }
+    if (!output.empty()) {
+        writeFileAtomic(pathFromUtf8(output),
+                        std::string_view(reinterpret_cast<const char*>(picture.png.data()),
+                                         picture.png.size()));
+        r.json["path"] = output;
+        say("wrote {} ({} x {} pixels)\n", output, picture.width, picture.height);
+    }
+    if (png) {
+        *png = std::move(picture.png);
     }
     return r;
 }

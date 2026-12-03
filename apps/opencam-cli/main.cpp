@@ -17,6 +17,10 @@
 //   oxcam-cli edit <file.ocam> <command> [<args-json>] [-o out.ocam] [--ignore-lock]
 //   oxcam-cli edit <file.ocam> --batch <edits.json | -> [-o out.ocam] [--ignore-lock]
 //   oxcam-cli project new <out.ocam> [--name N] [--model part.step] [--ignore-lock]
+//   oxcam-cli render <file.ocam> -o <out.png> [--setup S] [--view iso|top|bottom|front|back|
+//                    left|right] [--width W] [--height H] [--toolpaths all|none|<operation>]
+//                    [--no-part] [--no-stock] [--no-fixtures]
+//                    [--sim-operation <operation> [--sim-move N] [--no-tool]]
 //   oxcam-cli mcp
 //
 // Every subcommand prints text for people; with --json (before the subcommand, or after it where
@@ -94,6 +98,66 @@ int runQuery(const std::string& file, const std::string& name, const std::string
         printJson(report.json);
     }
     return finish(report);
+}
+
+struct RenderArgs {
+    std::string file;
+    std::string output;
+    std::string setup;
+    std::string view;
+    int width = 0;
+    int height = 0;
+    std::string toolpaths;
+    bool noPart = false;
+    bool noStock = false;
+    bool noFixtures = false;
+    std::string simOperation;
+    long long simMove = -1;
+    bool noTool = false;
+};
+
+/// The render arguments the options give (view::renderArgsSchema), and the picture.
+int runRender(const RenderArgs& r) {
+    ocam::Json args = ocam::Json::object();
+    if (!r.setup.empty()) {
+        args["setup"] = r.setup;
+    }
+    if (!r.view.empty()) {
+        args["view"] = r.view;
+    }
+    if (r.width > 0) {
+        args["width"] = r.width;
+    }
+    if (r.height > 0) {
+        args["height"] = r.height;
+    }
+    if (!r.toolpaths.empty()) {
+        args["toolpaths"] = r.toolpaths;
+    }
+    if (r.noPart) {
+        args["part"] = false;
+    }
+    if (r.noStock) {
+        args["stock"] = false;
+    }
+    if (r.noFixtures) {
+        args["fixtures"] = false;
+    }
+    if (!r.simOperation.empty()) {
+        ocam::Json sim{{"operation", r.simOperation}};
+        if (r.simMove >= 0) {
+            sim["move"] = r.simMove;
+        }
+        if (r.noTool) {
+            sim["tool"] = false;
+        }
+        args["simulation"] = sim;
+    } else if (r.simMove >= 0 || r.noTool) {
+        throw ocam::Error(ocam::ErrorCode::InvalidArgument,
+                          "--sim-move and --no-tool go with --sim-operation");
+    }
+    const ocam::document::Document doc = ocam::document::Document::open(cli::pathFromUtf8(r.file));
+    return finish(cli::projectRender(doc, args, r.output));
 }
 
 struct EditArgs {
@@ -308,11 +372,34 @@ int main(int argc, char** argv) {
     bool newIgnoreLock = false;
     newCmd->add_flag("--ignore-lock", newIgnoreLock, ignoreLockHelp);
 
+    RenderArgs renderArgs;
+    auto* renderCmd = app.add_subcommand(
+        "render", "Draw a PNG of a project as the 3D view shows it, without a window");
+    renderCmd->add_option("file", renderArgs.file, "Project (*.ocam)")->required();
+    renderCmd->add_option("-o,--output", renderArgs.output, "The PNG to write")->required();
+    renderCmd->add_option("--setup", renderArgs.setup, "Setup id or name (default: the first)");
+    renderCmd->add_option("--view", renderArgs.view,
+                          "iso (default), top, bottom, front, back, left or right, as the "
+                          "setup's machine stands");
+    renderCmd->add_option("--width", renderArgs.width, "Width in pixels (default 1200)");
+    renderCmd->add_option("--height", renderArgs.height, "Height in pixels (default 800)");
+    renderCmd->add_option("--toolpaths", renderArgs.toolpaths,
+                          "all (default), none, or one operation's id or name");
+    renderCmd->add_flag("--no-part", renderArgs.noPart, "Leave out the part");
+    renderCmd->add_flag("--no-stock", renderArgs.noStock, "Leave out the stock");
+    renderCmd->add_flag("--no-fixtures", renderArgs.noFixtures,
+                        "Leave out fixtures and workholding");
+    renderCmd->add_option("--sim-operation", renderArgs.simOperation,
+                          "Show the simulated stock after this operation (id or name)");
+    renderCmd->add_option("--sim-move", renderArgs.simMove,
+                          "With --sim-operation: after this many of its moves (default: all)");
+    renderCmd->add_flag("--no-tool", renderArgs.noTool, "With --sim-operation: leave out the tool");
+
     auto* mcpCmd = app.add_subcommand("mcp", "Serve the Model Context Protocol on stdin/stdout");
 
     for (CLI::App* sub :
          {info, toollib, check, project, projectInfoCmd, toolpathsCmd, postCmd, simulateCmd,
-          backplotCmd, commandsCmd, queryCmd, editCmd, newCmd, mcpCmd}) {
+          backplotCmd, commandsCmd, queryCmd, editCmd, newCmd, renderCmd, mcpCmd}) {
         sub->fallthrough();
     }
 
@@ -377,6 +464,9 @@ int main(int argc, char** argv) {
         }
         if (newCmd->parsed()) {
             return projectNew(newFile, newName, newModel, newIgnoreLock);
+        }
+        if (renderCmd->parsed()) {
+            return runRender(renderArgs);
         }
         if (info->parsed() || app.get_subcommands().empty()) {
             return finish(cli::info());

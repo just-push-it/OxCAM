@@ -13,11 +13,13 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <istream>
 #include <map>
 #include <ostream>
 #include <string>
+#include <vector>
 
 namespace ocam::cli {
 
@@ -127,6 +129,27 @@ std::vector<cmd::CommandInfo> makeTools() {
               "Back-plot the G-code and compare it with the "
               "toolpaths."),
           arg("tolerance", T::Number, false, "The largest deviation verify accepts [mm].")});
+    tool("render",
+         "A PNG of the project as the GUI's 3D view shows it, drawn without a window: the part, "
+         "the stock, fixtures and workholding, toolpaths, or the simulated stock at a position. "
+         "The picture comes back as image content (and is written to path when given).",
+         {projectArg(), arg("path", T::String, false, "Also write the PNG to this file."),
+          arg("setup", T::String, false, "The setup (id or name; default: the first)."),
+          arg("view", T::String, false,
+              "iso (default), top, bottom, front, back, left or right, as the setup's machine "
+              "stands."),
+          arg("width", T::Integer, false, "Width in pixels, 16 to 4096 (default 1200)."),
+          arg("height", T::Integer, false, "Height in pixels, 16 to 4096 (default 800)."),
+          arg("part", T::Boolean, false, "Show the part (default true)."),
+          arg("stock", T::Boolean, false, "Show the stock (default true)."),
+          arg("fixtures", T::Boolean, false, "Show fixtures and workholding (default true)."),
+          arg("toolpaths", T::String, false,
+              "all (default: every enabled operation of the setup), none, or one operation (id "
+              "or name), drawn emphasized."),
+          arg("simulation", T::Object, false,
+              "Show the simulated stock instead of the stock: {\"operation\": id or name, "
+              "\"move\": moves of it done (default: all), \"tool\": show the tool (default "
+              "true)}.")});
     return t;
 }
 
@@ -163,6 +186,23 @@ Json toolResult(const Json& content, bool isError) {
     return Json{{"content", Json::array({Json{{"type", "text"}, {"text", dump(content)}}})},
                 {"structuredContent", content},
                 {"isError", isError}};
+}
+
+std::string base64(const std::vector<std::uint8_t>& bytes) {
+    static constexpr char kDigits[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string text;
+    text.reserve((bytes.size() + 2) / 3 * 4);
+    for (std::size_t i = 0; i < bytes.size(); i += 3) {
+        const std::uint32_t n = (std::uint32_t{bytes[i]} << 16) |
+                                (i + 1 < bytes.size() ? std::uint32_t{bytes[i + 1]} << 8 : 0u) |
+                                (i + 2 < bytes.size() ? std::uint32_t{bytes[i + 2]} : 0u);
+        text += kDigits[(n >> 18) & 63];
+        text += kDigits[(n >> 12) & 63];
+        text += i + 1 < bytes.size() ? kDigits[(n >> 6) & 63] : '=';
+        text += i + 2 < bytes.size() ? kDigits[n & 63] : '=';
+    }
+    return text;
 }
 
 /// Copies an optional argument into `field`, which keeps its default (the CLI's too) when the
@@ -234,6 +274,9 @@ struct McpServer::State {
     document::Document& documentFor(const Json& args, std::string_view tool) {
         return find(args, tool)->second;
     }
+
+    /// The PNG the last render drew, for its image content.
+    std::vector<std::uint8_t> picture;
 
     /// Runs a tool: its structured result, or throws.
     Json call(const cmd::CommandInfo& tool, const Json& args, bool& isError) {
@@ -379,6 +422,13 @@ struct McpServer::State {
             readArg(args, "verify", p.verify);
             readArg(args, "tolerance", p.tolerance);
             report = projectPost(documentFor(args, name), p);
+        } else if (name == "render") {
+            Json options = args;
+            options.erase("project");
+            options.erase("path");
+            std::string output;
+            readArg(args, "path", output);
+            report = projectRender(documentFor(args, name), options, output, &picture);
         } else {
             throw Error(ErrorCode::Internal, fmt::format("tool {} has no handler", name));
         }
@@ -454,8 +504,16 @@ std::optional<Json> McpServer::handle(const Json& message) {
         }
         try {
             bool isError = false;
+            state_->picture.clear();
             const Json result = state_->call(*it, args, isError);
-            return rpcResult(id, toolResult(result, isError));
+            Json answer = toolResult(result, isError);
+            if (!state_->picture.empty()) {
+                answer["content"].push_back(Json{{"type", "image"},
+                                                 {"data", base64(state_->picture)},
+                                                 {"mimeType", "image/png"}});
+                state_->picture.clear();
+            }
+            return rpcResult(id, answer);
         } catch (const std::exception& e) {
             const bool internal = dynamic_cast<const Error*>(&e) == nullptr;
             return rpcResult(id, toolResult(errorEnvelope(internal ? kExitInternal : kExitRefused,

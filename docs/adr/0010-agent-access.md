@@ -328,13 +328,30 @@ This changes the module graph (`cmake/ModuleGraph.cmake`, ADR-0001):
 - **OCCT** may be used by `cad` and `view`, and by no other library. `cad` keeps the B-rep
   (import, topology, picking); `view` uses only OCCT's visualisation toolkits (`TKV3d`,
   `TKOpenGl`, `TKService` and what they need).
-- `view` depends on `foundation`, `geom3d`, `cad`, `tooling`, `toolpath`, `sim` and
-  `document`; `oxcam-gui` and `oxcam-cli` depend on it.
+- `view` depends on `foundation`, `geom2d`, `geom3d`, `cad`, `tooling`, `toolpath`, `machine`,
+  `sim` and `document`; `oxcam-gui`, `oxcam-cli` and the Python bindings depend on it.
 - Qt is still used only in `apps/opencam-gui`.
 
 An offscreen view needs an OpenGL context. On a desktop it uses the normal driver; on a server
 without a display it needs EGL (or a software OpenGL), which `render` reports by name when it
 is missing.
+
+As built (phase 3): `render`'s arguments are the same in `oxcam-cli render`, the MCP tool and
+Python's `Document.render`: `setup`, `view` (`iso`, `top`, `bottom`, `front`, `back`, `left`,
+`right`, as the setup's machine stands), `width` and `height` (16 to 4096 pixels, default
+1200 x 800), `part`, `stock` and `fixtures` (each on by default), `toolpaths` (`all`, `none` or
+an operation, drawn emphasized) and `simulation` (`{operation, move, tool}`: the simulated stock
+after `move` moves of the operation, with the tool there). The MCP tool returns the picture as
+PNG image content after the envelope and writes it to `path` when given. Where there is no
+display (Linux without X), or the OpenGL driver cannot draw offscreen, `render` refuses with
+the error code `NoDisplay` or `NoOpenGL` (exit code 2; `oxcam.RenderUnavailable` in Python),
+and macOS answers `Unsupported` until it has an offscreen window; nothing crashes. The view
+cube in the GUI's corner is the window's, not the scene's, and is not drawn. The view is framed
+as the GUI frames a project it opens: on the models, stock and WCS, with the toolpaths drawn
+after (they may run past the edges); with none of those shown, on what is. The picture is the
+one the GUI's 3D view shows on the same computer: where the OpenGL driver draws the GUI's
+shaded solids as wireframe (as on the Linux test machine under Xvfb), `render` does too. EGL without X is not done
+yet: run `render` under `xvfb-run` on a server.
 
 ### 6. Rules
 
@@ -389,7 +406,13 @@ handling.
    tool library window, post settings, and importing a model (a background import, then
    `addImportedModel`). `loop_of` moves to phase 5 with `on_face`.
 3. **See.** The scene code moves into `libs/view` and the GUI uses it from there; `render` to
-   PNG without a window.
+   PNG without a window. As built: `libs/view` holds the presentations (`Scene`,
+   `ToolpathPrs`, `SimPrs`), the simulated stock frames the simulation panel shows
+   (`SimulationFrame`) and `render`; the stock solids moved into `cad` (`Primitives`), so `view`
+   links only OCCT's visualisation toolkits, which the module graph checks. The GUI's 3D view
+   keeps the widget, camera, input and view cube and shows `view::Scene`. `render` is in
+   `oxcam-cli render`, the MCP tools and the Python bindings; a test compares it with the GUI's
+   screenshot of the same project.
 4. **The running GUI.** Local socket, `--attach`, selection, screenshot, the Preferences
    setting and the status indicator.
 5. **The rest.** Workholding, lathe fittings, turret, posts, machines and tool libraries, until

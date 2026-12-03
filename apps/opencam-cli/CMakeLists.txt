@@ -5,7 +5,7 @@ find_package(CLI11 CONFIG REQUIRED)
 
 ocam_add_executable(oxcam-cli
     SOURCES main.cpp Mcp.cpp Reports.cpp
-    DEPS ocam::document CLI11::CLI11)
+    DEPS ocam::document ocam::view CLI11::CLI11)
 
 if(OCAM_BUILD_TESTS)
     # The tests run oxcam-cli under the test memory cap; the program itself has none (ADR-0009).
@@ -234,6 +234,39 @@ if(OCAM_BUILD_TESTS)
     set_tests_properties(cli.mcp_session PROPERTIES
         PASS_REGULAR_EXPRESSION "MCP session: 31 answers checked"
         LABELS cli)
+    add_test(NAME cli.mcp_render
+        COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
+                -DCLI=$<TARGET_FILE:oxcam-cli> -DPNG_CHECK=$<TARGET_FILE:oxcam-png-check>
+                -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam
+                -DWORK_DIR=${PROJECT_BINARY_DIR}/mcp-render
+                -P ${PROJECT_SOURCE_DIR}/tests/cmake/McpRender.cmake)
+    set_tests_properties(cli.mcp_render PROPERTIES
+        PASS_REGULAR_EXPRESSION "MCP render: checked"
+        SKIP_REGULAR_EXPRESSION "render skipped"
+        LABELS cli)
+
+    # A PNG without a window (ADR-0010 section 5). Skipped, by name, where there is no display.
+    add_test(NAME cli.render
+        COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
+                -DCLI=$<TARGET_FILE:oxcam-cli> -DPNG_CHECK=$<TARGET_FILE:oxcam-png-check>
+                -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam -DOPERATION=Pocket
+                -DWORK_DIR=${PROJECT_BINARY_DIR}/render
+                -P ${PROJECT_SOURCE_DIR}/tests/cmake/Render.cmake)
+    set_tests_properties(cli.render PROPERTIES
+        PASS_REGULAR_EXPRESSION "render: checked"
+        SKIP_REGULAR_EXPRESSION "render skipped"
+        LABELS cli)
+    if(NOT WIN32 AND NOT APPLE)
+        # Without X, render says so by name and exits 2; it does not crash.
+        add_test(NAME cli.render_no_display
+            COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY
+                    $<TARGET_FILE:oxcam-capped-run> $<TARGET_FILE:oxcam-cli> --json render
+                    ${OCAM_FIXTURE_DIR}/sample_project.ocam
+                    -o ${PROJECT_BINARY_DIR}/render-no-display.png)
+        set_tests_properties(cli.render_no_display PROPERTIES
+            PASS_REGULAR_EXPRESSION "\"code\": \"NoDisplay\".*\"exit_code\": 2"
+            LABELS cli)
+    endif()
 
     # An agent's project from a STEP file to G-code, through the CLI and through MCP alone.
     add_test(NAME cli.edit_step_to_gcode

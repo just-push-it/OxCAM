@@ -16,7 +16,7 @@
 #include <memory>
 #include <vector>
 
-namespace ocam::gui {
+namespace ocam::view {
 
 /// Stock mesh with per-vertex colours, transformed into the project frame.
 class StockMeshPrs : public AIS_InteractiveObject {
@@ -154,4 +154,4 @@ private:
     std::vector<Vec3> points_;
 };
 
-} // namespace ocam::gui
+} // namespace ocam::view

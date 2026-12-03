@@ -21,7 +21,7 @@ endif()
 
 set(OCAM_PYTHON_DIR ${PROJECT_BINARY_DIR}/python/oxcam)
 nanobind_add_module(_oxcam NB_STATIC src/module.cpp)
-target_link_libraries(_oxcam PRIVATE ocam::document)
+target_link_libraries(_oxcam PRIVATE ocam::document ocam::view)
 set_target_properties(_oxcam PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${OCAM_PYTHON_DIR}
     RUNTIME_OUTPUT_DIRECTORY ${OCAM_PYTHON_DIR})

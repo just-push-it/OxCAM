@@ -169,16 +169,19 @@ int OcctViewProbe::hoverAt(const QPoint& position) {
 }
 
 bool OcctViewProbe::simulationShown() const {
-    return v_.simActive_;
+    return v_.scene_ && v_.scene_->simulationActive();
 }
 
 bool OcctViewProbe::showsModel(const Uuid& id) const {
-    return v_.shown_.contains(id);
+    return v_.scene_ && v_.scene_->models().contains(id);
 }
 
 bool OcctViewProbe::showsAsStock(const Uuid& id) const {
-    const auto it = v_.shown_.find(id);
-    return it != v_.shown_.end() && it->second.stock;
+    if (!v_.scene_) {
+        return false;
+    }
+    const auto it = v_.scene_->models().find(id);
+    return it != v_.scene_->models().end() && it->second.stock;
 }
 
 // -- MainWindow -------------------------------------------------------------------------------

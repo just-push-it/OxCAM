@@ -31,6 +31,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   `save`, and editable `oxcam.Document` in Python. They add models, setups with stock, tools and
   operations, and pick faces and holes by the ids queries give. While a project is open in
   OxCAM, a `part.ocam.lock` file next to it keeps `oxcam-cli edit` from changing it
+- AI agents and scripts can see projects: `oxcam-cli render`, the MCP `render` tool and
+  `oxcam.Document.render` draw the 3D view as a PNG without a window: the part, stock,
+  toolpaths or the simulated stock at a point in an operation, from any side
 - Deleting a tool leaves the operations that used it without a tool, instead of naming a tool
   that is gone
 

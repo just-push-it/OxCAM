@@ -16,6 +16,7 @@ ocam_add_library(cad
         src/EdgeFaces.cpp
         src/Features.cpp
         src/Model.cpp
+        src/Primitives.cpp
         src/Revolve.cpp
         src/Ruled.cpp
         src/Section.cpp

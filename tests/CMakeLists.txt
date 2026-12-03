@@ -18,6 +18,7 @@ ocam_enable_sanitizers(ocam_test_support_document)
 
 add_subdirectory(fixtures/gen)
 add_subdirectory(support/capped-run)
+add_subdirectory(support/png-check)
 add_subdirectory(unit/foundation)
 add_subdirectory(unit/geom2d)
 add_subdirectory(unit/geom3d)
@@ -70,14 +71,15 @@ add_test(NAME release.changelog_describes_version
 set_tests_properties(release.changelog_describes_version PROPERTIES LABELS release)
 
 # The library layering in cmake/ModuleGraph.cmake must accept legal edges and reject illegal ones.
-foreach(case allowed_layering allowed_occt_in_cad)
+foreach(case allowed_layering allowed_occt_in_cad allowed_occt_in_view)
     add_test(NAME modulegraph.${case}
         COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DCASE=${case}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ModuleGraphCase.cmake)
     set_tests_properties(modulegraph.${case} PROPERTIES LABELS modulegraph)
 endforeach()
 
-foreach(case upward_edge skip_layer occt_outside_cad qt_in_library unknown_module)
+foreach(case upward_edge skip_layer occt_outside_cad occt_modelling_in_view qt_in_library
+             unknown_module)
     add_test(NAME modulegraph.rejects_${case}
         COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DCASE=${case}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ModuleGraphCase.cmake)

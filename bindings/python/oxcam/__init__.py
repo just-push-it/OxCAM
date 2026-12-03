@@ -15,6 +15,7 @@
     gcode = doc.post(post="my-post.js",          # or a JavaScript post file (ADR-0006)
                      options={"optionalStop": True})
     program = doc.nc_program()                   # what a post receives, as a dict
+    png = doc.render(view="top", path="part.png")  # a picture of the 3D view, as PNG bytes
 
 Results are plain dicts and lists in the shapes of OxCAM's JSON formats.
 """
@@ -33,6 +34,7 @@ from ._oxcam import (  # noqa: E402
     CommandError,
     Document,
     Error,
+    RenderUnavailable,
     __version__,
     backplot,
     builtin_posts,
@@ -44,6 +46,7 @@ __all__ = [
     "CommandError",
     "Document",
     "Error",
+    "RenderUnavailable",
     "__version__",
     "backplot",
     "builtin_posts",

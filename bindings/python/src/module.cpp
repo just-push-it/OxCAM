@@ -18,6 +18,7 @@
 #include <ocam/post/Engine.hpp>
 #include <ocam/post/Post.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
+#include <ocam/view/Render.hpp>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
@@ -25,6 +26,7 @@
 #include <nanobind/stl/vector.h>
 
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 
@@ -170,6 +172,26 @@ public:
             args["ignore_lock"] = true;
         }
         return action("save", args);
+    }
+
+    /// A PNG of the project (ADR-0010 section 5), with render's arguments; written to path too
+    /// when given.
+    nb::bytes render(const std::optional<std::string>& path, const nb::kwargs& kwargs) const {
+        const auto options = ocam::view::renderOptionsFromJson(doc_, argsOf(kwargs));
+        ocam::view::RenderResult result;
+        {
+            nb::gil_scoped_release unlocked;
+            result = ocam::view::render(doc_, options);
+        }
+        if (path) {
+            std::ofstream out(std::filesystem::u8path(*path), std::ios::binary);
+            out.write(reinterpret_cast<const char*>(result.png.data()),
+                      static_cast<std::streamsize>(result.png.size()));
+            if (!out) {
+                throw ocam::Error(ocam::ErrorCode::Io, "cannot write " + *path);
+            }
+        }
+        return nb::bytes(reinterpret_cast<const char*>(result.png.data()), result.png.size());
     }
 
     bool modified() const { return doc_.isModified(); }
@@ -396,6 +418,22 @@ NB_MODULE(_oxcam, m) {
             }
         },
         commandError.ptr());
+    // No display or OpenGL to render with: oxcam.RenderUnavailable (an oxcam.Error) with .code,
+    // "NoDisplay", "NoOpenGL" or "Unsupported", as the CLI and MCP name it.
+    const nb::handle renderUnavailable =
+        nb::exception<ocam::view::RenderUnavailable>(m, "RenderUnavailable", error.ptr()).release();
+    nb::register_exception_translator(
+        [](const std::exception_ptr& p, void* type) {
+            try {
+                std::rethrow_exception(p);
+            } catch (const ocam::view::RenderUnavailable& e) {
+                const nb::handle errorType(static_cast<PyObject*>(type));
+                nb::object value = errorType(nb::str(e.what()));
+                value.attr("code") = nb::str(e.name().data(), e.name().size());
+                PyErr_SetObject(errorType.ptr(), value.ptr());
+            }
+        },
+        renderUnavailable.ptr());
 
     nb::class_<PyDocument>(m, "Document", "An OxCAM project (*.ocam).")
         .def_static(
@@ -434,6 +472,12 @@ NB_MODULE(_oxcam, m) {
         .def("save", &PyDocument::save, "path"_a = nb::none(), "ignore_lock"_a = false,
              "Writes the project to its file, or to path (which it then is). Refused "
              "(CommandError) while another OxCAM has the file open, unless ignore_lock.")
+        .def("render", &PyDocument::render, "path"_a = nb::none(), "kwargs"_a,
+             "A PNG of the project as bytes, written to path too when given: "
+             "doc.render(view='top', width=800, height=600, toolpaths='Pocket', "
+             "simulation={'operation': 'Pocket', 'move': 40}). The arguments are those of "
+             "oxcam-cli render and the MCP render tool. Raises oxcam.RenderUnavailable when "
+             "there is no display or OpenGL to draw with.")
         .def_prop_ro("modified", &PyDocument::modified, "Changed since it was opened or saved.")
         .def_prop_ro("name", &PyDocument::name)
         .def_prop_ro("setups", &PyDocument::setups, "Setups with their operations.")

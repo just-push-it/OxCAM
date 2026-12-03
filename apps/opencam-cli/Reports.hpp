@@ -11,6 +11,7 @@
 #include <ocam/document/Document.hpp>
 #include <ocam/foundation/Json.hpp>
 
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <optional>
@@ -85,5 +86,11 @@ struct SimulateArgs {
 Report projectSimulate(const document::Document& doc, const SimulateArgs& args);
 
 Report backplotFile(const std::string& file);
+
+/// A PNG of the project (ADR-0010 section 5): `args` as view::renderArgsSchema, written to
+/// `output` when it is given; `png` gets the picture. No display or OpenGL is refused with the
+/// error code NoDisplay or NoOpenGL.
+Report projectRender(const document::Document& doc, const Json& args, const std::string& output,
+                     std::vector<std::uint8_t>* png = nullptr);
 
 } // namespace ocam::cli

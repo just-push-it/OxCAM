@@ -25,6 +25,17 @@ set_tests_properties(gui.smoke_test PROPERTIES LABELS gui TIMEOUT 120)
 add_test(NAME gui.smoke_test_project
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam)
 set_tests_properties(gui.smoke_test_project PROPERTIES LABELS gui TIMEOUT 120)
+# oxcam-cli render draws what the GUI's 3D view shows (ADR-0010 section 5).
+add_test(NAME gui.render_as_screenshot
+    COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
+            -DCLI=$<TARGET_FILE:oxcam-cli> -DPNG_CHECK=$<TARGET_FILE:oxcam-png-check>
+            -DGUI_TEST=$<TARGET_FILE:oxcam-gui-test>
+            -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam -DOPERATION=Pocket
+            -DWORK_DIR=${PROJECT_BINARY_DIR}/render-as-screenshot
+            -P ${PROJECT_SOURCE_DIR}/tests/cmake/Render.cmake)
+set_tests_properties(gui.render_as_screenshot PROPERTIES
+    PASS_REGULAR_EXPRESSION "render: checked"
+    LABELS gui TIMEOUT 300)
 add_test(NAME gui.smoke_test_simulation
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_sim.png)

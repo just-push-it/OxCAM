@@ -5,14 +5,14 @@
 
 #pragma once
 
-#include "ViewColors.hpp"
+#include "ocam/view/Colors.hpp"
 
 #include <ocam/toolpath/Toolpath.hpp>
 
 #include <AIS_InteractiveObject.hxx>
 #include <vector>
 
-namespace ocam::gui {
+namespace ocam::view {
 
 class ToolpathPrs : public AIS_InteractiveObject {
     DEFINE_STANDARD_RTTI_INLINE(ToolpathPrs, AIS_InteractiveObject)
@@ -20,7 +20,7 @@ class ToolpathPrs : public AIS_InteractiveObject {
 public:
     /// `wcsToProject` maps the toolpath's WCS coordinates into the viewer's project frame.
     ToolpathPrs(const toolpath::Toolpath& path, const Transform3& wcsToProject, bool emphasized,
-                const ViewColors& colors);
+                const Colors& colors);
 
     bool AcceptDisplayMode(const int mode) const override { return mode == 0; }
 
@@ -33,7 +33,7 @@ protected:
 private:
     std::vector<toolpath::PathRun> runs_;
     bool emphasized_;
-    ViewColors colors_;
+    Colors colors_;
 };
 
-} // namespace ocam::gui
+} // namespace ocam::view

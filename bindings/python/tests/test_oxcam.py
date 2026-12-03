@@ -40,6 +40,20 @@ def main(fixtures, data):
     haas = doc.post(post="haas-classic-mill")
     check(haas.startswith("%\nO0") and "M30" in haas, "the Haas-style post by id")
 
+    # A picture of the project, without a window.
+    try:
+        png = doc.render(width=320, height=200, view="top", toolpaths="Pocket")
+    except oxcam.RenderUnavailable as e:
+        check(e.code in ("NoDisplay", "NoOpenGL", "Unsupported"), f"render unavailable: {e.code}")
+    else:
+        check(png.startswith(b"\x89PNG\r\n\x1a\n") and len(png) > 1000, "render gives a PNG")
+        try:
+            doc.render(view="sideways")
+        except oxcam.Error as e:
+            check("view" in str(e), "render refuses an unknown view")
+        else:
+            raise AssertionError("render drew an unknown view")
+
     # What a post receives.
     program = doc.nc_program()
     check(program["format"] == "oxcam-ncprogram" and program["version"] == 7

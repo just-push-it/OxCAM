@@ -59,8 +59,6 @@ add_library(oxcam_gui_lib STATIC
     SetupPlacementDialog.cpp
     SetupPlacementDialog.hpp
     ShowBuiltins.hpp
-    SimPrs.cpp
-    SimPrs.hpp
     SimulationPanel.cpp
     SimulationPanel.hpp
     StartHub.cpp
@@ -73,8 +71,6 @@ add_library(oxcam_gui_lib STATIC
     ToolLibraryDialog.hpp
     ToolpathDataDialog.cpp
     ToolpathDataDialog.hpp
-    ToolpathPrs.cpp
-    ToolpathPrs.hpp
     ToolProfileView.cpp
     ToolProfileView.hpp
     ToolTips.cpp
@@ -106,6 +102,7 @@ target_include_directories(oxcam_gui_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(oxcam_gui_lib PUBLIC
     ocam::document
     ocam::strategies
+    ocam::view
     Qt6::Network
     Qt6::Widgets
     ${OCAM_OCCT_MODELING_LIBS}

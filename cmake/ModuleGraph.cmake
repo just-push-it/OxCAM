@@ -8,7 +8,7 @@
 # To add an edge, update this file in the same PR and explain why in the PR description.
 
 set(OCAM_MODULES
-    foundation geom2d geom3d cad tooling toolpath strategies machine sim post document)
+    foundation geom2d geom3d cad tooling toolpath strategies machine sim post document view)
 
 set(OCAM_ALLOWED_DEPS_foundation "")
 set(OCAM_ALLOWED_DEPS_geom2d     foundation)
@@ -22,11 +22,17 @@ set(OCAM_ALLOWED_DEPS_sim        foundation geom2d geom3d tooling toolpath machi
 set(OCAM_ALLOWED_DEPS_post       foundation toolpath machine)
 set(OCAM_ALLOWED_DEPS_document
     foundation geom2d geom3d cad tooling toolpath strategies machine sim post)
+# The 3D scene of a project (ADR-0010 section 5): the GUI shows it, `render` draws it offscreen.
+set(OCAM_ALLOWED_DEPS_view
+    foundation geom2d geom3d cad tooling toolpath machine sim document)
 
 # External libraries that only specific modules may link.
 # OpenCASCADE targets are named TK* (TKernel, TKSTEP, ...).
 set(OCAM_OCCT_PATTERN "^(TK[A-Za-z0-9]+|OpenCASCADE::.*)$")
-set(OCAM_OCCT_ALLOWED cad)
+set(OCAM_OCCT_ALLOWED cad view)
+# view draws: only OpenCASCADE's visualisation toolkits and the ones they need for shapes. The
+# B-rep modelling (import, topology, booleans, picking geometry) stays in cad.
+set(OCAM_OCCT_VIEW_TOOLKITS TKernel TKMath TKG3d TKBRep TKService TKV3d TKOpenGl)
 set(OCAM_QT_PATTERN "^Qt[56]?::")
 
 # ocam_check_module_deps(<module> <dep>...)
@@ -47,6 +53,10 @@ function(ocam_check_module_deps module)
             if(NOT module IN_LIST OCAM_OCCT_ALLOWED)
                 message(FATAL_ERROR "ModuleGraph: OpenCASCADE (${dep}) may only be linked by "
                                     "[${OCAM_OCCT_ALLOWED}], not '${module}'.")
+            endif()
+            if(module STREQUAL "view" AND NOT dep IN_LIST OCAM_OCCT_VIEW_TOOLKITS)
+                message(FATAL_ERROR "ModuleGraph: view may link only OpenCASCADE's visualisation "
+                                    "toolkits [${OCAM_OCCT_VIEW_TOOLKITS}], not ${dep}.")
             endif()
         elseif(dep MATCHES "${OCAM_QT_PATTERN}")
             message(FATAL_ERROR "ModuleGraph: Qt (${dep}) may only be linked by apps/opencam-gui, "

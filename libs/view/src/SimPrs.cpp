@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "SimPrs.hpp"
+#include "ocam/view/SimPrs.hpp"
 
 #include <Graphic3d_ArrayOfPoints.hxx>
 #include <Graphic3d_ArrayOfSegments.hxx>
@@ -18,7 +18,7 @@
 #include <SelectMgr_Selection.hxx>
 #include <cmath>
 
-namespace ocam::gui {
+namespace ocam::view {
 namespace {
 
 occ::handle<Graphic3d_AspectFillArea3d> fillAspect(const Quantity_Color& colour,
@@ -404,4 +404,4 @@ void MarkersPrs::Compute(const occ::handle<PrsMgr_PresentationManager>& /*manage
     group->AddPrimitiveArray(array);
 }
 
-} // namespace ocam::gui
+} // namespace ocam::view

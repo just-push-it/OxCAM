@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// 3D viewport: a native-window QWidget that OpenCASCADE renders into directly. Mouse input is
-// forwarded to AIS_ViewController (left drag: rotate, middle drag: pan, wheel: zoom, click:
+// 3D viewport: a native-window QWidget that OpenCASCADE renders into directly. It shows the scene
+// libs/view builds (view::Scene) and keeps the input, the selection and the window. Mouse input
+// is forwarded to AIS_ViewController (left drag: rotate, middle drag: pan, wheel: zoom, click:
 // select). A view cube in the lower left corner shows the orientation of the reference frame
 // (the current setup's WCS); clicking its faces, edges and corners turns the view to them.
 
@@ -12,14 +13,7 @@
 
 #include <ocam/cad/Model.hpp>
 #include <ocam/cad/SubShape.hpp>
-#include <ocam/document/Project.hpp>
-#include <ocam/document/Stock.hpp>
-#include <ocam/geom2d/Polyline.hpp>
-#include <ocam/machine/Machine.hpp>
-#include <ocam/sim/Compare.hpp>
-#include <ocam/sim/ToolShape.hpp>
-#include <ocam/tooling/TurningHolder.hpp>
-#include <ocam/toolpath/Toolpath.hpp>
+#include <ocam/view/Scene.hpp>
 
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_Shape.hxx>
@@ -31,6 +25,7 @@
 #include <V3d_View.hxx>
 #include <V3d_Viewer.hxx>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -50,21 +45,7 @@ public:
     explicit OcctView(QWidget* parent = nullptr);
     ~OcctView() override;
 
-    struct ViewModel {
-        Uuid id;
-        cad::Model model;
-        Transform3 placement = Transform3::Identity();
-        bool fixture = false; ///< Drawn in the fixture colour.
-        /// Faces and edges can be picked (not for workholding bodies, which are no project
-        /// models).
-        bool selectable = true;
-        /// Its own colour, 0xRRGGBB (workholding parts, highlighted parts in an editor).
-        std::optional<std::uint32_t> colour;
-        /// The setup's stock (a stock model, DL-0096): drawn see-through in the stock colour, not
-        /// as a part, and hidden while simulating (the simulated stock takes its place).
-        bool stock = false;
-    };
-
+    using ViewModel = view::SceneModel;
     /// Shows exactly these models (incremental: unchanged models are not re-displayed). The
     /// view fits all when the first model appears.
     void setModels(const std::vector<ViewModel>& models);
@@ -75,81 +56,20 @@ public:
     /// Work coordinate system triad, or none.
     void setWcs(const std::optional<document::Frame>& wcs);
 
-    struct ToolpathView {
-        Uuid operationId;
-        std::shared_ptr<const toolpath::Toolpath> path;
-        Transform3 wcsToProject = Transform3::Identity();
-        bool emphasized = false;
-    };
-
+    using ToolpathView = view::ToolpathView;
     /// Shows exactly these toolpaths (unchanged ones are not re-displayed).
     void setToolpaths(const std::vector<ToolpathView>& paths);
 
-    /// A machine in the view (DL-0037): its parts' meshes and where each one is.
-    struct MachineScene {
-        /// The parts; the same pointer keeps the shown meshes (only their places change).
-        std::shared_ptr<const std::vector<machine::ModelPart>> parts;
-        /// Per part, its exact geometry (part coordinates), drawn and picked as B-rep instead of
-        /// its mesh: faces, edges and vertices (machineShapeClicked). Missing or null entries
-        /// show the mesh. The views that pick on the machine set them; the simulation draws
-        /// meshes.
-        std::vector<cad::Model> solids;
-        std::vector<Transform3> placements; ///< Per part: mesh -> view.
-        std::vector<bool> hidden;           ///< Per part: not drawn (missing entries are drawn).
-        std::vector<bool> highlighted;      ///< Per part: drawn in the highlight colour.
-        bool pickable = false;              ///< Clicking a part emits machinePartPicked.
-        /// Lines to draw (the rotary axes), highlighted ones brighter and thicker.
-        struct Line {
-            Vec3 from = Vec3::Zero();
-            Vec3 to = Vec3::Zero();
-            bool highlighted = false;
-            std::uint32_t colour = 0; ///< 0xRRGGBB; 0 = the axis line colour
-        };
-        std::vector<Line> lines;
-        /// Words at points, drawn over everything (what a point or a line means).
-        struct Label {
-            Vec3 at = Vec3::Zero();
-            std::string text;
-            std::uint32_t colour = 0xFFFFFF; ///< 0xRRGGBB
-        };
-        std::vector<Label> labels;
-        std::vector<Transform3> frames; ///< Axis triads to show (spindle, table), view.
-        double transparency = 0.0;
-    };
+    /// A machine in the view (DL-0037); clicking a part of a pickable one emits
+    /// machinePartPicked.
+    using MachineScene = view::MachineScene;
     /// Shows a machine, or none. The machine library's preview uses it alone; the simulation
     /// sets it through its scene.
     void setMachine(const std::optional<MachineScene>& scene);
 
     /// Simulation display: the simulated stock replaces the translucent stock overlay, the tool
-    /// is drawn at its tip position and collisions are marked. Coordinates are WCS.
-    struct SimulationScene {
-        /// The stock mesh in chunks; chunks that did not change keep their pointers.
-        std::vector<std::shared_ptr<const sim::DisplayMesh>> stock;
-        Transform3 wcsToProject = Transform3::Identity();
-        std::shared_ptr<const sim::ToolShape> tool; ///< nullptr hides the tool.
-        /// Turning (without `tool`): the insert outline in the lathe plane (u = Z, v = radius,
-        /// about the programmed point), drawn in the WCS XZ plane at the tool tip, and its
-        /// thickness (0: drawn at a thickness from its size).
-        std::shared_ptr<const geom2d::Polyline> insert;
-        double insertThickness = 0.0;
-        /// With `insert`: the tool's holder, placed like it.
-        std::shared_ptr<const std::vector<tooling::TurningToolPart>> toolParts;
-        Vec3 toolTip = Vec3::Zero();
-        Vec3 toolAxis = Vec3::UnitZ(); ///< Multi-axis toolpaths tilt the tool.
-        std::vector<Vec3> collisions;
-        bool showModels = true;
-        bool showFixtures = true; ///< Fixtures and workholding.
-        bool showToolpaths = false;
-        /// The path the tool has just come along (WCS), drawn over the stock; nullptr: none.
-        std::shared_ptr<const toolpath::Toolpath> trail;
-        std::optional<MachineScene> machine;
-        /// Project frame -> view for the models, stock, toolpaths, tool and markers: identity
-        /// keeps the part still (the machine moves around it); the table's motion keeps the
-        /// machine still.
-        Transform3 viewFromProject = Transform3::Identity();
-        /// Models that move on their own, in the view: a lathe's tailstock coming in.
-        std::map<Uuid, Transform3> modelMoves;
-    };
+    /// is drawn at its tip position and collisions are marked.
+    using SimulationScene = view::SimulationScene;
     void setSimulation(const std::optional<SimulationScene>& scene);
     /// Moves the simulated tool (WCS tip and axis) without touching the rest of the scene, for
     /// smooth playback between stock updates.
@@ -247,67 +167,22 @@ private:
     NCollection_Vec2<int> devicePoint(const QPointF& p) const;
     /// What the context has selected, as the selection's description says it.
     QString describeSelected(const occ::handle<AIS_InteractiveContext>& context) const;
-    void activateSelection(const occ::handle<AIS_Shape>& shape);
 
     occ::handle<V3d_Viewer> viewer_;
     occ::handle<V3d_View> view_;
+    /// The scene (made with the viewer); context_ is its context.
+    std::unique_ptr<view::Scene> scene_;
     occ::handle<AIS_InteractiveContext> context_;
     occ::handle<Aspect_NeutralWindow> window_;
-    struct Shown {
-        cad::Model model;
-        Transform3 placement;
-        occ::handle<AIS_Shape> ais;
-        bool fixture = false;
-        bool selectable = true;
-        std::optional<std::uint32_t> colour;
-        bool stock = false;
-    };
-    std::map<Uuid, Shown> shown_;
-    struct ShownToolpath {
-        std::shared_ptr<const toolpath::Toolpath> path;
-        bool emphasized = false;
-        Transform3 wcsToProject = Transform3::Identity();
-        occ::handle<AIS_InteractiveObject> prs;
-    };
     ViewColors colors_;
-    QColor modelColor_ = ViewColors().part; ///< The colour the models show in now.
-    /// The selected and hovered highlight styles and the background, in colors_.
-    void applyViewColors();
-    /// The part's colour: its own, or the "under transparent stock" one while the simulated
-    /// stock is see-through.
-    void applyModelColor();
-    std::map<Uuid, ShownToolpath> toolpaths_;
-    occ::handle<AIS_InteractiveObject> stock_;
-    bool simActive_ = false;
-    bool modelsHidden_ = false;
-    bool fixturesHidden_ = false;
-    bool stockModelsHidden_ = false; ///< Stock models are hidden (while simulating).
-    std::optional<Vec3> lastPick_;
-    bool toolpathsHidden_ = false;
-    std::vector<std::shared_ptr<const sim::DisplayMesh>> simMeshes_;
-    Transform3 simXf_ = Transform3::Identity();
-    std::shared_ptr<const sim::ToolShape> simTool_;
-    std::shared_ptr<const geom2d::Polyline> simInsert_;
-    std::vector<Vec3> simCollisions_;
-    std::vector<occ::handle<AIS_InteractiveObject>> simStockPrs_; ///< One per chunk.
-    std::shared_ptr<const toolpath::Toolpath> simTrail_;
-    occ::handle<AIS_InteractiveObject> simTrailPrs_;
+    /// The scene's settings given before the viewer is made.
     double stockTransparency_ = 0.0;
-    bool sceneShowsModels_ = true;   ///< The simulation scene's own choice.
-    bool sceneShowsFixtures_ = true; ///< The simulation scene's own choice.
-    /// While simulating, models show as the scene says; over an opaque stock a shown part is
-    /// drawn see-through on top of it (it would be inside it). Fixtures as the scene says.
-    void applyModelVisibility();
-    bool modelsGhosted_ = false; ///< Models drawn see-through over the simulated stock.
-    static constexpr double kGhostTransparency = 0.6;
-    /// A stock model, as the stock overlay of other stock shapes (setStock).
-    static constexpr double kStockModelTransparency = 0.75;
-    /// Draws a (non-fixture) model see-through over the stock, or as usual, as modelsGhosted_.
-    void ghostModel(const occ::handle<AIS_InteractiveObject>& ais);
     bool vertexPicking_ = false;
+    /// The background in colors_.
+    void applyViewColors();
+    std::optional<Vec3> lastPick_;
     bool lastClickShift_ = false;
     OutlineFn outlineHover_;
-    occ::handle<AIS_InteractiveObject> busyLabel_;
     std::pair<Uuid, int> hoverKey_{Uuid(), 0};
     std::vector<occ::handle<SelectMgr_EntityOwner>> hoverOwners_;
     void updateOutlineHover();
@@ -322,30 +197,8 @@ protected:
                       const occ::handle<V3d_View>& view) override;
 
 private:
-    occ::handle<AIS_InteractiveObject> simToolPrs_;
-    occ::handle<AIS_InteractiveObject> simMarkersPrs_;
-    /// The machine shown (setMachine), per part.
-    struct ShownPart {
-        std::shared_ptr<const geom3d::Mesh> mesh;
-        cad::Model solid; ///< Drawn as B-rep (an AIS_Shape) when set.
-        std::uint32_t colour = 0;
-        double transparency = 0.0;
-        occ::handle<AIS_InteractiveObject> prs;
-    };
-    std::vector<ShownPart> machinePrs_;
-    std::vector<occ::handle<AIS_InteractiveObject>> machineFrames_;
-    std::vector<occ::handle<AIS_InteractiveObject>> machineLines_;
     /// Emits machinePartPicked/Clicked for a selected machine part; false for anything else.
     bool emitMachinePick(const occ::handle<AIS_InteractiveContext>& context);
-    /// Project frame -> view (SimulationScene::viewFromProject), applied to everything placed
-    /// in the project frame.
-    Transform3 viewFromProject_ = Transform3::Identity();
-    std::map<Uuid, Transform3> modelMoves_;
-    void placeModels();
-    void setViewFromProject(const Transform3& xf);
-    /// The simulated tool's place (project frame) before viewFromProject_.
-    Transform3 simToolAt_ = Transform3::Identity();
-    occ::handle<AIS_InteractiveObject> wcs_;
     occ::handle<AIS_InteractiveObject> viewCube_;
     Mat3 reference_ = Mat3::Identity();
     Mat3 standing_ = Mat3::Identity(); ///< setReferenceFrame's standing.
