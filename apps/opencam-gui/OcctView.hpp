@@ -86,6 +86,9 @@ public:
     std::vector<PickedShape> selectedShapes() const;
     /// Selects exactly these faces and edges in the view (to show an operation's geometry).
     void selectShapes(const std::vector<PickedShape>& shapes);
+    /// The view as it shows now, drawn again offscreen at its size (an AI agent's screenshot).
+    /// Null when OpenGL cannot draw it.
+    QImage picture();
     /// While on, a plain click adds or removes the face or edge under the cursor instead of
     /// replacing the selection (picking an operation's geometry).
     void setToggleSelection(bool on);

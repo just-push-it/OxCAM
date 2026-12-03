@@ -7,6 +7,8 @@
 ocam_add_executable(oxcam-gui-test
     SOURCES
         main.cpp
+        AgentAttachCheck.cpp
+        AgentAttachCheck.hpp
         HolderEditorCheck.cpp
         HolderEditorCheck.hpp
         probes/Probes.cpp
@@ -741,6 +743,15 @@ add_test(NAME gui.smoke_test_workholding_origin
             --smoke-test ${OCAM_FIXTURE_DIR}/vise_origin_project.ocam --select-setup
             --screenshot-window ${PROJECT_BINARY_DIR}/vise_origin_project.png)
 set_tests_properties(gui.smoke_test_workholding_origin PROPERTIES LABELS gui TIMEOUT 120)
+# AI agents attached to the window through oxcam-cli mcp --attach (ADR-0010 section 5).
+add_test(NAME gui.agent_attach
+    COMMAND ${CMAKE_COMMAND} -DGUI_TEST=$<TARGET_FILE:oxcam-gui-test>
+            -DCLI=$<TARGET_FILE:oxcam-cli> -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam
+            -DWORK_DIR=${PROJECT_BINARY_DIR}/agent-attach
+            -P ${PROJECT_SOURCE_DIR}/tests/cmake/AgentAttach.cmake)
+set_tests_properties(gui.agent_attach PROPERTIES
+    PASS_REGULAR_EXPRESSION "agent attach: checked"
+    LABELS gui TIMEOUT 600)
 # The project's lock file while a window has it open (ADR-0010 section 3).
 add_test(NAME gui.project_lock
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-project_lock

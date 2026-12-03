@@ -4,8 +4,8 @@
 find_package(CLI11 CONFIG REQUIRED)
 
 ocam_add_executable(oxcam-cli
-    SOURCES main.cpp Mcp.cpp Reports.cpp
-    DEPS ocam::document ocam::view CLI11::CLI11)
+    SOURCES main.cpp
+    DEPS ocam::agent ocam::document ocam::view CLI11::CLI11)
 
 if(OCAM_BUILD_TESTS)
     # The tests run oxcam-cli under the test memory cap; the program itself has none (ADR-0009).
@@ -233,6 +233,24 @@ if(OCAM_BUILD_TESTS)
                 -P ${PROJECT_SOURCE_DIR}/tests/cmake/McpSession.cmake)
     set_tests_properties(cli.mcp_session PROPERTIES
         PASS_REGULAR_EXPRESSION "MCP session: 31 answers checked"
+        LABELS cli)
+    # Progress, cancellation and requests answered while a simulation runs.
+    add_test(NAME cli.mcp_async
+        COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
+                -DCLI=$<TARGET_FILE:oxcam-cli> -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam
+                -DWORK_DIR=${PROJECT_BINARY_DIR}/mcp-async
+                -P ${PROJECT_SOURCE_DIR}/tests/cmake/McpAsync.cmake)
+    set_tests_properties(cli.mcp_async PROPERTIES
+        PASS_REGULAR_EXPRESSION "MCP async: checked"
+        LABELS cli)
+    # --attach with no window: structured errors, not a dead session.
+    add_test(NAME cli.mcp_attach_no_window
+        COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
+                -DCLI=$<TARGET_FILE:oxcam-cli> -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam
+                -DWORK_DIR=${PROJECT_BINARY_DIR}/mcp-attach-no-window
+                -P ${PROJECT_SOURCE_DIR}/tests/cmake/McpAttachRefused.cmake)
+    set_tests_properties(cli.mcp_attach_no_window PROPERTIES
+        PASS_REGULAR_EXPRESSION "MCP attach without a window: checked"
         LABELS cli)
     add_test(NAME cli.mcp_render
         COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>

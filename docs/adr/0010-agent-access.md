@@ -227,9 +227,9 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
   second says so in its status bar). One that does not read, or whose process is gone on this
   computer (`started` tells a process given the same id since), is left over. One of this
   process is no obstacle. One from another computer is taken as held: `--ignore-lock` (CLI)
-  or `ignore_lock` (`save`, `save_as`) writes anyway, for a computer that crashed. Until
-  phase 4 the message's `--attach` names the way that is coming: for now the user closes the
-  project.
+  or `ignore_lock` (`save`, `save_as`) writes anyway, for a computer that crashed. The
+  message's `--attach` is the way to edit it: attached, an agent edits the project in the
+  window, as one more step on its undo stack (section 5).
 - **Exit codes** keep today's meaning and become documented: 0 done, 1 done but problems found
   (validation issues, simulation excess, `--verify` deviation), 2 refused (bad arguments, a
   command's validation, a file that does not read), 3 internal error. Usage errors from CLI11
@@ -289,9 +289,7 @@ result with `isError` set, never a protocol error; protocol errors are for messa
 not valid requests. A malformed message is answered, never ends the session.
 
 Long tools report progress and honour MCP cancellation through `ProgressSink` and
-`CancelToken`. Phases 1 and 2 answer one request at a time and have neither yet: a request
-waits for the one before it to finish. They come with the running GUI (phase 4), which needs
-requests answered while others run.
+`CancelToken`, and requests are answered while others run (as built in phase 4, below).
 
 `new` takes the path the project will be saved to, so `save` needs none and the lock check
 below applies to it. `save` refuses a file another running OxCAM holds open.
@@ -316,6 +314,59 @@ below applies to it. `save` refuses a file another running OxCAM holds open.
   labelled "Agent: <label>", and the window updates as it does after any edit.
 - Edits run on the GUI thread, between the user's own edits, through the same command layer.
 
+As built (phase 4):
+
+- **One server.** The MCP server is in a new library, `libs/agent`, with the reports of the
+  CLI's subcommands; it has no Qt and no OCCT of its own. `oxcam-cli mcp` serves it on stdio
+  with projects of its own, the GUI on its local endpoint attached to its window
+  (`agent::AttachedWindow`: the document, the selection, saving and the picture).
+- **Requests answered while others run.** `generate`, `simulate` and `post` take a snapshot of
+  the project where the documents live (in the GUI, its thread) and run on a thread of their
+  own with a `CancelToken` and a progress sink: `notifications/progress` for a request that
+  gives `_meta.progressToken` (at most one a percent, and one when the stage changes).
+  `notifications/cancelled` stops one, which then gets no answer, as MCP says. Everything else
+  runs where the documents live, in the order received. A second request with the id of one
+  still running is refused.
+- **Finding the window.** Each window writes `agent-<pid>-<window>.json` (process, start time,
+  project, whether agents may connect, endpoint) in `$XDG_RUNTIME_DIR/oxcam` (else
+  `/tmp/oxcam-<uid>`, made 0700 and checked to be the user's own), or `%TEMP%\oxcam-agents` on
+  Windows. Not `%APPDATA%`: a packaged (MSIX) desktop app, an agent's among them, sees a private
+  copy of it. The file is there while the window is open, the setting off included, so that
+  `--attach` tells "not running" from "not allowed". The endpoint is there only while the
+  setting is on: a socket beside the file, or the named pipe `oxcam-agent-<user>-<pid>-<window>`,
+  both opened only by the user's account (`QLocalServer::UserAccessOption`). The window
+  removes its files when it closes; the files of one that crashed are removed by the next
+  window that starts or the next `--attach` that looks.
+- **`oxcam-cli mcp --attach [--window <project path | process id>]`.** Without `--window`, the
+  one window that lets agents connect. What the window cannot answer is answered by the bridge,
+  as a tool error with a code: `NoWindow` (none runs, or none has that project; the message says
+  what to do), `AgentsOff` (the setting is off; the message names it), `SeveralWindows` (lists
+  them, for `--window`) and `Disconnected` (the window closed during the request). `initialize`,
+  `ping` and `tools/list` are answered either way. The bridge looks for the window again at the
+  next request, so an agent started before OxCAM attaches once the window is there.
+- **Asking.** The handshake (`initialize`, `ping`, `tools/list`) is answered while the user is
+  asked; tool calls wait for the answer. Allowed, agents connect without asking until OxCAM
+  closes or the user presses Disconnect in the status bar, after which the next connection is
+  asked about again. Refused, tool calls are answered `NotAllowed` until the setting is turned
+  off and on or OxCAM starts again.
+- **Attached tools.** `open`, `new` and `close` are refused: the window has its own project,
+  and a `project` argument must name it. Edits, `undo` and `redo` are refused while the
+  simulation is open, which locks the program for the user too. `save` saves as the window
+  does (its lock, recent projects, title). `select` takes an item of the tree (a setup,
+  operation, model or tool, by id or name) and geometry ids (a hole's selects its first wall
+  face); `get_selection` gives both back, as ids. `screenshot` is PNG image content, also
+  written to `path` when given: the window with its 3D view drawn in, or the view alone.
+- **Robustness.** A message is at most 64 MiB; a malformed one is answered with a parse error,
+  and the session goes on. An agent that goes away in the middle of a request has what it ran
+  cancelled; its session is dropped once that has stopped.
+- **Tests.** `gui.agent_attach` (`oxcam-gui-test --agent-attach-test` drives `oxcam-cli mcp
+  --attach` against its own window: off by default, the question, queries, "Agent:" undo steps,
+  undo, save, select and `get_selection`, screenshots, progress and cancellation, an agent killed
+  mid-request, Disconnect, a refusal, and the endpoint files gone after exit and after a crash),
+  `cli.mcp_attach_endpoint` (the transport without a window, the Windows named pipe included),
+  `cli.mcp_attach_no_window` and `cli.mcp_async` (progress, cancellation, a ping answered during
+  a simulation).
+
 **Rendering without a window.** `render` draws with the GUI's own scene code, so an agent sees
 the picture the user sees. The OCCT scene building (the presentations of models, stock,
 toolpaths, the simulated stock, workholding and the machine, now in `OcctView`,
@@ -331,6 +382,8 @@ This changes the module graph (`cmake/ModuleGraph.cmake`, ADR-0001):
 - `view` depends on `foundation`, `geom2d`, `geom3d`, `cad`, `tooling`, `toolpath`, `machine`,
   `sim` and `document`; `oxcam-gui`, `oxcam-cli` and the Python bindings depend on it.
 - Qt is still used only in `apps/opencam-gui`.
+- `agent` (phase 4: the reports, the MCP server, the endpoints) depends on `document`, `view`,
+  `post` and what they use; `oxcam-cli` and the GUI depend on it. No Qt, no OCCT of its own.
 
 An offscreen view needs an OpenGL context. On a desktop it uses the normal driver; on a server
 without a display it needs EGL (or a software OpenGL), which `render` reports by name when it
@@ -424,7 +477,8 @@ handling.
    `oxcam-cli render`, the MCP tools and the Python bindings; a test compares it with the GUI's
    screenshot of the same project.
 4. **The running GUI.** Local socket, `--attach`, selection, screenshot, the Preferences
-   setting and the status indicator.
+   setting and the status indicator. As built: section 5, with progress and cancellation of
+   the long tools and requests answered while others run, in `oxcam-cli mcp` too.
 5. **The rest.** Workholding, lathe fittings, turret, posts, machines and tool libraries, until
    every GUI edit is a command and `modify` with a lambda is private. Also the face-to-edge
    query, with `on_face` and `loop_of`.

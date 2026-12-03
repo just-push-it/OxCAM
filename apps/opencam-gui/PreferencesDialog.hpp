@@ -62,6 +62,7 @@ private:
     QComboBox* theme_ = nullptr;
     QCheckBox* hub_ = nullptr;
     QCheckBox* updates_ = nullptr;
+    QCheckBox* agents_ = nullptr;
 
     // Keyboard shortcuts: the bindings as edited (nullopt: the command's defaults).
     std::map<QString, std::optional<QKeySequence>> bindings_;

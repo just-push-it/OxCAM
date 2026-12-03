@@ -30,6 +30,7 @@ class QTimer;
 
 namespace ocam::gui {
 
+class AgentLink;
 class OcctView;
 class PropertyPanel;
 class SetupPlacementDialog;
@@ -248,6 +249,10 @@ private:
     QAction* undo_ = nullptr;
     QAction* redo_ = nullptr;
     QMenu* recentMenu_ = nullptr;
+    /// What AI agents attached to this window act on (ADR-0010 section 5), and their link.
+    class AgentWindow;
+    std::unique_ptr<AgentWindow> agentWindow_;
+    AgentLink* agentLink_ = nullptr;
     /// Toolpaths shown in the view: 0 = every operation of the setup, 1 = the selected
     /// operation only, 2 = none.
     int toolpathMode_ = 0;

@@ -34,6 +34,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 - AI agents and scripts can see projects: `oxcam-cli render`, the MCP `render` tool and
   `oxcam.Document.render` draw the 3D view as a PNG without a window: the part, stock,
   toolpaths or the simulated stock at a point in an operation, from any side
+- AI agents can work in OxCAM's window: turn on Edit > Preferences > "Let AI agents connect to
+  this window" (off by default) and start the agent with `oxcam-cli mcp --attach`. OxCAM asks you
+  the first time one connects, the status bar shows it with a Disconnect button, and each of its
+  edits is a step you can undo, named "Agent: ...". The agent can also see what you have
+  selected, select faces and items to show you what it means, and take screenshots of the
+  window. Only your user account can connect; nothing is open to the network
+- MCP `generate`, `simulate` and `post` report progress and can be cancelled, and other requests
+  are answered while they run
 - Deleting a tool leaves the operations that used it without a tool, instead of naming a tool
   that is gone
 

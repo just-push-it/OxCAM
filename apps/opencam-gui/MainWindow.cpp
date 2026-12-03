@@ -3,6 +3,7 @@
 
 #include "MainWindow.hpp"
 
+#include "AgentLink.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibrary.hpp"
 #include "MachineLibraryDialog.hpp"
@@ -41,6 +42,7 @@
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QBuffer>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDockWidget>
@@ -52,6 +54,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPainter>
 #include <QProgressDialog>
 #include <QScopeGuard>
 #include <QSettings>
@@ -87,6 +90,10 @@ QString fromPath(const std::filesystem::path& p) {
     return QString::fromStdU16String(p.u16string());
 }
 
+std::filesystem::path fromUtf8(const std::string& s) {
+    return std::filesystem::path(std::u8string(s.begin(), s.end()));
+}
+
 // Progress of background work, read by the GUI thread.
 class AtomicProgress final : public ProgressSink {
 public:
@@ -110,6 +117,123 @@ void runInBackground(QObject* context, Work work, Done done) {
 }
 
 } // namespace
+
+/// The window as AI agents see it (agent::AttachedWindow): its project, selection and picture.
+/// Called on the GUI thread only.
+class MainWindow::AgentWindow final : public agent::AttachedWindow {
+public:
+    explicit AgentWindow(MainWindow& window) : w_(window) {}
+
+    document::Document& document() override { return *w_.doc_; }
+
+    std::string editBlocked() override {
+        if (w_.simulationMode_) {
+            return "the simulation is open in OxCAM's window: the project cannot change until the "
+                   "user closes it";
+        }
+        return {};
+    }
+
+    void save(const std::optional<std::string>& path, bool ignoreLock) override {
+        std::filesystem::path target;
+        if (path) {
+            target = fromUtf8(*path);
+        } else if (w_.doc_->path()) {
+            target = *w_.doc_->path();
+        } else {
+            throw Error(ErrorCode::InvalidArgument,
+                        "the project in OxCAM's window has no file yet: give save a path");
+        }
+        // This window's own lock is no obstacle; another OxCAM's is.
+        document::checkLockForWrite(target, ignoreLock);
+        w_.doc_->save(target);
+        w_.holdLock();
+        RecentProjects::add(fromPath(target));
+        w_.updateTitle();
+        w_.statusBar()->showMessage(
+            tr("Saved %1 (AI agent)").arg(QFileInfo(fromPath(target)).fileName()));
+    }
+
+    agent::WindowSelection selection() override {
+        agent::WindowSelection s;
+        const Selection item = w_.tree_->selection();
+        switch (item.kind) {
+        case Selection::Kind::None:
+            break;
+        case Selection::Kind::Project:
+            s.kind = "project";
+            break;
+        case Selection::Kind::Model:
+            s.kind = "model";
+            break;
+        case Selection::Kind::Tool:
+            s.kind = "tool";
+            break;
+        case Selection::Kind::Setup:
+            s.kind = "setup";
+            break;
+        case Selection::Kind::Operation:
+            s.kind = "operation";
+            break;
+        }
+        s.id = item.id;
+        for (const auto& picked : w_.view_->selectedShapes()) {
+            s.shapes.push_back({picked.model, picked.type, picked.index});
+        }
+        return s;
+    }
+
+    void select(const agent::WindowSelection& s) override {
+        Selection item;
+        if (s.kind == "project") {
+            item.kind = Selection::Kind::Project;
+        } else if (s.kind == "model") {
+            item.kind = Selection::Kind::Model;
+        } else if (s.kind == "tool") {
+            item.kind = Selection::Kind::Tool;
+        } else if (s.kind == "setup") {
+            item.kind = Selection::Kind::Setup;
+        } else if (s.kind == "operation") {
+            item.kind = Selection::Kind::Operation;
+        }
+        item.id = s.id;
+        if (item.kind != Selection::Kind::None) {
+            w_.tree_->select(item);
+        }
+        std::vector<OcctView::PickedShape> picked;
+        for (const auto& shape : s.shapes) {
+            picked.push_back({shape.model, shape.type, shape.index});
+        }
+        w_.view_->selectShapes(picked);
+    }
+
+    std::vector<std::uint8_t> screenshot(bool viewOnly) override {
+        QImage picture = w_.view_->picture();
+        if (picture.isNull()) {
+            throw Error(ErrorCode::Internal, "OxCAM could not draw its 3D view for the screenshot");
+        }
+        if (!viewOnly) {
+            // The window, with the 3D view (a native window grab() does not see) drawn in.
+            QImage window = w_.grab().toImage();
+            QPainter painter(&window);
+            const QPoint at = w_.view_->mapTo(&w_, QPoint(0, 0));
+            painter.drawImage(QRectF(at.x(), at.y(), w_.view_->width(), w_.view_->height()),
+                              picture);
+            painter.end();
+            picture = window;
+        }
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::WriteOnly);
+        if (!picture.save(&buffer, "PNG")) {
+            throw Error(ErrorCode::Internal, "could not encode the screenshot as PNG");
+        }
+        return std::vector<std::uint8_t>(bytes.begin(), bytes.end());
+    }
+
+private:
+    MainWindow& w_;
+};
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     resize(1400, 860);
@@ -200,6 +324,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     if (const auto newer = UpdateCheck::knownNewer()) {
         showNewerRelease(*newer);
     }
+    agentWindow_ = std::make_unique<AgentWindow>(*this);
+    agentLink_ = new AgentLink(this, *agentWindow_);
+    statusBar()->addPermanentWidget(agentLink_->indicator());
+    connect(agentLink_, &AgentLink::message, this,
+            [this](const QString& text) { statusBar()->showMessage(text, 8000); });
     // Picking geometry hides the in-process stock, so the part can be picked.
     connect(panel_, &PropertyPanel::pickPrompt, this,
             [this](const QString& prompt) { simPanel_->setSuppressed(!prompt.isEmpty()); });
@@ -332,6 +461,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
 }
 
 MainWindow::~MainWindow() {
+    // Agents' sessions end before the project they act on.
+    delete agentLink_;
+    agentLink_ = nullptr;
     // QWidget's destructor may still close the window, hiding the simulation dock after this
     // class's members are gone: its handler must not run then.
     disconnect(simDock_, nullptr, this, nullptr);
@@ -896,6 +1028,9 @@ void MainWindow::setDocument(std::unique_ptr<document::Document> doc) {
 
 void MainWindow::holdLock() {
     const std::optional<std::filesystem::path>& path = doc_->path();
+    if (agentLink_) {
+        agentLink_->setProject(path); // agents find the window by its project
+    }
     if (!path) {
         lock_.reset();
     } else if (!lock_ || lock_->project() != *path || !lock_->held()) {
@@ -2052,6 +2187,7 @@ void MainWindow::showPreferences(int page) {
     }
     if (dialog.exec() == QDialog::Accepted) {
         applyColors();
+        agentLink_->applySettings();
         commands_.applyShortcuts();
         updatePinnedSection();
         panel_->showSelection(tree_->selection());

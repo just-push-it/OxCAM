@@ -113,6 +113,9 @@
 //                                   it: the window holds its lock file, a second lock of this
 //                                   process leaves the file to it, and a new document gives it
 //                                   back
+//   --agent-attach-test <oxcam-cli> with --smoke-test of a project of the test's own: drive
+//                                   `oxcam-cli mcp --attach` against the window
+//                                   (AgentAttachCheck)
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
 //   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
@@ -124,6 +127,7 @@
 //                                   of Close; the window saved; Select gives the operation tool 1
 //
 
+#include "AgentAttachCheck.hpp"
 #include "AppStartup.hpp"
 #include "Appearance.hpp"
 #include "ComboLists.hpp"
@@ -1577,6 +1581,13 @@ int main(int argc, char** argv) {
                        "15 otherwise."),
         QStringLiteral("copy.ocam"));
     parser.addOption(lockTestOption);
+    const QCommandLineOption agentAttach(
+        QStringLiteral("agent-attach-test"),
+        QStringLiteral("With --smoke-test of a project of the test's own: drive "
+                       "<oxcam-cli> mcp --attach against the window; exit 0 when all checks "
+                       "hold, 16 otherwise."),
+        QStringLiteral("oxcam-cli"));
+    parser.addOption(agentAttach);
     const QCommandLineOption toolpathIssues(
         QStringLiteral("toolpath-issues-test"),
         QStringLiteral("With --select-operation, exit 0 when the box at the top of the operation's "
@@ -3418,6 +3429,11 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(lockTestOption)) {
                     QApplication::exit(lockTest(window, parser.value(lockTestOption)));
+                    return;
+                }
+                if (parser.isSet(agentAttach)) {
+                    QApplication::exit(
+                        ocam::gui::agentAttachTest(window, parser.value(agentAttach)));
                     return;
                 }
                 if (parser.isSet(modelStock)) {

@@ -1,15 +1,17 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// What oxcam-cli's subcommands do, shared by its text output, its --json output and its MCP
-// server (ADR-0010). Each returns its exit code and a JSON report; the text for people is
-// printed to stdout only when the output is not JSON (setJsonOutput). Log messages go to stderr
-// either way.
+// What oxcam-cli's subcommands do, shared by its text output, its --json output and the MCP
+// server (ADR-0010), which oxcam-cli and the GUI both run. Each returns its exit code and a JSON
+// report; the text for people is printed to stdout only when a program asks for it
+// (setJsonOutput(false): oxcam-cli without --json). Log messages go to stderr either way.
 
 #pragma once
 
 #include <ocam/document/Document.hpp>
+#include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Json.hpp>
+#include <ocam/foundation/Progress.hpp>
 
 #include <cstdint>
 #include <exception>
@@ -18,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace ocam::cli {
+namespace ocam::agent {
 
 /// Exit codes (ADR-0010 section 3).
 inline constexpr int kExitOk = 0;       ///< Done.
@@ -36,7 +38,8 @@ std::string utf8(const std::filesystem::path& path);
 /// exception.
 std::string jsonText(const Json& j);
 
-/// With JSON output, the subcommands print nothing to stdout themselves.
+/// With JSON output (the default, so that a program that does not ask prints nothing), the
+/// subcommands print nothing to stdout themselves.
 void setJsonOutput(bool json);
 bool jsonOutput();
 
@@ -56,9 +59,11 @@ Report checkToolLibrary(const std::filesystem::path& path);
 Report projectInfo(const document::Document& doc);
 
 /// Generates the toolpaths of every enabled operation, or of one setup's, or of one operation.
-/// `jsonDir`: also write each toolpath there. Setup and operation by id or name.
+/// `jsonDir`: also write each toolpath there. Setup and operation by id or name. `cancel` and
+/// `progress` (optional) stop it and follow it; stopped, it throws OperationCancelled.
 Report projectToolpaths(const document::Document& doc, const std::string& jsonDir,
-                        const std::string& setup = {}, const std::string& operation = {});
+                        const std::string& setup = {}, const std::string& operation = {},
+                        CancelToken* cancel = nullptr, ProgressSink* progress = nullptr);
 
 struct PostArgs {
     std::string file;
@@ -73,7 +78,8 @@ struct PostArgs {
     double tolerance = 0.0015;
     bool includeProgram = false; ///< Put the NC program in the report.
 };
-Report projectPost(const document::Document& doc, const PostArgs& args);
+Report projectPost(const document::Document& doc, const PostArgs& args,
+                   CancelToken* cancel = nullptr, ProgressSink* progress = nullptr);
 
 struct SimulateArgs {
     std::string file;
@@ -83,7 +89,8 @@ struct SimulateArgs {
     double maxExcess = -1.0;
     std::string json; ///< Write the report to this file.
 };
-Report projectSimulate(const document::Document& doc, const SimulateArgs& args);
+Report projectSimulate(const document::Document& doc, const SimulateArgs& args,
+                       CancelToken* cancel = nullptr, ProgressSink* progress = nullptr);
 
 Report backplotFile(const std::string& file);
 
@@ -93,4 +100,4 @@ Report backplotFile(const std::string& file);
 Report projectRender(const document::Document& doc, const Json& args, const std::string& output,
                      std::vector<std::uint8_t>* png = nullptr);
 
-} // namespace ocam::cli
+} // namespace ocam::agent

@@ -186,6 +186,10 @@ LockOwner currentLockOwner() {
     return LockOwner{pid, processStarted(pid), computerName()};
 }
 
+bool lockOwnerRunning(const LockOwner& owner) {
+    return processRunning(owner);
+}
+
 std::filesystem::path lockFilePath(const std::filesystem::path& project) {
     std::filesystem::path lock = project;
     lock += ".lock";

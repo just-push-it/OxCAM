@@ -19,12 +19,14 @@
 #include <GProp_GProps.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <Graphic3d_TransformPers.hxx>
+#include <Image_PixMap.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <OpenGl_GraphicDriver.hxx>
 #include <Prs3d_Drawer.hxx>
 #include <PrsMgr_PresentationManager.hxx>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QImage>
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <SelectMgr_Selection.hxx>
@@ -37,6 +39,7 @@
 #include <TopoDS_Face.hxx>
 #include <V3d.hxx>
 #include <algorithm>
+#include <cstring>
 #include <functional>
 #include <type_traits>
 
@@ -169,6 +172,31 @@ OcctView::~OcctView() {
     if (view_) {
         view_->Remove();
     }
+}
+
+QImage OcctView::picture() {
+    ensureViewer();
+    const qreal ratio = devicePixelRatioF();
+    const int width = std::max(1, qRound(this->width() * ratio));
+    const int height = std::max(1, qRound(this->height() * ratio));
+    Image_PixMap image;
+    try {
+        if (!view_->ToPixMap(image, width, height) || image.Format() != Image_Format_RGB ||
+            image.Width() != static_cast<std::size_t>(width) ||
+            image.Height() != static_cast<std::size_t>(height)) {
+            return {};
+        }
+    } catch (const Standard_Failure&) {
+        return {};
+    }
+    QImage picture(width, height, QImage::Format_RGB888);
+    // Row(0) is the top row whichever way the image is stored.
+    for (int row = 0; row < height; ++row) {
+        std::memcpy(picture.scanLine(row), image.Row(static_cast<std::size_t>(row)),
+                    static_cast<std::size_t>(width) * 3);
+    }
+    picture.setDevicePixelRatio(ratio);
+    return picture;
 }
 
 void OcctView::ensureViewer() {

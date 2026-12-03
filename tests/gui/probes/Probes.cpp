@@ -3,6 +3,7 @@
 
 #include "Probes.hpp"
 
+#include "AgentLink.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibraryDialog.hpp"
 #include "MachinePartsImportDialog.hpp"
@@ -32,6 +33,8 @@
 #include <QGroupBox>
 #include <QLabel>
 #include <QListWidget>
+#include <QLocalServer>
+#include <QMessageBox>
 #include <QPainter>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -41,6 +44,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <algorithm>
 #include <cmath>
@@ -93,6 +97,51 @@ void setLibraryFolder(const QString& key, const QString& folder) {
     } else {
         settings.setValue(key, folder);
     }
+}
+
+// -- AgentLink --------------------------------------------------------------------------------
+
+QMessageBox* AgentLinkProbe::question() const {
+    return l_.question_ && l_.question_->isVisible() ? l_.question_.data() : nullptr;
+}
+
+void AgentLinkProbe::answer(bool allow) {
+    QMessageBox* box = question();
+    if (!box) {
+        return;
+    }
+    for (QAbstractButton* button : box->buttons()) {
+        const auto role = box->buttonRole(button);
+        if ((allow && role == QMessageBox::AcceptRole) ||
+            (!allow && role == QMessageBox::RejectRole)) {
+            button->click();
+            return;
+        }
+    }
+}
+
+int AgentLinkProbe::connected() const {
+    return static_cast<int>(l_.sessions_.size());
+}
+
+int AgentLinkProbe::closing() const {
+    return static_cast<int>(l_.closing_.size());
+}
+
+bool AgentLinkProbe::listening() const {
+    return l_.server_ && l_.server_->isListening();
+}
+
+bool AgentLinkProbe::indicatorShown() const {
+    return !l_.indicator_->isHidden();
+}
+
+QString AgentLinkProbe::indicatorText() const {
+    return l_.indicatorText_->text();
+}
+
+void AgentLinkProbe::clickDisconnect() {
+    l_.disconnect_->click();
 }
 
 // -- OcctView ---------------------------------------------------------------------------------
@@ -252,6 +301,10 @@ Uuid MainWindowProbe::importModel(const QString& path) {
 
 bool MainWindowProbe::holdsLock() const {
     return w_.lock_ && w_.lock_->held();
+}
+
+AgentLink& MainWindowProbe::agentLink() const {
+    return *w_.agentLink_;
 }
 
 void MainWindowProbe::newDocument() {

@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+class QMessageBox;
 class QWidget;
 
 namespace ocam::cad {
@@ -32,6 +33,8 @@ class Model;
 }
 
 namespace ocam::gui {
+
+class AgentLink;
 
 class MachineLibraryDialog;
 class MachinePartsImportDialog;
@@ -122,9 +125,33 @@ public:
     bool holdsLock() const;
     /// Puts a new, unsaved document in the window, as File > New does without asking.
     void newDocument();
+    /// The window's link to AI agents.
+    AgentLink& agentLink() const;
 
 private:
     MainWindow& w_;
+};
+
+/// AI agents attached to a window (ADR-0010 section 5).
+class AgentLinkProbe {
+public:
+    explicit AgentLinkProbe(AgentLink& link) : l_(link) {}
+
+    /// The question to the user while it shows, else nullptr.
+    QMessageBox* question() const;
+    /// Answers it as the user's click on Allow or Don't Allow does.
+    void answer(bool allow);
+    /// Agents connected, and sessions still stopping after their agent went away.
+    int connected() const;
+    int closing() const;
+    bool listening() const;
+    bool indicatorShown() const;
+    QString indicatorText() const;
+    /// The indicator's Disconnect button, clicked.
+    void clickDisconnect();
+
+private:
+    AgentLink& l_;
 };
 
 class MachineLibraryDialogProbe {

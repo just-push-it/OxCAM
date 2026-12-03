@@ -32,12 +32,25 @@ add_subdirectory(unit/post)
 add_subdirectory(unit/document)
 if(TARGET oxcam_gui_lib)
     add_subdirectory(gui)
+    add_subdirectory(support/agent-endpoint)
+    # oxcam-cli mcp --attach through the named pipe or socket a window listens on (ADR-0010
+    # section 5), with an endpoint folder of the test's own; where GUI tests do not run too.
+    add_test(NAME cli.mcp_attach_endpoint
+        COMMAND ${CMAKE_COMMAND} -E env "XDG_RUNTIME_DIR=${PROJECT_BINARY_DIR}/agent-endpoint"
+                "TMP=${PROJECT_BINARY_DIR}/agent-endpoint" "TEMP=${PROJECT_BINARY_DIR}/agent-endpoint"
+                $<TARGET_FILE:oxcam-agent-endpoint-check> $<TARGET_FILE:oxcam-cli>
+                ${OCAM_FIXTURE_DIR}/sample_project.ocam)
+    set_tests_properties(cli.mcp_attach_endpoint PROPERTIES
+        PASS_REGULAR_EXPRESSION "endpoint check: passed"
+        FAIL_REGULAR_EXPRESSION "FAILED"
+        LABELS cli TIMEOUT 300)
+    file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/agent-endpoint)
 endif()
 
 # No test code in the shipped programs (ADR-0009): texts that only test code has. Add a marker
 # here when test code moves out of a program, so that it cannot come back.
 set(OCAM_TEST_CODE_MARKERS
-    "smoke-test|screenshot-|settings-dir|check-holder-editor|list-commands|press-shortcut|write-library-strings|quiet-windows")
+    "smoke-test|screenshot-|settings-dir|check-holder-editor|list-commands|press-shortcut|write-library-strings|quiet-windows|agent-attach-test")
 # The test memory cap (tests/support/MemoryCap.cpp). The shipped programs run under it only as
 # tests, through oxcam-capped-run (ocam_capped_command).
 set(OCAM_MEMORY_CAP_MARKERS "Test stopped|OCAM_MEMORY_CAP_GB")

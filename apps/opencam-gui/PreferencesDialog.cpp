@@ -3,6 +3,7 @@
 
 #include "PreferencesDialog.hpp"
 
+#include "AgentLink.hpp"
 #include "Appearance.hpp"
 #include "OperationDefaults.hpp"
 #include "ParamEditors.hpp"
@@ -180,6 +181,16 @@ QWidget* PreferencesDialog::buildGeneral() {
                             "says when it is newer than this one. Nothing about you or your "
                             "projects is sent. Help > Check for Updates asks at any time."));
     form->addRow(QString(), updates_);
+    agents_ = new QCheckBox(tr("Let AI agents connect to this window"));
+    agents_->setObjectName(QStringLiteral("preferencesAgents"));
+    agents_->setChecked(AgentLink::allowedInSettings());
+    agents_->setToolTip(
+        tr("An AI agent on this computer, started with `oxcam-cli mcp --attach`, can then read, "
+           "change and save the project open in OxCAM's window. OxCAM asks you the first time "
+           "one connects after it starts, and the status bar shows while one is connected, with "
+           "a button that disconnects it. Only your user account can connect; nothing is open to "
+           "the network."));
+    form->addRow(tr("AI agents"), agents_);
     // The defaults page shows lengths in this unit.
     connect(unit_, &QComboBox::currentIndexChanged, this, [this] { rebuildDefaultsPage(); });
     return page;
@@ -740,6 +751,7 @@ void PreferencesDialog::accept() {
     setPreferredUnit(displayUnit());
     QSettings().setValue(QStringLiteral("showStartHub"), hub_->isChecked());
     UpdateCheck::setEnabledAtStartup(updates_->isChecked());
+    AgentLink::setAllowedInSettings(agents_->isChecked());
     setChosenLanguage(language_->currentData().toString());
     const auto theme = static_cast<ColorSchemeChoice>(theme_->currentData().toInt());
     if (theme != chosenColorScheme()) {

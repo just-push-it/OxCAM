@@ -27,6 +27,10 @@ struct LockOwner {
 /// This process, as a lock names it.
 LockOwner currentLockOwner();
 
+/// Whether the program `owner` names is running on this computer: the same process, not another
+/// one given its id since.
+bool lockOwnerRunning(const LockOwner& owner);
+
 /// `part.ocam` -> `part.ocam.lock`.
 std::filesystem::path lockFilePath(const std::filesystem::path& project);
 

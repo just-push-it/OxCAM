@@ -6,6 +6,8 @@ find_package(Qt6 REQUIRED COMPONENTS Network Widgets)
 # The application's code, as a library: oxcam-gui is main.cpp on top of it, and the GUI checks
 # (tests/gui, oxcam-gui-test) drive the same code. Test code never goes in here.
 add_library(oxcam_gui_lib STATIC
+    AgentLink.cpp
+    AgentLink.hpp
     Appearance.cpp
     Appearance.hpp
     AppStartup.cpp
@@ -100,6 +102,7 @@ add_library(oxcam_gui_lib STATIC
 )
 target_include_directories(oxcam_gui_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(oxcam_gui_lib PUBLIC
+    ocam::agent
     ocam::document
     ocam::strategies
     ocam::view

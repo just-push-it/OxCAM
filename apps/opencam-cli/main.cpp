@@ -21,16 +21,15 @@
 //                    left|right] [--width W] [--height H] [--toolpaths all|none|<operation>]
 //                    [--no-part] [--no-stock] [--no-fixtures]
 //                    [--sim-operation <operation> [--sim-move N] [--no-tool]]
-//   oxcam-cli mcp
+//   oxcam-cli mcp [--attach [--window <project path | process id>]]
 //
 // Every subcommand prints text for people; with --json (before the subcommand, or after it where
 // the subcommand has no --json option of its own) it prints exactly one JSON object instead:
 // {"ok", "exit_code", "result"} or {"ok": false, "exit_code", "error"}. Exit codes: 0 done,
 // 1 done but problems found, 2 refused, 3 internal error (ADR-0010).
 
-#include "Mcp.hpp"
-#include "Reports.hpp"
-
+#include <ocam/agent/McpServer.hpp>
+#include <ocam/agent/Reports.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/Document.hpp>
 #include <ocam/document/ProjectLock.hpp>
@@ -58,7 +57,7 @@
 
 namespace {
 
-namespace cli = ocam::cli;
+namespace cli = ocam::agent;
 namespace cmd = ocam::document::commands;
 
 void printJson(const ocam::Json& j) {
@@ -251,12 +250,13 @@ int projectNew(const std::string& file, const std::string& name, const std::stri
     return finish(report);
 }
 
-int runMcpServer() {
+int runMcpServer(bool attach, const std::string& window) {
 #if defined(_WIN32)
     // One "\n" per message, not "\r\n".
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
-    return cli::runMcp(std::cin, std::cout);
+    return attach ? cli::runMcpAttached(std::cin, std::cout, window)
+                  : cli::runMcp(std::cin, std::cout);
 }
 
 bool argvHas(int argc, char** argv, const char* flag) {
@@ -398,6 +398,16 @@ int main(int argc, char** argv) {
     renderCmd->add_flag("--no-tool", renderArgs.noTool, "With --sim-operation: leave out the tool");
 
     auto* mcpCmd = app.add_subcommand("mcp", "Serve the Model Context Protocol on stdin/stdout");
+    bool mcpAttach = false;
+    std::string mcpWindow;
+    auto* attachFlag = mcpCmd->add_flag(
+        "--attach", mcpAttach,
+        "Act on the project open in OxCAM's window (it must let AI agents connect: Preferences)");
+    mcpCmd
+        ->add_option("--window", mcpWindow,
+                     "With --attach, when several windows are open: the window's project path "
+                     "or process id")
+        ->needs(attachFlag);
 
     for (CLI::App* sub :
          {info, toollib, check, project, projectInfoCmd, toolpathsCmd, postCmd, simulateCmd,
@@ -427,7 +437,7 @@ int main(int argc, char** argv) {
 
     try {
         if (mcpCmd->parsed()) {
-            return runMcpServer();
+            return runMcpServer(mcpAttach, mcpWindow);
         }
         if (check->parsed()) {
             return finish(cli::checkToolLibrary(cli::pathFromUtf8(toolLibraryFile)));

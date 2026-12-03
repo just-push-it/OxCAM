@@ -15,7 +15,7 @@ set(query_in "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\"
 set(simulate2 "{\"jsonrpc\":\"2.0\",\"id\":30,\"method\":\"tools/call\",\"params\":{\"name\":\"simulate\",\"arguments\":{\"project\":\"${project2}\",\"resolution\":1.0,\"max_excess\":0.0}}}")
 set(close2 "{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"tools/call\",\"params\":{\"name\":\"close\",\"arguments\":{\"project\":\"${project2}\"}}}")
 set(reopen "{\"jsonrpc\":\"2.0\",\"id\":26,\"method\":\"tools/call\",\"params\":{\"name\":\"open\",\"arguments\":{\"path\":\"${project}.missing\"}}}")
-# One request per line; the answers come in the same order (notifications have none).
+# One request per line; answer_<n> answers the n-th that gets one (McpAnswers.cmake).
 set(requests
     [=[{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ctest","version":"1"}}}]=]
     [=[{"jsonrpc":"2.0","method":"notifications/initialized"}]=]
@@ -63,23 +63,10 @@ if(NOT result EQUAL 0)
     message(FATAL_ERROR "oxcam-cli mcp exited with ${result}:\n${errors}")
 endif()
 
-# One answer per line, in order. (Split by hand: the JSON may hold semicolons, which a CMake list
-# would split.)
-set(count 0)
-set(rest "${output}")
-while(NOT rest STREQUAL "")
-    string(FIND "${rest}" "\n" newline)
-    if(newline EQUAL -1)
-        message(FATAL_ERROR "the last answer has no line end: ${rest}")
-    endif()
-    string(SUBSTRING "${rest}" 0 ${newline} line)
-    math(EXPR next "${newline} + 1")
-    string(SUBSTRING "${rest}" ${next} -1 rest)
-    set(answer_${count} "${line}")
-    math(EXPR count "${count} + 1")
-endwhile()
-if(NOT count EQUAL 31)
-    message(FATAL_ERROR "expected 31 answers, got ${count}:\n${output}")
+include("${CMAKE_CURRENT_LIST_DIR}/McpAnswers.cmake")
+mcp_answers(output requests)
+if(NOT answer_count EQUAL 31)
+    message(FATAL_ERROR "expected 31 answers, got ${answer_count}:\n${output}")
 endif()
 
 function(expect index path expected)
@@ -176,4 +163,4 @@ expect(27 "result;isError" "OFF")
 expect(28 "error;code" "-32601")
 expect(29 "error;code" "-32700")
 expect(30 "id" "29")
-message(STATUS "MCP session: ${count} answers checked")
+message(STATUS "MCP session: ${answer_count} answers checked")

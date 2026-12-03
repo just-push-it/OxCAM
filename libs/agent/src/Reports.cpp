@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "Reports.hpp"
+#include "ocam/agent/Reports.hpp"
 
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
@@ -24,11 +24,11 @@
 #include <cmath>
 #include <optional>
 
-namespace ocam::cli {
+namespace ocam::agent {
 
 namespace {
 
-bool gJson = false;
+bool gJson = true;
 
 /// Text for people: printed only without --json.
 template <typename... Args> void say(fmt::format_string<Args...> format, Args&&... args) {
@@ -243,7 +243,19 @@ Report projectInfo(const document::Document& doc) {
 }
 
 Report projectToolpaths(const document::Document& doc, const std::string& jsonDir,
-                        const std::string& setupRef, const std::string& operationRef) {
+                        const std::string& setupRef, const std::string& operationRef,
+                        CancelToken* cancelGiven, ProgressSink* progressGiven) {
+    CancelToken ownCancel;
+    NullProgress noProgress;
+    CancelToken& cancel = cancelGiven ? *cancelGiven : ownCancel;
+    ProgressSink& overall = progressGiven ? *progressGiven : noProgress;
+    // Progress: a share of the operations to generate.
+    int toGenerate = 0;
+    for (const auto& setup : doc.project().setups) {
+        for (const auto& op : setup.operations) {
+            toGenerate += op.enabled ? 1 : 0;
+        }
+    }
     Report r;
     int total = 0;
     int ok = 0;
@@ -269,9 +281,10 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
             }
             ++total;
             Json entry{{"id", op.id.toString()}, {"name", op.name}, {"type", op.type}};
+            cancel.throwIfCancelled();
+            const double share = 1.0 / std::max(toGenerate, 1);
+            ProgressRange progress(overall, (total - 1) * share, std::min(total * share, 1.0));
             try {
-                CancelToken cancel;
-                NullProgress progress;
                 const toolpath::Toolpath tp =
                     *document::cachedToolpath(doc, setup, op, cancel, progress);
                 const auto stats =
@@ -301,6 +314,8 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                 }
                 entry["ok"] = true;
                 ++ok;
+            } catch (const OperationCancelled&) {
+                throw;
             } catch (const Error& e) {
                 say("  {:<20} FAILED: {}\n", op.name, e.what());
                 entry["ok"] = false;
@@ -325,7 +340,8 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
     return r;
 }
 
-Report projectPost(const document::Document& doc, const PostArgs& args) {
+Report projectPost(const document::Document& doc, const PostArgs& args, CancelToken* cancelGiven,
+                   ProgressSink* progressGiven) {
     Report r;
     const document::Setup* setup = findSetup(doc, args.setup);
     if (!setup) {
@@ -334,8 +350,10 @@ Report projectPost(const document::Document& doc, const PostArgs& args) {
     const machine::Machine machine = args.machine.empty()
                                          ? document::machineFor(doc.project(), *setup)
                                          : document::loadMachineFile(pathFromUtf8(args.machine));
-    CancelToken cancel;
-    NullProgress progress;
+    CancelToken ownCancel;
+    NullProgress noProgress;
+    CancelToken& cancel = cancelGiven ? *cancelGiven : ownCancel;
+    ProgressSink& progress = progressGiven ? *progressGiven : noProgress;
     // A built-in post by id, or a post file (*.js).
     std::optional<post::PostScript> loaded;
     if (!args.post.empty() &&
@@ -448,7 +466,8 @@ Report projectPost(const document::Document& doc, const PostArgs& args) {
     return r;
 }
 
-Report projectSimulate(const document::Document& doc, const SimulateArgs& args) {
+Report projectSimulate(const document::Document& doc, const SimulateArgs& args,
+                       CancelToken* cancelGiven, ProgressSink* progressGiven) {
     const document::Setup* setup = findSetup(doc, args.setup);
     if (!setup) {
         return refused(fmt::format("no setup named '{}'", args.setup));
@@ -456,8 +475,10 @@ Report projectSimulate(const document::Document& doc, const SimulateArgs& args) 
     document::SimulationOptions options;
     options.resolution = args.resolution;
     options.tolerance = args.tolerance;
-    CancelToken cancel;
-    NullProgress progress;
+    CancelToken ownCancel;
+    NullProgress noProgress;
+    CancelToken& cancel = cancelGiven ? *cancelGiven : ownCancel;
+    ProgressSink& progress = progressGiven ? *progressGiven : noProgress;
     const auto sim = document::simulateSetup(doc, setup->id, options, cancel, progress);
     for (const auto& w : sim.warnings) {
         logWarn("{}", w);
@@ -643,4 +664,4 @@ Report projectRender(const document::Document& doc, const Json& args, const std:
     return r;
 }
 
-} // namespace ocam::cli
+} // namespace ocam::agent
