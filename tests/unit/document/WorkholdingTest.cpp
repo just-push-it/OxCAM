@@ -1834,6 +1834,44 @@ TEST_CASE("soft jaws grip the stock over the depth bored", "[document][workholdi
     }
 }
 
+TEST_CASE("soft jaws grip a lathe's carried-over stock over the depth bored",
+          "[document][workholding][jaws]") {
+    JawSetup f;
+    // A second side carrying over what the first left (DL-0044), flipped: the shaft's turned
+    // front end in the jaws, its Ø20 (30 long) at the bottom, its Ø30 above.
+    f.doc.modify("Second side", [&](Project& p) {
+        Setup two = *p.findSetup(f.setupId);
+        two.id = Uuid::generate();
+        two.name = "Second side";
+        two.operations.clear();
+        two.stock.kind = StockKind::FromSetup;
+        two.stock.sourceSetup = f.setupId;
+        two.wcs.origin -= 80.0 * two.wcs.zAxis;
+        two.wcs.zAxis = -two.wcs.zAxis;
+        p.setups.push_back(two);
+        f.setupId = two.id;
+    });
+    using fixtures::shaft::kMajorDiameter;
+    using fixtures::shaft::kMinorDiameter;
+    // The chuck's grip length (15) would close on the Ø20 alone: in soft jaws it is the bore's
+    // depth, less how far the stock stands out from its floor.
+    for (const auto& [depth, standOut, diameter] :
+         {std::tuple{40.0, 0.0, kMajorDiameter}, std::tuple{40.0, 15.0, kMinorDiameter},
+          std::tuple{12.0, 0.0, kMinorDiameter}}) {
+        INFO(depth << " deep, standing " << standOut << " out");
+        f.choose([&](SetupWorkholding& w) {
+            w.jawSet = f.softId;
+            w.stopOffset = standOut;
+            w.softBore = SoftBore{std::nullopt, 0.0, depth, 40.0};
+        });
+        const auto p = setupWorkholdingPose(f.doc, f.setup());
+        REQUIRE(p);
+        REQUIRE(p->jaws);
+        REQUIRE(p->jaws->boreDiameter);
+        CHECK_THAT(*p->jaws->boreDiameter, WithinAbs(diameter, 0.05));
+    }
+}
+
 TEST_CASE("a chuck on a mill grips the stock where it is held", "[document][workholding][chuck]") {
     using namespace fixtures::chuck;
     CancelToken cancel;
