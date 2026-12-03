@@ -1,0 +1,756 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "Queries.hpp"
+
+#include "ocam/document/Commands.hpp"
+#include "ocam/document/Generate.hpp"
+#include "ocam/document/GeometryIds.hpp"
+#include "ocam/document/HoleSelection.hpp"
+#include "ocam/document/PostSetup.hpp"
+
+#include <ocam/cad/Features.hpp>
+#include <ocam/cad/SubShape.hpp>
+#include <ocam/foundation/Units.hpp>
+#include <ocam/strategies/Common.hpp>
+
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace ocam::document::commands::queries {
+
+namespace {
+
+constexpr double kRadToDeg = 180.0 / std::numbers::pi;
+
+/// A number for output: rounded to 1e-6 (no -0, no 12.000000000001 from transforms).
+double num(double v) {
+    const double r = std::round(v * 1e6) / 1e6;
+    return r == 0.0 ? 0.0 : r;
+}
+
+Json vec(const Vec3& v) {
+    return Json::array({num(v.x()), num(v.y()), num(v.z())});
+}
+
+[[noreturn]] void refuse(std::string_view command, std::string_view path,
+                         const std::string& message) {
+    throw CommandError(ErrorCode::InvalidArgument, std::string(command), std::string(path),
+                       message);
+}
+
+const Setup& findSetupArg(const Project& p, const Json& value, std::string_view command,
+                          std::string_view path) {
+    const std::string ref = value.get<std::string>();
+    if (const auto uuid = Uuid::parse(ref)) {
+        if (const Setup* s = p.findSetup(*uuid)) {
+            return *s;
+        }
+    }
+    const Setup* found = nullptr;
+    for (const Setup& s : p.setups) {
+        if (s.name == ref) {
+            if (found) {
+                refuse(command, path,
+                       fmt::format("several setups are named '{}': use the setup's id", ref));
+            }
+            found = &s;
+        }
+    }
+    if (!found) {
+        refuse(command, path, fmt::format("no setup '{}' in the project", ref));
+    }
+    return *found;
+}
+
+struct OperationIn {
+    const Setup* setup = nullptr;
+    const Operation* op = nullptr;
+};
+
+OperationIn findOperationArg(const Project& p, const Json& value, std::string_view command,
+                             std::string_view path) {
+    const std::string ref = value.get<std::string>();
+    if (const auto uuid = Uuid::parse(ref)) {
+        const Setup* s = nullptr;
+        if (const Operation* op = p.findOperation(*uuid, &s)) {
+            return {s, op};
+        }
+    }
+    OperationIn found;
+    for (const Setup& s : p.setups) {
+        for (const Operation& op : s.operations) {
+            if (op.name == ref) {
+                if (found.op) {
+                    refuse(command, path,
+                           fmt::format("several operations are named '{}': use the operation's "
+                                       "id",
+                                       ref));
+                }
+                found = {&s, &op};
+            }
+        }
+    }
+    if (!found.op) {
+        refuse(command, path, fmt::format("no operation '{}' in the project", ref));
+    }
+    return found;
+}
+
+const ModelEntry& findModelArg(const Project& p, const Json& value, std::string_view command,
+                               std::string_view path) {
+    const std::string ref = value.get<std::string>();
+    bool ambiguous = false;
+    const ModelEntry* m = findModelByRef(p, ref, &ambiguous);
+    if (!m) {
+        refuse(command, path,
+               ambiguous ? fmt::format("several models are named '{}': use the model's id", ref)
+                         : fmt::format("no model '{}' in the project", ref));
+    }
+    return *m;
+}
+
+const cad::Model& loadedModel(const Document& doc, const ModelEntry& entry,
+                              std::string_view command) {
+    const cad::Model* m = doc.model(entry.id);
+    if (!m) {
+        throw CommandError(ErrorCode::Unsupported, std::string(command), "",
+                           fmt::format("the model '{}' is not loaded", entry.name));
+    }
+    return *m;
+}
+
+std::string toolLabel(const tooling::Tool& t) {
+    return t.name.empty() ? fmt::format("T{}", t.number) : fmt::format("T{} {}", t.number, t.name);
+}
+
+Json modelJson(const Document& doc, const ModelEntry& m) {
+    Json j{{"id", m.id.toString()},
+           {"name", m.name},
+           {"ref", modelRefName(doc.project(), m)},
+           {"revision", modelRevision(m)},
+           {"loaded", doc.model(m.id) != nullptr}};
+    if (const auto bounds = doc.modelBounds(m.id)) {
+        j["bounds"] = Json{{"min", vec(bounds->min)}, {"max", vec(bounds->max)}};
+        j["size"] = vec(bounds->size());
+    }
+    return j;
+}
+
+Json toolJson(const tooling::Tool& t) {
+    Json presets = Json::array();
+    for (const auto& preset : t.presets) {
+        presets.push_back(Json{{"id", preset.id.toString()}, {"name", preset.name}});
+    }
+    Json j{{"id", t.id.toString()},
+           {"number", t.number},
+           {"name", t.name},
+           {"type", tooling::toString(t.type)},
+           {"label", tooling::displayName(t.type)},
+           {"presets", presets}};
+    if (!tooling::isTurningTool(t.type)) {
+        j["diameter"] = num(t.mill.diameter);
+        j["flutes"] = t.mill.flutes;
+    }
+    return j;
+}
+
+Json operationSummary(const Project& p, const Operation& op) {
+    Json j{{"id", op.id.toString()}, {"name", op.name}, {"type", op.type}, {"enabled", op.enabled}};
+    if (op.toolId) {
+        if (const tooling::Tool* t = p.tools.findTool(*op.toolId)) {
+            j["tool"] = toolLabel(*t);
+        }
+    }
+    return j;
+}
+
+std::string_view surfaceKind(cad::SubShapeGeometry::Kind kind) {
+    using K = cad::SubShapeGeometry::Kind;
+    switch (kind) {
+    case K::Plane:
+        return "plane";
+    case K::Cylinder:
+        return "cylinder";
+    case K::Cone:
+        return "cone";
+    case K::Sphere:
+        return "sphere";
+    case K::Surface:
+        return "surface";
+    case K::Line:
+        return "line";
+    case K::Circle:
+        return "circle";
+    case K::Curve:
+        return "curve";
+    case K::Point:
+        return "point";
+    }
+    return "surface";
+}
+
+GeometryKind geometryKind(cad::SubShapeType type) {
+    switch (type) {
+    case cad::SubShapeType::Face:
+        return GeometryKind::Face;
+    case cad::SubShapeType::Edge:
+        return GeometryKind::Edge;
+    case cad::SubShapeType::Vertex:
+        return GeometryKind::Vertex;
+    }
+    return GeometryKind::Face;
+}
+
+std::string_view sideName(GeometrySide side) {
+    switch (side) {
+    case GeometrySide::Default:
+        return "default";
+    case GeometrySide::Outside:
+        return "outside";
+    case GeometrySide::Inside:
+        return "inside";
+    }
+    return "default";
+}
+
+/// A stored pick as an id, found again on the model as it is now (DL-0005).
+Json shapeRefJson(const Document& doc, const ShapeRef& ref) {
+    const Project& p = doc.project();
+    const ModelEntry* entry = p.findModel(ref.modelId);
+    if (!entry) {
+        return Json{{"broken", true}, {"reason", "its model is not in the project"}};
+    }
+    const GeometryKind kind = geometryKind(ref.type);
+    Json j{{"side", sideName(ref.side)}};
+    const cad::Model* model = doc.model(entry->id);
+    const std::optional<int> index =
+        model ? cad::matchSubShape(*model, ref.type, ref.signature, ref.index) : std::nullopt;
+    if (index) {
+        j["id"] = geometryId(p, *entry, kind, *index);
+    } else {
+        j["broken"] = true;
+        j["was"] = geometryId(p, *entry, kind, ref.index);
+        j["reason"] = model ? "no face or edge of the model matches it any more: select again"
+                            : "its model is not loaded";
+    }
+    return j;
+}
+
+/// The frame sub-shapes are given in: the setup's WCS, or the project frame.
+Transform3 outputFrame(const Document& doc, const ModelEntry& entry, const Json& args,
+                       std::string_view command) {
+    if (args.contains("setup")) {
+        const Setup& s = findSetupArg(doc.project(), args.at("setup"), command, "/setup");
+        return modelToWcs(entry, s);
+    }
+    return entry.placement.toParent();
+}
+
+Json subShapes(const Document& doc, const Json& args, cad::SubShapeType type,
+               std::string_view command) {
+    const Project& p = doc.project();
+    const ModelEntry& entry = findModelArg(p, args.at("model"), command, "/model");
+    const cad::Model& model = loadedModel(doc, entry, command);
+    const Transform3 xf = outputFrame(doc, entry, args, command);
+    const std::string wantKind = args.value("kind", std::string());
+    const std::optional<Vec3> near =
+        args.contains("near") ? std::optional<Vec3>(Vec3(args.at("near")[0].get<double>(),
+                                                         args.at("near")[1].get<double>(),
+                                                         args.at("near")[2].get<double>()))
+                              : std::nullopt;
+    const int limit = args.value("limit", 200);
+    if (limit < 0) {
+        refuse(command, "/limit", "limit must be 0 or more");
+    }
+    struct Found {
+        Json json;
+        double distance = 0.0;
+    };
+    std::vector<Found> found;
+    const int count = cad::subShapeCount(model, type);
+    for (int i = 1; i <= count; ++i) {
+        const cad::SubShapeGeometry g = cad::subShapeGeometry(model, type, i);
+        const std::string_view kind = surfaceKind(g.kind);
+        if (!wantKind.empty() && kind != wantKind) {
+            continue;
+        }
+        const cad::ShapeSignature sig = cad::signatureOf(model, type, i);
+        Json j{{"id", geometryId(p, entry, geometryKind(type), i)},
+               {"kind", kind},
+               {"point", vec(xf * g.point)}};
+        if (g.direction.squaredNorm() > 0.0) {
+            j["direction"] = vec(xf.linear() * g.direction);
+        }
+        if (g.radius > 0.0) {
+            j["radius"] = num(g.radius);
+        }
+        j[type == cad::SubShapeType::Face ? "area" : "length"] = num(sig.measure);
+        if (type == cad::SubShapeType::Face && g.hasAxis()) {
+            j["axis_start"] = vec(xf * g.axisStart);
+            j["axis_end"] = vec(xf * g.axisEnd);
+        }
+        Found f{std::move(j), 0.0};
+        if (near) {
+            f.distance = (xf * sig.centroid - *near).norm();
+            f.json["distance"] = num(f.distance);
+        }
+        found.push_back(std::move(f));
+    }
+    if (near) {
+        std::stable_sort(found.begin(), found.end(),
+                         [](const Found& a, const Found& b) { return a.distance < b.distance; });
+    }
+    Json list = Json::array();
+    for (std::size_t i = 0; i < found.size() && i < static_cast<std::size_t>(limit); ++i) {
+        list.push_back(found[i].json);
+    }
+    return Json{{"model", modelRefName(p, entry)},
+                {"revision", modelRevision(entry)},
+                {"frame", args.contains("setup") ? "setup" : "project"},
+                {"total", found.size()},
+                {"truncated", found.size() > list.size()},
+                {type == cad::SubShapeType::Face ? "faces" : "edges", list}};
+}
+
+std::string_view paramKindName(strategies::ParamKind kind) {
+    using K = strategies::ParamKind;
+    switch (kind) {
+    case K::Length:
+        return "length";
+    case K::Angle:
+        return "angle";
+    case K::Integer:
+        return "integer";
+    case K::Boolean:
+        return "boolean";
+    case K::Choice:
+        return "choice";
+    case K::Time:
+        return "time";
+    case K::SurfaceSpeed:
+        return "surface_speed";
+    case K::Feed:
+        return "feed";
+    }
+    return "length";
+}
+
+std::string_view paramUnit(strategies::ParamKind kind) {
+    using K = strategies::ParamKind;
+    switch (kind) {
+    case K::Length:
+        return "mm";
+    case K::Angle:
+        return "deg";
+    case K::Time:
+        return "s";
+    case K::SurfaceSpeed:
+        return "m/min";
+    case K::Feed:
+        return "mm/min";
+    case K::Integer:
+    case K::Boolean:
+    case K::Choice:
+        break;
+    }
+    return "";
+}
+
+std::string_view placeName(strategies::ParamPlace place) {
+    switch (place) {
+    case strategies::ParamPlace::Settings:
+        return "settings";
+    case strategies::ParamPlace::Cutting:
+        return "cutting";
+    case strategies::ParamPlace::Heights:
+        return "heights";
+    }
+    return "settings";
+}
+
+/// Every parameter of the operation's strategy with the value it uses: the operation's own, or
+/// the default its ParamDef (or its tool) gives, which the editors show (ADR-0004).
+Json parametersJson(const Operation& op, const tooling::Tool* tool) {
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    Json list = Json::array();
+    if (!info) {
+        return list;
+    }
+    const Json values = op.parameters.is_object() ? op.parameters : Json::object();
+    const strategies::ParamReader reader(*info, values);
+    for (const strategies::ParamDef& d : info->params) {
+        Json j{{"key", d.key},
+               {"label", d.label},
+               {"kind", paramKindName(d.kind)},
+               {"place", placeName(d.place)},
+               {"applies", info->applies(d, values)}};
+        if (const std::string_view unit = paramUnit(d.kind); !unit.empty()) {
+            j["unit"] = unit;
+        }
+        const bool set = reader.isSet(d.key);
+        j["set"] = set;
+        if (set) {
+            j["value"] = values.at(d.key);
+            j["from"] = "operation";
+        } else if (d.kind == strategies::ParamKind::Choice) {
+            j["value"] = d.defaultChoice;
+            j["from"] = "default";
+        } else if (d.kind == strategies::ParamKind::Boolean) {
+            j["value"] = d.defaultValue != 0.0;
+            j["from"] = "default";
+        } else if (d.toolDefault && tool) {
+            j["value"] = num(d.toolDefault(*tool));
+            j["from"] = "tool";
+        } else {
+            j["value"] = num(d.defaultValue);
+            j["from"] = "default";
+        }
+        if (d.kind == strategies::ParamKind::Choice) {
+            Json choices = Json::array();
+            for (const auto& [value, label] : d.choices) {
+                choices.push_back(Json{{"value", value}, {"label", label}});
+            }
+            j["choices"] = choices;
+        } else if (d.kind != strategies::ParamKind::Boolean) {
+            j["min"] = num(d.min);
+            j["max"] = num(d.max);
+        }
+        // What generation will read: the same checks, through ParamReader.
+        try {
+            switch (d.kind) {
+            case strategies::ParamKind::Boolean:
+                (void)reader.flag(d.key);
+                break;
+            case strategies::ParamKind::Choice:
+                (void)reader.choice(d.key);
+                break;
+            default:
+                (void)reader.number(d.key);
+                break;
+            }
+        } catch (const Error& e) {
+            j["problem"] = e.what();
+        }
+        list.push_back(j);
+    }
+    return list;
+}
+
+Json heightSettingJson(const HeightSetting& h) {
+    return Json{{"from", toString(h.from)}, {"offset", num(h.offset)}};
+}
+
+Json heightsJson(const Document& doc, const Setup& setup, const Operation& op) {
+    const OperationHeights settings = effectiveHeights(op);
+    Json j{{"settings",
+            {{"clearance", heightSettingJson(settings.clearance)},
+             {"retract", heightSettingJson(settings.retract)},
+             {"feed", heightSettingJson(settings.feed)},
+             {"top", heightSettingJson(settings.top)},
+             {"bottom", heightSettingJson(settings.bottom)}}}};
+    try {
+        const OperationHeightValues v = operationHeights(doc, setup, op);
+        Json values{{"clearance", num(v.clearance)}, {"retract", num(v.retract)}};
+        if (v.feed) {
+            values["feed"] = num(*v.feed);
+        }
+        if (v.holeFeed) {
+            values["hole_feed"] = num(*v.holeFeed);
+        }
+        if (v.top) {
+            values["top"] = num(*v.top);
+        }
+        if (v.bottom) {
+            values["bottom"] = num(*v.bottom);
+        }
+        if (v.holeBottomFrom) {
+            values["hole_bottom_from"] = toString(*v.holeBottomFrom);
+            values["hole_bottom_offset"] = num(v.holeBottomOffset);
+        }
+        if (!v.warnings.empty()) {
+            values["warnings"] = v.warnings;
+        }
+        j["values"] = values;
+    } catch (const Error& e) {
+        j["problem"] = e.what();
+    }
+    return j;
+}
+
+/// A preset's values in the units the editors show: m/min, mm, mm/min.
+Json presetJson(const tooling::CuttingPreset& preset) {
+    return Json{{"id", preset.id.toString()},
+                {"name", preset.name},
+                {"surface_speed_m_min", num(preset.surfaceSpeed * 60.0 / 1000.0)},
+                {"feed_per_tooth_mm", num(preset.feedPerTooth)},
+                {"axial_depth_mm", num(preset.axialDepth)},
+                {"radial_depth_mm", num(preset.radialDepth)},
+                {"plunge_feed_mm_min", num(preset.plungeFeed * 60.0)},
+                {"ramp_feed_mm_min", num(preset.rampFeed * 60.0)},
+                {"lead_feed_mm_min", num(preset.leadFeed * 60.0)},
+                {"coolant", tooling::toString(preset.coolant)}};
+}
+
+Json overridesJson(const PresetOverrides& o) {
+    Json j = Json::object();
+    const auto put = [&](const char* key, const std::optional<double>& v, double scale) {
+        if (v) {
+            j[key] = num(*v * scale);
+        }
+    };
+    put("surface_speed_m_min", o.surfaceSpeed, 60.0 / 1000.0);
+    put("feed_per_tooth_mm", o.feedPerTooth, 1.0);
+    put("axial_depth_mm", o.axialDepth, 1.0);
+    put("radial_depth_mm", o.radialDepth, 1.0);
+    put("plunge_feed_mm_min", o.plungeFeed, 60.0);
+    put("ramp_feed_mm_min", o.rampFeed, 60.0);
+    put("lead_feed_mm_min", o.leadFeed, 60.0);
+    put("part_off_end_feed_mm_rev", o.partOffEndFeed, 1.0);
+    put("lead_feed_mm_rev", o.leadFeedPerRev, 1.0);
+    put("pull_feed_mm_min", o.pullFeed, 60.0);
+    return j;
+}
+
+/// The spindle speed and feeds the editors show next to their inputs, exactly as generation
+/// computes them (strategies::feedsFor on the preset with the operation's overrides).
+Json derivedJson(const tooling::Tool& tool, const tooling::CuttingPreset& effective) {
+    const strategies::Feeds f = strategies::feedsFor(tool, &effective);
+    return Json{
+        {"spindle_rpm", num(f.spindle * 60.0)},       {"cut_feed_mm_min", num(f.cut * 60.0)},
+        {"plunge_feed_mm_min", num(f.plunge * 60.0)}, {"ramp_feed_mm_min", num(f.ramp * 60.0)},
+        {"lead_feed_mm_min", num(f.lead * 60.0)},     {"coolant", tooling::toString(f.coolant)}};
+}
+
+std::string_view holeBottomName(cad::HoleBottom b) {
+    switch (b) {
+    case cad::HoleBottom::Through:
+        return "through";
+    case cad::HoleBottom::Flat:
+        return "flat";
+    case cad::HoleBottom::Cone:
+        return "cone";
+    }
+    return "through";
+}
+
+} // namespace
+
+Json projectGet(const Document& doc, const Json& /*args*/) {
+    const Project& p = doc.project();
+    Json models = Json::array();
+    for (const ModelEntry& m : p.models) {
+        models.push_back(modelJson(doc, m));
+    }
+    Json tools = Json::array();
+    for (const tooling::Tool& t : p.tools.tools) {
+        tools.push_back(toolJson(t));
+    }
+    Json setups = Json::array();
+    for (const Setup& s : p.setups) {
+        setups.push_back(Json{{"id", s.id.toString()},
+                              {"name", s.name},
+                              {"machine", machineFor(p, s).name},
+                              {"work_offset", workOffsetName(p, s, s.workOffset)},
+                              {"operations", s.operations.size()}});
+    }
+    Json j{{"id", p.id.toString()},   {"name", p.name}, {"display_unit", toString(p.displayUnit)},
+           {"models", models},        {"tools", tools}, {"setups", setups},
+           {"problems", p.validate()}};
+    if (doc.path()) {
+        const std::u8string path = doc.path()->u8string();
+        j["path"] = std::string(path.begin(), path.end());
+    }
+    if (!p.notes.empty()) {
+        j["notes"] = p.notes;
+    }
+    return j;
+}
+
+Json setupGet(const Document& doc, const Json& args) {
+    const Project& p = doc.project();
+    const Setup& s = findSetupArg(p, args.at("setup"), "setup.get", "/setup");
+    const machine::Machine& machine = machineFor(p, s);
+    Json j{{"id", s.id.toString()},
+           {"name", s.name},
+           {"machine", {{"id", machine.id}, {"name", machine.name}}},
+           {"work_offset", workOffsetName(p, s, s.workOffset)},
+           {"wcs",
+            {{"origin", vec(s.wcs.origin)},
+             {"x_axis", vec(s.wcs.xAxis)},
+             {"y_axis", vec(s.wcs.yAxis())},
+             {"z_axis", vec(s.wcs.zAxis)}}}};
+    if (s.modelId) {
+        if (const ModelEntry* m = p.findModel(*s.modelId)) {
+            j["part"] = modelRefName(p, *m);
+        }
+    }
+    Json fixtures = Json::array();
+    for (const Uuid& id : s.fixtures) {
+        if (const ModelEntry* m = p.findModel(id)) {
+            fixtures.push_back(modelRefName(p, *m));
+        }
+    }
+    j["fixtures"] = fixtures;
+    if (s.workholding) {
+        const WorkholdingTemplate* w = p.findWorkholding(s.workholding->templateId);
+        j["workholding"] = w ? w->name : std::string("(missing)");
+    }
+    try {
+        if (const auto stock = doc.stockShape(s.id)) {
+            Json st{
+                {"bounds", {{"min", vec(stock->bounds().min)}, {"max", vec(stock->bounds().max)}}}};
+            switch (stock->kind) {
+            case StockShape::Kind::Box:
+                st["kind"] = "box";
+                st["size"] = vec(stock->box.size());
+                break;
+            case StockShape::Kind::Cylinder:
+                st["kind"] = "cylinder";
+                st["diameter"] = num(stock->diameter);
+                st["length"] = num(stock->length);
+                if (stock->innerDiameter > 0.0) {
+                    st["inner_diameter"] = num(stock->innerDiameter);
+                }
+                break;
+            case StockShape::Kind::Model:
+                st["kind"] = "model";
+                if (stock->model) {
+                    if (const ModelEntry* m = p.findModel(*stock->model)) {
+                        st["model"] = modelRefName(p, *m);
+                    }
+                }
+                break;
+            }
+            j["stock"] = st;
+        }
+    } catch (const Error& e) {
+        j["stock"] = Json{{"problem", e.what()}};
+    }
+    Json ops = Json::array();
+    for (const Operation& op : s.operations) {
+        ops.push_back(operationSummary(p, op));
+    }
+    j["operations"] = ops;
+    return j;
+}
+
+Json operationGet(const Document& doc, const Json& args) {
+    const Project& p = doc.project();
+    const OperationIn in = findOperationArg(p, args.at("operation"), "operation.get", "/operation");
+    const Operation& op = *in.op;
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    Json j{{"id", op.id.toString()},  {"name", op.name},
+           {"type", op.type},         {"strategy", info ? info->label : std::string()},
+           {"setup", in.setup->name}, {"enabled", op.enabled}};
+    if (!op.comment.empty()) {
+        j["comment"] = op.comment;
+    }
+    const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+    if (tool) {
+        j["tool"] = Json{{"id", tool->id.toString()},
+                         {"number", tool->number},
+                         {"name", tool->name},
+                         {"label", toolLabel(*tool)}};
+        const tooling::CuttingPreset* preset = nullptr;
+        if (op.presetId) {
+            const auto it =
+                std::find_if(tool->presets.begin(), tool->presets.end(),
+                             [&](const tooling::CuttingPreset& c) { return c.id == *op.presetId; });
+            preset = it == tool->presets.end() ? nullptr : &*it;
+        }
+        if (preset) {
+            j["preset"] = presetJson(*preset);
+            j["preset_overrides"] = overridesJson(op.presetOverrides);
+            j["derived"] = derivedJson(*tool, op.presetOverrides.appliedTo(*preset));
+        } else {
+            j["preset"] = nullptr;
+        }
+    } else {
+        j["tool"] = nullptr;
+    }
+    j["parameters"] = parametersJson(op, tool);
+    j["heights"] = heightsJson(doc, *in.setup, op);
+    Json geometry = Json::array();
+    for (const ShapeRef& ref : op.geometry) {
+        geometry.push_back(shapeRefJson(doc, ref));
+    }
+    j["geometry"] = geometry;
+    if (op.startPoint) {
+        j["start_point"] = shapeRefJson(doc, *op.startPoint);
+    }
+    return j;
+}
+
+Json modelFaces(const Document& doc, const Json& args) {
+    return subShapes(doc, args, cad::SubShapeType::Face, "model.faces");
+}
+
+Json modelEdges(const Document& doc, const Json& args) {
+    return subShapes(doc, args, cad::SubShapeType::Edge, "model.edges");
+}
+
+Json modelHoles(const Document& doc, const Json& args) {
+    constexpr std::string_view command = "model.holes";
+    const Project& p = doc.project();
+    const Setup* setup = nullptr;
+    const Operation* op = nullptr;
+    if (args.contains("operation")) {
+        const OperationIn in = findOperationArg(p, args.at("operation"), command, "/operation");
+        setup = in.setup;
+        op = in.op;
+    } else {
+        setup = &findSetupArg(p, args.at("setup"), command, "/setup");
+    }
+    // The operation's own tool orientation, if it has one, gives the tool axis.
+    const Setup frame = op ? operationSetup(*setup, *op) : *setup;
+    const ModelEntry* entry = nullptr;
+    if (args.contains("model")) {
+        entry = &findModelArg(p, args.at("model"), command, "/model");
+    } else if (setup->modelId) {
+        entry = p.findModel(*setup->modelId);
+    }
+    if (!entry) {
+        refuse(command, "/model",
+               fmt::format("setup '{}' has no part: name the model", setup->name));
+    }
+    const cad::Model& model = loadedModel(doc, *entry, command);
+    const Transform3 toFrame = modelToWcs(*entry, frame);
+    const Vec3 axisInModel = toFrame.linear().transpose() * Vec3::UnitZ();
+    const bool bosses =
+        args.contains("bosses") ? args.at("bosses").get<bool>() : (op ? picksBosses(*op) : false);
+    Json holes = Json::array();
+    for (const cad::Hole& h : holesAlongToolAxis(model, axisInModel, bosses)) {
+        if (h.faces.empty()) {
+            continue;
+        }
+        Json faces = Json::array();
+        for (const int f : h.faces) {
+            faces.push_back(geometryId(p, *entry, GeometryKind::Face, f));
+        }
+        const Vec3 entryPoint = toFrame * h.entry;
+        Json j{{"id", geometryId(p, *entry, GeometryKind::Hole, h.faces.front())},
+               {"entry", vec(entryPoint)},
+               {"top_z", num(entryPoint.z())},
+               {"direction", vec(toFrame.linear() * h.direction)},
+               {"diameter", num(h.diameter)},
+               {"depth", num(h.depth)},
+               {"bottom", holeBottomName(h.bottom)},
+               {"faces", faces}};
+        if (h.bottom == cad::HoleBottom::Cone) {
+            j["tip_angle_deg"] = num(h.tipAngle * kRadToDeg);
+        }
+        holes.push_back(j);
+    }
+    return Json{{"model", modelRefName(p, *entry)},
+                {"revision", modelRevision(*entry)},
+                {"setup", setup->name},
+                {"frame", op ? "operation" : "setup"},
+                {"bosses", bosses},
+                {"holes", holes}};
+}
+
+} // namespace ocam::document::commands::queries

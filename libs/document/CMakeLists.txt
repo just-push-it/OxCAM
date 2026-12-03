@@ -6,8 +6,10 @@ find_package(miniz CONFIG REQUIRED)
 ocam_add_library(document
     SOURCES
         src/BreakEdges.cpp
+        src/Commands.cpp
         src/Document.cpp
         src/Generate.cpp
+        src/GeometryIds.cpp
         src/HoleSelection.cpp
         src/LatheFitting.cpp
         src/LatheMachine.cpp
@@ -17,6 +19,7 @@ ocam_add_library(document
         src/Probing.cpp
         src/Project.cpp
         src/ProjectIo.cpp
+        src/Queries.cpp
         src/Simulate.cpp
         src/SimulationCache.cpp
         src/StepBodies.cpp

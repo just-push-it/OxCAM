@@ -22,6 +22,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   the tool start with
 - Tools have a product URL, an insert part number and an insert URL, next to the vendor and
   part number. The tool search finds insert part numbers too. Tool libraries are now version 2
+- AI agents and scripts can read projects (ADR-0010): `oxcam-cli --json` prints one JSON object
+  for any subcommand, `oxcam-cli query` lists a project's setups, operations (every value they
+  use), faces, edges and holes by stable ids, and `oxcam-cli mcp` serves the Model Context
+  Protocol so an agent can open, query, generate, simulate and post projects
 
 ## 0.2.0
 

@@ -5,6 +5,7 @@ ocam_add_test(document
     SOURCES
         BackEdgeDocTest.cpp
         BarPullTest.cpp
+        CommandsTest.cpp
         DocumentTest.cpp
         FixturePostTest.cpp
         GenerateTest.cpp
@@ -30,7 +31,8 @@ ocam_add_test(document
         WorkholdingTest.cpp
         WrappedContourTest.cpp
     DEPS
-        ocam_test_support_document)
+        ocam_test_support_document
+        ocam::strategies)
 
 target_include_directories(test_document PRIVATE ${PROJECT_SOURCE_DIR}/tests/fixtures/gen)
 target_compile_definitions(test_document PRIVATE OCAM_FIXTURE_DIR="${OCAM_FIXTURE_DIR}"

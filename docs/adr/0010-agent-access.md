@@ -60,7 +60,8 @@ they cannot disagree.
   The catalog records each command's kind, and `commands` lists it. The front ends dispatch by
   kind: the CLI's `edit`, the Python `doc.edit` and MCP's `edit` call `run` or `runBatch`; document
   actions are their own Python methods and MCP tools (`undo`, `save`, ...) that call
-  `runAction`, and the CLI runs `project new` and the save after `edit` through it; `oxcam-cli toollib edit`, `oxcam.ToolLibrary` and MCP's `toollib_edit` call
+  `runAction`, and the CLI runs `project new` and the save after `edit` through it;
+  `oxcam-cli toollib edit`, `oxcam.ToolLibrary` and MCP's `toollib_edit` call
   `runLibrary`. Calling one kind's command through another kind's entry point is refused, naming
   the right one.
 - **Running a project edit:** `run` validates the arguments against the schema, resolves names
@@ -124,10 +125,14 @@ An agent picks the same `ShapeRef`s the GUI does, by id instead of by click.
 - **Queries describe geometry in words an agent can filter:**
 
   ```
-  model.faces  {model, kind?: plane|cylinder|cone|..., normal?, near?: [x,y,z]}
-  model.edges  {model, kind?: line|circle|..., on_face?: "bracket@3f9a1c:f7"}
-  model.holes  {setup | operation, bosses?: false}
+  model.faces  {model, setup?, kind?: plane|cylinder|cone|sphere|surface, near?: [x,y,z], limit?}
+  model.edges  {model, setup?, kind?: line|circle|curve, near?: [x,y,z], limit?}
+  model.holes  {setup | operation, model?, bosses?: false}
   ```
+
+  `near` sorts nearest first; `limit` (default 200) caps a long list, and the result says how
+  many there are in all. Phase 1 has no `on_face` filter for edges: `libs/cad` has no
+  face-to-edge query yet, so `near` stands in for it until one is added.
 
   Each result has the id, kind, point, direction, radius, area or length, in the setup's WCS
   when a setup is given, else the project frame. `model.holes` uses the tool axis of the setup
@@ -173,6 +178,13 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
 - **Text by default, JSON with `--json`**, on every subcommand, old and new. With `--json`,
   stdout carries exactly one JSON object and logs go to stderr. Without it, output stays text
   for people: the CLI is also a tool for users, and today's output and scripts keep working.
+  `--json` belongs to the program, so it may come before the subcommand or after it. Two
+  subcommands already had a `--json <path>` option of their own (`project toolpaths --json
+  <dir>`, `project simulate --json <file>`), which keeps its meaning; for those the flag goes
+  before the subcommand: `oxcam-cli --json project simulate part.ocam`.
+- **One shape of JSON output:** `{"ok": true, "exit_code": 0, "result": {...}}`, or with
+  problems found `"ok": false, "exit_code": 1` and the result. `project info --json` gives
+  `project.get`'s result.
 - **A project open in the GUI is not edited behind its back.** While a project is open, the
   GUI keeps a lock file next to it (`part.ocam.lock`, holding the process id and the computer
   name), removed when the project closes. `oxcam-cli edit` (and `project new` over an existing
@@ -191,15 +203,15 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
 - **Errors** in `--json` mode:
 
   ```json
-  {"ok": false,
+  {"ok": false, "exit_code": 2,
    "error": {"code": "InvalidArgument", "command": "operation.set", "index": 1,
              "path": "/parameters/stock_to_leave_xy",
              "message": "Stock to leave (XY) of Rough pocket: 150 mm is above the maximum, 100 mm"}}
   ```
 
-  `code` is the `ocam::ErrorCode`, `index` the command's place in a batch, `path` a JSON
-  pointer into its arguments. Messages name the value and where the user sets it, as
-  generation errors already do.
+  `code` is the `ocam::ErrorCode` (or `Usage` for a command line CLI11 refuses), `index` the
+  command's place in a batch, `path` a JSON pointer into its arguments. Messages name the
+  value and where the user sets it, as generation errors already do.
 
 ### 4. The C++ API and the Python bindings
 
@@ -236,7 +248,8 @@ list stays short as commands grow):
 | `render` | A PNG of the project: view, size, what to show (part, stock, toolpaths of an operation, simulated stock at a position) |
 
 Long tools report progress and honour MCP cancellation through `ProgressSink` and
-`CancelToken`.
+`CancelToken`. Phase 1 answers one request at a time and has neither yet: a request waits for
+the one before it to finish.
 
 **A running GUI**, so an agent can work in the user's open project:
 
@@ -317,8 +330,10 @@ normal file format, so files made by agents need no special handling.
 
 1. **Look.** The command layer's core (`run`, schemas, errors), the queries (project,
    operations with effective values, faces, edges, holes), `--json` and structured errors on
-   every CLI subcommand, and `oxcam-cli mcp` with `open`, `query`, `generate`, `simulate` and
-   `post`. Agents can inspect and check projects and post them.
+   every CLI subcommand, `oxcam-cli commands` and `query`, and `oxcam-cli mcp` with `open`,
+   `close`, `list_commands`, `describe_command`, `query`, `generate`, `simulate` and `post`.
+   Agents can inspect and check projects and post them. Progress and cancellation of long MCP
+   tools, and the `on_face` edge filter, follow in phase 2.
 2. **Author.** Project, model, setup (stock, WCS, machine), tool and operation commands,
    geometry selection, batches, `oxcam-cli edit`, editable Python, MCP `edit`, `undo`, `save`.
    The GUI's property panel and tree edits for these move onto the commands in the same phase.

@@ -4,7 +4,7 @@
 find_package(CLI11 CONFIG REQUIRED)
 
 ocam_add_executable(oxcam-cli
-    SOURCES main.cpp
+    SOURCES main.cpp Mcp.cpp Reports.cpp
     DEPS ocam::document CLI11::CLI11)
 
 if(OCAM_BUILD_TESTS)
@@ -177,4 +177,60 @@ if(OCAM_BUILD_TESTS)
         TIMEOUT 900)
     add_test(NAME cli.project_info_missing COMMAND ${cli} project info does-not-exist.ocam)
     set_tests_properties(cli.project_info_missing PROPERTIES WILL_FAIL TRUE LABELS cli)
+
+    # --json, the queries and MCP (ADR-0010).
+    add_test(NAME cli.json_info COMMAND ${cli} --json info)
+    set_tests_properties(cli.json_info PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"exit_code\": 0,\n  \"ok\": true,.*\"commands_version\": 1"
+        LABELS cli)
+    add_test(NAME cli.json_project_info
+        COMMAND ${cli} project info ${OCAM_FIXTURE_DIR}/sample_project.ocam --json)
+    set_tests_properties(cli.json_project_info PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"name\": \"Setup 1\",.*\"work_offset\": \"G54\""
+        FAIL_REGULAR_EXPRESSION "project: "
+        LABELS cli)
+    add_test(NAME cli.json_project_toolpaths
+        COMMAND ${cli} --json project toolpaths ${OCAM_FIXTURE_DIR}/sample_project.ocam)
+    set_tests_properties(cli.json_project_toolpaths PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"generated\": 3,.*\"total\": 3"
+        FAIL_REGULAR_EXPRESSION "operations generated"
+        LABELS cli)
+    add_test(NAME cli.json_project_post
+        COMMAND ${cli} --json project post ${OCAM_FIXTURE_DIR}/sample_project.ocam --verify)
+    set_tests_properties(cli.json_project_post PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"gcode\": \"[^\"]*G[0-9].*\"verified\": true"
+        LABELS cli)
+    add_test(NAME cli.json_missing_file
+        COMMAND ${cli} project info does-not-exist.ocam --json)
+    set_tests_properties(cli.json_missing_file PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"error\": {\n    \"code\": \"Io\".*\"exit_code\": 2,\n  \"ok\": false"
+        LABELS cli)
+    add_test(NAME cli.json_usage COMMAND ${cli} --json project info)
+    set_tests_properties(cli.json_usage PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"code\": \"Usage\".*\"exit_code\": 2"
+        LABELS cli)
+    add_test(NAME cli.commands COMMAND ${cli} commands --json)
+    set_tests_properties(cli.commands PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"name\": \"model.holes\".*\"commands_version\": 1"
+        LABELS cli)
+    add_test(NAME cli.query_setup
+        COMMAND ${cli} query ${OCAM_FIXTURE_DIR}/sample_project.ocam setup.get
+                "{\"setup\": \"Setup 1\"}")
+    set_tests_properties(cli.query_setup PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"kind\": \"box\""
+        LABELS cli)
+    add_test(NAME cli.query_refused
+        COMMAND ${cli} --json query ${OCAM_FIXTURE_DIR}/sample_project.ocam setup.get
+                "{\"setup\": 3}")
+    set_tests_properties(cli.query_refused PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"path\": \"/setup\".*\"exit_code\": 2"
+        LABELS cli)
+    add_test(NAME cli.mcp_session
+        COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
+                -DCLI=$<TARGET_FILE:oxcam-cli> -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam
+                -DWORK_DIR=${PROJECT_BINARY_DIR}/mcp-session
+                -P ${PROJECT_SOURCE_DIR}/tests/cmake/McpSession.cmake)
+    set_tests_properties(cli.mcp_session PROPERTIES
+        PASS_REGULAR_EXPRESSION "MCP session: 9 answers checked"
+        LABELS cli)
 endif()

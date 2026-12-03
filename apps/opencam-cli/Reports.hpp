@@ -1,0 +1,79 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// What oxcam-cli's subcommands do, shared by its text output, its --json output and its MCP
+// server (ADR-0010). Each returns its exit code and a JSON report; the text for people is
+// printed to stdout only when the output is not JSON (setJsonOutput). Log messages go to stderr
+// either way.
+
+#pragma once
+
+#include <ocam/document/Document.hpp>
+#include <ocam/foundation/Json.hpp>
+
+#include <exception>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace ocam::cli {
+
+/// Exit codes (ADR-0010 section 3).
+inline constexpr int kExitOk = 0;       ///< Done.
+inline constexpr int kExitProblems = 1; ///< Done, but problems were found.
+inline constexpr int kExitRefused = 2;  ///< Refused: bad arguments, a file that does not read.
+inline constexpr int kExitInternal = 3; ///< An internal error.
+
+/// With JSON output, the subcommands print nothing to stdout themselves.
+void setJsonOutput(bool json);
+bool jsonOutput();
+
+struct Report {
+    int exitCode = kExitOk;
+    Json json = Json::object();
+    Json error; ///< {code, message}: why it was refused (exit code 2); null otherwise.
+};
+
+/// What a subcommand prints with --json: {"ok", "exit_code", "result"}.
+Json envelope(const Report& report);
+/// An error with --json: {"ok": false, "exit_code", "error": {code, message, ...}}.
+Json errorEnvelope(int exitCode, const Json& error);
+
+Report info();
+Report checkToolLibrary(const std::filesystem::path& path);
+Report projectInfo(const document::Document& doc);
+
+/// Generates the toolpaths of every enabled operation, or of one setup's, or of one operation.
+/// `jsonDir`: also write each toolpath there. Setup and operation by id or name.
+Report projectToolpaths(const document::Document& doc, const std::string& jsonDir,
+                        const std::string& setup = {}, const std::string& operation = {});
+
+struct PostArgs {
+    std::string file;
+    std::string setup;
+    std::string post;
+    std::vector<std::string> options;   ///< name=value
+    Json optionValues = Json::object(); ///< {name: value}, over `options`.
+    std::string machine;
+    std::string output;
+    std::string ir;
+    bool verify = false;
+    double tolerance = 0.0015;
+    bool includeProgram = false; ///< Put the NC program in the report.
+};
+Report projectPost(const document::Document& doc, const PostArgs& args);
+
+struct SimulateArgs {
+    std::string file;
+    std::string setup;
+    double resolution = 0.0;
+    double tolerance = 0.02;
+    double maxExcess = -1.0;
+    std::string json; ///< Write the report to this file.
+};
+Report projectSimulate(const document::Document& doc, const SimulateArgs& args);
+
+Report backplotFile(const std::string& file);
+
+} // namespace ocam::cli
