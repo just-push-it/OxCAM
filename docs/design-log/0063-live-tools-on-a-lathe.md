@@ -19,6 +19,7 @@ the spindle, but may want a live tool, if the drill already sits in a live holde
 
 **The choice is a setting.** Drill, Tap and Bore on a lathe have **Tool drive**: *Spindle: the part turns* (the default,
 as every older project has it) or *Live tool: the tool turns*. Nothing picks it from where a hole is:
+(DL-0097: now a **Live tool** checkbox on the Cutting tab, taken from the tool's own Live tool.)
 
 | Hole | Spindle | Live tool |
 |---|---|---|

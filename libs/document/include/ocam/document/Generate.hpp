@@ -183,9 +183,15 @@ Transform3 modelToWcs(const ModelEntry& model, const Setup& setup);
 /// Z axis, or the part's envelope grown by the stock offsets), or what the earlier lathe setup it
 /// comes from left (DL-0044). Throws Error(InvalidArgument) when the setup has no model, the stock
 /// is not a bar on the spindle axis, or an earlier setup's stock cannot be carried over.
-/// On a lathe, is this hole operation's Tool drive a live tool? (Elsewhere the setting means
-/// nothing.)
+/// On a lathe, does this operation cut with a live tool? Drilling, tapping and boring: their Live
+/// tool (strategies::kLiveToolKey); the other milling operations always do, turning never.
+/// (Elsewhere the setting means nothing.)
 bool liveDrive(const Operation& op);
+/// `op` takes `tool`: its first cutting preset (none without one) and, for drilling, tapping and
+/// boring, its Live tool. A new operation and a change of tool both go through here, so the
+/// operation's Live tool is the tool's until the user changes it on the operation; editing the
+/// tool later leaves operations that have it as they are.
+void assignTool(Operation& op, const tooling::Tool& tool);
 /// On a lathe: a live tool going around what it cuts rather than straight into a hole (milling,
 /// thread milling, helical boring), on the stock as dexels (DL-0066).
 bool liveGoesAround(const Operation& op, const tooling::Tool& tool);

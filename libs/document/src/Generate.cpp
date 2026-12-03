@@ -873,7 +873,19 @@ bool liveDrive(const Operation& op) {
                op.type != "spindle_transfer";
     }
     return strategies::ParamReader(*strategies::findStrategy(op.type), op.parameters)
-               .choice("drive") == "live";
+        .flag(strategies::kLiveToolKey);
+}
+
+void assignTool(Operation& op, const tooling::Tool& tool) {
+    op.toolId = tool.id;
+    op.presetId.reset();
+    if (!tool.presets.empty()) {
+        op.presetId = tool.presets.front().id;
+    }
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    if (info && info->find(strategies::kLiveToolKey)) {
+        op.parameters[std::string(strategies::kLiveToolKey)] = tool.live;
+    }
 }
 
 bool liveGoesAround(const Operation& op, const tooling::Tool& tool) {
@@ -1245,8 +1257,8 @@ public:
         using tooling::ToolType;
         const ToolType t = tool.type;
         if (!op.geometry.empty()) {
-            throw userError("the spindle drills on its axis only: to drill the selected faces, set "
-                            "the operation's Tool drive to Live tool, or clear them");
+            throw userError("the spindle drills on its axis only: to drill the selected faces, "
+                            "check the operation's Live tool, or clear them");
         }
         if (op.type == "tap" && t != ToolType::Tap) {
             throw userError("tapping needs a tap");
@@ -2515,7 +2527,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         if (onLathe && !live) {
             if (op.orientation) {
                 throw userError("the spindle drills along its own axis: for a tool orientation of "
-                                "its own, set the operation's Tool drive to Live tool");
+                                "its own, check the operation's Live tool");
             }
             lathe.emplace(doc, owner, op, *tool, cancel);
         }
@@ -2523,8 +2535,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             const machine::Machine& onMachine = machineFor(project, setup);
             if (!onMachine.liveTooling) {
                 throw userError(fmt::format(
-                    "machine '{}' has no live tooling: set the operation's Tool drive to Spindle, "
-                    "or choose a machine with it in the setup",
+                    "machine '{}' has no live tooling: uncheck the operation's Live tool, or "
+                    "choose a machine with it in the setup",
                     onMachine.name));
             }
         }

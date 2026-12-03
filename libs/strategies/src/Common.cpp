@@ -1153,19 +1153,18 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
     for (const char* id : {"drill", "tap", "threadmill", "bore"}) {
         find(id).geometry = GeometryUse::Holes;
     }
-    // On a lathe (the panel shows it there only), what turns: a hole is one choice or the other,
-    // and nothing picks it for the user.
+    // On a lathe (the panel shows it there only), what turns. The operation takes its tool's
+    // Live tool when it gets the tool (document::assignTool); nothing else picks it.
     for (const char* id : {"drill", "tap", "bore"}) {
         auto& params = find(id).params;
-        params.insert(
-            params.begin(),
-            choice("drive", "Tool drive",
-                   {{"spindle", "Spindle: the part turns"}, {"live", "Live tool: the tool turns"}},
-                   "spindle",
-                   "On a lathe: the spindle turns the part against a tool standing "
-                   "still, on the spindle's axis only. A live tool turns itself, with "
-                   "the part standing still, on or off the axis, if the machine has "
-                   "live tooling."));
+        params.insert(params.begin(),
+                      on(ParamPlace::Cutting,
+                         flag(std::string(kLiveToolKey), "Live tool", false,
+                              "On a lathe: the tool turns itself, with the part standing still, "
+                              "on or off the spindle's axis, if the machine has live tooling. "
+                              "Off: the spindle turns the part against the tool, on the "
+                              "spindle's axis only. Set from the tool's Live tool when the "
+                              "operation takes the tool.")));
     }
     // On a lathe (the panel shows them there only), how a live tool goes around what it cuts.
     for (StrategyInfo& s : all) {
@@ -1185,7 +1184,7 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
                                     "Across the part the tool's direction sets it."),
                               "live_axes", {"y"});
         if (s.id == "bore") {
-            axes = when(std::move(axes), "drive", {"live"});
+            axes = when(std::move(axes), std::string(kLiveToolKey), {"on"});
         }
         const auto at = s.params.begin() + (s.id == "bore" ? 1 : 0);
         s.params.insert(s.params.insert(at, std::move(heldC)), std::move(axes));

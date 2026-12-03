@@ -1552,7 +1552,7 @@ int main(int argc, char** argv) {
             document::ToolOrientation fromX;
             fromX.frame.zAxis = Vec3::UnitX();
             fromX.frame.xAxis = Vec3::UnitY();
-            const Json live{{"drive", "live"}};
+            const Json live{{"live_tool", true}};
             op("Face", "turn_face", turn, Json::object());
             op("Rough", "turn_rough", turn, Json::object(), {}, stepDown(1.5));
             op("Bolt circle", "drill", bolt, live);
@@ -1647,12 +1647,12 @@ int main(int argc, char** argv) {
             const document::ToolOrientation flatPose{
                 document::Frame{Vec3(kFlatX, 0.0, -kLength / 2.0), Vec3::UnitY(), Vec3::UnitX()},
                 0};
-            const Json liveHole{{"drive", "live"}};
-            const Json liveDrill{{"drive", "live"}, {"depth_mode", "tip"}};
+            const Json liveHole{{"live_tool", true}};
+            const Json liveDrill{{"live_tool", true}, {"depth_mode", "tip"}};
             op("Face", "turn_face", turn, Json::object());
             op("Rough", "turn_rough", turn, Json::object(), {}, {}, stepDown(1.5));
             op("Pocket", "pocket2d", mill, Json::object(), {floorAt(kLength - kPocketDepth)});
-            op("Counterbore", "bore", boringMill, Json{{"drive", "live"}});
+            op("Counterbore", "bore", boringMill, liveHole);
             op("Thread drill", "drill", threadDrill, liveDrill);
             op("Thread mill", "threadmill", threadMill,
                Json{{"major_diameter", kThreadMajor}, {"depth", kThreadDepth - 1.0}});

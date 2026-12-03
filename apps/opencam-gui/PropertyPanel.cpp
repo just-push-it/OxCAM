@@ -1285,9 +1285,9 @@ void PropertyPanel::buildSetup(const Setup& setup) {
             QStringLiteral(", ") + (m.hasYAxis() ? tr("Y axis") : tr("no Y axis")));
         turret->setObjectName(QStringLiteral("setupTurret"));
         turret->setWordWrap(true);
-        turret->setToolTip(tr("From the machine (Machine Library). A hole operation chooses its "
-                              "Tool drive: a live tool needs live tooling, and a hole across the "
-                              "part that does not cross its axis needs a Y axis."));
+        turret->setToolTip(tr("From the machine (Machine Library). A hole operation with Live "
+                              "tool checked needs live tooling, and a hole across the part that "
+                              "does not cross its axis needs a Y axis."));
         form->addRow(tr("Turret"), turret);
     }
     if (current && !current->isLathe()) {
@@ -4186,12 +4186,12 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
         const auto tid = Uuid::parse(ss(tool->currentData().toString()));
         commit("Change tool", [&](Project& pr) {
             if (document::Operation* o = pr.findOperation(id)) {
-                o->toolId = tid;
-                o->presetId.reset();
-                // The tool's first preset until another is chosen.
-                if (const tooling::Tool* t = tid ? pr.tools.findTool(*tid) : nullptr;
-                    t && !t->presets.empty()) {
-                    o->presetId = t->presets.front().id;
+                // The tool's first preset until another is chosen, and its Live tool.
+                if (const tooling::Tool* t = tid ? pr.tools.findTool(*tid) : nullptr) {
+                    document::assignTool(*o, *t);
+                } else {
+                    o->toolId = tid;
+                    o->presetId.reset();
                 }
             }
         });
@@ -4259,7 +4259,9 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             if (!info->applies(def, op.parameters)) {
                 continue;
             }
-            if ((def.key == "drive" || def.key == "live_axes" || def.key == "live_c") && !onLathe) {
+            if ((def.key == strategies::kLiveToolKey || def.key == "live_axes" ||
+                 def.key == "live_c") &&
+                !onLathe) {
                 continue; // a mill's tool always turns, and it has its axes
             }
             // A breakthrough goes past through holes' bottoms only while the Bottom height is

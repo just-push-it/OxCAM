@@ -17,6 +17,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 - OxCAM tells you when a newer release is out: it asks GitHub at startup, at most once a day
   (turn it off in Edit > Preferences), and Help > Check for Updates asks at any time
 - The start hub's "What's new" shows this changelog's section of the running version
+- Lathe drilling, tapping and boring: **Live tool** is a checkbox on the Cutting tab (was Tool
+  drive on Settings), and each tool in the library has a Live tool checkbox that operations taking
+  the tool start with
 
 ## 0.2.0
 

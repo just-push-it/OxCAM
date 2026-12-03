@@ -121,6 +121,17 @@ TEST_CASE("millimetre round-trip is exact", "[tooling][library]") {
     CHECK(dumpJson(toJson(back)) == dumpJson(doc)); // deterministic output
 }
 
+TEST_CASE("a tool's Live tool is saved only when on", "[tooling][library][live]") {
+    ToolLibrary lib = sampleLibrary();
+    lib.tools[0].live = true;
+    const Json doc = toJson(lib);
+    CHECK(doc.at("tools").at(0).at("live") == true);
+    CHECK_FALSE(doc.at("tools").at(1).contains("live"));
+    const ToolLibrary back = toolLibraryFromJson(doc);
+    CHECK(back.tools[0].live);
+    CHECK_FALSE(back.tools[1].live); // absent, as in every older file: off
+}
+
 TEST_CASE("inch files convert lengths and surface speed", "[tooling][library]") {
     const ToolLibrary lib = sampleLibrary();
     const Json doc = toJson(lib, LengthUnit::Inch);
