@@ -271,12 +271,27 @@ void ToolLibraryDialog::keyPressEvent(QKeyEvent* event) {
     QDialog::keyPressEvent(event);
 }
 
-void ToolLibraryDialog::setAddToProjectHandler(AddToProjectHandler handler, const QString& label) {
+void ToolLibraryDialog::setAddToProjectHandler(AddToProjectHandler handler) {
     addToProject_ = std::move(handler);
     if (copyToProject_) {
         copyToProject_->setVisible(static_cast<bool>(addToProject_));
-        copyToProject_->setText(label.isEmpty() ? tr("Copy selected to project") : label);
     }
+}
+
+std::pair<std::vector<tooling::Tool>, std::vector<tooling::Holder>>
+ToolLibraryDialog::selectedTools() const {
+    std::vector<tooling::Tool> tools;
+    std::vector<tooling::Holder> holders;
+    for (int r : selectedToolRows()) {
+        const tooling::Tool& t = lib_.tools[static_cast<std::size_t>(r)];
+        tools.push_back(t);
+        if (t.holderId) {
+            if (const tooling::Holder* h = lib_.findHolder(*t.holderId)) {
+                holders.push_back(*h);
+            }
+        }
+    }
+    return {std::move(tools), std::move(holders)};
 }
 
 void ToolLibraryDialog::buildUi() {
@@ -585,17 +600,7 @@ void ToolLibraryDialog::buildUi() {
         copyToProject_ = new QPushButton(tr("Copy selected to project"));
         copyToProject_->setVisible(false);
         connect(copyToProject_, &QPushButton::clicked, this, [this] {
-            std::vector<tooling::Tool> tools;
-            std::vector<tooling::Holder> holders;
-            for (int r : selectedToolRows()) {
-                const tooling::Tool& t = lib_.tools[static_cast<std::size_t>(r)];
-                tools.push_back(t);
-                if (t.holderId) {
-                    if (const tooling::Holder* h = lib_.findHolder(*t.holderId)) {
-                        holders.push_back(*h);
-                    }
-                }
-            }
+            const auto [tools, holders] = selectedTools();
             if (!tools.empty() && addToProject_) {
                 addToProject_(tools, holders);
             }

@@ -115,6 +115,9 @@ public:
     /// what they hold, as it does from the menus. nullptr when the setup cannot have one.
     SetupPlacementDialog* placeOnMachine(std::optional<Uuid> setupId = std::nullopt);
     WorkholdingSetupDialog* setUpWorkholding(std::optional<Uuid> setupId = std::nullopt);
+    /// Opens the tool library to choose a tool for the operation, as its tool picker's Select
+    /// from library does; returns when the window closes.
+    void chooseLibraryTool(const Uuid& operationId);
 
 private:
     MainWindow& w_;

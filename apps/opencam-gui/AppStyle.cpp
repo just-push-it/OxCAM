@@ -16,6 +16,7 @@
 #include <QPainterPath>
 #include <QPen>
 #include <QPixmap>
+#include <QPushButton>
 #include <QStyleFactory>
 #include <QStyleOption>
 #include <algorithm>
@@ -111,6 +112,13 @@ bool focused(const QStyleOption* o) {
     return (o->state & QStyle::State_HasFocus) && enabled(o);
 }
 
+/// The property that marks a primary button (setPrimaryButton).
+constexpr const char* kPrimaryProperty = "ocamPrimary";
+
+bool primary(const QWidget* widget) {
+    return widget && widget->property(kPrimaryProperty).toBool();
+}
+
 /// A dock title bar's close and float buttons, drawn in the text colour so they show on dark
 /// themes as well as light.
 QIcon drawnTitleButton(bool close) {
@@ -143,6 +151,11 @@ QIcon drawnTitleButton(bool close) {
 }
 
 } // namespace
+
+void setPrimaryButton(QPushButton* button) {
+    button->setProperty(kPrimaryProperty, true);
+    button->update();
+}
 
 AppStyle::AppStyle() : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))) {}
 
@@ -185,6 +198,10 @@ void AppStyle::drawPrimitive(PrimitiveElement element, const QStyleOption* optio
         if (!enabled(option)) {
             fill = flat ? QColor() : t.window;
             border = flat ? QColor() : t.border;
+        } else if (primary(widget)) {
+            // The window's main action: filled with the accent colour, a darker edge when focused.
+            fill = down ? t.accentPressed : hovered(option) ? t.accentHover : t.accent;
+            border = focused(option) ? t.accentPressed : fill;
         } else {
             fill = down              ? t.buttonPressed
                    : checked         ? t.accentSoft
@@ -373,6 +390,15 @@ void AppStyle::drawPrimitive(PrimitiveElement element, const QStyleOption* optio
 
 void AppStyle::drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
                            const QWidget* widget) const {
+    if (element == CE_PushButtonLabel && primary(widget) && enabled(option)) {
+        // Text on the accent colour.
+        if (const auto* button = qstyleoption_cast<const QStyleOptionButton*>(option)) {
+            QStyleOptionButton onAccent = *button;
+            onAccent.palette.setColor(QPalette::ButtonText, currentTheme().accentText);
+            QProxyStyle::drawControl(element, &onAccent, painter, widget);
+            return;
+        }
+    }
     if (element == CE_ComboBoxLabel) {
         // A combo box too narrow for its choice shows the start of it, cut at the end, never
         // in the middle.
