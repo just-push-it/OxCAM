@@ -82,7 +82,13 @@ they cannot disagree.
   operation parameters against their `ParamDef` (kind, min, max, choices; unknown keys
   refused), references must exist. Finally `Project::validate()`: a command may not add a
   consistency problem (counted: a second one like one already there is added too). A refused
-  command changes nothing and says why.
+  command changes nothing and says why. What a command can make, the program opens again:
+  preset overrides that the project file needs above 0 (speeds and feed rates) are refused at
+  0 (amended after the phase 5 review). A turning tool's feed override is `feed_per_rev_mm`,
+  any other tool's `feed_per_tooth_mm`: a drill's `feed_per_rev_mm`, which `operation.get`
+  derives as that times its flutes, is refused as an override, so it cannot be set per tooth by
+  mistake (ADR-0004). An operation's type changed through `fields` drops the old type's
+  parameters, as the `type` argument does.
 - **Names** (amended in phase 2): a name a command chooses itself is one no other object of
   its kind has ("Drill 2", "Op 1 (copy 2)"), so it can be used to refer to what it names. A
   name given is taken as it is, as the GUI takes it (adding two "Pocket" operations is
@@ -229,11 +235,18 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
   "program": "OxCAM"}`, written aside and moved in place only while there is no lock, so no
   reader sees half of one and of two windows opening a project only the first holds it (the
   second says so in its status bar). One that does not read, or whose process is gone on this
-  computer (`started` tells a process given the same id since), is left over. One of this
+  computer (`started` tells a process given the same id since; on Windows from the system's
+  list of processes when the process cannot be opened, on macOS from `proc_pidinfo`), is left
+  over. Two programs taking over a left-over lock at once move it aside in one step (a rename),
+  so only one removes it; a live lock moved aside by mistake is put back. One of this
   process is no obstacle. One from another computer is taken as held: `--ignore-lock` (CLI)
   or `ignore_lock` (`save`, `save_as`) writes anyway, for a computer that crashed. The
   message's `--attach` is the way to edit it: attached, an agent edits the project in the
   window, as one more step on its undo stack (section 5).
+- **Not over what someone else wrote** (amended after the phase 5 review). `save` and `save_as`
+  (MCP, Python) refuse to write over a file that is there and is not the project's own, and
+  over the project's own file when another program saved it since it was opened or saved (its
+  size, time and SHA-256 are kept), unless `overwrite: true`.
 - **Exit codes** keep today's meaning and become documented: 0 done, 1 done but problems found
   (validation issues, simulation excess, `--verify` deviation), 2 refused (bad arguments, a
   command's validation, a file that does not read), 3 internal error. Usage errors from CLI11
@@ -325,14 +338,20 @@ As built (phase 4):
   CLI's subcommands; it has no Qt and no OCCT of its own. `oxcam-cli mcp` serves it on stdio
   with projects of its own, the GUI on its local endpoint attached to its window
   (`agent::AttachedWindow`: the document, the selection, saving and the picture).
-- **Requests answered while others run.** `generate`, `simulate` and `post` take a snapshot of
+- **Requests answered while others run.** `generate`, `simulate`, `post` and `render` take a snapshot of
   the project where the documents live (in the GUI, its thread) and run on a thread of their
   own with a `CancelToken` and a progress sink: `notifications/progress` for a request that
   gives `_meta.progressToken` (at most one a percent, and one when the stage changes; the
   progress always increases).
   `notifications/cancelled` stops one, which then gets no answer, as MCP says. Everything else
-  runs where the documents live, in the order received. A second request with the id of one
-  still running is refused.
+  runs where the documents live, in the order received; once a change (an edit, a save, an
+  undo) has begun, a cancellation is ignored and it is answered, so that no change is made
+  without an answer. Attached, the STEP and workholding files an edit imports
+  (`model.import`, `model.replace`, `setup.workholding`, `workholding.add|set`) are imported on
+  a thread of their own first, cancellable, and kept by the document; the edit then takes them
+  from there, so the window stays responsive. A post's top level (its manifest, options and
+  class, read when it is added or changed) is stopped after 5 seconds. A second request with
+  the id of one still running is refused.
 - **Finding the window.** Each window writes `agent-<pid>-<window>.json` (process, start time,
   project, whether agents may connect, endpoint) in `$XDG_RUNTIME_DIR/oxcam` (else
   `/tmp/oxcam-<uid>`, made 0700 and checked to be the user's own; also `/tmp/oxcam-<uid>` when
@@ -353,7 +372,13 @@ As built (phase 4):
   window does; the bridge opens it with `SECURITY_IDENTIFICATION` (the server cannot act as the
   user) and connects only when `GetNamedPipeServerProcessId` is the window's process and the
   pipe's owner the user; on Linux the socket's `SO_PEERCRED` (on macOS `LOCAL_PEERPID` and
-  `getpeereid`) must be the window's process and the user. The window turns away a client that came over the network (SMB), and names the
+  `getpeereid`) must be the window's process and the user. The window turns away a client that
+  came over the network (SMB): one `GetNamedPipeClientComputerNameW` does not say is local
+  (`ERROR_PIPE_LOCAL`) is taken as remote. A native first pipe instance with
+  `PIPE_REJECT_REMOTE_CLIENTS` would not help: the flag is each instance's, Qt's instances
+  would still lack it, and clients would connect to the native one, which nobody serves. The
+  pipe's DACL (the user and the system alone) is what keeps other accounts out. The window
+  names the
   program that connected, and the program that started it, in its question.
 - **`oxcam-cli mcp --attach [--window <project path | process id>]`.** Without `--window`, the
   one window that lets agents connect. What the window cannot answer is answered by the bridge,
@@ -383,7 +408,18 @@ As built (phase 4):
   operation, model or tool, by id or name) and geometry ids (a hole's selects its first wall
   face), and what is not given is cleared; `get_selection` gives both back, as ids.
   `screenshot` is PNG image content, at most 4096 pixels a side, also written to `path` when
-  given: the window with its 3D view drawn in, or the view alone.
+  given: the window with its 3D view drawn in, or the view alone. `save`, `select` and
+  `toollib_edit` are refused when edits are (and while the window opens or imports a file, or
+  the user drags an item of the tree).
+- **Files an attached agent writes** (amended after the phase 5 review). `save` (to another
+  path), `post`'s `output`, `render`'s and `screenshot`'s `path` and `toollib_edit`'s library
+  take an absolute path of their own kind (`.ocam`, the post's extension, `.png`,
+  `.ocamtools`). In the project's folder (a path that climbs out of it is outside) they are
+  written; anywhere else the window asks the user first, and their No refuses the call. A file
+  that is there is replaced only with `overwrite: true` (a tool library is edited in place).
+  `oxcam-cli mcp` without `--attach` writes where the CLI would. The question when an agent
+  connects says what an allowed agent can do, files included, and that any program running as
+  the user can then connect.
 - **Robustness.** A message is at most 64 MiB, 1 MiB before the user allows the agent; a
   malformed or larger one is answered with a parse error, and the session goes on. At most 8
   agents are connected at once. An agent that goes away in the middle of a request has what it

@@ -647,3 +647,92 @@ TEST_CASE("changing an operation's type drops the parameters the new type lacks;
     CHECK(refused(f.doc, "setup.stock", Json{{"setup", "Op 1"}, {"stock", {{"shape", "nope"}}}})
               .command() == "setup.stock");
 }
+
+TEST_CASE("preset overrides: a feed per revolution is per revolution, and rates above 0",
+          "[document][commands][edits]") {
+    Built f;
+    (void)cmd::run(f.doc, "tool.set",
+                   Json{{"tool", "6 mm drill"}, {"fields", {{"geometry", {{"flutes", 2}}}}}});
+    (void)cmd::run(
+        f.doc, "operation.add",
+        Json{{"setup", "Op 1"}, {"type", "drill"}, {"name", "Drill"}, {"tool", "6 mm drill"}});
+    const auto overrides = [&](const Json& given) {
+        return Json{{"operation", "Drill"}, {"preset_overrides", given}};
+    };
+    // operation.get derives a 2-flute drill's feed per revolution as twice its feed per tooth:
+    // setting that back as feed_per_rev_mm would feed it twice as fast. It is refused.
+    const cmd::CommandError perRev =
+        refused(f.doc, "operation.set", overrides({{"feed_per_rev_mm", 0.2}}));
+    CHECK(perRev.path() == "/preset_overrides/feed_per_rev_mm");
+    CHECK_THAT(std::string(perRev.what()), ContainsSubstring("feed_per_tooth_mm"));
+    CHECK(refused(f.doc, "operation.set",
+                  overrides({{"feed_per_tooth_mm", 0.1}, {"feed_per_rev_mm", 0.2}}))
+              .path() == "/preset_overrides/feed_per_rev_mm");
+    Json op = cmd::run(f.doc, "operation.set", overrides({{"feed_per_tooth_mm", 0.1}}));
+    CHECK_THAT(op.at("derived").at("feed_per_rev_mm").get<double>(), WithinAbs(0.2, 1e-12));
+
+    // A rate of 0 cannot be saved: it is refused, naming the field.
+    for (const char* key : {"surface_speed_m_min", "plunge_feed_mm_min", "ramp_feed_mm_min",
+                            "lead_feed_mm_min", "pull_feed_mm_min"}) {
+        INFO(key);
+        const cmd::CommandError zero = refused(f.doc, "operation.set", overrides({{key, 0}}));
+        CHECK(zero.path() == std::string("/preset_overrides/") + key);
+        CHECK_THAT(std::string(zero.what()), ContainsSubstring("above 0"));
+        CHECK(refused(f.doc, "operation.set", overrides({{key, -1}})).path() ==
+              std::string("/preset_overrides/") + key);
+    }
+
+    // What an agent can set, the program opens again: every override at its least value.
+    (void)cmd::run(f.doc, "operation.set",
+                   overrides({{"surface_speed_m_min", 1e-6},
+                              {"feed_per_tooth_mm", 0},
+                              {"axial_depth_mm", 0},
+                              {"radial_depth_mm", 0},
+                              {"plunge_feed_mm_min", 1e-6},
+                              {"ramp_feed_mm_min", 1e-6},
+                              {"lead_feed_mm_min", 1e-6},
+                              {"part_off_end_feed_per_rev_mm", 0},
+                              {"lead_feed_per_rev_mm", 0},
+                              {"pull_feed_mm_min", 1e-6}}));
+    const auto path = std::filesystem::temp_directory_path() / "oxcam-overrides-test.ocam";
+    std::filesystem::remove(path);
+    const std::u8string text = path.u8string();
+    (void)cmd::runAction(f.doc, "save_as", Json{{"path", std::string(text.begin(), text.end())}});
+    CancelToken cancel;
+    NullProgress progress;
+    const Document reopened = Document::open(path, cancel, progress);
+    CHECK(reopened.project().setups.front().operations.front().presetOverrides ==
+          f.doc.project().setups.front().operations.front().presetOverrides);
+    std::filesystem::remove(path);
+
+    // A turning tool's feed is per revolution: feed_per_rev_mm, and not feed_per_tooth_mm.
+    (void)cmd::run(f.doc, "tool.add",
+                   Json{{"type", "turning_insert"}, {"name", "Turning"}, {"number", 9}});
+    (void)cmd::run(f.doc, "operation.set", Json{{"operation", "Drill"}, {"tool", "Turning"}});
+    op = cmd::run(f.doc, "operation.set", overrides({{"feed_per_rev_mm", 0.25}}));
+    CHECK(f.doc.project().setups.front().operations.front().presetOverrides.feedPerTooth == 0.25);
+    CHECK(refused(f.doc, "operation.set", overrides({{"feed_per_tooth_mm", 0.25}})).path() ==
+          "/preset_overrides/feed_per_tooth_mm");
+}
+
+TEST_CASE("a type changed through fields drops the old type's parameters, as type does",
+          "[document][commands][edits]") {
+    Built f;
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"},
+                        {"type", "drill"},
+                        {"name", "Drill"},
+                        {"parameters", {{"peck_depth", 1.5}}}});
+    const auto* bore = strategies::findStrategy("bore");
+    REQUIRE(bore);
+    REQUIRE_FALSE(bore->find("peck_depth"));
+    (void)cmd::run(f.doc, "operation.set",
+                   Json{{"operation", "Drill"}, {"fields", {{"type", "bore"}}}});
+    const Operation& op = f.doc.project().setups.front().operations.front();
+    CHECK(op.type == "bore");
+    CHECK_FALSE(op.parameters.contains("peck_depth"));
+    CHECK(refused(f.doc, "operation.set",
+                  Json{{"operation", "Drill"}, {"fields", {{"type", "no_such_type"}}}})
+              .path()
+              .starts_with("/fields"));
+}

@@ -22,6 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <iosfwd>
 #include <memory>
@@ -65,6 +66,9 @@ public:
     virtual void select(const WindowSelection& selection) = 0;
     /// The window as the user sees it (`view` false), or its 3D view, as PNG. Throws Error.
     virtual std::vector<std::uint8_t> screenshot(bool view) = 0;
+    /// Asks the user whether an agent may write `path`, a file outside the project's folder
+    /// (`what` says which: "the project", "G-code", ...); true when they allow it.
+    virtual bool allowWrite(const std::string& what, const std::filesystem::path& path) = 0;
 };
 
 class McpServer {

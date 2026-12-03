@@ -662,8 +662,10 @@ Peer connectionPeer(std::intptr_t handle) {
 #if defined(_WIN32)
     const auto pipe = reinterpret_cast<HANDLE>(handle);
     wchar_t computer[256] = {};
-    // Succeeds only for a client on another computer (or one that came through SMB).
-    p.remote = GetNamedPipeClientComputerNameW(pipe, computer, sizeof(computer)) != 0;
+    // Succeeds only for a client on another computer (or one that came through SMB); a local
+    // one fails with ERROR_PIPE_LOCAL. Any other failure cannot tell: taken as remote.
+    p.remote = GetNamedPipeClientComputerNameW(pipe, computer, sizeof(computer)) != 0 ||
+               GetLastError() != ERROR_PIPE_LOCAL;
     ULONG pid = 0;
     if (GetNamedPipeClientProcessId(pipe, &pid)) {
         p.pid = static_cast<long long>(pid);

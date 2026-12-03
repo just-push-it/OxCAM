@@ -86,7 +86,8 @@ Document::Document(Project project)
 Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
                         ProgressSink& progress) {
     const std::string name = utf8(path.filename());
-    ArchiveContents archive = readArchive(readFileBytes(path), name);
+    const std::string bytes = readFileBytes(path);
+    ArchiveContents archive = readArchive(bytes, name);
 
     Document doc;
     doc.project_ = projectFromJson(parseJson(archive.projectJson, name + "/project.json"),
@@ -138,6 +139,7 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
         }
     }
     doc.path_ = path;
+    doc.stampFile(bytes);
     progress.report(1.0, "Done");
     return doc;
 }
@@ -201,10 +203,43 @@ void Document::save(const std::filesystem::path& path) {
     if (const Json cache = toolpathCache_->toJson(current); !cache.at("entries").empty()) {
         archive.toolpathCache = cache.dump();
     }
-    writeFileAtomic(path, writeArchive(archive));
+    const std::string bytes = writeArchive(archive);
+    writeFileAtomic(path, bytes);
     path_ = path;
+    stampFile(bytes);
     cleanIndex_ = undoIndex_;
     notify();
+}
+
+void Document::stampFile(std::string_view bytes) {
+    FileStamp stamp;
+    stamp.size = bytes.size();
+    std::error_code ec;
+    stamp.time = std::filesystem::last_write_time(*path_, ec);
+    stamp.sha256 = sha256Hex(bytes);
+    stamp_ = std::move(stamp);
+}
+
+bool Document::fileChangedOnDisk() const {
+    if (!path_ || !stamp_) {
+        return false;
+    }
+    std::error_code ec;
+    if (!std::filesystem::exists(*path_, ec)) {
+        return false;
+    }
+    const std::uintmax_t size = std::filesystem::file_size(*path_, ec);
+    if (!ec && size == stamp_->size) {
+        const auto time = std::filesystem::last_write_time(*path_, ec);
+        if (!ec && time == stamp_->time) {
+            return false; // untouched
+        }
+    }
+    try {
+        return sha256Hex(readFileBytes(*path_)) != stamp_->sha256;
+    } catch (const Error&) {
+        return true; // there, and not readable: not ours to replace
+    }
 }
 
 void Document::modify(const std::string& label, const std::function<void(Project&)>& change) {

@@ -198,6 +198,26 @@ export default class extends FanucMill {
         check(not plate.modified, "save marks the project saved")
         again = oxcam.Document.open(path)
         check(again.setups[0]["operations"][0]["name"] == "Drill 6", "the saved project reopens")
+        # Not over a file it did not write: another program's save since, or another file.
+        again.edit("project.set", name="Saved elsewhere")
+        again.save()
+        plate.edit("project.set", name="Plate, later")
+        try:
+            plate.save()
+        except oxcam.CommandError as e:
+            check("changed on disk" in str(e), "the refusal says the file changed")
+        else:
+            raise AssertionError("saved over a file another program saved since")
+        other = os.path.join(tmp, "other.ocam")
+        again.save(other)
+        try:
+            plate.save(other)
+        except oxcam.CommandError as e:
+            check("exists" in str(e), "the refusal says the file exists")
+        else:
+            raise AssertionError("saved over another file")
+        plate.save(path, overwrite=True)
+        check(oxcam.Document.open(path).name == "Plate, later", "overwrite replaces it")
 
     lib = oxcam.load_tool_library(os.path.join(data, "tool-libraries", "sample-metric.ocamtools"))
     check(len(lib["tools"]) == 8 and not lib["problems"], "sample tool library loads")

@@ -7,6 +7,7 @@
 
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/GeometryIds.hpp>
+#include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Log.hpp>
@@ -55,6 +56,11 @@ constexpr const char* kAttachedInstructions =
 
 cmd::Arg arg(std::string name, cmd::ArgType type, bool required, std::string help) {
     return cmd::Arg{std::move(name), type, required, std::move(help), {}};
+}
+
+cmd::Arg overwriteArg() {
+    return arg("overwrite", cmd::ArgType::Boolean, false,
+               "Replace a file that is there (default false: refused).");
 }
 
 cmd::Arg projectArg() {
@@ -117,17 +123,27 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
                   : "Redoes the change last undone.",
          {projectArg()});
     tool("save",
-         "Writes an open project to its file, or to path (which it then is). Refused while the "
-         "file is open in another OxCAM.",
+         attached ? "Writes the window's project to its file, or to path (*.ocam, which it then "
+                    "is). A path outside the project's folder is written only if the user allows "
+                    "it. Refused while the file is open in another OxCAM, and over a file that "
+                    "is there, unless overwrite."
+                  : "Writes an open project to its file, or to path (which it then is). Refused "
+                    "while the file is open in another OxCAM, and over a file this project did "
+                    "not write (another file, or its own saved by another program since it was "
+                    "opened), unless overwrite.",
          {projectArg(), arg("path", T::String, false, "Another file to save to."),
           arg("ignore_lock", T::Boolean, false,
               "Write even though another OxCAM holds the file's lock (one that crashed on "
-              "another computer). Default false.")});
+              "another computer). Default false."),
+          overwriteArg()});
     tool("toollib_edit",
          "Runs a tool-library command (toollib.new, toollib.add, toollib.set, toollib.remove: see "
          "describe_command) on a tool library file (*.ocamtools), outside any project, and saves "
          "the file. A refusal changes nothing.",
-         {arg("path", T::String, true, "The tool library file."),
+         {arg("path", T::String, true,
+              attached ? "The tool library file (*.ocamtools): in the project's folder, or where "
+                         "the user allows."
+                       : "The tool library file."),
           arg("command", T::String, true, "The command, e.g. toollib.add."),
           arg("args", T::Object, false, "Its arguments (see describe_command).")});
     tool("generate",
@@ -152,7 +168,11 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
           arg("post", T::String, false, "A built-in post id or a post file (*.js)."),
           arg("options", T::Object, false, "Post option values for the program, {name: value}."),
           arg("machine", T::String, false, "A machine definition file (default: the setup's)."),
-          arg("output", T::String, false, "Write the G-code to this file instead of returning it."),
+          arg("output", T::String, false,
+              attached ? "Write the G-code to this file (with the post's extension) instead of "
+                         "returning it: in the project's folder, or where the user allows."
+                       : "Write the G-code to this file instead of returning it."),
+          overwriteArg(),
           arg("nc_program", T::Boolean, false, "Also return the NC program the post receives."),
           arg("verify", T::Boolean, false,
               "Back-plot the G-code and compare it with the "
@@ -162,7 +182,12 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
          "A PNG of the project as the GUI's 3D view shows it, drawn without a window: the part, "
          "the stock, fixtures and workholding, toolpaths, or the simulated stock at a position. "
          "The picture comes back as image content (and is written to path when given).",
-         {projectArg(), arg("path", T::String, false, "Also write the PNG to this file."),
+         {projectArg(),
+          arg("path", T::String, false,
+              attached ? "Also write the PNG to this file (*.png): in the project's folder, or "
+                         "where the user allows."
+                       : "Also write the PNG to this file."),
+          overwriteArg(),
           arg("setup", T::String, false, "The setup (id or name; default: the first)."),
           arg("view", T::String, false,
               "iso (default), top, bottom, front, back, left or right, as the setup's machine "
@@ -197,7 +222,10 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
              "pixels a side. The picture comes back as image content (and is written to path "
              "when given).",
              {arg("view", T::Boolean, false, "Only the 3D view (default false: the window)."),
-              arg("path", T::String, false, "Also write the PNG to this file.")});
+              arg("path", T::String, false,
+                  "Also write the PNG to this file (*.png): in the project's folder, or where "
+                  "the user allows."),
+              overwriteArg()});
     }
     return t;
 }
@@ -324,8 +352,56 @@ Json errorAnswer(const std::exception& e, const std::string& tool) {
 
 /// The tools that work on a snapshot, on a thread of their own.
 bool isLong(const std::string& tool) {
-    return tool == "generate" || tool == "simulate" || tool == "post";
+    return tool == "generate" || tool == "simulate" || tool == "post" || tool == "render";
 }
+
+/// A file an edit imports: a STEP model, or a workholding library file and its bodies.
+struct FileToImport {
+    bool workholding = false;
+    std::string path;
+};
+
+/// The files an edit (one command or a batch) imports, which an attached window imports off
+/// its thread before the edit runs (the edit then takes them from the document).
+std::vector<FileToImport> filesToImport(const Json& args) {
+    std::vector<FileToImport> files;
+    const auto add = [&](const Json& command, const Json& commandArgs) {
+        if (!command.is_string() || !commandArgs.is_object()) {
+            return;
+        }
+        const std::string name = command.get<std::string>();
+        const auto text = [&](const char* key) {
+            const auto it = commandArgs.find(key);
+            return it != commandArgs.end() && it->is_string() ? it->get<std::string>()
+                                                              : std::string();
+        };
+        if ((name == "model.import" || name == "model.replace") && !text("path").empty()) {
+            files.push_back({false, text("path")});
+        }
+        if ((name == "setup.workholding" || name == "workholding.add" ||
+             name == "workholding.set") &&
+            !text("library").empty()) {
+            files.push_back({true, text("library")});
+        }
+    };
+    if (const auto batch = args.find("commands"); batch != args.end() && batch->is_array()) {
+        for (const Json& c : *batch) {
+            if (c.is_object()) {
+                add(c.value("command", Json()), c.value("args", Json::object()));
+            }
+        }
+    } else if (args.contains("command")) {
+        add(args.at("command"), args.value("args", Json::object()));
+    }
+    return files;
+}
+
+/// What a worker imported for an edit, for the documents to keep.
+struct Imported {
+    std::vector<document::ImportedModel> models;
+    std::vector<std::pair<document::WorkholdingPackage, std::map<std::string, cad::Model>>>
+        workholdings;
+};
 
 /// notifications/progress for a request's progressToken: at most one per percent, or when the
 /// stage changes; the progress always increases, as MCP requires. Thread-safe.
@@ -418,6 +494,9 @@ struct McpServer::State : std::enable_shared_from_this<State> {
     struct Running {
         std::shared_ptr<CancelToken> cancel;
         bool cancelled = false;
+        /// A change that has begun: it runs to its end and is answered, whatever the client
+        /// cancels (an edit or a save half done is never left unanswered).
+        bool committed = false;
     };
     std::map<std::string, Running> running; ///< By the request id's JSON text.
     struct Worker {
@@ -492,6 +571,66 @@ struct McpServer::State : std::enable_shared_from_this<State> {
         return doc;
     }
 
+    /// The file a tool may write, given as `text` at `at`. Headless, any (the CLI's rights).
+    /// Attached: an absolute path with one of `extensions` (none: any), inside the project's
+    /// folder or allowed by the user, and not over a file that is there without overwrite
+    /// (`replaces`: a tool that edits the file it names) or the project's own file.
+    std::filesystem::path writable(const std::string& tool, const std::string& at,
+                                   const std::string& text,
+                                   std::initializer_list<std::string_view> extensions,
+                                   const std::string& what, bool overwrite, bool replaces = false) {
+        std::filesystem::path path = pathFromUtf8(text);
+        if (!window) {
+            return path;
+        }
+        const auto refuseWrite = [&](const std::string& why) {
+            throw cmd::CommandError(ErrorCode::InvalidArgument, tool, at, why);
+        };
+        if (!path.is_absolute()) {
+            refuseWrite(fmt::format("give an absolute path, not {}", text));
+        }
+        path = path.lexically_normal();
+        const auto lower = [](std::string s) {
+            std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+                return static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+            });
+            return s;
+        };
+        if (extensions.size() > 0) {
+            const std::string ext = lower(utf8(path.extension()));
+            if (std::find(extensions.begin(), extensions.end(), ext) == extensions.end()) {
+                std::string list;
+                for (const std::string_view e : extensions) {
+                    list += list.empty() ? std::string(e) : " or " + std::string(e);
+                }
+                refuseWrite(fmt::format("{} must end in {}", text, list));
+            }
+        }
+        const document::Document& doc = window->document();
+        std::error_code ec;
+        const bool own = doc.path() && std::filesystem::equivalent(path, *doc.path(), ec);
+        if (own) {
+            return path; // the window's own file: saved as the window saves it
+        }
+        if (!overwrite && !replaces && std::filesystem::exists(path, ec)) {
+            refuseWrite(fmt::format("{} exists: give overwrite: true to replace it", text));
+        }
+        bool inside = false;
+        if (doc.path()) {
+            const auto folder = std::filesystem::weakly_canonical(doc.path()->parent_path(), ec);
+            const auto target = std::filesystem::weakly_canonical(path, ec);
+            const auto relative = target.lexically_relative(folder);
+            inside = !ec && !folder.empty() && !relative.empty() && relative.is_relative() &&
+                     *relative.begin() != "..";
+        }
+        if (!inside && !window->allowWrite(what, path)) {
+            refuseWrite(fmt::format("the user did not allow writing {}: write in the project's "
+                                    "folder, or ask them",
+                                    text));
+        }
+        return path;
+    }
+
     /// Edits are refused while the window cannot take them.
     void checkEditable(const std::string& tool) {
         if (window) {
@@ -504,8 +643,7 @@ struct McpServer::State : std::enable_shared_from_this<State> {
 
     /// Runs a tool where the documents live: its structured result (`picture` gets an image to
     /// send with it), or throws.
-    Json call(const cmd::CommandInfo& tool, const Json& args, bool& isError,
-              std::vector<std::uint8_t>& picture) {
+    Json call(const cmd::CommandInfo& tool, const Json& args, std::vector<std::uint8_t>& picture) {
         cmd::checkArgs(tool, args);
         const std::string& name = tool.name;
         if (window && (name == "open" || name == "new" || name == "close")) {
@@ -614,10 +752,14 @@ struct McpServer::State : std::enable_shared_from_this<State> {
         }
         if (name == "save") {
             if (window) {
+                // Not while a dialog edits a copy of the project, nor under the simulation.
+                checkEditable(name);
                 document::Document& doc = documentFor(args, name);
                 std::optional<std::string> path;
                 if (args.contains("path")) {
                     path = pathKey(args.at("path").get<std::string>());
+                    (void)writable(name, "/path", *path, {".ocam"}, "the project",
+                                   args.value("overwrite", false));
                 }
                 window->save(path, args.value("ignore_lock", false));
                 return okEnvelope(Json{{"saved", doc.path() ? utf8(*doc.path()) : std::string()}});
@@ -632,8 +774,10 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             }
             // Refused while another OxCAM has it open (ADR-0010 section 3).
             Json saveArgs{{"path", key}};
-            if (args.contains("ignore_lock")) {
-                saveArgs["ignore_lock"] = args.at("ignore_lock");
+            for (const char* k : {"ignore_lock", "overwrite"}) {
+                if (args.contains(k)) {
+                    saveArgs[k] = args.at(k);
+                }
             }
             Json result;
             try {
@@ -656,7 +800,7 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             checkEditable(name);
             const std::string text = args.at("path").get<std::string>();
             return okEnvelope(cmd::runLibrary(
-                std::filesystem::path(std::u8string(text.begin(), text.end())),
+                writable(name, "/path", text, {".ocamtools"}, "a tool library", false, true),
                 args.at("command").get<std::string>(), args.value("args", Json::object())));
         }
         if (name == "list_commands") {
@@ -680,6 +824,7 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             return okEnvelope(selectionJson(window->document(), window->selection()));
         }
         if (name == "select") {
+            checkEditable(name); // a selection changes the panels a dialog may be editing
             const document::Document& doc = window->document();
             WindowSelection wanted;
             if (args.contains("item")) {
@@ -707,31 +852,31 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             Json result{{"what", view ? "view" : "window"}, {"bytes", picture.size()}};
             if (args.contains("path")) {
                 const std::string path = args.at("path").get<std::string>();
-                writeFileAtomic(pathFromUtf8(path),
+                writeFileAtomic(writable(name, "/path", path, {".png"}, "a screenshot",
+                                         args.value("overwrite", false)),
                                 std::string_view(reinterpret_cast<const char*>(picture.data()),
                                                  picture.size()));
                 result["path"] = path;
             }
             return okEnvelope(std::move(result));
         }
-        if (name == "render") {
-            Json options = args;
-            options.erase("project");
-            options.erase("path");
-            std::string output;
-            readArg(args, "path", output);
-            const Report report = projectRender(documentFor(args, name), options, output, &picture);
-            isError = !report.error.is_null();
-            return envelope(report);
-        }
         throw Error(ErrorCode::Internal, fmt::format("tool {} has no handler", name));
     }
 
-    /// generate, simulate and post, on a snapshot.
+    /// generate, simulate, post and render, on a snapshot (`picture` gets render's PNG).
     static Json callLong(const std::string& name, const document::Document& doc, const Json& args,
-                         CancelToken& cancel, ProgressSink& progress, bool& isError) {
+                         CancelToken& cancel, ProgressSink& progress, bool& isError,
+                         std::vector<std::uint8_t>& picture) {
         Report report;
-        if (name == "generate") {
+        if (name == "render") {
+            Json options = args;
+            for (const char* key : {"project", "path", "overwrite"}) {
+                options.erase(key);
+            }
+            std::string output;
+            readArg(args, "path", output);
+            report = projectRender(doc, options, output, &picture, &cancel);
+        } else if (name == "generate") {
             std::string setup;
             std::string operation;
             readArg(args, "setup", setup);
@@ -751,6 +896,7 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             readArg(args, "options", p.optionValues);
             readArg(args, "machine", p.machine);
             readArg(args, "output", p.output);
+            p.outputOfPost = args.value("output_of_post", false);
             readArg(args, "nc_program", p.includeProgram);
             readArg(args, "verify", p.verify);
             readArg(args, "tolerance", p.tolerance);
@@ -830,6 +976,81 @@ struct McpServer::State : std::enable_shared_from_this<State> {
         return Json{{"item", item}, {"geometry", geometry}};
     }
 
+    /// A tool result with a PNG after it, as image content.
+    static Json withPicture(Json answer, const std::vector<std::uint8_t>& picture) {
+        if (!picture.empty()) {
+            answer["content"].push_back(
+                Json{{"type", "image"}, {"data", base64(picture)}, {"mimeType", "image/png"}});
+        }
+        return answer;
+    }
+
+    /// Imports an edit's files on a thread of its own, keeps them in the window's document,
+    /// then runs the edit where the documents live (it takes them from there). A file that does
+    /// not import is left to the edit, which reports it.
+    void importThenRun(const Json& id, const cmd::CommandInfo& tool, const Json& args,
+                       std::shared_ptr<CancelToken> cancel, const Json& progressToken,
+                       std::vector<FileToImport> files) {
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        auto self = shared_from_this();
+        const cmd::CommandInfo* command = &tool;
+        std::lock_guard lock(mutex);
+        reapWorkers();
+        workers.push_back(Worker{
+            std::thread([self, id, command, args, cancel, progressToken, files, done] {
+                auto imported = std::make_shared<Imported>();
+                NullProgress progress;
+                try {
+                    for (const FileToImport& f : files) {
+                        if (f.workholding) {
+                            document::WorkholdingPackage package =
+                                document::loadWorkholdingFile(pathFromUtf8(f.path));
+                            auto bodies =
+                                document::importWorkholdingBodies(package, *cancel, progress);
+                            imported->workholdings.emplace_back(std::move(package),
+                                                                std::move(bodies));
+                        } else {
+                            imported->models.push_back(
+                                document::importModelFile(pathFromUtf8(f.path), *cancel, progress));
+                        }
+                    }
+                } catch (const OperationCancelled& e) {
+                    self->answer(id, rpcResult(id, errorAnswer(e, command->name)));
+                    done->store(true);
+                    return;
+                } catch (const std::exception&) {
+                    // The edit reads it again and says what is wrong, in its own terms.
+                }
+                const std::weak_ptr<State> weak = self;
+                self->post([weak, id, command, args, cancel, progressToken, imported] {
+                    if (const auto s = weak.lock()) {
+                        s->keep(*imported);
+                        s->runCall(id, *command, args, cancel, progressToken, true);
+                    }
+                });
+                done->store(true);
+            }),
+            done});
+    }
+
+    /// Keeps what a worker imported in the window's document (runtime caches, not changes).
+    void keep(Imported& imported) {
+        if (!window) {
+            return;
+        }
+        document::Document& doc = window->document();
+        for (document::ImportedModel& m : imported.models) {
+            doc.keepImported(std::move(m));
+        }
+        for (auto& [package, bodies] : imported.workholdings) {
+            try {
+                doc.keepWorkholdingFiles(package, std::move(bodies));
+            } catch (const Error&) {
+                // An invalid template: the edit refuses it, naming the argument.
+            }
+        }
+    }
+
     /// Reaps the worker threads that are done.
     void reapWorkers() {
         for (auto it = workers.begin(); it != workers.end();) {
@@ -845,15 +1066,50 @@ struct McpServer::State : std::enable_shared_from_this<State> {
     /// Runs a tool call where the documents live; generate, simulate and post go on to a thread
     /// of their own with a snapshot.
     void runCall(const Json& id, const cmd::CommandInfo& tool, const Json& args,
-                 std::shared_ptr<CancelToken> cancel, const Json& progressToken) {
+                 std::shared_ptr<CancelToken> cancel, const Json& progressToken,
+                 bool imported = false) {
         const std::string name = tool.name;
         try {
             if (cancel->isCancelled()) {
                 forget(id); // cancelled before it ran: nobody waits for an answer
                 return;
             }
+            if (window && name == "edit" && !imported) {
+                // The window stays responsive while the files are imported.
+                if (auto files = filesToImport(args); !files.empty()) {
+                    cmd::checkArgs(tool, args);
+                    checkEditable(name);
+                    importThenRun(id, tool, args, cancel, progressToken, std::move(files));
+                    return;
+                }
+            }
+            if (!isLong(name)) {
+                // From here it runs to its end: a cancellation that came first still stops it.
+                std::lock_guard lock(mutex);
+                const auto it = running.find(dump(id));
+                if (it == running.end() || it->second.cancelled) {
+                    if (it != running.end()) {
+                        running.erase(it);
+                    }
+                    idle.notify_all();
+                    return;
+                }
+                it->second.committed = true;
+            }
             if (isLong(name)) {
                 cmd::checkArgs(tool, args);
+                Json longArgs = args;
+                if (name == "post" && args.contains("output")) {
+                    longArgs["output"] =
+                        utf8(writable(name, "/output", args.at("output").get<std::string>(), {},
+                                      "G-code", args.value("overwrite", false)));
+                    longArgs["output_of_post"] = attached();
+                }
+                if (name == "render" && args.contains("path")) {
+                    longArgs["path"] =
+                        utf8(writable(name, "/path", args.at("path").get<std::string>(), {".png"},
+                                      "a picture of the project", args.value("overwrite", false)));
+                }
                 auto snapshot =
                     std::make_shared<const document::Document>(documentFor(args, name).snapshot());
                 auto done = std::make_shared<std::atomic<bool>>(false);
@@ -861,7 +1117,8 @@ struct McpServer::State : std::enable_shared_from_this<State> {
                 std::lock_guard lock(mutex);
                 reapWorkers();
                 workers.push_back(Worker{
-                    std::thread([self, id, name, args, cancel, progressToken, snapshot, done] {
+                    std::thread([self, id, name, args = std::move(longArgs), cancel, progressToken,
+                                 snapshot, done] {
                         std::unique_ptr<ProgressSink> progress;
                         if (progressToken.is_null()) {
                             progress = std::make_unique<NullProgress>();
@@ -870,9 +1127,11 @@ struct McpServer::State : std::enable_shared_from_this<State> {
                         }
                         try {
                             bool isError = false;
-                            const Json result =
-                                callLong(name, *snapshot, args, *cancel, *progress, isError);
-                            self->answer(id, rpcResult(id, toolResult(result, isError)));
+                            std::vector<std::uint8_t> picture;
+                            const Json result = callLong(name, *snapshot, args, *cancel, *progress,
+                                                         isError, picture);
+                            self->answer(id, rpcResult(id, withPicture(toolResult(result, isError),
+                                                                       picture)));
                         } catch (const OperationCancelled& e) {
                             self->answer(id, rpcResult(id, errorAnswer(e, name)));
                         } catch (const std::exception& e) {
@@ -883,15 +1142,9 @@ struct McpServer::State : std::enable_shared_from_this<State> {
                     done});
                 return;
             }
-            bool isError = false;
             std::vector<std::uint8_t> picture;
-            const Json result = call(tool, args, isError, picture);
-            Json answerJson = toolResult(result, isError);
-            if (!picture.empty()) {
-                answerJson["content"].push_back(
-                    Json{{"type", "image"}, {"data", base64(picture)}, {"mimeType", "image/png"}});
-            }
-            answer(id, rpcResult(id, answerJson));
+            const Json result = call(tool, args, picture);
+            answer(id, rpcResult(id, withPicture(toolResult(result, false), picture)));
         } catch (const std::exception& e) {
             answer(id, rpcResult(id, errorAnswer(e, name)));
         }
@@ -911,7 +1164,7 @@ struct McpServer::State : std::enable_shared_from_this<State> {
                 params.contains("requestId")) {
                 std::lock_guard lock(mutex);
                 const auto it = running.find(dump(params.at("requestId")));
-                if (it != running.end()) {
+                if (it != running.end() && !it->second.committed) {
                     it->second.cancelled = true;
                     it->second.cancel->requestCancel();
                 }

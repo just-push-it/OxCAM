@@ -1314,9 +1314,19 @@ bool ToolLibraryDialog::saveFile(bool askForPath) {
         if (libraryName_) {
             lib_.name = libraryName_->text().trimmed().toStdString();
         }
-        // Another program or an AI agent may have changed the file since it was opened here:
-        // saving would drop that change, so the user decides.
-        if (target == file_ && document::commands::libraryFileChanged(*target, saved_)) {
+        // As the tool-library commands that make it (ADR-0010); the window then holds what the
+        // file does. Saved as another file that is there (the file dialog asked to replace
+        // it), this window's library replaces it, its id and all.
+        const bool same = target == file_;
+        const bool replace = !same && std::filesystem::exists(*target);
+        tooling::ToolLibrary written;
+        try {
+            // The file is compared with what was opened as it is read to be written.
+            written = document::commands::saveLibraryChange(*target, lib_, same ? &saved_ : nullptr,
+                                                            replace);
+        } catch (const document::commands::LibraryFileChanged&) {
+            // Another program or an AI agent changed it since it was opened here: saving would
+            // drop that change, so the user decides.
             const auto answer = QMessageBox::question(
                 this, tr("Save tool library"),
                 tr("%1 was changed since it was opened here (by another program or an AI agent). "
@@ -1326,10 +1336,8 @@ bool ToolLibraryDialog::saveFile(bool askForPath) {
             if (answer != QMessageBox::Save) {
                 return false;
             }
+            written = document::commands::saveLibraryChange(*target, lib_);
         }
-        // As the tool-library commands that make it (ADR-0010); the window then holds what the
-        // file does.
-        const tooling::ToolLibrary written = document::commands::saveLibraryChange(*target, lib_);
         lib_ = written;
         saved_ = written;
         setFile(target);

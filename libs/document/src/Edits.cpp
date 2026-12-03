@@ -324,23 +324,37 @@ struct OverrideKey {
     /// Divides the given value, as the GUI's editors do (a product would differ by an ulp for
     /// some values, and so would the project and its toolpath cache key).
     double divisor;
+    /// Above 0, as project files require (a speed or feed rate of 0 is no override: the
+    /// preset's own value is set to 0 instead); otherwise 0 or more.
+    bool positive;
 };
 constexpr double kPerMinute = 60.0; // mm/min -> mm/s
 const OverrideKey kOverrideKeys[] = {
-    {"surface_speed_m_min", &PresetOverrides::surfaceSpeed, 0.06}, // as surfaceSpeedToMmPerSecond
-    {"feed_per_tooth_mm", &PresetOverrides::feedPerTooth, 1.0},
-    {"feed_per_rev_mm", &PresetOverrides::feedPerTooth, 1.0}, // turning: one cutting edge
-    {"axial_depth_mm", &PresetOverrides::axialDepth, 1.0},
-    {"radial_depth_mm", &PresetOverrides::radialDepth, 1.0},
-    {"plunge_feed_mm_min", &PresetOverrides::plungeFeed, kPerMinute},
-    {"ramp_feed_mm_min", &PresetOverrides::rampFeed, kPerMinute},
-    {"lead_feed_mm_min", &PresetOverrides::leadFeed, kPerMinute},
-    {"part_off_end_feed_per_rev_mm", &PresetOverrides::partOffEndFeed, 1.0},
-    {"lead_feed_per_rev_mm", &PresetOverrides::leadFeedPerRev, 1.0},
-    {"pull_feed_mm_min", &PresetOverrides::pullFeed, kPerMinute},
+    // as surfaceSpeedToMmPerSecond
+    {"surface_speed_m_min", &PresetOverrides::surfaceSpeed, 0.06, true},
+    {"feed_per_tooth_mm", &PresetOverrides::feedPerTooth, 1.0, false},
+    // A turning tool's: one cutting edge, so its feed per tooth is per revolution.
+    {"feed_per_rev_mm", &PresetOverrides::feedPerTooth, 1.0, false},
+    {"axial_depth_mm", &PresetOverrides::axialDepth, 1.0, false},
+    {"radial_depth_mm", &PresetOverrides::radialDepth, 1.0, false},
+    {"plunge_feed_mm_min", &PresetOverrides::plungeFeed, kPerMinute, true},
+    {"ramp_feed_mm_min", &PresetOverrides::rampFeed, kPerMinute, true},
+    {"lead_feed_mm_min", &PresetOverrides::leadFeed, kPerMinute, true},
+    {"part_off_end_feed_per_rev_mm", &PresetOverrides::partOffEndFeed, 1.0, false},
+    {"lead_feed_per_rev_mm", &PresetOverrides::leadFeedPerRev, 1.0, false},
+    {"pull_feed_mm_min", &PresetOverrides::pullFeed, kPerMinute, true},
 };
 
-void applyOverrides(PresetOverrides& o, const Json& given, std::string_view command) {
+/// Applies preset overrides to an operation whose tool (`tool`, null for none) is already set:
+/// a turning tool's feed is feed_per_rev_mm, any other tool's feed_per_tooth_mm (a drill's feed
+/// per revolution, as operation.get derives it, is that times its flutes).
+void applyOverrides(PresetOverrides& o, const tooling::Tool* tool, const Json& given,
+                    std::string_view command) {
+    const bool turning = tool && tooling::isTurningTool(tool->type);
+    if (given.contains("feed_per_tooth_mm") && given.contains("feed_per_rev_mm")) {
+        refuse(command, "/preset_overrides/feed_per_rev_mm",
+               "give feed_per_tooth_mm or feed_per_rev_mm, not both: they set the same value");
+    }
     for (const auto& [key, value] : given.items()) {
         const std::string at = "/preset_overrides/" + key;
         const auto it = std::find_if(std::begin(kOverrideKeys), std::end(kOverrideKeys),
@@ -352,13 +366,25 @@ void applyOverrides(PresetOverrides& o, const Json& given, std::string_view comm
             }
             refuse(command, at, fmt::format("no preset override '{}' (there are {})", key, known));
         }
+        if (key == "feed_per_rev_mm" && !turning) {
+            refuse(command, at,
+                   "feed_per_rev_mm is a turning tool's feed; this operation's tool takes "
+                   "feed_per_tooth_mm (a drill's feed per revolution is that times its flutes)");
+        }
+        if (key == "feed_per_tooth_mm" && turning) {
+            refuse(command, at,
+                   "a turning tool's feed is per revolution: give feed_per_rev_mm instead");
+        }
         if (value.is_null()) {
             o.*(it->field) = std::nullopt; // the preset's value again
             continue;
         }
         if (!value.is_number() || !std::isfinite(value.get<double>()) ||
-            value.get<double>() < 0.0) {
-            refuse(command, at, fmt::format("{} must be a number, 0 or more", key));
+            value.get<double>() < 0.0 || (it->positive && value.get<double>() <= 0.0)) {
+            refuse(command, at,
+                   fmt::format("{} must be a number, {}", key,
+                               it->positive ? "above 0 (null takes the preset's value)"
+                                            : "0 or more"));
         }
         o.*(it->field) = value.get<double>() / it->divisor;
     }
@@ -470,6 +496,19 @@ Frame frameArg(const Json& j, const Frame& base, std::string_view command,
 }
 
 /// Applies the operation fields an add or a set gives (all but the operation and its setup).
+/// Drops the values of parameters a strategy does not have: they would only lie in the file.
+void pruneParameters(Operation& op, const strategies::StrategyInfo& info) {
+    if (op.parameters.is_object()) {
+        for (auto it = op.parameters.begin(); it != op.parameters.end();) {
+            if (!info.find(it.key()) && it.key() != strategies::kMultipleStepDownsKey) {
+                it = op.parameters.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+}
+
 void applyOperationArgs(const Document& doc, Operation& op, const Json& args,
                         std::string_view command) {
     const Project& p = doc.project();
@@ -489,16 +528,7 @@ void applyOperationArgs(const Document& doc, Operation& op, const Json& args,
             refuse(command, "/type", fmt::format("no operation type '{}'", type));
         }
         op.type = type;
-        // Values of parameters the new type does not have would only lie in the file.
-        if (op.parameters.is_object()) {
-            for (auto it = op.parameters.begin(); it != op.parameters.end();) {
-                if (!info->find(it.key()) && it.key() != strategies::kMultipleStepDownsKey) {
-                    it = op.parameters.erase(it);
-                } else {
-                    ++it;
-                }
-            }
-        }
+        pruneParameters(op, *info);
     }
     if (args.contains("tool")) {
         const std::string ref = args.at("tool").get<std::string>();
@@ -531,7 +561,8 @@ void applyOperationArgs(const Document& doc, Operation& op, const Json& args,
         op.parameters = std::move(merged);
     }
     if (args.contains("preset_overrides")) {
-        applyOverrides(op.presetOverrides, args.at("preset_overrides"), command);
+        applyOverrides(op.presetOverrides, op.toolId ? p.tools.findTool(*op.toolId) : nullptr,
+                       args.at("preset_overrides"), command);
     }
     if (args.contains("heights")) {
         applyHeights(doc, op, args.at("heights"), command);
@@ -721,6 +752,14 @@ Operation patchedOperation(const Operation& op, const Json& patch, std::string_v
         refuse(command, "/fields", e.what());
     }
     next.id = op.id;
+    if (next.type != op.type) {
+        // As the type argument does: the old type's parameters go.
+        const strategies::StrategyInfo* info = strategies::findStrategy(next.type);
+        if (!info) {
+            refuse(command, "/fields/type", fmt::format("no operation type '{}'", next.type));
+        }
+        pruneParameters(next, *info);
+    }
     // Written while unset, "multiple_step_downs": false stays unset unless the patch sets it.
     const std::string stepDowns(strategies::kMultipleStepDownsKey);
     const bool patched = patch.contains("parameters") && patch.at("parameters").is_object() &&
@@ -976,7 +1015,7 @@ Json modelReplace(Document& doc, const Json& args) {
     const std::string oldRevision = modelRevision(entry);
     const ModelEntry before = entry;
     const ModelReplacement report =
-        DocumentEditor::replaceModel(doc, id, readModel(args.at("path"), command));
+        DocumentEditor::replaceModel(doc, id, readModelOrKept(doc, args.at("path"), command));
     const Project& p = doc.project();
     const ModelEntry& now = *p.findModel(id);
     const auto kindOf = [](cad::SubShapeType t) {

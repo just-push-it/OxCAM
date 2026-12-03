@@ -388,8 +388,9 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
         content.stock.reset();
     }
     std::vector<ToolpathView> paths;
+    CancelToken uncancelled;
+    CancelToken& cancel = options.cancel ? *options.cancel : uncancelled;
     if (setup && options.toolpaths != RenderOptions::Toolpaths::None) {
-        CancelToken cancel;
         NullProgress progress;
         for (const auto& op : setup->operations) {
             const bool chosen = options.toolpaths == RenderOptions::Toolpaths::Operation;
@@ -399,6 +400,8 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
             try {
                 paths.push_back({op.id, document::cachedToolpath(doc, *setup, op, cancel, progress),
                                  setup->wcs.toParent(), chosen});
+            } catch (const OperationCancelled&) {
+                throw;
             } catch (const std::exception& e) {
                 result.warnings.push_back(fmt::format("{}: no toolpath: {}", op.name, e.what()));
             }
@@ -409,7 +412,6 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
         document::SimulationOptions simOptions;
         simOptions.compare = false;
         simOptions.lastOperation = options.simulation->operation;
-        CancelToken cancel;
         NullProgress progress;
         auto sim = std::make_shared<const document::SetupSimulation>(
             document::simulateSetup(doc, setup->id, simOptions, cancel, progress));

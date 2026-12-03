@@ -16,6 +16,7 @@
 #include <ocam/foundation/Json.hpp>
 #include <ocam/post/Post.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -90,6 +91,10 @@ struct EngineLimits {
     /// [bytes] JavaScript stack. Below the 1 MiB default thread stack of Windows, so deep
     /// recursion ends in a RangeError before the native stack runs out.
     std::size_t stack = std::size_t{512} << 10;
+    /// The longest a post's top level may run when it loads (its manifest, options and class
+    /// are read on the window's thread); 0: no limit. Running a program has no time limit: it
+    /// is cancelled through its CancelToken.
+    std::chrono::milliseconds loadTime{5000};
 };
 
 struct PostResult {

@@ -77,6 +77,8 @@ struct PostArgs {
     bool verify = false;
     double tolerance = 0.0015;
     bool includeProgram = false; ///< Put the NC program in the report.
+    /// `output` must end in the post's own extension (an attached agent's).
+    bool outputOfPost = false;
 };
 Report projectPost(const document::Document& doc, const PostArgs& args,
                    CancelToken* cancel = nullptr, ProgressSink* progress = nullptr);
@@ -98,6 +100,6 @@ Report backplotFile(const std::string& file);
 /// `output` when it is given; `png` gets the picture. No display or OpenGL is refused with the
 /// error code NoDisplay or NoOpenGL.
 Report projectRender(const document::Document& doc, const Json& args, const std::string& output,
-                     std::vector<std::uint8_t>* png = nullptr);
+                     std::vector<std::uint8_t>* png = nullptr, CancelToken* cancel = nullptr);
 
 } // namespace ocam::agent

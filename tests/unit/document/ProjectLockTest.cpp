@@ -125,6 +125,24 @@ TEST_CASE("a project lock is taken only when free, and given back only when its 
         const ProjectLock lock(project);
         CHECK(lock.held());
         CHECK(projectLockState(project) == LockState::Own);
+        // Moved aside in one step to take it over, and nothing is left there.
+        int files = 0;
+        for ([[maybe_unused]] const auto& e : std::filesystem::directory_iterator(f.dir)) {
+            ++files;
+        }
+        CHECK(files == 1);
+    }
+    SECTION("a process of another user (or the system) holds it only if it started then") {
+        // The system's first process: running, and not this user's to open on every system.
+#if defined(_WIN32)
+        constexpr long long kSystem = 4;
+#else
+        constexpr long long kSystem = 1;
+#endif
+        writeLock(project, Json{{"pid", kSystem}, {"started", 0}, {"computer", me.computer}});
+        CHECK(projectLockState(project) == LockState::Held); // started unknown: assume it runs
+        writeLock(project, Json{{"pid", kSystem}, {"started", 1}, {"computer", me.computer}});
+        CHECK(projectLockState(project) == LockState::Stale); // its id, given again since
     }
     SECTION("a lock another program took meanwhile is not removed") {
         const Json other{{"pid", 4242}, {"computer", "another computer"}};

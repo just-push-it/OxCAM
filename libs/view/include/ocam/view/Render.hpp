@@ -47,6 +47,8 @@ struct RenderOptions {
     };
     std::optional<Simulation> simulation;
     Colors colors;
+    /// Stops the toolpaths and the simulation it computes (OperationCancelled); none: runs on.
+    CancelToken* cancel = nullptr;
 };
 
 /// Arguments of render (see renderArgsSchema), validated against the project: setup and

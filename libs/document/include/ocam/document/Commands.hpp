@@ -147,13 +147,25 @@ void applyChange(Document& doc, const std::string& label,
 /// not add a problem the library did not have (ToolLibrary::validate). A refused command changes
 /// nothing and throws CommandError; a file that cannot be read or written throws ocam::Error.
 Json runLibrary(const std::filesystem::path& path, std::string_view name, const Json& args);
+/// The library file changed since the window opened it (saveLibraryChange with `unchangedSince`).
+class LibraryFileChanged : public Error {
+public:
+    explicit LibraryFileChanged(const std::string& message)
+        : Error(ErrorCode::InvalidArgument, message) {}
+};
+
 /// Writes `edited` to the library file `path` (a new one when there is none) as the tool-library
 /// commands that make it from the file as it is, as the GUI's tool library window saves, and
 /// returns the library as written (its values as the file's form gives them back). The file's own
-/// library id is kept. Throws CommandError when a command refuses and Error(Internal) when the
-/// commands would not make `edited` exactly, writing nothing.
+/// library id is kept; with `replace`, a file that is there (another library, saved over) is
+/// replaced by `edited`, its id and all. With `unchangedSince`, throws LibraryFileChanged when
+/// the file read just before writing is no longer that library (another program or an agent
+/// changed it), writing nothing. Throws CommandError when a command refuses and Error(Internal)
+/// when the commands would not make `edited` exactly, writing nothing.
 tooling::ToolLibrary saveLibraryChange(const std::filesystem::path& path,
-                                       const tooling::ToolLibrary& edited);
+                                       const tooling::ToolLibrary& edited,
+                                       const tooling::ToolLibrary* unchangedSince = nullptr,
+                                       bool replace = false);
 /// Whether the library file `path` is no longer `opened` (another program or an AI agent changed
 /// or removed it since): saving over it would drop that change.
 bool libraryFileChanged(const std::filesystem::path& path, const tooling::ToolLibrary& opened);

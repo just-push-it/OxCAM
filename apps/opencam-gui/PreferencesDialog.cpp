@@ -188,8 +188,10 @@ QWidget* PreferencesDialog::buildGeneral() {
         tr("An AI agent on this computer, started with `oxcam-cli mcp --attach`, can then read, "
            "change and save the project open in OxCAM's window. OxCAM asks you the first time "
            "one connects after it starts, and the status bar shows while one is connected, with "
-           "a button that disconnects it. Only your user account can connect; nothing is open to "
-           "the network."));
+           "a button that disconnects it. Once you allow one, any program running as you can "
+           "connect too, until OxCAM closes or you disconnect them. An agent writes files in the "
+           "project's folder; anywhere else OxCAM asks you first. Only your user account can "
+           "connect; nothing is open to the network."));
     form->addRow(tr("AI agents"), agents_);
     // The defaults page shows lengths in this unit.
     connect(unit_, &QComboBox::currentIndexChanged, this, [this] { rebuildDefaultsPage(); });

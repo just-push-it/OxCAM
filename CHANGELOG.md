@@ -52,6 +52,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   editors get the commands and their arguments from a type stub
 - The tool library window asks before it saves over a library file that changed since it opened
   it (another program or an agent edited it)
+- An AI agent attached to OxCAM's window writes files (the project, G-code, pictures, tool
+  libraries) only in the project's folder, or where you allow it when OxCAM asks, and never over
+  a file that is there unless it says so. Scripts and agents saving a project do not overwrite a
+  file another program saved since they opened it
 
 ## 0.2.0
 

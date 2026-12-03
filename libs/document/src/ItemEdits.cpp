@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -370,9 +371,19 @@ WorkholdingTemplate workholdingFromLibrary(Document& doc, const Json& path,
                                            std::string_view command) {
     try {
         const WorkholdingPackage package = loadWorkholdingFile(pathOf(path));
-        CancelToken cancel;
-        NullProgress progress;
-        doc.keepWorkholdingFiles(package, importWorkholdingBodies(package, cancel, progress));
+        // Imported already when the document has every body (an attached window imports them
+        // off its thread before the edit runs).
+        const auto& parts = package.workholding.parts;
+        const bool kept = std::all_of(parts.begin(), parts.end(), [&](const WorkholdingPart& b) {
+            return doc.modelData(b.sha256) != nullptr;
+        });
+        std::map<std::string, cad::Model> models;
+        if (!kept) {
+            CancelToken cancel;
+            NullProgress progress;
+            models = importWorkholdingBodies(package, cancel, progress);
+        }
+        doc.keepWorkholdingFiles(package, std::move(models));
         return package.workholding;
     } catch (const CommandError&) {
         throw;

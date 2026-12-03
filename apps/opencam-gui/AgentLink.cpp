@@ -388,6 +388,8 @@ void AgentLink::ask() {
                                 tr("An AI agent asks to connect to this window."),
                                 QMessageBox::NoButton, window_);
     box->setObjectName(QStringLiteral("agentPermission"));
+    // Program names come from the connecting process: shown as they are, never as markup.
+    box->setTextFormat(Qt::PlainText);
     QPushButton* allow = box->addButton(tr("Allow"), QMessageBox::AcceptRole);
     QPushButton* deny = box->addButton(tr("Don't Allow"), QMessageBox::RejectRole);
     // It pops up while the user may be typing: Enter, Space or Escape must not let it in.
@@ -413,9 +415,12 @@ void AgentLink::updateQuestion() {
     }
     question_->setInformativeText(
         tr("Connected: %1.\n\nOnce allowed, AI agents can read the project open here, change it "
-           "(each change is a step you can undo, named \"Agent: ...\"), save it and take "
-           "screenshots of this window, until OxCAM closes or you disconnect them from the "
-           "status bar. Allow it only if you started this agent.")
+           "(each change is a step you can undo, named \"Agent: ...\"), save it, post it, take "
+           "screenshots of this window and edit tool libraries, until OxCAM closes or you "
+           "disconnect them from the status bar. They write files (the project, G-code, "
+           "pictures, tool libraries) in the project's folder; anywhere else OxCAM asks you "
+           "first. While this is allowed, any program running as you can connect. Allow it "
+           "only if you started this agent.")
             .arg(who.join(QStringLiteral("; "))));
 }
 

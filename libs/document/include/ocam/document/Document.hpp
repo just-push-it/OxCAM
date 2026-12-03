@@ -17,12 +17,14 @@
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Progress.hpp>
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ocam::machine {
@@ -95,6 +97,10 @@ public:
     const Project& project() const noexcept { return project_; }
     const std::optional<std::filesystem::path>& path() const noexcept { return path_; }
     bool isModified() const noexcept { return undoIndex_ != cleanIndex_; }
+    /// Whether the file at path() is no longer what this document last read from or wrote to
+    /// it: another program (or OxCAM's window) saved it since. False without a file, or when the
+    /// file is gone.
+    bool fileChangedOnDisk() const;
 
     // -- Editing --------------------------------------------------------------------------
 
@@ -255,6 +261,14 @@ private:
     std::size_t undoIndex_ = 0;
     std::size_t cleanIndex_ = 0;
     std::optional<std::filesystem::path> path_;
+    /// The file at path_ as this document last read or wrote it.
+    struct FileStamp {
+        std::uintmax_t size = 0;
+        std::filesystem::file_time_type time{};
+        std::string sha256;
+    };
+    std::optional<FileStamp> stamp_;
+    void stampFile(std::string_view bytes);
 
     std::map<std::string, std::shared_ptr<const std::string>> modelBytes_; ///< sha256 -> STEP file
     std::map<std::string, cad::Model> models_; ///< sha256 -> imported model

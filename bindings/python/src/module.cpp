@@ -187,10 +187,13 @@ public:
         return toPy(cmd::runAction(doc_, name, args));
     }
 
-    nb::object save(const std::optional<std::string>& path, bool ignoreLock) {
+    nb::object save(const std::optional<std::string>& path, bool ignoreLock, bool overwrite) {
         Json args = path ? Json{{"path", *path}} : Json::object();
         if (ignoreLock) {
             args["ignore_lock"] = true;
+        }
+        if (overwrite) {
+            args["overwrite"] = true;
         }
         return action("save", args);
     }
@@ -489,8 +492,11 @@ NB_MODULE(_oxcam, m) {
             "redo", [](PyDocument& d) { return d.action("redo", Json::object()); },
             "Redoes the change last undone.")
         .def("save", &PyDocument::save, "path"_a = nb::none(), "ignore_lock"_a = false,
+             "overwrite"_a = false,
              "Writes the project to its file, or to path (which it then is). Refused "
-             "(CommandError) while another OxCAM has the file open, unless ignore_lock.")
+             "(CommandError) while another OxCAM has the file open, unless ignore_lock, and "
+             "over a file it did not write (another file, or its own saved by another program "
+             "since it was opened), unless overwrite.")
         .def("render", &PyDocument::render, "path"_a = nb::none(), "kwargs"_a,
              "A PNG of the project as bytes, written to path too when given: "
              "doc.render(view='top', width=800, height=600, toolpaths='Pocket', "

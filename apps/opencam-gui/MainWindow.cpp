@@ -56,6 +56,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QProgressDialog>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QStatusBar>
@@ -145,6 +146,13 @@ public:
             return "a menu is open in OxCAM's window: the project cannot change until the user "
                    "closes it";
         }
+        if (w_.loadCancel_) {
+            return "OxCAM's window is opening or importing a file: try again when it is done";
+        }
+        if (w_.tree_->dragging()) {
+            return "the user is dragging an item in OxCAM's project tree: try again when they "
+                   "drop it";
+        }
         return {};
     }
 
@@ -222,6 +230,22 @@ public:
             picked.push_back({shape.model, shape.type, shape.index});
         }
         w_.view_->selectShapes(picked);
+    }
+
+    bool allowWrite(const std::string& what, const std::filesystem::path& path) override {
+        QMessageBox box(QMessageBox::Warning, tr("AI agent"),
+                        tr("An AI agent asks to write %1 outside the project's folder:")
+                            .arg(QString::fromStdString(what)),
+                        QMessageBox::NoButton, &w_);
+        box.setObjectName(QStringLiteral("agentWrite"));
+        box.setTextFormat(Qt::PlainText); // the path is the agent's: never markup
+        box.setInformativeText(fromPath(path));
+        QPushButton* allow = box.addButton(tr("Allow"), QMessageBox::AcceptRole);
+        QPushButton* deny = box.addButton(tr("Don't Allow"), QMessageBox::RejectRole);
+        box.setDefaultButton(deny);
+        box.setEscapeButton(deny);
+        box.exec();
+        return box.clickedButton() == allow;
     }
 
     std::vector<std::uint8_t> screenshot(bool viewOnly) override {
@@ -1501,6 +1525,7 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
             if (loadCancel_ != cancel) {
                 return; // superseded
             }
+            loadCancel_.reset();
             if (!result->model) {
                 statusBar()->showMessage(tr("Import failed"));
                 QMessageBox::warning(this, tr("Import failed"),
@@ -1572,6 +1597,7 @@ void MainWindow::openProject(const QString& path) {
             if (loadCancel_ != cancel) {
                 return;
             }
+            loadCancel_.reset();
             if (!result->doc) {
                 statusBar()->showMessage(tr("Open failed"));
                 QMessageBox::warning(this, tr("Open failed"),

@@ -433,6 +433,27 @@ export default class {
     runCanceller.join();
 }
 
+TEST_CASE("a post whose top level never ends is stopped when it loads") {
+    // Posts load on the window's thread (an agent's post.add among them): never for ever.
+    const std::string endless = postSource("for (;;) {}\nexport default class {}");
+    EngineLimits limits;
+    limits.loadTime = std::chrono::milliseconds(200);
+    CancelToken cancel;
+    const auto started = std::chrono::steady_clock::now();
+    CHECK_THAT(errorOf([&] { (void)PostScript::load(endless, "post.js", cancel, limits); }),
+               ContainsSubstring("ran longer than 200 ms when it loaded"));
+    CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds(10));
+    // Running a program has no such limit: the same limits run a post that takes longer.
+    const PostScript slow = PostScript::load(postSource(R"js(
+export default class {
+  programBegin() { const end = 3e7; let x = 0; for (let i = 0; i < end; ++i) x += i; }
+  programEnd() {} comment() {} toolChange() {} rapid() {} linear() {}
+}
+)js"),
+                                             "slow.js", cancel, limits);
+    CHECK_NOTHROW(slow.run(smallProgram(), slow.optionValues({}), cancel));
+}
+
 TEST_CASE("out.line refuses text with line breaks") {
     const PostScript script = load(postSource(R"js(
 import { out } from "oxcam:post";

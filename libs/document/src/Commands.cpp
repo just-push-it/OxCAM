@@ -72,7 +72,10 @@ std::vector<Arg> operationArgs() {
         arg("preset_overrides", ArgType::Object, false,
             "Values of this operation in place of its preset's, as operation.get names them "
             "(surface_speed_m_min, feed_per_tooth_mm, axial_depth_mm, radial_depth_mm, "
-            "plunge_feed_mm_min, ramp_feed_mm_min, lead_feed_mm_min, ...); null removes one."),
+            "plunge_feed_mm_min, ramp_feed_mm_min, lead_feed_mm_min, ...); null removes one. "
+            "A turning tool's feed is feed_per_rev_mm, any other tool's feed_per_tooth_mm (a "
+            "drill's derived feed_per_rev_mm is that times its flutes). Speeds and feed rates "
+            "must be above 0."),
         arg("heights", ArgType::Object, false,
             "{clearance|retract|feed|top|bottom: {from, offset, shape}}: from is stock_top, "
             "stock_bottom, part_top, part_bottom, geometry, origin, clearance, retract, "
@@ -368,14 +371,19 @@ void addActions(std::vector<Entry>& r) {
     const Arg ignoreLock = arg("ignore_lock", ArgType::Boolean, false,
                                "Write even though another OxCAM holds the file's lock (one that "
                                "crashed on another computer). Default false.");
+    const Arg overwrite =
+        arg("overwrite", ArgType::Boolean, false,
+            "Replace a file that is there: another file than the project's, or the project's "
+            "own when another program saved it since it was opened. Default false.");
     action("save", "Save",
            "Saves the project to its file (or to path). Refused while another OxCAM has the "
-           "file open.",
-           {arg("path", ArgType::String, false, "Where to save (default: its file)."), ignoreLock});
+           "file open, and over a file it did not write, unless overwrite.",
+           {arg("path", ArgType::String, false, "Where to save (default: its file)."), ignoreLock,
+            overwrite});
     action("save_as", "Save as",
            "Saves the project to another file, which it then is. Refused while another OxCAM "
-           "has the file open.",
-           {arg("path", ArgType::String, true, "Where to save."), ignoreLock});
+           "has the file open, and over a file that is there, unless overwrite.",
+           {arg("path", ArgType::String, true, "Where to save."), ignoreLock, overwrite});
 }
 
 void addLibraryCommands(std::vector<Entry>& r) {
@@ -1060,6 +1068,26 @@ Json runAction(Document& doc, std::string_view name, const Json& args) {
             throw CommandError(ErrorCode::InvalidArgument, e.info.name, "/path",
                                "the project has no file yet: give path");
         }
+        // Never over what someone else wrote, unless asked to.
+        const std::string at = given.contains("path") ? "/path" : "";
+        if (!given.value("overwrite", false)) {
+            std::error_code ec;
+            const bool own =
+                doc.path() && (std::filesystem::equivalent(path, *doc.path(), ec) ||
+                               path.lexically_normal() == doc.path()->lexically_normal());
+            if (own && doc.fileChangedOnDisk()) {
+                throw CommandError(ErrorCode::InvalidArgument, e.info.name, at,
+                                   fmt::format("{} changed on disk since it was opened (another "
+                                               "program saved it): give overwrite: true to "
+                                               "replace it, or open it again",
+                                               pathText(path)));
+            }
+            if (!own && std::filesystem::exists(path, ec)) {
+                throw CommandError(
+                    ErrorCode::InvalidArgument, e.info.name, at,
+                    fmt::format("{} exists: give overwrite: true to replace it", pathText(path)));
+            }
+        }
         // Not behind the back of an OxCAM window that has it open (ADR-0010 section 3).
         try {
             checkLockForWrite(path, given.value("ignore_lock", false));
@@ -1155,13 +1183,19 @@ bool libraryFileChanged(const std::filesystem::path& path, const tooling::ToolLi
 }
 
 tooling::ToolLibrary saveLibraryChange(const std::filesystem::path& path,
-                                       const tooling::ToolLibrary& edited) {
+                                       const tooling::ToolLibrary& edited,
+                                       const tooling::ToolLibrary* unchangedSince, bool replace) {
     tooling::ToolLibrary lib;
     const bool exists = std::filesystem::exists(path);
-    if (exists) {
+    if (exists && !replace) {
         lib = tooling::loadToolLibrary(path);
+        if (unchangedSince && !(lib == *unchangedSince)) {
+            throw LibraryFileChanged(
+                fmt::format("{} was changed since it was opened", pathText(path)));
+        }
     } else {
-        lib.id = edited.id; // a new file: toollib.new, keeping the library's id
+        // A new file, or one replaced: toollib.new, keeping the library's id.
+        lib.id = edited.id;
         lib.name = edited.name;
     }
     const auto exec = [&](std::string_view name, const Json& args) {

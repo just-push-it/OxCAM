@@ -11,6 +11,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QScopeGuard>
 #include <QSet>
 
 namespace ocam::gui {
@@ -321,6 +322,12 @@ void ProjectTree::rebuild(const document::Project& project) {
 
 void ProjectTree::setReorderEnabled(bool enabled) {
     setDragDropMode(enabled ? QAbstractItemView::InternalMove : QAbstractItemView::NoDragDrop);
+}
+
+void ProjectTree::startDrag(Qt::DropActions actions) {
+    dragging_ = true;
+    const auto done = qScopeGuard([this] { dragging_ = false; });
+    QTreeWidget::startDrag(actions);
 }
 
 void ProjectTree::dropEvent(QDropEvent* event) {

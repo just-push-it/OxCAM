@@ -519,6 +519,27 @@ TEST_CASE("tool values the file form does not give back exactly apply and save",
     CHECK_NOTHROW(written = cmd::saveLibraryChange(file, lib));
     CHECK(written == tooling::loadToolLibrary(file));
     CHECK_FALSE(cmd::libraryFileChanged(file, written));
+
+    // Checked as the file is read to be written: a change since it was opened is refused,
+    // writing nothing.
+    tooling::ToolLibrary elsewhere = written;
+    elsewhere.name = "changed by an agent";
+    tooling::saveToolLibrary(elsewhere, file);
+    lib.name = "the window's";
+    CHECK_THROWS_AS(cmd::saveLibraryChange(file, lib, &written), cmd::LibraryFileChanged);
+    CHECK(tooling::loadToolLibrary(file).name == "changed by an agent");
+
+    // Saved as another library's file: this one replaces it, keeping its own id.
+    tooling::ToolLibrary other;
+    other.id = Uuid::generate();
+    other.name = "another library";
+    const std::filesystem::path otherFile = dir / "other.ocamtools";
+    tooling::saveToolLibrary(other, otherFile);
+    REQUIRE(lib.id != other.id);
+    written = cmd::saveLibraryChange(otherFile, lib, nullptr, true);
+    CHECK(written.id == lib.id);
+    CHECK(tooling::loadToolLibrary(otherFile).id == lib.id);
+    CHECK(tooling::loadToolLibrary(otherFile).tools.size() == lib.tools.size());
     std::filesystem::remove_all(dir);
 }
 

@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <optional>
 
@@ -428,6 +429,20 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
         say("{}", out.gcode);
         r.json["gcode"] = out.gcode;
     } else {
+        if (args.outputOfPost) {
+            const auto lower = [](std::string text) {
+                std::transform(text.begin(), text.end(), text.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                return text;
+            };
+            const std::string wanted = "." + script.manifest().extension;
+            if (lower(utf8(pathFromUtf8(args.output).extension())) != lower(wanted)) {
+                throw document::commands::CommandError(
+                    ErrorCode::InvalidArgument, "post", "/output",
+                    fmt::format("{} must end in {}, the extension of the post {}", args.output,
+                                wanted, script.manifest().name));
+            }
+        }
         writeFileAtomic(pathFromUtf8(args.output), out.gcode);
         logInfo("wrote {} ({} lines) for {} with {}", args.output, lines, machine.name,
                 script.manifest().name);
@@ -631,10 +646,12 @@ Report backplotFile(const std::string& file) {
 }
 
 Report projectRender(const document::Document& doc, const Json& args, const std::string& output,
-                     std::vector<std::uint8_t>* png) {
+                     std::vector<std::uint8_t>* png, CancelToken* cancel) {
     view::RenderResult picture;
     try {
-        picture = view::render(doc, view::renderOptionsFromJson(doc, args));
+        view::RenderOptions options = view::renderOptionsFromJson(doc, args);
+        options.cancel = cancel;
+        picture = view::render(doc, options);
     } catch (const view::RenderUnavailable& e) {
         logError("{}", e.what());
         Report r;

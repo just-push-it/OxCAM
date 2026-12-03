@@ -96,7 +96,14 @@ public:
         return std::vector<std::uint8_t>(bytes.begin(), bytes.end());
     }
 
+    bool allowWrite(const std::string& what, const std::filesystem::path& path) override {
+        asked.emplace_back(what, path);
+        return allowWrites;
+    }
+
     std::string blocked;
+    bool allowWrites = false;
+    std::vector<std::pair<std::string, std::filesystem::path>> asked;
 
 private:
     document::Document doc_;
@@ -356,6 +363,59 @@ int main(int argc, char** argv) {
         check(errorText(a.answer(10)).find("busy for the check") != std::string::npos,
               "an edit while the window blocks edits is refused with its reason");
         stubA->blocked.clear();
+
+        // Files: in the project's folder freely, elsewhere only when the user allows it; never
+        // over a file without overwrite, and only of the kind the tool writes.
+        {
+            const std::filesystem::path shot = pathOf(work) / "agent.png";
+            a.send(Agent::call(101, "screenshot", {{"path", utf8(shot)}}));
+            check(ok(a.answer(101)) && std::filesystem::exists(shot) && stubA->asked.empty(),
+                  "a picture in the project's folder is written without asking");
+            a.send(Agent::call(102, "screenshot", {{"path", utf8(shot)}}));
+            check(errorText(a.answer(102)).find("overwrite") != std::string::npos,
+                  "not over a file that is there");
+            a.send(Agent::call(103, "screenshot", {{"path", utf8(shot)}, {"overwrite", true}}));
+            check(ok(a.answer(103)), "over it with overwrite");
+            a.send(Agent::call(104, "screenshot", {{"path", utf8(pathOf(work) / "agent.bat")}}));
+            check(errorText(a.answer(104)).find(".png") != std::string::npos,
+                  "a picture must be a .png");
+            a.send(Agent::call(105, "screenshot", {{"path", "relative.png"}}));
+            check(errorText(a.answer(105)).find("absolute") != std::string::npos,
+                  "a relative path is refused");
+            a.send(Agent::call(106, "save", {{"path", utf8(pathOf(work) / "copy.txt")}}));
+            check(errorText(a.answer(106)).find(".ocam") != std::string::npos,
+                  "a project is saved as .ocam only");
+            a.send(Agent::call(107, "render", {{"path", utf8(pathOf(work) / "r.exe")}}));
+            check(errorText(a.answer(107)).find(".png") != std::string::npos,
+                  "render writes a .png only");
+            a.send(Agent::call(108, "post", {{"output", utf8(pathOf(work) / "program.bat")}}));
+            check(errorText(a.answer(108, 120000)).find("extension of the post") !=
+                      std::string::npos,
+                  "G-code is written with the post's extension only");
+
+            const std::filesystem::path outside =
+                pathOf(QDir::tempPath()) /
+                fmt::format("oxcam-agent-outside-{}.png", agent::currentEndpoint().pid);
+            std::filesystem::remove(outside);
+            a.send(Agent::call(109, "screenshot", {{"path", utf8(outside)}}));
+            check(errorText(a.answer(109)).find("did not allow") != std::string::npos &&
+                      !std::filesystem::exists(outside) && stubA->asked.size() == 1 &&
+                      stubA->asked.front().second == outside,
+                  "outside the project's folder the user is asked; their No refuses it");
+            stubA->allowWrites = true;
+            a.send(Agent::call(110, "screenshot", {{"path", utf8(outside)}}));
+            check(ok(a.answer(110)) && std::filesystem::exists(outside), "and their Yes writes it");
+            stubA->allowWrites = false;
+            std::filesystem::remove(outside);
+            const std::filesystem::path sneaky =
+                pathOf(work) / ".." /
+                fmt::format("oxcam-agent-up-{}.png", agent::currentEndpoint().pid);
+            a.send(Agent::call(111, "screenshot", {{"path", utf8(sneaky)}}));
+            check(errorText(a.answer(111)).find("did not allow") != std::string::npos &&
+                      !std::filesystem::exists(sneaky),
+                  "a path that climbs out of the project's folder is outside it");
+            stubA->asked.clear();
+        }
 
         // Progress always increases; a cancelled request is not answered.
         a.send(Agent::call(11, "simulate", {{"resolution", 0.2}}, {{"progressToken", "p11"}}));

@@ -21,9 +21,18 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <winternl.h>
+
+#include <algorithm>
+#include <cstring>
+#include <vector>
 #else
 #include <signal.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <libproc.h>
+#include <sys/proc_info.h>
+#endif
 
 #include <cerrno>
 #include <climits>
@@ -60,6 +69,51 @@ std::string computerName() {
 #endif
 }
 
+#if defined(_WIN32)
+/// When process `pid` started (FILETIME units), from the system's list of processes: it needs
+/// no access to the process (one of another user, or protected). 0 when it cannot be told.
+long long listedProcessStarted(long long pid) {
+    using Query = LONG(NTAPI*)(SYSTEM_INFORMATION_CLASS, PVOID, ULONG, PULONG);
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto query = ntdll ? reinterpret_cast<Query>(reinterpret_cast<void*>(
+                                   GetProcAddress(ntdll, "NtQuerySystemInformation")))
+                             : nullptr;
+    if (!query) {
+        return 0;
+    }
+    std::vector<unsigned char> buffer(std::size_t{1} << 20);
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        ULONG needed = 0;
+        const LONG status = query(SystemProcessInformation, buffer.data(),
+                                  static_cast<ULONG>(buffer.size()), &needed);
+        if (status == static_cast<LONG>(0xC0000004L)) { // STATUS_INFO_LENGTH_MISMATCH
+            buffer.resize(std::max<std::size_t>(buffer.size() * 2, needed + 65536));
+            continue;
+        }
+        if (status < 0) {
+            return 0;
+        }
+        // SYSTEM_PROCESS_INFORMATION: CreateTime is 32 bytes in (winternl.h leaves it reserved).
+        constexpr std::size_t kCreateTime = 32;
+        std::size_t offset = 0;
+        for (;;) {
+            const auto* info =
+                reinterpret_cast<const SYSTEM_PROCESS_INFORMATION*>(buffer.data() + offset);
+            if (reinterpret_cast<ULONG_PTR>(info->UniqueProcessId) == static_cast<ULONG_PTR>(pid)) {
+                long long created = 0;
+                std::memcpy(&created, buffer.data() + offset + kCreateTime, sizeof(created));
+                return created;
+            }
+            if (info->NextEntryOffset == 0) {
+                return 0;
+            }
+            offset += info->NextEntryOffset;
+        }
+    }
+    return 0;
+}
+#endif
+
 /// When process `pid` started, in the system's units; 0 when it cannot be told.
 long long processStarted(long long pid) {
     if (pid <= 0) {
@@ -68,7 +122,7 @@ long long processStarted(long long pid) {
 #if defined(_WIN32)
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
     if (!process) {
-        return 0;
+        return GetLastError() == ERROR_ACCESS_DENIED ? listedProcessStarted(pid) : 0;
     }
     FILETIME created{}, exited{}, kernel{}, user{};
     long long started = 0;
@@ -101,6 +155,14 @@ long long processStarted(long long pid) {
         }
     }
     return 0;
+#elif defined(__APPLE__)
+    proc_bsdinfo info{};
+    if (proc_pidinfo(static_cast<int>(pid), PROC_PIDTBSDINFO, 0, &info, PROC_PIDTBSDINFO_SIZE) !=
+        PROC_PIDTBSDINFO_SIZE) {
+        return 0;
+    }
+    return static_cast<long long>(info.pbi_start_tvsec) * 1000000 +
+           static_cast<long long>(info.pbi_start_tvusec);
 #else
     return 0;
 #endif
@@ -114,8 +176,13 @@ bool processRunning(const LockOwner& owner) {
     HANDLE process =
         OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(owner.pid));
     if (!process) {
-        // Gone, or not ours to look at: only a missing process is certain.
-        return GetLastError() == ERROR_ACCESS_DENIED;
+        // Gone, or not ours to look at (another user's, or protected): then its start time,
+        // from the system's list, tells whether it is the one that wrote the lock.
+        if (GetLastError() != ERROR_ACCESS_DENIED) {
+            return false;
+        }
+        const long long started = listedProcessStarted(owner.pid);
+        return owner.started == 0 || started == 0 || started == owner.started;
     }
     DWORD code = 0;
     const bool running = GetExitCodeProcess(process, &code) && code == STILL_ACTIVE;
@@ -173,6 +240,28 @@ bool publishExclusive(const std::filesystem::path& from, const std::filesystem::
     std::filesystem::remove(from, ec);
     return true;
 #endif
+}
+
+/// Moves a stale lock out of the way in one step, so that of two programs taking it over at
+/// once only one removes it. A lock that is not the stale one `stale` read (another program's,
+/// published since) is put back.
+void takeOverStale(const std::filesystem::path& file, const LockOwner& stale, const LockOwner& me) {
+    std::filesystem::path aside = file;
+    aside += fmt::format(".{}.stale", me.pid);
+    std::error_code ec;
+    std::filesystem::remove(aside, ec);
+    std::filesystem::rename(file, aside, ec);
+    if (ec) {
+        return; // another program moved it first
+    }
+    const std::optional<LockOwner> moved = readLock(aside);
+    const bool same = moved ? moved->pid == stale.pid && moved->started == stale.started &&
+                                  moved->computer == stale.computer
+                            : stale.pid == 0; // an unreadable one, read as such
+    if (!same) {
+        publishExclusive(aside, file); // a live lock: back where it was, unless one is there
+    }
+    std::filesystem::remove(aside, ec);
 }
 
 } // namespace
@@ -281,9 +370,10 @@ ProjectLock::ProjectLock(std::filesystem::path project) : project_(std::move(pro
             attempt = 2;
             break;
         case LockState::Stale:
-        case LockState::None:
-            std::filesystem::remove(file, ec); // left behind: take it over
+            takeOverStale(file, owner, me);
             break;
+        case LockState::None:
+            break; // removed meanwhile: publish again
         }
     }
     std::filesystem::remove(temp, ec);
