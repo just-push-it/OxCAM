@@ -27,7 +27,8 @@ explicit moves, which simulation needs.
 
 **Depth.**
 
-- In full-diameter mode, add the point length R / tan(θ/2) for pointed tools.
+- In full-diameter mode, add the point length R / tan(θ/2) for pointed tools. A drill with a
+  180° point (a flat-bottom drill) has no point length: it adds 0.
 - Through holes add the break-through distance.
 
 **Cycle parameters.**

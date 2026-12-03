@@ -105,7 +105,8 @@ struct CuttingPreset {
 ///  - diameter: largest cutting diameter.
 ///  - cornerRadius: bull-nose radius (BullNoseEndMill).
 ///  - fluteLength: cutting length; for SlotCutter the cutting width.
-///  - tipAngle: included point angle (Drill, SpotDrill, CenterDrill, Chamfer, Engraver). A
+///  - tipAngle: included point angle (Drill, SpotDrill, CenterDrill, Chamfer, Engraver); a
+///    Drill or SpotDrill may have 180 degrees, a flat bottom (an indexable drill). A
 ///    BoringBar with a neck: the included angle of the cone that narrows its head's top to the
 ///    neck (a back-chamfer cutter, DL-0083); 0 = a flat top (a back-boring bar or back-spotface
 ///    cutter).
@@ -298,6 +299,10 @@ double visibleLength(const Tool& tool) noexcept;
 /// (from its tool face to its gauge line). The machine's tool length (G43), the simulation's
 /// tool assembly and the post's tool table all use it.
 double gaugeLength(const Tool& tool, const Holder* holder) noexcept;
+/// Length of a Drill's or SpotDrill's point, from its tip to its full diameter:
+/// radius / tan(point angle / 2). 0 for a flat bottom (180 degrees), for no point angle and for
+/// other tool types.
+double drillPointLength(const Tool& tool) noexcept;
 /// The stickout that gives the assembly gauge length `gauge` in `holder` (or without one). Not
 /// positive when the holder alone is that long.
 double stickoutForGauge(double gauge, const Holder* holder) noexcept;

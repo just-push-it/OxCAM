@@ -54,6 +54,10 @@ constexpr std::array<std::pair<Coolant, std::string_view>, 5> kCoolants{{
     {Coolant::ThroughTool, "through_tool"},
 }};
 
+bool isDrill(ToolType t) {
+    return t == ToolType::Drill || t == ToolType::SpotDrill;
+}
+
 bool hasPointAngle(ToolType t) {
     return t == ToolType::Drill || t == ToolType::SpotDrill || t == ToolType::CenterDrill ||
            t == ToolType::Chamfer || t == ToolType::Engraver;
@@ -284,9 +288,13 @@ std::vector<std::string> Tool::validate() const {
         return issues; // later checks assume basic sizes are valid
     }
 
-    if (hasPointAngle(type)) {
+    if (isDrill(type)) {
+        // 180 degrees is a flat-bottom drill, such as an indexable drill.
+        require(g.tipAngle > 0.0 && g.tipAngle <= kPi,
+                "point angle must be greater than 0 and at most 180 degrees");
+    } else if (hasPointAngle(type)) {
         require(g.tipAngle > 0.0 && g.tipAngle < kPi,
-                "point angle must be between 0 and 180 degrees");
+                "point angle must be greater than 0 and less than 180 degrees");
     }
 
     switch (type) {
@@ -300,10 +308,8 @@ std::vector<std::string> Tool::validate() const {
         break;
     case ToolType::Drill:
     case ToolType::SpotDrill:
-        if (g.tipAngle > 0.0 && g.tipAngle < kPi) {
-            require(g.fluteLength >= r / std::tan(g.tipAngle / 2.0),
-                    "flute length must cover the drill point");
-        }
+        require(g.fluteLength >= drillPointLength(*this),
+                "flute length must cover the drill point");
         break;
     case ToolType::Chamfer:
     case ToolType::Engraver:
@@ -424,6 +430,14 @@ double visibleLength(const Tool& tool) noexcept {
 
 double gaugeLength(const Tool& tool, const Holder* holder) noexcept {
     return visibleLength(tool) + (holder ? holderTop(*holder) : 0.0);
+}
+
+double drillPointLength(const Tool& tool) noexcept {
+    const double a = tool.mill.tipAngle;
+    if (!isDrill(tool.type) || a <= 0.0 || a >= kPi) {
+        return 0.0;
+    }
+    return tool.mill.diameter / 2.0 / std::tan(a / 2.0);
 }
 
 double stickoutForGauge(double gauge, const Holder* holder) noexcept {
