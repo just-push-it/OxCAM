@@ -29,6 +29,7 @@
 #include <map>
 #include <numbers>
 #include <set>
+#include <tuple>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -1123,6 +1124,11 @@ TEST_CASE("chuck templates: files and JSON", "[document][workholding][chuck]") {
         CHECK_THAT(read.holdings.front().minDiameter,
                    WithinAbs(fixtures::collet::kBore - 0.5, 1e-6));
         CHECK_THAT(read.holdings.front().maxDiameter, WithinAbs(fixtures::collet::kBore, 1e-6));
+        // No grip range either: its bore exactly.
+        h.erase("grip_range");
+        const WorkholdingTemplate bore = workholdingFromJson(j, "draft");
+        CHECK_THAT(bore.holdings.front().minDiameter, WithinAbs(fixtures::collet::kBore, 1e-6));
+        CHECK_THAT(bore.holdings.front().maxDiameter, WithinAbs(fixtures::collet::kBore, 1e-6));
     }
     // A holding without its axis is reported.
     WorkholdingTemplate w = fixture("chuck.ocamhold").workholding;
@@ -1789,6 +1795,42 @@ TEST_CASE("turning keeps clear of the chuck", "[document][workholding][chuck]") 
             CHECK_THROWS_WITH(generateToolpath(doc, deep, op, cancel, progress),
                               ContainsSubstring("comes within") && ContainsSubstring("Jaw"));
         }
+    }
+}
+
+TEST_CASE("soft jaws grip the stock over the depth bored", "[document][workholding][jaws]") {
+    JawSetup f;
+    CancelToken cancel;
+    NullProgress progress;
+    // The bored part upside down: its Ø30 shoulder (20 long) at the bottom, its Ø40 body above.
+    const Uuid stockId = f.doc.importModel(kFixtures / "bored.step", cancel, progress);
+    f.doc.modify("Stock", [&](Project& p) {
+        Setup& s = *p.findSetup(f.setupId);
+        s.wcs.origin = Vec3::Zero();
+        s.wcs.zAxis = -Vec3::UnitZ();
+        s.wcs.xAxis = Vec3::UnitX();
+        s.stock = Stock{};
+        s.stock.kind = StockKind::Model;
+        s.stock.model = stockId;
+    });
+    using fixtures::bored::kOuterDiameter;
+    using fixtures::bored::kShoulderDiameter;
+    // The chuck's grip length (15) is not what is in soft jaws: the bore's depth is, less how far
+    // the stock stands out from its floor.
+    for (const auto& [depth, standOut, diameter] :
+         {std::tuple{12.0, 0.0, kShoulderDiameter}, std::tuple{30.0, 0.0, kOuterDiameter},
+          std::tuple{30.0, 15.0, kShoulderDiameter}}) {
+        INFO(depth << " deep, standing " << standOut << " out");
+        f.choose([&](SetupWorkholding& w) {
+            w.jawSet = f.softId;
+            w.stopOffset = standOut;
+            w.softBore = SoftBore{std::nullopt, 0.0, depth, 30.0};
+        });
+        const auto p = setupWorkholdingPose(f.doc, f.setup());
+        REQUIRE(p);
+        REQUIRE(p->jaws);
+        REQUIRE(p->jaws->boreDiameter);
+        CHECK_THAT(*p->jaws->boreDiameter, WithinAbs(diameter, 0.02));
     }
 }
 

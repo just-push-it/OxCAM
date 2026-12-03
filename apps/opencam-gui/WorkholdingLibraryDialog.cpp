@@ -1230,6 +1230,7 @@ void WorkholdingLibraryDialog::openingRangeEdited() {
         }
         markDirty();
         refreshSimple();
+        updatePreview(); // a trial stock in or out of the new range
         return;
     }
     try {

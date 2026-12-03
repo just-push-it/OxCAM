@@ -793,15 +793,13 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
                     h.anchor[static_cast<std::size_t>(k)] = j.at("anchor").at(k).get<int>();
                 }
             }
-            if (h.kind == HoldingKind::Chuck && j.contains("grip_range") &&
-                !j.contains("max_diameter")) {
-                // An earlier draft: a collet gripped stock up to `grip_range` smaller than its
-                // bore as modelled.
+            if (h.kind == HoldingKind::Chuck && !j.contains("max_diameter")) {
+                // An earlier draft: a collet gripped stock up to `grip_range` (none: 0) smaller
+                // than its bore as modelled.
                 try {
                     if (!openingRange(w, h, {})) {
                         h.maxDiameter = holdingOpening(w, h, memberTravels(w, {}));
-                        h.minDiameter =
-                            std::max(0.0, h.maxDiameter - j.at("grip_range").get<double>());
+                        h.minDiameter = std::max(0.0, h.maxDiameter - j.value("grip_range", 0.0));
                     }
                 } catch (const Error&) {
                     // Its datums are broken: validate() names them.
@@ -2111,11 +2109,21 @@ std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& s
     // what is there in its jaws, not on the bar it was.
     if (setup.stock.kind != StockKind::FromSetup || !machineFor(doc.project(), setup).isLathe()) {
         // A chuck or collet (on a mill as on a lathe) closes on the stock where it is held: its
-        // width and middle over the grip length from its bottom end, not its largest.
-        if (held && held->kind == HoldingKind::Chuck) {
-            const double grip = setup.workholding->gripDepth.value_or(held->gripDepth);
-            const geom3d::Aabb3 inJaws =
-                boundsBetween(*stock, bounds.min.z(), bounds.min.z() + std::max(grip, 0.1));
+        // width and middle over the length in its jaws from its bottom end, not its largest. That
+        // is the grip length; in soft jaws, the depth bored less how far the stock stands out
+        // from the bore's floor. A hard jaw set's step holds the stock as a whole, as before.
+        std::optional<double> inJawsLength;
+        const SetupWorkholding& sw = *setup.workholding;
+        if (!sw.jawSet) {
+            inJawsLength = sw.gripDepth.value_or(held ? held->gripDepth : 0.0);
+        } else if (const WorkholdingTemplate* set = doc.project().findWorkholding(*sw.jawSet);
+                   set && set->jawSet && set->jawSet->kind == JawSet::Kind::Soft && sw.softBore &&
+                   sw.softBore->depth > 0.0) {
+            inJawsLength = sw.softBore->depth - sw.stopOffset;
+        }
+        if (held && held->kind == HoldingKind::Chuck && inJawsLength && *inJawsLength > 0.0) {
+            const geom3d::Aabb3 inJaws = boundsBetween(
+                *stock, bounds.min.z(), bounds.min.z() + std::max(*inJawsLength, 0.1));
             if (!inJaws.isEmpty()) {
                 bounds.min.head<2>() = inJaws.min.head<2>();
                 bounds.max.head<2>() = inJaws.max.head<2>();
