@@ -70,6 +70,9 @@ Cutter::Cutter(const tooling::Tool& tool) {
         break;
     case ToolType::Drill:
     case ToolType::SpotDrill:
+        // A 180 degree point is a flat bottom (DL-0016): a flat end mill.
+        *this = g.tipAngle >= kPi ? torus(r, 0.0) : cone(r, 0.0, g.tipAngle / 2.0);
+        break;
     case ToolType::CenterDrill:
         *this = cone(r, 0.0, g.tipAngle / 2.0);
         break;

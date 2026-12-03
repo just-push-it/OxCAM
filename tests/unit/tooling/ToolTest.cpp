@@ -85,6 +85,18 @@ TEST_CASE("profile shapes match the analytic tool geometry", "[tooling][profile]
         CHECK_THAT(profileRadiusAt(p, tip / 2.0), WithinAbs(2.0, 1e-6));
         CHECK_THAT(profileRadiusAt(p, tip), WithinAbs(4.0, 1e-6));
     }
+    SECTION("flat-bottom drill") {
+        // A 180 degree point (an indexable drill): the end is flat across the whole diameter.
+        const Tool drill = makeDrill(1, 12.7, kPi, 63.5, 114.3);
+        const ToolProfile p = toolProfile(drill);
+        CHECK_THAT(profileRadiusAt(p, 0.0), WithinAbs(6.35, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 30.0), WithinAbs(6.35, 1e-9));
+        for (const Vec2& q : p.outline.discretize(1e-3)) {
+            CHECK(std::isfinite(q.x()));
+            CHECK(std::isfinite(q.y()));
+            CHECK(q.y() >= 0.0);
+        }
+    }
     SECTION("stepped shank") {
         Tool t = makeFlatEndMill(1, 6.0, 12.0, 50.0);
         t.mill.shankDiameter = 8.0;
@@ -101,6 +113,30 @@ TEST_CASE("profile shapes match the analytic tool geometry", "[tooling][profile]
     }
 }
 
+TEST_CASE("a flat-bottom drill: a 180 degree point", "[tooling]") {
+    // An indexable drill: 0.5 in, 2.5 in of flutes, 4.5 in long, 180 degree point (#41).
+    // As the editor and the tool library store it: 180 degrees.
+    Tool drill = makeDrill(1, 12.7, degToRad(180.0), 63.5, 114.3);
+    CHECK(drill.validate().empty());
+    CHECK(drillPointLength(drill) == 0.0);
+
+    drill.mill.tipAngle = degToRad(118.0);
+    CHECK_THAT(drillPointLength(drill), WithinAbs(6.35 / std::tan(degToRad(59.0)), 1e-12));
+
+    Tool spot = makeDefaultTool(ToolType::SpotDrill, 2);
+    spot.mill.tipAngle = kPi;
+    CHECK(spot.validate().empty());
+    CHECK(drillPointLength(spot) == 0.0);
+
+    // Other pointed tools need a cone.
+    for (const ToolType type : {ToolType::Chamfer, ToolType::Engraver, ToolType::CenterDrill}) {
+        Tool t = makeDefaultTool(type, 3);
+        CHECK(t.validate().empty());
+        t.mill.tipAngle = kPi;
+        CHECK_FALSE(t.validate().empty());
+    }
+}
+
 TEST_CASE("invalid tools are reported", "[tooling]") {
     Tool t = makeFlatEndMill(0, -1.0, 10.0, 5.0);
     const auto issues = t.validate();
@@ -112,6 +148,11 @@ TEST_CASE("invalid tools are reported", "[tooling]") {
 
     Tool drill = makeDrill(1, 8.0, 0.0, 40.0, 80.0);
     CHECK_FALSE(drill.validate().empty());
+    drill.mill.tipAngle = degToRad(181.0);
+    CHECK_FALSE(drill.validate().empty());
+
+    Tool chamfer = makeChamferMill(1, 10.0, 0.0, kPi, 50.0);
+    CHECK_FALSE(chamfer.validate().empty()); // a chamfer mill needs a cone
 
     Tool tap = makeDefaultTool(ToolType::Tap, 1);
     tap.mill.threadPitch = 0.0;
@@ -548,6 +589,11 @@ TEST_CASE("a hole tool's silhouette on the spindle axis", "[tooling][turning]") 
     CHECK(points[2].x() == Approx(40.0));
     CHECK(points[3].y() == Approx(5.0));
     CHECK(outline(drill).area() == Approx(10.0 * 40.0 - 10.0 * tip / 2.0));
+
+    // A flat-bottom drill: a rectangle, no point.
+    Tool flat = drill;
+    flat.mill.tipAngle = kPi;
+    CHECK(outline(flat).area() == Approx(10.0 * 40.0));
 
     Tool reamer = makeDefaultTool(ToolType::Reamer, 2);
     reamer.mill.diameter = 8.0;
