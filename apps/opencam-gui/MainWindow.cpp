@@ -1510,10 +1510,10 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
             }
             // Imported in the background: the commands take the file from the document.
             doc_->keepImported(std::move(*result->model));
-            const std::string file = path.toStdString();
+            const std::string pathText = path.toStdString();
             if (fixtureFor && doc_->project().findSetup(*fixtureFor)) {
                 if (runCommand({}, "model.import",
-                               Json{{"path", file}, {"fixture_of", fixtureFor->toString()}})
+                               Json{{"path", pathText}, {"fixture_of", fixtureFor->toString()}})
                         .is_null()) {
                     emit loadFinished(false);
                     return;
@@ -1526,7 +1526,7 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
                 emit loadFinished(true);
                 return;
             }
-            const Json model = runCommand({}, "model.import", Json{{"path", file}});
+            const Json model = runCommand({}, "model.import", Json{{"path", pathText}});
             if (model.is_null()) {
                 emit loadFinished(false);
                 return;
