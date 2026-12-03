@@ -18,6 +18,7 @@
 #include <QDialog>
 #include <QStringList>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -64,6 +65,9 @@ private:
     /// Changes the setup's workholding in the snapshot, then rebuilds.
     void place(const std::string& label,
                const std::function<void(document::SetupWorkholding&)>& change);
+    /// Changes the soft jaws' bore. The project file needs its clamping diameter, so until that is
+    /// typed the bore is kept here (softDraft_) and the setup has none.
+    void placeSoftBore(const std::function<void(document::SoftBore&)>& apply);
     void updatePreview();
     void holdingChosen();
     void jawsChosen();
@@ -84,6 +88,7 @@ private:
     bool filling_ = false;
     bool rebuildPending_ = false;
     bool fitted_ = false;
+    std::optional<document::SoftBore> softDraft_;
 
     QTreeWidget* holdings_ = nullptr;
     QGroupBox* jawsBox_ = nullptr;

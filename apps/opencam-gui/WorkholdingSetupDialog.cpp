@@ -685,6 +685,27 @@ void WorkholdingSetupDialog::place(const std::string& label,
     rebuildLater();
 }
 
+void WorkholdingSetupDialog::placeSoftBore(const std::function<void(document::SoftBore&)>& apply) {
+    const document::Setup* s = doc_.project().findSetup(setupId_);
+    if (!s || !s->workholding) {
+        return;
+    }
+    document::SoftBore b = s->workholding->softBore ? *s->workholding->softBore
+                                                    : softDraft_.value_or(document::SoftBore{});
+    apply(b);
+    if (b.clampDiameter > 0.0) {
+        softDraft_.reset();
+        place("Change soft jaw bore", [&](SetupWorkholding& h) { h.softBore = b; });
+        return;
+    }
+    softDraft_ = b;
+    if (s->workholding->softBore) {
+        place("Change soft jaw bore", [](SetupWorkholding& h) { h.softBore.reset(); });
+    } else {
+        rebuildLater();
+    }
+}
+
 void WorkholdingSetupDialog::fillPlacement() {
     using document::GripSide;
     using document::JawSetting;
@@ -868,7 +889,8 @@ void WorkholdingSetupDialog::fillPlacement() {
         } catch (const Error&) {
         }
         if (soft) {
-            const document::SoftBore bore = w.softBore.value_or(document::SoftBore{});
+            const document::SoftBore bore =
+                w.softBore ? *w.softBore : softDraft_.value_or(document::SoftBore{});
             auto* fromStock = new QCheckBox(tr("From the held diameter"));
             fromStock->setObjectName(QStringLiteral("setupSoftBoreFromStock"));
             fromStock->setChecked(!bore.diameter);
@@ -877,10 +899,8 @@ void WorkholdingSetupDialog::fillPlacement() {
                                      "typed"));
             const double boredTo = placed && placed->boreDiameter ? *placed->boreDiameter : 0.0;
             connect(fromStock, &QCheckBox::toggled, this, [this, boredTo](bool on) {
-                place("Change soft jaw bore", [&](SetupWorkholding& h) {
-                    document::SoftBore b = h.softBore.value_or(document::SoftBore{});
+                placeSoftBore([&](document::SoftBore& b) {
                     b.diameter = on ? std::nullopt : std::optional<double>(boredTo);
-                    h.softBore = b;
                 });
             });
             form->addRow(tr("Bore"), fromStock);
@@ -891,11 +911,7 @@ void WorkholdingSetupDialog::fillPlacement() {
                 box->setObjectName(QString::fromLatin1(name));
                 box->setToolTip(tip);
                 connect(box, &LengthSpinBox::mmChanged, this, [this, apply](double v) {
-                    place("Change soft jaw bore", [&](SetupWorkholding& h) {
-                        document::SoftBore b = h.softBore.value_or(document::SoftBore{});
-                        apply(b, v);
-                        h.softBore = b;
-                    });
+                    placeSoftBore([&](document::SoftBore& b) { apply(b, v); });
                 });
                 form->addRow(label, box);
             };
