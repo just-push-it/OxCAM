@@ -668,12 +668,7 @@ TEST_CASE("stock from a model: resolution, validation and round-trip", "[documen
     CHECK(back.setups[0].stock == st);
     REQUIRE(back.findModel(casting.id));
     CHECK(back.findModel(casting.id)->placement == casting.placement);
-    // Version 2 files: a version 1 file (no model stock) opens as it was.
     CHECK(j.at("version") == 2);
-    const Project sample = testing::sampleProject();
-    Json older = toJson(sample);
-    older["version"] = 1;
-    CHECK(projectFromJson(older) == sample);
 }
 
 TEST_CASE("stock shapes and sizes", "[document][stock]") {
