@@ -3,6 +3,7 @@
 
 #include "Edits.hpp"
 
+#include "DocumentEditor.hpp"
 #include "Queries.hpp"
 #include "Resolve.hpp"
 #include "ocam/document/Commands.hpp"
@@ -15,6 +16,7 @@
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Progress.hpp>
+#include <ocam/foundation/Sha256.hpp>
 #include <ocam/foundation/Units.hpp>
 #include <ocam/strategies/Common.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
@@ -569,6 +571,53 @@ void applyOperationArgs(const Document& doc, Operation& op, const Json& args,
     }
 }
 
+/// The outline an edge is on (loop_of), as a click on it in the GUI selects it: the loop of the
+/// planar face across the operation's tool axis that has the edge, or the loop of `loop_face`
+/// that has it (the face-to-edge query).
+std::vector<ShapeRef> edgeLoop(const Document& doc, const Setup& setup, const Operation& op,
+                               const Json& args, std::string_view command, const std::string& at) {
+    const ResolvedGeometry edge =
+        resolveGeometryId(doc, args.at("loop_of").get<std::string>(), command, at + "/loop_of");
+    if (edge.kind != GeometryKind::Edge) {
+        refuse(command, at + "/loop_of", "loop_of is an edge id (e)");
+    }
+    const cad::Model* model = doc.model(edge.model->id);
+    if (!model) {
+        throw CommandError(ErrorCode::Unsupported, std::string(command), at + "/loop_of",
+                           fmt::format("the model '{}' is not loaded", edge.model->name));
+    }
+    std::vector<int> loop;
+    if (args.contains("loop_face")) {
+        const ResolvedGeometry face = resolveGeometryId(
+            doc, args.at("loop_face").get<std::string>(), command, at + "/loop_face");
+        if (face.kind != GeometryKind::Face || face.model->id != edge.model->id) {
+            refuse(command, at + "/loop_face",
+                   fmt::format("loop_face is a face of {}", edge.model->name));
+        }
+        for (const std::vector<int>& l : cad::faceEdgeLoops(*model, face.index)) {
+            if (std::find(l.begin(), l.end(), edge.index) != l.end()) {
+                loop = l;
+            }
+        }
+        if (loop.empty()) {
+            refuse(command, at + "/loop_of",
+                   fmt::format("{} does not bound {}", args.at("loop_of").get<std::string>(),
+                               args.at("loop_face").get<std::string>()));
+        }
+    } else {
+        // The tool axis in the model's own coordinates, as the GUI's pick has it.
+        const Vec3 axis = edge.model->placement.toParent().linear().transpose() *
+                          operationSetup(setup, op).wcs.zAxis.normalized();
+        loop = cad::edgeLoopOf(*model, edge.index, axis);
+    }
+    std::vector<ShapeRef> refs;
+    for (const int index : loop) {
+        refs.push_back({edge.model->id, cad::SubShapeType::Edge, index,
+                        cad::signatureOf(*model, cad::SubShapeType::Edge, index)});
+    }
+    return refs;
+}
+
 /// Sets, adds to or removes from an operation's geometry (operation.geometry, and the geometry
 /// of operation.add).
 void applyGeometry(const Document& doc, const Setup& setup, Operation& op, const Json& args,
@@ -627,7 +676,18 @@ void applyGeometry(const Document& doc, const Setup& setup, Operation& op, const
             }
         }
     }
-    if (side && !args.contains("set") && !args.contains("add") && !args.contains("same_size_as")) {
+    if (args.contains("loop_of")) {
+        for (ShapeRef& r : withSide(edgeLoop(doc, setup, op, args, command, at))) {
+            if (std::none_of(op.geometry.begin(), op.geometry.end(),
+                             [&](const ShapeRef& g) { return g.sameShape(r); })) {
+                op.geometry.push_back(r);
+            }
+        }
+    } else if (args.contains("loop_face")) {
+        refuse(command, at + "/loop_face", "loop_face goes with loop_of");
+    }
+    if (side && !args.contains("set") && !args.contains("add") && !args.contains("same_size_as") &&
+        !args.contains("loop_of")) {
         for (ShapeRef& r : op.geometry) {
             r.side = *side; // the side of what is selected
         }
@@ -740,7 +800,7 @@ tooling::Tool patchedTool(const tooling::Tool& tool, const Json& patch, std::str
 }
 
 void replaceTool(Document& doc, const tooling::Tool& tool, const std::string& label) {
-    doc.modify(label, [&](Project& p) {
+    DocumentEditor::modify(doc, label, [&](Project& p) {
         if (tooling::Tool* t = p.tools.findTool(tool.id)) {
             *t = tool;
         }
@@ -763,7 +823,7 @@ Json projectSet(Document& doc, const Json& args) {
     if (args.contains("name")) {
         name = nameArg(args.at("name"), command, "/name");
     }
-    doc.modify("Edit project", [&](Project& p) {
+    DocumentEditor::modify(doc, "Edit project", [&](Project& p) {
         if (name) {
             p.name = *name;
         }
@@ -815,15 +875,47 @@ ImportedModel readModel(const Json& path, std::string_view command) {
     }
 }
 
+/// The file at `path`, imported, or taken from the document when it has imported the same bytes
+/// already (Document::keepImported: the GUI imports in the background).
+ImportedModel readModelOrKept(const Document& doc, const Json& path, std::string_view command) {
+    const std::filesystem::path file = pathFromUtf8(path.get<std::string>());
+    std::string bytes;
+    try {
+        bytes = readFileBytes(file);
+    } catch (const Error& e) {
+        throw CommandError(e.code(), std::string(command), "/path", e.what());
+    }
+    const std::string sha = sha256Hex(bytes);
+    const cad::Model* kept = doc.modelData(sha);
+    if (!kept || !doc.modelFile(sha)) {
+        return readModel(path, command);
+    }
+    ImportedModel m;
+    const std::u8string stem = file.stem().u8string();
+    const std::u8string whole = file.u8string();
+    m.name = std::string(stem.begin(), stem.end());
+    m.sourcePath = std::string(whole.begin(), whole.end());
+    m.bytes = std::move(bytes);
+    m.sha256 = sha;
+    m.model = *kept;
+    return m;
+}
+
 } // namespace
 
 Json modelImport(Document& doc, const Json& args) {
     constexpr std::string_view command = "model.import";
-    ImportedModel imported = readModel(args.at("path"), command);
+    std::optional<Uuid> fixtureOf;
+    if (args.contains("fixture_of")) {
+        fixtureOf = findSetupArg(doc.project(), args.at("fixture_of"), command, "/fixture_of").id;
+    }
+    ImportedModel imported = readModelOrKept(doc, args.at("path"), command);
     if (args.contains("name")) {
         imported.name = nameArg(args.at("name"), command, "/name");
     }
-    const Uuid id = doc.addImportedModel(std::move(imported));
+    const Uuid id = fixtureOf
+                        ? DocumentEditor::addImportedFixture(doc, std::move(imported), *fixtureOf)
+                        : DocumentEditor::addImportedModel(doc, std::move(imported));
     return modelResult(doc, id);
 }
 
@@ -833,7 +925,8 @@ Json modelReplace(Document& doc, const Json& args) {
     const Uuid id = entry.id;
     const std::string oldRevision = modelRevision(entry);
     const ModelEntry before = entry;
-    const ModelReplacement report = doc.replaceModel(id, readModel(args.at("path"), command));
+    const ModelReplacement report =
+        DocumentEditor::replaceModel(doc, id, readModel(args.at("path"), command));
     const Project& p = doc.project();
     const ModelEntry& now = *p.findModel(id);
     const auto kindOf = [](cad::SubShapeType t) {
@@ -862,7 +955,7 @@ Json modelRemove(Document& doc, const Json& args) {
     const ModelEntry& entry =
         findModelArg(doc.project(), args.at("model"), "model.remove", "/model");
     const std::string name = entry.name;
-    doc.removeModel(entry.id);
+    DocumentEditor::removeModel(doc, entry.id);
     return Json{{"removed", name}};
 }
 
@@ -882,16 +975,17 @@ Json modelSet(Document& doc, const Json& args) {
     }
     const Frame placement =
         frame.empty() ? entry.placement : frameArg(frame, entry.placement, command, "");
-    doc.modify((frame.empty() ? "Rename " : "Place ") + entry.name, [&](Project& p) {
-        for (ModelEntry& m : p.models) {
-            if (m.id == id) {
-                m.placement = placement;
-                if (name) {
-                    m.name = *name;
-                }
-            }
-        }
-    });
+    DocumentEditor::modify(doc, (frame.empty() ? "Rename " : "Place ") + entry.name,
+                           [&](Project& p) {
+                               for (ModelEntry& m : p.models) {
+                                   if (m.id == id) {
+                                       m.placement = placement;
+                                       if (name) {
+                                           m.name = *name;
+                                       }
+                                   }
+                               }
+                           });
     return modelResult(doc, id);
 }
 
@@ -941,7 +1035,7 @@ Json setSetup(Document& doc, const Json& args, std::string_view command) {
             refuse(command, args.contains("machine") ? "/machine" : "/fields/machine", problem);
         }
     }
-    doc.modify("Edit " + setup.name, [&](Project& pr) {
+    DocumentEditor::modify(doc, "Edit " + setup.name, [&](Project& pr) {
         if (Setup* s = pr.findSetup(id)) {
             *s = next;
         }
@@ -970,7 +1064,7 @@ Json setupAdd(Document& doc, const Json& args) {
     } else if (!p.models.empty()) {
         model = p.models.front().id; // as the GUI's Add setup: the first model
     }
-    const Uuid id = doc.addSetup(model);
+    const Uuid id = DocumentEditor::addSetup(doc, model);
     Json rest = args;
     rest.erase("model");
     if (!rest.empty()) {
@@ -984,7 +1078,7 @@ Json setupRemove(Document& doc, const Json& args) {
     const Setup& setup = findSetupArg(doc.project(), args.at("setup"), "setup.remove", "/setup");
     const Uuid id = setup.id;
     const std::string name = setup.name;
-    doc.modify("Delete " + name, [&](Project& pr) {
+    DocumentEditor::modify(doc, "Delete " + name, [&](Project& pr) {
         std::erase_if(pr.setups, [&](const Setup& s) { return s.id == id; });
     });
     return Json{{"removed", name}};
@@ -1001,12 +1095,31 @@ Json setupDuplicate(Document& doc, const Json& args) {
         op.id = Uuid::generate();
     }
     const Uuid sourceId = source.id;
-    doc.modify("Duplicate " + source.name, [&](Project& pr) {
+    DocumentEditor::modify(doc, "Duplicate " + source.name, [&](Project& pr) {
         const auto it = std::find_if(pr.setups.begin(), pr.setups.end(),
                                      [&](const Setup& s) { return s.id == sourceId; });
         pr.setups.insert(it == pr.setups.end() ? it : std::next(it), copy);
     });
     return setupResult(doc, copy.id);
+}
+
+Json setupMove(Document& doc, const Json& args) {
+    constexpr std::string_view command = "setup.move";
+    const Setup& setup = findSetupArg(doc.project(), args.at("setup"), command, "/setup");
+    const int index = args.at("index").get<int>();
+    if (index < 0) {
+        refuse(command, "/index", "index is 0 (first) or more");
+    }
+    const Uuid id = setup.id;
+    DocumentEditor::modify(doc, "Move " + setup.name, [&](Project& pr) {
+        const auto it = std::find_if(pr.setups.begin(), pr.setups.end(),
+                                     [&](const Setup& s) { return s.id == id; });
+        Setup moved = std::move(*it);
+        pr.setups.erase(it);
+        const std::size_t to = std::min(static_cast<std::size_t>(index), pr.setups.size());
+        pr.setups.insert(pr.setups.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
+    });
+    return setupResult(doc, id);
 }
 
 // -- Tools --------------------------------------------------------------------------------------
@@ -1038,9 +1151,30 @@ Json toolAdd(Document& doc, const Json& args) {
         tool.name = nameArg(args.at("name"), command, "/name");
     }
     if (args.contains("fields")) {
-        tool = patchedTool(tool, args.at("fields"), command, "/fields");
+        Json fields = args.at("fields");
+        if (fields.contains("id")) {
+            // Its own id, new to the project (the GUI's tool library window chose it).
+            const auto id = fields.at("id").is_string()
+                                ? Uuid::parse(fields.at("id").get<std::string>())
+                                : std::nullopt;
+            if (!id) {
+                refuse(command, "/fields/id", "id is a UUID");
+            }
+            if (p.tools.findTool(*id)) {
+                refuse(command, "/fields/id",
+                       fmt::format("the project has a tool {} already", id->toString()));
+            }
+            tool.id = *id;
+            fields.erase("id");
+        }
+        tool = patchedTool(tool, fields, command, "/fields");
     }
-    doc.modify("Add " + libraryName(tool), [&](Project& pr) { pr.tools.tools.push_back(tool); });
+    if (tool.number != number && p.tools.findToolByNumber(tool.number)) {
+        refuse(command, "/fields/number",
+               fmt::format("the project has a T{} already", tool.number));
+    }
+    DocumentEditor::modify(doc, "Add " + libraryName(tool),
+                           [&](Project& pr) { pr.tools.tools.push_back(tool); });
     return toolJson(tool);
 }
 
@@ -1064,7 +1198,7 @@ Json toolRemove(Document& doc, const Json& args) {
     const Uuid id = tool.id;
     const std::string name = libraryName(tool);
     Json released = Json::array();
-    doc.modify("Delete " + name, [&](Project& pr) {
+    DocumentEditor::modify(doc, "Delete " + name, [&](Project& pr) {
         std::erase_if(pr.tools.tools, [&](const tooling::Tool& t) { return t.id == id; });
         // Operations that had it have no tool now (and say so), rather than a missing one.
         for (Setup& s : pr.setups) {
@@ -1114,7 +1248,7 @@ Json toolFromLibrary(Document& doc, const Json& args) {
             holder = *h;
         }
     }
-    doc.modify("Add " + libraryName(tool), [&](Project& pr) {
+    DocumentEditor::modify(doc, "Add " + libraryName(tool), [&](Project& pr) {
         if (holder && !pr.tools.findHolder(holder->id)) {
             pr.tools.holders.push_back(*holder);
         }
@@ -1208,7 +1342,7 @@ Json operationAdd(Document& doc, const Json& args) {
         applyGeometry(doc, setup, op, geometry, command, "/geometry");
     }
     const Uuid setupId = setup.id;
-    doc.modify("Add " + op.name, [&](Project& pr) {
+    DocumentEditor::modify(doc, "Add " + op.name, [&](Project& pr) {
         if (Setup* s = pr.findSetup(setupId)) {
             s->operations.push_back(op);
         }
@@ -1229,7 +1363,7 @@ Json operationSet(Document& doc, const Json& args) {
     rest.erase("fields");
     applyOperationArgs(doc, op, rest, command);
     const Uuid id = op.id;
-    doc.modify("Edit " + in.op->name, [&](Project& pr) {
+    DocumentEditor::modify(doc, "Edit " + in.op->name, [&](Project& pr) {
         if (Operation* o = pr.findOperation(id)) {
             *o = op;
         }
@@ -1244,7 +1378,7 @@ Json operationGeometry(Document& doc, const Json& args) {
     Operation op = *in.op;
     applyGeometry(doc, *in.setup, op, args, command);
     const Uuid id = op.id;
-    doc.modify("Select geometry of " + op.name, [&](Project& pr) {
+    DocumentEditor::modify(doc, "Select geometry of " + op.name, [&](Project& pr) {
         if (Operation* o = pr.findOperation(id)) {
             o->geometry = op.geometry;
         }
@@ -1264,7 +1398,7 @@ Json operationMove(Document& doc, const Json& args) {
     }
     const Uuid id = in.op->id;
     const Uuid setupId = to.id;
-    doc.modify("Move " + in.op->name, [&](Project& pr) {
+    DocumentEditor::modify(doc, "Move " + in.op->name, [&](Project& pr) {
         (void)pr.moveOperation(id, setupId, static_cast<std::size_t>(index));
     });
     return setupResult(doc, setupId);
@@ -1280,7 +1414,7 @@ Json operationDuplicate(Document& doc, const Json& args) {
                                       : copyName(doc.project(), false, in.op->name);
     const Uuid sourceId = in.op->id;
     const Uuid setupId = in.setup->id;
-    doc.modify("Duplicate " + in.op->name, [&](Project& pr) {
+    DocumentEditor::modify(doc, "Duplicate " + in.op->name, [&](Project& pr) {
         if (Setup* s = pr.findSetup(setupId)) {
             const auto it = std::find_if(s->operations.begin(), s->operations.end(),
                                          [&](const Operation& o) { return o.id == sourceId; });
@@ -1295,12 +1429,21 @@ Json operationRemove(Document& doc, const Json& args) {
         findOperationArg(doc.project(), args.at("operation"), "operation.remove", "/operation");
     const Uuid id = in.op->id;
     const std::string name = in.op->name;
-    doc.modify("Delete " + name, [&](Project& pr) {
+    DocumentEditor::modify(doc, "Delete " + name, [&](Project& pr) {
         for (Setup& s : pr.setups) {
             std::erase_if(s.operations, [&](const Operation& o) { return o.id == id; });
         }
     });
     return Json{{"removed", name}};
+}
+
+tooling::Tool patchTool(const tooling::Tool& tool, const Json& patch, std::string_view command,
+                        std::string_view path) {
+    return patchedTool(tool, patch, command, path);
+}
+
+std::string checkedName(const Json& value, std::string_view command, std::string_view path) {
+    return nameArg(value, command, path);
 }
 
 } // namespace ocam::document::commands::edits

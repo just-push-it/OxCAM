@@ -7,8 +7,8 @@
 // checks both come from that declaration.
 //
 // Queries read a Document; project edits change it as one undo step (run, runBatch); document
-// actions (undo, redo, save) move along or mark its history (runAction). Tool-library commands
-// follow in a later phase.
+// actions (undo, redo, save) move along or mark its history (runAction); tool-library commands
+// edit a tool library file, outside any project (runLibrary).
 
 #pragma once
 
@@ -18,6 +18,7 @@
 #include <ocam/foundation/Json.hpp>
 
 #include <exception>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -129,19 +130,30 @@ Json runBatch(Document& doc, const Json& commands, const std::string& label = {}
 /// Runs a document action: undo, redo, save {path?}, save_as {path}. Never inside a batch.
 Json runAction(Document& doc, std::string_view name, const Json& args);
 
-/// A change of the project's fields as the GUI's property panel makes one: `change` is applied
-/// to a copy of the project, and the difference is run as the commands that make it
-/// (project.set, model.set, setup.set, operation.set, ... with their project-file `fields`) as
-/// one undo step labelled `label`, checked as an agent's edit is, except that it may leave a
-/// consistency problem the panel shows (a setup is built in steps). What no command covers yet
-/// (the project's tool library, machines, workholding templates, lathe fittings and posts:
-/// ADR-0010 phase 5) is taken from the change as it is. A change that adds models or setups,
-/// reorders setups or moves an operation to another setup is made as it is (the GUI's tree does
-/// those by command), and so is one the commands would not make exactly (a field the project
-/// file does not carry). Returns whether the change ran as commands. Throws CommandError,
-/// changing nothing, when a command refuses.
-bool applyChange(Document& doc, const std::string& label,
+/// A change of the project as the GUI's editors make one: `change` is applied to a copy of the
+/// project, and the difference is run as the commands that make it (project.set, model.set,
+/// setup.set, operation.set, tool.set, machine.set, workholding.add, ... with their project-file
+/// `fields`) as one undo step labelled `label`, checked as an agent's edit is, except that it may
+/// leave a consistency problem the panel shows (a setup is built in steps). A tool the change
+/// deletes leaves the operations that had it without one (tool.remove). Throws, changing nothing,
+/// when a command refuses (CommandError), for a change that adds models or setups or moves an
+/// operation to another setup (the GUI does those by their own commands), and for one the commands
+/// would not make exactly (Error(Internal)).
+void applyChange(Document& doc, const std::string& label,
                  const std::function<void(Project&)>& change);
+
+/// Runs a tool-library command on a *.ocamtools file (ADR-0010 section 1): toollib.new makes the
+/// file (refused when there is one); the others load it, change it and save it back. A command may
+/// not add a problem the library did not have (ToolLibrary::validate). A refused command changes
+/// nothing and throws CommandError; a file that cannot be read or written throws ocam::Error.
+Json runLibrary(const std::filesystem::path& path, std::string_view name, const Json& args);
+/// A tool-library command (not toollib.new) on a library in memory.
+Json runLibrary(tooling::ToolLibrary& library, std::string_view name, const Json& args);
+/// Writes `edited` to the library file `path` (a new one when there is none) as the tool-library
+/// commands that make it from the file as it is, as the GUI's tool library window saves. The
+/// file's own library id is kept. Throws CommandError when a command refuses and Error(Internal)
+/// when the commands would not make `edited` exactly, writing nothing.
+void saveLibraryChange(const std::filesystem::path& path, const tooling::ToolLibrary& edited);
 
 /// project.new: a new project, named `name` when given, with the STEP file `model` imported
 /// when given. Nothing is written until it is saved.

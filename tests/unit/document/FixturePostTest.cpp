@@ -6,6 +6,8 @@
 // (Until DL-0039 step 5 removed it, the C++ formatter wrote the same programs byte for byte.)
 // One test case per project, so they run in parallel.
 
+#include "DocumentProbe.hpp"
+
 #include <ocam/document/Document.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -262,7 +264,7 @@ TEST_CASE("a machine's default post and option values; the post's work offsets",
     haasMachine.post = "haas-classic-mill";
     haasMachine.postOptions = {{"units", "inch"}, {"optionalStop", false}};
     haasMachine.workOffsets = 16; // G54-G59 and G154 P1-P10
-    doc.modify("machine", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("machine", [&](Project& p) {
         p.machines.push_back(haasMachine);
         p.findSetup(sid)->machine = haasMachine.id;
     });
@@ -277,7 +279,7 @@ TEST_CASE("a machine's default post and option values; the post's work offsets",
     Json options = postOptionsFor(doc.project(), setup(), machine, haas);
     CHECK(options["program"]["units"] == "inch");
     CHECK(options["program"]["optionalStop"] == false);
-    doc.modify("units", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("units", [&](Project& p) {
         p.findSetup(sid)->postOptions = {{"program", {{"units", "mm"}}}};
     });
     options = postOptionsFor(doc.project(), setup(), machine, haas);
@@ -296,11 +298,13 @@ TEST_CASE("a machine's default post and option values; the post's work offsets",
     // Work offsets as the post writes them, as many as the machine has.
     CHECK(workOffsetName(doc.project(), setup(), 8) == "G154 P2");
     CHECK(lastWorkOffset(haas.manifest(), machine) == 16);
-    doc.modify("offset", [&](Project& p) { p.findSetup(sid)->workOffset = 17; });
+    ::ocam::test::edit(doc).modify("offset",
+                                   [&](Project& p) { p.findSetup(sid)->workOffset = 17; });
     out = postSetup(doc, sid, machine, cancel, progress);
     REQUIRE_FALSE(out.ok());
     CHECK(out.errors.front().find("work offset 17: the machine has 16") != std::string::npos);
-    doc.modify("offset", [&](Project& p) { p.findSetup(sid)->workOffset = 12; });
+    ::ocam::test::edit(doc).modify("offset",
+                                   [&](Project& p) { p.findSetup(sid)->workOffset = 12; });
     out = postSetup(doc, sid, machine, cancel, progress);
     REQUIRE(out.ok());
     CHECK(out.gcode.find("G154 P6") != std::string::npos);

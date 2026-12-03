@@ -102,6 +102,24 @@ add_test(NAME release.changelog_describes_version
             -P ${PROJECT_SOURCE_DIR}/cmake/CheckChangelog.cmake)
 set_tests_properties(release.changelog_describes_version PROPERTIES LABELS release)
 
+# Every edit outside libs/document is a command (ADR-0010): Document's editing functions stay
+# private, and the check finds a program that reaches them.
+add_test(NAME modulegraph.document_edits
+    COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+            -P ${PROJECT_SOURCE_DIR}/cmake/CheckDocumentEdits.cmake)
+set_tests_properties(modulegraph.document_edits PROPERTIES
+    PASS_REGULAR_EXPRESSION "Document edits: [0-9]+ files checked, all by command"
+    LABELS modulegraph)
+foreach(case probe_in_app modify_public extra_friend)
+    add_test(NAME modulegraph.rejects_document_${case}
+        COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DCASE=${case}
+                -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/document-edits/${case}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/DocumentEditsCase.cmake)
+    set_tests_properties(modulegraph.rejects_document_${case} PROPERTIES
+        PASS_REGULAR_EXPRESSION "DocumentEdits:"
+        LABELS modulegraph)
+endforeach()
+
 # The library layering in cmake/ModuleGraph.cmake must accept legal edges and reject illegal ones.
 foreach(case allowed_layering allowed_occt_in_cad allowed_occt_in_view)
     add_test(NAME modulegraph.${case}

@@ -325,6 +325,15 @@ if(OCAM_BUILD_TESTS)
     set_tests_properties(cli.mcp_edit_step_to_gcode PROPERTIES
         PASS_REGULAR_EXPRESSION "STEP to G-code through oxcam-cli mcp: checked"
         LABELS cli)
+    add_test(NAME cli.lathe_edit_step_to_gcode
+        COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
+                -DCLI=$<TARGET_FILE:oxcam-cli> -DSTEP=${OCAM_FIXTURE_DIR}/shaft.step
+                -DCHUCK=${OCAM_FIXTURE_DIR}/chuck.ocamhold -DDATA=${PROJECT_SOURCE_DIR}/data
+                -DWORK_DIR=${PROJECT_BINARY_DIR}/lathe-edit-step-to-gcode
+                -P ${PROJECT_SOURCE_DIR}/tests/cmake/LatheEditToGcode.cmake)
+    set_tests_properties(cli.lathe_edit_step_to_gcode PROPERTIES
+        PASS_REGULAR_EXPRESSION "lathe STEP to G-code through oxcam-cli: checked"
+        LABELS cli)
 
     # The whole of stdout: the text people read stays as it was (golden), and with --json it is
     # one JSON document and nothing else (tests/cmake/CliOutput.cmake).

@@ -4,6 +4,7 @@
 // Back boring and 3D edge breaking on real models (DL-0083): selection, generation and
 // simulation.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 
@@ -38,8 +39,9 @@ struct Fixture {
     NullProgress progress;
 
     explicit Fixture(const char* step) {
-        modelId = doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / step, cancel, progress);
-        setupId = doc.addSetup(modelId);
+        modelId = ::ocam::test::edit(doc).importModel(
+            std::filesystem::path(OCAM_FIXTURE_DIR) / step, cancel, progress);
+        setupId = ::ocam::test::edit(doc).addSetup(modelId);
     }
 
     const cad::Model& model() const { return *doc.model(modelId); }
@@ -47,7 +49,7 @@ struct Fixture {
     /// Adds a tool (with its default preset) and returns it.
     tooling::Tool addTool(tooling::Tool tool) {
         tool = testing::withPreset(std::move(tool));
-        doc.modify("tool", [&](Project& p) { p.tools.tools.push_back(tool); });
+        ::ocam::test::edit(doc).modify("tool", [&](Project& p) { p.tools.tools.push_back(tool); });
         return tool;
     }
 
@@ -60,7 +62,8 @@ struct Fixture {
         op.presetId = tool.presets.front().id;
         op.geometry = std::move(geometry);
         op.parameters = std::move(params);
-        doc.modify("op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
+        ::ocam::test::edit(doc).modify(
+            "op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
         return op.id;
     }
 

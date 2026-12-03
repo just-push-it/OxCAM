@@ -4,6 +4,7 @@
 // The command layer (ADR-0010 phase 1): the catalog and its schemas, argument checks, the
 // structured errors, geometry ids bound to a model's revision, and the queries.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 
@@ -43,13 +44,14 @@ struct HoleProject {
     HoleProject() {
         CancelToken cancel;
         NullProgress progress;
-        modelId = doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / "hole_levels.step",
-                                  cancel, progress);
-        setupId = doc.addSetup(modelId);
-        doc.modify("rename", [&](Project& p) { p.findSetup(setupId)->name = "Op 1"; });
+        modelId = ::ocam::test::edit(doc).importModel(
+            std::filesystem::path(OCAM_FIXTURE_DIR) / "hole_levels.step", cancel, progress);
+        setupId = ::ocam::test::edit(doc).addSetup(modelId);
+        ::ocam::test::edit(doc).modify("rename",
+                                       [&](Project& p) { p.findSetup(setupId)->name = "Op 1"; });
         drill = testing::withPreset(
             tooling::makeDrill(3, fixtures::hole_levels::kDiameter, degToRad(118.0), 40.0, 90.0));
-        doc.modify("tool", [&](Project& p) { p.tools.tools.push_back(drill); });
+        ::ocam::test::edit(doc).modify("tool", [&](Project& p) { p.tools.tools.push_back(drill); });
     }
 
     const ModelEntry& model() const { return *doc.project().findModel(modelId); }
@@ -62,7 +64,8 @@ struct HoleProject {
         op.presetId = drill.presets.front().id;
         op.geometry = std::move(geometry);
         op.parameters = std::move(params);
-        doc.modify("op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
+        ::ocam::test::edit(doc).modify(
+            "op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
         return op.id;
     }
 
@@ -222,8 +225,8 @@ TEST_CASE("geometry ids name a sub-shape of one revision of a model", "[document
                           ContainsSubstring("no model 'nothing'"));
         // The model replaced by another file: ids of the old one are stale, never reapplied.
         const std::string old = geometryId(f.doc.project(), f.model(), GeometryKind::Face, 1);
-        f.doc.modify("replace",
-                     [&](Project& p) { p.models.front().sha256 = std::string(64, 'b'); });
+        ::ocam::test::edit(f.doc).modify(
+            "replace", [&](Project& p) { p.models.front().sha256 = std::string(64, 'b'); });
         try {
             (void)resolveGeometryId(f.doc, old, "operation.geometry", "/add/0");
             FAIL("stale id accepted");
@@ -234,7 +237,8 @@ TEST_CASE("geometry ids name a sub-shape of one revision of a model", "[document
         }
     }
     SECTION("a name two models share, or one with '@' in it, is written as the id") {
-        f.doc.modify("names", [&](Project& p) { p.models.front().name = "plate@2"; });
+        ::ocam::test::edit(f.doc).modify("names",
+                                         [&](Project& p) { p.models.front().name = "plate@2"; });
         CHECK(modelRefName(f.doc.project(), f.model()) == f.model().id.toString());
     }
 }
@@ -384,7 +388,8 @@ TEST_CASE("operation.get: nothing set is no problem, in any strategy", "[documen
         op.type = info.id;
         op.toolId = f.drill.id;
         op.parameters = Json::object();
-        f.doc.modify("op", [&](Project& p) { p.findSetup(f.setupId)->operations.push_back(op); });
+        ::ocam::test::edit(f.doc).modify(
+            "op", [&](Project& p) { p.findSetup(f.setupId)->operations.push_back(op); });
         const Json got = cmd::query(f.doc, "operation.get", Json{{"operation", op.name}});
         for (const Json& param : got.at("parameters")) {
             INFO(info.id << " " << param.dump());
@@ -410,7 +415,7 @@ TEST_CASE("operation.get: an unset ramp angle is the preset's, as generation rea
     HoleProject f;
     tooling::Tool mill = testing::withPreset(tooling::makeFlatEndMill(4, 6.0, 20.0, 60.0));
     mill.presets.front().rampAngle = degToRad(5.0);
-    f.doc.modify("tool", [&](Project& p) { p.tools.tools.push_back(mill); });
+    ::ocam::test::edit(f.doc).modify("tool", [&](Project& p) { p.tools.tools.push_back(mill); });
     const auto addPocket = [&](const std::string& name, Json params) {
         Operation op;
         op.name = name;
@@ -418,7 +423,8 @@ TEST_CASE("operation.get: an unset ramp angle is the preset's, as generation rea
         op.toolId = mill.id;
         op.presetId = mill.presets.front().id;
         op.parameters = std::move(params);
-        f.doc.modify("op", [&](Project& p) { p.findSetup(f.setupId)->operations.push_back(op); });
+        ::ocam::test::edit(f.doc).modify(
+            "op", [&](Project& p) { p.findSetup(f.setupId)->operations.push_back(op); });
         return cmd::query(f.doc, "operation.get", Json{{"operation", name}});
     };
     const auto rampAngle = [](const Json& op) {
@@ -455,13 +461,15 @@ TEST_CASE("operation.get: the feeds each kind of tool is set with", "[document][
     HoleProject f;
     const auto add = [&](tooling::ToolType type, int number, const std::string& strategy) {
         tooling::Tool tool = testing::withPreset(tooling::makeDefaultTool(type, number));
-        f.doc.modify("tool", [&](Project& p) { p.tools.tools.push_back(tool); });
+        ::ocam::test::edit(f.doc).modify("tool",
+                                         [&](Project& p) { p.tools.tools.push_back(tool); });
         Operation op;
         op.name = strategy;
         op.type = strategy;
         op.toolId = tool.id;
         op.presetId = tool.presets.front().id;
-        f.doc.modify("op", [&](Project& p) { p.findSetup(f.setupId)->operations.push_back(op); });
+        ::ocam::test::edit(f.doc).modify(
+            "op", [&](Project& p) { p.findSetup(f.setupId)->operations.push_back(op); });
         return cmd::query(f.doc, "operation.get", Json{{"operation", strategy}});
     };
     // Turning: per revolution; the spindle speed follows the cutting diameter, so none derived.
@@ -490,8 +498,8 @@ TEST_CASE("operation.get: the feeds each kind of tool is set with", "[document][
 TEST_CASE("project.get and setup.get report a machine the project does not have",
           "[document][commands]") {
     HoleProject f;
-    f.doc.modify("machine",
-                 [&](Project& p) { p.findSetup(f.setupId)->machine = "no-such-machine"; });
+    ::ocam::test::edit(f.doc).modify(
+        "machine", [&](Project& p) { p.findSetup(f.setupId)->machine = "no-such-machine"; });
     const Json project = cmd::query(f.doc, "project.get", Json::object());
     const Json& machine = project.at("setups")[0].at("machine");
     CHECK(machine.at("id").is_null());

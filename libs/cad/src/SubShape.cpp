@@ -15,15 +15,20 @@
 #include <BRepTools.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_List.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Vertex.hxx>
+#include <TopoDS_Wire.hxx>
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
 
 namespace ocam::cad {
 namespace {
@@ -283,6 +288,75 @@ std::vector<int> edgeLoopOf(const Model& model, int edgeIndex, const Vec3& axis)
         }
     }
     return {edgeIndex};
+}
+
+std::vector<std::vector<int>> faceEdgeLoops(const Model& model, int faceIndex) {
+    const ShapeIndexMap faces = mapOf(model, SubShapeType::Face);
+    if (faceIndex < 1 || faceIndex > faces.Extent()) {
+        throw Error(ErrorCode::InvalidArgument,
+                    "face " + std::to_string(faceIndex) + " is out of range");
+    }
+    const ShapeIndexMap edges = mapOf(model, SubShapeType::Edge);
+    const TopoDS_Face& face = TopoDS::Face(faces(faceIndex));
+    std::vector<std::vector<int>> loops;
+    const TopoDS_Wire outer = BRepTools::OuterWire(face);
+    const auto addWire = [&](const TopoDS_Shape& wire) {
+        std::vector<int> loop;
+        for (TopExp_Explorer ex(wire, TopAbs_EDGE); ex.More(); ex.Next()) {
+            const int index = edges.FindIndex(ex.Current());
+            if (index > 0 && std::find(loop.begin(), loop.end(), index) == loop.end()) {
+                loop.push_back(index);
+            }
+        }
+        if (!loop.empty()) {
+            loops.push_back(std::move(loop));
+        }
+    };
+    if (!outer.IsNull()) {
+        addWire(outer);
+    }
+    for (TopExp_Explorer wx(face, TopAbs_WIRE); wx.More(); wx.Next()) {
+        if (outer.IsNull() || !wx.Current().IsSame(outer)) {
+            addWire(wx.Current());
+        }
+    }
+    return loops;
+}
+
+std::vector<int> faceEdges(const Model& model, int faceIndex) {
+    std::vector<int> out;
+    for (const std::vector<int>& loop : faceEdgeLoops(model, faceIndex)) {
+        for (const int e : loop) {
+            if (std::find(out.begin(), out.end(), e) == out.end()) {
+                out.push_back(e);
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<int> edgeFaceIndices(const Model& model, int edgeIndex) {
+    const ShapeIndexMap edges = mapOf(model, SubShapeType::Edge);
+    if (edgeIndex < 1 || edgeIndex > edges.Extent()) {
+        throw Error(ErrorCode::InvalidArgument,
+                    "edge " + std::to_string(edgeIndex) + " is out of range");
+    }
+    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>,
+                               TopTools_ShapeMapHasher>
+        ancestors;
+    TopExp::MapShapesAndAncestors(model.impl().shape, TopAbs_EDGE, TopAbs_FACE, ancestors);
+    const ShapeIndexMap faces = mapOf(model, SubShapeType::Face);
+    std::vector<int> out;
+    if (const int at = ancestors.FindIndex(edges(edgeIndex)); at > 0) {
+        for (const TopoDS_Shape& f : ancestors(at)) {
+            const int index = faces.FindIndex(f);
+            if (index > 0 && std::find(out.begin(), out.end(), index) == out.end()) {
+                out.push_back(index);
+            }
+        }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
 }
 
 bool edgeAcross(const Model& model, int edgeIndex, const Vec3& axisIn, double tolerance) {

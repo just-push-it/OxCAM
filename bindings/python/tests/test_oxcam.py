@@ -201,6 +201,27 @@ export default class extends FanucMill {
     lib = oxcam.load_tool_library(os.path.join(data, "tool-libraries", "sample-metric.ocamtools"))
     check(len(lib["tools"]) == 8 and not lib["problems"], "sample tool library loads")
 
+    # A tool library edited by the tool-library commands.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "shop.ocamtools")
+        shop = oxcam.ToolLibrary.new(path, name="Shop")
+        check(shop.name == "Shop" and not shop.data["tools"], "a new tool library is empty")
+        added = shop.edit("toollib.add", type="flat_end_mill", diameter=6.0, name="6 mm end mill")
+        check(added["number"] == 1, "toollib.add numbers the first tool T1")
+        shop.edit("toollib.set", tool="T1", number=3)
+        with open(path, "rb") as f:
+            saved = f.read()
+        try:
+            shop.edit("toollib.remove", tool="T1")
+        except oxcam.CommandError as e:
+            check(e.error["command"] == "toollib.remove", "the refusal names its command")
+        else:
+            raise AssertionError("removing a tool the library has not was accepted")
+        with open(path, "rb") as f:
+            check(f.read() == saved, "a refused edit leaves the file as it was")
+        again = oxcam.ToolLibrary.open(path)
+        check([t["number"] for t in again.data["tools"]] == [3], "the edit is saved to the file")
+
     try:
         oxcam.Document.open(os.path.join(fixtures, "missing.ocam"))
     except oxcam.Error as e:

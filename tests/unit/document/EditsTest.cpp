@@ -5,6 +5,7 @@
 // batches as one undo step (all or none), geometry by revision-bound ids (stale ones refused),
 // parameters checked against their ParamDefs, and the document actions.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 
 #include <ocam/document/Commands.hpp>
@@ -240,12 +241,13 @@ TEST_CASE("geometry ids are resolved and stale ones refused", "[document][comman
                       Json{{"operation", "Drill"}, {"fields", {{"geometry", geometry}}}})
                   .path() == "/fields");
         // The property panel's own picks go that way.
-        CHECK(cmd::applyChange(f.doc, "Pick", [&](Project& p) {
+        CHECK_NOTHROW(cmd::applyChange(f.doc, "Pick", [&](Project& p) {
             p.setups.front().operations.front().geometry.front().index += 1;
         }));
     }
     SECTION("an id of another revision of the model") {
-        f.doc.modify("revise", [&](Project& p) { p.models.front().sha256 = std::string(64, 'c'); });
+        ::ocam::test::edit(f.doc).modify(
+            "revise", [&](Project& p) { p.models.front().sha256 = std::string(64, 'c'); });
         const cmd::CommandError e =
             refused(f.doc, "operation.geometry", Json{{"operation", "Drill"}, {"add", {face}}});
         CHECK(e.path() == "/add/0");
@@ -439,8 +441,8 @@ TEST_CASE("a GUI change run as commands gives the project the change gives",
     const Uuid setupId = byCommands.project().setups.front().id;
 
     const auto both = [&](const std::string& label, const std::function<void(Project&)>& change) {
-        CHECK(cmd::applyChange(byCommands, label, change)); // by commands, not taken as it is
-        byModify.modify(label, change);
+        CHECK_NOTHROW(cmd::applyChange(byCommands, label, change)); // by commands, exactly
+        ::ocam::test::edit(byModify).modify(label, change);
         // What differs in the file, if anything.
         INFO(label << ": "
                    << Json::diff(toJson(byModify.project()), toJson(byCommands.project())).dump());
@@ -503,10 +505,10 @@ TEST_CASE("a GUI change run as commands gives the project the change gives",
             s.operations.insert(s.operations.begin(), op);
         };
         cmd::applyChange(byCommands, "Add an operation", addFront);
-        byModify.modify("Add an operation", addFront);
+        ::ocam::test::edit(byModify).modify("Add an operation", addFront);
         const Operation& added = byCommands.project().findSetup(setupId)->operations.front();
         CHECK(added.name == "Front");
-        byModify.modify(
+        ::ocam::test::edit(byModify).modify(
             "same id", [&](Project& p) { p.findSetup(setupId)->operations.front().id = added.id; });
         CHECK(byCommands.project() == byModify.project());
         both("Delete", [&](Project& p) {
@@ -595,8 +597,8 @@ TEST_CASE("names a command chooses are free; a problem like one there is still a
     // Two tools of one number is a problem; a third is that problem again, and refused.
     (void)cmd::run(f.doc, "tool.add", Json{{"type", "drill"}, {"diameter", 3.0}});
     (void)cmd::run(f.doc, "tool.add", Json{{"type", "drill"}, {"diameter", 4.0}});
-    f.doc.modify("same numbers",
-                 [](Project& p) { p.tools.tools[1].number = p.tools.tools[0].number; });
+    ::ocam::test::edit(f.doc).modify(
+        "same numbers", [](Project& p) { p.tools.tools[1].number = p.tools.tools[0].number; });
     REQUIRE_FALSE(f.doc.project().validate().empty());
     const Json third{{"tool", f.doc.project().tools.tools[2].id.toString()},
                      {"number", f.doc.project().tools.tools[0].number}};
@@ -616,7 +618,7 @@ TEST_CASE("project.check lists problems and picks that broke", "[document][comma
     Json check = cmd::query(f.doc, "project.check", Json::object());
     CHECK(check.at("broken").empty());
     // A pick no face matches any more, as after a replace that lost it.
-    f.doc.modify("lose it", [](Project& p) {
+    ::ocam::test::edit(f.doc).modify("lose it", [](Project& p) {
         ShapeRef& r = p.setups.front().operations.front().geometry.front();
         r.index = 9999;
         r.signature.centroid = Vec3(1.0e4, 1.0e4, 1.0e4);

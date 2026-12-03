@@ -124,6 +124,27 @@ Json argsOf(const nb::kwargs& kwargs) {
     return args;
 }
 
+/// A tool library file (*.ocamtools), edited by the tool-library commands: each edit loads the
+/// file, changes it and saves it back (ADR-0010).
+class PyToolLibrary {
+public:
+    explicit PyToolLibrary(std::string path) : path_(std::move(path)) {}
+
+    nb::object edit(const std::string& command, const nb::kwargs& kwargs) {
+        return toPy(cmd::runLibrary(file(), command, argsOf(kwargs)));
+    }
+    const std::string& path() const { return path_; }
+    /// The file as it is now, in its own form (mm).
+    nb::object data() const { return toPy(ocam::tooling::toJson(load())); }
+    std::string name() const { return load().name; }
+    std::vector<std::string> problems() const { return load().validate(); }
+    std::filesystem::path file() const { return std::filesystem::u8path(path_); }
+
+private:
+    ocam::tooling::ToolLibrary load() const { return ocam::tooling::loadToolLibrary(file()); }
+    std::string path_;
+};
+
 class PyDocument {
 public:
     explicit PyDocument(const std::string& path)
@@ -492,6 +513,39 @@ NB_MODULE(_oxcam, m) {
              "The setup lowered to the NC program form (post API) for custom post processors. "
              "Multi-axis toolpaths give tool tips with tool centre point control (tcp=True) or "
              "machine positions with inverse-time feeds (tcp=False).");
+
+    nb::class_<PyToolLibrary>(m, "ToolLibrary",
+                              "A tool library file (*.ocamtools), edited by the tool-library "
+                              "commands (toollib.add, toollib.set, toollib.remove).")
+        .def_static(
+            "open",
+            [](const std::string& path) {
+                auto* lib = new PyToolLibrary(path);
+                (void)lib->name(); // read now: a file that cannot be read is refused here
+                return lib;
+            },
+            "path"_a, nb::rv_policy::take_ownership, "Opens a tool library file.")
+        .def_static(
+            "new",
+            [](const std::string& path, const std::optional<std::string>& name) {
+                Json args = Json::object();
+                if (name) {
+                    args["name"] = *name;
+                }
+                (void)cmd::runLibrary(std::filesystem::u8path(path), "toollib.new", args);
+                return new PyToolLibrary(path);
+            },
+            "path"_a, "name"_a = nb::none(), nb::rv_policy::take_ownership,
+            "Makes a tool library file with no tools (refused when the file exists).")
+        .def("edit", &PyToolLibrary::edit, "command"_a, "kwargs"_a,
+             "Runs a tool-library command on the file and saves it, e.g. "
+             "lib.edit('toollib.add', type='flat_end_mill', diameter=6), and returns its result. "
+             "A refusal raises oxcam.CommandError and changes nothing.")
+        .def_prop_ro("path", &PyToolLibrary::path)
+        .def_prop_ro("name", &PyToolLibrary::name)
+        .def_prop_ro("data", &PyToolLibrary::data,
+                     "The library as its file has it: {'name', 'tools', 'holders', ...}.")
+        .def_prop_ro("problems", &PyToolLibrary::problems, "What is wrong with it, if anything.");
 
     m.def(
         "commands", [] { return toPy(cmd::catalogJson()); },

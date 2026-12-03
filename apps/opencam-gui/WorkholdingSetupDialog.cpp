@@ -7,6 +7,7 @@
 #include "Units.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -370,15 +371,16 @@ void WorkholdingSetupDialog::pickJaws(const std::vector<WorkholdingTemplate>& ea
     // The project's sets (as they were before the chuck changed), then the library's.
     for (const WorkholdingTemplate& t : earlier) {
         if (t.jawSet && !t.jawSet->options.empty() && document::jawSetFits(*chuck, t)) {
-            doc_.modify("Put jaws on the chuck", [&](document::Project& p) {
-                if (!p.findWorkholding(t.id)) {
-                    p.workholdings.push_back(t); // its files stay in the document
-                }
-                SetupWorkholding& h = *p.findSetup(setupId_)->workholding;
-                h.jawSet = t.id;
-                h.jawOption = t.jawSet->options.front().name;
-                h.step.clear();
-            });
+            document::commands::applyChange(
+                doc_, "Put jaws on the chuck", [&](document::Project& p) {
+                    if (!p.findWorkholding(t.id)) {
+                        p.workholdings.push_back(t); // its files stay in the document
+                    }
+                    SetupWorkholding& h = *p.findSetup(setupId_)->workholding;
+                    h.jawSet = t.id;
+                    h.jawOption = t.jawSet->options.front().name;
+                    h.step.clear();
+                });
             return;
         }
     }
@@ -387,10 +389,11 @@ void WorkholdingSetupDialog::pickJaws(const std::vector<WorkholdingTemplate>& ea
         if (t.jawSet && !t.jawSet->options.empty() && document::jawSetFits(*chuck, t)) {
             const WorkholdingPackage chosen = entry.package;
             if (useFromLibrary(chosen)) {
-                doc_.modify("Put jaws on the chuck", [&](document::Project& p) {
-                    p.findSetup(setupId_)->workholding->jawOption =
-                        chosen.workholding.jawSet->options.front().name;
-                });
+                document::commands::applyChange(
+                    doc_, "Put jaws on the chuck", [&](document::Project& p) {
+                        p.findSetup(setupId_)->workholding->jawOption =
+                            chosen.workholding.jawSet->options.front().name;
+                    });
             }
             return;
         }
@@ -476,12 +479,12 @@ void WorkholdingSetupDialog::holdingChosen() {
     };
     try {
         if (source == Source::None) {
-            doc_.modify("Remove workholding", [&](document::Project& p) {
+            document::commands::applyChange(doc_, "Remove workholding", [&](document::Project& p) {
                 p.findSetup(setupId_)->workholding.reset();
                 document::removeUnusedWorkholdings(p);
             });
         } else if (source == Source::Project && id) {
-            doc_.modify("Change workholding", [&](document::Project& p) {
+            document::commands::applyChange(doc_, "Change workholding", [&](document::Project& p) {
                 document::Setup& s = *p.findSetup(setupId_);
                 SetupWorkholding w = s.workholding.value_or(SetupWorkholding{});
                 w.templateId = *id;
@@ -492,7 +495,7 @@ void WorkholdingSetupDialog::holdingChosen() {
             if (const WorkholdingPackage* package = inLibrary(*id)) {
                 const WorkholdingPackage chosen = *package;
                 if (useFromLibrary(chosen)) {
-                    doc_.modify("Fit jaws", [&](document::Project& p) {
+                    document::commands::applyChange(doc_, "Fit jaws", [&](document::Project& p) {
                         fitJaws(p);
                         document::removeUnusedWorkholdings(p);
                     });
@@ -501,7 +504,8 @@ void WorkholdingSetupDialog::holdingChosen() {
         }
         // A chuck that takes jaw sets holds nothing without one: the first that fits goes on.
         pickJaws(earlier);
-        doc_.modify("Tidy", [](document::Project& p) { document::removeUnusedWorkholdings(p); });
+        document::commands::applyChange(
+            doc_, "Tidy", [](document::Project& p) { document::removeUnusedWorkholdings(p); });
     } catch (const Error& e) {
         QMessageBox::warning(this, tr("Workholding"), QString::fromUtf8(e.what()));
     }
@@ -521,7 +525,7 @@ void WorkholdingSetupDialog::jawsChosen() {
     const std::string option = ss(item->data(0, kOptionRole).toString());
     const auto place = [&](const std::string& label,
                            const std::function<void(SetupWorkholding&)>& f) {
-        doc_.modify(label, [&](document::Project& p) {
+        document::commands::applyChange(doc_, label, [&](document::Project& p) {
             f(*p.findSetup(setupId_)->workholding);
             document::removeUnusedWorkholdings(p);
         });
@@ -669,7 +673,7 @@ void WorkholdingSetupDialog::rebuildLater() {
 void WorkholdingSetupDialog::place(const std::string& label,
                                    const std::function<void(SetupWorkholding&)>& change) {
     try {
-        doc_.modify(label, [&](document::Project& p) {
+        document::commands::applyChange(doc_, label, [&](document::Project& p) {
             if (document::Setup* s = p.findSetup(setupId_); s && s->workholding) {
                 change(*s->workholding);
             }

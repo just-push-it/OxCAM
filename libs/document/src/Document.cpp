@@ -3,6 +3,7 @@
 
 #include "ocam/document/Document.hpp"
 
+#include "ocam/document/Commands.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/MachineImport.hpp"
 #include "ocam/document/ProjectIo.hpp"
@@ -332,6 +333,10 @@ ModelEntry Document::cacheImported(ImportedModel& imported) {
     return entry;
 }
 
+void Document::keepImported(ImportedModel imported) {
+    (void)cacheImported(imported);
+}
+
 Uuid Document::addImportedModel(ImportedModel imported) {
     const ModelEntry entry = cacheImported(imported);
     modify("Import " + entry.name, [&](Project& p) {
@@ -480,8 +485,8 @@ std::shared_ptr<const std::string> Document::modelFile(const std::string& sha256
     return it == modelBytes_.end() ? nullptr : it->second;
 }
 
-void Document::cacheWorkholding(const WorkholdingPackage& package,
-                                std::map<std::string, cad::Model> models) {
+void Document::keepWorkholdingFiles(const WorkholdingPackage& package,
+                                    std::map<std::string, cad::Model> models) {
     const WorkholdingTemplate& w = package.workholding;
     if (const auto issues = w.validate(); !issues.empty()) {
         throw Error(ErrorCode::InvalidArgument,
@@ -513,8 +518,8 @@ void Document::updateWorkholding(const WorkholdingPackage& package,
         throw Error(ErrorCode::InvalidArgument,
                     fmt::format("workholding '{}' is not in the project", w.name));
     }
-    cacheWorkholding(package, std::move(models));
-    modify("Update workholding " + w.name, [&](Project& p) {
+    keepWorkholdingFiles(package, std::move(models));
+    commands::applyChange(*this, "Update workholding " + w.name, [&](Project& p) {
         for (WorkholdingTemplate& own : p.workholdings) {
             if (own.id == w.id) {
                 own = w;
@@ -555,7 +560,7 @@ void Document::takeWorkholding(const Document& from, const Uuid& setupId) {
             }
         }
     }
-    modify("Set up workholding", [&](Project& p) {
+    commands::applyChange(*this, "Set up workholding", [&](Project& p) {
         for (const WorkholdingTemplate* w : taken) {
             const auto own =
                 std::find_if(p.workholdings.begin(), p.workholdings.end(),
@@ -582,29 +587,9 @@ void Document::useWorkholding(const WorkholdingPackage& package,
             ErrorCode::InvalidArgument,
             fmt::format("jaw set '{}' goes on a chuck: choose the setup's chuck first", w.name));
     }
-    cacheWorkholding(package, std::move(models));
-    modify("Use workholding " + w.name, [&](Project& p) {
-        auto it = std::find_if(p.workholdings.begin(), p.workholdings.end(),
-                               [&](const WorkholdingTemplate& t) { return t.id == w.id; });
-        if (it != p.workholdings.end()) {
-            *it = w;
-        } else {
-            p.workholdings.push_back(w);
-        }
-        Setup& s = *p.findSetup(setupId);
-        SetupWorkholding placement = s.workholding.value_or(SetupWorkholding{});
-        if (w.jawSet) {
-            if (placement.jawSet != w.id) {
-                placement.jawOption.clear(); // another set's ways and steps are its own
-                placement.step.clear();
-            }
-            placement.jawSet = w.id; // on the setup's chuck (DL-0069)
-        } else {
-            placement.templateId = w.id;
-        }
-        s.workholding = placement;
-        removeUnusedWorkholdings(p);
-    });
+    keepWorkholdingFiles(package, std::move(models));
+    commands::applyChange(*this, "Use workholding " + w.name,
+                          [&](Project& p) { useWorkholdingTemplate(p, w, setupId); });
 }
 
 std::optional<WorkholdingPackage> Document::workholdingPackage(const Uuid& templateId) const {
@@ -621,7 +606,7 @@ std::optional<WorkholdingPackage> Document::workholdingPackage(const Uuid& templ
     return out;
 }
 
-void Document::useFitting(const FittingPackage& package) {
+void Document::keepFittingFile(const FittingPackage& package) {
     if (const auto issues = package.fitting.validate(); !issues.empty()) {
         throw Error(ErrorCode::InvalidArgument,
                     fmt::format("fitting '{}': {}", package.fitting.name, issues.front()));
@@ -635,7 +620,11 @@ void Document::useFitting(const FittingPackage& package) {
     if (!models_.contains(package.fitting.sha256)) {
         models_.emplace(package.fitting.sha256, stepModel(package.file, package.fitting.name));
     }
-    modify("Use " + package.fitting.name, [&](Project& p) {
+}
+
+void Document::useFitting(const FittingPackage& package) {
+    keepFittingFile(package);
+    commands::applyChange(*this, "Use " + package.fitting.name, [&](Project& p) {
         auto it = std::find_if(p.fittings.begin(), p.fittings.end(),
                                [&](const LatheFitting& f) { return f.id == package.fitting.id; });
         if (it != p.fittings.end()) {
@@ -644,6 +633,34 @@ void Document::useFitting(const FittingPackage& package) {
             p.fittings.push_back(package.fitting);
         }
     });
+}
+
+void Document::keepMachineFiles(const machine::Machine& machine) {
+    for (const machine::ModelPart& part : machine.model.parts) {
+        if ((part.mesh.empty() && part.step.empty()) || (!part.stepFile && !part.geometry)) {
+            continue; // nothing loaded to keep
+        }
+        const std::string name = machine::partFileName(part);
+        if (!machineFiles_.contains(name)) {
+            machineFiles_.emplace(
+                name, std::make_shared<const std::string>(machine::partFileBytes(part)));
+        }
+    }
+}
+
+std::optional<std::string> Document::machineFile(const std::string& name) const {
+    if (const auto it = machineFiles_.find(name); it != machineFiles_.end()) {
+        return *it->second;
+    }
+    for (const machine::Machine& m : project_.machines) {
+        for (const machine::ModelPart& part : m.model.parts) {
+            if ((!part.mesh.empty() || !part.step.empty()) && (part.stepFile || part.geometry) &&
+                machine::partFileName(part) == name) {
+                return machine::partFileBytes(part);
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<FittingPackage> Document::fittingPackage(const Uuid& id) const {
@@ -765,6 +782,7 @@ Document Document::snapshot() const {
     copy.path_ = path_;
     copy.modelBytes_ = modelBytes_;
     copy.models_ = models_;
+    copy.machineFiles_ = machineFiles_;
     copy.toolpathCache_ = toolpathCache_;
     copy.meshPoints_ = meshPoints_;
     return copy;

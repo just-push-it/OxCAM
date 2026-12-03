@@ -102,10 +102,11 @@ they cannot disagree.
   `operation.set`, `operation.move`, the removes), run as one step with the panel's label, so a
   panel edit is checked as an agent's is, but for one thing: it may leave a consistency problem.
   The panel builds a setup in steps (stock "From model", then the model; origin "Picked point",
-  then the pick) and shows the problems meanwhile, as it always has. Areas whose commands come in
-  phase 5 (tools from the library window, machines, workholding, lathe fittings, posts) are copied
-  as they are, and a change no command can express (a model's file, setups added or reordered)
-  stays a plain `modify`. To let a whole panel's change go through one command, `setup.set` and
+  then the pick) and shows the problems meanwhile, as it always has. Since phase 5 the change may
+  also touch tools and holders, machines, posts, workholding and lathe fittings (their `.add`,
+  `.set` and `.remove` commands) and reorder setups (`setup.move`); a change no command can
+  express (a model added or its file changed, setups added, operations moved between setups) is
+  refused, and `applyChange` checks that the commands it ran made exactly the change. To let a whole panel's change go through one command, `setup.set` and
   `operation.set` also take `fields`: a JSON merge patch (RFC 7386) in the project file's own form
   and units, which round-trips exactly.
 
@@ -118,6 +119,7 @@ Command names are `<object>.<verb>`. The first catalog:
 | setup | `setup.add`, `setup.set` (machine, WCS origin and axes, work offset), `setup.stock`, `setup.workholding`, `setup.remove`, `setup.duplicate` |
 | operation | `operation.add`, `operation.set` (name, tool, preset, parameters, heights, preset overrides, enabled), `operation.geometry`, `operation.move`, `operation.duplicate`, `operation.remove` |
 | tool | `tool.add`, `tool.set`, `tool.remove`, `tool.from_library`, `preset.add`, `preset.set` |
+| what a project carries (phase 5) | `holder.*`, `machine.*`, `post.*`, `workholding.*`, `fitting.*`: `add`, `set`, `remove` each, in the file form; `setup.move` |
 
 Document actions: `project.new`, `undo`, `redo`, `save`, `save_as`. Tool-library commands:
 `toollib.new`, `toollib.add`, `toollib.set`, `toollib.remove` (on `*.ocamtools` files).
@@ -127,7 +129,8 @@ per strategy, built from its `ParamDef`s.
 
 Phase 2 named the placement command `model.set`, since it also renames the model, as `setup.set`
 and `operation.set` do. `setup.stock` is `setup.set` with only the stock, kept for agents that look
-for it by name. `setup.workholding` comes with workholding in phase 5. `tool.remove` leaves the
+for it by name. `setup.workholding` came with workholding in phase 5 (see phase 5 below).
+`tool.remove` leaves the
 operations that used the tool without one and lists them in its result (`operations_without_tool`);
 the GUI's delete did not touch them before, which left them naming a tool that was gone.
 
@@ -149,13 +152,13 @@ An agent picks the same `ShapeRef`s the GUI does, by id instead of by click.
 
   ```
   model.faces  {model, setup?, kind?: plane|cylinder|cone|sphere|surface, near?: [x,y,z], limit?}
-  model.edges  {model, setup?, kind?: line|circle|curve, near?: [x,y,z], limit?}
+  model.edges  {model, setup?, kind?: line|circle|curve, on_face?: face id, near?: [x,y,z], limit?}
   model.holes  {setup | operation, model?, bosses?: false}
   ```
 
   `near` sorts nearest first; `limit` (default 200) caps a long list, and the result says how
-  many there are in all. Phase 1 has no `on_face` filter for edges: `libs/cad` has no
-  face-to-edge query yet, so `near` stands in for it until one is added.
+  many there are in all. `model.edges` also takes `on_face` (phase 5): only the edges that
+  bound that face (`cad::faceEdges`, the face-to-edge query).
 
   Each result has the id, kind, point, direction, radius, area or length, in the setup's WCS
   when a setup is given, else the project frame. `model.holes` uses the tool axis of the setup
@@ -167,8 +170,9 @@ An agent picks the same `ShapeRef`s the GUI does, by id instead of by click.
   "bracket@3f9a1c:h12", "same_z": true}` (`sameSizeHoles`), `{"loop_of":
   "bracket@3f9a1c:e40"}` (an outline from one edge). The command stores full `ShapeRef`s
   with signatures, exactly as a pick in the GUI does. An id that names a reference the
-  operation already holds keeps the stored reference. `loop_of` needs the face-to-edge query
-  `on_face` needs too; both come in phase 5.
+  operation already holds keeps the stored reference. `loop_of` (phase 5) selects, as a click on
+  the edge does in the GUI, the loop of the planar face across the operation's tool axis that
+  has the edge; with `loop_face`, the loop of that face that has it (`cad::faceEdgeLoops`).
 - **Re-import:** `model.replace` swaps in a revised STEP file and re-matches every reference by
   signature (DL-0005). The result lists what moved to a new index and what broke. Broken
   references stay in the project, reported by `project.check` with the operation and the old
@@ -257,9 +261,10 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
   `oxcam.ToolLibrary.open(path).edit(command, **args)` for tool-library files. Arguments and
   results are the same JSON as the CLI's, as dicts. The binding is generic over the catalog,
   so a new command needs no binding code; a `.pyi` stub generated from the catalog at build
-  time gives editors the names and arguments. Phase 2 has the `Document` part;
-  `oxcam.ToolLibrary` comes with the tool-library commands, and the `.pyi` stub with them, in
-  phase 5.
+  time gives editors the names and arguments. Phase 2 has the `Document` part; phase 5 added
+  `oxcam.ToolLibrary` (`open`, `new`, `edit`, `data`, `problems`) and the stub: `oxcam-pyi`
+  writes `_oxcam.pyi` from the catalog when the module is built, an overload per command, and
+  it is installed with `py.typed`.
 
 ### 5. MCP
 
@@ -514,7 +519,20 @@ handling.
    the long tools and requests answered while others run, in `oxcam-cli mcp` too.
 5. **The rest.** Workholding, lathe fittings, turret, posts, machines and tool libraries, until
    every GUI edit is a command and `modify` with a lambda is private. Also the face-to-edge
-   query, with `on_face` and `loop_of`.
+   query, with `on_face` and `loop_of`. As built: the commands of the catalog's last row, with
+   `setup.workholding` (a template by id, a jaw set, or one from a `*.ocamhold` file) and
+   `model.import`'s `fixture_of`; the tool-library commands, run by the tool library window, by
+   `oxcam-cli toollib edit <file> <command> [args]`, by the MCP tool `toollib_edit` and by
+   `oxcam.ToolLibrary`. The GUI imports a model in the background, keeps it
+   (`Document::keepImported`) and runs `model.import`, which takes the kept file; the
+   workholding dialog, the post settings, the tool library window and the turret go through
+   `applyChange`. `Document::modify`, the model mutators and `addSetup` are private, with two
+   friends: `DocumentEditor` (inside `libs/document/src`, for the commands) and
+   `test::DocumentProbe` (`tests/support`, for tests that build fixtures); a source check
+   (`cmake/CheckDocumentEdits.cmake`, the `modulegraph.document_edits` tests) fails the build
+   when `modify` is public, when `Document` gains another friend, or when anything outside
+   those two places names them. An end-to-end test builds a lathe project from a STEP file to
+   G-code through `oxcam-cli` alone (`cli.lathe_edit_step_to_gcode`).
 
 ## Alternatives considered
 

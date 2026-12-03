@@ -4,6 +4,7 @@
 #include "Probes.hpp"
 
 #include "AgentLink.hpp"
+#include "DocumentProbe.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibraryDialog.hpp"
 #include "MachinePartsImportDialog.hpp"
@@ -326,7 +327,7 @@ void MainWindowProbe::selectModel(const Uuid& id) {
 Uuid MainWindowProbe::importModel(const QString& path) {
     CancelToken cancel;
     NullProgress progress;
-    const Uuid id = w_.doc_->addImportedModel(
+    const Uuid id = ::ocam::test::edit(*w_.doc_).addImportedModel(
         document::importModelFile(std::filesystem::path(path.toStdU16String()), cancel, progress));
     w_.refresh();
     return id;
@@ -345,8 +346,17 @@ void MainWindowProbe::setSimulationMode(bool on) {
 }
 
 void MainWindowProbe::renameFirstOperation(const std::string& name) {
-    w_.doc_->modify("Rename operation",
-                    [&](document::Project& p) { p.setups.front().operations.front().name = name; });
+    ::ocam::test::edit(*w_.doc_).modify("Rename operation", [&](document::Project& p) {
+        p.setups.front().operations.front().name = name;
+    });
+}
+
+void MainWindowProbe::undo() {
+    w_.undo_->trigger();
+}
+
+void MainWindowProbe::redo() {
+    w_.redo_->trigger();
 }
 
 void MainWindowProbe::newDocument() {

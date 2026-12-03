@@ -44,6 +44,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   are answered while they run
 - Deleting a tool leaves the operations that used it without a tool, instead of naming a tool
   that is gone
+- AI agents and scripts can do everything the window does: add and change machines, posts,
+  workholding (and place it in a setup), lathe turret blocks and centres, and tool holders, and
+  edit tool library files (`oxcam-cli toollib edit`, the MCP `toollib_edit` tool and
+  `oxcam.ToolLibrary` in Python). `model.edges` lists the edges of a face (`on_face`), and an
+  operation's geometry can be the outline an edge is on (`loop_of`), as a click selects it. Python
+  editors get the commands and their arguments from a type stub
 
 ## 0.2.0
 

@@ -4,6 +4,7 @@
 // A wrapped contour (DL-0084) on a lathe with a live tool and on a 4th axis: what it follows,
 // the simulation, and the programs the posts write for it.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 
 #include <ocam/cad/SubShape.hpp>
@@ -74,7 +75,7 @@ struct Wrapping {
         return out;
     }
     void contour(std::vector<ShapeRef> geometry, Json parameters) {
-        doc.modify("Wrapped contour", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("Wrapped contour", [&](Project& p) {
             Operation& o = p.setups.front().operations[index];
             o.type = "rotary_contour";
             o.name = "Wrapped contour";
@@ -236,7 +237,8 @@ TEST_CASE("a wrapped contour around a lathe's diameter", "[document][lathe][live
 
     SECTION("without live tooling it is refused") {
         f.contour(f.cylinder(floor), Json::object());
-        f.doc.modify("m", [&](Project& p) { p.setups.front().machine = "generic-2axis-lathe"; });
+        ::ocam::test::edit(f.doc).modify(
+            "m", [&](Project& p) { p.setups.front().machine = "generic-2axis-lathe"; });
         CHECK_THROWS_WITH(f.generate(), ContainsSubstring("no live tooling"));
     }
     SECTION("nothing selected is refused, saying what to select") {
@@ -286,7 +288,8 @@ TEST_CASE("a wrapped contour on a 4th axis", "[document][mill][wrap]") {
         matchesBackplot(out, m, false);
     }
     SECTION("a machine with no rotary axis refuses it") {
-        f.doc.modify("m", [&](Project& p) { p.setups.front().machine = "generic-3axis-vmc"; });
+        ::ocam::test::edit(f.doc).modify(
+            "m", [&](Project& p) { p.setups.front().machine = "generic-3axis-vmc"; });
         CHECK_THROWS_WITH(f.generate(), ContainsSubstring("no rotary axis"));
     }
 }

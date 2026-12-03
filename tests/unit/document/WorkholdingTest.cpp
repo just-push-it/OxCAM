@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 #include "ViseTemplate.hpp"
@@ -505,10 +506,11 @@ TEST_CASE("the vise template holds the stock and keeps toolpaths clear",
     const WorkholdingPackage library = fixture("vise.ocamhold");
 
     Document doc;
-    const Uuid model = doc.importModel(kFixtures / "block_pocket.step", cancel, progress);
-    const Uuid setupId = doc.addSetup(model);
+    const Uuid model =
+        ::ocam::test::edit(doc).importModel(kFixtures / "block_pocket.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(model);
     tooling::Tool mill = testing::withPreset(tooling::makeFlatEndMill(1, 10.0, 22.0, 72.0));
-    doc.modify("tool", [&](Project& p) { p.tools.tools.push_back(mill); });
+    ::ocam::test::edit(doc).modify("tool", [&](Project& p) { p.tools.tools.push_back(mill); });
     const cad::Model& block = *doc.model(model);
     ShapeRef bottom;
     for (const auto& f : cad::findPlanarFaces(block)) {
@@ -524,7 +526,8 @@ TEST_CASE("the vise template holds the stock and keeps toolpaths clear",
     profile.presetId = mill.presets.front().id;
     profile.geometry = {bottom};
     profile.presetOverrides = testing::stepDown(6.0);
-    doc.modify("op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(profile); });
+    ::ocam::test::edit(doc).modify(
+        "op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(profile); });
     auto setup = [&]() -> const Setup& {
         return *doc.project().findSetup(setupId);
     };
@@ -541,7 +544,7 @@ TEST_CASE("the vise template holds the stock and keeps toolpaths clear",
     doc.useWorkholding(library, importWorkholdingBodies(library, cancel, progress), setupId);
     CHECK(doc.undoLabel() == "Use workholding Test vise");
     REQUIRE(setup().workholding);
-    doc.modify("place", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("place", [&](Project& p) {
         p.findSetup(setupId)->workholding->rotation = 90;
         p.findSetup(setupId)->workholding->gripDepth = vise::kGripDepth;
     });
@@ -583,7 +586,7 @@ TEST_CASE("the vise template holds the stock and keeps toolpaths clear",
     CHECK(cutBelowTops);
 
     // A part that does not collide is left out of the clearance.
-    doc.modify("no collide", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("no collide", [&](Project& p) {
         for (auto& w : p.workholdings) {
             for (auto& part : w.parts) {
                 part.collides = part.name != "Moving jaw";
@@ -610,14 +613,15 @@ TEST_CASE("the vise template holds the stock and keeps toolpaths clear",
     CHECK((c.body == "Fixed jaw" || c.body == "Moving jaw"));
 
     // A typed opening out of range: generation refuses, naming the range.
-    doc.modify("open", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("open", [&](Project& p) {
         p.findSetup(setupId)->workholding->jaws = JawSetting::Opening;
         p.findSetup(setupId)->workholding->opening = 200.0;
     });
     CHECK_THROWS_WITH(generate(), ContainsSubstring("the jaws can't reach 200.000 mm"));
 
     // Saved and opened again: the parts travel in the project.
-    doc.modify("open", [&](Project& p) { p.findSetup(setupId)->workholding->opening = 80.0; });
+    ::ocam::test::edit(doc).modify(
+        "open", [&](Project& p) { p.findSetup(setupId)->workholding->opening = 80.0; });
     const auto ocam = std::filesystem::temp_directory_path() / "oxcam_test_vise.ocam";
     doc.save(ocam);
     const Document opened = Document::open(ocam);
@@ -1250,7 +1254,7 @@ struct JawSetup {
             d.direction = dir;
             return d;
         };
-        doc.modify("Jaws", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("Jaws", [&](Project& p) {
             WorkholdingTemplate& chuck = p.workholdings.front();
             chuck.datums.push_back(typed("Jaw seat", Vec3(50, 0, 100), Vec3::UnitZ(), "Jaw 1"));
             chuck.jawMount = JawMount{"Test jaws", "Jaw seat"};
@@ -1287,7 +1291,8 @@ struct JawSetup {
         });
     }
     void choose(const std::function<void(SetupWorkholding&)>& change) {
-        doc.modify("Choose", [&](Project& p) { change(*p.findSetup(setupId)->workholding); });
+        ::ocam::test::edit(doc).modify(
+            "Choose", [&](Project& p) { change(*p.findSetup(setupId)->workholding); });
     }
     const Setup& setup() const { return *doc.project().findSetup(setupId); }
 
@@ -1461,7 +1466,7 @@ TEST_CASE("jaw sets on a chuck's master jaws", "[document][workholding][jaws]") 
         op.toolId = turn.toolId;
         op.presetId = turn.presetId;
         tooling::Tool boring = *f.doc.project().tools.findTool(*turn.toolId);
-        f.doc.modify("Op", [&](Project& pr) {
+        ::ocam::test::edit(f.doc).modify("Op", [&](Project& pr) {
             pr.findSetup(f.setupId)->operations.insert(pr.findSetup(f.setupId)->operations.begin(),
                                                        op);
         });
@@ -1505,7 +1510,7 @@ TEST_CASE("a setup's workholding set up apart and taken back", "[document][workh
     const Uuid chuckId = f.setup().workholding->templateId;
     REQUIRE(f.setup().workholding->jawSet != f.hardId);
     Document apart = f.doc.snapshot();
-    apart.modify("Choose", [&](Project& p) {
+    ::ocam::test::edit(apart).modify("Choose", [&](Project& p) {
         SetupWorkholding& w = *p.findSetup(f.setupId)->workholding;
         w.jawSet = f.hardId;
         w.stopOffset = 3.0;
@@ -1556,7 +1561,7 @@ TEST_CASE("step jaws turned either way on the master jaws", "[document][workhold
                                      {"Step 2", "Step 2 face", "Step 1 tread"},
                                      {"Step 3", "Step 3 face", "Step 2 tread"}};
     Uuid stepped;
-    f.doc.modify("Step jaws", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("Step jaws", [&](Project& p) {
         WorkholdingTemplate jaws = *p.findWorkholding(f.hardId);
         jaws.id = Uuid::generate();
         jaws.name = "Turnable step jaws (test)";
@@ -1677,7 +1682,7 @@ TEST_CASE("step jaws turned either way on the master jaws", "[document][workhold
         CHECK(radiusOf(bore, "Step 1 face").first == Approx(110.0));
     }
     SECTION("an entry with no step that grips that way: drawn where it stands, and said") {
-        f.doc.modify("No back", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("No back", [&](Project& p) {
             for (WorkholdingTemplate& t : p.workholdings) {
                 if (t.id == stepped) {
                     t.jawSet->options[1].steps.erase(t.jawSet->options[1].steps.begin());
@@ -1737,8 +1742,8 @@ TEST_CASE("turning keeps clear of the chuck", "[document][workholding][chuck]") 
 
     // Gripped 27 mm deep the jaws cover the part's back end: roughing and finishing stop in front
     // of them (and say so), parting off there is refused, naming the jaw.
-    doc.modify("Grip it deeper",
-               [](Project& p) { p.setups.front().workholding->gripDepth = 27.0; });
+    ::ocam::test::edit(doc).modify(
+        "Grip it deeper", [](Project& p) { p.setups.front().workholding->gripDepth = 27.0; });
     const Setup& deep = doc.project().setups.front();
     for (const Operation& op : deep.operations) {
         if (op.type == "turn_rough" || op.type == "turn_finish") {

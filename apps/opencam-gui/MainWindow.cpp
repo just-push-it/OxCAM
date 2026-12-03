@@ -1508,8 +1508,16 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
                 emit loadFinished(false);
                 return;
             }
+            // Imported in the background: the commands take the file from the document.
+            doc_->keepImported(std::move(*result->model));
+            const std::string file = path.toStdString();
             if (fixtureFor && doc_->project().findSetup(*fixtureFor)) {
-                doc_->addImportedFixture(std::move(*result->model), *fixtureFor);
+                if (runCommand({}, "model.import",
+                               Json{{"path", file}, {"fixture_of", fixtureFor->toString()}})
+                        .is_null()) {
+                    emit loadFinished(false);
+                    return;
+                }
                 refresh();
                 statusBar()->showMessage(
                     tr("Imported fixture %1 into %2")
@@ -1518,9 +1526,13 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
                 emit loadFinished(true);
                 return;
             }
-            const Uuid modelId = doc_->addImportedModel(std::move(*result->model));
+            const Json model = runCommand({}, "model.import", Json{{"path", file}});
+            if (model.is_null()) {
+                emit loadFinished(false);
+                return;
+            }
             if (doc_->project().setups.empty()) {
-                doc_->addSetup(modelId);
+                runCommand({}, "setup.add", Json{{"model", model.at("id")}});
             }
             refresh();
             view_->fitAll();
@@ -1852,8 +1864,8 @@ bool MainWindow::configurePost(const Uuid& setupId, bool forPosting) {
     document::Project changed = doc_->project();
     if (settings.apply(changed)) {
         const std::string setupName = still->name;
-        doc_->modify("Post settings of " + setupName,
-                     [&](document::Project& p) { settings.apply(p); });
+        changeProject("Post settings of " + setupName,
+                      [&](document::Project& p) { settings.apply(p); });
     }
     return true;
 }
@@ -1899,48 +1911,48 @@ void MainWindow::openToolLibraryWindow(bool project,
             return doc_->project().tools;
         };
         hooks.apply = [this](const tooling::ToolLibrary& edited) {
-            doc_->modify("Edit project tools", [&](document::Project& p) { p.tools = edited; });
+            changeProject("Edit project tools", [&](document::Project& p) { p.tools = edited; });
         };
         hooks.copy = [this, forOperation, &window](const std::vector<tooling::Tool>& tools,
                                                    const std::vector<tooling::Holder>& holders) {
             QString chosen;
-            doc_->modify(forOperation ? "Use library tool" : "Add tools to project",
-                         [&](document::Project& p) {
-                             for (const auto& h : holders) {
-                                 if (!p.tools.findHolder(h.id)) {
-                                     p.tools.holders.push_back(h);
-                                 }
-                             }
-                             for (const auto& t : tools) {
-                                 if (p.tools.findTool(t.id)) {
-                                     continue;
-                                 }
-                                 tooling::Tool copy = t;
-                                 if (const auto* clash = p.tools.findToolByNumber(copy.number);
-                                     clash && clash->id != copy.id) {
-                                     copy.number = p.tools.nextFreeNumber();
-                                 }
-                                 p.tools.tools.push_back(std::move(copy));
-                             }
-                             document::Operation* op =
-                                 forOperation ? p.findOperation(*forOperation) : nullptr;
-                             if (!op) {
-                                 return;
-                             }
-                             for (const auto& picked : tools) {
-                                 // The project's tool of that id: the copy, or the one the
-                                 // project already had (which it keeps).
-                                 const tooling::Tool* t = p.tools.findTool(picked.id);
-                                 if (!t || !PropertyPanel::toolSuitsOperation(op->type, *t)) {
-                                     continue;
-                                 }
-                                 // The tool's first preset until another is chosen, and
-                                 // its Live tool.
-                                 document::assignTool(*op, *t);
-                                 chosen = QString::fromStdString(t->name);
-                                 break;
-                             }
-                         });
+            changeProject(forOperation ? "Use library tool" : "Add tools to project",
+                          [&](document::Project& p) {
+                              for (const auto& h : holders) {
+                                  if (!p.tools.findHolder(h.id)) {
+                                      p.tools.holders.push_back(h);
+                                  }
+                              }
+                              for (const auto& t : tools) {
+                                  if (p.tools.findTool(t.id)) {
+                                      continue;
+                                  }
+                                  tooling::Tool copy = t;
+                                  if (const auto* clash = p.tools.findToolByNumber(copy.number);
+                                      clash && clash->id != copy.id) {
+                                      copy.number = p.tools.nextFreeNumber();
+                                  }
+                                  p.tools.tools.push_back(std::move(copy));
+                              }
+                              document::Operation* op =
+                                  forOperation ? p.findOperation(*forOperation) : nullptr;
+                              if (!op) {
+                                  return;
+                              }
+                              for (const auto& picked : tools) {
+                                  // The project's tool of that id: the copy, or the one the
+                                  // project already had (which it keeps).
+                                  const tooling::Tool* t = p.tools.findTool(picked.id);
+                                  if (!t || !PropertyPanel::toolSuitsOperation(op->type, *t)) {
+                                      continue;
+                                  }
+                                  // The tool's first preset until another is chosen, and
+                                  // its Live tool.
+                                  document::assignTool(*op, *t);
+                                  chosen = QString::fromStdString(t->name);
+                                  break;
+                              }
+                          });
             if (forOperation) {
                 statusBar()->showMessage(
                     chosen.isEmpty()

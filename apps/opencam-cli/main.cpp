@@ -4,6 +4,7 @@
 // Headless entry point.
 //   oxcam-cli info
 //   oxcam-cli toollib check <file.ocamtools>
+//   oxcam-cli toollib edit <file.ocamtools> <command> [<args-json>]
 //   oxcam-cli project info <file.ocam>
 //   oxcam-cli project toolpaths <file.ocam> [--json <dir>]
 //   oxcam-cli project post <file.ocam> [--setup S] [--post ID|P.js] [--option name=value]...
@@ -223,6 +224,22 @@ int runEdit(const EditArgs& e) {
     return finish(report);
 }
 
+/// Runs a tool-library command on a library file (toollib.new makes it); the file is saved by the
+/// command, only when it succeeds.
+int runToolLibraryEdit(const std::string& file, const std::string& command,
+                       const std::string& argsText) {
+    const ocam::Json args =
+        argsText.empty() ? ocam::Json::object() : ocam::parseJson(argsText, "the arguments");
+    const std::filesystem::path path = cli::pathFromUtf8(file);
+    cli::Report report;
+    report.json = cmd::runLibrary(path, command, args);
+    if (!cli::jsonOutput()) {
+        printJson(report.json);
+        fmt::print("saved {}\n", cli::utf8(path));
+    }
+    return finish(report);
+}
+
 int projectNew(const std::string& file, const std::string& name, const std::string& model,
                bool ignoreLock) {
     const std::filesystem::path out = cli::pathFromUtf8(file);
@@ -289,6 +306,15 @@ int main(int argc, char** argv) {
     std::string toolLibraryFile;
     auto* check = toollib->add_subcommand("check", "Validate a tool library and list its tools");
     check->add_option("file", toolLibraryFile, "Tool library (*.ocamtools)")->required();
+    std::string toolLibraryEditFile;
+    std::string toolLibraryCommand;
+    std::string toolLibraryArgs;
+    auto* toollibEdit = toollib->add_subcommand(
+        "edit", "Run a tool-library command on a library file, and save it (see 'commands')");
+    toollibEdit->add_option("file", toolLibraryEditFile, "Tool library (*.ocamtools)")->required();
+    toollibEdit->add_option("command", toolLibraryCommand, "The command, e.g. toollib.add")
+        ->required();
+    toollibEdit->add_option("args", toolLibraryArgs, "Its arguments as a JSON object");
 
     auto* project = app.add_subcommand("project", "Project files");
     project->require_subcommand(1);
@@ -410,8 +436,8 @@ int main(int argc, char** argv) {
         ->needs(attachFlag);
 
     for (CLI::App* sub :
-         {info, toollib, check, project, projectInfoCmd, toolpathsCmd, postCmd, simulateCmd,
-          backplotCmd, commandsCmd, queryCmd, editCmd, newCmd, renderCmd, mcpCmd}) {
+         {info, toollib, check, toollibEdit, project, projectInfoCmd, toolpathsCmd, postCmd,
+          simulateCmd, backplotCmd, commandsCmd, queryCmd, editCmd, newCmd, renderCmd, mcpCmd}) {
         sub->fallthrough();
     }
 
@@ -441,6 +467,9 @@ int main(int argc, char** argv) {
         }
         if (check->parsed()) {
             return finish(cli::checkToolLibrary(cli::pathFromUtf8(toolLibraryFile)));
+        }
+        if (toollibEdit->parsed()) {
+            return runToolLibraryEdit(toolLibraryEditFile, toolLibraryCommand, toolLibraryArgs);
         }
         if (postCmd->parsed()) {
             const ocam::document::Document doc =

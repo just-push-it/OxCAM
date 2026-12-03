@@ -132,6 +132,7 @@
 #include "Appearance.hpp"
 #include "ComboLists.hpp"
 #include "CuttingPresetDialog.hpp"
+#include "DocumentProbe.hpp"
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
 #include "LatheFittingsDialog.hpp"
@@ -622,6 +623,18 @@ void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
 /// the default, left of Close in the bottom right, enabled with the library shown, and the
 /// library's own copy button is not shown. Saves the window to `png`, selects tool 1 and presses
 /// Select: the operation uses that tool then. Returns 0 when all hold, 12 otherwise.
+/// The window's last edit, made by commands (ADR-0010): Undo puts `before` back exactly and Redo
+/// the edit; false otherwise.
+bool undoesExactly(ocam::gui::MainWindow& window, const ocam::document::Project& before) {
+    const ocam::document::Project after = MainWindowProbe(window).document()->project();
+    MainWindowProbe(window).undo();
+    QApplication::processEvents();
+    const bool undone = MainWindowProbe(window).document()->project() == before;
+    MainWindowProbe(window).redo();
+    QApplication::processEvents();
+    return undone && MainWindowProbe(window).document()->project() == after;
+}
+
 int chooseToolTest(ocam::gui::MainWindow& window, const QString& png, const QString& lib) {
     int failures = 0;
     auto fail = [&](const QString& why) {
@@ -714,6 +727,7 @@ int chooseToolTest(ocam::gui::MainWindow& window, const QString& png, const QStr
         }
         QTimer::singleShot(2000, dialog, [dialog] { dialog->reject(); }); // not closed: fail below
     });
+    const ocam::document::Project beforeChoice = MainWindowProbe(window).document()->project();
     MainWindowProbe(window).chooseLibraryTool(opId);
     if (!opened) {
         fail(QStringLiteral("no tool library window opened"));
@@ -725,6 +739,9 @@ int chooseToolTest(ocam::gui::MainWindow& window, const QString& png, const QStr
         fail(QStringLiteral("the operation uses %1, not %2")
                  .arg(used ? QString::fromStdString(used->name) : QStringLiteral("no tool"),
                       QString::fromStdString(wanted->name)));
+    }
+    if (!undoesExactly(window, beforeChoice)) {
+        fail(QStringLiteral("Undo and Redo of the tool chosen do not give the projects back"));
     }
     std::printf("choose tool: %s\n", failures == 0 ? "ok" : "failed");
     std::fflush(stdout);
@@ -830,7 +847,7 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
     auto* changing = const_cast<doc::Document*>(MainWindowProbe(window).document());
     ocam::Uuid chuckId;
     ocam::Uuid hardId;
-    changing->modify("Jaws", [&](doc::Project& p) {
+    ::ocam::test::edit(*changing).modify("Jaws", [&](doc::Project& p) {
         const auto sets = testJawSets(p.workholdings.front());
         chuckId = p.workholdings.front().id;
         hardId = sets.first.id;
@@ -971,6 +988,7 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
                MainWindowProbe(window).document()->undoLabel() == before,
            "Cancel: nothing changed");
 
+    const doc::Project beforeOk = MainWindowProbe(window).document()->project();
     dialog = MainWindowProbe(window).setUpWorkholding(setup().id);
     QApplication::processEvents();
     const bool chosen =
@@ -988,6 +1006,7 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
                chuck->name == package->workholding.name &&
                MainWindowProbe(window).document()->undoLabel() == "Set up workholding",
            "OK: the set and the library's chuck, one undo step");
+    expect(undoesExactly(window, beforeOk), "Undo and Redo give the projects back exactly");
     const auto* named = window.findChild<QLabel*>(QStringLiteral("setupWorkholdingName"));
     const auto* jaws = window.findChild<QLabel*>(QStringLiteral("setupJawSetName"));
     const auto* setUp = window.findChild<QPushButton*>(QStringLiteral("setupWorkholdingNameSetUp"));
@@ -1083,7 +1102,7 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
 
     // The same machine as a vertical lathe: Z up. The view turns to it.
     auto* changing = const_cast<doc::Document*>(MainWindowProbe(window).document());
-    changing->modify("Stand it up", [&](doc::Project& p) {
+    ::ocam::test::edit(*changing).modify("Stand it up", [&](doc::Project& p) {
         ocam::machine::Machine vtl = *ocam::machine::builtinMachine(p.setups.front().machine);
         vtl.orientation = ocam::machine::MachineOrientation{ocam::machine::AxisSense::PlusZ,
                                                             ocam::machine::AxisSense::MinusX};
@@ -1105,7 +1124,7 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
           QStringLiteral("a vertical lathe's Front, Z up"));
 
     // No machine of its own: the generic mill, as before.
-    changing->modify("No machine", [&](doc::Project& p) {
+    ::ocam::test::edit(*changing).modify("No machine", [&](doc::Project& p) {
         p.machines.clear();
         p.setups.front().machine.clear();
     });
@@ -3812,7 +3831,7 @@ int main(int argc, char** argv) {
                         ocam::Uuid hardId;
                         ocam::Uuid softId;
                         doc::WorkholdingTemplate soft;
-                        changing->modify("Jaws", [&](doc::Project& p) {
+                        ::ocam::test::edit(*changing).modify("Jaws", [&](doc::Project& p) {
                             const auto sets = testJawSets(p.workholdings.front());
                             hardId = sets.first.id;
                             softId = sets.second.id;
@@ -4013,7 +4032,7 @@ int main(int argc, char** argv) {
                         // A set no setup uses leaves the project: the soft one is put back.
                         if (!MainWindowProbe(window).document()->project().findWorkholding(
                                 softId)) {
-                            changing->modify("Soft jaws", [&](doc::Project& p) {
+                            ::ocam::test::edit(*changing).modify("Soft jaws", [&](doc::Project& p) {
                                 p.workholdings.push_back(soft);
                             });
                             settle();
@@ -4634,7 +4653,7 @@ int main(int argc, char** argv) {
                         }
                         const int first = withTools[0];
                         const int second = withTools[1];
-                        changing->modify("Block", [&](doc::Project& p) {
+                        ::ocam::test::edit(*changing).modify("Block", [&](doc::Project& p) {
                             p.setups.front().turretBlocks.push_back({first, holder.fitting.id});
                         });
                         const auto settle = [] {
@@ -4848,7 +4867,7 @@ int main(int argc, char** argv) {
                             }
                         }
                         // The project changes: a block on the second station shows at once.
-                        changing->modify("Block", [&](doc::Project& p) {
+                        ::ocam::test::edit(*changing).modify("Block", [&](doc::Project& p) {
                             p.setups.front().turretBlocks.push_back({second, holder.fitting.id});
                         });
                         for (int i = 0; i < 10; ++i) {
@@ -4975,7 +4994,7 @@ int main(int argc, char** argv) {
                         doc::saveFitting(library, longNamed);
                         auto* changing =
                             const_cast<doc::Document*>(MainWindowProbe(window).document());
-                        changing->modify("Stations", [&](doc::Project& p) {
+                        ::ocam::test::edit(*changing).modify("Stations", [&](doc::Project& p) {
                             doc::Setup& st = p.setups.front();
                             ocam::machine::Machine m = doc::machineFor(p, st);
                             m.id += "-stations-test";
@@ -5278,7 +5297,7 @@ int main(int argc, char** argv) {
                         auto* changing =
                             const_cast<doc::Document*>(MainWindowProbe(window).document());
                         changing->useFitting(unit);
-                        changing->modify("Station test", [&](doc::Project& p) {
+                        ::ocam::test::edit(*changing).modify("Station test", [&](doc::Project& p) {
                             doc::Setup& st = p.setups.front();
                             ocam::machine::Machine m = doc::machineFor(p, st);
                             m.id += "-station-test";

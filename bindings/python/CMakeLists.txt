@@ -27,9 +27,19 @@ set_target_properties(_oxcam PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${OCAM_PYTHON_DIR})
 configure_file(oxcam/__init__.py ${OCAM_PYTHON_DIR}/__init__.py COPYONLY)
 
+# The type stub (_oxcam.pyi), from the command catalog: one overload per command.
+add_executable(oxcam-pyi src/stubgen.cpp)
+target_link_libraries(oxcam-pyi PRIVATE ocam::document)
+add_custom_command(TARGET _oxcam POST_BUILD
+    COMMAND $<TARGET_FILE:oxcam-pyi> ${OCAM_PYTHON_DIR}/_oxcam.pyi
+    COMMAND ${CMAKE_COMMAND} -E touch ${OCAM_PYTHON_DIR}/py.typed
+    COMMENT "Writing the Python type stub")
+add_dependencies(_oxcam oxcam-pyi)
+
 include(GNUInstallDirs)
 install(TARGETS _oxcam LIBRARY DESTINATION python/oxcam RUNTIME DESTINATION python/oxcam)
-install(FILES oxcam/__init__.py DESTINATION python/oxcam)
+install(FILES oxcam/__init__.py ${OCAM_PYTHON_DIR}/_oxcam.pyi ${OCAM_PYTHON_DIR}/py.typed
+        DESTINATION python/oxcam)
 
 if(OCAM_BUILD_TESTS)
     add_test(NAME python.bindings

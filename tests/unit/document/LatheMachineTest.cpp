@@ -4,6 +4,7 @@
 // A lathe setup on a machine with a turret, chuck, tailstock and enclosure (DL-0067): the shaft
 // fixture turned, every tool on the turret. Timings: test_document "[lathemachinebench]".
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 
@@ -40,9 +41,9 @@ namespace {
 struct ShaftOnTurret {
     explicit ShaftOnTurret(const char* machineId = "generic-lathe-turret") {
         using namespace fixtures::shaft;
-        const Uuid modelId = doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step",
-                                             cancel, progress);
-        setupId = doc.addSetup(modelId);
+        const Uuid modelId = ::ocam::test::edit(doc).importModel(
+            std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step", cancel, progress);
+        setupId = ::ocam::test::edit(doc).addSetup(modelId);
         tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
         turn.name = "Turn";
         turn.insert.noseRadius = 0.4;
@@ -50,7 +51,7 @@ struct ShaftOnTurret {
         part.name = "Part";
         part.insert.width = 3.0;
         part.insert.noseRadius = 0.1;
-        doc.modify("lathe setup", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("lathe setup", [&](Project& p) {
             Setup* s = p.findSetup(setupId);
             s->machine = machineId;
             s->originFrom.reset();
@@ -85,7 +86,7 @@ struct ShaftOnTurret {
     Uuid mount(tooling::Tool tool, int station, std::optional<Vec2> tip = std::nullopt) {
         tool.number = station;
         const Uuid id = tool.id;
-        doc.modify("mount", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("mount", [&](Project& p) {
             p.tools.tools.push_back(tool);
             TurretEntry entry;
             entry.tool = id;
@@ -97,7 +98,7 @@ struct ShaftOnTurret {
 
     /// Moves a tool used by the job to where it would hit something.
     void setTip(const Uuid& tool, const Vec2& tip) {
-        doc.modify("tip", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("tip", [&](Project& p) {
             auto& turret = p.findSetup(setupId)->turret;
             const auto it = std::find_if(turret.begin(), turret.end(),
                                          [&](const TurretEntry& e) { return e.tool == tool; });
@@ -111,7 +112,7 @@ struct ShaftOnTurret {
 
     /// A copy of the machine in the project, changed.
     void withMachine(const std::function<void(machine::Machine&)>& change) {
-        doc.modify("machine", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("machine", [&](Project& p) {
             machine::Machine m = machineFor(p, *p.findSetup(setupId));
             m.id += "-changed";
             change(m);
@@ -306,7 +307,7 @@ TEST_CASE("the tailstock comes in and stays in the way", "[document][lathe][mach
     centre.quillDiameter = 16.0;
     centre.quillLength = 200.0;
     // Facing and parting off cannot run under a tailstock; rough and finish can.
-    f.doc.modify("no facing", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("no facing", [&](Project& p) {
         auto& ops = p.findSetup(f.setupId)->operations;
         ops.erase(ops.begin());
         ops.pop_back();
@@ -351,8 +352,8 @@ TEST_CASE("the tailstock comes in and stays in the way", "[document][lathe][mach
         // As the setup has it: the quill is still 200 mm out in the setup.
         CHECK(f.doc.project().findSetup(f.setupId)->tailstock->quillLength == 200.0);
         // Within the travel, or at it: nothing.
-        f.doc.modify("in",
-                     [&](Project& p) { p.findSetup(f.setupId)->tailstock->quillLength = 100.0; });
+        ::ocam::test::edit(f.doc).modify(
+            "in", [&](Project& p) { p.findSetup(f.setupId)->tailstock->quillLength = 100.0; });
         CHECK_FALSE(quillBeyondTravel(*f.doc.project().findSetup(f.setupId), onMachine));
         // No tailstock in the setup: nothing.
         Setup without = *f.doc.project().findSetup(f.setupId);
@@ -360,8 +361,8 @@ TEST_CASE("the tailstock comes in and stays in the way", "[document][lathe][mach
         CHECK_FALSE(quillBeyondTravel(without, onMachine));
     }
     SECTION("a short quill: the disc comes to the body") {
-        f.doc.modify("short",
-                     [&](Project& p) { p.findSetup(f.setupId)->tailstock->quillLength = 40.0; });
+        ::ocam::test::edit(f.doc).modify(
+            "short", [&](Project& p) { p.findSetup(f.setupId)->tailstock->quillLength = 40.0; });
         const SetupSimulation sim = f.simulate();
         INFO(report(sim));
         CHECK(std::any_of(sim.operations.begin(), sim.operations.end(), [](const auto& op) {
@@ -415,7 +416,8 @@ TEST_CASE("a turret's load: stations, and two tools at one", "[document][lathe][
         CHECK_THAT(warned, ContainsSubstring("both at station 5"));
     }
     SECTION("moving a tool to another station is the number the program calls") {
-        f.doc.modify("station", [&](Project& p) { p.tools.tools[1].number = 9; });
+        ::ocam::test::edit(f.doc).modify("station",
+                                         [&](Project& p) { p.tools.tools[1].number = 9; });
         load = turretLoad(f.doc, *f.doc.project().findSetup(f.setupId), m);
         REQUIRE(load.stations.size() == 2);
         CHECK(load.stations[1].station == 9);
@@ -453,8 +455,8 @@ TEST_CASE("the machine's simulation in the project and the cache", "[document][l
     SECTION("a tool riding along is in the simulation's key") {
         const std::string before =
             simulationInputKey(f.doc, *f.doc.project().findSetup(f.setupId), {});
-        f.doc.modify("longer",
-                     [&](Project& p) { p.tools.findTool(drill)->mill.overallLength = 200.0; });
+        ::ocam::test::edit(f.doc).modify(
+            "longer", [&](Project& p) { p.tools.findTool(drill)->mill.overallLength = 200.0; });
         CHECK(simulationInputKey(f.doc, *f.doc.project().findSetup(f.setupId), {}) != before);
     }
 }
@@ -549,8 +551,9 @@ TEST_CASE("a setup's own chuck and steady rest on the machine", "[document][lath
         Document doc =
             Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "chuck_project.ocam");
         const Uuid id = doc.project().setups.front().id;
-        doc.modify("On the turret",
-                   [&](Project& p) { p.findSetup(id)->machine = "generic-lathe-turret"; });
+        ::ocam::test::edit(doc).modify("On the turret", [&](Project& p) {
+            p.findSetup(id)->machine = "generic-lathe-turret";
+        });
         const SetupSimulation sim = simulateSetup(doc, id, {}, cancel, progress);
         INFO(report(sim));
         REQUIRE_FALSE(sim.hasErrors());
@@ -565,7 +568,7 @@ TEST_CASE("a setup's own chuck and steady rest on the machine", "[document][lath
         CHECK(sim.operations.front().mount->wcs.translation().z() + back ==
               Approx(0.0).margin(1e-6));
         SECTION("on the machine's workholding mount: a back plate in front of the nose") {
-            doc.modify("Back plate", [&](Project& p) {
+            ::ocam::test::edit(doc).modify("Back plate", [&](Project& p) {
                 machine::Machine m = machine::genericLatheTurret();
                 m.id += "-back-plate";
                 m.lathe->workholdingMount = 45.0;
@@ -607,7 +610,7 @@ TEST_CASE("a setup's own chuck and steady rest on the machine", "[document][lath
         rest.z = -30.0;
         rest.width = 20.0;
         rest.outerDiameter = 300.0;
-        f.doc.modify("Rest", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("Rest", [&](Project& p) {
             p.findSetup(f.setupId)->steadyRest = rest;
             auto& ops = p.findSetup(f.setupId)->operations;
             ops.pop_back();
@@ -624,7 +627,7 @@ TEST_CASE("a setup's own chuck and steady rest on the machine", "[document][lath
         Document doc =
             Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "turret_live_project.ocam");
         const Uuid id = doc.project().setups.front().id;
-        doc.modify("With a sub-spindle", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("With a sub-spindle", [&](Project& p) {
             Setup* s = p.findSetup(id);
             s->machine = "generic-lathe-sub";
             SetupPlacement main;
@@ -710,7 +713,7 @@ TEST_CASE("the approach on every lathe fixture", "[.][approachsurvey]") {
           "chuck_project.ocam", "live_project.ocam", "millturn_project.ocam", "turret_project.ocam",
           "turret_tailstock_project.ocam", "turret_sub_project.ocam"}) {
         Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / file);
-        doc.modify("On the turret", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("On the turret", [&](Project& p) {
             for (Setup& s : p.setups) {
                 if (s.machine.rfind("generic-lathe", 0) == 0 ||
                     s.machine == "generic-2axis-lathe") {
@@ -824,8 +827,9 @@ TEST_CASE("a lathe's approach: along Z, then in on X, in the machine and the pro
     SECTION("a cross hole after a hole on the axis: out on X first, in both") {
         Document doc = open("live_project.ocam");
         const Uuid id = doc.project().setups.front().id;
-        doc.modify("On the turret",
-                   [&](Project& p) { p.findSetup(id)->machine = "generic-lathe-turret"; });
+        ::ocam::test::edit(doc).modify("On the turret", [&](Project& p) {
+            p.findSetup(id)->machine = "generic-lathe-turret";
+        });
         const Setup& setup = *doc.project().findSetup(id);
         const SetupSimulation sim = simulateSetup(doc, id, {}, cancel, progress);
         INFO(report(sim));
@@ -896,7 +900,7 @@ TEST_CASE("tools mount through the block on their station", "[document][lathe][m
     }
     SECTION("a block across: its seat on the station, the tip out of its mouth") {
         f.doc.useFitting(across);
-        f.doc.modify("Block", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("Block", [&](Project& p) {
             p.findSetup(f.setupId)->turretBlocks = {{1, across.fitting.id}};
         });
         const TurretStation s = station(1);
@@ -946,7 +950,7 @@ TEST_CASE("tools mount through the block on their station", "[document][lathe][m
         CHECK(low == Approx(s.tipPoint.y()).margin(1e-6));
         CHECK(high > s.tipPoint.y() + 1.0);
         SECTION("a setup's own overhang, and a tip it typed") {
-            f.doc.modify("Further out", [&](Project& p) {
+            ::ocam::test::edit(f.doc).modify("Further out", [&](Project& p) {
                 TurretEntry e;
                 e.tool = p.tools.tools[0].id;
                 e.overhang = 50.0;
@@ -966,7 +970,7 @@ TEST_CASE("tools mount through the block on their station", "[document][lathe][m
         f.doc.useFitting(across);
         const tooling::Holder holder =
             tooling::makeTurningHolder(*tooling::parseDesignation("PCLNR 2525M 12"));
-        f.doc.modify("Holder and block", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("Holder and block", [&](Project& p) {
             p.tools.holders.push_back(holder);
             p.tools.tools[0].holderId = holder.id;
             p.findSetup(f.setupId)->turretBlocks = {{1, across.fitting.id}};
@@ -999,7 +1003,7 @@ TEST_CASE("tools mount through the block on their station", "[document][lathe][m
         f.doc.useFitting(along);
         tooling::Tool drill = longDrill();
         f.mount(drill, 3);
-        f.doc.modify("Block", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("Block", [&](Project& p) {
             p.findSetup(f.setupId)->turretBlocks = {{3, along.fitting.id}};
         });
         const TurretStation s = station(3);
@@ -1029,7 +1033,7 @@ TEST_CASE("tools mount through the block on their station", "[document][lathe][m
         square.fitting.squareShank.reset();
         f.doc.useFitting(square);
         f.mount(longDrill(), 3);
-        f.doc.modify("Block", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("Block", [&](Project& p) {
             p.findSetup(f.setupId)->turretBlocks = {{3, square.fitting.id}};
         });
         const auto said = [&](std::string_view text) {
@@ -1047,7 +1051,7 @@ TEST_CASE("tools mount through the block on their station", "[document][lathe][m
     SECTION("a block or centre the machine does not take is said, and used") {
         f.doc.useFitting(across);
         f.doc.useFitting(builtinFittings()[2]);
-        f.doc.modify("Block", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("Block", [&](Project& p) {
             Setup& s = *p.findSetup(f.setupId);
             s.turretBlocks = {{1, across.fitting.id}};
             s.tailstock = LatheTailstock{};
@@ -1093,7 +1097,7 @@ TEST_CASE("tools mount through the block on their station", "[document][lathe][m
     }
     SECTION("a shank in a block for tools along is said") {
         f.doc.useFitting(along);
-        f.doc.modify("Block", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("Block", [&](Project& p) {
             p.findSetup(f.setupId)->turretBlocks = {{1, along.fitting.id}};
         });
         const TurretLoad load = turretLoad(f.doc, setup(), m);
@@ -1105,7 +1109,7 @@ TEST_CASE("tools mount through the block on their station", "[document][lathe][m
         // On station 2, next to the tool cutting, with no tool in it: near the chuck by its reach.
         machine::Machine low = m;
         f.withMachine([](machine::Machine& changed) { changed.lathe->turret.blockAlong = -140.0; });
-        f.doc.modify("Block", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("Block", [&](Project& p) {
             p.findSetup(f.setupId)->turretBlocks = {{2, across.fitting.id}};
         });
         const SetupSimulation sim = f.simulate();
@@ -1118,7 +1122,7 @@ TEST_CASE("tools mount through the block on their station", "[document][lathe][m
     }
     SECTION("a station beyond the turret") {
         f.doc.useFitting(across);
-        f.doc.modify("Block", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("Block", [&](Project& p) {
             p.findSetup(f.setupId)->turretBlocks = {{13, across.fitting.id}};
         });
         const TurretLoad load = turretLoad(f.doc, setup(), m);
@@ -1324,7 +1328,7 @@ TEST_CASE("a fitting in the project and removal", "[document][lathe][fitting]") 
     ShaftOnTurret f;
     const FittingPackage& block = builtinFittings()[0];
     f.doc.useFitting(block);
-    f.doc.modify("Block", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("Block", [&](Project& p) {
         p.findSetup(f.setupId)->turretBlocks = {{4, block.fitting.id}};
     });
     SECTION("the project keeps it, with its file") {
@@ -1340,11 +1344,12 @@ TEST_CASE("a fitting in the project and removal", "[document][lathe][fitting]") 
     SECTION("changing a block or its place changes the simulation's key") {
         const Setup& setup = *f.doc.project().findSetup(f.setupId);
         const std::string before = simulationInputKey(f.doc, setup, {});
-        f.doc.modify("Move", [&](Project& p) { p.fittings.front().overhang = 44.0; });
+        ::ocam::test::edit(f.doc).modify("Move",
+                                         [&](Project& p) { p.fittings.front().overhang = 44.0; });
         CHECK(simulationInputKey(f.doc, *f.doc.project().findSetup(f.setupId), {}) != before);
     }
     SECTION("no setup using it, it goes") {
-        f.doc.modify("Take off", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("Take off", [&](Project& p) {
             p.findSetup(f.setupId)->turretBlocks.clear();
             removeUnusedFittings(p);
         });
@@ -1404,7 +1409,7 @@ TEST_CASE("a turret whose stations stand sideways", "[document][lathe][machine][
            Vec3(t.centre.x() - t.blockRadius, 0.0, t.centre.z() + t.blockAlong))
               .norm() < 1e-9);
     f.doc.useFitting(across);
-    f.doc.modify("Block", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("Block", [&](Project& p) {
         p.findSetup(f.setupId)->turretBlocks = {{1, across.fitting.id}};
     });
     const TurretLoad load = turretLoad(f.doc, *f.doc.project().findSetup(f.setupId), m);
@@ -1452,7 +1457,7 @@ TEST_CASE("a machine check's cost", "[.][lathemachinebench]") {
         ShaftOnTurret f;
         const FittingPackage& block = builtinFittings()[0];
         f.doc.useFitting(block);
-        f.doc.modify("Blocks", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("Blocks", [&](Project& p) {
             for (int k = 1; k <= 12; ++k) {
                 p.findSetup(f.setupId)->turretBlocks.push_back({k, block.fitting.id});
             }

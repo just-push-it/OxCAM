@@ -4,6 +4,7 @@
 // Machine parts stored as STEP (DL-0037): the exact geometry is the data, meshes are derived
 // (StepBodies.hpp), and picking uses the B-rep.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 
 #include <ocam/cad/SubShape.hpp>
@@ -160,7 +161,7 @@ TEST_CASE("meshes are made from the STEP files once, in memory and on disk",
 TEST_CASE("project archives keep machine parts as STEP files", "[document][machine][step]") {
     const machine::Machine demo = loadMachineFile(demoFile());
     Document doc;
-    doc.modify("machine", [&](Project& p) { p.machines.push_back(demo); });
+    ::ocam::test::edit(doc).modify("machine", [&](Project& p) { p.machines.push_back(demo); });
     const auto path = std::filesystem::temp_directory_path() / "oxcam_test_step_machine.ocam";
     doc.save(path);
     const ArchiveContents archive = readArchive(readFileBytes(path), "test");

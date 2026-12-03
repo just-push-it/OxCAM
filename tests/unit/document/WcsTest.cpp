@@ -4,6 +4,7 @@
 // A setup's WCS from the setup page's choices (DL-0038): the part orientation, the origin from a
 // box or a picked point with an offset, kept there by Document::modify; box stock by size.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 
 #include <ocam/cad/SubShape.hpp>
@@ -105,8 +106,9 @@ TEST_CASE("the WCS origin from the stock, the part or a picked point, with an of
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid model = doc.importModel(kFixtures / "block_pocket.step", cancel, progress);
-    const Uuid id = doc.addSetup(model);
+    const Uuid model =
+        ::ocam::test::edit(doc).importModel(kFixtures / "block_pocket.step", cancel, progress);
+    const Uuid id = ::ocam::test::edit(doc).addSetup(model);
     auto setup = [&]() -> const Setup& {
         return *doc.project().findSetup(id);
     };
@@ -116,23 +118,25 @@ TEST_CASE("the WCS origin from the stock, the part or a picked point, with an of
     REQUIRE(setup().orientation);
     CHECK(near(setup().wcs.origin, Vec3(-1, -1, kHeight + 1)));
     // Kept there: a larger stock moves it.
-    doc.modify("wider", [&](Project& p) { p.findSetup(id)->stock.offsetSide = 5.0; });
+    ::ocam::test::edit(doc).modify("wider",
+                                   [&](Project& p) { p.findSetup(id)->stock.offsetSide = 5.0; });
     CHECK(near(setup().wcs.origin, Vec3(-5, -5, kHeight + 1)));
 
     // The part box's top centre, then offset along the WCS axes.
-    doc.modify("part box", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("part box", [&](Project& p) {
         WcsOrigin o;
         o.from = OriginFrom::PartBox;
         o.box = {1, 1, 2};
         p.findSetup(id)->originFrom = o;
     });
     CHECK(near(setup().wcs.origin, Vec3(kLength / 2, kWidth / 2, kHeight)));
-    doc.modify("offset", [&](Project& p) { p.findSetup(id)->originFrom->offset = Vec3(1, 2, 3); });
+    ::ocam::test::edit(doc).modify(
+        "offset", [&](Project& p) { p.findSetup(id)->originFrom->offset = Vec3(1, 2, 3); });
     CHECK(near(setup().wcs.origin, Vec3(kLength / 2 + 1, kWidth / 2 + 2, kHeight + 3)));
 
     // Turned over (Z down, X along the part's X): the box point and the offset along the new
     // axes: the top centre is now the part's bottom, the offset's Z goes down.
-    doc.modify("turn over", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("turn over", [&](Project& p) {
         Setup& s = *p.findSetup(id);
         WcsOrientation o;
         o.mode = OrientationMode::XZ;
@@ -146,7 +150,7 @@ TEST_CASE("the WCS origin from the stock, the part or a picked point, with an of
     CHECK(near(setup().wcs.origin, Vec3(kLength / 2 + 1, kWidth / 2 - 2, -3)));
 
     // A picked point: the pocket's floor (a face's centre), a corner (a vertex).
-    doc.modify("upright", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("upright", [&](Project& p) {
         Setup& s = *p.findSetup(id);
         s.orientation = WcsOrientation{};
         s.wcs.xAxis = Vec3::UnitX();
@@ -157,7 +161,7 @@ TEST_CASE("the WCS origin from the stock, the part or a picked point, with an of
                g.direction.isApprox(Vec3::UnitZ()) &&
                std::abs(g.point.z() - (kHeight - kPocketDepth)) < 1e-6;
     });
-    doc.modify("floor", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("floor", [&](Project& p) {
         WcsOrigin o;
         o.from = OriginFrom::Point;
         o.point = floor;
@@ -170,7 +174,8 @@ TEST_CASE("the WCS origin from the stock, the part or a picked point, with an of
     const ShapeRef corner = shapeOn(doc, model, cad::SubShapeType::Vertex, [&](const auto& g) {
         return near(g.point, Vec3(kLength, kWidth, kHeight));
     });
-    doc.modify("corner", [&](Project& p) { p.findSetup(id)->originFrom->point = corner; });
+    ::ocam::test::edit(doc).modify(
+        "corner", [&](Project& p) { p.findSetup(id)->originFrom->point = corner; });
     CHECK(near(setup().wcs.origin, Vec3(kLength, kWidth, kHeight)));
 
     // Saved and read back.
@@ -186,8 +191,9 @@ TEST_CASE("the WCS origin from the stock, the part or a picked point, with an of
         return s.find("pick the point") != std::string::npos;
     }));
     const Vec3 before = setup().wcs.origin;
-    doc.modify("fixture box",
-               [&](Project& p) { p.findSetup(id)->originFrom->from = OriginFrom::FixtureBox; });
+    ::ocam::test::edit(doc).modify("fixture box", [&](Project& p) {
+        p.findSetup(id)->originFrom->from = OriginFrom::FixtureBox;
+    });
     CHECK(near(setup().wcs.origin, before));
     CHECK_THROWS_WITH(resolveWcsOrigin(doc, setup()), ContainsSubstring("no fixtures"));
 }
@@ -197,8 +203,9 @@ TEST_CASE("X along a picked straight edge, Z from a picked face", "[document][wc
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid model = doc.importModel(kFixtures / "block_pocket.step", cancel, progress);
-    const Uuid id = doc.addSetup(model);
+    const Uuid model =
+        ::ocam::test::edit(doc).importModel(kFixtures / "block_pocket.step", cancel, progress);
+    const Uuid id = ::ocam::test::edit(doc).addSetup(model);
     // The block's top face, and its top edge along Y at X 0.
     const ShapeRef top = shapeOn(doc, model, cad::SubShapeType::Face, [&](const auto& g) {
         return g.kind == cad::SubShapeGeometry::Kind::Plane &&
@@ -211,7 +218,7 @@ TEST_CASE("X along a picked straight edge, Z from a picked face", "[document][wc
     });
     const Vec3 along = axisOfShape(doc, edge);
     CHECK(std::abs(along.y()) > 1.0 - 1e-9); // the edge's own direction
-    doc.modify("X along the edge", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("X along the edge", [&](Project& p) {
         Setup& s = *p.findSetup(id);
         WcsOrientation o;
         o.mode = OrientationMode::XZ;
@@ -234,14 +241,15 @@ TEST_CASE("a circle's centre, and the WCS origin at the bottom centre of the vis
     SECTION("circle") {
         using namespace fixtures::hole_plate;
         Document doc;
-        const Uuid model = doc.importModel(kFixtures / "hole_plate.step", cancel, progress);
-        const Uuid id = doc.addSetup(model);
+        const Uuid model =
+            ::ocam::test::edit(doc).importModel(kFixtures / "hole_plate.step", cancel, progress);
+        const Uuid id = ::ocam::test::edit(doc).addSetup(model);
         const ShapeRef circle = shapeOn(doc, model, cad::SubShapeType::Edge, [&](const auto& g) {
             return g.kind == cad::SubShapeGeometry::Kind::Circle &&
                    std::abs(g.radius - kThroughDiameter / 2) < 1e-6 &&
                    std::abs(g.point.z() - kThickness) < 1e-6;
         });
-        doc.modify("hole", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("hole", [&](Project& p) {
             WcsOrigin o;
             o.from = OriginFrom::Point;
             o.point = circle;
@@ -269,7 +277,8 @@ TEST_CASE("a circle's centre, and the WCS origin at the bottom centre of the vis
         // The vise moves around the part with a wider stock: the origin follows it, and the
         // vise's mount (its bottom centre) stays at WCS zero.
         const Vec3 before = setup().wcs.origin;
-        doc.modify("wider stock", [&](Project& p) { p.findSetup(id)->stock.offsetSide += 5.0; });
+        ::ocam::test::edit(doc).modify(
+            "wider stock", [&](Project& p) { p.findSetup(id)->stock.offsetSide += 5.0; });
         CHECK_FALSE(near(setup().wcs.origin, before, 1e-3));
         CHECK(near(setup().wcs.origin, bottomCentre()));
         CHECK(near(setupWorkholdingPose(doc, setup())->mount, Vec3::Zero(), 1e-6));
@@ -289,7 +298,7 @@ TEST_CASE("a circle's centre, and the WCS origin at the bottom centre of the vis
         REQUIRE(top > 0);
         const WorkholdingDatum picked =
             pickedDatum("WCS pick", jaw, jawModel, cad::SubShapeType::Face, top);
-        doc.modify("on the jaw", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("on the jaw", [&](Project& p) {
             WcsOrigin o;
             o.from = OriginFrom::Point;
             o.workholdingPoint = picked;
@@ -329,7 +338,7 @@ TEST_CASE("a circle's centre, and the WCS origin at the bottom centre of the vis
         }
         REQUIRE(across);
         const int rotation = setup().workholding->rotation;
-        doc.modify("X along the vise", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("X along the vise", [&](Project& p) {
             WcsOrientation o;
             o.mode = OrientationMode::XZ;
             o.z = AxisPick{"top", std::nullopt, wcs.zAxis, false};
@@ -357,9 +366,10 @@ TEST_CASE("box stock by size, centred on the part, nudged", "[document][wcs][sto
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid model = doc.importModel(kFixtures / "block_pocket.step", cancel, progress);
-    const Uuid id = doc.addSetup(model);
-    doc.modify("box", [&](Project& p) {
+    const Uuid model =
+        ::ocam::test::edit(doc).importModel(kFixtures / "block_pocket.step", cancel, progress);
+    const Uuid id = ::ocam::test::edit(doc).addSetup(model);
+    ::ocam::test::edit(doc).modify("box", [&](Project& p) {
         Stock& st = p.findSetup(id)->stock;
         st.kind = StockKind::Box;
         st.size = StockSize::Fixed;
@@ -370,7 +380,7 @@ TEST_CASE("box stock by size, centred on the part, nudged", "[document][wcs][sto
     CHECK(near(b.min, Vec3(-5, -5, -5)));
     CHECK(near(b.max, Vec3(105, 65, 35)));
     // Nudged: more stock on top, the part's bottom 1 mm up from the stock's.
-    doc.modify("nudge", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("nudge", [&](Project& p) {
         Stock& st = p.findSetup(id)->stock;
         st.position[0] = {StockSide::Centre, 2.0};
         st.position[2] = {StockSide::Min, 1.0};
@@ -383,7 +393,7 @@ TEST_CASE("box stock by size, centred on the part, nudged", "[document][wcs][sto
     // Saved and read back; a box of an earlier version (corners) still resolves as it was.
     const Project back = projectFromJson(toJson(doc.project()));
     CHECK(back.findSetup(id)->stock == doc.project().findSetup(id)->stock);
-    doc.modify("corners", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("corners", [&](Project& p) {
         Stock& st = p.findSetup(id)->stock;
         st.boxCorners = {Vec3(0, 0, 0), Vec3(10, 20, 30)};
     });

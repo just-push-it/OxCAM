@@ -8,6 +8,7 @@ ocam_add_test(document
         CommandsTest.cpp
         DocumentTest.cpp
         EditsTest.cpp
+        ItemCommandsTest.cpp
         FixturePostTest.cpp
         GenerateTest.cpp
         HoleSelectionTest.cpp

@@ -3,8 +3,8 @@
 //
 // The project edits of the command layer (ADR-0010 section 1; Commands.cpp registers them).
 // Each takes arguments already checked against its declaration and changes the document through
-// Document::modify and its other editing functions; Commands.cpp runs it inside one
-// Document::transaction, so it is one undo step and a refusal changes nothing.
+// Document::modify and its other editing functions (DocumentEditor); Commands.cpp runs it inside
+// one Document::transaction, so it is one undo step and a refusal changes nothing.
 
 #pragma once
 
@@ -51,6 +51,8 @@ Json setupSet(Document& doc, const Json& args);
 Json setupStock(Document& doc, const Json& args);
 Json setupRemove(Document& doc, const Json& args);
 Json setupDuplicate(Document& doc, const Json& args);
+Json setupMove(Document& doc, const Json& args);
+Json setupWorkholding(Document& doc, const Json& args);
 
 Json toolAdd(Document& doc, const Json& args);
 Json toolSet(Document& doc, const Json& args);
@@ -58,6 +60,22 @@ Json toolRemove(Document& doc, const Json& args);
 Json toolFromLibrary(Document& doc, const Json& args);
 Json presetAdd(Document& doc, const Json& args);
 Json presetSet(Document& doc, const Json& args);
+Json holderAdd(Document& doc, const Json& args);
+Json holderSet(Document& doc, const Json& args);
+Json holderRemove(Document& doc, const Json& args);
+
+Json machineAdd(Document& doc, const Json& args);
+Json machineSet(Document& doc, const Json& args);
+Json machineRemove(Document& doc, const Json& args);
+Json postAdd(Document& doc, const Json& args);
+Json postSet(Document& doc, const Json& args);
+Json postRemove(Document& doc, const Json& args);
+Json workholdingAdd(Document& doc, const Json& args);
+Json workholdingSet(Document& doc, const Json& args);
+Json workholdingRemove(Document& doc, const Json& args);
+Json fittingAdd(Document& doc, const Json& args);
+Json fittingSet(Document& doc, const Json& args);
+Json fittingRemove(Document& doc, const Json& args);
 
 Json operationAdd(Document& doc, const Json& args);
 Json operationSet(Document& doc, const Json& args);
@@ -65,6 +83,18 @@ Json operationGeometry(Document& doc, const Json& args);
 Json operationMove(Document& doc, const Json& args);
 Json operationDuplicate(Document& doc, const Json& args);
 Json operationRemove(Document& doc, const Json& args);
+
+/// A tool with `patch` (its tool-library form, no id) merged into it; refused (CommandError at
+/// `path`) when the result is not a valid tool.
+tooling::Tool patchTool(const tooling::Tool& tool, const Json& patch, std::string_view command,
+                        std::string_view path);
+/// A name argument; refused when it is blank.
+std::string checkedName(const Json& value, std::string_view command, std::string_view path);
+
+/// The tool-library commands (on a library in memory; Commands.cpp loads and saves the file).
+Json toollibAdd(tooling::ToolLibrary& lib, const Json& args);
+Json toollibSet(tooling::ToolLibrary& lib, const Json& args);
+Json toollibRemove(tooling::ToolLibrary& lib, const Json& args);
 
 /// A tool as the commands show it: its tool-library form (the "tools" items of an
 /// oxcam.toollib file, in mm: speeds in m/min, feeds in mm/min, angles in degrees), presets

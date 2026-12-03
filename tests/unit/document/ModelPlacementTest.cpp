@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 
 #include <ocam/cad/Features.hpp>
@@ -144,8 +145,8 @@ TEST_CASE("models align on their exact faces and keep the placement", "[document
     NullProgress progress;
     Document doc;
     const auto file = std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step";
-    const Uuid part = doc.importModel(file, cancel, progress);
-    const Uuid other = doc.importModel(file, cancel, progress);
+    const Uuid part = ::ocam::test::edit(doc).importModel(file, cancel, progress);
+    const Uuid other = ::ocam::test::edit(doc).importModel(file, cancel, progress);
     auto face = [&](const Uuid& id, double height) {
         const cad::Model& model = *doc.model(id);
         ShapeRef ref;
@@ -159,7 +160,7 @@ TEST_CASE("models align on their exact faces and keep the placement", "[document
         return ref;
     };
     // The other model lies somewhere on its side.
-    doc.modify("move", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("move", [&](Project& p) {
         for (ModelEntry& m : p.models) {
             if (m.id == other) {
                 m.placement = Frame{{200, -50, 13}, Vec3::UnitX(), Vec3::UnitY()};
@@ -168,7 +169,7 @@ TEST_CASE("models align on their exact faces and keep the placement", "[document
     });
     // Its bottom face onto the part's top, 3 mm up.
     const Frame aligned = alignModel(doc, face(other, 0.0), face(part, kHeight), 3.0);
-    doc.modify("align", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("align", [&](Project& p) {
         for (ModelEntry& m : p.models) {
             if (m.id == other) {
                 m.placement = aligned;

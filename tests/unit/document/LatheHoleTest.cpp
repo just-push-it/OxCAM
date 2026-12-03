@@ -3,6 +3,7 @@
 //
 // Drilling, tapping and reaming on a lathe's spindle axis (DL-0043).
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "HolesThatFit.hpp"
 #include "TestProject.hpp"
@@ -42,10 +43,10 @@ namespace {
 struct LatheFixture {
     LatheFixture(const char* file, double front, std::vector<tooling::Tool> tools,
                  double back = 0.0) {
-        const Uuid modelId =
-            doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / file, cancel, progress);
-        setupId = doc.addSetup(modelId);
-        doc.modify("lathe", [&](Project& p) {
+        const Uuid modelId = ::ocam::test::edit(doc).importModel(
+            std::filesystem::path(OCAM_FIXTURE_DIR) / file, cancel, progress);
+        setupId = ::ocam::test::edit(doc).addSetup(modelId);
+        ::ocam::test::edit(doc).modify("lathe", [&](Project& p) {
             Setup* s = p.findSetup(setupId);
             s->machine = "generic-2axis-lathe";
             s->originFrom.reset();
@@ -72,13 +73,14 @@ struct LatheFixture {
         op.presetOverrides = overrides;
         op.heights = defaultHeights(op);
         const Uuid id = op.id;
-        doc.modify("add", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
+        ::ocam::test::edit(doc).modify(
+            "add", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
         return id;
     }
     /// A hole operation going `depth` below the hole's top (on a lathe, the part's front).
     Uuid addDeep(const char* type, std::size_t tool, double depth, Json params = Json::object()) {
         const Uuid id = add(type, tool, std::move(params));
-        doc.modify("depth", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("depth", [&](Project& p) {
             p.findOperation(id)->heights.bottom = document::testing::belowHoleTop(depth);
         });
         return id;
@@ -173,8 +175,8 @@ TEST_CASE("a drill on a lathe goes as deep as the part lets it", "[document][lat
         const double tip = tipLength(f.doc.project().tools.tools[0]);
         const Uuid full = f.addDeep("drill", 0, 10.0);
         CHECK(f.bottom(full) == Approx(-10.0 - tip));
-        f.doc.modify("tip",
-                     [&](Project& p) { p.findOperation(full)->parameters["depth_mode"] = "tip"; });
+        ::ocam::test::edit(f.doc).modify(
+            "tip", [&](Project& p) { p.findOperation(full)->parameters["depth_mode"] = "tip"; });
         CHECK(f.bottom(full) == Approx(-10.0));
     }
     SECTION("a hole already drilled there is nothing to do") {
@@ -241,7 +243,7 @@ TEST_CASE("what a lathe cannot do on its axis is refused", "[document][lathe][ho
     }
     SECTION("selected faces") {
         const Uuid id = f.add("drill", 0);
-        f.doc.modify("faces", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("faces", [&](Project& p) {
             Operation* o = p.findOperation(id);
             ShapeRef ref;
             ref.modelId = *p.findSetup(f.setupId)->modelId;
@@ -278,7 +280,8 @@ TEST_CASE("tapping and reaming need a hole first", "[document][lathe][holes]") {
     }
     SECTION("a disabled drill does not count") {
         const Uuid first = f.add("drill", 0);
-        f.doc.modify("off", [&](Project& p) { p.findOperation(first)->enabled = false; });
+        ::ocam::test::edit(f.doc).modify(
+            "off", [&](Project& p) { p.findOperation(first)->enabled = false; });
         CHECK_THROWS_WITH(f.generate(f.add("tap", 1)), ContainsSubstring("drill the hole first"));
     }
     SECTION("after the drill they run, to the depth asked for") {
@@ -320,7 +323,8 @@ TEST_CASE("tapping and reaming need a hole first", "[document][lathe][holes]") {
         f.add("drill", 0);
         const Uuid thread = f.addDeep("tap", 1, 15.0);
         const Uuid tapId = *f.doc.project().findOperation(thread)->toolId;
-        f.doc.modify("left", [&](Project& p) { p.tools.findTool(tapId)->mill.leftHand = true; });
+        ::ocam::test::edit(f.doc).modify(
+            "left", [&](Project& p) { p.tools.findTool(tapId)->mill.leftHand = true; });
         CHECK(f.generate(thread).cycles[0].type == toolpath::CycleType::TapLeft);
         const machine::Machine& machine =
             machineFor(f.doc.project(), *f.doc.project().findSetup(f.setupId));
@@ -420,7 +424,7 @@ TEST_CASE("a part bored from solid bar comes out to size", "[document][lathe][ho
         const auto before = f.generate(inside);
         const std::string key =
             toolpathInputKey(f.doc, *f.doc.project().findSetup(f.setupId), f.op(inside));
-        f.doc.modify("wider", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("wider", [&](Project& p) {
             tooling::Tool& t = p.tools.tools[1];
             t.mill.diameter = 12.0;
             t.mill.shankDiameter = 12.0;
@@ -432,7 +436,7 @@ TEST_CASE("a part bored from solid bar comes out to size", "[document][lathe][ho
 
         const std::string again =
             toolpathInputKey(f.doc, *f.doc.project().findSetup(f.setupId), f.op(inside));
-        f.doc.modify("rename", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("rename", [&](Project& p) {
             p.findSetup(f.setupId)->operations.front().parameters["stock_to_leave"] = 0.1;
         });
         CHECK(toolpathInputKey(f.doc, *f.doc.project().findSetup(f.setupId), f.op(inside)) ==
@@ -448,7 +452,7 @@ TEST_CASE("a boring bar has to fit the bore", "[document][lathe][holes][holder]"
     const Uuid inside =
         f.add("turn_rough", 2, Json{{"side", "inside"}}, document::testing::stepDown(1.0));
     const auto holdIn = [&](const char* code) {
-        f.doc.modify("holder", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("holder", [&](Project& p) {
             tooling::Holder holder = tooling::makeTurningHolder(*tooling::parseDesignation(code));
             tooling::fitToHolder(p.tools.tools[2], holder);
             p.tools.tools[2].holderId = holder.id;
@@ -486,7 +490,8 @@ TEST_CASE("a solid boring bar", "[document][lathe][solid]") {
         return f.add("turn_rough", 1, Json{{"side", "inside"}}, document::testing::stepDown(ap));
     };
     const auto setBar = [&](const auto& change) {
-        f.doc.modify("bar", [&](Project& p) { change(*p.tools.tools[1].solid); });
+        ::ocam::test::edit(f.doc).modify("bar",
+                                         [&](Project& p) { change(*p.tools.tools[1].solid); });
     };
     SECTION("it runs, with no holder, and comes out to size") {
         const Uuid id = rough();
@@ -549,7 +554,7 @@ TEST_CASE("a through drill stops at the chuck", "[document][lathe][holes]") {
     op.presetId = t.presets.front().id;
     op.heights = defaultHeights(op);
     op.heights.bottom = document::testing::belowHoleTop(200.0);
-    doc.modify("a drill", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("a drill", [&](Project& p) {
         tooling::Tool longer = t;
         longer.mill.fluteLength = 250.0;
         longer.mill.overallLength = 300.0;
@@ -735,7 +740,7 @@ TEST_CASE("a thread goes on with the stock to the next setup", "[document][lathe
     REQUIRE(doc.project().setups.size() == 2);
     tooling::Tool thread = tooling::makeDefaultTool(tooling::ToolType::ThreadingInsert, 7);
     thread.insert.threadPitch = 1.5;
-    doc.modify("thread", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("thread", [&](Project& p) {
         p.tools.tools.push_back(thread);
         Operation op;
         op.name = "Thread";
@@ -769,10 +774,11 @@ struct LiveFixture {
         return generateToolpath(doc, setup(), setup().operations[k], cancel, progress);
     }
     void machine(const char* id) {
-        doc.modify("machine", [&](Project& p) { p.setups.front().machine = id; });
+        ::ocam::test::edit(doc).modify("machine",
+                                       [&](Project& p) { p.setups.front().machine = id; });
     }
     void live(std::size_t k, bool value) {
-        doc.modify("live tool", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("live tool", [&](Project& p) {
             p.setups.front().operations[k].parameters["live_tool"] = value;
         });
     }
@@ -811,7 +817,7 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
     }
     SECTION("the choice is the operation's: nothing makes it") {
         // Set to the spindle, a hole off the axis is refused, naming the setting.
-        f.doc.modify("faces", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("faces", [&](Project& p) {
             Operation& op = p.setups.front().operations[kCross];
             op.orientation.reset();
             op.geometry = {ShapeRef{}};
@@ -838,7 +844,7 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
     }
     SECTION("what a turret cannot reach") {
         const auto tilted = [&](const Vec3& z) {
-            f.doc.modify("tilt", [&](Project& p) {
+            ::ocam::test::edit(f.doc).modify("tilt", [&](Project& p) {
                 ToolOrientation o;
                 o.frame.zAxis = z;
                 o.frame.xAxis = Vec3::UnitY();
@@ -853,7 +859,7 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
     SECTION("a live tool taps") {
         tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 8, 7.0);
         tap.mill.threadPitch = 1.0;
-        f.doc.modify("tap", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("tap", [&](Project& p) {
             p.tools.tools.push_back(tap);
             Operation op;
             op.name = "Tap";
@@ -868,7 +874,7 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
         REQUIRE_FALSE(f.setup().operations[5].geometry.empty());
         CHECK_NOTHROW(f.generate(5));
         SECTION("with no hole to go into it is refused, naming the place") {
-            f.doc.modify("no drill", [&](Project& p) {
+            ::ocam::test::edit(f.doc).modify("no drill", [&](Project& p) {
                 p.setups.front().operations[kBolts].enabled = false;
                 p.setups.front().operations[kCross].enabled = false;
                 p.setups.front().operations[kOffset].enabled = false;
@@ -885,7 +891,7 @@ TEST_CASE("the spindle drills on its axis; a live tool only the holes selected",
     centre.mill.shankDiameter = 10.0;
     centre.presets = {tooling::defaultPreset(centre)};
     const auto onAxis = [&](LiveFixture& g, bool live) {
-        g.doc.modify("hole", [&](Project& p) {
+        ::ocam::test::edit(g.doc).modify("hole", [&](Project& p) {
             p.tools.tools.push_back(centre);
             Operation op;
             op.name = "On the axis";
@@ -933,7 +939,7 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
         machine::Machine fast = machine::genericLatheLiveY();
         fast.id = "slow-live";
         fast.liveMaxSpindle = 100.0 / 60.0;
-        f.doc.modify("machine", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("machine", [&](Project& p) {
             p.machines.push_back(fast);
             p.setups.front().machine = fast.id;
         });
@@ -967,7 +973,7 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
         CHECK_FALSE(differs.has_value());
     }
     SECTION("a tap goes on the control's own cycle") {
-        f.doc.modify("taps", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("taps", [&](Project& p) {
             for (const std::size_t from : {std::size_t{2}, std::size_t{3}}) {
                 // Each fits its tap drill hole, Ø6 and Ø8.
                 tooling::Tool tap = tooling::makeDefaultTool(
@@ -1005,7 +1011,7 @@ TEST_CASE("a live tool's speed and the program", "[document][lathe][live]") {
         CHECK_FALSE(differs.has_value());
 
         // Left-hand taps: the tool says so, the same speed, Haas's reverse cycles.
-        f.doc.modify("left hand", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("left hand", [&](Project& p) {
             for (std::size_t k = 5; k < 7; ++k) {
                 p.tools.findTool(*p.setups.front().operations[k].toolId)->mill.leftHand = true;
             }

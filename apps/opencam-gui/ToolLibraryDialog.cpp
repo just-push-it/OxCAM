@@ -10,6 +10,7 @@
 #include "Units.hpp"
 
 #include <ocam/cad/Model.hpp>
+#include <ocam/document/Commands.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 
@@ -1313,7 +1314,8 @@ bool ToolLibraryDialog::saveFile(bool askForPath) {
         if (libraryName_) {
             lib_.name = libraryName_->text().trimmed().toStdString();
         }
-        tooling::saveToolLibrary(lib_, *target);
+        // As the tool-library commands that make it (ADR-0010).
+        document::commands::saveLibraryChange(*target, lib_);
         saved_ = lib_;
         setFile(target);
         return true;

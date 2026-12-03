@@ -4,6 +4,7 @@
 // Hole operations machine only the holes selected (#19): nothing selected is refused, and
 // picking one hole can add every hole of its size, on its Z level or any.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 
@@ -41,11 +42,12 @@ struct Fixture {
 
     Fixture(const char* step, tooling::Tool tool) {
         tool = testing::withPreset(std::move(tool));
-        modelId = doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / step, cancel, progress);
-        setupId = doc.addSetup(modelId);
+        modelId = ::ocam::test::edit(doc).importModel(
+            std::filesystem::path(OCAM_FIXTURE_DIR) / step, cancel, progress);
+        setupId = ::ocam::test::edit(doc).addSetup(modelId);
         toolId = tool.id;
         presetId = tool.presets.front().id;
-        doc.modify("tool", [&](Project& p) { p.tools.tools.push_back(tool); });
+        ::ocam::test::edit(doc).modify("tool", [&](Project& p) { p.tools.tools.push_back(tool); });
     }
 
     const Setup& setup() const { return *doc.project().findSetup(setupId); }
@@ -60,7 +62,8 @@ struct Fixture {
         op.presetId = presetId;
         op.geometry = std::move(geometry);
         op.parameters = std::move(params);
-        doc.modify("op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
+        ::ocam::test::edit(doc).modify(
+            "op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
         return op.id;
     }
 
@@ -127,7 +130,7 @@ TEST_CASE("a hole operation with nothing selected is refused", "[document][gener
         tap.mill.threadPitch = 1.5;
         Fixture f("hole_plate.step", tap);
         CHECK_THROWS_WITH(f.generate(f.addOperation("tap")), kNoHoles);
-        f.doc.modify("thread mill", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("thread mill", [&](Project& p) {
             tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::ThreadMill, 2, 6.0);
             mill.mill.threadPitch = 1.5;
             p.tools.tools.push_back(testing::withPreset(mill));
@@ -135,7 +138,7 @@ TEST_CASE("a hole operation with nothing selected is refused", "[document][gener
             p.tools.tools.push_back(testing::withPreset(reamer));
         });
         const auto use = [&](const Uuid& op, std::size_t tool) {
-            f.doc.modify("tool", [&](Project& p) {
+            ::ocam::test::edit(f.doc).modify("tool", [&](Project& p) {
                 p.findOperation(op)->toolId = p.tools.tools[tool].id;
                 p.findOperation(op)->presetId = p.tools.tools[tool].presets.front().id;
             });

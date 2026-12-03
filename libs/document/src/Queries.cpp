@@ -201,8 +201,21 @@ Json subShapes(const Document& doc, const Json& args, cad::SubShapeType type,
         double distance = 0.0;
     };
     std::vector<Found> found;
+    // The edges of one face (on_face): the face-to-edge query.
+    std::optional<std::vector<int>> onFace;
+    if (args.contains("on_face")) {
+        const ResolvedGeometry face =
+            resolveGeometryId(doc, args.at("on_face").get<std::string>(), command, "/on_face");
+        if (face.kind != GeometryKind::Face || face.model->id != entry.id) {
+            refuse(command, "/on_face", fmt::format("on_face is a face of {}", entry.name));
+        }
+        onFace = cad::faceEdges(model, face.index);
+    }
     const int count = cad::subShapeCount(model, type);
     for (int i = 1; i <= count; ++i) {
+        if (onFace && std::find(onFace->begin(), onFace->end(), i) == onFace->end()) {
+            continue;
+        }
         const cad::SubShapeGeometry g = cad::subShapeGeometry(model, type, i);
         const std::string_view kind = surfaceKind(g.kind);
         if (!wantKind.empty() && kind != wantKind) {

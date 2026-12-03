@@ -2184,4 +2184,27 @@ void removeUnusedWorkholdings(Project& project) {
     });
 }
 
+void useWorkholdingTemplate(Project& project, const WorkholdingTemplate& w, const Uuid& setupId) {
+    auto it = std::find_if(project.workholdings.begin(), project.workholdings.end(),
+                           [&](const WorkholdingTemplate& t) { return t.id == w.id; });
+    if (it != project.workholdings.end()) {
+        *it = w;
+    } else {
+        project.workholdings.push_back(w);
+    }
+    Setup& s = *project.findSetup(setupId);
+    SetupWorkholding placement = s.workholding.value_or(SetupWorkholding{});
+    if (w.jawSet) {
+        if (placement.jawSet != w.id) {
+            placement.jawOption.clear(); // another set's ways and steps are its own
+            placement.step.clear();
+        }
+        placement.jawSet = w.id; // on the setup's chuck (DL-0069)
+    } else {
+        placement.templateId = w.id;
+    }
+    s.workholding = placement;
+    removeUnusedWorkholdings(project);
+}
+
 } // namespace ocam::document

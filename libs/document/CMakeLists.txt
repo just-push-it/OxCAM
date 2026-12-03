@@ -14,6 +14,7 @@ ocam_add_library(document
         src/HoleSelection.cpp
         src/LatheFitting.cpp
         src/LatheMachine.cpp
+        src/LibraryEdits.cpp
         src/MachineImport.cpp
         src/ModelPlacement.cpp
         src/PostSetup.cpp
@@ -23,6 +24,7 @@ ocam_add_library(document
         src/ProjectIo.cpp
         src/Queries.cpp
         src/Edits.cpp
+        src/ItemEdits.cpp
         src/Resolve.cpp
         src/Simulate.cpp
         src/SimulationCache.cpp

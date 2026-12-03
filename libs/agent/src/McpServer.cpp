@@ -123,6 +123,13 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
           arg("ignore_lock", T::Boolean, false,
               "Write even though another OxCAM holds the file's lock (one that crashed on "
               "another computer). Default false.")});
+    tool("toollib_edit",
+         "Runs a tool-library command (toollib.new, toollib.add, toollib.set, toollib.remove: see "
+         "describe_command) on a tool library file (*.ocamtools), outside any project, and saves "
+         "the file. A refusal changes nothing.",
+         {arg("path", T::String, true, "The tool library file."),
+          arg("command", T::String, true, "The command, e.g. toollib.add."),
+          arg("args", T::Object, false, "Its arguments (see describe_command).")});
     tool("generate",
          "Generates the toolpaths of every enabled operation, or of one setup or operation: "
          "moves, lengths, times, warnings and errors per operation. Reports progress and can be "
@@ -642,6 +649,12 @@ struct McpServer::State : std::enable_shared_from_this<State> {
                 documents.insert(std::move(node));
             }
             return okEnvelope(std::move(result));
+        }
+        if (name == "toollib_edit") {
+            const std::string text = args.at("path").get<std::string>();
+            return okEnvelope(cmd::runLibrary(
+                std::filesystem::path(std::u8string(text.begin(), text.end())),
+                args.at("command").get<std::string>(), args.value("args", Json::object())));
         }
         if (name == "list_commands") {
             return okEnvelope(cmd::catalogJson());

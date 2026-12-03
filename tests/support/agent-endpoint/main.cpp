@@ -15,6 +15,7 @@
 // oxcam-agent-endpoint-check --sleep: waits two minutes; the check uses it as another process.
 
 #include "AgentLink.hpp"
+#include "DocumentProbe.hpp"
 #include "probes/Probes.hpp"
 
 #include <ocam/agent/Endpoint.hpp>
@@ -335,7 +336,9 @@ int main(int argc, char** argv) {
         const std::string label = stubA->document().undoLabel();
         check(edited && label == "Agent: Edit operation",
               "an edit is an \"Agent:\" step: " + label);
-        stubA->document().modify("User step", [](document::Project& pr) { pr.name += " 2"; });
+        ::ocam::test::edit(stubA->document()).modify("User step", [](document::Project& pr) {
+            pr.name += " 2";
+        });
         a.send(Agent::call(8, "undo", Json::object()));
         const Json usersStep = a.answer(8);
         check(errorCode(usersStep) == "InvalidArgument" &&

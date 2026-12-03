@@ -131,6 +131,9 @@ public:
     void setSimulationMode(bool on);
     /// Renames the first operation of the first setup as the user's own undo step.
     void renameFirstOperation(const std::string& name);
+    /// Edit > Undo and Edit > Redo.
+    void undo();
+    void redo();
 
 private:
     MainWindow& w_;

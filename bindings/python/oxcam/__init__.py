@@ -17,6 +17,9 @@
     program = doc.nc_program()                   # what a post receives, as a dict
     png = doc.render(view="top", path="part.png")  # a picture of the 3D view, as PNG bytes
 
+    lib = oxcam.ToolLibrary.new("shop.ocamtools", name="Shop")   # or ToolLibrary.open(path)
+    lib.edit("toollib.add", type="flat_end_mill", diameter=6)    # saved with each edit
+
 Results are plain dicts and lists in the shapes of OxCAM's JSON formats.
 """
 
@@ -35,6 +38,7 @@ from ._oxcam import (  # noqa: E402
     Document,
     Error,
     RenderUnavailable,
+    ToolLibrary,
     __version__,
     backplot,
     builtin_posts,
@@ -47,6 +51,7 @@ __all__ = [
     "Document",
     "Error",
     "RenderUnavailable",
+    "ToolLibrary",
     "__version__",
     "backplot",
     "builtin_posts",

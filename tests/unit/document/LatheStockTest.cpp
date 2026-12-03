@@ -4,6 +4,7 @@
 // A lathe setup taking its stock from an earlier setup (DL-0044), on flip_project.ocam: a spool
 // turned from its front, then flipped and turned from its back.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 
 #include <ocam/document/Generate.hpp>
@@ -115,12 +116,13 @@ TEST_CASE("what cannot be carried to a lathe setup is refused", "[document][lath
             ContainsSubstring(text));
     };
     SECTION("stock a mill cut") {
-        f.doc.modify("mill", [&](Project& p) { p.setups.front().machine = "generic-3axis-vmc"; });
+        ::ocam::test::edit(f.doc).modify(
+            "mill", [&](Project& p) { p.setups.front().machine = "generic-3axis-vmc"; });
         refused("which is not on a lathe");
     }
     SECTION("a mill further up the chain") {
         const Uuid firstId = f.first().id;
-        f.doc.modify("chain", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("chain", [&](Project& p) {
             Setup middle = p.setups.back();
             middle.id = Uuid::generate();
             middle.name = "Middle";
@@ -134,11 +136,13 @@ TEST_CASE("what cannot be carried to a lathe setup is refused", "[document][lath
         refused("'First side', which is not on a lathe");
     }
     SECTION("another spindle axis") {
-        f.doc.modify("off axis", [&](Project& p) { p.setups.back().wcs.origin.x() = 5.0; });
+        ::ocam::test::edit(f.doc).modify("off axis",
+                                         [&](Project& p) { p.setups.back().wcs.origin.x() = 5.0; });
         refused("spindle axis");
     }
     SECTION("no earlier setup") {
-        f.doc.modify("none", [&](Project& p) { p.setups.back().stock.sourceSetup.reset(); });
+        ::ocam::test::edit(f.doc).modify(
+            "none", [&](Project& p) { p.setups.back().stock.sourceSetup.reset(); });
         CHECK_THROWS_WITH(latheGeometry(f.doc, f.second(), f.cancel),
                           ContainsSubstring("choose one"));
     }
@@ -147,7 +151,8 @@ TEST_CASE("what cannot be carried to a lathe setup is refused", "[document][lath
 TEST_CASE("the stock carried over a lathe setup", "[document][lathe][flip]") {
     Flip f;
     SECTION("an earlier operation that fails is warned of") {
-        f.doc.modify("no tool", [&](Project& p) { p.setups.front().operations[1].toolId.reset(); });
+        ::ocam::test::edit(f.doc).modify(
+            "no tool", [&](Project& p) { p.setups.front().operations[1].toolId.reset(); });
         const LatheGeometry g = latheGeometry(f.doc, f.second(), f.cancel);
         REQUIRE(g.warnings.size() == 1);
         CHECK_THAT(g.warnings.front(), ContainsSubstring("leaves out 'turn_rough'"));
@@ -158,14 +163,14 @@ TEST_CASE("the stock carried over a lathe setup", "[document][lathe][flip]") {
     }
     SECTION("a change in the first side reaches the second side's toolpaths") {
         const std::string key = toolpathInputKey(f.doc, f.second(), f.second().operations[1]);
-        f.doc.modify("stock", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("stock", [&](Project& p) {
             p.setups.front().operations[1].presetOverrides.axialDepth = 1.0;
         });
         CHECK(toolpathInputKey(f.doc, f.second(), f.second().operations[1]) != key);
     }
     SECTION("the same way round, it is the same stock") {
         const auto left = f.simulate(f.first()).operations.back().latheAfter->volume();
-        f.doc.modify("same way", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("same way", [&](Project& p) {
             Setup& two = p.setups.back();
             two.wcs = p.setups.front().wcs;
             two.operations.clear();
@@ -179,7 +184,7 @@ TEST_CASE("the stock carried over a lathe setup", "[document][lathe][flip]") {
         parting.insert.width = 3.0;
         parting.insert.noseRadius = 0.1;
         parting.presets = {tooling::defaultPreset(parting)};
-        f.doc.modify("part off", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("part off", [&](Project& p) {
             p.tools.tools.push_back(parting);
             p.setups.front().stock.offsetBottom = 10.0;
             Operation off;
@@ -203,7 +208,7 @@ TEST_CASE("the stock carried over a lathe setup", "[document][lathe][flip]") {
         Document chucked =
             Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "chuck_project.ocam");
         const Setup firstSetup = chucked.project().setups.front();
-        chucked.modify("second side", [&](Project& p) {
+        ::ocam::test::edit(chucked).modify("second side", [&](Project& p) {
             Setup two = firstSetup;
             two.id = Uuid::generate();
             two.name = "Second side";
@@ -216,7 +221,7 @@ TEST_CASE("the stock carried over a lathe setup", "[document][lathe][flip]") {
         REQUIRE(bar);
         // The same way round: the bar's back end, still whole, is in the jaws. Flipped, its turned
         // front end is.
-        chucked.modify("flip", [&](Project& p) {
+        ::ocam::test::edit(chucked).modify("flip", [&](Project& p) {
             Setup& two = p.setups.back();
             const Vec3 back = two.wcs.origin - 80.0 * two.wcs.zAxis;
             two.wcs.origin = back;
@@ -300,7 +305,8 @@ TEST_CASE("an inside groove needs a bore, and only a grooving insert cuts in a f
     CancelToken cancel;
     NullProgress progress;
     Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "grooved_project.ocam");
-    doc.modify("solid bar", [&](Project& p) { p.setups.front().stock.kind = StockKind::Cylinder; });
+    ::ocam::test::edit(doc).modify(
+        "solid bar", [&](Project& p) { p.setups.front().stock.kind = StockKind::Cylinder; });
     const Setup& setup = doc.project().setups.front();
     CHECK_THROWS_WITH(generateToolpath(doc, setup, setup.operations[4], cancel, progress),
                       ContainsSubstring("needs a bore"));
@@ -367,7 +373,7 @@ TEST_CASE("roughing across Z and turning a Z range", "[document][lathe][range]")
         CHECK_FALSE(sim.comparison->hasGouges());
     }
     SECTION("a range behind stock that is still there is refused") {
-        doc.modify("behind the flange", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("behind the flange", [&](Project& p) {
             Operation& o = p.setups.front().operations[1];
             o.parameters["pattern"] = "along";
             o.parameters["z_front"] = -kEndLength - kFlangeLength;
@@ -376,13 +382,14 @@ TEST_CASE("roughing across Z and turning a Z range", "[document][lathe][range]")
         CHECK_THROWS_WITH(generate(1), ContainsSubstring("where the tool comes from"));
     }
     SECTION("nonsense is refused") {
-        doc.modify("backwards",
-                   [&](Project& p) { p.setups.front().operations[1].parameters["z_back"] = 5.0; });
+        ::ocam::test::edit(doc).modify("backwards", [&](Project& p) {
+            p.setups.front().operations[1].parameters["z_back"] = 5.0;
+        });
         CHECK_THROWS_WITH(generate(1), ContainsSubstring("must be in front of its back"));
     }
     SECTION("a change earlier reaches a ranged operation") {
         const std::string key = toolpathInputKey(doc, setup(), setup().operations[2]);
-        doc.modify("earlier", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("earlier", [&](Project& p) {
             p.setups.front().operations[1].presetOverrides.axialDepth = 1.0;
         });
         CHECK(toolpathInputKey(doc, setup(), setup().operations[2]) != key);
@@ -438,13 +445,13 @@ TEST_CASE("back turning with a left-hand tool", "[document][lathe][backturn]") {
                   .epsilon(0.02));
     }
     SECTION("the hand and the direction have to agree") {
-        doc.modify("right away", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("right away", [&](Project& p) {
             Operation& o = p.setups.front().operations[3];
             o.toolId = p.tools.tools[0].id;
             o.presetId = p.tools.tools[0].presets.front().id;
         });
         CHECK_THROWS_WITH(generate(3), ContainsSubstring("is right-hand"));
-        doc.modify("left towards", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("left towards", [&](Project& p) {
             Operation& o = p.setups.front().operations[1];
             o.toolId = p.tools.tools[1].id;
             o.presetId = p.tools.tools[1].presets.front().id;
@@ -454,7 +461,7 @@ TEST_CASE("back turning with a left-hand tool", "[document][lathe][backturn]") {
     SECTION("an ISO left-hand holder and its insert run the same way") {
         tooling::Holder holder =
             tooling::makeTurningHolder(*tooling::parseDesignation("PCLNL 2525M 12"));
-        doc.modify("holder", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("holder", [&](Project& p) {
             tooling::fitToHolder(p.tools.tools[1], holder);
             p.tools.tools[1].holderId = holder.id;
             p.tools.holders = {holder};
@@ -462,7 +469,7 @@ TEST_CASE("back turning with a left-hand tool", "[document][lathe][backturn]") {
         CHECK_NOTHROW(generate(4));
     }
     SECTION("from behind with stock still there, it is refused") {
-        doc.modify("deeper", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("deeper", [&](Project& p) {
             p.setups.front().operations[3].parameters["z_back"] = -kLength + 10.0;
         });
         CHECK_THROWS_WITH(generate(3), ContainsSubstring("where the tool comes from"));
@@ -477,7 +484,7 @@ TEST_CASE("nose compensation in the control", "[document][lathe][noseComp]") {
     const auto finish = [&]() -> const Operation& {
         return doc.project().findSetup(id)->operations[2];
     };
-    doc.modify("in control", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("in control", [&](Project& p) {
         p.setups.front().operations[2].parameters["compensation"] = "control";
     });
     const Setup& setup = *doc.project().findSetup(id);
@@ -531,7 +538,8 @@ TEST_CASE("nose compensation in the control", "[document][lathe][noseComp]") {
         CHECK_FALSE(sim.comparison->hasGouges());
     }
     SECTION("the tool's tip orientation has to fit the cut") {
-        doc.modify("tip", [&](Project& p) { p.tools.tools[0].insert.orientation = 2; });
+        ::ocam::test::edit(doc).modify(
+            "tip", [&](Project& p) { p.tools.tools[0].insert.orientation = 2; });
         CHECK_THROWS_WITH(
             generateToolpath(doc, *doc.project().findSetup(id), finish(), cancel, progress),
             ContainsSubstring("tip orientation 3"));
@@ -563,18 +571,19 @@ TEST_CASE("a tailstock and a steady rest are kept clear of", "[document][lathe][
         CHECK(sim.comparison->maxGouge < 6.0);
     }
     SECTION("facing into the centre is refused") {
-        doc.modify("face", [&](Project& p) { p.setups.back().operations[0].type = "turn_face"; });
+        ::ocam::test::edit(doc).modify(
+            "face", [&](Project& p) { p.setups.back().operations[0].type = "turn_face"; });
         CHECK_THROWS_WITH(generate(0), ContainsSubstring("Tailstock"));
     }
     SECTION("a quill the tool cannot pass is refused") {
-        doc.modify("quill", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("quill", [&](Project& p) {
             p.setups.back().tailstock->tipZ = -12.0;
             p.setups.back().tailstock->quillDiameter = 200.0;
         });
         CHECK_THROWS_WITH(generate(0), ContainsSubstring("Tailstock"));
     }
     SECTION("passes stop in front of a steady rest, which closes on the stock") {
-        doc.modify("steady", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("steady", [&](Project& p) {
             p.setups.back().steadyRest = LatheSteadyRest{};
             p.setups.back().steadyRest->z = -40.0;
             p.setups.back().steadyRest->width = 20.0;
@@ -591,7 +600,7 @@ TEST_CASE("a tailstock and a steady rest are kept clear of", "[document][lathe][
         }));
     }
     SECTION("the project keeps them") {
-        doc.modify("steady", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("steady", [&](Project& p) {
             p.setups.back().steadyRest = LatheSteadyRest{};
             p.setups.back().steadyRest->z = -40.0;
         });
@@ -605,11 +614,13 @@ TEST_CASE("a tailstock and a steady rest are kept clear of", "[document][lathe][
         CHECK(reopened.project().validate().empty());
     }
     SECTION("on a mill they are nothing") {
-        doc.modify("mill", [&](Project& p) { p.setups.back().machine = "generic-3axis-vmc"; });
+        ::ocam::test::edit(doc).modify(
+            "mill", [&](Project& p) { p.setups.back().machine = "generic-3axis-vmc"; });
         CHECK(latheSupports(doc, second()).empty());
     }
     SECTION("nonsense is reported") {
-        doc.modify("bad", [&](Project& p) { p.setups.back().tailstock->quillLength = 0.0; });
+        ::ocam::test::edit(doc).modify(
+            "bad", [&](Project& p) { p.setups.back().tailstock->quillLength = 0.0; });
         CHECK_FALSE(doc.project().validate().empty());
     }
 }
@@ -620,7 +631,7 @@ TEST_CASE("a plain holder", "[document][lathe][holder]") {
     Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "grooved_project.ocam");
     const auto hold = [&](const tooling::TurningStick& stick) {
         const tooling::Holder holder = tooling::makeTurningStick(stick);
-        doc.modify("holder", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("holder", [&](Project& p) {
             p.tools.holders = {holder};
             p.tools.tools[1].holderId = holder.id;
         });
@@ -676,10 +687,11 @@ TEST_CASE("a part-off's end feed", "[document][lathe]") {
         return rates.back() / rates.front();
     };
     const auto setPreset = [&](double f) {
-        doc.modify("preset", [&](Project& p) { p.tools.tools[2].presets[0].partOffEndFeed = f; });
+        ::ocam::test::edit(doc).modify(
+            "preset", [&](Project& p) { p.tools.tools[2].presets[0].partOffEndFeed = f; });
     };
     const auto setOwn = [&](std::optional<double> f) {
-        doc.modify("own", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("own", [&](Project& p) {
             p.setups.front().operations[4].presetOverrides.partOffEndFeed = f;
         });
     };
@@ -705,7 +717,7 @@ TEST_CASE("a part-off's end feed", "[document][lathe]") {
     }
     SECTION("no distance, no end feed") {
         setPreset(0.0);
-        doc.modify("distance", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("distance", [&](Project& p) {
             p.setups.front().operations[4].parameters["slow_distance"] = 0.0;
         });
         CHECK(endShare() == Approx(1.0));
@@ -741,7 +753,8 @@ TEST_CASE("turning's lead feed", "[document][lathe]") {
         return lead / cut;
     };
     const auto setPreset = [&](double f) {
-        doc.modify("preset", [&](Project& p) { p.tools.tools[0].presets[0].leadFeedPerRev = f; });
+        ::ocam::test::edit(doc).modify(
+            "preset", [&](Project& p) { p.tools.tools[0].presets[0].leadFeedPerRev = f; });
     };
     SECTION("from the preset") {
         for (const std::size_t k : {0u, 1u, 2u}) {
@@ -753,14 +766,15 @@ TEST_CASE("turning's lead feed", "[document][lathe]") {
         }
     }
     SECTION("from the operation") {
-        doc.modify("own", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("own", [&](Project& p) {
             p.setups.front().operations[2].presetOverrides.leadFeedPerRev = 0.05;
         });
         CHECK(leadShare(2) == Approx(0.25));
         CHECK(leadShare(0) == Approx(1.0));
     }
     SECTION("it does not follow the feed") {
-        doc.modify("feed", [&](Project& p) { p.tools.tools[0].presets[0].feedPerTooth = 0.4; });
+        ::ocam::test::edit(doc).modify(
+            "feed", [&](Project& p) { p.tools.tools[0].presets[0].feedPerTooth = 0.4; });
         CHECK(leadShare(2) == Approx(0.5));
     }
     SECTION("0 is refused, not replaced") {
@@ -776,11 +790,11 @@ TEST_CASE("a lathe setup's stock from a model is its turned outline", "[document
     Flip f;
     const Uuid partId = *f.first().modelId;
     // The same spool as the stock, 2 mm further along the spindle axis.
-    const Uuid stockId = f.doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / "spool.step",
-                                           f.cancel, f.progress);
+    const Uuid stockId = ::ocam::test::edit(f.doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "spool.step", f.cancel, f.progress);
     const Frame partPlacement = f.doc.project().findModel(partId)->placement;
     const Vec3 along = f.first().wcs.normalized().zAxis;
-    f.doc.modify("stock", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("stock", [&](Project& p) {
         for (ModelEntry& m : p.models) {
             if (m.id == stockId) {
                 m.placement = partPlacement;
@@ -805,7 +819,8 @@ TEST_CASE("a lathe setup's stock from a model is its turned outline", "[document
     CHECK(stock.max.x() == Approx(part.max.x() + 2.0).margin(1e-3));
     CHECK(stock.max.y() == Approx(part.max.y()).margin(1e-3));
     // The stock model cannot be the part.
-    f.doc.modify("part", [&](Project& p) { p.setups.front().stock.model = partId; });
+    ::ocam::test::edit(f.doc).modify("part",
+                                     [&](Project& p) { p.setups.front().stock.model = partId; });
     CHECK_THROWS_WITH(latheGeometry(f.doc, f.first(), f.cancel),
                       ContainsSubstring("choose its stock model"));
 }

@@ -10,6 +10,7 @@
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Progress.hpp>
 #include <ocam/strategies/Common.hpp>
+#include <ocam/tooling/ToolLibrary.hpp>
 
 #include <fmt/format.h>
 
@@ -27,11 +28,13 @@ namespace {
 
 using QueryFn = std::function<Json(const Document&, const Json&)>;
 using EditFn = std::function<Json(Document&, const Json&)>;
+using LibraryFn = std::function<Json(tooling::ToolLibrary&, const Json&)>;
 
 struct Entry {
     CommandInfo info;
     QueryFn query;
-    EditFn edit; ///< Project edits and document actions.
+    EditFn edit;       ///< Project edits and document actions.
+    LibraryFn library; ///< Tool-library commands (toollib.new has none: runLibrary makes the file).
 };
 
 Arg arg(std::string name, ArgType type, bool required, std::string help,
@@ -94,6 +97,11 @@ std::vector<Arg> geometryArgs() {
             "A hole (or a wall face of one): add every hole of its size the tool can enter "
             "along the operation's tool axis, as the GUI's Select same size does."),
         arg("same_z", ArgType::Boolean, false, "With same_size_as: only holes at its height."),
+        arg("loop_of", ArgType::String, false,
+            "An edge id: add the outline it is on, as a click on it in the GUI does (the loop of "
+            "the flat face across the tool axis that has it)."),
+        arg("loop_face", ArgType::String, false,
+            "With loop_of: take the loop of this face (a face id) that has the edge instead."),
         arg("side", ArgType::String, false,
             "Which side of the selected geometry the tool cuts (contours).", kSides),
     };
@@ -124,7 +132,9 @@ void addEdits(std::vector<Entry>& r) {
             "Imports a STEP (or other CAD) file into the project and returns the model with its "
             "ref and revision, for geometry ids.",
             {arg("path", ArgType::String, true, "The file to import."),
-             arg("name", ArgType::String, false, "Its name (default: the file's).")},
+             arg("name", ArgType::String, false, "Its name (default: the file's)."),
+             arg("fixture_of", ArgType::String, false,
+                 "A setup (id or unique name) to add it to as a fixture.")},
             e::modelImport);
     addEdit(r, "model.replace", "Replace model",
             "Replaces a model's file with a revised one. References picked on it are matched "
@@ -187,6 +197,26 @@ void addEdits(std::vector<Entry>& r) {
             {arg("setup", ArgType::String, true, "The setup's id or unique name."),
              arg("name", ArgType::String, false, "The copy's name (default: \"<name> (copy)\").")},
             e::setupDuplicate);
+    addEdit(r, "setup.move", "Move setup", "Moves a setup to another place in the program.",
+            {arg("setup", ArgType::String, true, "The setup's id or unique name."),
+             arg("index", ArgType::Integer, true, "Its new place (0 = first).")},
+            e::setupMove);
+    addEdit(r, "setup.workholding", "Set up workholding",
+            "Chooses a setup's workholding: a template of the project (workholding), a jaw set "
+            "for its chuck (jaw_set), or one from a workholding library file (library), and sets "
+            "the setup's workholding fields (the project file's setup workholding object, "
+            "merged in). \"\" for workholding takes it away, for jaw_set the jaws. Templates "
+            "no setup uses any more are dropped.",
+            {arg("setup", ArgType::String, true, "The setup's id or unique name."),
+             arg("workholding", ArgType::String, false,
+                 "A workholding template of the project (id or unique name); \"\" none."),
+             arg("jaw_set", ArgType::String, false,
+                 "A jaw set of the project for the setup's chuck; \"\" none."),
+             arg("library", ArgType::String, false,
+                 "A workholding library file to take the template (or jaw set) from."),
+             arg("fields", ArgType::Object, false,
+                 "Fields of the setup's workholding as the project file has them, merged in.")},
+            e::setupWorkholding);
 
     addEdit(r, "tool.add", "Add tool",
             "Adds a tool to the project as the GUI's New tool does: its starting sizes and a "
@@ -229,6 +259,44 @@ void addEdits(std::vector<Entry>& r) {
              arg("name", ArgType::String, false, "Its name."),
              arg("fields", ArgType::Object, false, "Fields of the preset, merged in.")},
             e::presetSet);
+
+    // What a project carries besides its setups (ADR-0010 phase 5), each in its file's own form.
+    const auto items = [&](const std::string& noun, const std::string& key, const std::string& what,
+                           std::vector<Arg> addArgs, EditFn add, EditFn set, EditFn remove) {
+        addArgs.push_back(arg("fields", ArgType::Object, false,
+                              "The " + noun + " in " + what + " form" +
+                                  (key == "id" ? " (an id is made when it has none)." : ".")));
+        addEdit(r, noun + ".add", "Add " + noun, "Adds a " + noun + " to the project.",
+                std::move(addArgs), std::move(add));
+        addEdit(r, noun + ".set", "Edit " + noun,
+                "Sets fields of a " + noun + " of the project: " + what +
+                    " form, merged in (RFC 7386).",
+                {arg(noun, ArgType::String, true, "The " + noun + " (" + key + " or unique name)."),
+                 arg("name", ArgType::String, false, "Its name."),
+                 arg("fields", ArgType::Object, false, "Fields to merge in.")},
+                std::move(set));
+        addEdit(
+            r, noun + ".remove", "Delete " + noun, "Deletes a " + noun + " no setup or tool uses.",
+            {arg(noun, ArgType::String, true, "The " + noun + " (" + key + " or unique name).")},
+            std::move(remove));
+    };
+    items("holder", "id", "a tool library file's holders", {}, e::holderAdd, e::holderSet,
+          e::holderRemove);
+    items("machine", "id", "a machine file's",
+          {arg("library", ArgType::String, false, "A machine file to add (with its models).")},
+          e::machineAdd, e::machineSet, e::machineRemove);
+    items("post", "file", "{\"file\": its file name, \"source\": its JavaScript}",
+          {arg("path", ArgType::String, false, "A post file (.js) to copy into the project.")},
+          e::postAdd, e::postSet, e::postRemove);
+    items("workholding", "id", "a workholding file's template",
+          {arg("library", ArgType::String, false,
+               "A workholding library file to add (with its bodies).")},
+          e::workholdingAdd, e::workholdingSet, e::workholdingRemove);
+    items("fitting", "id", "a lathe fitting file's",
+          {arg("source", ArgType::String, false,
+               "A fitting (id or name) to add, from library, else from the built-in examples."),
+           arg("library", ArgType::String, false, "A folder of lathe fittings.")},
+          e::fittingAdd, e::fittingSet, e::fittingRemove);
 
     addEdit(
         r, "operation.add", "Add operation",
@@ -307,6 +375,53 @@ void addActions(std::vector<Entry>& r) {
            {arg("path", ArgType::String, true, "Where to save."), ignoreLock});
 }
 
+void addLibraryCommands(std::vector<Entry>& r) {
+    namespace e = edits;
+    auto command = [&](std::string name, std::string label, std::string help, std::vector<Arg> args,
+                       LibraryFn fn) {
+        r.push_back({{std::move(name),
+                      std::move(label),
+                      std::move(help),
+                      Kind::LibraryCommand,
+                      std::move(args),
+                      {}},
+                     {},
+                     {},
+                     std::move(fn)});
+    };
+    command("toollib.new", "New tool library",
+            "Makes a tool library file with no tools (refused when the file exists).",
+            {arg("name", ArgType::String, false, "The library's name (default: the file's).")}, {});
+    command("toollib.add", "Add tool",
+            "Adds a tool to the library as the GUI's New tool does (its starting sizes and a "
+            "Default preset), with the values given, and returns it; or a holder (holder).",
+            {arg("type", ArgType::String, false, "The tool type.", toolTypes()),
+             arg("number", ArgType::Integer, false, "Its tool number (default: the next free)."),
+             arg("diameter", ArgType::Number, false, "Its diameter [mm]."),
+             arg("name", ArgType::String, false, "Its name."),
+             arg("fields", ArgType::Object, false,
+                 "Fields of the tool as the library file has them (mm, m/min, mm/min, degrees), "
+                 "merged in."),
+             arg("holder", ArgType::Object, false,
+                 "Instead of a tool: a holder as the library file has it (an id is made when it "
+                 "has none).")},
+            e::toollibAdd);
+    command("toollib.set", "Edit tool",
+            "Sets fields of a tool or a holder of the library (merged in, RFC 7386), or with "
+            "neither the library's name.",
+            {arg("tool", ArgType::String, false, "The tool: id, unique name or T<number>."),
+             arg("holder", ArgType::String, false, "The holder: id or unique name."),
+             arg("name", ArgType::String, false, "Its name (the library's with neither)."),
+             arg("number", ArgType::Integer, false, "The tool's number."),
+             arg("fields", ArgType::Object, false, "Fields to merge in.")},
+            e::toollibSet);
+    command("toollib.remove", "Delete tool",
+            "Deletes a tool, or a holder no tool uses, from the library.",
+            {arg("tool", ArgType::String, false, "The tool: id, unique name or T<number>."),
+             arg("holder", ArgType::String, false, "The holder: id or unique name.")},
+            e::toollibRemove);
+}
+
 std::vector<Entry> makeRegistry() {
     std::vector<Entry> r;
     r.push_back({{"project.get",
@@ -365,6 +480,7 @@ std::vector<Entry> makeRegistry() {
           {arg("model", ArgType::String, true, "The model's id or unique name."),
            arg("setup", ArgType::String, false, "Give coordinates in this setup's WCS."),
            arg("kind", ArgType::String, false, "Only edges of this kind.", kEdgeKinds),
+           arg("on_face", ArgType::String, false, "Only the edges of this face (a face id)."),
            arg("near", ArgType::Point, false, "Sort by distance from this point [x, y, z] mm."),
            arg("limit", ArgType::Integer, false, "At most this many (default 200).")},
           {}},
@@ -385,6 +501,7 @@ std::vector<Entry> makeRegistry() {
          queries::modelHoles});
     addEdits(r);
     addActions(r);
+    addLibraryCommands(r);
     return r;
 }
 
@@ -843,8 +960,10 @@ Json run(Document& doc, std::string_view name, const Json& args, const std::stri
     case Kind::LibraryCommand:
         break;
     }
-    throw CommandError(ErrorCode::Unsupported, e.info.name, "",
-                       fmt::format("{} commands cannot run yet", toString(e.info.kind)));
+    throw CommandError(ErrorCode::InvalidArgument, e.info.name, "",
+                       fmt::format("{} edits a tool library file, not a project: run it on the "
+                                   "file (oxcam-cli toollib edit, MCP toollib_edit)",
+                                   e.info.name));
 }
 
 Json runPanelEdit(Document& doc, std::string_view name, const Json& args) {
@@ -954,6 +1073,179 @@ Json runAction(Document& doc, std::string_view name, const Json& args) {
     }
     throw CommandError(ErrorCode::InvalidArgument, e.info.name, "",
                        fmt::format("{} makes a new document: newProject", e.info.name));
+}
+
+namespace {
+
+const Entry& libraryEntry(std::string_view name) {
+    const Entry& e = entryFor(name);
+    if (e.info.kind != Kind::LibraryCommand) {
+        throw CommandError(ErrorCode::InvalidArgument, e.info.name, "",
+                           fmt::format("{} is not a tool-library command{}", e.info.name,
+                                       e.info.kind == Kind::ProjectEdit
+                                           ? ": it edits a project (edit, MCP edit)"
+                                           : ""));
+    }
+    return e;
+}
+
+/// Runs a library command on `lib`, refused when it adds a problem the library did not have.
+Json runOnLibrary(tooling::ToolLibrary& lib, const Entry& e, const Json& given) {
+    std::map<std::string, int> before;
+    for (const std::string& problem : lib.validate()) {
+        ++before[problem];
+    }
+    tooling::ToolLibrary next = lib;
+    Json result = e.library(next, given);
+    std::string added;
+    for (const std::string& problem : next.validate()) {
+        if (--before[problem] < 0) {
+            added += added.empty() ? problem : "; " + problem;
+        }
+    }
+    if (!added.empty()) {
+        throw CommandError(
+            ErrorCode::InvalidArgument, e.info.name, "",
+            fmt::format("{} would make the library invalid: {}", e.info.name, added));
+    }
+    lib = std::move(next);
+    return result;
+}
+
+std::string fileStem(const std::filesystem::path& path) {
+    const std::u8string stem = path.stem().u8string();
+    return {stem.begin(), stem.end()};
+}
+
+} // namespace
+
+Json runLibrary(tooling::ToolLibrary& library, std::string_view name, const Json& args) {
+    const Entry& e = libraryEntry(name);
+    if (!e.library) {
+        throw CommandError(ErrorCode::InvalidArgument, e.info.name, "",
+                           fmt::format("{} makes a file: run it on a path", e.info.name));
+    }
+    const Json given = args.is_null() ? Json::object() : args;
+    checkArgs(e.info, given);
+    return runOnLibrary(library, e, given);
+}
+
+Json runLibrary(const std::filesystem::path& path, std::string_view name, const Json& args) {
+    const Entry& e = libraryEntry(name);
+    const Json given = args.is_null() ? Json::object() : args;
+    checkArgs(e.info, given);
+    if (!e.library) { // toollib.new
+        if (std::filesystem::exists(path)) {
+            throw CommandError(ErrorCode::InvalidArgument, e.info.name, "",
+                               fmt::format("{} exists already", pathText(path)));
+        }
+        tooling::ToolLibrary lib;
+        lib.name = given.contains("name") ? edits::checkedName(given.at("name"), name, "/name")
+                                          : fileStem(path);
+        tooling::saveToolLibrary(lib, path);
+        return Json{{"created", pathText(path)}, {"name", lib.name}};
+    }
+    tooling::ToolLibrary lib = tooling::loadToolLibrary(path);
+    Json result = runOnLibrary(lib, e, given);
+    tooling::saveToolLibrary(lib, path);
+    return result;
+}
+
+void saveLibraryChange(const std::filesystem::path& path, const tooling::ToolLibrary& edited) {
+    tooling::ToolLibrary lib;
+    const bool exists = std::filesystem::exists(path);
+    if (exists) {
+        lib = tooling::loadToolLibrary(path);
+    } else {
+        lib.id = edited.id; // a new file: toollib.new, keeping the library's id
+        lib.name = edited.name;
+    }
+    const auto exec = [&](std::string_view name, const Json& args) {
+        const Entry& e = libraryEntry(name);
+        checkArgs(e.info, args);
+        return e.library(lib, args); // its problems are the window's to show (as before)
+    };
+    // Holders first (tools may use new ones), tools removed (freeing their numbers), changed and
+    // added, then holders removed.
+    for (const tooling::Holder& a : edited.holders) {
+        const tooling::Holder* b = lib.findHolder(a.id);
+        tooling::ToolLibrary one;
+        one.holders.push_back(a);
+        const Json form = tooling::toJson(one).at("holders").at(0);
+        if (!b) {
+            exec("toollib.add", Json{{"holder", form}});
+        } else if (!(*b == a)) {
+            Json patch = form;
+            patch.erase("id");
+            exec("toollib.set", Json{{"holder", a.id.toString()}, {"fields", patch}});
+        }
+    }
+    std::vector<Uuid> gone;
+    for (const tooling::Tool& b : lib.tools) {
+        if (!edited.findTool(b.id)) {
+            gone.push_back(b.id);
+        }
+    }
+    for (const Uuid& id : gone) {
+        exec("toollib.remove", Json{{"tool", id.toString()}});
+    }
+    // Tools whose numbers change move out of the way first, so numbers can be swapped.
+    int spare = 1;
+    for (const tooling::Tool& t : lib.tools) {
+        spare = std::max(spare, t.number + 1);
+    }
+    for (const tooling::Tool& t : edited.tools) {
+        spare = std::max(spare, t.number + 1);
+    }
+    std::vector<Uuid> renumbered;
+    for (const tooling::Tool& a : edited.tools) {
+        if (const tooling::Tool* b = lib.findTool(a.id); b && b->number != a.number) {
+            renumbered.push_back(a.id);
+        }
+    }
+    for (const Uuid& id : renumbered) {
+        exec("toollib.set", Json{{"tool", id.toString()}, {"number", spare++}});
+    }
+    for (const tooling::Tool& a : edited.tools) {
+        const tooling::Tool* b = lib.findTool(a.id);
+        Json form = edits::toolJson(a);
+        if (!b) {
+            exec("toollib.add", Json{{"type", form.at("type")}, {"fields", form}});
+        } else if (!(*b == a)) {
+            form.erase("id");
+            exec("toollib.set", Json{{"tool", a.id.toString()}, {"fields", form}});
+        }
+    }
+    std::vector<Uuid> goneHolders;
+    for (const tooling::Holder& b : lib.holders) {
+        if (!edited.findHolder(b.id)) {
+            goneHolders.push_back(b.id);
+        }
+    }
+    for (const Uuid& id : goneHolders) {
+        exec("toollib.remove", Json{{"holder", id.toString()}});
+    }
+    if (lib.name != edited.name) {
+        exec("toollib.set", Json{{"name", edited.name}});
+    }
+    // In the window's order; anything else the commands could not make is an error, not a
+    // silent difference.
+    tooling::ToolLibrary ordered = lib;
+    for (std::size_t i = 0; i < edited.tools.size() && i < ordered.tools.size(); ++i) {
+        ordered.tools[i] = *lib.findTool(edited.tools[i].id);
+    }
+    for (std::size_t i = 0; i < edited.holders.size() && i < ordered.holders.size(); ++i) {
+        ordered.holders[i] = *lib.findHolder(edited.holders[i].id);
+    }
+    tooling::ToolLibrary expected = edited;
+    expected.id = ordered.id;
+    if (!(ordered == expected)) {
+        throw Error(ErrorCode::Internal,
+                    fmt::format("{}: the tool-library commands did not make the library as "
+                                "edited; nothing was written (please report this)",
+                                pathText(path)));
+    }
+    tooling::saveToolLibrary(ordered, path);
 }
 
 Document newProject(const Json& args) {

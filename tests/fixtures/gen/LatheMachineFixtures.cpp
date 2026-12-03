@@ -4,6 +4,7 @@
 // Projects on lathes with a layout (DL-0067): the shaft with a turret full of tools, the same with
 // a tailstock, and a part taken over by the sub-spindle.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "HolesThatFit.hpp"
 
@@ -34,7 +35,7 @@ using namespace ocam;
 /// are selected.
 void saveFixture(document::Document& doc, const std::filesystem::path& file) {
     document::selectHolesThatFit(doc);
-    doc.modify("Multiple step downs", [](document::Project& p) {
+    ::ocam::test::edit(doc).modify("Multiple step downs", [](document::Project& p) {
         for (document::Setup& s : p.setups) {
             for (document::Operation& op : s.operations) {
                 const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
@@ -162,9 +163,10 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
     // The shaft from a long bar, with the turret full.
     {
         document::Document doc;
-        const Uuid model = doc.importModel(out / "shaft.step", cancel, progress);
-        const Uuid setup = doc.addSetup(model);
-        doc.modify("Add the operations", [&](document::Project& p) {
+        const Uuid model =
+            ::ocam::test::edit(doc).importModel(out / "shaft.step", cancel, progress);
+        const Uuid setup = ::ocam::test::edit(doc).addSetup(model);
+        ::ocam::test::edit(doc).modify("Add the operations", [&](document::Project& p) {
             p.name = "on a lathe's turret";
             const TurretTools tools(p);
             document::Setup& s = *p.findSetup(setup);
@@ -187,7 +189,7 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
 
         // The same with something in the way: a tool riding along in station 2 reaching for the
         // chuck, and the parting tool swinging through the work when it indexes.
-        doc.modify("In the way", [&](document::Project& p) {
+        ::ocam::test::edit(doc).modify("In the way", [&](document::Project& p) {
             p.name = "on a lathe's turret, with collisions";
             document::Setup& s = *p.findSetup(setup);
             s.turret[0].tip = Vec2(170.0, -100.0);
@@ -202,12 +204,13 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
     // Tooling blocks on the stations and a live centre, from the built-in examples.
     {
         document::Document doc;
-        const Uuid model = doc.importModel(out / "shaft.step", cancel, progress);
-        const Uuid setup = doc.addSetup(model);
+        const Uuid model =
+            ::ocam::test::edit(doc).importModel(out / "shaft.step", cancel, progress);
+        const Uuid setup = ::ocam::test::edit(doc).addSetup(model);
         for (const document::FittingPackage& f : document::builtinFittings()) {
             doc.useFitting(f);
         }
-        doc.modify("Add the operations", [&](document::Project& p) {
+        ::ocam::test::edit(doc).modify("Add the operations", [&](document::Project& p) {
             p.name = "with blocks on the turret";
             const TurretTools tools(p);
             document::Setup& s = *p.findSetup(setup);
@@ -238,9 +241,10 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
     // A turret with something in every station, for how playback takes it.
     {
         document::Document doc;
-        const Uuid model = doc.importModel(out / "shaft.step", cancel, progress);
-        const Uuid setup = doc.addSetup(model);
-        doc.modify("Add the operations", [&](document::Project& p) {
+        const Uuid model =
+            ::ocam::test::edit(doc).importModel(out / "shaft.step", cancel, progress);
+        const Uuid setup = ::ocam::test::edit(doc).addSetup(model);
+        ::ocam::test::edit(doc).modify("Add the operations", [&](document::Project& p) {
             p.name = "on a full turret";
             const TurretTools tools(p);
             document::Setup& s = *p.findSetup(setup);
@@ -273,7 +277,7 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
     // The live tools' project on the lathe with the turret.
     {
         document::Document doc = document::Document::open(out / "live_project.ocam");
-        doc.modify("On the turret", [&](document::Project& p) {
+        ::ocam::test::edit(doc).modify("On the turret", [&](document::Project& p) {
             for (document::Setup& s : p.setups) {
                 s.machine = "generic-lathe-turret";
             }
@@ -285,9 +289,10 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
     // On a tailstock.
     {
         document::Document doc;
-        const Uuid model = doc.importModel(out / "shaft.step", cancel, progress);
-        const Uuid setup = doc.addSetup(model);
-        doc.modify("Add the operations", [&](document::Project& p) {
+        const Uuid model =
+            ::ocam::test::edit(doc).importModel(out / "shaft.step", cancel, progress);
+        const Uuid setup = ::ocam::test::edit(doc).addSetup(model);
+        ::ocam::test::edit(doc).modify("Add the operations", [&](document::Project& p) {
             p.name = "on a lathe's turret and tailstock";
             const TurretTools tools(p);
             document::Setup& s = *p.findSetup(setup);
@@ -313,10 +318,11 @@ void writeLatheMachineFixtures(const std::filesystem::path& out, CancelToken& ca
     // The spool turned on the main spindle, then handed to the sub-spindle and parted off.
     {
         document::Document doc;
-        const Uuid model = doc.importModel(out / "spool.step", cancel, progress);
-        const Uuid first = doc.addSetup(model);
-        const Uuid second = doc.addSetup(model);
-        doc.modify("Add the operations", [&](document::Project& p) {
+        const Uuid model =
+            ::ocam::test::edit(doc).importModel(out / "spool.step", cancel, progress);
+        const Uuid first = ::ocam::test::edit(doc).addSetup(model);
+        const Uuid second = ::ocam::test::edit(doc).addSetup(model);
+        ::ocam::test::edit(doc).modify("Add the operations", [&](document::Project& p) {
             p.name = "taken over by the sub-spindle";
             const TurretTools tools(p);
             document::Setup& one = *p.findSetup(first);

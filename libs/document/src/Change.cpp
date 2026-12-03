@@ -6,12 +6,20 @@
 
 #include "Edits.hpp"
 #include "ocam/document/Commands.hpp"
+#include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/Workholding.hpp"
+
+#include <ocam/machine/Machine.hpp>
+#include <ocam/tooling/ToolLibrary.hpp>
 
 #include <fmt/format.h>
 
 #include <algorithm>
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace ocam::document::commands {
 
@@ -80,8 +88,9 @@ template <typename T, typename Id> const T* byId(const std::vector<T>& items, co
     return it == items.end() ? nullptr : &*it;
 }
 
-/// Whether the commands can make `after` from `before`: the same models; setups only removed;
-/// operations not moved between setups. (The rest the GUI does from its tree, by command.)
+/// Whether the commands can make `after` from `before`: the same models (renamed or placed); setups
+/// removed or reordered, none added; operations not moved between setups. (The GUI's tree and its
+/// import do the rest by command.)
 bool expressible(const Project& before, const Project& after) {
     if (before.id != after.id || before.models.size() != after.models.size()) {
         return false;
@@ -107,11 +116,6 @@ bool expressible(const Project& before, const Project& after) {
     if (kept.size() != after.setups.size()) {
         return false; // a setup added
     }
-    for (std::size_t i = 0; i < kept.size(); ++i) {
-        if (after.setups[i].id != kept[i]) {
-            return false; // reordered
-        }
-    }
     for (const Setup& s : after.setups) {
         for (const Operation& op : s.operations) {
             const Setup* was = nullptr;
@@ -127,37 +131,143 @@ bool expressible(const Project& before, const Project& after) {
 /// carry. Rolls the commands back.
 struct NotTheChange {};
 
+using Exec = std::function<Json(std::string_view, const Json&)>;
+
+/// The commands that make the items `after` from `before` (by key): adds and sets now, removes
+/// into `removes` for later (once nothing uses them).
+template <typename T, typename Key, typename Form>
+void diffItems(const std::vector<T>& before, const std::vector<T>& after, const std::string& noun,
+               Key key, Form form, const Exec& exec,
+               std::vector<std::pair<std::string, Json>>* removes) {
+    const auto find = [&](const std::vector<T>& items, const std::string& k) -> const T* {
+        const auto it =
+            std::find_if(items.begin(), items.end(), [&](const T& item) { return key(item) == k; });
+        return it == items.end() ? nullptr : &*it;
+    };
+    for (const T& a : after) {
+        const T* b = find(before, key(a));
+        if (!b) {
+            exec(noun + ".add", Json{{"fields", form(a)}});
+        } else if (!(*b == a)) {
+            const Json patch = mergePatch(form(*b), form(a));
+            if (!patch.empty()) {
+                exec(noun + ".set", Json{{noun, key(a)}, {"fields", patch}});
+            }
+        }
+    }
+    if (removes) {
+        for (const T& b : before) {
+            if (!find(after, key(b))) {
+                removes->emplace_back(noun + ".remove", Json{{noun, key(b)}});
+            }
+        }
+    }
+}
+
+std::string uuidKey(const auto& item) {
+    return item.id.toString();
+}
+
+Json holderForm(const tooling::Holder& holder) {
+    tooling::ToolLibrary lib;
+    lib.holders.push_back(holder);
+    return tooling::toJson(lib).at("holders").at(0);
+}
+
+/// The tools: holders added and changed, tools removed (freeing their numbers), changed and
+/// added, then holders removed.
+void diffTools(const tooling::ToolLibrary& before, const tooling::ToolLibrary& after,
+               const Exec& exec) {
+    if (before.id != after.id || before.name != after.name) {
+        throw Error(ErrorCode::InvalidArgument,
+                    "the project's tool library cannot be renamed or replaced by commands");
+    }
+    std::vector<std::pair<std::string, Json>> holderRemoves;
+    diffItems(before.holders, after.holders, "holder", uuidKey<tooling::Holder>, holderForm, exec,
+              &holderRemoves);
+    for (const tooling::Tool& b : before.tools) {
+        if (!after.findTool(b.id)) {
+            exec("tool.remove", Json{{"tool", b.id.toString()}});
+        }
+    }
+    for (const tooling::Tool& a : after.tools) {
+        const tooling::Tool* b = before.findTool(a.id);
+        const Json form = edits::toolJson(a);
+        if (!b) {
+            exec("tool.add", Json{{"type", form.at("type")}, {"fields", form}});
+        } else if (!(*b == a)) {
+            const Json patch = mergePatch(edits::toolJson(*b), form);
+            if (!patch.empty()) {
+                exec("tool.set", Json{{"tool", a.id.toString()}, {"fields", patch}});
+            }
+        }
+    }
+    for (const auto& [name, args] : holderRemoves) {
+        exec(name, args);
+    }
+}
+
 } // namespace
 
-bool applyChange(Document& doc, const std::string& label,
+void applyChange(Document& doc, const std::string& label,
                  const std::function<void(Project&)>& change) {
     const Project before = doc.project();
     Project after = before;
     change(after);
     if (after == before) {
-        return true;
+        return;
     }
     if (!expressible(before, after)) {
-        // Models, setups added or reordered: the GUI's tree does these by command; a property
-        // panel change of this kind is taken as it is.
-        doc.modify(label, change);
-        return false;
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("{}: the change adds models or setups, or moves an operation to "
+                                "another setup, which is done by its own command",
+                                label));
+    }
+    // A tool the change deletes leaves the operations that had it without one, as tool.remove
+    // does (they do not name a tool that is gone).
+    for (const tooling::Tool& t : before.tools.tools) {
+        if (after.tools.findTool(t.id)) {
+            continue;
+        }
+        for (Setup& s : after.setups) {
+            for (Operation& op : s.operations) {
+                if (op.toolId == t.id) {
+                    op.toolId.reset();
+                    op.presetId.reset();
+                }
+            }
+            std::erase_if(s.turret, [&](const TurretEntry& e) { return e.tool == t.id; });
+        }
+    }
+    // Machine parts' files, for the commands that put machines in.
+    for (const machine::Machine& m : after.machines) {
+        doc.keepMachineFiles(m);
     }
     Project expected = after;
     try {
         doc.transaction(label, [&] {
-            // What no command covers yet (ADR-0010 phase 5), first: a setup may choose a machine
-            // the change adds.
-            doc.modify(label, [&](Project& p) {
-                p.tools = after.tools;
-                p.machines = after.machines;
-                p.workholdings = after.workholdings;
-                p.fittings = after.fittings;
-                p.posts = after.posts;
-            });
-            const auto exec = [&](std::string_view name, const Json& args) {
+            const Exec exec = [&](std::string_view name, const Json& args) {
                 return runPanelEdit(doc, name, args);
             };
+            // What setups use first (a setup may choose a machine the change adds), then the
+            // project, models and setups, then what no setup uses any more.
+            diffTools(before.tools, after.tools, exec);
+            std::vector<std::pair<std::string, Json>> removes;
+            diffItems(
+                before.machines, after.machines, "machine",
+                [](const machine::Machine& m) { return m.id; },
+                [](const machine::Machine& m) { return machine::toJson(m); }, exec, &removes);
+            diffItems(
+                before.posts, after.posts, "post", [](const ProjectPost& p) { return p.file; },
+                [](const ProjectPost& p) { return Json{{"file", p.file}, {"source", p.source}}; },
+                exec, &removes);
+            diffItems(
+                before.fittings, after.fittings, "fitting", uuidKey<LatheFitting>,
+                [](const LatheFitting& f) { return toJson(f); }, exec, &removes);
+            diffItems(
+                before.workholdings, after.workholdings, "workholding",
+                uuidKey<WorkholdingTemplate>,
+                [](const WorkholdingTemplate& w) { return toJson(w); }, exec, &removes);
             if (after.name != before.name || after.displayUnit != before.displayUnit ||
                 after.notes != before.notes) {
                 Json args = Json::object();
@@ -252,6 +362,16 @@ bool applyChange(Document& doc, const std::string& label,
                         order[i]; // added: the command's id
                 }
             }
+            // In the change's order of setups.
+            for (std::size_t i = 0; i < after.setups.size(); ++i) {
+                if (doc.project().setups[i].id != after.setups[i].id) {
+                    exec("setup.move", Json{{"setup", after.setups[i].id.toString()},
+                                            {"index", static_cast<int>(i)}});
+                }
+            }
+            for (const auto& [name, args] : removes) {
+                exec(name, args);
+            }
             // Exactly the change, but for what the document keeps itself: a WCS origin where its
             // Origin from puts it.
             for (Setup& s : expected.setups) {
@@ -264,10 +384,12 @@ bool applyChange(Document& doc, const std::string& label,
             }
         });
     } catch (const NotTheChange&) {
-        doc.modify(label, change); // as it is, rather than lose a field
-        return false;
+        // Rolled back: an edit agents could not make the same way is not made (ADR-0010).
+        throw Error(ErrorCode::Internal,
+                    fmt::format("{}: the commands did not make this change exactly; nothing was "
+                                "changed (please report this)",
+                                label));
     }
-    return true;
 }
 
 } // namespace ocam::document::commands

@@ -6,6 +6,7 @@
 // The program on the generic Fanuc-style lathe post is checked against
 // tests/golden/posts/lathe-sub-transfer.nc (OCAM_UPDATE_GOLDEN=1 rewrites it).
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 
@@ -52,8 +53,8 @@ struct SubJob {
                                 progress);
     }
     void set(const char* key, Json value) {
-        doc.modify("param",
-                   [&](Project& p) { p.findOperation(transferId)->parameters[key] = value; });
+        ::ocam::test::edit(doc).modify(
+            "param", [&](Project& p) { p.findOperation(transferId)->parameters[key] = value; });
     }
     PostOutput post(const Uuid& setup, const Json& options = Json::object()) {
         return postSetup(doc, setup, machine(), post::builtinPost("fanuc-generic-lathe"), cancel,
@@ -165,14 +166,14 @@ TEST_CASE("a transfer takes the part where both setups put it", "[document][lath
         CHECK(stopped.spindleSpeed == 0.0);
     }
     SECTION("a part-off must follow it, unless the main chuck opens") {
-        f.doc.modify("no part-off",
-                     [&](Project& p) { p.findSetup(f.mainId)->operations.pop_back(); });
+        ::ocam::test::edit(f.doc).modify(
+            "no part-off", [&](Project& p) { p.findSetup(f.mainId)->operations.pop_back(); });
         CHECK_THROWS_WITH(f.generate(), ContainsSubstring("a part-off must follow"));
         f.set("then", "open_main");
         CHECK_NOTHROW(f.generate());
     }
     SECTION("no sub-spindle setup to take it") {
-        f.doc.modify("hand-loaded", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("hand-loaded", [&](Project& p) {
             p.findSetup(f.subId)->stock.sourceSetup.reset();
             p.findSetup(f.subId)->stock.kind = StockKind::Box;
         });
@@ -236,7 +237,7 @@ TEST_CASE("the pair posts as one program on the Fanuc-style lathe",
         CHECK_THAT(out.errors.front(), ContainsSubstring("post setup 'Main spindle'"));
     }
     SECTION("loaded by hand, the sub-spindle setup posts on its own") {
-        f.doc.modify("no transfer", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("no transfer", [&](Project& p) {
             auto& ops = p.findSetup(f.mainId)->operations;
             ops.erase(
                 std::remove_if(ops.begin(), ops.end(),
