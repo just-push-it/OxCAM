@@ -45,8 +45,8 @@ on the stock see the flats. The 3D view sweeps the bottom hexagon along the axis
 
 **Round machines.** A lathe's stock is a profile about the spindle axis (DL-0021), and a
 4th-axis setup's stock is a radius about WCS X: a hex there is the round bar through its corners,
-the material that can be in a tool's way. The lathe says so in a warning on generation, so the
-user knows the flats are not modelled there.
+the material that can be in a tool's way. This is how such machines see bar stock, so no warning
+is given.
 
 ## Sources
 

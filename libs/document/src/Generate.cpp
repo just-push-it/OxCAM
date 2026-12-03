@@ -850,8 +850,6 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
         z0 = std::min(base.z(), base.z() + axis.z() * shape->length);
         z1 = std::max(base.z(), base.z() + axis.z() * shape->length);
         rOut = base.head<2>().norm() + shape->outerRadius();
-        g.warnings.push_back("the hex stock is turned as the round bar through its corners: "
-                             "toolpaths and the simulation take that circle as the stock");
     } else if (round && st.size == StockSize::Fixed) {
         const auto shape = doc.stockShape(setup.id);
         if (!shape) {
