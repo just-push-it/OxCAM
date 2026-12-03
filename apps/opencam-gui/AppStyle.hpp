@@ -5,12 +5,20 @@
 // fields with rounded corners, an accent-coloured focus ring, check boxes and sliders in the
 // accent colour, and chevron arrows, all in the colours of the current theme (Appearance).
 // Menus, tabs, scroll bars and the like are in the application's style sheet (Appearance.cpp).
+// A window's main action (Select, beside Close) is a primary button: filled with the accent
+// colour (setPrimaryButton).
 
 #pragma once
 
 #include <QProxyStyle>
 
+class QPushButton;
+
 namespace ocam::gui {
+
+/// Makes `button` its window's primary action: drawn filled with the accent colour. It does not
+/// make it the default button (QPushButton::setDefault), which Enter presses.
+void setPrimaryButton(QPushButton* button);
 
 class AppStyle : public QProxyStyle {
 public:

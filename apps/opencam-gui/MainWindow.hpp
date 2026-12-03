@@ -166,7 +166,7 @@ private:
     void editToolLibrary(const std::filesystem::path& file);
     void showToolLibraries();
     /// The tool library window, showing the project's tools (`project`) or a library file (the
-    /// default when none is given). With `forOperation`, the library's copy button copies the
+    /// default when none is given). With `forOperation`, the window's Select button copies the
     /// selected tools into the project and has the operation use the first that suits it, then
     /// closes the window.
     void openToolLibraryWindow(bool project, const std::optional<std::filesystem::path>& file,

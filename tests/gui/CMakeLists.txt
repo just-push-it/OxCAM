@@ -271,6 +271,12 @@ add_test(NAME gui.project_view
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --project-view-test ${PROJECT_BINARY_DIR}/project_view_tools.png)
+# Choosing a library tool for an operation: Select, blue, left of Close, gives it the tool (#43).
+add_test(NAME gui.choose_tool
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-choose-tool
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --tool-library ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
+            --choose-tool-test ${PROJECT_BINARY_DIR}/choose_tool.png)
 # The box at the top of the operation's page: hidden on a clean toolpath, the reason when
 # it could not be generated.
 # The theme: chosen light or dark, the interface shows it, whatever the platform's mode.
@@ -292,6 +298,7 @@ add_test(NAME gui.toolpath_issues_error
             --set-choice live_axes=polar --toolpath-issues-test error)
 set_tests_properties(gui.toolpath_data_milling gui.toolpath_data_turning gui.toolpath_data_cycle
     gui.toolpath_data_live gui.toolpath_data_refused gui.toolpath_data_long gui.project_view
+    gui.choose_tool
     gui.toolpath_issues_none gui.toolpath_issues_error
     PROPERTIES LABELS gui TIMEOUT 300)
 # Threads in the stock: the shaft's at the end of its pass, and every kind of them.

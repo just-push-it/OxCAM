@@ -3,6 +3,7 @@
 
 #include "WorkholdingLibraryDialog.hpp"
 
+#include "AppStyle.hpp"
 #include "MachinePartsImportDialog.hpp"
 #include "OcctView.hpp"
 #include "PartTable.hpp"
@@ -507,6 +508,7 @@ void WorkholdingLibraryDialog::buildUi() {
     save_ = new QPushButton(tr("Save to library"));
     use_ = new QPushButton;
     use_->hide();
+    setPrimaryButton(use_); // the window's main action when choosing for a setup
     auto* close = new QPushButton(tr("Close"));
     bottom->addWidget(save_);
     bottom->addStretch();

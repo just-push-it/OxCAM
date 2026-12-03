@@ -3,13 +3,13 @@
 
 #include "ToolLibrariesDialog.hpp"
 
+#include "AppStyle.hpp"
 #include "ToolLibraries.hpp"
 #include "ToolLibraryDialog.hpp"
 
 #include <ocam/foundation/Error.hpp>
 
 #include <QColor>
-#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFont>
 #include <QHBoxLayout>
@@ -95,9 +95,31 @@ ToolLibrariesDialog::ToolLibrariesDialog(ProjectHooks project, QWidget* parent)
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({260, 1100});
 
-    auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
-    layout->addWidget(close);
-    connect(close, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    // Bottom right: Select (when choosing a tool), then Close.
+    auto* bottom = new QHBoxLayout;
+    bottom->addStretch(1);
+    if (project_.choose && project_.copy) {
+        selectButton_ = new QPushButton(tr("Select"));
+        selectButton_->setObjectName(QStringLiteral("toolLibrarySelect"));
+        selectButton_->setToolTip(tr("Uses the selected tool for the operation"));
+        setPrimaryButton(selectButton_);
+        selectButton_->setDefault(true); // the tool editor keeps Enter to itself
+        bottom->addWidget(selectButton_);
+        connect(selectButton_, &QPushButton::clicked, this, [this] {
+            if (!editor_ || editorKey_ == kProjectKey) {
+                return;
+            }
+            const auto [tools, holders] = editor_->selectedTools();
+            if (!tools.empty()) {
+                project_.copy(tools, holders);
+                reload(); // the project's count
+            }
+        });
+    }
+    auto* close = new QPushButton(tr("Close"));
+    bottom->addWidget(close);
+    layout->addLayout(bottom);
+    connect(close, &QPushButton::clicked, this, &QDialog::reject);
 
     connect(create, &QPushButton::clicked, this, [this] {
         bool ok = false;
@@ -286,6 +308,7 @@ void ToolLibrariesDialog::showEntry(const QString& key) {
     }
     editorKey_.clear();
     placeholder_->setVisible(true);
+    updateButtons();
     if (key.isEmpty()) {
         return;
     }
@@ -310,15 +333,14 @@ void ToolLibrariesDialog::showEntry(const QString& key) {
         }
         shown = new ToolLibraryDialog(lib, ToolLibraryDialog::Mode::LibraryFile, this);
         shown->setFile(file);
-        if (project_.copy) {
+        if (project_.copy && !project_.choose) {
             auto copy = project_.copy;
             shown->setAddToProjectHandler(
                 [this, copy](const std::vector<tooling::Tool>& tools,
                              const std::vector<tooling::Holder>& holders) {
                     copy(tools, holders);
                     reload(); // the project's count
-                },
-                project_.copyLabel);
+                });
         }
     }
     shown->setEmbedded();
@@ -327,6 +349,7 @@ void ToolLibrariesDialog::showEntry(const QString& key) {
     placeholder_->setVisible(false);
     editor_ = shown;
     editorKey_ = key;
+    updateButtons();
 }
 
 bool ToolLibrariesDialog::leaveEntry() {
@@ -382,6 +405,10 @@ void ToolLibrariesDialog::updateButtons() {
     const bool file = !selectedFile().empty();
     for (QPushButton* b : {renameButton_, defaultButton_, removeButton_}) {
         b->setEnabled(file);
+    }
+    if (selectButton_) {
+        // A library's tools are chosen from; the project's own are picked in the operation.
+        selectButton_->setEnabled(editor_ && !editorKey_.isEmpty() && editorKey_ != kProjectKey);
     }
 }
 
