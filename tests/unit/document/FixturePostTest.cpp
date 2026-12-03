@@ -63,6 +63,12 @@ const char* const kProjects[] = {
     "swarf_project.ocam",
 };
 
+/// Fixture projects that are not posted on purpose: problems_project.ocam has a machine the
+/// project does not have (the CLI's problem reports).
+const char* const kNotPosted[] = {
+    "problems_project.ocam",
+};
+
 /// Posts every setup of a fixture project with its machine's built-in post (or `with`, for the
 /// setups whose machine it is for) and back-plots the program onto the toolpaths; returns the
 /// posts used. `programs` receives the programs.
@@ -111,7 +117,9 @@ TEST_CASE("the fixture list covers every fixture project", "[document][post][bui
             files.insert(entry.path().filename().string());
         }
     }
-    CHECK(files == std::set<std::string>(std::begin(kProjects), std::end(kProjects)));
+    std::set<std::string> listed(std::begin(kProjects), std::end(kProjects));
+    listed.insert(std::begin(kNotPosted), std::end(kNotPosted));
+    CHECK(files == listed);
 }
 
 TEST_CASE("fixture posts: on a lathe's turret", "[document][post][builtin]") {

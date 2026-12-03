@@ -92,7 +92,8 @@ TEST_CASE("the command catalog: unique names, a valid schema for each", "[docume
     for (const cmd::CommandInfo& c : catalog) {
         INFO(c.name);
         CHECK(names.insert(c.name).second);
-        CHECK(c.name.find('.') != std::string::npos);
+        // <object>.<verb>, but for the document actions the ADR names alone (undo, save, ...).
+        CHECK((c.name.find('.') != std::string::npos || c.kind == cmd::Kind::DocumentAction));
         CHECK(cmd::findCommand(c.name) == &c);
         CHECK_FALSE(c.help.empty());
         // A draft-07 schema the validator accepts, describing every declared argument.
@@ -178,7 +179,7 @@ TEST_CASE("errors come out as structured JSON", "[document][commands]") {
     const Json other = cmd::errorJson(Error(ErrorCode::Io, "disk full"), "project.get");
     CHECK(other == Json{{"code", "Io"}, {"message", "disk full"}, {"command", "project.get"}});
 
-    // run() dispatches queries; nothing else exists yet.
+    // run() dispatches queries too.
     Document editable;
     CHECK(cmd::run(editable, "project.get", Json::object()).at("name") == "Untitled");
 }

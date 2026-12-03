@@ -1050,6 +1050,31 @@ const SchemaValidator& projectSchema() {
     return validator;
 }
 
+Json projectSchemaDefinition(std::string_view name) {
+    static const Json schema = parseJson(embedded::projectSchemaV2, "project.v2.schema.json");
+    const Json& definitions = schema.at("definitions");
+    if (!definitions.contains(std::string(name))) {
+        throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));
+    }
+    return Json{{"$ref", "#/definitions/" + std::string(name)}, {"definitions", definitions}};
+}
+
+Json setupToJson(const Setup& setup) {
+    return setupJson(setup);
+}
+
+Setup setupFromJson(const Json& json) {
+    return setupFrom(json);
+}
+
+Json operationToJson(const Operation& op) {
+    return operationJson(op);
+}
+
+Operation operationFromJson(const Json& json) {
+    return operationFrom(json);
+}
+
 Json toJson(const Project& project) {
     Json models = Json::array();
     for (const auto& m : project.models) {

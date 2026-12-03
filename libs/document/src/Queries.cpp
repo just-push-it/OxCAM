@@ -3,6 +3,7 @@
 
 #include "Queries.hpp"
 
+#include "Resolve.hpp"
 #include "ocam/document/Commands.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/GeometryIds.hpp"
@@ -24,6 +25,8 @@
 
 namespace ocam::document::commands::queries {
 
+using namespace detail;
+
 namespace {
 
 constexpr double kRadToDeg = 180.0 / std::numbers::pi;
@@ -36,83 +39,6 @@ double num(double v) {
 
 Json vec(const Vec3& v) {
     return Json::array({num(v.x()), num(v.y()), num(v.z())});
-}
-
-[[noreturn]] void refuse(std::string_view command, std::string_view path,
-                         const std::string& message) {
-    throw CommandError(ErrorCode::InvalidArgument, std::string(command), std::string(path),
-                       message);
-}
-
-const Setup& findSetupArg(const Project& p, const Json& value, std::string_view command,
-                          std::string_view path) {
-    const std::string ref = value.get<std::string>();
-    if (const auto uuid = Uuid::parse(ref)) {
-        if (const Setup* s = p.findSetup(*uuid)) {
-            return *s;
-        }
-    }
-    const Setup* found = nullptr;
-    for (const Setup& s : p.setups) {
-        if (s.name == ref) {
-            if (found) {
-                refuse(command, path,
-                       fmt::format("several setups are named '{}': use the setup's id", ref));
-            }
-            found = &s;
-        }
-    }
-    if (!found) {
-        refuse(command, path, fmt::format("no setup '{}' in the project", ref));
-    }
-    return *found;
-}
-
-struct OperationIn {
-    const Setup* setup = nullptr;
-    const Operation* op = nullptr;
-};
-
-OperationIn findOperationArg(const Project& p, const Json& value, std::string_view command,
-                             std::string_view path) {
-    const std::string ref = value.get<std::string>();
-    if (const auto uuid = Uuid::parse(ref)) {
-        const Setup* s = nullptr;
-        if (const Operation* op = p.findOperation(*uuid, &s)) {
-            return {s, op};
-        }
-    }
-    OperationIn found;
-    for (const Setup& s : p.setups) {
-        for (const Operation& op : s.operations) {
-            if (op.name == ref) {
-                if (found.op) {
-                    refuse(command, path,
-                           fmt::format("several operations are named '{}': use the operation's "
-                                       "id",
-                                       ref));
-                }
-                found = {&s, &op};
-            }
-        }
-    }
-    if (!found.op) {
-        refuse(command, path, fmt::format("no operation '{}' in the project", ref));
-    }
-    return found;
-}
-
-const ModelEntry& findModelArg(const Project& p, const Json& value, std::string_view command,
-                               std::string_view path) {
-    const std::string ref = value.get<std::string>();
-    bool ambiguous = false;
-    const ModelEntry* m = findModelByRef(p, ref, &ambiguous);
-    if (!m) {
-        refuse(command, path,
-               ambiguous ? fmt::format("several models are named '{}': use the model's id", ref)
-                         : fmt::format("no model '{}' in the project", ref));
-    }
-    return *m;
 }
 
 const cad::Model& loadedModel(const Document& doc, const ModelEntry& entry,

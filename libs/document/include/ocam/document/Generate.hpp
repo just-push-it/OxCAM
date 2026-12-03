@@ -192,6 +192,16 @@ bool liveDrive(const Operation& op);
 /// operation's Live tool is the tool's until the user changes it on the operation; editing the
 /// tool later leaves operations that have it as they are.
 void assignTool(Operation& op, const tooling::Tool& tool);
+
+/// The tool a new operation of `type` starts with: the first of the project's tools that suits
+/// the type, else the first of the right kind (turning or milling, probe or not), else none.
+const tooling::Tool* defaultToolFor(const Project& project, std::string_view type);
+
+/// A new operation as "Add operation" makes it: `parameters` (the user's starting values for
+/// the type) set, the tool defaultToolFor gives assigned (assignTool), and its heights as they
+/// are measured (defaultHeights).
+Operation newOperation(const Project& project, std::string_view type, std::string name,
+                       const Json& parameters = Json::object());
 /// On a lathe: a live tool going around what it cuts rather than straight into a hole (milling,
 /// thread milling, helical boring), on the stock as dexels (DL-0066).
 bool liveGoesAround(const Operation& op, const tooling::Tool& tool);

@@ -7,6 +7,7 @@ ocam_add_test(document
         BarPullTest.cpp
         CommandsTest.cpp
         DocumentTest.cpp
+        EditsTest.cpp
         FixturePostTest.cpp
         GenerateTest.cpp
         HoleSelectionTest.cpp

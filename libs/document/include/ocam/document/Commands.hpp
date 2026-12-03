@@ -6,8 +6,9 @@
 // Each command's arguments are declared once (CommandInfo::args); its schema and its argument
 // checks both come from that declaration.
 //
-// Phase 1 has queries only (Kind::Query); the other kinds are named so the catalog can say what
-// a command is once they exist.
+// Queries read a Document; project edits change it as one undo step (run, runBatch); document
+// actions (undo, redo, save) move along or mark its history (runAction). Tool-library commands
+// follow in a later phase.
 
 #pragma once
 
@@ -17,6 +18,7 @@
 #include <ocam/foundation/Json.hpp>
 
 #include <exception>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,8 +44,10 @@ enum class ArgType {
     Number,
     Integer,
     Boolean,
-    Point,  ///< [x, y, z] in mm.
-    Object, ///< A JSON object (another command's arguments, post options).
+    Point,      ///< [x, y, z] in mm.
+    Object,     ///< A JSON object (another command's arguments, post options).
+    StringList, ///< An array of strings (geometry ids).
+    ObjectList, ///< An array of objects (a batch's commands).
 };
 
 /// One argument of a command, as declared.
@@ -72,15 +76,20 @@ struct CommandInfo {
 /// was changed. `path` is a JSON pointer into the command's arguments ("/setup"), or empty.
 class CommandError : public Error {
 public:
-    CommandError(ErrorCode code, std::string command, std::string path, const std::string& message)
-        : Error(code, message), command_(std::move(command)), path_(std::move(path)) {}
+    CommandError(ErrorCode code, std::string command, std::string path, const std::string& message,
+                 int index = -1)
+        : Error(code, message), command_(std::move(command)), path_(std::move(path)),
+          index_(index) {}
 
     const std::string& command() const noexcept { return command_; }
     const std::string& path() const noexcept { return path_; }
+    /// The command's place in a batch (from 0), or -1.
+    int index() const noexcept { return index_; }
 
 private:
     std::string command_;
     std::string path_;
+    int index_ = -1;
 };
 
 /// Every command, in catalog order.
@@ -88,8 +97,9 @@ const std::vector<CommandInfo>& catalog();
 /// The command of that name, or nullptr.
 const CommandInfo* findCommand(std::string_view name);
 
-/// One command for a client: {name, kind, label, help, schema}.
-Json describe(const CommandInfo& command);
+/// One command for a client: {name, kind, label, help, schema}; with details, operation.add and
+/// operation.set add parameters_by_type, each strategy's parameters as JSON Schema.
+Json describe(const CommandInfo& command, bool details = true);
 /// The whole catalog: {commands_version, commands: [describe(...)...]}.
 Json catalogJson();
 
@@ -102,9 +112,38 @@ void checkArgs(const CommandInfo& command, const Json& args);
 /// or bad arguments; other ocam::Errors (a model that does not load, ...) pass through.
 Json query(const Document& doc, std::string_view name, const Json& args);
 
-/// Runs any command by name, dispatching on its kind. Queries run read-only. Throws like
-/// query(); a kind with no entry point yet is refused with Error(Unsupported).
-Json run(Document& doc, std::string_view name, const Json& args);
+/// Runs a query or a project edit by name. An edit is one undo step labelled as its first change
+/// ("Edit Rough pocket"), or `label` when one is given: its arguments are checked, the names and
+/// ids in them resolved (stale geometry ids refused), and the project checked afterwards
+/// (Project::validate): an edit may not add a consistency problem. A refused edit changes
+/// nothing and throws CommandError; other ocam::Errors pass through, also changing nothing.
+/// Document actions go to runAction.
+Json run(Document& doc, std::string_view name, const Json& args, const std::string& label = {});
+
+/// Runs project edits as one undo step, all or none (ADR-0010): `commands` is an array of
+/// {"command": name, "args": {...}}. Later commands see what earlier ones made, by name or by the
+/// ids their results give. A refusal names the command's place (CommandError::index) and
+/// changes nothing. Returns {"results": [each command's result]}.
+Json runBatch(Document& doc, const Json& commands, const std::string& label = {});
+
+/// Runs a document action: undo, redo, save {path?}, save_as {path}. Never inside a batch.
+Json runAction(Document& doc, std::string_view name, const Json& args);
+
+/// A change of the project's fields as the GUI's property panel makes one: `change` is applied
+/// to a copy of the project, and the difference is run as the commands that make it
+/// (project.set, model.set, setup.set, operation.set, ... with their project-file `fields`) as
+/// one undo step labelled `label`, checked as an agent's edit is, except that it may leave a
+/// consistency problem the panel shows (a setup is built in steps). What no command covers yet
+/// (the project's tool library, machines, workholding templates, lathe fittings and posts:
+/// ADR-0010 phase 5) is taken from the change as it is. A change that adds models or setups,
+/// reorders setups or moves an operation to another setup is made as it is (the GUI's tree does
+/// those by command). Throws CommandError, changing nothing, when a command refuses.
+void applyChange(Document& doc, const std::string& label,
+                 const std::function<void(Project&)>& change);
+
+/// project.new: a new project, named `name` when given, with the STEP file `model` imported
+/// when given. Nothing is written until it is saved.
+Document newProject(const Json& args);
 
 /// The structured form of an error, for JSON output: {code, message} plus command, path and
 /// index (a batch position, when >= 0) where known.

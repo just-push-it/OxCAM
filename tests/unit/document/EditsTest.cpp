@@ -1,0 +1,505 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The project edits of the command layer (ADR-0010 phase 2): a project built by commands alone,
+// batches as one undo step (all or none), geometry by revision-bound ids (stale ones refused),
+// parameters checked against their ParamDefs, and the document actions.
+
+#include "FixtureSpecs.hpp"
+
+#include <ocam/document/Commands.hpp>
+#include <ocam/document/Generate.hpp>
+#include <ocam/document/GeometryIds.hpp>
+#include <ocam/document/ProjectIo.hpp>
+#include <ocam/foundation/Cancel.hpp>
+#include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Progress.hpp>
+#include <ocam/strategies/Common.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <filesystem>
+#include <string>
+
+using namespace ocam;
+using namespace ocam::document;
+namespace cmd = ocam::document::commands;
+using Catch::Matchers::ContainsSubstring;
+using Catch::Matchers::WithinAbs;
+
+namespace {
+
+std::string fixture(const char* name) {
+    const std::u8string text = (std::filesystem::path(OCAM_FIXTURE_DIR) / name).u8string();
+    return std::string(text.begin(), text.end());
+}
+
+/// Runs an edit expecting a refusal; returns it.
+cmd::CommandError refused(Document& doc, std::string_view name, const Json& args) {
+    try {
+        (void)cmd::run(doc, name, args);
+    } catch (const cmd::CommandError& e) {
+        return e;
+    }
+    FAIL("expected " << name << " to be refused");
+    return cmd::CommandError(ErrorCode::Internal, "", "", "");
+}
+
+const Json* parameter(const Json& op, const std::string& key) {
+    for (const Json& p : op.at("parameters")) {
+        if (p.at("key") == key) {
+            return &p;
+        }
+    }
+    return nullptr;
+}
+
+/// hole_levels.step in a new project, with a setup and a drill, all by commands.
+struct Built {
+    Document doc;
+    Json model;
+    Json setup;
+    Json tool;
+
+    Built() : doc(cmd::newProject(Json{{"name", "Plate"}})) {
+        model = cmd::run(doc, "model.import", Json{{"path", fixture("hole_levels.step")}});
+        setup = cmd::run(doc, "setup.add", Json{{"name", "Op 1"}});
+        tool = cmd::run(doc, "tool.add",
+                        Json{{"type", "drill"},
+                             {"diameter", fixtures::hole_levels::kDiameter},
+                             {"name", "6 mm drill"}});
+    }
+};
+
+} // namespace
+
+TEST_CASE("a drilling project built by commands alone, each one undo step",
+          "[document][commands][edits]") {
+    using namespace fixtures::hole_levels;
+    Built f;
+    CHECK(f.doc.project().name == "Plate");
+    CHECK(f.model.at("revision").get<std::string>().size() == 6);
+    CHECK(f.setup.at("name") == "Op 1");
+    CHECK(f.setup.at("part") == f.model.at("ref"));
+
+    // ADR-0004: the new tool is the GUI's New tool, and the result shows every value it has.
+    CHECK(f.tool.at("number") == 1);
+    REQUIRE(f.tool.at("presets").size() == 1);
+    CHECK(f.tool.at("presets")[0].at("name") == "Default");
+    CHECK(f.tool.at("presets")[0].at("surface_speed").get<double>() > 0.0);
+
+    // Pick the holes of one size by a query's id, as an agent does.
+    const Json holes = cmd::query(f.doc, "model.holes", Json{{"setup", "Op 1"}});
+    std::string sixMm;
+    for (const Json& h : holes.at("holes")) {
+        if (std::abs(h.at("diameter").get<double>() - kDiameter) < 1e-6) {
+            sixMm = h.at("id").get<std::string>();
+        }
+    }
+    REQUIRE_FALSE(sixMm.empty());
+    const Json op = cmd::run(f.doc, "operation.add",
+                             Json{{"setup", "Op 1"},
+                                  {"type", "drill"},
+                                  {"name", "Drill 6"},
+                                  {"parameters", {{"peck_depth", 2.0}}},
+                                  {"geometry", {{"same_size_as", sixMm}}}});
+    CHECK(op.at("tool").at("name") == "6 mm drill"); // the first suitable tool
+    CHECK(op.at("preset").at("name") == "Default");
+    CHECK(op.at("geometry").size() == 6); // every through hole of the size, both levels
+    REQUIRE(parameter(op, "peck_depth"));
+    CHECK(parameter(op, "peck_depth")->at("value") == 2.0);
+    CHECK(parameter(op, "peck_depth")->at("from") == "operation");
+
+    // It generates.
+    const Setup& setup = f.doc.project().setups.front();
+    CancelToken cancel;
+    NullProgress progress;
+    CHECK_FALSE(
+        generateToolpath(f.doc, setup, setup.operations.front(), cancel, progress).moves.empty());
+
+    // Each command is one undo step, labelled as the GUI labels it.
+    CHECK(f.doc.undoLabel() == "Add Drill 6");
+    const Json undone = cmd::runAction(f.doc, "undo", Json::object());
+    CHECK(undone.at("undone") == "Add Drill 6");
+    CHECK(f.doc.project().setups.front().operations.empty());
+    CHECK(cmd::runAction(f.doc, "redo", Json::object()).at("redone") == "Add Drill 6");
+    CHECK(f.doc.project().setups.front().operations.size() == 1);
+}
+
+TEST_CASE("a batch is one undo step, all or none", "[document][commands][edits]") {
+    Built f;
+    const Json batch = Json::array({
+        Json{{"command", "operation.add"},
+             {"args", {{"setup", "Op 1"}, {"type", "drill"}, {"name", "Spot"}}}},
+        Json{{"command", "operation.set"},
+             {"args", {{"operation", "Spot"}, {"comment", "first"}}}}, // sees the new one
+    });
+    const Json r = cmd::runBatch(f.doc, batch, "Agent: two edits");
+    CHECK(r.at("results").size() == 2);
+    CHECK(f.doc.undoLabel() == "Agent: two edits");
+    CHECK(f.doc.project().setups.front().operations.front().comment == "first");
+    (void)cmd::runAction(f.doc, "undo", Json::object());
+    CHECK(f.doc.project().setups.front().operations.empty()); // both undone at once
+
+    SECTION("a refusal names the command's place and changes nothing") {
+        const Project before = f.doc.project();
+        const std::string label = f.doc.undoLabel();
+        const Json bad = Json::array({
+            Json{{"command", "operation.add"},
+                 {"args", {{"setup", "Op 1"}, {"type", "drill"}, {"name", "Spot"}}}},
+            Json{{"command", "operation.set"},
+                 {"args", {{"operation", "Spot"}, {"parameters", {{"no_such", 1}}}}}},
+        });
+        try {
+            (void)cmd::runBatch(f.doc, bad);
+            FAIL("accepted");
+        } catch (const cmd::CommandError& e) {
+            CHECK(e.index() == 1);
+            CHECK(e.command() == "operation.set");
+            CHECK(e.path() == "/parameters/no_such");
+            const Json j = cmd::errorJson(e);
+            CHECK(j.at("index") == 1);
+        }
+        CHECK(f.doc.project() == before);
+        CHECK(f.doc.undoLabel() == label);
+    }
+    SECTION("no document action inside: a batch never writes a file") {
+        const Json withSave = Json::array({
+            Json{{"command", "project.set"}, {"args", {{"name", "Renamed"}}}},
+            Json{{"command", "save"}, {"args", {{"path", "x.ocam"}}}},
+        });
+        try {
+            (void)cmd::runBatch(f.doc, withSave);
+            FAIL("accepted");
+        } catch (const cmd::CommandError& e) {
+            CHECK(e.index() == 1);
+            CHECK_THAT(std::string(e.what()), ContainsSubstring("cannot be part of a batch"));
+        }
+        CHECK(f.doc.project().name == "Plate");
+        CHECK_FALSE(std::filesystem::exists("x.ocam"));
+        // And a save inside a transaction is refused by the document itself.
+        CHECK_THROWS_AS(f.doc.transaction("t", [&] { f.doc.save("x.ocam"); }), Error);
+        CHECK_FALSE(std::filesystem::exists("x.ocam"));
+    }
+}
+
+TEST_CASE("geometry ids are resolved and stale ones refused", "[document][commands][edits]") {
+    Built f;
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"}, {"type", "drill"}, {"name", "Drill"}});
+    const Json faces =
+        cmd::query(f.doc, "model.faces", Json{{"model", f.model.at("ref")}, {"kind", "cylinder"}});
+    const std::string face = faces.at("faces")[0].at("id").get<std::string>();
+
+    const Json added =
+        cmd::run(f.doc, "operation.geometry", Json{{"operation", "Drill"}, {"add", {face}}});
+    REQUIRE(added.at("geometry").size() == 1);
+    CHECK(added.at("geometry")[0].at("id") == face); // stored as the GUI's pick, read back
+    // Adding it again changes nothing; removing it empties the selection.
+    CHECK(cmd::run(f.doc, "operation.geometry", Json{{"operation", "Drill"}, {"add", {face}}})
+              .at("geometry")
+              .size() == 1);
+    CHECK(cmd::run(f.doc, "operation.geometry", Json{{"operation", "Drill"}, {"remove", {face}}})
+              .at("geometry")
+              .empty());
+
+    SECTION("an unknown index or model") {
+        const std::string ref = f.model.at("ref").get<std::string>();
+        const std::string rev = f.model.at("revision").get<std::string>();
+        CHECK(refused(f.doc, "operation.geometry",
+                      Json{{"operation", "Drill"}, {"add", {ref + "@" + rev + ":f9999"}}})
+                  .path() == "/add/0");
+        CHECK(refused(f.doc, "operation.geometry",
+                      Json{{"operation", "Drill"}, {"set", {face, "nope@abcdef:f1"}}})
+                  .path() == "/set/1");
+    }
+    SECTION("model.replace re-matches what is picked") {
+        (void)cmd::run(f.doc, "operation.geometry", Json{{"operation", "Drill"}, {"add", {face}}});
+        const Json r =
+            cmd::run(f.doc, "model.replace",
+                     Json{{"model", f.model.at("ref")}, {"path", fixture("hole_levels.step")}});
+        CHECK(r.at("revision") == r.at("previous_revision")); // the same file
+        CHECK(r.at("kept") == 1);
+        CHECK(r.at("moved").empty());
+        CHECK(r.at("broken").empty());
+        // The same file again changes nothing, so there is nothing to undo either.
+        CHECK(f.doc.undoLabel() == "Select geometry of Drill");
+    }
+    SECTION("an id of another revision of the model") {
+        f.doc.modify("revise", [&](Project& p) { p.models.front().sha256 = std::string(64, 'c'); });
+        const cmd::CommandError e =
+            refused(f.doc, "operation.geometry", Json{{"operation", "Drill"}, {"add", {face}}});
+        CHECK(e.path() == "/add/0");
+        CHECK_THAT(std::string(e.what()), ContainsSubstring("stale id " + face));
+        CHECK_THAT(std::string(e.what()), ContainsSubstring("query again"));
+    }
+}
+
+TEST_CASE("operation parameters are checked against their definitions",
+          "[document][commands][edits]") {
+    Built f;
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"}, {"type", "drill"}, {"name", "Drill"}});
+    const auto* info = strategies::findStrategy("drill");
+    REQUIRE(info);
+    const strategies::ParamDef* peck = info->find("peck_depth");
+    REQUIRE(peck);
+
+    const cmd::CommandError unknown = refused(
+        f.doc, "operation.set", Json{{"operation", "Drill"}, {"parameters", {{"speed", 1}}}});
+    CHECK(unknown.path() == "/parameters/speed");
+    CHECK_THAT(std::string(unknown.what()), ContainsSubstring("peck_depth"));
+
+    const cmd::CommandError above =
+        refused(f.doc, "operation.set",
+                Json{{"operation", "Drill"}, {"parameters", {{"peck_depth", peck->max + 1}}}});
+    CHECK(above.path() == "/parameters/peck_depth");
+    CHECK_THAT(std::string(above.what()), ContainsSubstring("above the maximum"));
+    CHECK_THAT(std::string(above.what()), ContainsSubstring("of Drill"));
+
+    CHECK(refused(f.doc, "operation.set",
+                  Json{{"operation", "Drill"}, {"parameters", {{"peck_depth", "deep"}}}})
+              .path() == "/parameters/peck_depth");
+
+    // Set, then unset with null: its default again, and shown as such.
+    Json op = cmd::run(f.doc, "operation.set",
+                       Json{{"operation", "Drill"}, {"parameters", {{"peck_depth", 1.5}}}});
+    CHECK(parameter(op, "peck_depth")->at("value") == 1.5);
+    op = cmd::run(f.doc, "operation.set",
+                  Json{{"operation", "Drill"}, {"parameters", {{"peck_depth", nullptr}}}});
+    CHECK(parameter(op, "peck_depth")->at("from") != "operation");
+    CHECK_FALSE(
+        f.doc.project().setups.front().operations.front().parameters.contains("peck_depth"));
+
+    // Preset overrides, in the editor's units, shown back exactly as set.
+    op = cmd::run(
+        f.doc, "operation.set",
+        Json{{"operation", "Drill"}, {"preset_overrides", {{"surface_speed_m_min", 55.0}}}});
+    CHECK_THAT(op.at("preset_overrides").at("surface_speed_m_min").get<double>(),
+               WithinAbs(55.0, 1e-9));
+    CHECK(refused(f.doc, "operation.set",
+                  Json{{"operation", "Drill"}, {"preset_overrides", {{"rpm", 1000}}}})
+              .path() == "/preset_overrides/rpm");
+
+    // Heights: from a reference with an offset.
+    op = cmd::run(f.doc, "operation.set",
+                  Json{{"operation", "Drill"},
+                       {"heights", {{"clearance", {{"from", "stock_top"}, {"offset", 12.5}}}}}});
+    const OperationHeights& h = f.doc.project().setups.front().operations.front().heights;
+    CHECK(h.clearance.from == HeightRef::StockTop);
+    CHECK(h.clearance.offset == 12.5);
+    CHECK(refused(f.doc, "operation.set",
+                  Json{{"operation", "Drill"}, {"heights", {{"clearance", {{"from", "moon"}}}}}})
+              .path() == "/heights/clearance/from");
+}
+
+TEST_CASE("setups, tools and presets by command", "[document][commands][edits]") {
+    Built f;
+    SECTION("stock and fields of a setup, merged into its file form") {
+        const Json s = cmd::run(
+            f.doc, "setup.stock",
+            Json{{"setup", "Op 1"},
+                 {"stock", {{"shape", "box"}, {"size", "fixed"}, {"box_size", {100, 50, 30}}}}});
+        CHECK_THAT(s.at("stock").at("size")[0].get<double>(), WithinAbs(100.0, 1e-9));
+        CHECK(cmd::run(f.doc, "setup.set", Json{{"setup", "Op 1"}, {"work_offset", 2}})
+                  .at("work_offset") == "G55");
+        CHECK(refused(f.doc, "setup.set", Json{{"setup", "Op 1"}, {"fields", {{"id", "x"}}}})
+                  .path() == "/fields/id");
+        CHECK(refused(f.doc, "setup.set",
+                      Json{{"setup", "Op 1"}, {"fields", {{"work_offset", "G54"}}}})
+                  .path() == "/fields");
+        CHECK(refused(f.doc, "setup.set", Json{{"setup", "Op 1"}, {"machine", "no-such"}}).path() ==
+              "/machine");
+    }
+    SECTION("a duplicate tool number is a consistency problem: refused") {
+        (void)cmd::run(f.doc, "tool.add", Json{{"type", "flat_end_mill"}, {"number", 2}});
+        CHECK(refused(f.doc, "tool.add", Json{{"type", "flat_end_mill"}, {"number", 2}}).path() ==
+              "/number");
+        const cmd::CommandError e = refused(f.doc, "tool.set", Json{{"tool", "T2"}, {"number", 1}});
+        CHECK_THAT(std::string(e.what()), ContainsSubstring("inconsistent"));
+    }
+    SECTION("presets: added from the Default, set by fields") {
+        const Json t = cmd::run(f.doc, "preset.add", Json{{"tool", "T1"}, {"name", "Aluminium"}});
+        REQUIRE(t.at("presets").size() == 2);
+        const Json set = cmd::run(f.doc, "preset.set",
+                                  Json{{"tool", "T1 6 mm drill"},
+                                       {"preset", "Aluminium"},
+                                       {"fields", {{"surface_speed", 120.0}}}});
+        CHECK_THAT(set.at("presets")[1].at("surface_speed").get<double>(), WithinAbs(120.0, 1e-9));
+    }
+    SECTION("removing a tool leaves its operations without one") {
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 1"}, {"type", "drill"}, {"name", "Drill"}});
+        const Json r = cmd::run(f.doc, "tool.remove", Json{{"tool", "T1"}});
+        CHECK(r.at("operations_without_tool") == 1);
+        CHECK(cmd::query(f.doc, "operation.get", Json{{"operation", "Drill"}}).at("tool") ==
+              nullptr);
+    }
+    SECTION("operations move, duplicate and go") {
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 1"}, {"type", "drill"}, {"name", "A"}});
+        (void)cmd::run(f.doc, "operation.duplicate", Json{{"operation", "A"}, {"name", "B"}});
+        (void)cmd::run(f.doc, "operation.move", Json{{"operation", "B"}, {"index", 0}});
+        const auto& ops = f.doc.project().setups.front().operations;
+        REQUIRE(ops.size() == 2);
+        CHECK(ops[0].name == "B");
+        CHECK(ops[0].id != ops[1].id);
+        (void)cmd::run(f.doc, "operation.remove", Json{{"operation", "A"}});
+        CHECK(f.doc.project().setups.front().operations.size() == 1);
+        const Json copy = cmd::run(f.doc, "setup.duplicate", Json{{"setup", "Op 1"}});
+        CHECK(copy.at("name") == "Op 1 (copy)");
+        (void)cmd::run(f.doc, "setup.remove", Json{{"setup", "Op 1 (copy)"}});
+        CHECK(f.doc.project().setups.size() == 1);
+    }
+}
+
+TEST_CASE("document actions: save writes the file, undo and redo report the history",
+          "[document][commands][edits]") {
+    Built f;
+    const auto path = std::filesystem::temp_directory_path() / "oxcam-edits-test.ocam";
+    std::filesystem::remove(path);
+    CHECK(refused(f.doc, "save", Json::object()).command() == "save"); // an action, not an edit
+    try {
+        (void)cmd::runAction(f.doc, "save", Json::object());
+        FAIL("saved without a path");
+    } catch (const cmd::CommandError& e) {
+        CHECK(e.path() == "/path");
+    }
+    const std::u8string text = path.u8string();
+    const Json saved =
+        cmd::runAction(f.doc, "save_as", Json{{"path", std::string(text.begin(), text.end())}});
+    CHECK(saved.at("modified") == false);
+    CHECK(std::filesystem::exists(path));
+    const Document reopened = [&] {
+        CancelToken cancel;
+        NullProgress progress;
+        return Document::open(path, cancel, progress);
+    }();
+    CHECK(reopened.project().tools.tools.size() == 1);
+    CHECK(reopened.project().setups.front().name == "Op 1");
+    std::filesystem::remove(path);
+
+    // Nothing to undo is not an error.
+    Document empty = cmd::newProject(Json::object());
+    CHECK(cmd::runAction(empty, "undo", Json::object()).at("undone") == nullptr);
+}
+
+TEST_CASE("setups and operations read back from their project-file form exactly",
+          "[document][commands][edits]") {
+    // What the GUI's changes go through (applyChange): the fields of the file form.
+    for (const auto& entry : std::filesystem::directory_iterator(OCAM_FIXTURE_DIR)) {
+        if (entry.path().extension() != ".ocam") {
+            continue;
+        }
+        const Document doc = Document::open(entry.path());
+        for (const Setup& s : doc.project().setups) {
+            INFO(entry.path().filename().string() << " " << s.name);
+            Setup back = setupFromJson(setupToJson(s));
+            CHECK(back == s);
+            for (const Operation& op : s.operations) {
+                INFO(op.name);
+                Operation read = operationFromJson(operationToJson(op));
+                if (!op.parameters.contains("multiple_step_downs")) {
+                    read.parameters.erase("multiple_step_downs"); // written while unset
+                }
+                CHECK(read == op);
+            }
+        }
+    }
+}
+
+TEST_CASE("a GUI change run as commands gives the project the change gives",
+          "[document][commands][edits]") {
+    const auto file = std::filesystem::path(OCAM_FIXTURE_DIR) /
+                      GENERATE("sample_project.ocam", "vise_project.ocam", "turret_project.ocam");
+    INFO(file.filename().string());
+    Document byCommands = Document::open(file);
+    Document byModify = Document::open(file);
+    REQUIRE_FALSE(byCommands.project().setups.empty());
+    const Uuid setupId = byCommands.project().setups.front().id;
+
+    const auto both = [&](const std::string& label, const std::function<void(Project&)>& change) {
+        cmd::applyChange(byCommands, label, change);
+        byModify.modify(label, change);
+        // What differs in the file, if anything.
+        INFO(label << ": "
+                   << Json::diff(toJson(byModify.project()), toJson(byCommands.project())).dump());
+        CHECK(byCommands.project() == byModify.project());
+        CHECK(byCommands.undoLabel() == label);
+    };
+    both("Rename project", [](Project& p) { p.name = "Renamed"; });
+    both("Edit notes", [](Project& p) { p.notes = "notes"; });
+    if (!byCommands.project().models.empty()) {
+        both("Move model", [](Project& p) { p.models.front().placement.origin.x() += 1.25; });
+        both("Rename model", [](Project& p) { p.models.front().name = "Part 2"; });
+    }
+    both("Change work offset", [&](Project& p) { p.findSetup(setupId)->workOffset = 3; });
+    both("Rename setup", [&](Project& p) { p.findSetup(setupId)->name += " 2"; });
+    const Setup& setup = *byModify.project().findSetup(setupId);
+    if (!setup.operations.empty()) {
+        const Uuid opId = setup.operations.front().id;
+        both("Change comment", [&](Project& p) { p.findOperation(opId)->comment = "c"; });
+        both("Change override",
+             [&](Project& p) { p.findOperation(opId)->presetOverrides.plungeFeed = 500.0 / 60.0; });
+        both("Change heights", [&](Project& p) {
+            Operation& op = *p.findOperation(opId);
+            op.heights.clearance.from = HeightRef::StockTop;
+            op.heights.clearance.offset = 7.5;
+        });
+        both("Disable", [&](Project& p) { p.findOperation(opId)->enabled = false; });
+        // Added at the front, as the soft jaw boring is; its id is the command's own.
+        const auto addFront = [&](Project& p) {
+            Operation op;
+            op.name = "Front";
+            op.type = p.findOperation(opId)->type;
+            Setup& s = *p.findSetup(setupId);
+            s.operations.insert(s.operations.begin(), op);
+        };
+        cmd::applyChange(byCommands, "Add an operation", addFront);
+        byModify.modify("Add an operation", addFront);
+        const Operation& added = byCommands.project().findSetup(setupId)->operations.front();
+        CHECK(added.name == "Front");
+        byModify.modify(
+            "same id", [&](Project& p) { p.findSetup(setupId)->operations.front().id = added.id; });
+        CHECK(byCommands.project() == byModify.project());
+        both("Delete", [&](Project& p) {
+            auto& ops = p.findSetup(setupId)->operations;
+            ops.erase(ops.begin());
+        });
+    }
+    // A refused change changes nothing.
+    const Project before = byCommands.project();
+    CHECK_THROWS_AS(cmd::applyChange(byCommands, "bad",
+                                     [&](Project& p) { p.findSetup(setupId)->machine = "nope"; }),
+                    cmd::CommandError);
+    CHECK(byCommands.project() == before);
+}
+
+TEST_CASE("the property panel may leave a problem it shows; an agent's edit may not",
+          "[document][commands][edits]") {
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
+    REQUIRE_FALSE(doc.project().setups.empty());
+    const Uuid setupId = doc.project().setups.front().id;
+    // Stock "From model", before the model is chosen: the panel's first step.
+    const auto fromModel = [&](Project& p) {
+        Stock& stock = p.findSetup(setupId)->stock;
+        stock.kind = StockKind::Model;
+        stock.model.reset();
+    };
+    Project after = doc.project();
+    fromModel(after);
+    const Json fields{{"stock", setupToJson(*after.findSetup(setupId)).at("stock")}};
+    const Project before = doc.project();
+    CHECK_THROWS_WITH(
+        cmd::run(doc, "setup.set", Json{{"setup", setupId.toString()}, {"fields", fields}}),
+        Catch::Matchers::ContainsSubstring("would make the project inconsistent"));
+    CHECK(doc.project() == before);
+
+    cmd::applyChange(doc, "Change stock", fromModel);
+    CHECK(doc.project().findSetup(setupId)->stock.kind == StockKind::Model);
+    CHECK(doc.undoLabel() == "Change stock");
+    CHECK_FALSE(doc.project().validate().empty()); // shown as a problem, as before
+}

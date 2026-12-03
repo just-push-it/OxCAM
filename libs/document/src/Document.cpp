@@ -10,6 +10,7 @@
 #include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
 
+#include <ocam/cad/SubShape.hpp>
 #include <ocam/cad/Tessellation.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
@@ -147,6 +148,10 @@ Document Document::open(const std::filesystem::path& path) {
 }
 
 void Document::save(const std::filesystem::path& path) {
+    if (transaction_) {
+        // A change that fails must leave no file behind (ADR-0010): save after it.
+        throw Error(ErrorCode::InvalidArgument, "save cannot be part of a change: save after it");
+    }
     ArchiveContents archive;
     archive.projectJson = dumpJson(toJson(project_));
     for (const auto& entry : project_.models) {
@@ -208,17 +213,49 @@ void Document::modify(const std::string& label, const std::function<void(Project
     if (next == project_) {
         return;
     }
+    if (transaction_) {
+        project_ = std::move(next); // recorded and notified when the transaction ends
+        if (transaction_->label.empty()) {
+            transaction_->label = label; // a transaction with no label of its own
+        }
+        return;
+    }
+    Project before = std::move(project_);
+    project_ = std::move(next);
+    record(label, std::move(before));
+}
+
+void Document::transaction(const std::string& label, const std::function<void()>& body) {
+    if (transaction_) {
+        body(); // part of the outer one
+        return;
+    }
+    transaction_ = Transaction{label, project_};
+    try {
+        body();
+    } catch (...) {
+        project_ = std::move(transaction_->before);
+        transaction_.reset();
+        throw;
+    }
+    Transaction done = std::move(*transaction_);
+    transaction_.reset();
+    if (!(done.before == project_)) {
+        record(done.label, std::move(done.before));
+    }
+}
+
+void Document::record(const std::string& label, Project before) {
     history_.resize(undoIndex_); // drop the redo branch
     if (cleanIndex_ > undoIndex_) {
         cleanIndex_ = static_cast<std::size_t>(-1); // the saved state is no longer reachable
     }
-    history_.push_back({label, project_, next});
+    history_.push_back({label, std::move(before), project_});
     if (history_.size() > kMaxHistory) {
         history_.erase(history_.begin());
         cleanIndex_ = cleanIndex_ == 0 ? static_cast<std::size_t>(-1) : cleanIndex_ - 1;
     }
     undoIndex_ = history_.size();
-    project_ = std::move(next);
     notify();
 }
 
@@ -260,6 +297,9 @@ std::string Document::redoLabel() const {
 }
 
 void Document::undo() {
+    if (transaction_) {
+        throw Error(ErrorCode::InvalidArgument, "undo cannot be part of a change: undo after it");
+    }
     if (!canUndo()) {
         return;
     }
@@ -269,6 +309,9 @@ void Document::undo() {
 }
 
 void Document::redo() {
+    if (transaction_) {
+        throw Error(ErrorCode::InvalidArgument, "redo cannot be part of a change: redo after it");
+    }
     if (!canRedo()) {
         return;
     }
@@ -344,6 +387,73 @@ void Document::removeModel(const Uuid& modelId) {
             }
         }
     });
+}
+
+void forEachShapeRef(Project& project, const std::function<void(ShapeRef&)>& visit) {
+    const auto optional = [&](std::optional<ShapeRef>& ref) {
+        if (ref) {
+            visit(*ref);
+        }
+    };
+    for (Setup& s : project.setups) {
+        if (s.orientation) {
+            if (s.orientation->first) {
+                optional(s.orientation->first->shape);
+            }
+            if (s.orientation->z) {
+                optional(s.orientation->z->shape);
+            }
+        }
+        if (s.originFrom) {
+            optional(s.originFrom->point);
+        }
+        for (Operation& op : s.operations) {
+            for (ShapeRef& r : op.geometry) {
+                visit(r);
+            }
+            optional(op.startPoint);
+            for (HeightSetting* h : {&op.heights.clearance, &op.heights.retract, &op.heights.feed,
+                                     &op.heights.top, &op.heights.bottom}) {
+                optional(h->shape);
+            }
+        }
+    }
+}
+
+ModelReplacement Document::replaceModel(const Uuid& modelId, ImportedModel imported) {
+    const ModelEntry* entry = project_.findModel(modelId);
+    if (!entry) {
+        throw Error(ErrorCode::InvalidArgument, "no such model");
+    }
+    const std::string name = entry->name;
+    const ModelEntry cached = cacheImported(imported);
+    const cad::Model* model = modelData(cached.sha256);
+    ModelReplacement report;
+    modify("Replace " + name, [&](Project& p) {
+        for (ModelEntry& m : p.models) {
+            if (m.id == modelId) {
+                m.sha256 = cached.sha256;
+                m.sourcePath = cached.sourcePath;
+            }
+        }
+        forEachShapeRef(p, [&](ShapeRef& ref) {
+            if (ref.modelId != modelId) {
+                return;
+            }
+            const auto index = model
+                                   ? cad::matchSubShape(*model, ref.type, ref.signature, ref.index)
+                                   : std::nullopt;
+            if (!index) {
+                report.broken.push_back(ref);
+            } else if (*index != ref.index) {
+                report.moved.push_back({ref.type, ref.index, *index});
+                ref.index = *index;
+            } else {
+                ++report.kept;
+            }
+        });
+    });
+    return report;
 }
 
 Uuid Document::importModel(const std::filesystem::path& path, CancelToken& cancel,

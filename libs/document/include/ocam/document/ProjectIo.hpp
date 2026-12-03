@@ -25,6 +25,18 @@ const FormatSpec& projectFormat();
 const SchemaValidator& projectSchema();
 
 Json toJson(const Project& project);
+
+/// A definition of the project schema ("setup", "stock", ...) as a schema of its own (for one
+/// object of a project, as the commands take it).
+Json projectSchemaDefinition(std::string_view name);
+/// One setup as project.json holds it, and back (its operations included). setupFromJson
+/// throws what parsing a project file throws for it (nlohmann exceptions, Error).
+Json setupToJson(const Setup& setup);
+Setup setupFromJson(const Json& json);
+/// One operation as project.json holds it, and back. Written, "multiple_step_downs" is there
+/// even while unset (off); operationFromJson leaves it as written, false included.
+Json operationToJson(const Operation& op);
+Operation operationFromJson(const Json& json);
 /// Migrates, validates (project and embedded tool library schemas) and converts.
 /// Throws ocam::Error (Parse / Unsupported).
 Project projectFromJson(Json doc, std::string_view sourceName = "project.json");

@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// How the commands find what an argument names (ADR-0010 section 1, "Objects by id or name"):
+// a setup, operation, model, tool or cutting preset by its id or its unique name. A name two
+// objects share is refused, asking for the id. Every refusal is a CommandError naming the
+// argument.
+
+#pragma once
+
+#include "ocam/document/Commands.hpp"
+#include "ocam/document/Project.hpp"
+
+#include <ocam/foundation/Json.hpp>
+
+#include <string>
+#include <string_view>
+
+namespace ocam::document::commands::detail {
+
+[[noreturn]] void refuse(std::string_view command, std::string_view path,
+                         const std::string& message);
+
+const Setup& findSetupArg(const Project& p, const Json& value, std::string_view command,
+                          std::string_view path);
+
+struct OperationIn {
+    const Setup* setup = nullptr;
+    const Operation* op = nullptr;
+};
+OperationIn findOperationArg(const Project& p, const Json& value, std::string_view command,
+                             std::string_view path);
+
+const ModelEntry& findModelArg(const Project& p, const Json& value, std::string_view command,
+                               std::string_view path);
+
+/// A project tool by id, unique name, "T<number>" (its tool number) or "T<number> <name>".
+const tooling::Tool& findToolArg(const Project& p, const Json& value, std::string_view command,
+                                 std::string_view path);
+
+/// A cutting preset of `tool` by id or unique name.
+const tooling::CuttingPreset& findPresetArg(const tooling::Tool& tool, const Json& value,
+                                            std::string_view command, std::string_view path);
+
+} // namespace ocam::document::commands::detail

@@ -49,6 +49,22 @@ std::map<std::string, cad::Model> importWorkholdingBodies(const WorkholdingPacka
                                                           CancelToken& cancel,
                                                           ProgressSink& progress);
 
+/// What replacing a model's file did to the references picked on it (Document::replaceModel).
+struct ModelReplacement {
+    struct Moved {
+        cad::SubShapeType type = cad::SubShapeType::Face;
+        int from = 0; ///< The index on the old file.
+        int to = 0;   ///< The index on the new one.
+    };
+    std::vector<Moved> moved;     ///< Found again, at another index.
+    std::vector<ShapeRef> broken; ///< Not found on the new file: kept as they were.
+    int kept = 0;                 ///< Found again at the same index.
+};
+
+/// Calls `visit` on every face, edge or vertex reference of the project: operations' geometry,
+/// start points and picked heights, setups' WCS axis picks and origin point.
+void forEachShapeRef(Project& project, const std::function<void(ShapeRef&)>& visit);
+
 class Document {
 public:
     Document();
@@ -62,7 +78,8 @@ public:
     static Document open(const std::filesystem::path& path);
 
     /// Writes the archive atomically, embedding every referenced model and the cached toolpaths
-    /// of the operations' current inputs, and marks the document unmodified. Throws Error(Io).
+    /// of the operations' current inputs, and marks the document unmodified. Throws Error(Io), and
+    /// Error(InvalidArgument) inside a transaction.
     void save(const std::filesystem::path& path);
 
     const Project& project() const noexcept { return project_; }
@@ -76,6 +93,15 @@ public:
     /// After the change, setups whose WCS origin is kept at a reference (Setup::originFrom)
     /// have it moved there (resolveWcsOrigin).
     void modify(const std::string& label, const std::function<void(Project&)>& change);
+
+    /// Runs `body` as one undo step labelled `label`: every modify() inside it (directly or
+    /// through the other editing functions) changes the project at once, so later changes see
+    /// earlier ones, but together they record one step and notify once, at the end. If `body`
+    /// throws, the project is put back as it was before and nothing is recorded. Transactions
+    /// nest: an inner one is part of the outer one. Undo and redo inside one throw
+    /// Error(InvalidArgument). An empty label takes the label of the first change made inside.
+    void transaction(const std::string& label, const std::function<void()>& body);
+    bool inTransaction() const noexcept { return transaction_.has_value(); }
 
     bool canUndo() const noexcept { return undoIndex_ > 0; }
     bool canRedo() const noexcept { return undoIndex_ < history_.size(); }
@@ -94,6 +120,11 @@ public:
     /// Removes a model and every reference to it (setup parts, fixtures and stock models;
     /// operation geometry, heights and start points picked on it), as one undo step.
     void removeModel(const Uuid& modelId);
+    /// Replaces a model's file with a revised one (one undo step): its references are matched
+    /// again by their signatures (DL-0005) and move to the indices found; those not found stay
+    /// as they were (broken, reported where they are used). Throws Error(InvalidArgument) for an
+    /// unknown model.
+    ModelReplacement replaceModel(const Uuid& modelId, ImportedModel imported);
     Uuid importModel(const std::filesystem::path& path, CancelToken& cancel,
                      ProgressSink& progress);
 
@@ -177,6 +208,8 @@ private:
     };
 
     void setProject(Project project);
+    /// Records the step from `before` to the current project (no-op when they are equal).
+    void record(const std::string& label, Project before);
     /// Moves the WCS origins kept at a reference (Setup::originFrom) there, in `next`.
     void keepWcsOrigins(Project& next);
     ModelEntry cacheImported(ImportedModel& imported);
@@ -199,6 +232,12 @@ private:
 
     std::map<int, Listener> listeners_;
     int nextListener_ = 1;
+
+    struct Transaction {
+        std::string label;
+        Project before;
+    };
+    std::optional<Transaction> transaction_;
 
     static constexpr std::size_t kMaxHistory = 500;
 };
