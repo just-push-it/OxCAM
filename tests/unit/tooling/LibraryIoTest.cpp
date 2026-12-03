@@ -132,6 +132,63 @@ TEST_CASE("a tool's Live tool is saved only when on", "[tooling][library][live]"
     CHECK_FALSE(back.tools[1].live); // absent, as in every older file: off
 }
 
+TEST_CASE("product and insert links round-trip", "[tooling][library]") {
+    ToolLibrary lib = sampleLibrary();
+    Tool& t = lib.tools.front();
+    t.productUrl = "https://example.com/tools/em-6?unit=mm&x=\"q\"";
+    t.insertPartNumber = "CCMT 09T304-PM";
+    t.insertUrl = "https://example.com/inserts/ccmt-09t304";
+    lib.tools[1].insertPartNumber = "only the insert";
+
+    for (LengthUnit unit : {LengthUnit::Millimeter, LengthUnit::Inch}) {
+        const Json doc = toJson(lib, unit);
+        const Json& written = doc.at("tools").at(0);
+        CHECK(written.at("product_url") == t.productUrl);
+        CHECK(written.at("insert_part_number") == t.insertPartNumber);
+        CHECK(written.at("insert_url") == t.insertUrl);
+        // Empty fields are left out.
+        CHECK_FALSE(doc.at("tools").at(1).contains("product_url"));
+        CHECK_FALSE(doc.at("tools").at(1).contains("insert_url"));
+        CHECK_FALSE(doc.at("tools").at(2).contains("insert_part_number"));
+
+        const ToolLibrary back = toolLibraryFromJson(parseJson(dumpJson(doc), "links"));
+        REQUIRE(back.tools.size() == lib.tools.size());
+        CHECK(back.tools[0].productUrl == t.productUrl);
+        CHECK(back.tools[0].insertPartNumber == t.insertPartNumber);
+        CHECK(back.tools[0].insertUrl == t.insertUrl);
+        CHECK(back.tools[1].insertPartNumber == "only the insert");
+        CHECK(back.tools[1].productUrl.empty());
+        CHECK(back.tools[2].insertPartNumber.empty());
+    }
+
+    const auto path = std::filesystem::temp_directory_path() / "ocam-links-test.ocamtools";
+    saveToolLibrary(lib, path);
+    const ToolLibrary loaded = loadToolLibrary(path);
+    std::filesystem::remove(path);
+    CHECK(loaded == lib);
+
+    ToolFilter filter;
+    filter.text = "ccmt 09t";
+    CHECK(filter.matches(lib.tools[0]));
+    CHECK_FALSE(filter.matches(lib.tools[2]));
+}
+
+TEST_CASE("version 1 files load without the links", "[tooling][library]") {
+    const Json v1 = Json::parse(R"({
+        "format": "oxcam.toollib", "version": 1, "units": "mm", "tools": [
+            {"id": "00000000-0000-4000-8000-000000000001", "number": 1, "type": "drill",
+             "vendor": "Generic", "part_number": "D-6"}
+        ], "holders": []
+    })");
+    const ToolLibrary lib = toolLibraryFromJson(v1);
+    REQUIRE(lib.tools.size() == 1);
+    CHECK(lib.tools[0].partNumber == "D-6");
+    CHECK(lib.tools[0].productUrl.empty());
+    CHECK(lib.tools[0].insertPartNumber.empty());
+    CHECK(lib.tools[0].insertUrl.empty());
+    CHECK(toJson(lib).at("version") == kToolLibraryVersion);
+}
+
 TEST_CASE("inch files convert lengths and surface speed", "[tooling][library]") {
     const ToolLibrary lib = sampleLibrary();
     const Json doc = toJson(lib, LengthUnit::Inch);

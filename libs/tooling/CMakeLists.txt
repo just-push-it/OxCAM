@@ -12,4 +12,4 @@ ocam_add_library(tooling
         ocam::foundation
         ocam::geom2d)
 
-ocam_embed_text(ocam_tooling toolLibrarySchemaV1 ${PROJECT_SOURCE_DIR}/schemas/toollib.v1.schema.json)
+ocam_embed_text(ocam_tooling toolLibrarySchemaV2 ${PROJECT_SOURCE_DIR}/schemas/toollib.v2.schema.json)

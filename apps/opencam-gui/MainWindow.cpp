@@ -1947,9 +1947,7 @@ void MainWindow::openToolLibraryWindow(bool project,
                     tr("Added %n tool(s) to the project", nullptr, static_cast<int>(tools.size())));
             }
         };
-        if (forOperation) {
-            hooks.copyLabel = tr("Use for the operation");
-        }
+        hooks.choose = forOperation.has_value();
     }
     ToolLibrariesDialog dialog(std::move(hooks), this);
     window = &dialog;

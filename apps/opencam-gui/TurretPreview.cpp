@@ -61,8 +61,12 @@ TurretPreview::TurretPreview(QWidget* parent) : QWidget(parent) {
     stationBox_ = new QSpinBox;
     stationBox_->setObjectName(QStringLiteral("turretPreviewStation"));
     stationBox_->setRange(1, 1);
+    // Stepping past the last station comes round to station 1, and below 1 to the last, as the
+    // turret indexes. A number typed out of range is still refused.
+    stationBox_->setWrapping(true);
     stationBox_->setToolTip(tr("The station highlighted, the turret turned to it. Choosing a row "
-                               "of the setup's turret table chooses it too."));
+                               "of the setup's turret table chooses it too. Stepping past the "
+                               "last station comes round to station 1."));
     stationLabel->setBuddy(stationBox_);
     atBox_ = new QComboBox;
     atBox_->setObjectName(QStringLiteral("turretPreviewAt"));

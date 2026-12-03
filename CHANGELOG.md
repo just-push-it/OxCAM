@@ -20,6 +20,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 - Lathe drilling, tapping and boring: **Live tool** is a checkbox on the Cutting tab (was Tool
   drive on Settings), and each tool in the library has a Live tool checkbox that operations taking
   the tool start with
+- Tools have a product URL, an insert part number and an insert URL, next to the vendor and
+  part number. The tool search finds insert part numbers too. Tool libraries are now version 2
 
 ## 0.2.0
 

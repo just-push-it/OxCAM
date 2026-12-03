@@ -26,6 +26,9 @@ distance d. Two shape families are supported, both with lo convex and non-decrea
 | Torus | flat (r_c = 0), bull-nose and ball (r_c = R) end mills | 0 for d ≤ R − r_c, otherwise r_c − √(r_c² − (d − R + r_c)²) |
 | Cone with a flat tip | chamfer mills, engravers, spot drills, drills | 0 for d ≤ r_t, otherwise (d − r_t) / tan θ |
 
+A drill or spot drill with a 180° point (a flat-bottom drill, such as an indexable drill) is a
+flat torus (r_c = 0): its cone would have tan θ infinite.
+
 Other tools (slot cutters, lollipops, form tools) are rejected for 3D work.
 
 The envelope is analytic, not tabulated. A table interpolated linearly would overestimate a

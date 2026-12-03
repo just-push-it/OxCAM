@@ -72,7 +72,7 @@ ToolProfile toolProfile(const Tool& tool) {
     case ToolType::Drill:
     case ToolType::SpotDrill:
         b.add(0, 0);
-        b.add(r, r / std::tan(g.tipAngle / 2.0));
+        b.add(r, drillPointLength(tool)); // (r, 0) for a flat-bottom drill
         b.add(r, fl);
         break;
     case ToolType::Chamfer:

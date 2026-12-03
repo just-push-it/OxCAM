@@ -330,6 +330,11 @@ TEST_CASE("cutter lower envelopes", "[strategies][surface]") {
         }
     }
     CHECK_THROWS(Cutter(tooling::makeDefaultTool(tooling::ToolType::Lollipop, 1, 6.0)));
+    // A flat-bottom (180 degree) drill is a flat end mill.
+    const Cutter flatDrill(tooling::makeDrill(1, 10.0, kPi, 40.0, 80.0));
+    CHECK(flatDrill.kind() == Cutter::Kind::Torus);
+    CHECK(flatDrill.flatRadius() == 5.0);
+    CHECK(flatDrill.lo(5.0) == 0.0);
     const Cutter grown = ball.offset(0.5);
     CHECK(grown.radius() == 5.5);
     CHECK(grown.cornerRadius() == 5.5);

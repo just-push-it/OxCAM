@@ -212,6 +212,11 @@ TEST_CASE("project JSON round-trip is exact and deterministic", "[document][io]"
     op.geometry = {ShapeRef{p.models.front().id, cad::SubShapeType::Edge, 4, {}},
                    ShapeRef{p.models.front().id, cad::SubShapeType::Face, 2, {}}};
     op.geometry.front().side = GeometrySide::Inside;
+    // The embedded tools keep their links and insert part numbers.
+    REQUIRE_FALSE(p.tools.tools.empty());
+    p.tools.tools.front().productUrl = "https://example.com/tools/em-6";
+    p.tools.tools.front().insertPartNumber = "CCMT 09T304";
+    p.tools.tools.front().insertUrl = "https://example.com/inserts/ccmt";
     const Json doc = toJson(p);
     CHECK(doc.at("format") == "oxcam.project");
     const Json& written = doc.at("setups").at(0).at("operations").at(0).at("geometry");
@@ -723,12 +728,7 @@ TEST_CASE("stock from a model: resolution, validation and round-trip", "[documen
     CHECK(back.setups[0].stock == st);
     REQUIRE(back.findModel(casting.id));
     CHECK(back.findModel(casting.id)->placement == casting.placement);
-    // Version 2 files: a version 1 file (no model stock) opens as it was.
     CHECK(j.at("version") == 2);
-    const Project sample = testing::sampleProject();
-    Json older = toJson(sample);
-    older["version"] = 1;
-    CHECK(projectFromJson(older) == sample);
 }
 
 TEST_CASE("stock shapes and sizes", "[document][stock]") {

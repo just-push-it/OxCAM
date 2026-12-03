@@ -154,9 +154,7 @@ std::vector<Vec2> holeToolSide(const Tool& tool) {
                 {rp / std::tan(g.tipAngle / 2.0), rp},
                 {sinkTop, r},
                 {std::max(g.fluteLength, sinkTop), r}};
-    } else if ((tool.type == ToolType::Drill || tool.type == ToolType::SpotDrill) &&
-               g.tipAngle > 0.0 && g.tipAngle < kPi) {
-        const double tip = r / std::tan(g.tipAngle / 2.0);
+    } else if (const double tip = drillPointLength(tool); tip > 0.0) {
         side = {{0.0, 0.0}, {tip, r}, {std::max(g.fluteLength, tip), r}};
     } else {
         side = {{0.0, r}, {g.fluteLength, r}};

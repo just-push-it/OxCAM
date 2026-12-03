@@ -230,6 +230,10 @@ void MainWindowProbe::selectOperation(int index) {
     }
 }
 
+void MainWindowProbe::chooseLibraryTool(const Uuid& operationId) {
+    w_.chooseLibraryTool(operationId);
+}
+
 void MainWindowProbe::selectModel(const Uuid& id) {
     w_.tree_->select({Selection::Kind::Model, id});
 }

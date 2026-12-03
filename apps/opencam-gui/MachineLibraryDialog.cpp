@@ -3,6 +3,7 @@
 
 #include "MachineLibraryDialog.hpp"
 
+#include "AppStyle.hpp"
 #include "MachineLibrary.hpp"
 #include "MachinePartsImportDialog.hpp"
 #include "OcctView.hpp"
@@ -435,6 +436,7 @@ void MachineLibraryDialog::buildUi() {
     save_ = new QPushButton(tr("Save to library"));
     use_ = new QPushButton;
     use_->hide();
+    setPrimaryButton(use_); // the window's main action when choosing for a setup
     auto* close = new QPushButton(tr("Close"));
     bottom->addWidget(save_);
     bottom->addStretch();

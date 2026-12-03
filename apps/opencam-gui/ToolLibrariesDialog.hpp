@@ -40,8 +40,9 @@ public:
         /// Copies library tools, with the holders they use, into the project.
         std::function<void(const std::vector<tooling::Tool>&, const std::vector<tooling::Holder>&)>
             copy;
-        /// Names the copy button of the libraries ("Copy selected to project" when empty).
-        QString copyLabel;
+        /// The window is open to choose a tool (for an operation): Select, beside Close, passes
+        /// the library's selected tool to `copy`, in place of "Copy selected to project".
+        bool choose = false;
     };
     explicit ToolLibrariesDialog(ProjectHooks project, QWidget* parent = nullptr);
 
@@ -71,6 +72,7 @@ private:
     QPushButton* renameButton_ = nullptr;
     QPushButton* removeButton_ = nullptr;
     QPushButton* defaultButton_ = nullptr;
+    QPushButton* selectButton_ = nullptr; ///< Shown when choosing a tool (ProjectHooks::choose).
     QVBoxLayout* editorArea_ = nullptr;
     QLabel* placeholder_ = nullptr;
     ToolLibraryDialog* editor_ = nullptr;

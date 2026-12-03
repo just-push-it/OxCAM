@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <utility>
 
 class QCheckBox;
 class QComboBox;
@@ -60,12 +61,13 @@ public:
     void setFile(const std::optional<std::filesystem::path>& file);
     const std::optional<std::filesystem::path>& file() const noexcept { return file_; }
 
-    /// LibraryFile mode: enables "Copy to project"; the handler receives the selected tools and
-    /// the holders they reference.
+    /// LibraryFile mode: enables "Copy selected to project"; the handler receives the selected
+    /// tools and the holders they reference.
     using AddToProjectHandler =
         std::function<void(const std::vector<tooling::Tool>&, const std::vector<tooling::Holder>&)>;
-    /// `label`, when given, names the button instead of "Copy selected to project".
-    void setAddToProjectHandler(AddToProjectHandler handler, const QString& label = {});
+    void setAddToProjectHandler(AddToProjectHandler handler);
+    /// The selected tools the filters show, and the holders they reference.
+    std::pair<std::vector<tooling::Tool>, std::vector<tooling::Holder>> selectedTools() const;
 
     /// Shows the editor as a part of another window (the tool libraries window): no window
     /// frame, no Open... or OK/Cancel/Close buttons, and Escape goes to the window.
@@ -177,6 +179,9 @@ private:
     QLineEdit* coating_ = nullptr;
     QLineEdit* vendor_ = nullptr;
     QLineEdit* partNumber_ = nullptr;
+    QLineEdit* productUrl_ = nullptr;
+    QLineEdit* insertPartNumber_ = nullptr;
+    QLineEdit* insertUrl_ = nullptr;
     QLineEdit* comment_ = nullptr;
     QComboBox* holder_ = nullptr;
     QLabel* holderNote_ = nullptr;

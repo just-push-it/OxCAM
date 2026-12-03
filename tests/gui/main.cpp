@@ -74,6 +74,9 @@
 //   --workholding-up-test <png>     a Y-up vise (--workholding-step): the wizard's up, the
 //                                   editor's warning for up +X, up picked on the jaw tops
 //   --fittings-folder <dir>         use <dir> as the turret block and centre library for this run
+//   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
+//                                   the turret window's station comes round past the last
+//                                   station and below 1; a number out of range is refused (#47)
 //   --machine <id>                  with --screenshot-machines: select this machine
 //   --jog <axis>=<value>            with --screenshot-machines: put a preview axis there (repeat)
 //   --show-model                    with --screenshot-machines: scroll to the machine model
@@ -112,6 +115,9 @@
 //   --expect-interface <look>       exit 0 when the interface shows light or dark, then exit
 //   --project-view-test <png>       with --smoke-test: the tree's run times, the tool picker,
 //                                   the tool library window (saved), F5 at operation 1's start
+//   --choose-tool-test <png>        with --smoke-test and --tool-library <lib>: choose a tool for
+//                                   operation 1 from <lib> as its picker does: Select, blue, left
+//                                   of Close; the window saved; Select gives the operation tool 1
 //
 
 #include "AppStartup.hpp"
@@ -136,6 +142,8 @@
 #include "SetupPlacementDialog.hpp"
 #include "SimulationPanel.hpp"
 #include "StartHub.hpp"
+#include "ToolLibraries.hpp"
+#include "ToolLibrariesDialog.hpp"
 #include "ToolLibraryDialog.hpp"
 #include "ToolTips.hpp"
 #include "ToolpathDataDialog.hpp"
@@ -597,6 +605,120 @@ void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
         QApplication::exit(failures == 0 ? 0 : 12);
     });
     poll->start(100);
+}
+
+/// Chooses a tool for operation 1 of the first setup from the library `lib`, as the operation's
+/// tool picker does (--choose-tool-test, #43): the window's Select button is blue (primary) and
+/// the default, left of Close in the bottom right, enabled with the library shown, and the
+/// library's own copy button is not shown. Saves the window to `png`, selects tool 1 and presses
+/// Select: the operation uses that tool then. Returns 0 when all hold, 12 otherwise.
+int chooseToolTest(ocam::gui::MainWindow& window, const QString& png, const QString& lib) {
+    int failures = 0;
+    auto fail = [&](const QString& why) {
+        std::fprintf(stderr, "%s\n", qPrintable(why));
+        ++failures;
+    };
+    const std::filesystem::path libFile(lib.toStdU16String());
+    ocam::tooling::ToolLibrary library;
+    try {
+        library = ocam::tooling::loadToolLibrary(libFile);
+    } catch (const ocam::Error& e) {
+        fail(QStringLiteral("the tool library cannot be read: ") + QString::fromUtf8(e.what()));
+        return 12;
+    }
+    const ocam::tooling::Tool* wanted = library.tools.empty() ? nullptr : &library.tools.front();
+    if (!wanted) {
+        fail(QStringLiteral("the tool library has no tools"));
+        return 12;
+    }
+    ocam::gui::ToolLibraries::add(libFile);
+    ocam::gui::ToolLibraries::setDefaultFile(libFile);
+    settleToolpaths(window);
+    MainWindowProbe(window).selectOperation(1);
+    QApplication::processEvents();
+    const auto* tree = window.findChild<ocam::gui::ProjectTree*>();
+    const ocam::Uuid opId = tree ? tree->selection().id : ocam::Uuid();
+    if (!tree || !MainWindowProbe(window).document()->project().findOperation(opId)) {
+        fail(QStringLiteral("no operation selected"));
+        return 12;
+    }
+    bool opened = false;
+    QTimer::singleShot(300, &window, [&] {
+        auto* dialog =
+            qobject_cast<ocam::gui::ToolLibrariesDialog*>(QApplication::activeModalWidget());
+        opened = dialog != nullptr;
+        if (!dialog) {
+            return;
+        }
+        auto* select = dialog->findChild<QPushButton*>(QStringLiteral("toolLibrarySelect"));
+        QPushButton* close = nullptr;
+        for (auto* b : dialog->findChildren<QPushButton*>()) {
+            if (b->isVisible() && b->text() == QStringLiteral("Close")) {
+                close = b;
+            }
+            if (b->isVisible() && (b->text() == QStringLiteral("Use for the operation") ||
+                                   b->text() == QStringLiteral("Copy selected to project"))) {
+                fail(QStringLiteral("the library still shows \"%1\"").arg(b->text()));
+            }
+        }
+        if (!select || !select->isVisible() || select->text() != QStringLiteral("Select")) {
+            fail(QStringLiteral("the window has no Select button"));
+        } else {
+            if (!select->isEnabled()) {
+                fail(QStringLiteral("Select is disabled with a library shown"));
+            }
+            if (!select->isDefault() || !select->property("ocamPrimary").toBool()) {
+                fail(QStringLiteral("Select is not the primary (blue) default button"));
+            }
+            // Blue: the button's middle is closer to the accent than to the window colour.
+            const QImage look = select->grab().toImage();
+            const QColor middle = look.pixelColor(look.width() / 2, 3 * look.height() / 4);
+            const QColor accent = ocam::gui::currentTheme().accent;
+            if (std::abs(middle.blue() - accent.blue()) > 40 ||
+                std::abs(middle.red() - accent.red()) > 40) {
+                fail(QStringLiteral("Select is drawn %1, not the accent %2")
+                         .arg(middle.name(), accent.name()));
+            }
+        }
+        if (!close) {
+            fail(QStringLiteral("the window has no Close button"));
+        } else if (select) {
+            const QRect s(select->mapTo(dialog, QPoint(0, 0)), select->size());
+            const QRect c(close->mapTo(dialog, QPoint(0, 0)), close->size());
+            if (s.center().y() != c.center().y() || s.right() >= c.left() ||
+                c.right() < dialog->width() - 40 || c.bottom() < dialog->height() - 40) {
+                fail(QStringLiteral("Select is not left of Close in the bottom right"));
+            }
+        }
+        auto* editor = dialog->findChild<ocam::gui::ToolLibraryDialog*>();
+        if (!editor ||
+            !ocam::gui::test::ToolLibraryDialogProbe(*editor).selectToolNumber(wanted->number)) {
+            fail(QStringLiteral("the library's tool %1 cannot be selected").arg(wanted->number));
+        }
+        QApplication::processEvents();
+        if (!dialog->grab().save(png)) {
+            fail(QStringLiteral("the tool library window could not be saved to ") + png);
+        }
+        if (select && select->isEnabled()) {
+            select->click(); // the window closes once the operation has the tool
+        }
+        QTimer::singleShot(2000, dialog, [dialog] { dialog->reject(); }); // not closed: fail below
+    });
+    MainWindowProbe(window).chooseLibraryTool(opId);
+    if (!opened) {
+        fail(QStringLiteral("no tool library window opened"));
+    }
+    const ocam::document::Project& p = MainWindowProbe(window).document()->project();
+    const ocam::document::Operation* op = p.findOperation(opId);
+    const ocam::tooling::Tool* used = op && op->toolId ? p.tools.findTool(*op->toolId) : nullptr;
+    if (!used || used->name != wanted->name) {
+        fail(QStringLiteral("the operation uses %1, not %2")
+                 .arg(used ? QString::fromStdString(used->name) : QStringLiteral("no tool"),
+                      QString::fromStdString(wanted->name)));
+    }
+    std::printf("choose tool: %s\n", failures == 0 ? "ok" : "failed");
+    std::fflush(stdout);
+    return failures == 0 ? 0 : 12;
 }
 
 int toolpathDataTest(ocam::gui::MainWindow& window, const QString& png, const QString& expect) {
@@ -1365,6 +1487,17 @@ int main(int argc, char** argv) {
                        "tool library window (saved to <file>) and F5 on operation 1."),
         QStringLiteral("file"));
     parser.addOption(projectView);
+    const QCommandLineOption chooseTool(
+        QStringLiteral("choose-tool-test"),
+        QStringLiteral("With --smoke-test and --tool-library, choose a tool for operation 1 from "
+                       "the library: check the Select button, save the window to <file>."),
+        QStringLiteral("file"));
+    parser.addOption(chooseTool);
+    const QCommandLineOption toolLibrary(
+        QStringLiteral("tool-library"),
+        QStringLiteral("With --choose-tool-test, the tool library <lib> to choose from."),
+        QStringLiteral("lib"));
+    parser.addOption(toolLibrary);
     const QCommandLineOption colorScheme(
         QStringLiteral("color-scheme"),
         QStringLiteral(
@@ -1469,6 +1602,13 @@ int main(int argc, char** argv) {
                        "turret stands. With --screenshot-window, also save the preview's view "
                        "beside it (_preview)."));
     parser.addOption(turretPreviewTest);
+    const QCommandLineOption turretStationWrapTest(
+        QStringLiteral("turret-station-wrap-test"),
+        QStringLiteral("With --smoke-test of the turret project and --select-setup: open the "
+                       "turret window, step its station past the last station and below 1 "
+                       "(arrows, keys, wheel); fail unless it comes round, and a number typed "
+                       "out of range is refused (#47)."));
+    parser.addOption(turretStationWrapTest);
     const QCommandLineOption turretWindowShot(
         QStringLiteral("turret-window"),
         QStringLiteral("With --smoke-test, --select-setup and --screenshot-window: open the "
@@ -3211,6 +3351,11 @@ int main(int argc, char** argv) {
                     projectViewTest(window, parser.value(projectView));
                     return;
                 }
+                if (parser.isSet(chooseTool)) {
+                    QApplication::exit(chooseToolTest(window, parser.value(chooseTool),
+                                                      parser.value(toolLibrary)));
+                    return;
+                }
                 if (parser.isSet(modelStock)) {
                     const int code = modelStockTest(window, parser.value(modelStock));
                     if (parser.isSet(screenshotWindow)) {
@@ -4275,6 +4420,98 @@ int main(int argc, char** argv) {
                             turret->grab().save(file);
                         }
                         QApplication::exit(0);
+                        return;
+                    }
+                    if (parser.isSet(turretStationWrapTest)) {
+                        // The turret window's station, stepped as the turret indexes: past the
+                        // last station to 1, below 1 to the last (#47).
+                        namespace doc = ocam::document;
+                        ocam::gui::TurretWindow* turret = openTurretWindow(window);
+                        auto* box = turret ? turret->findChild<QSpinBox*>(
+                                                 QStringLiteral("turretPreviewStation"))
+                                           : nullptr;
+                        if (!box) {
+                            std::fprintf(stderr, "the turret window or its station did not open\n");
+                            QApplication::exit(1);
+                            return;
+                        }
+                        const auto& project = MainWindowProbe(window).document()->project();
+                        const int stations =
+                            doc::machineFor(project, project.setups.front()).toolCapacity;
+                        int failed = 0;
+                        const auto check = [&](const char* what, bool passed) {
+                            std::printf("%s: %s\n", what, passed ? "ok" : "WRONG");
+                            std::fflush(stdout);
+                            failed += passed ? 0 : 1;
+                        };
+                        const auto settle = [] {
+                            for (int i = 0; i < 10; ++i) {
+                                QApplication::processEvents();
+                            }
+                        };
+                        const int last = box->maximum();
+                        const auto at = [&](int station) {
+                            settle();
+                            const int shown = TurretPreviewProbe(*turret->preview()).station();
+                            std::printf("  box %d, preview %d (want %d)\n", box->value(), shown,
+                                        station);
+                            return box->value() == station && shown == station;
+                        };
+                        std::printf("stations %d, box 1..%d\n", stations, last);
+                        check("the box runs from 1 to the turret's last station",
+                              stations > 1 && box->minimum() == 1 && last == stations);
+                        box->setValue(last);
+                        check("on the last station", at(last));
+                        box->stepUp();
+                        check("up from the last station: station 1", at(1));
+                        box->stepDown();
+                        check("down from station 1: the last station", at(last));
+                        const auto key = [&](int k) {
+                            QKeyEvent press(QEvent::KeyPress, k, Qt::NoModifier);
+                            QApplication::sendEvent(box, &press);
+                            QKeyEvent release(QEvent::KeyRelease, k, Qt::NoModifier);
+                            QApplication::sendEvent(box, &release);
+                        };
+                        key(Qt::Key_Up);
+                        check("the Up key from the last station: station 1", at(1));
+                        key(Qt::Key_Down);
+                        check("the Down key from station 1: the last station", at(last));
+                        box->setValue(1);
+                        // The wheel turns a field only once it has the focus (WheelGuard), as
+                        // after a click in it.
+                        turret->activateWindow();
+                        box->setFocus(Qt::MouseFocusReason);
+                        settle();
+                        const QWidget* focus = QApplication::focusWidget();
+                        std::printf("  focus on the box: %s\n",
+                                    focus && (focus == box || box->isAncestorOf(focus)) ? "yes"
+                                                                                        : "no");
+                        const QPointF middle(box->width() / 2.0, box->height() / 2.0);
+                        QWheelEvent wheel(middle, box->mapToGlobal(middle), QPoint(),
+                                          QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+                                          Qt::NoScrollPhase, false);
+                        QApplication::sendEvent(box, &wheel);
+                        check("the wheel down from station 1: the last station", at(last));
+                        // Typed, a number out of range is refused as before.
+                        // (its line edit's validator: the spin box's own, as typing meets it)
+                        const auto* edit = box->findChild<QLineEdit*>();
+                        const QValidator* validator = edit ? edit->validator() : nullptr;
+                        const auto typed = [&](int n) {
+                            if (!validator) {
+                                return QValidator::Acceptable;
+                            }
+                            QString text = QString::number(n);
+                            int pos = static_cast<int>(text.size());
+                            return validator->validate(text, pos);
+                        };
+                        check("a number past the last station typed is refused",
+                              typed(last + 1) != QValidator::Acceptable);
+                        check("0 typed is refused", typed(0) != QValidator::Acceptable);
+                        check("a station typed is taken", typed(last) == QValidator::Acceptable);
+                        std::printf("turret station wrap test: %s\n",
+                                    failed == 0 ? "all ok" : "WRONG");
+                        std::fflush(stdout);
+                        QApplication::exit(failed == 0 ? 0 : 1);
                         return;
                     }
                     if (parser.isSet(turretPreviewTest)) {
