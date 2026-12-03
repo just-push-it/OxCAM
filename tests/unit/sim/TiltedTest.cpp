@@ -9,6 +9,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
+#include <optional>
 #include <random>
 
 using namespace ocam;
@@ -181,4 +182,50 @@ TEST_CASE("tilted tools report shank and rapid collisions", "[sim][tilted]") {
     }
     CHECK(shank);
     CHECK(rapid);
+}
+
+TEST_CASE("a tilted shank check on a fine grid finds the same collision every time",
+          "[sim][tilted]") {
+    // A horizontal end mill along +Y crossing a box at 0.1 mm: the shank's box covers enough
+    // Z rays for the parallel scan. The first collision found must not depend on the threads.
+    tooling::Tool tool = tooling::makeFlatEndMill(1, 6.0, 10.0, 60.0);
+    tool.stickout = 50.0;
+    const ToolShape shape = ToolShape::fromTool(tool);
+    REQUIRE_FALSE(shape.shankPieces().empty());
+    toolpath::Toolpath tp;
+    tp.start = Vec3(-10, -35, 20);
+    tp.moves.push_back(line(Vec3(-10, -35, 20), Vec3::UnitY(), toolpath::FeedClass::Rapid));
+    tp.moves.push_back(line(Vec3(50, -35, 20), Vec3::UnitY()));
+    std::optional<Collision> first;
+    for (int run = 0; run < 3; ++run) {
+        Stock stock = Stock::box({Vec3(0, -30, 0), Vec3(40, 30, 40)}, 0.1);
+        const SimulateResult r = simulateToolpath(stock, shape, tp);
+        REQUIRE_FALSE(r.collisions.empty());
+        const Collision& c = r.collisions.front();
+        CHECK(c.kind == CollisionKind::Shank);
+        // The shank starts 10 mm from the tip, at y = -25.
+        CHECK(c.position.y() >= -25.0 - 1e-6);
+        if (!first) {
+            first = c;
+        } else {
+            CHECK(c.position == first->position);
+            CHECK(c.depth == first->depth);
+        }
+    }
+}
+
+TEST_CASE("a tilted tool beside the stock reports no shank collision", "[sim][tilted]") {
+    // Lying along -Y below the top of the stock but wholly beside it: no cut, no collision.
+    tooling::Tool tool = tooling::makeFlatEndMill(1, 6.0, 10.0, 60.0);
+    tool.stickout = 50.0;
+    const ToolShape shape = ToolShape::fromTool(tool);
+    Stock stock = Stock::box({Vec3(0, -30, 0), Vec3(40, 30, 40)}, 0.25);
+    const double before = stock.volume();
+    toolpath::Toolpath tp;
+    tp.start = Vec3(-10, -34, 20);
+    tp.moves.push_back(line(Vec3(-10, -34, 20), -Vec3::UnitY(), toolpath::FeedClass::Rapid));
+    tp.moves.push_back(line(Vec3(50, -34, 20), -Vec3::UnitY()));
+    const SimulateResult r = simulateToolpath(stock, shape, tp);
+    CHECK(r.collisions.empty());
+    CHECK(stock.volume() == before);
 }
