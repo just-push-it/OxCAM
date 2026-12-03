@@ -122,6 +122,10 @@ StockInWcs stockInWcs(const Document& doc, const Setup& setup) {
         for (const Vec3& corner : stock->corners()) {
             add(corner);
         }
+    } else if (stock->kind == StockShape::Kind::Hex) {
+        for (const Vec3& corner : stock->hexCorners()) {
+            add(corner);
+        }
     } else {
         // Sample both end circles of the cylinder.
         const Vec3 a = stock->axis.normalized();
@@ -549,10 +553,12 @@ geom3d::Mesh fixtureMeshInWcs(const Document& doc, const Setup& setup,
 }
 
 /// Stock radius about the WCS X axis (4th-axis setups): a cylinder or tube stock of fixed size
-/// on that axis, or the part's largest radius grown by the side offset.
+/// on that axis (a hex bar: the radius of its corners), or the part's largest radius grown by
+/// the side offset.
 double rotaryStockRadius(const Document& doc, const Setup& setup, const geom3d::Mesh& partWcs) {
     const Stock& st = setup.stock;
-    if ((st.kind == StockKind::Cylinder || st.kind == StockKind::Tube) &&
+    if ((st.kind == StockKind::Cylinder || st.kind == StockKind::Tube ||
+         st.kind == StockKind::Hex) &&
         st.size == StockSize::Fixed) {
         const auto shape = doc.stockShape(setup.id);
         if (!shape) {
@@ -562,9 +568,9 @@ double rotaryStockRadius(const Document& doc, const Setup& setup, const geom3d::
         const Vec3 base = toWcs * shape->base;
         const Vec3 axis = (toWcs.linear() * shape->axis).normalized();
         if (std::abs(std::abs(axis.x()) - 1.0) > 1e-6 || base.tail<2>().norm() > 1e-6) {
-            throw userError("the cylinder stock must lie on the WCS X axis (the rotary axis)");
+            throw userError("the bar stock must lie on the WCS X axis (the rotary axis)");
         }
-        return shape->diameter / 2.0;
+        return shape->outerRadius();
     }
     if (st.kind == StockKind::Model) {
         // A stock model: its largest radius about the axis.
@@ -825,8 +831,28 @@ LatheGeometry latheGeometry(const Document& doc, const Setup& setup, CancelToken
         return g;
     }
     const bool round = st.kind == StockKind::Cylinder || st.kind == StockKind::Tube;
+    const bool hex = st.kind == StockKind::Hex;
     double z0 = 0.0, z1 = 0.0, rIn = 0.0, rOut = 0.0;
-    if (round && st.size == StockSize::Fixed) {
+    if (hex) {
+        // A hex bar turns as the circle through its corners (DL-0098). Sized from the part, it
+        // is sized across its flats as in the views, its axis on the part box's middle.
+        const auto shape = doc.stockShape(setup.id);
+        if (!shape) {
+            throw userError("the setup's stock cannot be resolved");
+        }
+        const Transform3 toWcs = setup.wcs.toParent().inverse();
+        const Vec3 base = toWcs * shape->base;
+        const Vec3 axis = (toWcs.linear() * shape->axis).normalized();
+        if (std::abs(std::abs(axis.z()) - 1.0) > 1e-6 ||
+            (st.size == StockSize::Fixed && base.head<2>().norm() > 1e-6)) {
+            throw userError("the hex stock must lie on the WCS Z axis (the spindle axis)");
+        }
+        z0 = std::min(base.z(), base.z() + axis.z() * shape->length);
+        z1 = std::max(base.z(), base.z() + axis.z() * shape->length);
+        rOut = base.head<2>().norm() + shape->outerRadius();
+        g.warnings.push_back("the hex stock is turned as the round bar through its corners: "
+                             "toolpaths and the simulation take that circle as the stock");
+    } else if (round && st.size == StockSize::Fixed) {
         const auto shape = doc.stockShape(setup.id);
         if (!shape) {
             throw userError("the setup's stock cannot be resolved");

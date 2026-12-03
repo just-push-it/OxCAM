@@ -1425,6 +1425,9 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
     shape->addItem(tr("Box"), static_cast<int>(StockKind::Box));
     shape->addItem(tr("Cylinder"), static_cast<int>(StockKind::Cylinder));
     shape->addItem(tr("Tube"), static_cast<int>(StockKind::Tube));
+    shape->addItem(tr("Hex bar"), static_cast<int>(StockKind::Hex));
+    shape->setItemData(shape->count() - 1, tr("A hexagonal bar, sized across its flats"),
+                       Qt::ToolTipRole);
     shape->addItem(tr("From earlier setup"), static_cast<int>(StockKind::FromSetup));
     shape->addItem(tr("From model"), static_cast<int>(StockKind::Model));
     shape->setItemData(shape->count() - 1,
@@ -1504,6 +1507,25 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
             });
             form->addRow(tr("Axis"), axis);
         }
+        if (stock.kind == StockKind::Hex) {
+            // A pair of flats faces one of the two WCS axes across the bar.
+            const int along = std::clamp(shown.axis, 0, 2);
+            auto* flats = new QComboBox;
+            flats->setObjectName(QStringLiteral("setupStockFlats"));
+            for (int a = 0; a < 3; ++a) {
+                if (a != along) {
+                    flats->addItem(tr("Facing WCS %1").arg(QLatin1String(names[a])), a);
+                }
+            }
+            flats->setCurrentIndex(flats->findData(document::hexFlatsAxis(shown)));
+            flats->setToolTip(tr("The WCS axis a pair of the bar's flats faces (for example the "
+                                 "direction a vise closes in)"));
+            connect(flats, &QComboBox::currentIndexChanged, this, [edit, flats] {
+                const int a = flats->currentData().toInt();
+                edit("Change stock flats", [&](document::Stock& st) { st.flats = a; });
+            });
+            form->addRow(tr("Flats"), flats);
+        }
 
         auto stockLength = [&](const QString& label, double value, double min, auto setter) {
             auto* spin = new LengthSpinBox(value, unit_, min);
@@ -1522,8 +1544,12 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                     ->setToolTip(tr("The stock's size along WCS %1").arg(QLatin1String(names[a])));
             }
         } else if (stock.size == StockSize::Fixed) {
-            stockLength(tr("Diameter"), shown.diameter, 0.0,
-                        [](document::Stock& st, double v) { st.diameter = v; });
+            const bool hex = stock.kind == StockKind::Hex;
+            auto* across = stockLength(hex ? tr("Across flats") : tr("Diameter"), shown.diameter,
+                                       0.0, [](document::Stock& st, double v) { st.diameter = v; });
+            if (hex) {
+                across->setToolTip(tr("The bar's size across its flats (its nominal size)"));
+            }
             stockLength(tr("Length"), shown.length, 0.0, [](document::Stock& st, double v) {
                 st.length = v;
             })->setToolTip(tr("The stock's length along its axis"));
@@ -1539,8 +1565,11 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
             const QString axisName = QLatin1String(names[along]);
             stockLength(tr("Side offset"), stock.offsetSide, 0.0,
                         [](document::Stock& st, double v) { st.offsetSide = v; })
-                ->setToolTip(round ? tr("Added to the part's radius about the stock's axis")
-                                   : tr("Added to the part in WCS X and Y on every side"));
+                ->setToolTip(stock.kind == StockKind::Hex
+                                 ? tr("Added to the part's extent from the stock's axis towards "
+                                      "each flat")
+                             : round ? tr("Added to the part's radius about the stock's axis")
+                                     : tr("Added to the part in WCS X and Y on every side"));
             stockLength(along == 2 ? tr("Top offset") : tr("End offset +%1").arg(axisName),
                         stock.offsetTop, 0.0,
                         [](document::Stock& st, double v) { st.offsetTop = v; })
@@ -1551,11 +1580,14 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                 ->setToolTip(tr("Added to the part at its WCS −%1 end").arg(axisName));
             stockLength(tr("Round up to"), stock.roundTo, 0.0,
                         [](document::Stock& st, double v) { st.roundTo = v; })
-                ->setToolTip(round ? tr("Rounds the stock's diameter and length up to a multiple "
-                                        "of this value; 0 = no rounding")
-                                   : tr("Rounds the stock's sizes up to a multiple of this value "
-                                        "(for example 1.11 to 1.25 with 0.25); the extra goes to "
-                                        "both sides in X and Y and to the top. 0 = no rounding"));
+                ->setToolTip(stock.kind == StockKind::Hex
+                                 ? tr("Rounds the stock's size across flats and its length up "
+                                      "to a multiple of this value; 0 = no rounding")
+                             : round ? tr("Rounds the stock's diameter and length up to a multiple "
+                                          "of this value; 0 = no rounding")
+                                     : tr("Rounds the stock's sizes up to a multiple of this value "
+                                          "(for example 1.11 to 1.25 with 0.25); the extra goes to "
+                                          "both sides in X and Y and to the top. 0 = no rounding"));
         }
         buildStockPosition(form, setup, shown, edit);
     }
@@ -1697,13 +1729,15 @@ std::optional<document::Stock> PropertyPanel::fixedStock(const Uuid& setupId,
         const document::Frame f = s->wcs.normalized();
         Mat3 axes;
         axes << f.xAxis, f.yAxis(), f.zAxis;
-        if (shape->kind == document::StockShape::Kind::Cylinder) {
-            // The same bar on the nearest WCS axis.
+        if (shape->kind == document::StockShape::Kind::Cylinder ||
+            shape->kind == document::StockShape::Kind::Hex) {
+            // The same bar on the nearest WCS axis, of the same nominal size (a hex's across
+            // flats is a round bar's diameter and the other way round).
             (axes.transpose() * shape->axis).cwiseAbs().maxCoeff(&out.axis);
             out.diameter = shape->diameter;
             out.length = shape->length;
         } else {
-            // Round stock around the box: its corners on the circle.
+            // Round stock around the box: its corners on the circle (a hex: around that circle).
             const int k = std::clamp(out.axis, 0, 2);
             out.diameter = std::hypot(size[(k + 1) % 3], size[(k + 2) % 3]);
             out.length = size[k];
@@ -1711,7 +1745,8 @@ std::optional<document::Stock> PropertyPanel::fixedStock(const Uuid& setupId,
     }
     // Where it is, from the same sides as before. Across a bar's axis there is no side: a bar
     // stays where it is, a box becoming one is centred on the part.
-    const bool wasRound = shape->kind == document::StockShape::Kind::Cylinder;
+    const bool wasRound = shape->kind == document::StockShape::Kind::Cylinder ||
+                          shape->kind == document::StockShape::Kind::Hex;
     for (int a = 0; a < 3; ++a) {
         const auto i = static_cast<std::size_t>(a);
         if (round && a != out.axis) {

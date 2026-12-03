@@ -287,6 +287,23 @@ geom3d::Mesh cylinderMesh(const Vec3& base, const Vec3& axisIn, double diameter,
     return m;
 }
 
+/// Closed hexagonal prism mesh (outward triangles) of a hex stock shape.
+geom3d::Mesh hexMesh(const StockShape& shape) {
+    const std::array<Vec3, 12> corners = shape.hexCorners();
+    geom3d::Mesh m;
+    m.vertices.assign(corners.begin(), corners.end()); // bottom 0..5, top 6..11
+    for (std::uint32_t k = 0; k < 6; ++k) {
+        const std::uint32_t k1 = (k + 1) % 6;
+        m.triangles.push_back({k, k1, k1 + 6}); // the corners go counter-clockwise about the axis
+        m.triangles.push_back({k, k1 + 6, k + 6});
+    }
+    for (std::uint32_t k = 1; k + 1 < 6; ++k) {
+        m.triangles.push_back({0, k + 1, k});         // bottom, facing -axis
+        m.triangles.push_back({6, k + 6, k + 1 + 6}); // top, facing +axis
+    }
+    return m;
+}
+
 } // namespace
 
 namespace {
@@ -489,6 +506,8 @@ std::optional<geom3d::Mesh> stockMeshInWcs(const Document& doc, const Setup& set
     if (shape->kind == StockShape::Kind::Box) {
         mesh = sim::boxMesh(shape->box);
         mesh.transform(shape->boxToProject());
+    } else if (shape->kind == StockShape::Kind::Hex) {
+        mesh = hexMesh(*shape);
     } else {
         mesh = cylinderMesh(shape->base, shape->axis, shape->diameter, shape->length,
                             shape->innerDiameter);

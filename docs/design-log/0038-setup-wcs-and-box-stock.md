@@ -68,7 +68,7 @@ The maintainer asked for the setup's stock in two choices, under a Stock setting
 
 - **Shape**: a box along the WCS axes, a cylinder or a tube along a WCS axis (X, Y or Z; Z by
   default), or the stock an earlier setup left (which the simulation carries as that setup cut
-  it, `carryEarlierSetups`).
+  it, `carryEarlierSetups`). A hexagonal bar along a WCS axis came later (DL-0098).
 - **Size** (box, cylinder and tube): **Fixed** (a box's width, length and height; a cylinder's
   or tube's diameter and length), **Offset from part** (the part's extent plus a side offset
   across the stock and top and bottom offsets, or end offsets along X or Y, rounded up to a
