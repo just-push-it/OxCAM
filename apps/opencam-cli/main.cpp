@@ -216,6 +216,15 @@ int runEdit(const EditArgs& e) {
         }
         report.json = cmd::runBatch(doc, ocam::parseJson(text, "the batch"));
     }
+    // Again just before writing: a window may have opened the project meanwhile, or another
+    // program saved it (an import can take a while).
+    if (out == in && doc.fileChangedOnDisk()) {
+        throw ocam::Error(ocam::ErrorCode::InvalidArgument,
+                          fmt::format("{} changed on disk while it was being edited: run the edit "
+                                      "again",
+                                      cli::utf8(in)));
+    }
+    ocam::document::checkLockForWrite(out, e.ignoreLock);
     doc.save(out);
     if (!cli::jsonOutput()) {
         printJson(report.json);
@@ -276,15 +285,6 @@ int runMcpServer(bool attach, const std::string& window) {
                   : cli::runMcp(std::cin, std::cout);
 }
 
-bool argvHas(int argc, char** argv, const char* flag) {
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], flag) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
 } // namespace
 
 int main(int argc, char** argv) {
@@ -296,8 +296,8 @@ int main(int argc, char** argv) {
     bool verbose = false;
     app.add_flag("-v,--verbose", verbose, "Enable debug logging");
     bool json = false;
-    app.add_flag("--json", json,
-                 "Print one JSON object on stdout instead of text (logs stay on stderr)");
+    CLI::Option* jsonFlag = app.add_flag(
+        "--json", json, "Print one JSON object on stdout instead of text (logs stay on stderr)");
 
     auto* info = app.add_subcommand("info", "Print version and build information");
 
@@ -449,7 +449,8 @@ int main(int argc, char** argv) {
         if (e.get_exit_code() == static_cast<int>(CLI::ExitCodes::Success)) {
             return app.exit(e); // --help, --version
         }
-        if (argvHas(argc, argv, "--json")) {
+        // The program's --json, as parsed (a subcommand's own --json <file> is not it).
+        if (jsonFlag->count() > 0) {
             printJson(cli::errorEnvelope(cli::kExitRefused,
                                          ocam::Json{{"code", "Usage"}, {"message", e.what()}}));
         } else {

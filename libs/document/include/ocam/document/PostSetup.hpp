@@ -26,6 +26,9 @@ struct PostOutput {
     std::vector<toolpath::Toolpath>
         toolpaths;         ///< Solved toolpaths in program order (for verification).
     std::string extension; ///< The file extension the post declares ("nc").
+    /// The program the post received (NC program JSON, with each operation's option values);
+    /// empty when it got none.
+    post::NcProgram program;
 
     bool ok() const noexcept { return errors.empty(); }
 };

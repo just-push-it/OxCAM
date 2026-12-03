@@ -495,6 +495,8 @@ void PropertyPanel::commit(const std::string& label, const std::function<void(Pr
         document::commands::applyChange(*doc_, label, change);
     } catch (const Error& e) {
         QMessageBox::warning(this, tr("Edit"), QString::fromUtf8(e.what()));
+        // The project is as it was: so are the fields (not the refused value left in one).
+        refreshLater();
     }
 }
 

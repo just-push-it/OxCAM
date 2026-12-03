@@ -253,6 +253,9 @@ void checkParameters(const std::string& type, const std::string& opName, const J
     }
     const strategies::ParamReader reader(*info, merged);
     for (const auto& [key, value] : given.items()) {
+        if (value.is_null()) {
+            continue; // removing a parameter, one the type has or not, changes nothing wrong
+        }
         const std::string at = path + "/" + key;
         const strategies::ParamDef* d = info->find(key);
         if (!d) {
@@ -262,9 +265,6 @@ void checkParameters(const std::string& type, const std::string& opName, const J
             }
             refuse(command, at,
                    fmt::format("{} has no parameter '{}' (it has {})", info->label, key, known));
-        }
-        if (value.is_null()) {
-            continue;
         }
         const std::string what = fmt::format("{} of {}", d->label, opName);
         switch (d->kind) {
@@ -817,6 +817,10 @@ Setup patchedSetup(const Setup& setup, const Json& patch, std::string_view comma
     try {
         setupSchema().validate(merged, "the setup");
         Setup next = setupFromJson(merged);
+        if (!merged.contains("fixture_clearance")) {
+            // The file form leaves it out of a setup without fixtures: it is kept, not reset.
+            next.fixtureClearance = setup.fixtureClearance;
+        }
         next.id = setup.id;
         next.operations = setup.operations;
         return next;
@@ -1436,6 +1440,10 @@ Json operationAdd(Document& doc, const Json& args) {
         rest.erase(done);
     }
     applyOperationArgs(doc, op, rest, command);
+    // A tool given sets its Live value again: one the parameters give stays.
+    if (const std::string live(strategies::kLiveToolKey); parameters.contains(live)) {
+        op.parameters[live] = parameters.at(live);
+    }
     if (args.contains("geometry")) {
         // operation.geometry's arguments, checked against its declaration.
         const Json& geometry = args.at("geometry");

@@ -37,7 +37,9 @@ namespace cmd = document::commands;
 namespace {
 
 /// The protocol versions this server speaks, newest first.
-const std::vector<std::string> kProtocolVersions{"2025-06-18", "2025-03-26", "2024-11-05"};
+// Not 2025-03-26: it requires JSON-RPC batches, which this server refuses (2025-06-18 dropped
+// them).
+const std::vector<std::string> kProtocolVersions{"2025-06-18", "2024-11-05"};
 
 constexpr const char* kInstructions =
     "OxCAM projects (*.ocam): open one (or make one with new), query it, edit it, then "
@@ -300,10 +302,15 @@ Json okEnvelope(Json result) {
 }
 
 std::string pathKey(const std::string& path) {
+    // Absolute first: weakly_canonical keeps a relative path none of whose parts exists yet, and
+    // the key of a new project would change once it is saved.
     std::error_code ec;
-    const std::filesystem::path absolute =
-        std::filesystem::weakly_canonical(pathFromUtf8(path), ec);
-    return utf8(ec ? pathFromUtf8(path) : absolute);
+    std::filesystem::path given = std::filesystem::absolute(pathFromUtf8(path), ec);
+    if (ec) {
+        given = pathFromUtf8(path);
+    }
+    const std::filesystem::path canonical = std::filesystem::weakly_canonical(given, ec);
+    return utf8(ec ? given : canonical);
 }
 
 /// Open projects by path: on Windows, as its file system does, whatever the letters' case.
@@ -664,7 +671,7 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             }
             document::Document doc = document::Document::open(pathFromUtf8(key));
             if (const auto open = documents.find(key); open != documents.end()) {
-                key = open->first; // read again, under the name it has
+                // Keyed by the file opened (in a case-sensitive folder, another than the one open)
                 documents.erase(open);
             }
             Json summary = cmd::query(doc, "project.get", Json::object());
@@ -766,8 +773,11 @@ struct McpServer::State : std::enable_shared_from_this<State> {
                 return okEnvelope(Json{{"saved", doc.path() ? utf8(*doc.path()) : std::string()}});
             }
             const auto it = find(args, name);
-            const std::string key =
-                args.contains("path") ? pathKey(args.at("path").get<std::string>()) : it->first;
+            // No path: the document's own file (its key may name it in other letters' case).
+            const std::string key = args.contains("path")
+                                        ? pathKey(args.at("path").get<std::string>())
+                                    : it->second.path() ? pathKey(utf8(*it->second.path()))
+                                                        : it->first;
             const bool same = samePath(key, it->first);
             if (!same && documents.contains(key)) {
                 throw cmd::CommandError(ErrorCode::InvalidArgument, name, "/path",
@@ -904,7 +914,9 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             report = projectPost(doc, p, &cancel, &progress);
         }
         cancel.throwIfCancelled();
-        isError = !report.error.is_null();
+        // A post that made no program failed, as a refusal does (not so a simulation that found
+        // collisions).
+        isError = !report.error.is_null() || (name == "post" && report.exitCode != kExitOk);
         return envelope(report);
     }
 
@@ -1277,7 +1289,7 @@ void McpServer::receive(std::string_view line) {
     Json message;
     try {
         message = Json::parse(line);
-    } catch (const Json::parse_error& e) {
+    } catch (const Json::exception& e) { // not JSON, or a number out of range (4e720)
         state_->send(rpcError(Json(), -32700, fmt::format("parse error: {}", e.what())));
         return;
     }

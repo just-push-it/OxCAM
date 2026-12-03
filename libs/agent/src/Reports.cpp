@@ -197,7 +197,6 @@ Report projectInfo(const document::Document& doc) {
     }
     say("tools: {}\n", p.tools.tools.size());
     say("setups: {}\n", p.setups.size());
-    Json workholdings = Json::object();
     for (const auto& s : p.setups) {
         const auto stock = doc.stockShape(s.id);
         const Vec3 size = !stock                                           ? Vec3::Zero()
@@ -212,12 +211,8 @@ Report projectInfo(const document::Document& doc) {
                 const auto pose = document::setupWorkholdingPose(doc, s);
                 say("    workholding: {}, jaws {:.3f} mm apart\n", w ? w->name : "?",
                     pose ? pose->opening : 0.0);
-                workholdings[s.id.toString()] =
-                    Json{{"name", w ? w->name : "?"}, {"opening", pose ? pose->opening : 0.0}};
             } catch (const Error& e) {
                 say("    workholding: {} cannot be placed: {}\n", w ? w->name : "?", e.what());
-                workholdings[s.id.toString()] =
-                    Json{{"name", w ? w->name : "?"}, {"problem", e.what()}};
             }
         }
         for (const auto& op : s.operations) {
@@ -225,14 +220,8 @@ Report projectInfo(const document::Document& doc) {
         }
     }
     Report r;
-    if (gJson) { // the text above never needs it
+    if (gJson) { // the text above never needs it; exactly project.get's result (ADR-0010)
         r.json = document::commands::query(doc, "project.get", Json::object());
-        for (auto& setup : r.json.at("setups")) {
-            const std::string id = setup.at("id").get<std::string>();
-            if (workholdings.contains(id)) {
-                setup["workholding"] = workholdings.at(id);
-            }
-        }
     }
     const auto issues = p.validate();
     if (!issues.empty()) {
@@ -252,11 +241,26 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
     NullProgress noProgress;
     CancelToken& cancel = cancelGiven ? *cancelGiven : ownCancel;
     ProgressSink& overall = progressGiven ? *progressGiven : noProgress;
+    // Setups and operations by id (in either case, as the commands take them), else by name.
+    const auto setupId = Uuid::parse(setupRef);
+    const bool setupById = setupId && doc.project().findSetup(*setupId);
+    const auto operationId = Uuid::parse(operationRef);
+    const bool operationById = operationId && doc.project().findOperation(*operationId);
+    const auto setupChosen = [&](const document::Setup& s) {
+        return setupRef.empty() || (setupById ? s.id == *setupId : s.name == setupRef);
+    };
+    const auto operationChosen = [&](const document::Operation& o) {
+        return operationRef.empty() ||
+               (operationById ? o.id == *operationId : o.name == operationRef);
+    };
     // Progress: a share of the operations to generate.
     int toGenerate = 0;
     for (const auto& setup : doc.project().setups) {
+        if (!setupChosen(setup)) {
+            continue;
+        }
         for (const auto& op : setup.operations) {
-            toGenerate += op.enabled ? 1 : 0;
+            toGenerate += operationChosen(op) && op.enabled ? 1 : 0;
         }
     }
     Report r;
@@ -266,7 +270,7 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
     bool foundOperation = operationRef.empty();
     Json setups = Json::array();
     for (const auto& setup : doc.project().setups) {
-        if (!setupRef.empty() && setup.name != setupRef && setup.id.toString() != setupRef) {
+        if (!setupChosen(setup)) {
             continue;
         }
         foundSetup = true;
@@ -274,12 +278,15 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
         say("{} ({})\n", setup.name, offset);
         Json ops = Json::array();
         for (const auto& op : setup.operations) {
-            if (!operationRef.empty() && op.name != operationRef &&
-                op.id.toString() != operationRef) {
+            if (!operationChosen(op)) {
                 continue;
             }
             foundOperation = true;
             if (!op.enabled) {
+                if (!operationRef.empty()) {
+                    return refused(fmt::format(
+                        "operation '{}' is disabled: enable it to generate it", op.name));
+                }
                 continue;
             }
             ++total;
@@ -308,9 +315,9 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                 }
                 entry["warnings"] = tp.warnings;
                 if (!jsonDir.empty()) {
-                    std::filesystem::create_directories(jsonDir);
-                    const std::filesystem::path file =
-                        pathFromUtf8(jsonDir) / (op.id.toString() + ".json");
+                    const std::filesystem::path dir = pathFromUtf8(jsonDir); // UTF-8 as given
+                    std::filesystem::create_directories(dir);
+                    const std::filesystem::path file = dir / (op.id.toString() + ".json");
                     writeFileAtomic(file, jsonText(toolpath::toJson(tp)));
                     const std::u8string name = file.u8string();
                     entry["file"] = std::string(name.begin(), name.end());
@@ -383,8 +390,21 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
     }
     r.json =
         Json{{"setup", setup->name}, {"machine", machine.name}, {"post", script.manifest().name}};
-    if (!args.ir.empty() || args.includeProgram) {
-        // What the post receives: the lowered program (NC program JSON).
+    // What the post receives (NC program JSON), with each operation's option values: from the
+    // post's own run, or lowered alone when nothing is posted.
+    const auto giveProgram = [&](const post::NcProgram& lowered) {
+        const Json program = post::toJson(lowered);
+        if (!args.ir.empty()) {
+            writeFileAtomic(pathFromUtf8(args.ir), jsonText(program));
+            logInfo("wrote NC program JSON {} ({} instructions)", args.ir, lowered.instrs.size());
+            r.json["nc_program_file"] = args.ir;
+        }
+        if (args.includeProgram) {
+            r.json["nc_program"] = program;
+        }
+    };
+    if (!args.ir.empty() && args.output.empty() && !args.verify) {
+        // The program alone, not posted (the same with --json: it changes only the printing).
         const auto lowered = document::lowerSetup(
             doc, setup->id, machine, post::lowerOptionsFor(script.manifest()), cancel, progress);
         if (!lowered.ok()) {
@@ -395,22 +415,14 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
             r.json["errors"] = lowered.errors;
             return r;
         }
-        const Json program = post::toJson(lowered.program);
-        if (!args.ir.empty()) {
-            writeFileAtomic(pathFromUtf8(args.ir), jsonText(program));
-            logInfo("wrote NC program JSON {} ({} instructions)", args.ir,
-                    lowered.program.instrs.size());
-            r.json["nc_program_file"] = args.ir;
-        }
-        if (args.includeProgram) {
-            r.json["nc_program"] = program;
-        }
-        if (!args.ir.empty() && args.output.empty() && !args.verify && !gJson) {
-            return r;
-        }
+        giveProgram(lowered.program);
+        return r;
     }
     const auto out =
         document::postSetup(doc, setup->id, machine, script, cancel, progress, options);
+    if ((!args.ir.empty() || args.includeProgram) && !out.program.operations.empty()) {
+        giveProgram(out.program);
+    }
     for (const auto& w : out.warnings) {
         logWarn("{}", w);
     }

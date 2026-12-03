@@ -190,6 +190,9 @@ QImage OcctView::picture() {
         return {};
     }
     QImage picture(width, height, QImage::Format_RGB888);
+    if (picture.isNull()) {
+        return {}; // no memory for it
+    }
     // Row(0) is the top row whichever way the image is stored.
     for (int row = 0; row < height; ++row) {
         std::memcpy(picture.scanLine(row), image.Row(static_cast<std::size_t>(row)),

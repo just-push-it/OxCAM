@@ -140,11 +140,16 @@ const tooling::CuttingPreset& findPresetArg(const tooling::Tool& tool, const Jso
                                             std::string_view command, std::string_view path) {
     const std::string ref = value.get<std::string>();
     const auto uuid = Uuid::parse(ref);
+    // By id first: a name that happens to be another preset's id does not hide it.
+    if (uuid) {
+        for (const tooling::CuttingPreset& c : tool.presets) {
+            if (c.id == *uuid) {
+                return c;
+            }
+        }
+    }
     const tooling::CuttingPreset* found = nullptr;
     for (const tooling::CuttingPreset& c : tool.presets) {
-        if (uuid && c.id == *uuid) {
-            return c;
-        }
         if (c.name == ref) {
             if (found) {
                 refuse(command, path,

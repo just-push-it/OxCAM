@@ -204,11 +204,14 @@ public:
     /// A PNG of the project (ADR-0010 section 5), with render's arguments; written to path too
     /// when given.
     nb::bytes render(const std::optional<std::string>& path, const nb::kwargs& kwargs) const {
-        const auto options = ocam::view::renderOptionsFromJson(doc_, argsOf(kwargs));
+        // Drawn without the GIL: on a snapshot with shapes of its own, which another thread's
+        // edit() cannot change meanwhile.
+        const ocam::document::Document snap = doc_.drawingSnapshot();
+        const auto options = ocam::view::renderOptionsFromJson(snap, argsOf(kwargs));
         ocam::view::RenderResult result;
         {
             nb::gil_scoped_release unlocked;
-            result = ocam::view::render(doc_, options);
+            result = ocam::view::render(snap, options);
         }
         if (path) {
             // Whole or not at all, as the CLI writes it.
@@ -254,7 +257,10 @@ public:
     }
 
     nb::object toolpaths(const std::optional<std::string>& setupName) const {
-        const auto& setup = findSetup(setupName);
+        // Worked out without the GIL: on a snapshot, which another thread's edit() cannot
+        // change meanwhile.
+        const ocam::document::Document snap = doc_.snapshot();
+        const auto& setup = findSetup(snap, setupName);
         Json out = Json::array();
         {
             nb::gil_scoped_release release;
@@ -267,7 +273,7 @@ public:
                     ocam::CancelToken cancel;
                     ocam::NullProgress progress;
                     const auto tp =
-                        ocam::document::generateToolpath(doc_, setup, op, cancel, progress);
+                        ocam::document::generateToolpath(snap, setup, op, cancel, progress);
                     const auto stats = ocam::toolpath::computeStats(tp);
                     entry["tool_number"] = tp.toolNumber;
                     entry["warnings"] = tp.warnings;
@@ -289,7 +295,10 @@ public:
 
     nb::object simulate(const std::optional<std::string>& setupName, double resolution,
                         double tolerance) const {
-        const auto& setup = findSetup(setupName);
+        // Worked out without the GIL: on a snapshot, which another thread's edit() cannot
+        // change meanwhile.
+        const ocam::document::Document snap = doc_.snapshot();
+        const auto& setup = findSetup(snap, setupName);
         Json report;
         {
             nb::gil_scoped_release release;
@@ -299,7 +308,7 @@ public:
             ocam::CancelToken cancel;
             ocam::NullProgress progress;
             const auto sim =
-                ocam::document::simulateSetup(doc_, setup.id, options, cancel, progress);
+                ocam::document::simulateSetup(snap, setup.id, options, cancel, progress);
             report = {{"setup", setup.name},
                       {"resolution", sim.resolution},
                       {"initial_volume", sim.initialStock.volume()},
@@ -341,10 +350,13 @@ public:
     std::string post(const std::optional<std::string>& setupName,
                      const std::optional<std::string>& postName,
                      const std::optional<std::string>& machinePath, nb::handle options) const {
-        const auto& setup = findSetup(setupName);
+        // Worked out without the GIL: on a snapshot, which another thread's edit() cannot
+        // change meanwhile.
+        const ocam::document::Document snap = doc_.snapshot();
+        const auto& setup = findSetup(snap, setupName);
         const ocam::machine::Machine machine =
             machinePath ? ocam::machine::loadMachine(std::filesystem::u8path(*machinePath))
-                        : ocam::document::machineFor(doc_.project(), setup);
+                        : ocam::document::machineFor(snap.project(), setup);
         const Json optionValues = options.is_none() ? Json::object() : fromPy(options);
         ocam::document::PostOutput out;
         {
@@ -361,18 +373,18 @@ public:
                     ocam::readFileBytes(path), std::string(file.begin(), file.end()), cancel);
             }
             if (!loaded && !postName) {
-                loaded = ocam::document::postFor(doc_.project(), setup, machine);
+                loaded = ocam::document::postFor(snap.project(), setup, machine);
             }
             const ocam::post::PostScript& post =
                 loaded ? *loaded : ocam::post::builtinPost(*postName);
             // The setup's and the machine's option values, with the given program options over
             // them.
-            Json values = ocam::document::postOptionsFor(doc_.project(), setup, machine, post);
+            Json values = ocam::document::postOptionsFor(snap.project(), setup, machine, post);
             for (const auto& [id, value] : optionValues.items()) {
                 values["program"][id] = value;
             }
             out =
-                ocam::document::postSetup(doc_, setup.id, machine, post, cancel, progress, values);
+                ocam::document::postSetup(snap, setup.id, machine, post, cancel, progress, values);
         }
         if (!out.ok()) {
             throw ocam::Error(ocam::ErrorCode::InvalidArgument, out.errors.front());
@@ -382,16 +394,19 @@ public:
 
     nb::object ncProgram(const std::optional<std::string>& setupName, bool cannedCycles,
                          const std::optional<std::string>& machinePath, bool tcp) const {
-        const auto& setup = findSetup(setupName);
+        // Worked out without the GIL: on a snapshot, which another thread's edit() cannot
+        // change meanwhile.
+        const ocam::document::Document snap = doc_.snapshot();
+        const auto& setup = findSetup(snap, setupName);
         const ocam::machine::Machine machine =
             machinePath ? ocam::machine::loadMachine(std::filesystem::u8path(*machinePath))
-                        : ocam::document::machineFor(doc_.project(), setup);
+                        : ocam::document::machineFor(snap.project(), setup);
         ocam::document::LoweredSetup lowered;
         {
             nb::gil_scoped_release release;
             ocam::CancelToken cancel;
             ocam::NullProgress progress;
-            lowered = ocam::document::lowerSetup(doc_, setup.id, machine,
+            lowered = ocam::document::lowerSetup(snap, setup.id, machine,
                                                  ocam::post::LowerOptions{cannedCycles, tcp},
                                                  cancel, progress);
         }
@@ -406,8 +421,9 @@ public:
     }
 
 private:
-    const ocam::document::Setup& findSetup(const std::optional<std::string>& name) const {
-        for (const auto& s : doc_.project().setups) {
+    static const ocam::document::Setup& findSetup(const ocam::document::Document& doc,
+                                                  const std::optional<std::string>& name) {
+        for (const auto& s : doc.project().setups) {
             if (!name || s.name == *name) {
                 return s;
             }

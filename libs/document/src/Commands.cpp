@@ -783,8 +783,8 @@ Json parameterSchema(const strategies::ParamDef& d) {
     if (!d.help.empty()) {
         text += ". " + d.help;
     }
-    s["description"] = text;
-    return s;
+    // null unsets a parameter (the default, or the tool's value, again).
+    return Json{{"description", text}, {"anyOf", Json::array({s, Json{{"type", "null"}}})}};
 }
 
 /// operation.add publishes the parameters of every strategy (ADR-0010 section 1).
@@ -906,6 +906,40 @@ const Entry& entryFor(std::string_view name) {
     return *e;
 }
 
+/// The names an edit changed (models, setups, operations, tools), old and new: problems name
+/// what they are about, so a problem there before is the same one under its new name.
+std::vector<std::pair<std::string, std::string>> renamed(const Project& was, const Project& now) {
+    std::vector<std::pair<std::string, std::string>> names;
+    const auto note = [&](const std::string& from, const std::string& to) {
+        if (from != to) {
+            names.emplace_back("'" + from + "'", "'" + to + "'");
+        }
+    };
+    for (const ModelEntry& m : was.models) {
+        if (const ModelEntry* n = now.findModel(m.id)) {
+            note(m.name, n->name);
+        }
+    }
+    for (const Setup& s : was.setups) {
+        if (const Setup* n = now.findSetup(s.id)) {
+            note(s.name, n->name);
+        }
+        for (const Operation& o : s.operations) {
+            if (const Operation* n = now.findOperation(o.id)) {
+                note(o.name, n->name);
+            }
+        }
+    }
+    for (const tooling::Tool& t : was.tools.tools) {
+        for (const tooling::Tool& n : now.tools.tools) {
+            if (n.id == t.id) {
+                note(t.name, n.name);
+            }
+        }
+    }
+    return names;
+}
+
 /// Runs one project edit inside the transaction a caller opened. `checkProblems`: refused when
 /// it adds a consistency problem (the GUI's property panel alone passes false).
 Json runEdit(Document& doc, const Entry& e, const Json& args, bool checkProblems = true) {
@@ -915,11 +949,21 @@ Json runEdit(Document& doc, const Entry& e, const Json& args, bool checkProblems
         return e.edit(doc, given);
     }
     // Problems by count: a second one like one already there is a problem added too.
+    const Project was = doc.project();
+    const std::vector<std::string> problems = was.validate();
+    Json result = e.edit(doc, given);
+    // A problem there before is the same under a new name of what it is about (a rename).
+    const auto names = renamed(was, doc.project());
     std::map<std::string, int> before;
-    for (const std::string& problem : doc.project().validate()) {
+    for (std::string problem : problems) {
+        for (const auto& [from, to] : names) {
+            for (std::size_t at = problem.find(from); at != std::string::npos;
+                 at = problem.find(from, at + to.size())) {
+                problem.replace(at, from.size(), to);
+            }
+        }
         ++before[problem];
     }
-    Json result = e.edit(doc, given);
     // An edit may not add a consistency problem (ADR-0010 section 1).
     std::string added;
     for (const std::string& problem : doc.project().validate()) {
@@ -1314,7 +1358,13 @@ Document newProject(const Json& args) {
     Document doc(std::move(project));
     if (given.contains("model")) {
         try {
-            (void)run(doc, "model.import", Json{{"path", given.at("model")}});
+            // A name given stays, even "Untitled" (which an import replaces by the model's).
+            doc.transaction("Import", [&] {
+                (void)run(doc, "model.import", Json{{"path", given.at("model")}});
+                if (given.contains("name")) {
+                    (void)run(doc, "project.set", Json{{"name", given.at("name")}});
+                }
+            });
         } catch (const CommandError& c) {
             throw CommandError(c.code(), info.name, c.path() == "/path" ? "/model" : c.path(),
                                c.what());

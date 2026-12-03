@@ -165,15 +165,6 @@ if(OCAM_BUILD_TESTS)
     set_tests_properties(cli.json_project_post PROPERTIES
         PASS_REGULAR_EXPRESSION "\"gcode\": \"[^\"]*G[0-9].*\"verified\": true"
         LABELS cli)
-    add_test(NAME cli.json_missing_file
-        COMMAND ${cli} project info does-not-exist.ocam --json)
-    set_tests_properties(cli.json_missing_file PROPERTIES
-        PASS_REGULAR_EXPRESSION "\"error\": {\n    \"code\": \"Io\".*\"exit_code\": 2,\n  \"ok\": false"
-        LABELS cli)
-    add_test(NAME cli.json_usage COMMAND ${cli} --json project info)
-    set_tests_properties(cli.json_usage PROPERTIES
-        PASS_REGULAR_EXPRESSION "\"code\": \"Usage\".*\"exit_code\": 2"
-        LABELS cli)
     add_test(NAME cli.commands COMMAND ${cli} commands --json)
     set_tests_properties(cli.commands PROPERTIES
         PASS_REGULAR_EXPRESSION "\"name\": \"model.holes\".*\"commands_version\": 1"
@@ -183,12 +174,6 @@ if(OCAM_BUILD_TESTS)
                 "{\"setup\": \"Setup 1\"}")
     set_tests_properties(cli.query_setup PROPERTIES
         PASS_REGULAR_EXPRESSION "\"kind\": \"box\""
-        LABELS cli)
-    add_test(NAME cli.query_refused
-        COMMAND ${cli} --json query ${OCAM_FIXTURE_DIR}/sample_project.ocam setup.get
-                "{\"setup\": 3}")
-    set_tests_properties(cli.query_refused PROPERTIES
-        PASS_REGULAR_EXPRESSION "\"path\": \"/setup\".*\"exit_code\": 2"
         LABELS cli)
     add_test(NAME cli.mcp_session
         COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
@@ -330,6 +315,21 @@ if(OCAM_BUILD_TESTS)
         ARGS project toolpaths ${OCAM_FIXTURE_DIR}/sample_project.ocam)
     ocam_cli_output(cli.text_project_simulate 0 GOLDEN project_simulate.txt MASK
         ARGS project simulate ${OCAM_FIXTURE_DIR}/sample_project.ocam --resolution 1.0)
+    # Refusals: exit code 2 as well as the envelope that says so.
+    ocam_cli_output(cli.json_missing_file 2
+        EXPECT "ok=OFF|exit_code=2|error/code=Io"
+        ARGS project info does-not-exist.ocam --json)
+    ocam_cli_output(cli.json_usage 2
+        EXPECT "ok=OFF|exit_code=2|error/code=Usage"
+        ARGS --json project info)
+    ocam_cli_output(cli.query_refused 2
+        EXPECT "ok=OFF|exit_code=2|error/path=/setup"
+        ARGS --json query ${OCAM_FIXTURE_DIR}/sample_project.ocam setup.get "{\"setup\": 3}")
+    # A subcommand's own --json (a report file) is not the program's: a usage error is text, on
+    # stderr, and nothing on stdout.
+    ocam_cli_output(cli.text_usage_subcommand_json 2 GOLDEN empty.txt
+        ARGS project simulate ${OCAM_FIXTURE_DIR}/sample_project.ocam --json x.json
+             --resolution abc)
     ocam_cli_output(cli.json_project_info_problems 1
         EXPECT "ok=OFF|exit_code=1|commands_version=1|result/problems/0=tools: tool number 1 is used more than once|result/setups/0/machine/id="
         ARGS --json project info ${OCAM_FIXTURE_DIR}/problems_project.ocam)

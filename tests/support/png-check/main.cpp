@@ -110,6 +110,9 @@ Image readImage(const std::string& path) {
             throw std::runtime_error(path + ": a chunk runs past the end");
         }
         if (type == "IHDR") {
+            if (length != 13) {
+                throw std::runtime_error(path + ": IHDR is not 13 bytes");
+            }
             image.width = static_cast<int>(bigEndian(data));
             image.height = static_cast<int>(bigEndian(data + 4));
             const int depth = data[8];

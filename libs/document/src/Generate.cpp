@@ -937,7 +937,8 @@ const tooling::Tool* defaultToolFor(const Project& project, std::string_view typ
                 return t == ToolType::Drill || t == ToolType::SpotDrill ||
                        t == ToolType::CenterDrill;
             }
-            if (type == "turn_face" || type == "turn_rough" || type == "turn_finish") {
+            if (type == "turn_face" || type == "turn_rough" || type == "turn_finish" ||
+                type == "turn_soft_jaws") {
                 return t == ToolType::TurningInsert;
             }
             if (type == "turn_groove") {
@@ -995,12 +996,12 @@ Operation newOperation(const Project& project, std::string_view type, std::strin
     Operation op;
     op.type = std::string(type);
     op.name = std::move(name);
-    for (const auto& [key, value] : parameters.items()) {
-        op.parameters[key] = value;
-    }
-    // Its first preset until another is chosen, and its Live tool.
+    // Its first preset until another is chosen, and its Live tool, unless the parameters say.
     if (const tooling::Tool* tool = defaultToolFor(project, type)) {
         assignTool(op, *tool);
+    }
+    for (const auto& [key, value] : parameters.items()) {
+        op.parameters[key] = value;
     }
     // Its heights as they are measured, not "default" (0.2" above the stock, and so on).
     op.heights = defaultHeights(op);

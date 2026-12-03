@@ -26,6 +26,7 @@ endfunction()
 
 # Renders to WORK_DIR/<name>.png and requires it to succeed; `out` gets the JSON.
 function(render_ok out name)
+    file(REMOVE "${WORK_DIR}/${name}.png") # not one an earlier run left
     render(output code -o "${WORK_DIR}/${name}.png" ${ARGN})
     if(NOT code EQUAL 0)
         message(FATAL_ERROR "render ${ARGN} exited with ${code}:\n${output}")
@@ -189,6 +190,7 @@ expect_refused("go with --sim-operation" --no-tool)
 if(DEFINED GUI_TEST)
     # The same scene as the GUI's 3D view: its screenshot, then a render of its size.
     set(gui "${WORK_DIR}/gui.png")
+    file(REMOVE "${gui}")
     execute_process(COMMAND "${GUI_TEST}" --quiet-windows --smoke-test "${PROJECT}"
                             --screenshot "${gui}"
         OUTPUT_VARIABLE output

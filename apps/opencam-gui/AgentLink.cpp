@@ -372,7 +372,7 @@ void AgentLink::refuse(Session& session, const std::string& line, const char* co
     Json message;
     try {
         message = Json::parse(line);
-    } catch (const Json::parse_error&) {
+    } catch (const Json::exception&) { // not JSON, or a number out of range
         session.server->receive(line); // answered as a parse error
         return;
     }

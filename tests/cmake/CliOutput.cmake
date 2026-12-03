@@ -40,7 +40,13 @@ endif()
 
 if(DEFINED EXPECT)
     # Nothing around the document: it starts and ends stdout.
-    if(NOT output MATCHES "^{.*}\n$")
+    # dump(2): the document's closing brace is its only "}" at the start of a line, so the first
+    # such brace ends stdout (CMake's JSON reader ignores what follows a document).
+    string(LENGTH "${output}" length)
+    math(EXPR last "${length} - 2")
+    string(FIND "${output}" "\n}" close)
+    math(EXPR close "${close} + 1")
+    if(NOT output MATCHES "^{.*}\n$" OR NOT close EQUAL last)
         message(FATAL_ERROR "oxcam-cli ${args}: stdout is not one JSON document:\n${output}")
     endif()
     string(JSON type ERROR_VARIABLE error TYPE "${output}")

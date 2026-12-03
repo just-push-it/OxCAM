@@ -232,6 +232,9 @@ private:
     /// part.ocam.lock while the document's file is open here (ADR-0010 section 3): oxcam-cli
     /// does not edit it behind this window's back.
     std::unique_ptr<document::ProjectLock> lock_;
+    /// "Also open in another OxCAM", kept in the status bar while it is so (a passing message
+    /// would be replaced by "Opened" at once).
+    QLabel* lockWarning_ = nullptr;
     /// Holds the lock of the document's file (none for a document not saved yet).
     void holdLock();
     int listener_ = 0;

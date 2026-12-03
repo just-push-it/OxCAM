@@ -9,6 +9,7 @@
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
 #include "ocam/document/PostSetup.hpp"
+#include "ocam/document/Workholding.hpp"
 
 #include <ocam/cad/Features.hpp>
 #include <ocam/cad/SubShape.hpp>
@@ -616,11 +617,24 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
     }
     Json setups = Json::array();
     for (const Setup& s : p.setups) {
-        setups.push_back(Json{{"id", s.id.toString()},
-                              {"name", s.name},
-                              {"machine", machineJson(p, s)},
-                              {"work_offset", workOffsetName(p, s, s.workOffset)},
-                              {"operations", s.operations.size()}});
+        Json setup{{"id", s.id.toString()},
+                   {"name", s.name},
+                   {"machine", machineJson(p, s)},
+                   {"work_offset", workOffsetName(p, s, s.workOffset)},
+                   {"operations", s.operations.size()}};
+        if (s.workholding) {
+            // Its name, and how far its jaws open for this stock (or why it cannot be placed).
+            const WorkholdingTemplate* w = p.findWorkholding(s.workholding->templateId);
+            const std::string name = w ? w->name : "?";
+            try {
+                const auto pose = setupWorkholdingPose(doc, s);
+                setup["workholding"] =
+                    Json{{"name", name}, {"opening", pose ? pose->opening : 0.0}};
+            } catch (const Error& e) {
+                setup["workholding"] = Json{{"name", name}, {"problem", e.what()}};
+            }
+        }
+        setups.push_back(std::move(setup));
     }
     Json j{{"id", p.id.toString()},   {"name", p.name}, {"display_unit", toString(p.displayUnit)},
            {"models", models},        {"tools", tools}, {"setups", setups},

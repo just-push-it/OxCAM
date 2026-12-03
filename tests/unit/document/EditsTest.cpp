@@ -798,3 +798,68 @@ TEST_CASE("a type changed through fields drops the old type's parameters, as typ
               .path()
               .starts_with("/fields"));
 }
+
+TEST_CASE("CodeRabbit review: renames, kept values and explicit parameters",
+          "[document][commands][edits]") {
+    Built f;
+    SECTION("renaming keeps a problem there already, under the new name") {
+        // A problem that names the setup: a machine the project does not have.
+        ::ocam::test::edit(f.doc).modify("machine",
+                                         [](Project& p) { p.setups.front().machine = "gone"; });
+        REQUIRE_FALSE(f.doc.project().validate().empty());
+        CHECK_NOTHROW(cmd::run(f.doc, "setup.set", Json{{"setup", "Op 1"}, {"name", "First"}}));
+        CHECK(f.doc.project().setups.front().name == "First");
+    }
+    SECTION("a fixture clearance of a setup without fixtures stays through other edits") {
+        (void)cmd::run(f.doc, "setup.set",
+                       Json{{"setup", "Op 1"}, {"fields", {{"fixture_clearance", 3.0}}}});
+        (void)cmd::run(f.doc, "setup.set", Json{{"setup", "Op 1"}, {"name", "Renamed"}});
+        CHECK(f.doc.project().setups.front().fixtureClearance == 3.0);
+    }
+    SECTION("a Live value given stays, whatever the tool's") {
+        const std::string live(strategies::kLiveToolKey);
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 1"},
+                            {"type", "drill"},
+                            {"name", "Live"},
+                            {"parameters", {{live, true}}}});
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 1"},
+                            {"type", "drill"},
+                            {"name", "Live with tool"},
+                            {"tool", "6 mm drill"},
+                            {"parameters", {{live, true}}}});
+        for (const Operation& op : f.doc.project().setups.front().operations) {
+            INFO(op.name);
+            CHECK(op.parameters.value(live, false) == true);
+        }
+    }
+    SECTION("a type change by the panel drops the old type's parameters") {
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 1"},
+                            {"type", "drill"},
+                            {"name", "Drill"},
+                            {"parameters", {{"peck_depth", 2.0}}}});
+        CHECK_NOTHROW(cmd::applyChange(f.doc, "Type", [](Project& p) {
+            Operation& op = p.setups.front().operations.front();
+            op.type = "pocket2d";
+            // Only the new type's parameters stay, as the commands keep them.
+            const strategies::StrategyInfo& info = *strategies::findStrategy("pocket2d");
+            Json kept = Json::object();
+            for (const auto& [key, value] : op.parameters.items()) {
+                if (info.find(key)) {
+                    kept[key] = value;
+                }
+            }
+            op.parameters = kept;
+        }));
+        CHECK(f.doc.project().setups.front().operations.front().type == "pocket2d");
+    }
+    SECTION("a project made with a model keeps the name given, even Untitled") {
+        const Document named =
+            cmd::newProject(Json{{"name", "Untitled"}, {"model", fixture("hole_levels.step")}});
+        CHECK(named.project().name == "Untitled");
+        const Document unnamed = cmd::newProject(Json{{"model", fixture("hole_levels.step")}});
+        CHECK(unnamed.project().name != "Untitled");
+    }
+}

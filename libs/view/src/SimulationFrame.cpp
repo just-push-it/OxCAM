@@ -126,8 +126,15 @@ SimFrame simulationFrame(const SimFrameRequest& request, sim::StockDisplay& disp
         std::shared_ptr<const sim::LatheStock> lathe = sim->latheInitial;
         if (hasOps) {
             const auto& op = sim->operations[static_cast<std::size_t>(target.op)];
-            if (target.move >= op.toolpath.moves.size() ||
-                (op.insert.isEmpty() && op.holeProfile.empty())) {
+            if (op.toolpath.strategy == "bar_pull" && op.latheAfter &&
+                target.move < op.toolpath.moves.size()) {
+                // The bar as far as it has come (DL-0091), as document::simulatePartialLathe.
+                const auto before = sim->latheBefore(static_cast<std::size_t>(target.op));
+                lathe = std::make_shared<const sim::LatheStock>(
+                    (before ? *before : *sim->latheInitial)
+                        .pulled(sim::barPulledBy(op.toolpath, target.move, target.fraction)));
+            } else if (target.move >= op.toolpath.moves.size() ||
+                       (op.insert.isEmpty() && op.holeProfile.empty())) {
                 lathe = op.latheAfter;
             } else {
                 const auto before =

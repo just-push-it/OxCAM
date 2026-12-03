@@ -174,7 +174,7 @@ public:
         Json message;
         try {
             message = Json::parse(line);
-        } catch (const Json::parse_error& e) {
+        } catch (const Json::exception& e) { // not JSON, or a number out of range (4e720)
             send(Json{{"jsonrpc", "2.0"},
                       {"id", nullptr},
                       {"error",
@@ -183,8 +183,13 @@ public:
         }
         const bool request =
             message.is_object() && message.contains("id") && message.contains("method");
-        if (message.is_object() &&
-            message.value("method", std::string()) == "notifications/cancelled") {
+        // A cancellation as the server takes one: a notification (no id) of JSON-RPC 2.0. A
+        // method of another type is the server's to refuse, not the bridge's to end on.
+        const bool cancellation = message.is_object() && !message.contains("id") &&
+                                  message.contains("jsonrpc") && message.at("jsonrpc") == "2.0" &&
+                                  message.contains("method") &&
+                                  message.at("method") == "notifications/cancelled";
+        if (cancellation) {
             // A cancelled request gets no answer: it is no longer waited for.
             const Json params = message.value("params", Json::object());
             if (params.is_object() && params.contains("requestId")) {
@@ -195,6 +200,7 @@ public:
         }
         std::shared_ptr<Connection> connection;
         Refusal refusal;
+        bool duplicate = false;
         {
             std::lock_guard lock(mutex_);
             if (!connection_ && request) {
@@ -202,8 +208,17 @@ public:
             }
             connection = connection_;
             if (connection && request) {
-                pending_[idKey(message.at("id"))] = message;
+                duplicate = !pending_.emplace(idKey(message.at("id")), message).second;
             }
+        }
+        if (duplicate) {
+            // Its answer would end the wait for the request of that id still running.
+            send(Json{{"jsonrpc", "2.0"},
+                      {"id", message.at("id")},
+                      {"error",
+                       {{"code", -32600},
+                        {"message", "invalid request: a request with this id is running"}}}});
+            return;
         }
         if (connection) {
             if (!connection->write(line + "\n")) {

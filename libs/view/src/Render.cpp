@@ -110,11 +110,16 @@ const document::Operation& operationArg(const document::Setup& setup, const Json
     }
     const std::string ref = value.get<std::string>();
     const auto id = Uuid::parse(ref);
+    // By id first, as setupArg: a name that happens to be another operation's id does not hide it.
+    if (id) {
+        for (const auto& op : setup.operations) {
+            if (op.id == *id) {
+                return op;
+            }
+        }
+    }
     const document::Operation* found = nullptr;
     for (const auto& op : setup.operations) {
-        if (id && op.id == *id) {
-            return op;
-        }
         if (op.name == ref) {
             if (found) {
                 throw invalid(
@@ -372,15 +377,18 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
     result.width = options.width;
     result.height = options.height;
     const document::Project& project = doc.project();
-    const document::Setup* setup = options.setup ? project.findSetup(*options.setup) : nullptr;
+    // None given: the first setup, as RenderOptions says (the models alone when there is none).
+    const document::Setup* setup = options.setup            ? project.findSetup(*options.setup)
+                                   : project.setups.empty() ? nullptr
+                                                            : &project.setups.front();
     if (options.setup && !setup) {
         throw invalid("setup: no such setup");
     }
-    result.setup = options.setup;
+    result.setup = setup ? std::optional<Uuid>(setup->id) : std::nullopt;
 
     // What to draw, before the display: a project that cannot be drawn says so wherever it is.
     ProjectSceneOptions sceneOptions;
-    sceneOptions.setup = options.setup;
+    sceneOptions.setup = result.setup;
     if (options.toolpaths == RenderOptions::Toolpaths::Operation) {
         sceneOptions.operation = options.operation;
     }
@@ -431,6 +439,11 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
                           "warnings of `simulate`)");
         }
         const document::OperationSimulation& op = *found;
+        if (!op.error.empty()) {
+            // Its stock would show unchanged, as if it had cut nothing.
+            throw invalid(fmt::format(
+                "simulation.operation: the operation could not be simulated: {}", op.error));
+        }
         SimFrameRequest request;
         request.sim = sim;
         request.target.op = static_cast<int>(found - sim->operations.begin());

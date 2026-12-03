@@ -34,10 +34,12 @@ ProjectScene projectScene(const document::Document& doc, const ProjectSceneOptio
         }
     }
     for (const auto& entry : project.models) {
+        // Another setup's fixture may be this setup's part: it shows, and as the part.
         const bool fixture = fixtures.contains(entry.id);
-        if (!all && fixture &&
-            !(setup && std::find(setup->fixtures.begin(), setup->fixtures.end(), entry.id) !=
-                           setup->fixtures.end())) {
+        const bool ownFixture = setup && std::find(setup->fixtures.begin(), setup->fixtures.end(),
+                                                   entry.id) != setup->fixtures.end();
+        const bool ownPart = setup && setup->modelId == entry.id;
+        if (!all && fixture && !ownFixture && !ownPart) {
             continue;
         }
         const bool anyStock = document::isStockModel(project, entry.id);
@@ -45,7 +47,8 @@ ProjectScene projectScene(const document::Document& doc, const ProjectSceneOptio
             continue;
         }
         if (const cad::Model* m = doc.model(entry.id)) {
-            SceneModel shown{entry.id, *m, entry.placement.toParent(), fixture};
+            SceneModel shown{entry.id, *m, entry.placement.toParent(),
+                             all || !setup ? fixture : ownFixture};
             shown.stock = stockModel == entry.id || (all && anyStock);
             scene.models.push_back(std::move(shown));
         }

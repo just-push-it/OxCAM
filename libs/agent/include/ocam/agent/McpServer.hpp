@@ -73,8 +73,8 @@ public:
 
 class McpServer {
 public:
-    /// Sends one message (an answer or a notification); called from any thread, one message at
-    /// a time.
+    /// Sends one message (an answer or a notification). Called from any thread, possibly at the
+    /// same time: it must be thread-safe and write each message whole.
     using Send = std::function<void(const Json&)>;
     /// Runs a task where the documents live, after the ones posted before it.
     using Post = std::function<void(std::function<void()>)>;
