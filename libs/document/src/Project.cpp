@@ -144,10 +144,11 @@ tooling::CuttingPreset PresetOverrides::appliedTo(const tooling::CuttingPreset& 
 }
 namespace {
 
-constexpr std::array<std::pair<StockKind, std::string_view>, 5> kStockKinds{{
+constexpr std::array<std::pair<StockKind, std::string_view>, 6> kStockKinds{{
     {StockKind::Box, "box"},
     {StockKind::Cylinder, "cylinder"},
     {StockKind::Tube, "tube"},
+    {StockKind::Hex, "hex"},
     {StockKind::FromSetup, "from_setup"},
     {StockKind::Model, "model"},
 }};
@@ -889,6 +890,15 @@ std::vector<std::string> Project::validate() const {
                  (st.size == StockSize::Fixed && st.innerDiameter >= st.diameter))) {
                 issues.push_back(label + ": stock tube needs an inner diameter between 0 and its "
                                          "outer diameter");
+            }
+            break;
+        case StockKind::Hex:
+            if (st.size == StockSize::Fixed && (st.diameter <= 0.0 || st.length <= 0.0)) {
+                issues.push_back(label + ": stock hex bar needs a positive size across flats and "
+                                         "length");
+            }
+            if (st.flats < 0 || st.flats > 2) {
+                issues.push_back(label + ": stock hex bar's flats must face WCS X, Y or Z");
             }
             break;
         case StockKind::Model:

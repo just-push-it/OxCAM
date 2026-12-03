@@ -64,11 +64,12 @@ enum class StockKind {
     Box,       ///< A block along the WCS axes.
     Cylinder,  ///< A round bar along a WCS axis.
     Tube,      ///< A round bar with a bore along a WCS axis.
+    Hex,       ///< A hexagonal bar along a WCS axis (DL-0098).
     FromSetup, ///< The stock another, earlier setup left.
     Model,     ///< A model of the project, where its placement puts it (DL-0096).
 };
 
-/// How a box, cylinder or tube stock gets its size (DL-0038).
+/// How a box, cylinder, tube or hex stock gets its size (DL-0038).
 enum class StockSize {
     Fixed,          ///< Typed dimensions.
     OffsetFromPart, ///< The part's extent grown by the offsets, rounded up.
@@ -101,32 +102,36 @@ std::optional<StockSize> parseStockSize(std::string_view text) noexcept;
 std::string_view toString(StockSide side) noexcept;
 std::optional<StockSide> parseStockSide(std::string_view text) noexcept;
 
-/// The stock of a setup. Box, cylinder and tube stock is placed on the part's box along the WCS
-/// axes (on the project origin without a model): fixed stock by `position`, stock sized from the
-/// part where its offsets put it. `stockPositionUse` (Stock.hpp) says which positions apply.
+/// The stock of a setup. Box, cylinder, tube and hex stock is placed on the part's box along the
+/// WCS axes (on the project origin without a model): fixed stock by `position`, stock sized from
+/// the part where its offsets put it. `stockPositionUse` (Stock.hpp) says which positions apply.
 struct Stock {
     StockKind kind = StockKind::Box;
     StockSize size = StockSize::OffsetFromPart;
-    /// Cylinder, tube: the WCS axis it runs along (0 = X, 1 = Y, 2 = Z).
+    /// Cylinder, tube, hex: the WCS axis it runs along (0 = X, 1 = Y, 2 = Z).
     int axis = 2;
+    /// Hex: the WCS axis across the bar that a pair of its flats faces (0 = X, 1 = Y, 2 = Z);
+    /// the axis after `axis` (X, Y, Z, X) when it is `axis` itself.
+    int flats = 1;
     /// Box, Fixed: its width, length and height along the WCS X, Y and Z axes [mm].
     Vec3 boxSize = Vec3::Zero();
-    double diameter = 0.0;      ///< Cylinder, tube, Fixed: the outer diameter [mm].
-    double length = 0.0;        ///< Cylinder, tube, Fixed: the length along the axis [mm].
+    /// Cylinder, tube, Fixed: the outer diameter; hex, Fixed: the size across flats [mm].
+    double diameter = 0.0;
+    double length = 0.0;        ///< Cylinder, tube, hex, Fixed: the length along the axis [mm].
     double innerDiameter = 0.0; ///< Tube, every size: the bore's diameter [mm].
     /// OffsetFromPart: added on every side across the stock (box: in WCS X and Y; cylinder and
-    /// tube: to the radius).
+    /// tube: to the radius; hex: to each flat).
     double offsetSide = 1.0;
     /// OffsetFromPart: added at the top (box, and along Z: WCS +Z) or at the + end (along X or
     /// Y) of the part.
     double offsetTop = 1.0;
     double offsetBottom = 0.0; ///< OffsetFromPart: added at the bottom or the - end.
-    /// OffsetFromPart: sizes (a cylinder's diameter and length) are rounded up to a multiple of
-    /// this [mm] (0 = exact). Across the stock the extra goes equally to both sides, along WCS Z
-    /// to the top, along X or Y equally to both ends.
+    /// OffsetFromPart: sizes (a cylinder's diameter, a hex's size across flats, the length) are
+    /// rounded up to a multiple of this [mm] (0 = exact). Across the stock the extra goes equally
+    /// to both sides, along WCS Z to the top, along X or Y equally to both ends.
     double roundTo = 0.0;
-    /// Box, cylinder, tube: where the stock sits along the WCS X, Y and Z axes. Files of earlier
-    /// versions moved it from centred ("Base X/Y/Z"): read as Centre with that offset.
+    /// Box, cylinder, tube, hex: where the stock sits along the WCS X, Y and Z axes. Files of
+    /// earlier versions moved it from centred ("Base X/Y/Z"): read as Centre with that offset.
     std::array<StockPosition, 3> position{};
     /// Box, Fixed, from files of earlier versions: its corners min and max in the project frame,
     /// kept until the setup page edits the stock (which sizes it where it is).

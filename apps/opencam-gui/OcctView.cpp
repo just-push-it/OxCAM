@@ -18,9 +18,12 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom_Axis2Placement.hxx>
 #include <Graphic3d_Camera.hxx>
@@ -367,6 +370,20 @@ void OcctView::setStock(const std::optional<document::StockShape>& stock) {
                 shape = BRepPrimAPI_MakeBox(
                             gp_Pnt(stock->box.min.x(), stock->box.min.y(), stock->box.min.z()),
                             size.x(), size.y(), size.z())
+                            .Shape();
+            }
+        } else if (stock->kind == document::StockShape::Kind::Hex) {
+            if (stock->diameter > 0.0 && stock->length > 0.0) {
+                // The bottom hexagon swept along the axis.
+                const auto corners = stock->hexCorners();
+                BRepBuilderAPI_MakePolygon outline;
+                for (std::size_t i = 0; i < 6; ++i) {
+                    outline.Add(gp_Pnt(corners[i].x(), corners[i].y(), corners[i].z()));
+                }
+                outline.Close();
+                const Vec3 along = stock->axis.normalized() * stock->length;
+                shape = BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(outline.Wire()).Face(),
+                                              gp_Vec(along.x(), along.y(), along.z()))
                             .Shape();
             }
         } else if (stock->diameter > 0.0 && stock->length > 0.0) {
