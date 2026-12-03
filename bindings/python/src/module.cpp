@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Python bindings (nanobind). The surface is deliberately small and data-oriented: documents
-// are opened from files, and results come back as plain Python dicts and lists in the same
-// shapes as OxCAM's JSON formats (toolpaths, NC programs, simulation reports). See
-// docs/design-log/0015.
+// are opened from files or made new, edited and queried through the command layer (ADR-0010:
+// the same commands, arguments and results as the CLI and MCP), and results come back as plain
+// Python dicts and lists in the same shapes as OxCAM's JSON formats (toolpaths, NC programs,
+// simulation reports). See docs/design-log/0015.
 
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Document.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -109,10 +111,64 @@ Json toolJson(const ocam::tooling::Tool& t) {
                 {"thread_pitch", t.mill.threadPitch}};
 }
 
+namespace cmd = ocam::document::commands;
+
+/// Keyword arguments as a command's JSON arguments.
+Json argsOf(const nb::kwargs& kwargs) {
+    Json args = Json::object();
+    for (auto [key, value] : kwargs) {
+        args[nb::cast<std::string>(nb::str(key))] = fromPy(value);
+    }
+    return args;
+}
+
 class PyDocument {
 public:
     explicit PyDocument(const std::string& path)
         : doc_(ocam::document::Document::open(std::filesystem::u8path(path))) {}
+    explicit PyDocument(ocam::document::Document doc) : doc_(std::move(doc)) {}
+
+    /// A project edit: one undo step; a refusal (CommandError) changes nothing.
+    nb::object edit(const std::string& command, const nb::kwargs& kwargs) {
+        const cmd::CommandInfo* info = cmd::findCommand(command);
+        if (info && info->kind != cmd::Kind::ProjectEdit) {
+            throw cmd::CommandError(ocam::ErrorCode::InvalidArgument, command, "",
+                                    command + " is not an edit" +
+                                        (info->kind == cmd::Kind::Query
+                                             ? std::string(": use Document.query")
+                                             : std::string(": it is a method of Document")));
+        }
+        return toPy(cmd::run(doc_, command, argsOf(kwargs)));
+    }
+
+    /// Project edits as one undo step, all or none: [{"command": ..., "args": {...}}, ...] or
+    /// [(command, {args}), ...].
+    nb::object batch(nb::handle commands, const std::optional<std::string>& label) {
+        Json list = Json::array();
+        for (nb::handle item : commands) {
+            if (nb::isinstance<nb::tuple>(item) && nb::len(item) == 2) {
+                list.push_back(
+                    Json{{"command", nb::cast<std::string>(item[0])}, {"args", fromPy(item[1])}});
+            } else {
+                list.push_back(fromPy(item));
+            }
+        }
+        return toPy(cmd::runBatch(doc_, list, label.value_or(std::string())));
+    }
+
+    nb::object query(const std::string& name, const nb::kwargs& kwargs) const {
+        return toPy(cmd::query(doc_, name, argsOf(kwargs)));
+    }
+
+    nb::object action(const std::string& name, const Json& args) {
+        return toPy(cmd::runAction(doc_, name, args));
+    }
+
+    nb::object save(const std::optional<std::string>& path) {
+        return action("save", path ? Json{{"path", *path}} : Json::object());
+    }
+
+    bool modified() const { return doc_.isModified(); }
 
     std::string name() const { return doc_.project().name; }
 
@@ -318,12 +374,62 @@ private:
 NB_MODULE(_oxcam, m) {
     m.doc() = "OxCAM: open-source CAM (GPL-3.0-or-later)";
     m.attr("__version__") = std::string(ocam::kVersionString);
-    nb::exception<ocam::Error>(m, "Error");
+    nb::object error = nb::exception<ocam::Error>(m, "Error");
+    // A refused command: oxcam.CommandError (an oxcam.Error) with .error, the structured error
+    // the CLI and MCP give ({code, command, path, index, message}).
+    // The type lives as long as the module (a handle: nothing to release at exit).
+    const nb::handle commandError =
+        nb::exception<cmd::CommandError>(m, "CommandError", error.ptr()).release();
+    nb::register_exception_translator(
+        [](const std::exception_ptr& p, void* type) {
+            try {
+                std::rethrow_exception(p);
+            } catch (const cmd::CommandError& e) {
+                const nb::handle errorType(static_cast<PyObject*>(type));
+                nb::object value = errorType(nb::str(e.what()));
+                value.attr("error") = toPy(cmd::errorJson(e));
+                PyErr_SetObject(errorType.ptr(), value.ptr());
+            }
+        },
+        commandError.ptr());
 
-    nb::class_<PyDocument>(m, "Document", "An OxCAM project (*.ocam), opened read-only.")
+    nb::class_<PyDocument>(m, "Document", "An OxCAM project (*.ocam).")
         .def_static(
             "open", [](const std::string& path) { return new PyDocument(path); }, "path"_a,
             nb::rv_policy::take_ownership, "Opens a project file.")
+        .def_static(
+            "new",
+            [](const std::optional<std::string>& name, const std::optional<std::string>& model) {
+                Json args = Json::object();
+                if (name) {
+                    args["name"] = *name;
+                }
+                if (model) {
+                    args["model"] = *model;
+                }
+                return new PyDocument(cmd::newProject(args));
+            },
+            "name"_a = nb::none(), "model"_a = nb::none(), nb::rv_policy::take_ownership,
+            "A new project, with a STEP file imported when given. Nothing is written until "
+            "save(path).")
+        .def("edit", &PyDocument::edit, "command"_a, "kwargs"_a,
+             "Runs a project edit, e.g. doc.edit('operation.add', setup='Op 1', type='drill'), "
+             "as one undo step, and returns its result. A refusal raises oxcam.CommandError and "
+             "changes nothing. oxcam.commands() lists the edits and their arguments.")
+        .def("batch", &PyDocument::batch, "commands"_a, "label"_a = nb::none(),
+             "Runs project edits as one undo step, all or none: [(command, {args}), ...] or "
+             "[{'command': ..., 'args': {...}}, ...]. Returns {'results': [...]}.")
+        .def("query", &PyDocument::query, "name"_a, "kwargs"_a,
+             "Runs a query, e.g. doc.query('model.holes', setup='Op 1').")
+        .def(
+            "undo", [](PyDocument& d) { return d.action("undo", Json::object()); },
+            "Undoes the last change; returns what it undid.")
+        .def(
+            "redo", [](PyDocument& d) { return d.action("redo", Json::object()); },
+            "Redoes the change last undone.")
+        .def("save", &PyDocument::save, "path"_a = nb::none(),
+             "Writes the project to its file, or to path (which it then is).")
+        .def_prop_ro("modified", &PyDocument::modified, "Changed since it was opened or saved.")
         .def_prop_ro("name", &PyDocument::name)
         .def_prop_ro("setups", &PyDocument::setups, "Setups with their operations.")
         .def_prop_ro("tools", &PyDocument::tools, "The project's tools.")
@@ -340,6 +446,9 @@ NB_MODULE(_oxcam, m) {
              "Multi-axis toolpaths give tool tips with tool centre point control (tcp=True) or "
              "machine positions with inverse-time feeds (tcp=False).");
 
+    m.def(
+        "commands", [] { return toPy(cmd::catalogJson()); },
+        "The command catalog: every query and edit with its arguments' JSON Schema.");
     m.def(
         "builtin_posts", [] { return ocam::post::builtinPostIds(); },
         "The ids of the built-in posts (for Document.post(post=...)).");

@@ -92,6 +92,41 @@ export default class extends FanucMill {
     check("G43.4" in five_text and "G49" in five_text and " C" in five_text,
           "tool centre point control and A/C motion")
 
+    # Editing (ADR-0010): a project from a STEP file to G-code, by commands.
+    plate = oxcam.Document.new(name="Plate", model=os.path.join(fixtures, "hole_levels.step"))
+    plate.edit("setup.add", name="Op 1",
+               stock={"shape": "box", "size": "offset_from_part", "offset_side": 2})
+    drill = plate.edit("tool.add", type="drill", diameter=6.0, name="6 mm drill")
+    check(drill["presets"][0]["name"] == "Default", "a new tool has the GUI's Default preset")
+    holes = plate.query("model.holes", setup="Op 1")["holes"]
+    six = next(h["id"] for h in holes if abs(h["diameter"] - 6.0) < 1e-6)
+    op = plate.edit("operation.add", setup="Op 1", type="drill", name="Drill 6",
+                    geometry={"same_size_as": six})
+    check(len(op["geometry"]) == 6 and op["tool"]["name"] == "6 mm drill",
+          "operation.add picks the holes of the size and the drill")
+    try:
+        plate.edit("operation.set", operation="Drill 6", parameters={"nope": 1})
+    except oxcam.CommandError as e:
+        check(isinstance(e, oxcam.Error) and e.error["path"] == "/parameters/nope",
+              "a refused edit raises oxcam.CommandError with the structured error")
+    else:
+        raise AssertionError("an unknown parameter was accepted")
+    result = plate.batch([("project.set", {"notes": "by Python"}),
+                          {"command": "operation.set",
+                           "args": {"operation": "Drill 6", "comment": "through"}}],
+                         label="two edits")
+    check(len(result["results"]) == 2, "a batch runs its commands")
+    check(plate.undo()["undone"] == "two edits", "a batch is one undo step")
+    plate.redo()
+    check("G83" in plate.post(), "the edited project posts")
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "plate.ocam")
+        plate.save(path)
+        check(not plate.modified, "save marks the project saved")
+        again = oxcam.Document.open(path)
+        check(again.setups[0]["operations"][0]["name"] == "Drill 6", "the saved project reopens")
+
     lib = oxcam.load_tool_library(os.path.join(data, "tool-libraries", "sample-metric.ocamtools"))
     check(len(lib["tools"]) == 8 and not lib["problems"], "sample tool library loads")
 

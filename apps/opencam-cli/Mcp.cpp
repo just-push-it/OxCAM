@@ -6,6 +6,7 @@
 #include "Reports.hpp"
 
 #include <ocam/document/Commands.hpp>
+#include <ocam/document/ProjectLock.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Log.hpp>
 #include <ocam/foundation/Version.hpp>
@@ -29,10 +30,14 @@ namespace {
 const std::vector<std::string> kProtocolVersions{"2025-06-18", "2025-03-26", "2024-11-05"};
 
 constexpr const char* kInstructions =
-    "OxCAM projects (*.ocam): open one, then query it (list_commands names the queries and "
-    "describe_command gives their arguments), generate toolpaths, simulate a setup and post "
-    "G-code. Lengths are mm. Geometry ids look like bracket@3f9a1c:f12 and are bound to the "
-    "model file's revision: query again after a model changes. Phase 1: no edits yet.";
+    "OxCAM projects (*.ocam): open one (or make one with new), query it, edit it, then "
+    "generate toolpaths, simulate a setup and post G-code. list_commands names the queries and "
+    "edits; describe_command gives one's arguments (for operation.add, every strategy's "
+    "parameters). An edit, or a batch of them, is one undo step, all or none, and changes only "
+    "the project in memory: save writes it. Lengths are mm. Geometry ids look like "
+    "bracket@3f9a1c:f12 (from model.faces, model.edges, model.holes) and are bound to the model "
+    "file's revision: query again after a model changes. Speeds and feeds are never filled in: "
+    "what an edit leaves unset is shown in its result, and generation refuses a zero.";
 
 cmd::Arg arg(std::string name, cmd::ArgType type, bool required, std::string help) {
     return cmd::Arg{std::move(name), type, required, std::move(help), {}};
@@ -58,7 +63,13 @@ std::vector<cmd::CommandInfo> makeTools() {
     };
     tool("open", "Opens a project file (*.ocam) and returns its summary (as project.get).",
          {arg("path", T::String, true, "The project file.")});
-    tool("close", "Closes an open project.", {projectArg()});
+    tool("new",
+         "Makes a new project, to be saved at path (nothing is written until save), with a STEP "
+         "file imported when given. Returns its summary (as project.get).",
+         {arg("path", T::String, true, "Where it will be saved (*.ocam)."),
+          arg("name", T::String, false, "Its name."),
+          arg("model", T::String, false, "A STEP file to import.")});
+    tool("close", "Closes an open project (unsaved changes are dropped).", {projectArg()});
     tool("list_commands",
          "The command catalog: every command with its kind, help and argument schema.", {});
     tool("describe_command", "One command's kind, help and argument schema.",
@@ -68,6 +79,23 @@ std::vector<cmd::CommandInfo> makeTools() {
          "model.edges, model.holes. Changes nothing.",
          {projectArg(), arg("command", T::String, true, "The query's name."),
           arg("args", T::Object, false, "Its arguments (see describe_command).")});
+    tool("edit",
+         "Runs a project edit (command and args), or a batch of them (commands), as one undo "
+         "step: all or none. A refusal says which command (index), which argument (path) and "
+         "why, and changes nothing. Never saves.",
+         {projectArg(), arg("command", T::String, false, "The edit, e.g. operation.add."),
+          arg("args", T::Object, false, "Its arguments (see describe_command)."),
+          arg("commands", T::ObjectList, false,
+              "A batch: [{\"command\": name, \"args\": {...}}, ...]. Later commands see what "
+              "earlier ones made, by name or by the ids their results give."),
+          arg("label", T::String, false, "The undo step's label (default: the first change's).")});
+    t.back().oneOf = {"command", "commands"};
+    tool("undo", "Undoes the last change of an open project.", {projectArg()});
+    tool("redo", "Redoes the change last undone.", {projectArg()});
+    tool("save",
+         "Writes an open project to its file, or to path (which it then is). Refused while the "
+         "file is open in the OxCAM window.",
+         {projectArg(), arg("path", T::String, false, "Another file to save to.")});
     tool("generate",
          "Generates the toolpaths of every enabled operation, or of one setup or operation: "
          "moves, lengths, times, warnings and errors per operation.",
@@ -159,7 +187,9 @@ std::string pathKey(const std::string& path) {
 struct McpServer::State {
     std::map<std::string, document::Document> documents;
 
-    const document::Document& documentFor(const Json& args, std::string_view tool) {
+    /// The open project the arguments name (or the only one), with its key: its path.
+    std::map<std::string, document::Document>::iterator find(const Json& args,
+                                                             std::string_view tool) {
         if (args.contains("project")) {
             const auto it = documents.find(pathKey(args.at("project").get<std::string>()));
             if (it == documents.end()) {
@@ -167,7 +197,7 @@ struct McpServer::State {
                                         fmt::format("'{}' is not open: open it first",
                                                     args.at("project").get<std::string>()));
             }
-            return it->second;
+            return it;
         }
         if (documents.size() != 1) {
             throw cmd::CommandError(ErrorCode::InvalidArgument, std::string(tool), "/project",
@@ -175,7 +205,11 @@ struct McpServer::State {
                                         ? std::string("no project is open: open one first")
                                         : std::string("several projects are open: name one"));
         }
-        return documents.begin()->second;
+        return documents.begin();
+    }
+
+    document::Document& documentFor(const Json& args, std::string_view tool) {
+        return find(args, tool)->second;
     }
 
     /// Runs a tool: its structured result, or throws.
@@ -191,13 +225,72 @@ struct McpServer::State {
             documents.insert_or_assign(key, std::move(doc));
             return okEnvelope(std::move(summary));
         }
+        if (name == "new") {
+            const std::string key = pathKey(args.at("path").get<std::string>());
+            if (documents.contains(key)) {
+                throw cmd::CommandError(ErrorCode::InvalidArgument, name, "/path",
+                                        fmt::format("{} is open: close it first", key));
+            }
+            Json given = Json::object();
+            for (const char* k : {"name", "model"}) {
+                if (args.contains(k)) {
+                    given[k] = args.at(k);
+                }
+            }
+            document::Document doc = cmd::newProject(given);
+            Json summary = cmd::query(doc, "project.get", Json::object());
+            summary["project"] = key;
+            documents.insert_or_assign(key, std::move(doc));
+            return okEnvelope(std::move(summary));
+        }
         if (name == "close") {
-            const document::Document& doc = documentFor(args, name);
-            const auto it = std::find_if(documents.begin(), documents.end(),
-                                         [&](const auto& d) { return &d.second == &doc; });
+            const auto it = find(args, name);
             const std::string key = it->first;
             documents.erase(it);
             return okEnvelope(Json{{"closed", key}});
+        }
+        if (name == "edit") {
+            document::Document& doc = documentFor(args, name);
+            const std::string label = args.value("label", std::string());
+            if (args.contains("commands")) {
+                return okEnvelope(cmd::runBatch(doc, args.at("commands"), label));
+            }
+            const std::string command = args.at("command").get<std::string>();
+            const cmd::CommandInfo* info = cmd::findCommand(command);
+            if (info && info->kind != cmd::Kind::ProjectEdit) {
+                throw cmd::CommandError(ErrorCode::InvalidArgument, command, "",
+                                        fmt::format("{} is not an edit: {}", command,
+                                                    info->kind == cmd::Kind::Query
+                                                        ? "run it with query"
+                                                        : "it is a tool of its own"));
+            }
+            return okEnvelope(cmd::run(doc, command, args.value("args", Json::object()), label));
+        }
+        if (name == "undo" || name == "redo") {
+            return okEnvelope(cmd::runAction(documentFor(args, name), name, Json::object()));
+        }
+        if (name == "save") {
+            const auto it = find(args, name);
+            const std::string key =
+                args.contains("path") ? pathKey(args.at("path").get<std::string>()) : it->first;
+            if (key != it->first && documents.contains(key)) {
+                throw cmd::CommandError(ErrorCode::InvalidArgument, name, "/path",
+                                        fmt::format("{} is open: close it first", key));
+            }
+            // Not behind the back of an OxCAM window that has it open (ADR-0010 section 3).
+            if (document::projectLockState(pathFromUtf8(key)) == document::LockState::Held) {
+                throw cmd::CommandError(ErrorCode::InvalidArgument, name,
+                                        args.contains("path") ? "/path" : "",
+                                        document::heldMessage(pathFromUtf8(key)));
+            }
+            Json result = cmd::runAction(it->second, "save", Json{{"path", key}});
+            if (key != it->first) {
+                // Saved as another file: it is now that one.
+                auto node = documents.extract(it);
+                node.key() = key;
+                documents.insert(std::move(node));
+            }
+            return okEnvelope(std::move(result));
         }
         if (name == "list_commands") {
             return okEnvelope(cmd::catalogJson());

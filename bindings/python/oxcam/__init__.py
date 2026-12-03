@@ -3,6 +3,12 @@
 """OxCAM: open-source CAM, from Python.
 
     import oxcam
+    doc = oxcam.Document.new(name="Plate", model="plate.step")
+    doc.edit("setup.add", name="Op 1")
+    hole = doc.query("model.holes", setup="Op 1")["holes"][0]["id"]
+    doc.edit("operation.add", setup="Op 1", type="drill", geometry={"same_size_as": hole})
+    doc.save("plate.ocam")                       # edits change memory only until saved
+
     doc = oxcam.Document.open("part.ocam")
     report = doc.simulate()
     gcode = doc.post()                           # the machine's built-in post
@@ -24,19 +30,23 @@ if _os.name == "nt":
             _os.add_dll_directory(_os.path.abspath(_d))
 
 from ._oxcam import (  # noqa: E402
+    CommandError,
     Document,
     Error,
     __version__,
     backplot,
     builtin_posts,
+    commands,
     load_tool_library,
 )
 
 __all__ = [
+    "CommandError",
     "Document",
     "Error",
     "__version__",
     "backplot",
     "builtin_posts",
+    "commands",
     "load_tool_library",
 ]

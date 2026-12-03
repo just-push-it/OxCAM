@@ -235,6 +235,24 @@ if(OCAM_BUILD_TESTS)
         PASS_REGULAR_EXPRESSION "MCP session: 31 answers checked"
         LABELS cli)
 
+    # An agent's project from a STEP file to G-code, through the CLI and through MCP alone.
+    add_test(NAME cli.edit_step_to_gcode
+        COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
+                -DCLI=$<TARGET_FILE:oxcam-cli> -DSTEP=${OCAM_FIXTURE_DIR}/hole_levels.step
+                -DWORK_DIR=${PROJECT_BINARY_DIR}/edit-step-to-gcode
+                -P ${PROJECT_SOURCE_DIR}/tests/cmake/EditToGcode.cmake)
+    set_tests_properties(cli.edit_step_to_gcode PROPERTIES
+        PASS_REGULAR_EXPRESSION "STEP to G-code through oxcam-cli: checked"
+        LABELS cli)
+    add_test(NAME cli.mcp_edit_step_to_gcode
+        COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
+                -DCLI=$<TARGET_FILE:oxcam-cli> -DSTEP=${OCAM_FIXTURE_DIR}/hole_levels.step
+                -DWORK_DIR=${PROJECT_BINARY_DIR}/mcp-edit-step-to-gcode
+                -P ${PROJECT_SOURCE_DIR}/tests/cmake/McpEditToGcode.cmake)
+    set_tests_properties(cli.mcp_edit_step_to_gcode PROPERTIES
+        PASS_REGULAR_EXPRESSION "STEP to G-code through oxcam-cli mcp: checked"
+        LABELS cli)
+
     # The whole of stdout: the text people read stays as it was (golden), and with --json it is
     # one JSON document and nothing else (tests/cmake/CliOutput.cmake).
     function(ocam_cli_output name exit)

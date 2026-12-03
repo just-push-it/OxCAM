@@ -110,9 +110,9 @@ expect(1 "result;protocolVersion" "2025-06-18")
 expect(2 "id" "3")
 expect_length(2 "result" 0)
 # tools/list
-expect_length(3 "result;tools" 8)
-expect(3 "result;tools;4;name" "query")
-expect(3 "result;tools;4;inputSchema;required;0" "command")
+expect_length(3 "result;tools" 13)
+expect(3 "result;tools;5;name" "query")
+expect(3 "result;tools;5;inputSchema;required;0" "command")
 # two projects open
 expect(4 "result;isError" "OFF")
 expect_tool(4 "commands_version" "1")

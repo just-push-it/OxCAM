@@ -14,6 +14,9 @@
 //   oxcam-cli backplot <file.nc>
 //   oxcam-cli commands
 //   oxcam-cli query <file.ocam> <query> [<args-json>]
+//   oxcam-cli edit <file.ocam> <command> [<args-json>] [-o out.ocam]
+//   oxcam-cli edit <file.ocam> --batch <edits.json | -> [-o out.ocam]
+//   oxcam-cli project new <out.ocam> [--name N] [--model part.step]
 //   oxcam-cli mcp
 //
 // Every subcommand prints text for people; with --json (before the subcommand, or after it where
@@ -26,6 +29,7 @@
 
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/Document.hpp>
+#include <ocam/document/ProjectLock.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Log.hpp>
@@ -37,7 +41,9 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 
 #if defined(_WIN32)
@@ -86,6 +92,107 @@ int runQuery(const std::string& file, const std::string& name, const std::string
     report.json = cmd::query(doc, name, args);
     if (!cli::jsonOutput()) {
         printJson(report.json);
+    }
+    return finish(report);
+}
+
+/// Refuses to write a project a running GUI has open (ADR-0010 section 3); warns about a lock a
+/// program left behind.
+void checkLock(const std::filesystem::path& project) {
+    switch (ocam::document::projectLockState(project)) {
+    case ocam::document::LockState::Held:
+        throw ocam::Error(ocam::ErrorCode::InvalidArgument, ocam::document::heldMessage(project));
+    case ocam::document::LockState::Stale:
+        ocam::logWarn("{} was left by an OxCAM that is no longer running; editing anyway",
+                      cli::utf8(ocam::document::lockFilePath(project)));
+        break;
+    case ocam::document::LockState::None:
+        break;
+    }
+}
+
+struct EditArgs {
+    std::string file;
+    std::string command;
+    std::string args;
+    std::string batch;
+    std::string output;
+};
+
+/// Opens the project, runs one edit or a batch as one change, and saves only when it succeeds.
+int runEdit(const EditArgs& e) {
+    if (e.command.empty() == e.batch.empty()) {
+        throw ocam::Error(ocam::ErrorCode::InvalidArgument,
+                          "edit needs a command or --batch, not both");
+    }
+    if (!e.batch.empty() && !e.args.empty()) {
+        throw ocam::Error(ocam::ErrorCode::InvalidArgument,
+                          "with --batch, the arguments are in the batch");
+    }
+    const std::filesystem::path in = cli::pathFromUtf8(e.file);
+    const std::filesystem::path out = e.output.empty() ? in : cli::pathFromUtf8(e.output);
+    checkLock(out);
+    ocam::document::Document doc = ocam::document::Document::open(in);
+    cli::Report report;
+    if (e.batch.empty()) {
+        const ocam::Json args =
+            e.args.empty() ? ocam::Json::object() : ocam::parseJson(e.args, "the arguments");
+        const cmd::CommandInfo* info = cmd::findCommand(e.command);
+        if (info && info->kind == cmd::Kind::Query) {
+            throw cmd::CommandError(ocam::ErrorCode::InvalidArgument, e.command, "",
+                                    fmt::format("{} is a query: run it with 'query'", e.command));
+        }
+        if (info && info->kind == cmd::Kind::DocumentAction) {
+            throw cmd::CommandError(
+                ocam::ErrorCode::InvalidArgument, e.command, "",
+                fmt::format("{} has no meaning across calls: edit saves the project itself",
+                            e.command));
+        }
+        report.json = cmd::run(doc, e.command, args);
+    } else {
+        std::string text;
+        if (e.batch == "-") {
+            text.assign(std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>());
+        } else {
+            std::ifstream file(cli::pathFromUtf8(e.batch), std::ios::binary);
+            if (!file) {
+                throw ocam::Error(ocam::ErrorCode::Io,
+                                  fmt::format("cannot read the batch file {}", e.batch));
+            }
+            text.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        }
+        report.json = cmd::runBatch(doc, ocam::parseJson(text, "the batch"));
+    }
+    doc.save(out);
+    if (!cli::jsonOutput()) {
+        printJson(report.json);
+        fmt::print("saved {}\n", cli::utf8(out));
+    }
+    return finish(report);
+}
+
+int projectNew(const std::string& file, const std::string& name, const std::string& model) {
+    const std::filesystem::path out = cli::pathFromUtf8(file);
+    checkLock(out);
+    ocam::Json args = ocam::Json::object();
+    if (!name.empty()) {
+        args["name"] = name;
+    }
+    if (!model.empty()) {
+        args["model"] = model;
+    }
+    ocam::document::Document doc = cmd::newProject(args);
+    doc.save(out);
+    cli::Report report;
+    report.json = cmd::query(doc, "project.get", ocam::Json::object());
+    report.json["saved"] = cli::utf8(out);
+    if (!cli::jsonOutput()) {
+        fmt::print("{}: new project '{}'", cli::utf8(out), doc.project().name);
+        for (const ocam::Json& m : report.json.at("models")) {
+            fmt::print(", model {}@{}", m.at("ref").get<std::string>(),
+                       m.at("revision").get<std::string>());
+        }
+        fmt::print("\n");
     }
     return finish(report);
 }
@@ -189,10 +296,30 @@ int main(int argc, char** argv) {
     queryCmd->add_option("query", queryName, "The query, e.g. model.holes")->required();
     queryCmd->add_option("args", queryArgs, "Its arguments as a JSON object");
 
+    EditArgs editArgs;
+    auto* editCmd = app.add_subcommand(
+        "edit", "Run an edit or a batch of edits on a project, and save it (see 'commands')");
+    editCmd->add_option("file", editArgs.file, "Project (*.ocam)")->required();
+    editCmd->add_option("command", editArgs.command, "The edit, e.g. operation.add");
+    editCmd->add_option("args", editArgs.args, "Its arguments as a JSON object");
+    editCmd->add_option("--batch", editArgs.batch,
+                        "A JSON array of {\"command\", \"args\"}, from a file or - (stdin): "
+                        "one change, all or none");
+    editCmd->add_option("-o,--output", editArgs.output, "Save to this file instead");
+
+    std::string newFile;
+    std::string newName;
+    std::string newModel;
+    auto* newCmd = project->add_subcommand("new", "Make a new project file");
+    newCmd->add_option("file", newFile, "The new project (*.ocam)")->required();
+    newCmd->add_option("--name", newName, "Its name");
+    newCmd->add_option("--model", newModel, "A STEP file to import into it");
+
     auto* mcpCmd = app.add_subcommand("mcp", "Serve the Model Context Protocol on stdin/stdout");
 
-    for (CLI::App* sub : {info, toollib, check, project, projectInfoCmd, toolpathsCmd, postCmd,
-                          simulateCmd, backplotCmd, commandsCmd, queryCmd, mcpCmd}) {
+    for (CLI::App* sub :
+         {info, toollib, check, project, projectInfoCmd, toolpathsCmd, postCmd, simulateCmd,
+          backplotCmd, commandsCmd, queryCmd, editCmd, newCmd, mcpCmd}) {
         sub->fallthrough();
     }
 
@@ -251,6 +378,12 @@ int main(int argc, char** argv) {
         }
         if (queryCmd->parsed()) {
             return runQuery(queryFile, queryName, queryArgs);
+        }
+        if (editCmd->parsed()) {
+            return runEdit(editArgs);
+        }
+        if (newCmd->parsed()) {
+            return projectNew(newFile, newName, newModel);
         }
         if (info->parsed() || app.get_subcommands().empty()) {
             return finish(cli::info());
