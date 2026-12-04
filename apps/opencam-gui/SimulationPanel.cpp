@@ -16,19 +16,28 @@
 #include <ocam/toolpath/Toolpath.hpp>
 #include <ocam/view/SimulationFrame.hpp>
 
+#include <QAbstractItemView>
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
+#include <QApplication>
 #include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
+#include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
 #include <QSlider>
 #include <QStandardPaths>
+#include <QTextEdit>
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
@@ -374,13 +383,13 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     auto* playRow = new QHBoxLayout;
     auto* back = new QToolButton(this);
     back->setText(QStringLiteral("⏮"));
-    back->setToolTip(tr("Previous operation"));
+    back->setToolTip(tr("Previous operation (Down)"));
     playButton_ = new QToolButton(this);
     playButton_->setText(QStringLiteral("▶"));
-    playButton_->setToolTip(tr("Play / pause"));
+    playButton_->setToolTip(tr("Play / pause (Space)"));
     auto* forward = new QToolButton(this);
     forward->setText(QStringLiteral("⏭"));
-    forward->setToolTip(tr("Next operation"));
+    forward->setToolTip(tr("Next operation (Up)"));
     speedCombo_ = new QComboBox(this);
     for (const double speed : {0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 100.0, 500.0}) {
         speedCombo_->addItem(tr("%1×").arg(speed), speed);
@@ -396,11 +405,11 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
                                "at 10 m/min)"));
     auto* stepBack = new QToolButton(this);
     stepBack->setText(QStringLiteral("|◀"));
-    stepBack->setToolTip(tr("Previous move"));
+    stepBack->setToolTip(tr("Previous move (Left)"));
     stepBack->setAutoRepeat(true);
     auto* stepForward = new QToolButton(this);
     stepForward->setText(QStringLiteral("▶|"));
-    stepForward->setToolTip(tr("Next move"));
+    stepForward->setToolTip(tr("Next move (Right)"));
     stepForward->setAutoRepeat(true);
     connect(stepBack, &QToolButton::clicked, this, [this] { stepMove(-1); });
     connect(stepForward, &QToolButton::clicked, this, [this] { stepMove(1); });
@@ -621,6 +630,60 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
         updatePreviewBusy();
     });
     rebuildControls();
+    // The playback keys work wherever the focus is in the window (the 3D view, the panel).
+    qApp->installEventFilter(this);
+}
+
+bool SimulationPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() != QEvent::KeyPress || !sim_ || !dockShown_ || suppressed_ || simRunning_ ||
+        !isVisible()) {
+        return QWidget::eventFilter(watched, event);
+    }
+    auto* key = static_cast<QKeyEvent*>(event);
+    if (key->modifiers() & ~Qt::KeypadModifier) {
+        return QWidget::eventFilter(watched, event);
+    }
+    // Only in the main window and this panel (its dock may float), and not where the keys
+    // already mean something: text, lists and menus anywhere, and outside this panel also combo
+    // boxes and sliders (the panel's own operation, speed and move controls take the keys).
+    auto* target = qobject_cast<QWidget*>(watched);
+    if (!target || (target->window() != window() && target->window() != view_->window())) {
+        return QWidget::eventFilter(watched, event);
+    }
+    const bool inPanel = isAncestorOf(target) || target == this;
+    for (QWidget* w = target; w; w = w->parentWidget()) {
+        if (qobject_cast<QLineEdit*>(w) || qobject_cast<QAbstractSpinBox*>(w) ||
+            qobject_cast<QTextEdit*>(w) || qobject_cast<QPlainTextEdit*>(w) ||
+            qobject_cast<QAbstractItemView*>(w) || qobject_cast<QMenu*>(w) ||
+            (!inPanel && (qobject_cast<QComboBox*>(w) || qobject_cast<QAbstractSlider*>(w)))) {
+            return QWidget::eventFilter(watched, event);
+        }
+    }
+    switch (key->key()) {
+    case Qt::Key_Space:
+        if (!key->isAutoRepeat()) {
+            togglePlay();
+        }
+        return true;
+    case Qt::Key_Left:
+        stepMove(-1);
+        return true;
+    case Qt::Key_Right:
+        stepMove(1);
+        return true;
+    case Qt::Key_Up:
+        if (!key->isAutoRepeat()) {
+            step(1);
+        }
+        return true;
+    case Qt::Key_Down:
+        if (!key->isAutoRepeat()) {
+            step(-1);
+        }
+        return true;
+    default:
+        return QWidget::eventFilter(watched, event);
+    }
 }
 
 SimulationPanel::~SimulationPanel() {

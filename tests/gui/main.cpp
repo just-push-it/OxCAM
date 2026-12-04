@@ -21,6 +21,9 @@
 //   --sim-stop-on-collision         with --screenshot-sim: play from there to the end with Stop on
 //                                   collision, pressing play at each stop, and check it stops at
 //                                   every collision in order (exit 13 when not)
+//   --sim-keys                      with --sim-position: press the playback keys in the 3D view
+//                                   (Right, Left, Up, Down, Space) and check where each one goes
+//                                   (exit 14 when one does not)
 //   --machine-part <name>=<0|1>     with --screenshot-sim: hide or show a machine part (repeat)
 //   --screenshot-closed-sim <png>   with --screenshot-sim: close the simulation, save the 3D view
 //   --new-tool <type>               with --screenshot-tools: add a tool of this type first
@@ -1556,6 +1559,11 @@ int main(int argc, char** argv) {
         QStringLiteral("With --screenshot-sim, play to the end with Stop on collision, playing on "
                        "at each stop, and check that it stops at every collision in order."));
     parser.addOption(simStopOnCollision);
+    const QCommandLineOption simKeys(
+        QStringLiteral("sim-keys"),
+        QStringLiteral("With --sim-position, press the playback keys in the 3D view and check "
+                       "where each one goes."));
+    parser.addOption(simKeys);
     const QCommandLineOption machinePart(
         QStringLiteral("machine-part"),
         QStringLiteral("With --screenshot-sim, hide (0) or show (1) a part of the machine."),
@@ -3376,6 +3384,46 @@ int main(int argc, char** argv) {
                                 b.oldTool ? "last" : "next", b.axes.c_str());
                     std::fflush(stdout);
                     return; // The next poll waits for the frame this asked for.
+                }
+                if (parser.isSet(simKeys)) {
+                    // Each key in the 3D view moves playback; a key in a field does not.
+                    SimulationPanelProbe probe(*panel);
+                    QWidget* view = MainWindowProbe(window).view();
+                    const auto press = [&](QWidget* to, int key) {
+                        QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier);
+                        QApplication::sendEvent(to, &down);
+                        QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier);
+                        QApplication::sendEvent(to, &up);
+                        return probe.position();
+                    };
+                    const auto from = probe.position();
+                    const std::size_t moves = probe.moves(from.first);
+                    bool ok = true;
+                    const auto expect = [&](const char* key, std::pair<int, std::size_t> at,
+                                            std::pair<int, std::size_t> want) {
+                        std::printf("%s: %d:%zu%s", key, at.first, at.second,
+                                    at == want ? "" : " (wrong)");
+                        ok = ok && at == want;
+                    };
+                    expect("key Right", press(view, Qt::Key_Right), {from.first, from.second + 1});
+                    expect(", Left", press(view, Qt::Key_Left), from);
+                    expect(", Up", press(view, Qt::Key_Up), {from.first, moves});
+                    expect(", Down", press(view, Qt::Key_Down), {from.first, 0});
+                    auto* field = panel->findChild<QWidget*>(QStringLiteral("simResolution"));
+                    expect(", Right in a field", press(field, Qt::Key_Right), {from.first, 0});
+                    press(view, Qt::Key_Space);
+                    const bool played = probe.playing();
+                    press(view, Qt::Key_Space);
+                    const bool paused = !probe.playing();
+                    std::printf(", Space: %s, Space: %s\n", played ? "playing" : "not playing",
+                                paused ? "paused" : "playing");
+                    std::fflush(stdout);
+                    if (!ok || !played || !paused) {
+                        std::fprintf(stderr, "playback keys: a key went somewhere else\n");
+                        poll->stop();
+                        QApplication::exit(14);
+                        return;
+                    }
                 }
                 if (parser.isSet(simStopOnCollision)) {
                     // Each pause must be the next collision, named; then play on to the end.

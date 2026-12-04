@@ -117,6 +117,11 @@ signals:
     /// computed (empty).
     void previewBusyChanged(const QString& text);
 
+protected:
+    /// Playback keys while the simulation shows (Space, the arrow keys), unless the focus is
+    /// somewhere that takes them (text, lists, the slider, menus).
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     /// A playback position: `move` moves of operation `op` done, and `fraction` of the next.
     struct Position {
