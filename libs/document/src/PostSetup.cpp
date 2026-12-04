@@ -194,14 +194,43 @@ Setup withPlacedWorkholding(const Document& doc, const Setup& setup) {
     return out;
 }
 
+Mat3 turnOf(const Vec3& degrees) {
+    return (Eigen::AngleAxisd(degToRad(degrees.z()), Vec3::UnitZ()) *
+            Eigen::AngleAxisd(degToRad(degrees.y()), Vec3::UnitY()) *
+            Eigen::AngleAxisd(degToRad(degrees.x()), Vec3::UnitX()))
+        .toRotationMatrix();
+}
+
+Vec3 turnAngles(const Mat3& r) {
+    // r = Rz(c) * Ry(b) * Rx(a).
+    const double b = std::asin(std::clamp(-r(2, 0), -1.0, 1.0));
+    double a = 0.0;
+    double c = 0.0;
+    if (std::abs(r(2, 0)) < 1.0 - 1e-12) {
+        a = std::atan2(r(2, 1), r(2, 2));
+        c = std::atan2(r(1, 0), r(0, 0));
+    } else {
+        c = std::atan2(-r(0, 1), r(1, 1)); // b = +-90: only a - c or a + c counts
+    }
+    Vec3 out(radToDeg(a), radToDeg(b), radToDeg(c));
+    for (int k = 0; k < 3; ++k) {
+        if (std::abs(out[k]) < 1e-9) {
+            out[k] = 0.0;
+        }
+    }
+    return out;
+}
+
 Mat3 placementTurn(const SetupPlacement& placement) {
-    auto turn = [](const Vec3& r) {
-        return (Eigen::AngleAxisd(degToRad(r.z()), Vec3::UnitZ()) *
-                Eigen::AngleAxisd(degToRad(r.y()), Vec3::UnitY()) *
-                Eigen::AngleAxisd(degToRad(r.x()), Vec3::UnitX()))
-            .toRotationMatrix();
-    };
-    return turn(placement.seat) * turn(placement.rotation);
+    return turnOf(placement.seat) * turnOf(placement.rotation);
+}
+
+SetupPlacement movedPlacement(const SetupPlacement& placement, const Transform3& move) {
+    SetupPlacement out = placement;
+    out.offset = move * (placement.target + placement.offset) - placement.target;
+    const Mat3 seat = turnOf(placement.seat);
+    out.rotation = turnAngles(seat.transpose() * move.linear() * seat * turnOf(placement.rotation));
+    return out;
 }
 
 Vec3 workUp(const Document& doc, const Setup& setup) {
@@ -222,25 +251,8 @@ Vec3 workUp(const Document& doc, const Setup& setup) {
 }
 
 Vec3 seatAngles(const Vec3& up, const Vec3& normal) {
-    const Mat3 r =
-        Eigen::Quaterniond::FromTwoVectors(up.normalized(), normal.normalized()).toRotationMatrix();
-    // r = Rz(c) * Ry(b) * Rx(a).
-    const double b = std::asin(std::clamp(-r(2, 0), -1.0, 1.0));
-    double a = 0.0;
-    double c = 0.0;
-    if (std::abs(r(2, 0)) < 1.0 - 1e-12) {
-        a = std::atan2(r(2, 1), r(2, 2));
-        c = std::atan2(r(1, 0), r(0, 0));
-    } else {
-        c = std::atan2(-r(0, 1), r(1, 1)); // b = +-90: only a - c or a + c counts
-    }
-    Vec3 out(radToDeg(a), radToDeg(b), radToDeg(c));
-    for (int k = 0; k < 3; ++k) {
-        if (std::abs(out[k]) < 1e-9) {
-            out[k] = 0.0;
-        }
-    }
-    return out;
+    return turnAngles(Eigen::Quaterniond::FromTwoVectors(up.normalized(), normal.normalized())
+                          .toRotationMatrix());
 }
 
 Transform3 projectOnMachine(const Setup& setup, const SetupPlacement& placement) {

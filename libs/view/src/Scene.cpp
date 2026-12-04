@@ -11,12 +11,15 @@
 #include <ocam/cad/occt/ShapeAccess.hpp>
 #include <ocam/foundation/Error.hpp>
 
+#include <AIS_Point.hxx>
 #include <AIS_TextLabel.hxx>
 #include <AIS_Trihedron.hxx>
 #include <Geom_Axis2Placement.hxx>
+#include <Geom_CartesianPoint.hxx>
 #include <Graphic3d_TransformPers.hxx>
 #include <Prs3d_Drawer.hxx>
 #include <Prs3d_LineAspect.hxx>
+#include <Prs3d_PointAspect.hxx>
 #include <Prs3d_ShadingAspect.hxx>
 #include <V3d_AmbientLight.hxx>
 #include <V3d_DirectionalLight.hxx>
@@ -567,6 +570,57 @@ void Scene::setMachine(const std::optional<MachineScene>& scene) {
             machineFrames_.push_back(triad);
         }
     }
+    if (!handleDragging_) {
+        placeHandle(scene ? scene->handle : std::nullopt);
+    }
+}
+
+void Scene::placeHandle(const std::optional<Transform3>& at) {
+    // Made again each time: dragged, a manipulator keeps its own transformation.
+    if (handle_) {
+        handle_->Detach();
+        context_->Remove(handle_, false);
+        handle_.Nullify();
+    }
+    if (handleAnchor_) {
+        context_->Remove(handleAnchor_, false);
+        handleAnchor_.Nullify();
+    }
+    if (!at) {
+        return;
+    }
+    const Vec3 o = at->translation();
+    const Vec3 z = at->linear().col(2).normalized();
+    const Vec3 x = at->linear().col(0).normalized();
+    occ::handle<AIS_Point> anchor = new AIS_Point(new Geom_CartesianPoint(o.x(), o.y(), o.z()));
+    anchor->Attributes()->SetPointAspect(
+        new Prs3d_PointAspect(Aspect_TOM_EMPTY, Quantity_NOC_WHITE, 1.0));
+    context_->Display(anchor, false);
+    context_->Deactivate(anchor);
+    handleAnchor_ = anchor;
+    handle_ = new AIS_Manipulator();
+    handle_->SetPart(AIS_MM_Scaling, false);
+    handle_->SetModeActivationOnDetection(true);
+    handle_->Attach(anchor, AIS_Manipulator::OptionsForAttach()
+                                .SetAdjustPosition(false)
+                                .SetAdjustSize(false)
+                                .SetEnableModes(true));
+    handle_->SetPosition(gp_Ax2(gp_Pnt(o.x(), o.y(), o.z()), gp_Dir(z.x(), z.y(), z.z()),
+                                gp_Dir(x.x(), x.y(), x.z())));
+    handle_->SetZoomPersistence(true);
+    handle_->SetSize(110.0f);
+    context_->Redisplay(handle_, false);
+}
+
+bool Scene::isHandle(const occ::handle<AIS_InteractiveObject>& object) const {
+    return handle_ && object == handle_;
+}
+
+Transform3 Scene::handleMove() const {
+    if (!handleAnchor_ || !handleAnchor_->HasTransformation()) {
+        return Transform3::Identity();
+    }
+    return fromTrsf(handleAnchor_->LocalTransformation());
 }
 
 void Scene::applyModelVisibility() {

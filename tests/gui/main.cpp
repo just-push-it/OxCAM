@@ -46,7 +46,8 @@
 //   --screenshot-placement <png>    with --smoke-test: place the first setup on its machine
 //                                   (--place-work <x,y,z> clicks that WCS point of the work,
 //                                   --place-on <x,y,z> that machine-zero point of the machine,
-//                                   --place-box <k> the stock box's point k, x + 3 y + 9 z),
+//                                   --place-box <k> the stock box's point k, x + 3 y + 9 z,
+//                                   --place-drag drags the handle: 30 deg, 10 mm along X),
 //                                   print, save the window, exit
 //   --set-choice <key>=<value>      with --select-operation: choose it in that parameter's list
 //                                   (or in a list by its object name; by value or by text)
@@ -1821,6 +1822,11 @@ int main(int argc, char** argv) {
                        "(x + 3 y + 9 z, 0 min, 1 centre, 2 max) of the box drawn."),
         QStringLiteral("k"));
     parser.addOption(placeBox);
+    const QCommandLineOption placeDrag(
+        QStringLiteral("place-drag"),
+        QStringLiteral("With --screenshot-placement, after the clicks, drag the handle: the work "
+                       "turned 30 degrees about its up and moved 10 mm along machine X."));
+    parser.addOption(placeDrag);
     const QCommandLineOption selectOperation(
         QStringLiteral("select-operation"),
         QStringLiteral("With --smoke-test, select operation <n> (0-based) of the first setup."),
@@ -3941,6 +3947,10 @@ int main(int argc, char** argv) {
                                         SetupPlacementPanelProbe(*placing)
                                             .clickMachine(point(parser.value(placeOn)))
                                             .c_str());
+                        }
+                        if (parser.isSet(placeDrag)) {
+                            std::printf("drag: %s\n",
+                                        SetupPlacementPanelProbe(*placing).dragHandle().c_str());
                         }
                         std::printf("placement: %s\n",
                                     SetupPlacementPanelProbe(*placing).statusText().c_str());

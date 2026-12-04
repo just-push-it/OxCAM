@@ -67,8 +67,18 @@ SetupPlacement placementOf(const Setup& setup, const machine::Machine& machine);
 /// out (no workholding, a stock that cannot be resolved).
 Setup withPlacedWorkholding(const Document& doc, const Setup& setup);
 
+/// The turn of angles [deg] as SetupPlacement holds them: about X, then Y, then Z (Rz Ry Rx).
+Mat3 turnOf(const Vec3& degrees);
+/// The angles turnOf takes for a rotation `r` (about X, then Y, then Z) [deg].
+Vec3 turnAngles(const Mat3& r);
+
 /// The turn of the work onto the machine: `rotation`, then `seat` (SetupPlacement).
 Mat3 placementTurn(const SetupPlacement& placement);
+
+/// The placement with the work moved by `move` (model frame at machine zero; a drag on the
+/// machine): the mounted point moved by it makes the offset, the turn made the rotation (relative
+/// to the seat, as typed), so projectOnMachine is `move` times what it was.
+SetupPlacement movedPlacement(const SetupPlacement& placement, const Transform3& move);
 
 /// The way the setup's work stands up, project frame (unit): out of its workholding (the
 /// template's own up, WorkholdingTemplate::up, as the workholding is posed), else the WCS Z (the

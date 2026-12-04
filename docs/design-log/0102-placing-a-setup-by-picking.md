@@ -50,6 +50,13 @@ up, as the typed rotation leaves it, onto the face's outward normal, as turns ab
 then Y, then Z. The work's turn is `seat * rotation`, so the typed rotation is relative to the
 seat: a turn about the up spins the work on the face. Files without `seat` turn as before.
 
+**Offset and rotation, typed or dragged.** Each has an axis to a line. A handle at the mounted
+point, along the work's axes as mounted (OCCT's `AIS_Manipulator`, its size fixed on screen),
+moves the work along its arrows and turns it about its rings; the handle moves nothing itself:
+the view reports the drag since it started (`Scene::handleMove`) and `movedPlacement` makes the
+offset (the mounted point moved) and the rotation (the drag's turn taken back through the seat,
+so it stays relative to it), rounded to whole degrees and 0.1 mm (0.01 in).
+
 **The mounting point.** A list (`SetupPlacement::mountPoint`): the WCS origin; the workholding's
 mount datum (`on_workholding` before, still read); a point picked on the work (`workPoint`); or a
 point of the box, along the WCS axes, of the workholding and fixtures, the stock or the part
@@ -88,6 +95,11 @@ None.
   `on_workholding` of older files reads as the workholding's mount datum.
 - GUI (`gui.setup_placement_pick`): a face of the plate picked on the work, then the round
   table's top: carried by C, the WCS where the C axis meets the top.
+- `PlacementTest` (`[placement]`): a dragged placement puts the work exactly where the drag
+  does (moves, turns about the work's up and about any axis), a turn about the up changes only
+  the typed Z; the angles round-trip.
+- GUI (`gui.setup_placement_drag`): mounted on the round table, the handle shows; dragged 30
+  degrees about the up and 10 mm along X, the rotation and the offset take it.
 - GUI (`gui.setup_placement_box`): the stock box chosen hides the machine and draws 27 points; a
   click on the top front right one chooses it and brings the machine back.
 

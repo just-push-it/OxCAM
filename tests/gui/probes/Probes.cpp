@@ -52,7 +52,9 @@
 #include <QTreeWidget>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <map>
+#include <numbers>
 #include <type_traits>
 
 namespace ocam::gui::test {
@@ -251,6 +253,10 @@ int OcctViewProbe::hoverAt(const QPoint& position) {
                            Aspect_VKeyFlags_NONE, false);
     v_.FlushViewEvents(v_.context_, v_.view_, true);
     return static_cast<int>(v_.hoverOwners_.size());
+}
+
+bool OcctViewProbe::handleShown() const {
+    return v_.scene_ && v_.scene_->hasHandle();
 }
 
 bool OcctViewProbe::simulationShown() const {
@@ -778,6 +784,25 @@ std::string SetupPlacementPanelProbe::pickStockBoxPoint(int k) {
            std::to_string(drawn) + " points drawn, chosen (" + std::to_string(b[0]) + ", " +
            std::to_string(b[1]) + ", " + std::to_string(b[2]) +
            "), machine back: " + (p_.pickingWork_ ? "no" : "yes");
+}
+
+std::string SetupPlacementPanelProbe::dragHandle() {
+    p_.updateScene();
+    const bool shown = OcctViewProbe(*p_.view_).handleShown();
+    const document::SetupPlacement before = p_.current();
+    const Vec3 at = before.target + before.offset;
+    const Vec3 up = document::placementTurn(before) * Vec3::UnitZ();
+    const Transform3 move(Eigen::Translation3d(Vec3(10, 0, 0) + at) *
+                          Eigen::AngleAxisd(std::numbers::pi / 6.0, up) *
+                          Eigen::Translation3d(-at));
+    p_.handleDragged(move, false);
+    p_.handleDragged(move, true);
+    const document::SetupPlacement after = p_.current();
+    char text[160];
+    std::snprintf(text, sizeof text, "handle shown: %s, turned %.1f deg, moved %.1f mm",
+                  shown ? "yes" : "no", after.rotation.z() - before.rotation.z(),
+                  after.offset.x() - before.offset.x());
+    return text;
 }
 
 std::string SetupPlacementPanelProbe::statusText() const {

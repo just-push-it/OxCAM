@@ -21,6 +21,7 @@
 #include <ocam/toolpath/Toolpath.hpp>
 
 #include <AIS_InteractiveContext.hxx>
+#include <AIS_Manipulator.hxx>
 #include <AIS_Shape.hxx>
 #include <Graphic3d_GraphicDriver.hxx>
 #include <V3d_View.hxx>
@@ -86,6 +87,10 @@ struct MachineScene {
     std::vector<Label> labels;
     std::vector<Transform3> frames; ///< Axis triads to show (spindle, table), view.
     double transparency = 0.0;
+    /// A handle to drag (move along and turn about its axes), at this place and with these axes
+    /// (view frame); none without. Dragging it moves nothing itself: Scene::handleMove says how
+    /// far it was dragged, and the scene's owner moves what it stands for.
+    std::optional<Transform3> handle;
 };
 
 /// Simulation display: the simulated stock replaces the translucent stock overlay, the tool is
@@ -178,6 +183,14 @@ public:
     int machinePartIndex(const occ::handle<AIS_InteractiveObject>& picked) const;
     /// A machine part's exact geometry, when it is drawn as B-rep (null otherwise).
     cad::Model machineSolid(int index) const;
+    /// The machine scene shows a drag handle (MachineScene::handle).
+    bool hasHandle() const noexcept { return !handle_.IsNull(); }
+    /// Whether `object` is the machine scene's drag handle (MachineScene::handle).
+    bool isHandle(const occ::handle<AIS_InteractiveObject>& object) const;
+    /// While the handle is dragged it stays as dragged (setMachine does not put it back).
+    void setHandleDragging(bool on) { handleDragging_ = on; }
+    /// How far the handle was dragged since it was last placed: the move, view frame.
+    Transform3 handleMove() const;
 
 private:
     void applyHighlightColours();
@@ -240,6 +253,11 @@ private:
     std::vector<ShownPart> machinePrs_;
     std::vector<occ::handle<AIS_InteractiveObject>> machineFrames_;
     std::vector<occ::handle<AIS_InteractiveObject>> machineLines_;
+    /// The drag handle and the (invisible) point it moves.
+    occ::handle<AIS_Manipulator> handle_;
+    occ::handle<AIS_InteractiveObject> handleAnchor_;
+    bool handleDragging_ = false;
+    void placeHandle(const std::optional<Transform3>& at);
     /// Project frame -> view (SimulationScene::viewFromProject), applied to everything placed in
     /// the project frame.
     Transform3 viewFromProject_ = Transform3::Identity();

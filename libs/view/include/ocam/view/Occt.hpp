@@ -27,4 +27,14 @@ inline gp_Trsf toTrsf(const Transform3& t) {
     return trsf;
 }
 
+inline Transform3 fromTrsf(const gp_Trsf& trsf) {
+    Transform3 t = Transform3::Identity();
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            t.matrix()(r, c) = trsf.Value(r + 1, c + 1);
+        }
+    }
+    return t;
+}
+
 } // namespace ocam::view

@@ -156,6 +156,7 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
     layout->addWidget(note_);
 
     auto* form = new QFormLayout;
+    form_ = form;
     mountedOn_ = new QLabel;
     mountedOn_->setObjectName(QStringLiteral("placementMountedOn"));
     mountedOn_->setWordWrap(true);
@@ -244,29 +245,39 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
     connect(pick_, &QPushButton::clicked, this, [this] { setPickingWork(!pickingWork_); });
     connect(boxPick_, &QPushButton::clicked, this, [this] { setPickingWork(!pickingWork_); });
 
-    auto lengths = [&](std::array<LengthSpinBox*, 3>& spins) {
-        auto* row = new QHBoxLayout;
-        for (std::size_t k = 0; k < 3; ++k) {
-            spins[k] = new LengthSpinBox(0.0, unit_);
-            row->addWidget(spins[k]);
-            connect(spins[k], &LengthSpinBox::mmChanged, this, &SetupPlacementPanel::fieldsEdited);
-        }
-        return row;
-    };
-    form->addRow(tr("Offset X Y Z"), lengths(offset_));
-    auto* rotationRow = new QHBoxLayout;
+    // Offset and rotation: a section each, an axis a line, or dragged with the handle.
+    const char* axisNames[] = {"X", "Y", "Z"};
+    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Offset"))));
+    for (std::size_t k = 0; k < 3; ++k) {
+        offset_[k] = new LengthSpinBox(0.0, unit_);
+        offset_[k]->setToolTip(tr("Moves the work along the machine's %1 axis from where it is "
+                                  "mounted")
+                                   .arg(QLatin1String(axisNames[k])));
+        connect(offset_[k], &LengthSpinBox::mmChanged, this, &SetupPlacementPanel::fieldsEdited);
+        form->addRow(QLatin1String(axisNames[k]), offset_[k]);
+    }
+    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Rotation"))));
     for (std::size_t k = 0; k < 3; ++k) {
         rotation_[k] = new QDoubleSpinBox;
         rotation_[k]->setRange(-360.0, 360.0);
         rotation_[k]->setDecimals(3);
         rotation_[k]->setSuffix(QStringLiteral("°"));
         rotation_[k]->setKeyboardTracking(false);
-        rotationRow->addWidget(rotation_[k]);
+        rotation_[k]->setToolTip(tr("Turns the work about its own %1 axis, before it is seated "
+                                    "on what it is mounted on (Z: spins it on the face)")
+                                     .arg(QLatin1String(axisNames[k])));
         connect(rotation_[k], &QDoubleSpinBox::valueChanged, this,
                 &SetupPlacementPanel::fieldsEdited);
+        form->addRow(QLatin1String(axisNames[k]), rotation_[k]);
     }
-    form->addRow(tr("Rotation X Y Z"), rotationRow);
     layout->addLayout(form);
+
+    showHandle_ = new QCheckBox(tr("Drag handle"));
+    showHandle_->setObjectName(QStringLiteral("placementHandle"));
+    showHandle_->setChecked(true);
+    showHandle_->setToolTip(tr("Drag the arrows to move the work along them, the rings to turn "
+                               "it about them; the offset and rotation follow"));
+    layout->addWidget(showHandle_);
 
     showStock_ = new QCheckBox(tr("Show the stock"));
     showStock_->setChecked(!hasPart);
@@ -321,6 +332,8 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
                 exactPick_ = ExactPick{index, static_cast<cad::SubShapeType>(type), subIndex};
             });
     connect(view_, &OcctView::machinePartClicked, this, &SetupPlacementPanel::clicked);
+    connect(view_, &OcctView::machineHandleDragged, this, &SetupPlacementPanel::handleDragged);
+    connect(showHandle_, &QCheckBox::toggled, this, &SetupPlacementPanel::updateScene);
     refresh();
 }
 
@@ -395,8 +408,9 @@ void SetupPlacementPanel::refresh() {
     mountPoint_->setCurrentIndex(std::max(0, mountPoint_->findData(static_cast<int>(shown))));
     const bool onBox = shown == MountPoint::WorkholdingBox || shown == MountPoint::StockBox ||
                        shown == MountPoint::PartBox;
-    boxRow_->setVisible(onBox);
-    pointRow_->setVisible(shown == MountPoint::Picked);
+    // The rows with their labels.
+    form_->setRowVisible(boxRow_, onBox);
+    form_->setRowVisible(pointRow_, shown == MountPoint::Picked);
     pick_->setChecked(pickingWork_);
     boxPick_->setChecked(pickingWork_);
     workPoint_->setText(!placement_              ? tr("The project origin")
@@ -471,6 +485,27 @@ void SetupPlacementPanel::setPickingWork(bool on) {
         note_->setText(tr("Click a face, an edge or a point of the machine to mount the work "
                           "there."));
         fitted_ = false; // frames the machine and the work again
+    }
+    refresh();
+}
+
+void SetupPlacementPanel::handleDragged(const Transform3& move, bool finished) {
+    if (!dragStart_) {
+        dragStart_ = current();
+    }
+    document::SetupPlacement p = document::movedPlacement(*dragStart_, move);
+    // Round numbers: whole degrees, and lengths to 0.1 mm (0.01 in).
+    const double step = unit_ == LengthUnit::Inch ? 0.254 : 0.1;
+    for (int k = 0; k < 3; ++k) {
+        p.rotation[k] = std::round(p.rotation[k]);
+        p.offset[k] = std::round(p.offset[k] / step) * step;
+        if (std::abs(p.rotation[k]) < 1e-9) {
+            p.rotation[k] = 0.0;
+        }
+    }
+    placement_ = p;
+    if (finished) {
+        dragStart_.reset();
     }
     refresh();
 }
@@ -609,6 +644,14 @@ void SetupPlacementPanel::updateScene() {
         }
     }
     scene.frames = {mount.wcs};
+    if (!pickingWork_ && showHandle_->isChecked()) {
+        // At the mounted point, along the work's axes as mounted.
+        const document::SetupPlacement shownPlacement = current();
+        Transform3 handle = Transform3::Identity();
+        handle.linear() = document::placementTurn(shownPlacement);
+        handle.translation() = shownPlacement.target + shownPlacement.offset;
+        scene.handle = handle;
+    }
     view_->setMachine(scene);
     if (!fitted_) {
         // Opened: everything. Picking on the work: the work (the machine is hidden). Back from

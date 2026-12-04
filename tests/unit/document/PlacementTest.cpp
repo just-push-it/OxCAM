@@ -446,6 +446,44 @@ TEST_CASE("a placement seats the work on the face it is put on", "[document][pla
     CHECK(near(seatAngles(Vec3::UnitZ(), Vec3::UnitX()), Vec3(0, 90, 0), 1e-9));
 }
 
+TEST_CASE("a placement dragged on the machine", "[document][placement]") {
+    // DL-0102: a drag of the handle moves the work by exactly the drag; the offset and the
+    // rotation (relative to the seat) take it.
+    Setup setup;
+    setup.wcs.origin = Vec3(5, -3, 2);
+    SetupPlacement p;
+    p.target = Vec3(-180, 10, 40);
+    p.offset = Vec3(1, 2, 3);
+    p.seat = seatAngles(Vec3::UnitZ(), Vec3::UnitX());
+    p.rotation = Vec3(0, 0, 20);
+    const Vec3 handle = p.target + p.offset;
+    const Transform3 drags[] = {
+        Transform3(Eigen::Translation3d(12, -4, 7)),
+        Transform3(Eigen::Translation3d(handle) *
+                   Eigen::AngleAxisd(degToRad(30.0), placementTurn(p) * Vec3::UnitZ()) *
+                   Eigen::Translation3d(-handle)),
+        Transform3(Eigen::Translation3d(handle + Vec3(0, 5, 0)) *
+                   Eigen::AngleAxisd(degToRad(-75.0), Vec3(1, 2, -1).normalized()) *
+                   Eigen::Translation3d(-handle)),
+    };
+    for (const Transform3& move : drags) {
+        const SetupPlacement moved = movedPlacement(p, move);
+        CHECK(moved.seat == p.seat);
+        CHECK(moved.target == p.target);
+        CHECK(
+            (projectOnMachine(setup, moved).matrix() - (move * projectOnMachine(setup, p)).matrix())
+                .norm() < 1e-9);
+    }
+    // Turned about the work's up: only the typed spin about Z changes.
+    const SetupPlacement spun = movedPlacement(p, drags[1]);
+    CHECK(near(spun.rotation, Vec3(0, 0, 50), 1e-9));
+    CHECK(near(spun.offset, p.offset, 1e-9));
+    // The angles round-trip.
+    for (const Vec3& a : {Vec3(10, 20, 30), Vec3(-45, 0, 170), Vec3(0, 0, -90)}) {
+        CHECK(near(turnAngles(turnOf(a)), a, 1e-9));
+    }
+}
+
 TEST_CASE("the vise mounted on a 4th axis's faceplate by a point of its box",
           "[document][placement]") {
     // DL-0102: the vise of vise_project seated on the faceplate (its face at x = -180, facing
