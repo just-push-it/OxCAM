@@ -532,6 +532,16 @@ add_test(NAME gui.simulation_stop_on_collision
 set_tests_properties(gui.simulation_stop_on_collision PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "collision stops: [1-9][0-9]* of [1-9][0-9]*, ended at"
     FAIL_REGULAR_EXPRESSION "stop on collision: ")
+# From a collision picked partway (as the list shows it): playback passes it and stops at the
+# collisions after it only.
+add_test(NAME gui.simulation_stop_on_collision_from
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/turret_collisions_project.ocam --sim-position 2:28
+            --sim-stop-on-collision
+            --screenshot-sim ${PROJECT_BINARY_DIR}/simulation_stop_on_collision_from.png)
+set_tests_properties(gui.simulation_stop_on_collision_from PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "collision stops: 2 of 2, ended at"
+    FAIL_REGULAR_EXPRESSION "stop on collision: ")
 # The playback keys in the 3D view: Right and Left a move, Down and Up to the next and previous
 # operation's start, Space plays.
 add_test(NAME gui.simulation_keys

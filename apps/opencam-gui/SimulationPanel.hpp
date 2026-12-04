@@ -160,7 +160,7 @@ private:
     std::vector<CollisionStop> stops_;
     /// The stop playback paused at, which playing on from it passes.
     std::optional<std::size_t> passedStop_;
-    /// The first stop from (op0, t0) (inclusive) to (op1, t1), if any.
+    /// The first stop from (op0, t0) (inclusive) to (op1, t1) after the stop passed, if any.
     std::optional<std::size_t> nextStop(int op0, double t0, int op1, double t1) const;
     void pauseAtStop(std::size_t index);
     void clearStop();

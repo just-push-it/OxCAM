@@ -52,7 +52,7 @@
 #include <QTreeWidget>
 #include <algorithm>
 #include <cmath>
-#include <set>
+#include <map>
 #include <type_traits>
 
 namespace ocam::gui::test {
@@ -873,6 +873,21 @@ std::pair<int, std::size_t> SimulationPanelProbe::position() const {
             static_cast<std::size_t>(std::max(0, d_.slider_->value()))};
 }
 
+bool SimulationPanelProbe::atEnd() const {
+    const int last = d_.opCombo_->count() - 1;
+    return d_.opCombo_->currentIndex() == last &&
+           static_cast<std::size_t>(std::max(0, d_.slider_->value())) >= d_.movesOf(last);
+}
+
+std::vector<int> SimulationPanelProbe::selectedCollisionRows() const {
+    std::vector<int> rows;
+    for (const QModelIndex& index : d_.collisions_->selectionModel()->selectedIndexes()) {
+        rows.push_back(index.row());
+    }
+    std::sort(rows.begin(), rows.end());
+    return rows;
+}
+
 int SimulationPanelProbe::frameCount() const {
     return d_.frameCount_;
 }
@@ -909,17 +924,18 @@ std::string SimulationPanelProbe::stopText() const {
     return d_.stopLabel_->isHidden() ? std::string() : d_.stopLabel_->text().toStdString();
 }
 
-std::vector<std::pair<int, std::size_t>> SimulationPanelProbe::collisionPositions() const {
-    std::set<std::pair<int, std::size_t>> at;
+std::map<std::pair<int, std::size_t>, std::size_t>
+SimulationPanelProbe::collisionPositions() const {
+    std::map<std::pair<int, std::size_t>, std::size_t> at;
     if (!d_.sim_) {
         return {};
     }
     for (std::size_t i = 0; i < d_.sim_->operations.size(); ++i) {
         const auto& op = d_.sim_->operations[i];
         const auto add = [&](const auto& c) {
-            at.insert({static_cast<int>(i),
-                       c.during.empty() ? std::min(c.firstMove + 1, op.toolpath.moves.size())
-                                        : std::size_t{0}});
+            ++at[{static_cast<int>(i), c.during.empty()
+                                           ? std::min(c.firstMove + 1, op.toolpath.moves.size())
+                                           : std::size_t{0}}];
         };
         for (const auto& c : op.collisions) {
             add(c);
@@ -931,7 +947,7 @@ std::vector<std::pair<int, std::size_t>> SimulationPanelProbe::collisionPosition
             add(c);
         }
     }
-    return {at.begin(), at.end()};
+    return at;
 }
 
 bool SimulationPanelProbe::hasSimulation() const {

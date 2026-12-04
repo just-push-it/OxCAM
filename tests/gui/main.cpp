@@ -20,7 +20,8 @@
 //                                   print where playback got to (exit 8 when it did not move)
 //   --sim-stop-on-collision         with --screenshot-sim: play from there to the end with Stop on
 //                                   collision, pressing play at each stop, and check it stops at
-//                                   every collision in order (exit 13 when not)
+//                                   every collision from there on in order, with all of a stop's
+//                                   collisions selected in the list (exit 13 when not)
 //   --sim-keys                      with --sim-position: press the playback keys in the 3D view
 //                                   (Right, Left, Up, Down, Space) and check where each one goes
 //                                   (exit 14 when one does not)
@@ -3285,6 +3286,7 @@ int main(int argc, char** argv) {
     std::pair<int, std::size_t> playFrom;
     bool stopPlayed = false;
     std::vector<std::pair<int, std::size_t>> collisionStops;
+    std::vector<std::size_t> collisionsAt; // the collisions at each stop
     std::size_t stopsSeen = 0;
     if (parser.isSet(smokeTest)) {
         if (files.isEmpty()) {
@@ -3433,9 +3435,20 @@ int main(int argc, char** argv) {
                     };
                     if (!stopPlayed) {
                         stopPlayed = true;
-                        collisionStops = SimulationPanelProbe(*panel).collisionPositions();
+                        // The collisions playback reaches from where it starts: after this
+                        // position, or at it for a collision before an operation's first move (play
+                        // from a colliding move goes on from it); from the end it starts over.
+                        const auto from = SimulationPanelProbe(*panel).position();
+                        const bool restart = SimulationPanelProbe(*panel).atEnd();
+                        for (const auto& [p, n] :
+                             SimulationPanelProbe(*panel).collisionPositions()) {
+                            if (restart || p > from || (p == from && from.second == 0)) {
+                                collisionStops.push_back(p);
+                                collisionsAt.push_back(n);
+                            }
+                        }
                         if (collisionStops.empty()) {
-                            fail("the simulation found no collisions");
+                            fail("playback reaches no collisions from there");
                             return;
                         }
                         SimulationPanelProbe(*panel).setStopOnCollision(true);
@@ -3458,11 +3471,17 @@ int main(int argc, char** argv) {
                             return;
                         }
                     } else {
-                        std::printf("collision stop at %d:%zu: %s\n", at.first, at.second,
-                                    text.c_str());
+                        const std::size_t selected =
+                            SimulationPanelProbe(*panel).selectedCollisionRows().size();
+                        std::printf("collision stop at %d:%zu (%zu selected): %s\n", at.first,
+                                    at.second, selected, text.c_str());
                         std::fflush(stdout);
                         if (stopsSeen >= collisionStops.size() || at != collisionStops[stopsSeen]) {
                             fail("playback stopped where the next collision is not");
+                            return;
+                        }
+                        if (selected != collisionsAt[stopsSeen]) {
+                            fail("the list does not select every collision of the stop");
                             return;
                         }
                         ++stopsSeen;

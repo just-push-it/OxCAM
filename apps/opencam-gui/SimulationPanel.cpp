@@ -26,6 +26,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -1808,11 +1809,10 @@ void SimulationPanel::playTick() {
 }
 
 std::optional<std::size_t> SimulationPanel::nextStop(int op0, double t0, int op1, double t1) const {
-    for (std::size_t k = 0; k < stops_.size(); ++k) {
+    // Playing on from a stop passes it and every stop before it in playback order, those at
+    // the same time included (after moves that take no time).
+    for (std::size_t k = passedStop_ ? *passedStop_ + 1 : 0; k < stops_.size(); ++k) {
         const CollisionStop& s = stops_[k];
-        if (passedStop_ == k) {
-            continue;
-        }
         if (std::tie(s.op, s.time) >= std::tie(op0, t0) &&
             std::tie(s.op, s.time) <= std::tie(op1, t1)) {
             return k;
@@ -1840,10 +1840,10 @@ void SimulationPanel::pauseAtStop(std::size_t index) {
     {
         const QSignalBlocker block(collisions_);
         collisions_->clearSelection();
+        // Every collision of the stop, though the list takes one row at a time from the user.
         for (const int row : s.rows) {
-            if (QListWidgetItem* item = collisions_->item(row)) {
-                item->setSelected(true);
-            }
+            collisions_->selectionModel()->select(collisions_->model()->index(row, 0),
+                                                  QItemSelectionModel::Select);
         }
         if (QListWidgetItem* item = collisions_->item(s.rows.front())) {
             collisions_->scrollToItem(item);

@@ -20,6 +20,7 @@
 #include <QString>
 #include <QStringList>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -348,6 +349,10 @@ public:
     bool playing() const;
     /// The position shown on the controls: the operation and the moves done in it.
     std::pair<int, std::size_t> position() const;
+    /// At the end of the last operation (where play starts over from the beginning).
+    bool atEnd() const;
+    /// The rows selected in the collision list.
+    std::vector<int> selectedCollisionRows() const;
     /// Stock frames shown since the count was reset (playback moves on).
     int frameCount() const;
     void resetFrameCount();
@@ -379,8 +384,9 @@ public:
     std::string stopText() const;
     /// The positions (operation, moves done) where the simulation's collisions are, in playback
     /// order, worked out from the simulation itself: after each colliding move, or at the
-    /// operation's start for a collision in the machine's moves before it.
-    std::vector<std::pair<int, std::size_t>> collisionPositions() const;
+    /// operation's start for a collision in the machine's moves before it; with the number of
+    /// collisions at each.
+    std::map<std::pair<int, std::size_t>, std::size_t> collisionPositions() const;
 
 private:
     SimulationPanel& d_;
