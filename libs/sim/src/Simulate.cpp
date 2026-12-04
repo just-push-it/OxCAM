@@ -24,7 +24,9 @@
 #include <tbb/parallel_for.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <tuple>
 
 namespace ocam::sim {
@@ -467,7 +469,10 @@ Hit scanZ(const Stock& stock, const ZPiece& s, double radius, double tol, Fn&& o
 }
 
 /// Scans the rays near a tilted piece for material inside the solid that `pieces` sweep;
-/// stops at the first overlap longer than `tol`.
+/// stops at the first overlap longer than `tol`. The rows of a grid are scanned in parallel
+/// when there are many rays (a holder's box covers a large part of the stock), and the hit
+/// reported is the one the scan in order finds first: the Z grid, then Y, then X, rows and
+/// rays in order, pieces in order.
 Hit scanTilted(const Stock& stock, const std::vector<SolidPiece>& pieces, const TiltPiece& s,
                double tol) {
     if (pieces.empty()) {
@@ -486,7 +491,11 @@ Hit scanTilted(const Stock& stock, const std::vector<SolidPiece>& pieces, const 
         }
         const auto [i0, i1] = g.uRange(b.min[g.uAxis()], b.max[g.uAxis()]);
         const auto [j0, j1] = g.vRange(b.min[g.vAxis()], b.max[g.vAxis()]);
-        for (int j = j0; j <= j1; ++j) {
+        if (i1 < i0 || j1 < j0) {
+            continue;
+        }
+        // The first hit in row j, scanning its rays in order.
+        auto scanRow = [&](int j) -> Hit {
             for (int i = i0; i <= i1; ++i) {
                 const IntervalList& ray = g.ray(i, j);
                 if (ray.empty() || ray.back().hi < b.min[axis] || ray.front().lo > b.max[axis]) {
@@ -506,9 +515,50 @@ Hit scanTilted(const Stock& stock, const std::vector<SolidPiece>& pieces, const 
                     }
                 }
             }
+            return {};
+        };
+        const std::int64_t rays =
+            static_cast<std::int64_t>(i1 - i0 + 1) * static_cast<std::int64_t>(j1 - j0 + 1);
+        if (rays < 8192) {
+            for (int j = j0; j <= j1; ++j) {
+                if (const Hit hit = scanRow(j); hit.hit) {
+                    return hit;
+                }
+            }
+            continue;
+        }
+        // Rows after the first row with a hit need not be scanned.
+        std::atomic<int> first{j1 + 1};
+        std::vector<Hit> rowHits(static_cast<std::size_t>(j1 - j0 + 1));
+        tbb::parallel_for(tbb::blocked_range<int>(j0, j1 + 1, 4),
+                          [&](const tbb::blocked_range<int>& rows) {
+                              for (int j = rows.begin(); j != rows.end(); ++j) {
+                                  if (j > first.load(std::memory_order_relaxed)) {
+                                      return;
+                                  }
+                                  const Hit hit = scanRow(j);
+                                  if (!hit.hit) {
+                                      continue;
+                                  }
+                                  rowHits[static_cast<std::size_t>(j - j0)] = hit;
+                                  int seen = first.load(std::memory_order_relaxed);
+                                  while (j < seen && !first.compare_exchange_weak(seen, j)) {
+                                  }
+                                  return;
+                              }
+                          });
+        const int j = first.load();
+        if (j <= j1) {
+            return rowHits[static_cast<std::size_t>(j - j0)];
         }
     }
     return {};
+}
+
+/// Whether two boxes overlap (touching counts).
+bool overlaps(const geom3d::Aabb3& a, const geom3d::Aabb3& b) {
+    return !a.isEmpty() && !b.isEmpty() && (a.min.array() <= b.max.array()).all() &&
+           (b.min.array() <= a.max.array()).all();
 }
 
 class Simulation {
@@ -741,13 +791,17 @@ private:
                 remover_.add(s); // a probe never removes material
             }
         }
+        // Whether the pieces can reach the stock in this move: below its top and inside its
+        // box. On a part turned on a rotary axis the tool mostly points sideways, so the shank
+        // and holder are below the top in almost every move but rarely near the stock.
         auto below = [&](const std::vector<SolidPiece>& pieces) {
             if (pieces.empty()) {
                 return false;
             }
             for (const TiltPiece& s : tilt_) {
-                if (std::min(detail::piecesBounds(pieces, s.p0, s.u).min.z(),
-                             detail::piecesBounds(pieces, s.p1, s.u).min.z()) < topZ_) {
+                geom3d::Aabb3 b = detail::piecesBounds(pieces, s.p0, s.u);
+                b.extend(detail::piecesBounds(pieces, s.p1, s.u));
+                if (b.min.z() < topZ_ && overlaps(b, stock_.bounds())) {
                     return true;
                 }
             }
