@@ -44,6 +44,7 @@ class MachinePartsImportDialog;
 class MainWindow;
 class OcctView;
 class LatheFittingsDialog;
+class ProjectTree;
 class PropertyPanel;
 class SetupPlacementDialog;
 class SimulationPanel;
@@ -99,6 +100,7 @@ public:
     explicit MainWindowProbe(MainWindow& window) : w_(window) {}
 
     OcctView* view() const;
+    ProjectTree* tree() const;
     /// The open document.
     const document::Document* document() const;
     /// True while toolpaths are being generated or queued.
@@ -144,6 +146,24 @@ public:
 
 private:
     MainWindow& w_;
+};
+
+class ProjectTreeProbe {
+public:
+    explicit ProjectTreeProbe(ProjectTree& tree) : t_(tree) {}
+
+    /// Where a setup's line shows (viewport pixels, on its name), scrolled into view; nullopt
+    /// when the tree has no line for it.
+    std::optional<QPoint> setupPoint(const Uuid& id);
+    /// Whether a setup's line is expanded.
+    bool setupExpanded(const Uuid& id) const;
+    /// A left click, and a double-click (its press, release, double-click and release), at a
+    /// viewport point, as the mouse sends them.
+    void click(const QPoint& point);
+    void doubleClick(const QPoint& point);
+
+private:
+    ProjectTree& t_;
 };
 
 /// AI agents attached to a window (ADR-0010 section 5).

@@ -8,6 +8,7 @@
 
 #include <QDropEvent>
 #include <QHeaderView>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
@@ -371,6 +372,23 @@ void ProjectTree::dropEvent(QDropEvent* event) {
         Qt::QueuedConnection);
 }
 
+void ProjectTree::mouseDoubleClickEvent(QMouseEvent* event) {
+    const QPoint pos = event->position().toPoint();
+    QTreeWidgetItem* item = event->button() == Qt::LeftButton ? itemAt(pos) : nullptr;
+    // The arrow sits in the indentation, left of the line itself; there the double-click still
+    // expands and collapses as the tree does.
+    if (item && item->data(0, kGroupRole).toString().isEmpty() &&
+        static_cast<Selection::Kind>(item->data(0, kKindRole).toInt()) == Selection::Kind::Setup &&
+        pos.x() >= visualItemRect(item).left()) {
+        if (const auto id = Uuid::parse(item->data(0, kIdRole).toString().toStdString())) {
+            event->accept();
+            emit setupDoubleClicked(*id);
+            return;
+        }
+    }
+    QTreeWidget::mouseDoubleClickEvent(event);
+}
+
 Selection ProjectTree::selection() const {
     const QTreeWidgetItem* item = currentItem();
     if (!item) {
@@ -384,17 +402,23 @@ Selection ProjectTree::selection() const {
     return {kind, *id};
 }
 
-void ProjectTree::select(const Selection& wanted) {
+QTreeWidgetItem* ProjectTree::findItem(const Selection& wanted) const {
     if (wanted.kind == Selection::Kind::None) {
-        return;
+        return nullptr;
     }
     const QString id = QString::fromStdString(wanted.id.toString());
-    for (QTreeWidgetItemIterator it(this); *it; ++it) {
+    for (QTreeWidgetItemIterator it(const_cast<ProjectTree*>(this)); *it; ++it) {
         if ((*it)->data(0, kIdRole).toString() == id &&
             static_cast<Selection::Kind>((*it)->data(0, kKindRole).toInt()) == wanted.kind) {
-            setCurrentItem(*it);
-            return;
+            return *it;
         }
+    }
+    return nullptr;
+}
+
+void ProjectTree::select(const Selection& wanted) {
+    if (QTreeWidgetItem* item = findItem(wanted)) {
+        setCurrentItem(item);
     }
 }
 

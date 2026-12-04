@@ -84,6 +84,9 @@
 //   --workholding-folder <dir>      use <dir> as the workholding library for this run
 //   --workholding-up-test <png>     a Y-up vise (--workholding-step): the wizard's up, the
 //                                   editor's warning for up +X, up picked on the jaw tops
+//   --setup-double-click-test       with --smoke-test of the rotary project and --select-setup:
+//                                   double-click setups in the project tree (3-axis, turned WCS,
+//                                   lathe, 4th axis), check each view is Alt+7's for it (#79)
 //   --workholding-axis-test         with --smoke-test of the rotary project, --select-setup and
 //                                   --workholding-folder: a chuck facing WCS +X on the 4th axis
 //   --keep-workholding-test <prefix>  with --smoke-test of the vise project: a second setup keeps
@@ -235,6 +238,7 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QStatusBar>
 #include <QStyleOption>
 #include <QTabWidget>
 #include <QTableView>
@@ -1400,6 +1404,139 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
     return failed == 0 ? 0 : 6;
 }
 
+/// A double-click on a setup in the project tree (#79), on the rotary project (a 4-axis mill) with
+/// three setups added: a 3-axis one, one with a turned WCS and one on a horizontal lathe. Each
+/// double-click, on a setup current or not, makes it current and shows what Alt+7 then shows: the
+/// same camera direction, up and fit, and "Isometric view" in the status bar. A double-click
+/// leaves the setup expanded as it was, and a single click only selects. The exit code of the
+/// test.
+int setupDoubleClickTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using ocam::Uuid;
+    using ocam::Vec3;
+    using ocam::gui::Selection;
+    MainWindowProbe probe(window);
+    ocam::gui::OcctView* view = probe.view();
+    ocam::gui::ProjectTree* tree = probe.tree();
+    int failed = 0;
+    const auto expect = [&](bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const auto vec = [](const Vec3& v) {
+        return QStringLiteral("(%1, %2, %3)")
+            .arg(v.x(), 0, 'f', 3)
+            .arg(v.y(), 0, 'f', 3)
+            .arg(v.z(), 0, 'f', 3);
+    };
+    const ocam::gui::Command* isometric = window.commands().find(QStringLiteral("view.isometric"));
+    const doc::Project& project = probe.document()->project();
+    if (!isometric || project.setups.size() != 1 || project.setups.front().operations.empty()) {
+        std::fprintf(stderr, "the rotary project has one setup with an operation\n");
+        return 2;
+    }
+    const Uuid rotaryId = project.setups.front().id;
+    const Uuid millId = Uuid::generate();
+    const Uuid turnedId = Uuid::generate();
+    const Uuid latheId = Uuid::generate();
+    probe.modify("More setups", [&](doc::Project& p) {
+        const auto add = [&](const Uuid& id, const char* name, const char* machine,
+                             const doc::Frame& wcs) {
+            doc::Setup s = *p.findSetup(rotaryId);
+            s.id = id;
+            s.name = name;
+            s.machine = machine;
+            s.wcs = wcs;
+            s.operations.clear();
+            p.setups.push_back(s);
+        };
+        add(millId, "3-axis", "", doc::Frame{});
+        // Seen from the front: Z towards the operator (-Y), X along X.
+        add(turnedId, "Turned WCS", "", doc::Frame{Vec3::Zero(), Vec3::UnitX(), -Vec3::UnitY()});
+        add(latheId, "Lathe", "generic-2axis-lathe", doc::Frame{});
+    });
+    waitFor(1000); // the tree shows them
+    const auto current = [&] {
+        return tree->selection();
+    };
+    const auto status = [&] {
+        return window.statusBar()->currentMessage();
+    };
+    // Where a fixed point of the project shows: the same fit puts it at the same place.
+    const Vec3 mark(10.0, 20.0, 5.0);
+    struct Camera {
+        Vec3 direction;
+        Vec3 up;
+        QPoint mark;
+    };
+    const auto camera = [&] {
+        OcctViewProbe v(*view);
+        return Camera{v.viewDirection(), v.viewUp(), v.widgetPoint(mark)};
+    };
+    const auto sameCamera = [&](const Camera& got, const Camera& want, const QString& what) {
+        expect((got.direction - want.direction).norm() < 1e-3 && (got.up - want.up).norm() < 1e-3 &&
+                   (got.mark - want.mark).manhattanLength() <= 2,
+               QStringLiteral("%1: direction %2 up %3 at (%4, %5); Alt+7: %6 %7 at (%8, %9)")
+                   .arg(what, vec(got.direction), vec(got.up))
+                   .arg(got.mark.x())
+                   .arg(got.mark.y())
+                   .arg(vec(want.direction), vec(want.up))
+                   .arg(want.mark.x())
+                   .arg(want.mark.y()));
+    };
+    // Double-clicks a setup's line from the bottom view and compares the camera with Alt+7's.
+    const auto doubleClick = [&](const Uuid& id, const QString& name) {
+        const auto point = ProjectTreeProbe(*tree).setupPoint(id);
+        if (!point) {
+            expect(false, name + QStringLiteral(": its line in the tree"));
+            return;
+        }
+        const bool wasCurrent = current() == Selection{Selection::Kind::Setup, id};
+        const bool expanded = ProjectTreeProbe(*tree).setupExpanded(id);
+        view->snapView(V3d_Zneg, false);
+        window.statusBar()->clearMessage();
+        ProjectTreeProbe(*tree).doubleClick(*point);
+        waitFor(1000);
+        const Camera got = camera();
+        const QString message = status();
+        expect(current() == Selection{Selection::Kind::Setup, id},
+               name + (wasCurrent ? QStringLiteral(" (current): current")
+                                  : QStringLiteral(" (not current): made current")));
+        expect(message == QStringLiteral("Isometric view"),
+               name + QStringLiteral(": the status bar says \"%1\"").arg(message));
+        expect(ProjectTreeProbe(*tree).setupExpanded(id) == expanded,
+               name + QStringLiteral(": not expanded or collapsed"));
+        view->snapView(V3d_Zneg, false);
+        isometric->action->trigger(); // Alt+7
+        waitFor(1000);
+        sameCamera(got, camera(), name);
+    };
+    waitFor(800);
+    expect(current() == Selection{Selection::Kind::Setup, rotaryId}, "the 4th axis setup current");
+    doubleClick(millId, QStringLiteral("3-axis"));
+
+    // A single click only selects: the view stays as it is.
+    view->snapView(V3d_Zneg, false);
+    window.statusBar()->clearMessage();
+    const Camera before = camera();
+    if (const auto point = ProjectTreeProbe(*tree).setupPoint(turnedId)) {
+        ProjectTreeProbe(*tree).click(*point);
+    }
+    waitFor(1000);
+    const Camera after = camera();
+    expect(current() == Selection{Selection::Kind::Setup, turnedId} &&
+               (after.direction - before.direction).norm() < 1e-6 && status().isEmpty(),
+           QStringLiteral("a single click selects, the view stays: direction %1")
+               .arg(vec(after.direction)));
+
+    doubleClick(turnedId, QStringLiteral("Turned WCS"));
+    doubleClick(latheId, QStringLiteral("Lathe"));
+    doubleClick(rotaryId, QStringLiteral("4th axis"));
+    std::printf("setup double-click test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 /// A child widget of the window by object name, of the pages shown now (not one being replaced).
 template <typename T> T* namedChild(QWidget& root, const QString& name) {
     for (T* w : root.findChildren<T*>(name)) {
@@ -2026,6 +2163,12 @@ int main(int argc, char** argv) {
                        "click on the cube), make it a vertical lathe and then none; with "
                        "--screenshot-window, save the 3D view as each lathe."));
     parser.addOption(orientationTestOption);
+    const QCommandLineOption setupDoubleClickTestOption(
+        QStringLiteral("setup-double-click-test"),
+        QStringLiteral("With --smoke-test of the rotary project and --select-setup: add a 3-axis, "
+                       "a turned-WCS and a lathe setup, double-click each setup in the project "
+                       "tree and check the view is Alt+7's for it; a single click only selects."));
+    parser.addOption(setupDoubleClickTestOption);
     const QCommandLineOption jawsTest(
         QStringLiteral("jaws-test"),
         QStringLiteral("With --smoke-test of the chuck project and --select-setup: give its chuck "
@@ -4243,6 +4386,10 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(orientationTestOption)) {
                         QApplication::exit(orientationTest(window, parser.value(screenshotWindow)));
+                        return;
+                    }
+                    if (parser.isSet(setupDoubleClickTestOption)) {
+                        QApplication::exit(setupDoubleClickTest(window));
                         return;
                     }
                     if (parser.isSet(keepWorkholdingTest)) {
