@@ -32,6 +32,9 @@ struct FixtureCollision {
     std::string toolPart;         ///< "tool", "tool shank" or "tool holder".
     Vec3 position = Vec3::Zero(); ///< A point of the contact on the body (WCS).
     double distance = 0.0;        ///< Smallest distance found (0 = overlap) [mm].
+    /// The machine between operations, before the first move of this one: what it was doing
+    /// (machine::toString(LinkStep::Kind)); empty for the toolpath's own moves.
+    std::string during;
 };
 
 struct FixtureCheckOptions {

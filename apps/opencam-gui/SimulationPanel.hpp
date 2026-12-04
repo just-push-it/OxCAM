@@ -122,8 +122,8 @@ private:
         int op = 0;
         std::size_t move = 0;
         double fraction = 0.0;
-        /// A lathe's machine between operations (DL-0067): seconds into the moves before this
-        /// operation's first, when not negative.
+        /// The machine between operations (lathes DL-0067, mills DL-0099): seconds into the
+        /// moves before this operation's first, when not negative.
         double between = -1.0;
         bool operator==(const Position&) const = default;
     };
@@ -163,6 +163,12 @@ private:
     std::optional<MachineAt> latheMachineAt(const Position& at, QString* axes) const;
     /// How long the machine takes between operations before this one [s].
     double betweenDuration(int op) const;
+    /// A mill between operations (DL-0099): the machine's axes at the position, and whether the
+    /// last operation's tool is still in the spindle; nullopt elsewhere.
+    std::optional<machine::AxisPosition> millBetween(const Position& at, bool* oldTool) const;
+    /// The tool in the spindle at a position: the operation's, or the one before it's until the
+    /// tool change between them.
+    std::shared_ptr<const sim::ToolShape> toolAt(const Position& at) const;
     /// Puts the playback clock at the slider position.
     void syncPlayTime();
     void updateMoveLabel();

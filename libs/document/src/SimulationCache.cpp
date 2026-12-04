@@ -81,6 +81,34 @@ void writeLatheMotion(ByteWriter& w, const machine::LatheMotion& m) {
     }
 }
 
+void writeMillMotion(ByteWriter& w, const machine::MillMotion& m) {
+    writeAxes(w, m.start);
+    w.u64(m.steps.size());
+    for (const machine::MillStep& s : m.steps) {
+        w.u8(static_cast<std::uint8_t>(s.kind));
+        writeAxes(w, s.to);
+        w.f64(s.duration);
+    }
+    w.u64(m.toolFrom);
+    w.f64(m.gaugeBefore);
+    w.f64(m.gaugeAfter);
+}
+
+machine::MillMotion readMillMotion(ByteReader& r) {
+    machine::MillMotion m;
+    m.start = readAxes(r);
+    m.steps.resize(r.count(1));
+    for (machine::MillStep& s : m.steps) {
+        s.kind = static_cast<machine::LinkStep::Kind>(r.u8());
+        s.to = readAxes(r);
+        s.duration = r.f64();
+    }
+    m.toolFrom = r.u64();
+    m.gaugeBefore = r.f64();
+    m.gaugeAfter = r.f64();
+    return m;
+}
+
 machine::LatheMotion readLatheMotion(ByteReader& r) {
     machine::LatheMotion m;
     m.station = static_cast<int>(r.u32());
@@ -241,6 +269,7 @@ std::string body(const SetupSimulation& s) {
             w.u64(c.lastMove);
             w.vec3(c.position);
             w.f64(c.depth);
+            w.str(c.during);
         }
         w.u64(op.machineCollisions.size());
         for (const sim::MachineCollision& c : op.machineCollisions) {
@@ -260,6 +289,7 @@ std::string body(const SetupSimulation& s) {
             w.str(c.toolPart);
             w.vec3(c.position);
             w.f64(c.distance);
+            w.str(c.during);
         }
         w.pod(op.rotary.start);
         w.array(op.rotary.angles);
@@ -272,6 +302,10 @@ std::string body(const SetupSimulation& s) {
         w.boolean(op.latheMotion.has_value());
         if (op.latheMotion) {
             writeLatheMotion(w, *op.latheMotion);
+        }
+        w.boolean(op.millMotion.has_value());
+        if (op.millMotion) {
+            writeMillMotion(w, *op.millMotion);
         }
         w.str(op.error);
         w.boolean(op.latheAfter != nullptr);
@@ -419,6 +453,7 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
             c.lastMove = r.u64();
             c.position = r.vec3();
             c.depth = r.f64();
+            c.during = r.str();
         }
         op.machineCollisions.resize(r.count(1));
         for (sim::MachineCollision& c : op.machineCollisions) {
@@ -438,6 +473,7 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
             c.toolPart = r.str();
             c.position = r.vec3();
             c.distance = r.f64();
+            c.during = r.str();
         }
         op.rotary.start = r.pod<machine::IndexAngles>();
         op.rotary.angles = r.array<machine::IndexAngles>();
@@ -450,6 +486,9 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
         }
         if (r.boolean()) {
             op.latheMotion = readLatheMotion(r);
+        }
+        if (r.boolean()) {
+            op.millMotion = readMillMotion(r);
         }
         op.error = r.str();
         if (r.boolean()) {

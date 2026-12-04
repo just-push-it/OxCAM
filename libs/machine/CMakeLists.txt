@@ -4,6 +4,7 @@
 ocam_add_library(machine
     SOURCES
         src/Kinematics.cpp
+        src/Link.cpp
         src/Machine.cpp
         src/Model.cpp
         src/Turret.cpp

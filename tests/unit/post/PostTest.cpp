@@ -425,6 +425,40 @@ TEST_CASE("3+2 jobs index the table between operations", "[post][index]") {
     CHECK(runPost(mill(), back) == gcode);
 }
 
+TEST_CASE("the same tool goes up before going across to a higher start", "[post][link]") {
+    // DL-0099: the next toolpath starts higher than the last one ended, so the tool rises to the
+    // start's height first and never crosses lower than either rapid level.
+    toolpath::Toolpath low = loadGoldenToolpath("facing_rect_zigzag");
+    toolpath::Toolpath high = loadGoldenToolpath("contour_rect_outside");
+    high.toolNumber = low.toolNumber;
+    const double end = low.moves.back().end.z();
+    high = toolpath::transformed(
+        high, Transform3(Eigen::Translation3d(0, 0, end + 20.0 - high.start.z())));
+    REQUIRE(high.start.z() > end);
+    const NcProgram program = lower({{"low", low, "mill", 1}, {"high", high, "mill", 1}}, "up", 1);
+    // From the second operation's begin: Z up, across, then down to the start.
+    std::vector<NcInstr> link;
+    bool in = false;
+    for (const NcInstr& i : program.instrs) {
+        if (i.op == NcOp::OperationBegin) {
+            in = i.operation == 1;
+        } else if (in && (i.op == NcOp::Rapid || i.op == NcOp::ToolLength)) {
+            link.push_back(i);
+            if (link.size() == 3) {
+                break;
+            }
+        }
+    }
+    REQUIRE(link.size() == 3);
+    CHECK(std::isnan(link[0].target.x()));
+    CHECK_THAT(link[0].target.z(), WithinAbs(high.start.z(), 1e-9));
+    CHECK_THAT(link[1].target.x(), WithinAbs(high.start.x(), 1e-9));
+    CHECK(std::isnan(link[1].target.z()));
+    CHECK((link[2].target - high.start).norm() < 1e-9);
+    const std::string gcode = runPost(mill(), program);
+    CHECK(compareBackplot({low, high}, backplot(gcode).path, 1e-3).value_or("") == "");
+}
+
 TEST_CASE("lathe post: diameters, constant surface speed, threads", "[post][lathe]") {
     const geom2d::Regions part = geom2d::unite(
         geom2d::Regions{{geom2d::Polyline::rectangle(Vec2(-30, 0), Vec2(0, 10)), {}}},

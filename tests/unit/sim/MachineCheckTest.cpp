@@ -213,3 +213,46 @@ TEST_CASE("fixtures against the machine", "[sim][machine]") {
                                       box, clamp, shape);
     CHECK(through.empty());
 }
+
+TEST_CASE("the machine between operations is checked", "[sim][machine][link]") {
+    const machine::Machine& m5 = machine::genericMill5TableAC();
+    const machine::MachineModel model = machine::effectiveModel(m5);
+    const machine::WorkMount work = machine::tableMount(model, Transform3::Identity());
+    const geom3d::Aabb3 box{Vec3(-20, -20, 0), Vec3(20, 20, 20)};
+    const geom3d::Mesh part = boxMesh(box);
+    tooling::Tool tool = tooling::makeFlatEndMill(1, 6.0, 15.0, 40.0);
+    tool.stickout = 20.0;
+    const ToolShape shape = ToolShape::fromTool(tool);
+    const double gauge = gaugeLength(shape);
+    auto at = [&](const Vec3& tip) {
+        const auto p = machine::positionFor(model, {}, work.carrier, work.wcs * tip, gauge);
+        REQUIRE(p);
+        return *p;
+    };
+    // From beside the part, a rapid over it and down to where the toolpath starts.
+    machine::MillMotion motion;
+    motion.start = at(Vec3(60, 0, 60));
+    motion.gaugeBefore = gauge;
+    motion.gaugeAfter = gauge;
+    auto rapid = [&](const Vec3& tip) {
+        motion.steps.push_back({machine::LinkStep::Kind::Rapid, at(tip), 1.0});
+    };
+    SECTION("clear") {
+        rapid(Vec3(0, 0, 60));
+        rapid(Vec3(0, 0, 25));
+        CHECK(checkMachineMotion(m5, motion, work, part, box, {}, &shape, shape).empty());
+    }
+    SECTION("the spindle nose into the part on the way") {
+        rapid(Vec3(0, 0, 60));
+        rapid(Vec3(0, 0, -2));
+        const auto cs = checkMachineMotion(m5, motion, work, part, box, {}, &shape, shape);
+        REQUIRE(has(cs, "spindle nose", "part"));
+        CHECK(cs.front().during == machine::toString(machine::LinkStep::Kind::Rapid));
+        CHECK(cs.front().firstMove == 0);
+    }
+    SECTION("steps of the last tool are not checked without it") {
+        rapid(Vec3(0, 0, -2));
+        motion.toolFrom = 1;
+        CHECK(checkMachineMotion(m5, motion, work, part, box, {}, nullptr, shape).empty());
+    }
+}
