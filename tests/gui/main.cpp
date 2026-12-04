@@ -3397,12 +3397,12 @@ int main(int argc, char** argv) {
                         return probe.position();
                     };
                     const auto from = probe.position();
-                    bool ok = true;
+                    bool keysOk = true;
                     const auto expect = [&](const char* key, std::pair<int, std::size_t> at,
                                             std::pair<int, std::size_t> want) {
                         std::printf("%s: %d:%zu%s", key, at.first, at.second,
                                     at == want ? "" : " (wrong)");
-                        ok = ok && at == want;
+                        keysOk = keysOk && at == want;
                     };
                     expect("key Right", press(view, Qt::Key_Right), {from.first, from.second + 1});
                     expect(", Left", press(view, Qt::Key_Left), from);
@@ -3411,13 +3411,13 @@ int main(int argc, char** argv) {
                     auto* field = panel->findChild<QWidget*>(QStringLiteral("simResolution"));
                     expect(", Right in a field", press(field, Qt::Key_Right), {from.first, 0});
                     press(view, Qt::Key_Space);
-                    const bool played = probe.playing();
+                    const bool spacePlays = probe.playing();
                     press(view, Qt::Key_Space);
                     const bool paused = !probe.playing();
-                    std::printf(", Space: %s, Space: %s\n", played ? "playing" : "not playing",
+                    std::printf(", Space: %s, Space: %s\n", spacePlays ? "playing" : "not playing",
                                 paused ? "paused" : "playing");
                     std::fflush(stdout);
-                    if (!ok || !played || !paused) {
+                    if (!keysOk || !spacePlays || !paused) {
                         std::fprintf(stderr, "playback keys: a key went somewhere else\n");
                         poll->stop();
                         QApplication::exit(14);
