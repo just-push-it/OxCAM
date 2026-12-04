@@ -359,6 +359,15 @@ void MainWindowProbe::renameFirstOperation(const std::string& name) {
     });
 }
 
+void MainWindowProbe::modify(const std::string& label,
+                             const std::function<void(document::Project&)>& change) {
+    ::ocam::test::edit(*w_.doc_).modify(label, change);
+}
+
+void MainWindowProbe::saveAs(const std::filesystem::path& path) {
+    w_.doc_->save(path);
+}
+
 void MainWindowProbe::undo() {
     w_.undo_->trigger();
 }

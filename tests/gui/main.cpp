@@ -86,6 +86,9 @@
 //                                   editor's warning for up +X, up picked on the jaw tops
 //   --workholding-axis-test         with --smoke-test of the rotary project, --select-setup and
 //                                   --workholding-folder: a chuck facing WCS +X on the 4th axis
+//   --keep-workholding-test <prefix>  with --smoke-test of the vise project: a second setup keeps
+//                                   the first's vise, then moves it onto a 4th axis; saves
+//                                   <prefix>_table.png and <prefix>.ocam
 //   --fittings-folder <dir>         use <dir> as the turret block and centre library for this run
 //   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
 //                                   the turret window's station comes round past the last
@@ -1036,6 +1039,157 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
     return failed == 0 ? 0 : 6;
 }
 
+/// A setup keeping its source's vise (DL-0101), on the vise project: a second setup takes its
+/// stock from the first, and its page's "Workholding: same as source setup" keeps the first's
+/// vise where its jaws closed, read-only with a note naming the first setup. The window is saved
+/// to `<prefix>_table.png`. Then the second setup moves the same clamped vise onto a 4th axis's
+/// faceplate (the generic 4-axis mill's, turned 90 degrees about Y, with a facing of the block's
+/// front) and is saved as `<prefix>.ocam` for --screenshot-sim. The exit code of the test.
+int keepWorkholdingTestRun(ocam::gui::MainWindow& window, const QString& prefix) {
+    namespace doc = ocam::document;
+    using ocam::Uuid;
+    using ocam::Vec3;
+    MainWindowProbe probe(window);
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "WRONG");
+        failed += ok ? 0 : 1;
+    };
+    // The page is built again a moment after a change or a selection.
+    const auto settle = [] {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 1500) {
+            QApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
+    };
+    const doc::Project& project = probe.document()->project();
+    if (project.setups.size() != 1 || !project.setups.front().workholding) {
+        std::fprintf(stderr, "the vise project has one setup with a vise\n");
+        return 3;
+    }
+    const Uuid firstId = project.setups.front().id;
+    const Uuid secondId = Uuid::generate();
+    probe.modify("Second setup", [&](doc::Project& p) {
+        doc::Setup two = *p.findSetup(firstId);
+        two.id = secondId;
+        two.name = "Same clamping";
+        two.workholding.reset();
+        two.stock = doc::Stock{};
+        two.stock.kind = doc::StockKind::FromSetup;
+        two.stock.sourceSetup = firstId;
+        two.operations.clear();
+        p.setups.push_back(two);
+    });
+    const auto first = [&]() -> const doc::Setup& {
+        return *probe.document()->project().findSetup(firstId);
+    };
+    const auto second = [&]() -> const doc::Setup& {
+        return *probe.document()->project().findSetup(secondId);
+    };
+    settle(); // the project tree shows the new setup
+    probe.selectLastSetup();
+    settle();
+    auto* same = window.findChild<QCheckBox*>(QStringLiteral("setupSameWorkholding"));
+    std::printf("the option: %s, %s, %s\n", same ? "found" : "not found",
+                same && same->isEnabled() ? "enabled" : "disabled",
+                same && same->isChecked() ? "on" : "off");
+    expect(same && same->isEnabled() && !same->isChecked() && !second().workholding,
+           "the option, off: no workholding");
+    if (!same) {
+        return 4;
+    }
+    same->click();
+    settle();
+    expect(second().stock.workholdingFromSource && second().workholding &&
+               *second().workholding == *first().workholding,
+           "on: the first setup's vise");
+    const auto* note = window.findChild<QLabel*>(QStringLiteral("setupWorkholdingLinked"));
+    const auto* setUp = window.findChild<QPushButton*>(QStringLiteral("setupWorkholdingNameSetUp"));
+    expect(note && note->text().contains(QString::fromStdString(first().name)) && setUp &&
+               setUp->isEnabled() &&
+               setUp->toolTip().contains(QString::fromStdString(first().name)),
+           "read-only, naming the first setup, Set up... opening it there");
+    // The same bodies at the same places in the project.
+    const auto bodies = [&](const doc::Setup& s) {
+        std::vector<std::pair<std::string, ocam::geom3d::Aabb3>> out;
+        for (ocam::sim::FixtureBody body : doc::fixtureBodiesInWcs(*probe.document(), s)) {
+            body.mesh.transform(s.wcs.toParent());
+            out.emplace_back(body.name, body.mesh.bounds());
+        }
+        return out;
+    };
+    const auto sameBodies = [](const auto& a, const auto& b) {
+        bool equal = !a.empty() && a.size() == b.size();
+        for (std::size_t k = 0; equal && k < a.size(); ++k) {
+            equal = a[k].first == b[k].first && (a[k].second.min - b[k].second.min).norm() < 1e-6 &&
+                    (a[k].second.max - b[k].second.max).norm() < 1e-6;
+        }
+        return equal;
+    };
+    const auto held = bodies(first());
+    expect(sameBodies(bodies(second()), held), "the vise where its jaws closed in the first setup");
+    if (!prefix.isEmpty()) {
+        expect(grabWithView(window, *probe.view()).save(prefix + QStringLiteral("_table.png")),
+               "the table screenshot is written");
+    }
+
+    // The same clamped vise onto the 4th axis: its mount on the faceplate, its up along +X.
+    const Vec3 faceplate(-180, 0, 0);
+    const ocam::tooling::Tool& mill = probe.document()->project().tools.tools.front();
+    const Uuid millId = mill.id;
+    const Uuid presetId = mill.presets.front().id;
+    probe.modify("On the 4th axis", [&](doc::Project& p) {
+        doc::Setup& s = *p.findSetup(secondId);
+        s.machine = "generic-4axis-vmc";
+        doc::SetupPlacement placement =
+            doc::defaultPlacement(*ocam::machine::builtinMachine(s.machine));
+        placement.target = faceplate;
+        placement.workPoint.reset();
+        placement.onWorkholding = true;
+        placement.rotation = Vec3(0, 90, 0);
+        s.placement = placement;
+        doc::Operation front;
+        front.name = "Front";
+        front.type = "facing";
+        front.toolId = millId;
+        front.presetId = presetId;
+        front.orientation =
+            doc::ToolOrientation{doc::Frame{Vec3::Zero(), Vec3::UnitX(), -Vec3::UnitY()}, 0};
+        s.operations = {front};
+    });
+    settle();
+    try {
+        const auto pose = doc::setupWorkholdingPose(*probe.document(), second());
+        if (!pose) {
+            throw std::runtime_error("no workholding");
+        }
+        const ocam::machine::WorkMount mount =
+            doc::workMount(doc::withPlacedWorkholding(*probe.document(), second()),
+                           *ocam::machine::builtinMachine(second().machine));
+        const Vec3 up = (mount.wcs * second().wcs.toParent().inverse()).linear() * Vec3::UnitZ();
+        std::printf("on the machine: carried by %s, mount (%.3f, %.3f, %.3f), up (%.3f, %.3f, "
+                    "%.3f)\n",
+                    mount.carrier.c_str(), (mount.wcs * pose->mount).x(),
+                    (mount.wcs * pose->mount).y(), (mount.wcs * pose->mount).z(), up.x(), up.y(),
+                    up.z());
+        expect(pose && mount.carrier == "A" &&
+                   ((mount.wcs * pose->mount) - faceplate).norm() < 1e-6 &&
+                   up.isApprox(Vec3::UnitX(), 1e-9),
+               "the vise on the faceplate, its up along +X");
+    } catch (const std::exception& e) {
+        std::printf("on the machine: %s\n", e.what());
+        expect(false, "the vise on the faceplate, its up along +X");
+    }
+    expect(*second().workholding == *first().workholding && sameBodies(bodies(second()), held),
+           "nothing moved inside the vise");
+    if (!prefix.isEmpty()) {
+        probe.saveAs(std::filesystem::path(prefix.toStdWString() + L".ocam"));
+    }
+    std::printf("keep workholding test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    return failed == 0 ? 0 : 9;
+}
+
 /// A chuck on a 4th axis (DL-0100), on the rotary project (a 4-axis mill, its Ø40 bar along WCS
 /// X): the workholding dialog puts the library's chuck on the setup, "Chuck faces" turns it to
 /// face WCS +X, so it grips the bar's end on the A axis and its jaws are named along WCS Y and Z;
@@ -1892,6 +2046,14 @@ int main(int argc, char** argv) {
                        "face it along WCS +X (a 4th axis's faceplate) and check its pose; with "
                        "--screenshot-window, save the dialog."));
     parser.addOption(workholdingAxisTest);
+    const QCommandLineOption keepWorkholdingTest(
+        QStringLiteral("keep-workholding-test"),
+        QStringLiteral(
+            "With --smoke-test of the vise project: a second setup keeps the first's vise "
+            "(\"Workholding: same as source setup\"), then moves it onto a 4th axis; "
+            "saves <prefix>_table.png and <prefix>.ocam."),
+        QStringLiteral("prefix"));
+    parser.addOption(keepWorkholdingTest);
     const QCommandLineOption workholdingJawsTest(
         QStringLiteral("workholding-jaws-test"),
         QStringLiteral("With --workholding-folder <dir> holding chuck.ocamhold's copy: write a "
@@ -4081,6 +4243,11 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(orientationTestOption)) {
                         QApplication::exit(orientationTest(window, parser.value(screenshotWindow)));
+                        return;
+                    }
+                    if (parser.isSet(keepWorkholdingTest)) {
+                        QApplication::exit(
+                            keepWorkholdingTestRun(window, parser.value(keepWorkholdingTest)));
                         return;
                     }
                     if (parser.isSet(workholdingAxisTest)) {

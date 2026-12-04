@@ -140,6 +140,11 @@ struct Stock {
     /// frame, kept until the setup page edits the stock (which puts it on the nearest WCS axis).
     std::optional<std::array<Vec3, 2>> cylinderPlacement;
     std::optional<Uuid> sourceSetup; ///< FromSetup.
+    /// FromSetup: the setup keeps the source setup's workholding and fixtures as they closed there
+    /// (DL-0101): one clamped unit with the stock and the part. Its placement and machine stay
+    /// its own. The source's are copied into the setup (keepLinkedWorkholdings), never edited
+    /// there.
+    bool workholdingFromSource = false;
     /// Model: the model of Project::models that is the stock (a casting, a forging, a blank
     /// machined elsewhere). It is not machined itself; its placement puts it in the project.
     std::optional<Uuid> model;
@@ -833,6 +838,22 @@ struct Project {
 
 /// Whether a setup holds the part with fixtures or a workholding (toolpaths keep clear of them).
 bool hasFixtures(const Setup& setup) noexcept;
+
+/// Whether a setup keeps the workholding of the setup its stock comes from (DL-0101).
+bool linksWorkholding(const Setup& setup) noexcept;
+
+/// The earlier setup whose workholding, jaws and fixtures a setup keeps (DL-0101): its stock's
+/// source, which may keep its own source's in turn. Nullptr when it keeps none or the source is
+/// not an earlier setup.
+const Setup* workholdingSource(const Project& project, const Setup& setup);
+
+/// Brings the linked setups (linksWorkholding) in step with their sources, earlier setups first:
+/// their workholding and fixtures become the source's. A setup whose stock no longer comes from
+/// an earlier setup keeps what it has, unlinked. A setup of `before` that did not link to the same
+/// source (newly linked, or to another source) also takes the source's machine and placement,
+/// placed by the same point of the work, so the clamped unit starts where the source has it; a
+/// setup new since `before` keeps the machine and placement it was given.
+void keepLinkedWorkholdings(Project& project, const Project* before = nullptr);
 
 /// Human-readable work offset, e.g. 1 -> "G54", 7 -> "G54.1 P1".
 std::string workOffsetName(int workOffset);

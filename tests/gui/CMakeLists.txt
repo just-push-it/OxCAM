@@ -498,6 +498,13 @@ add_test(NAME gui.workholding_axis
             --screenshot-window ${PROJECT_BINARY_DIR}/workholding_axis.png)
 set_tests_properties(gui.workholding_axis PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "workholding axis test: all ok")
+# A setup keeping its source's vise (DL-0101), then on a 4th axis's faceplate.
+add_test(NAME gui.keep_workholding
+    COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:oxcam-gui-test>
+            -DFIXTURES=${OCAM_FIXTURE_DIR} -DOUT=${PROJECT_BINARY_DIR}/keep-workholding
+            -DSETTINGS=${PROJECT_BINARY_DIR}/test-settings-keep_workholding
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/KeepWorkholdingTest.cmake)
+set_tests_properties(gui.keep_workholding PROPERTIES LABELS gui TIMEOUT 300)
 add_test(NAME gui.workholding_jaws
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:oxcam-gui-test>
             -DFIXTURES=${OCAM_FIXTURE_DIR} -DOUT=${PROJECT_BINARY_DIR}/workholding-jaws

@@ -20,6 +20,8 @@
 #include <QString>
 #include <QStringList>
 #include <cstdint>
+#include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -132,6 +134,10 @@ public:
     void setSimulationMode(bool on);
     /// Renames the first operation of the first setup as the user's own undo step.
     void renameFirstOperation(const std::string& name);
+    /// Changes the project as one undo step of the user's.
+    void modify(const std::string& label, const std::function<void(document::Project&)>& change);
+    /// Saves the project to `path`, which it is then open as.
+    void saveAs(const std::filesystem::path& path);
     /// Edit > Undo and Edit > Redo.
     void undo();
     void redo();

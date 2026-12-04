@@ -567,6 +567,13 @@ Json setupWorkholding(Document& doc, const Json& args) {
     constexpr std::string_view command = "setup.workholding";
     const Setup& setup = detail::findSetupArg(doc.project(), args.at("setup"), command, "/setup");
     const Uuid setupId = setup.id;
+    if (const Setup* source = workholdingSource(doc.project(), setup)) {
+        refuse(command, "/setup",
+               fmt::format("setup '{}' keeps the workholding of setup '{}', its stock's source: "
+                           "set it up there, or set the stock's workholding_from_source to false "
+                           "to give this setup its own",
+                           setup.name, source->name));
+    }
     std::optional<WorkholdingTemplate> fromLibrary;
     if (args.contains("library")) {
         fromLibrary = workholdingFromLibrary(doc, args.at("library"), command);

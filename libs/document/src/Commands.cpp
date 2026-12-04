@@ -191,7 +191,10 @@ void addEdits(std::vector<Entry>& r) {
             "setup's.",
             {arg("setup", ArgType::String, true, "The setup's id or unique name."),
              arg("stock", ArgType::Object, true,
-                 "e.g. {\"shape\": \"box\", \"size\": \"fixed\", \"box_size\": [100, 60, 25]}.")},
+                 "e.g. {\"shape\": \"box\", \"size\": \"fixed\", \"box_size\": [100, 60, 25]}; "
+                 "{\"shape\": \"from_setup\", \"source_setup\": <id>, "
+                 "\"workholding_from_source\": true} also keeps that setup's workholding, jaws "
+                 "and fixtures where they closed, and starts from its machine and placement.")},
             e::setupStock);
     addEdit(r, "setup.remove", "Delete setup", "Deletes a setup and its operations.",
             {arg("setup", ArgType::String, true, "The setup's id or unique name.")},

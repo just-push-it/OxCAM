@@ -79,6 +79,9 @@ Json stockJson(const Stock& s) {
         if (s.sourceSetup) {
             j["source_setup"] = s.sourceSetup->toString();
         }
+        if (s.workholdingFromSource) {
+            j["workholding_from_source"] = true;
+        }
         return j;
     }
     if (s.kind == StockKind::Model) {
@@ -128,6 +131,7 @@ Stock stockFrom(const Json& j) {
     if (j.contains("source_setup")) {
         s.sourceSetup = uuidFrom(j.at("source_setup"));
     }
+    s.workholdingFromSource = j.value("workholding_from_source", false);
     if (j.contains("model")) {
         s.model = uuidFrom(j.at("model"));
     }
@@ -1208,6 +1212,7 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
         adoptToolLengths(p);
         adoptOutlineSides(p);
         adoptLiveTool(p);
+        keepLinkedWorkholdings(p);
         return p;
     } catch (const Json::exception& e) {
         throw Error(ErrorCode::Parse, fmt::format("{}: {}", sourceName, e.what()));

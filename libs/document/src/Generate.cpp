@@ -710,6 +710,12 @@ std::vector<sim::FixtureBody> fixtureBodiesInWcs(const Document& doc, const Setu
 }
 
 SoftJawBoring softJawBoring(const Document& doc, const Setup& setup) {
+    // Jaws kept from the source setup (DL-0101) were bored there, where they closed.
+    if (const Setup* source = workholdingSource(doc.project(), setup)) {
+        throw userError(fmt::format("the jaws are setup '{}''s, which this setup keeps: bore them "
+                                    "there",
+                                    source->name));
+    }
     const auto pose = setupWorkholdingPose(doc, setup);
     if (!pose || !pose->jaws || !pose->jaws->boreDiameter) {
         throw userError("the setup's jaws are not soft jaws bored to fit: choose a soft jaw set "
@@ -1209,7 +1215,7 @@ geom2d::Regions carriedLatheStock(const Document& doc, const Setup& setup,
     }
     cuts.takeCuts(earlier.carriedCuts, move);
     cuts.takeCuts(left, move);
-    if (setup.workholding) {
+    if (setup.workholding && !linksWorkholding(setup)) { // kept: where it closed (DL-0101)
         warnings.push_back(fmt::format(
             "the workholding closes on the first stock of setup '{}', not on what it left: check "
             "the jaws against the stock by eye",
