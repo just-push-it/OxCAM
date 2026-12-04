@@ -523,6 +523,15 @@ add_test(NAME gui.lathe_simulation_play
             --sim-play 3 --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_simulation_play.png)
 set_tests_properties(gui.lathe_simulation_play PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "playback: from 1:0 to [1-4]:[0-9]+, [0-9]+ frames")
+# Stop on collision: playback pauses at each of the turret's collisions in turn, naming it.
+add_test(NAME gui.simulation_stop_on_collision
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/turret_collisions_project.ocam --sim-position 0:0
+            --sim-stop-on-collision
+            --screenshot-sim ${PROJECT_BINARY_DIR}/simulation_stop_on_collision.png)
+set_tests_properties(gui.simulation_stop_on_collision PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "collision stops: [1-9][0-9]* of [1-9][0-9]*, ended at"
+    FAIL_REGULAR_EXPRESSION "stop on collision: ")
 # A 2D trace picks single edges: two of the block's top edges meeting at a corner make one
 # open chain (DL-0088).
 add_test(NAME gui.trace_pick_open_chain

@@ -410,7 +410,23 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     playRow->addWidget(stepForward);
     playRow->addWidget(forward);
     playRow->addWidget(speedCombo_, 1);
+    // Pausing at each collision, so finding one needs no scrubbing (kept between sessions).
+    stopOnCollision_ = new QCheckBox(tr("Stop on collision"), this);
+    stopOnCollision_->setObjectName(QStringLiteral("simulationStopOnCollision"));
+    stopOnCollision_->setToolTip(tr("Pause playback at each move where the simulation found a "
+                                    "collision, with the collision named; play goes on to the "
+                                    "next one"));
+    stopOnCollision_->setChecked(
+        QSettings().value(QStringLiteral("simulationStopOnCollision"), false).toBool());
+    connect(stopOnCollision_, &QCheckBox::toggled, this,
+            [](bool on) { QSettings().setValue(QStringLiteral("simulationStopOnCollision"), on); });
+    playRow->addWidget(stopOnCollision_);
     layout->addLayout(playRow);
+    stopLabel_ = new QLabel(this);
+    stopLabel_->setWordWrap(true);
+    stopLabel_->setStyleSheet(QStringLiteral("color: rgb(200, 40, 40);"));
+    stopLabel_->hide();
+    layout->addWidget(stopLabel_);
 
     auto* options = new QHBoxLayout;
     showTool_ = new QCheckBox(tr("Tool"), this);
@@ -989,6 +1005,27 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
     }
     progress_->setValue(1000);
     collisions_->clear();
+    clearStop();
+    stops_.clear();
+    passedStop_.reset();
+    // Where Stop on collision pauses: after the move that collides, or at the operation's first
+    // move for a collision in the machine's moves before it. Collisions at one place share a stop.
+    const auto addStop = [&](std::size_t op, const auto& c, QListWidgetItem* item) {
+        if (op >= startTimes_.size()) {
+            return;
+        }
+        const auto& times = startTimes_[op];
+        const std::size_t move = c.during.empty() ? std::min(c.firstMove + 1, times.size() - 1) : 0;
+        const int row = collisions_->row(item);
+        for (CollisionStop& s : stops_) {
+            if (s.op == static_cast<int>(op) && s.move == move) {
+                s.names.push_back(item->text());
+                s.rows.push_back(row);
+                return;
+            }
+        }
+        stops_.push_back({static_cast<int>(op), move, times[move], {item->text()}, {row}});
+    };
     for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
         const auto& op = sim_->operations[i];
         for (const auto& c : op.collisions) {
@@ -1006,6 +1043,7 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
             item->setData(Qt::UserRole, static_cast<int>(i));
             item->setData(Qt::UserRole + 1, static_cast<qulonglong>(c.firstMove));
             item->setForeground(QColor(200, 40, 40));
+            addStop(i, c, item);
         }
         for (const auto& c : op.machineCollisions) {
             auto* item = new QListWidgetItem(
@@ -1022,6 +1060,7 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
             item->setData(Qt::UserRole, static_cast<int>(i));
             item->setData(Qt::UserRole + 1, static_cast<qulonglong>(c.firstMove));
             item->setForeground(QColor(200, 110, 0));
+            addStop(i, c, item);
         }
         for (const auto& c : op.fixtureCollisions) {
             auto* item = new QListWidgetItem(
@@ -1038,6 +1077,7 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
             item->setData(Qt::UserRole, static_cast<int>(i));
             item->setData(Qt::UserRole + 1, static_cast<qulonglong>(c.firstMove));
             item->setForeground(QColor(200, 40, 40));
+            addStop(i, c, item);
         }
         if (!op.error.empty()) {
             auto* item = new QListWidgetItem(
@@ -1048,6 +1088,9 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
             item->setData(Qt::UserRole + 1, 0);
         }
     }
+    std::sort(stops_.begin(), stops_.end(), [](const CollisionStop& a, const CollisionStop& b) {
+        return std::tie(a.op, a.time, a.move) < std::tie(b.op, b.time, b.move);
+    });
     rebuildControls();
     showFinal();
     if (startAt_) {
@@ -1144,6 +1187,8 @@ void SimulationPanel::operationChanged(int index) {
     if (!sim_ || index < 0) {
         return;
     }
+    clearStop();
+    passedStop_.reset();
     const QSignalBlocker block(slider_);
     slider_->setRange(0, static_cast<int>(movesOf(index)));
     slider_->setValue(playTimer_->isActive() ? 0 : static_cast<int>(movesOf(index)));
@@ -1153,6 +1198,8 @@ void SimulationPanel::operationChanged(int index) {
 }
 
 void SimulationPanel::sliderChanged(int /*value*/) {
+    clearStop();
+    passedStop_.reset();
     syncPlayTime();
     updateMoveLabel();
     requestFrame();
@@ -1565,6 +1612,28 @@ void SimulationPanel::togglePlay() {
         slider_->setValue(0);
     }
     syncPlayTime();
+    // Playing on from the collision stop playback paused at, or from after a colliding move (a
+    // collision picked in the list), passes that stop. From an operation's start, a collision in
+    // the moves before it still stops playback.
+    const int atOp = opCombo_->currentIndex();
+    const auto atMove = static_cast<std::size_t>(std::max(0, slider_->value()));
+    const auto here = [&](std::size_t k) {
+        return k < stops_.size() && stops_[k].op == atOp && stops_[k].move == atMove;
+    };
+    if (!passedStop_ || !here(*passedStop_)) {
+        passedStop_.reset();
+        for (std::size_t k = 0; k < stops_.size(); ++k) {
+            if (here(k) && atMove > 0) {
+                passedStop_ = k;
+                break;
+            }
+        }
+    }
+    if (passedStop_) {
+        playTime_ = stops_[*passedStop_].time;
+        playAt_ = {atOp, atMove, 0.0};
+    }
+    clearStop();
     playClock_.start();
     playTimer_->start();
     playButton_->setText(QStringLiteral("⏸"));
@@ -1622,26 +1691,42 @@ void SimulationPanel::playTick() {
     const double dt = std::min(static_cast<double>(playClock_.restart()) / 1000.0, 0.05);
     double t = playTime_ + dt * speedCombo_->currentData().toDouble();
     int op = std::max(0, opCombo_->currentIndex());
+    const int fromOp = op;
+    const double fromTime = playTime_;
+    bool end = false;
     while (t >= durationOf(op)) {
         if (op + 1 >= static_cast<int>(sim_->operations.size())) {
-            // The end: show the final state.
-            playTimer_->stop();
-            playButton_->setText(QStringLiteral("▶"));
-            {
-                const QSignalBlocker block(slider_);
-                slider_->setValue(static_cast<int>(movesOf(op)));
-            }
-            syncPlayTime();
-            updateMoveLabel();
-            requestFrame();
-            return;
+            end = true;
+            t = durationOf(op);
+            break;
         }
         t -= durationOf(op);
         ++op;
+    }
+    if (stopOnCollision_->isChecked()) {
+        if (const auto stop = nextStop(fromOp, fromTime, op, t)) {
+            pauseAtStop(*stop);
+            return;
+        }
+    }
+    if (op != fromOp) {
         const QSignalBlocker blockCombo(opCombo_);
         const QSignalBlocker blockSlider(slider_);
         opCombo_->setCurrentIndex(op);
         slider_->setRange(0, static_cast<int>(movesOf(op)));
+    }
+    if (end) {
+        // The end: show the final state.
+        playTimer_->stop();
+        playButton_->setText(QStringLiteral("▶"));
+        {
+            const QSignalBlocker block(slider_);
+            slider_->setValue(static_cast<int>(movesOf(op)));
+        }
+        syncPlayTime();
+        updateMoveLabel();
+        requestFrame();
+        return;
     }
     playTime_ = t;
     playAt_ = positionAt(op, t);
@@ -1651,6 +1736,59 @@ void SimulationPanel::playTick() {
     }
     updateMoveLabel();
     requestFrame(playAt_); // the frame shows the tool and the stock together
+}
+
+std::optional<std::size_t> SimulationPanel::nextStop(int op0, double t0, int op1, double t1) const {
+    for (std::size_t k = 0; k < stops_.size(); ++k) {
+        const CollisionStop& s = stops_[k];
+        if (passedStop_ == k) {
+            continue;
+        }
+        if (std::tie(s.op, s.time) >= std::tie(op0, t0) &&
+            std::tie(s.op, s.time) <= std::tie(op1, t1)) {
+            return k;
+        }
+    }
+    return std::nullopt;
+}
+
+void SimulationPanel::pauseAtStop(std::size_t index) {
+    const CollisionStop& s = stops_[index];
+    playTimer_->stop();
+    playButton_->setText(QStringLiteral("▶"));
+    {
+        const QSignalBlocker blockCombo(opCombo_);
+        const QSignalBlocker blockSlider(slider_);
+        opCombo_->setCurrentIndex(s.op);
+        slider_->setRange(0, static_cast<int>(movesOf(s.op)));
+        slider_->setValue(static_cast<int>(s.move));
+    }
+    playTime_ = s.time;
+    playAt_ = {s.op, s.move, 0.0};
+    passedStop_ = index;
+    updateMoveLabel();
+    requestFrame();
+    {
+        const QSignalBlocker block(collisions_);
+        collisions_->clearSelection();
+        for (const int row : s.rows) {
+            if (QListWidgetItem* item = collisions_->item(row)) {
+                item->setSelected(true);
+            }
+        }
+        if (QListWidgetItem* item = collisions_->item(s.rows.front())) {
+            collisions_->scrollToItem(item);
+        }
+    }
+    stopLabel_->setText(tr("Stopped at a collision: %1").arg(s.names.join(QStringLiteral("; "))));
+    stopLabel_->show();
+}
+
+void SimulationPanel::clearStop() {
+    if (stopLabel_) {
+        stopLabel_->clear();
+        stopLabel_->hide();
+    }
 }
 
 void SimulationPanel::setDockShown(bool shown) {
@@ -2178,6 +2316,9 @@ void SimulationPanel::closeSimulation() {
     sim_.reset();
     cached_.reset();
     collisions_->clear();
+    stops_.clear();
+    passedStop_.reset();
+    clearStop();
     stats_->clear();
     progress_->setValue(0);
     view_->setSimulation(std::nullopt);

@@ -371,6 +371,16 @@ public:
         std::string axes;
     };
     Between showBetween(double seconds);
+    /// Turns Stop on collision on or off, not saved in the settings as the box saves it.
+    void setStopOnCollision(bool on);
+    /// Plays at the fastest speed the speed box offers.
+    void setFastestSpeed();
+    /// What the panel says about the collision playback stopped at (empty when none).
+    std::string stopText() const;
+    /// The positions (operation, moves done) where the simulation's collisions are, in playback
+    /// order, worked out from the simulation itself: after each colliding move, or at the
+    /// operation's start for a collision in the machine's moves before it.
+    std::vector<std::pair<int, std::size_t>> collisionPositions() const;
 
 private:
     SimulationPanel& d_;

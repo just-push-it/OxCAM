@@ -18,6 +18,9 @@
 //                                   moves before the operation's first (DL-0099) and print them
 //   --sim-play <seconds>            with --screenshot-sim: play from there for this long, pause,
 //                                   print where playback got to (exit 8 when it did not move)
+//   --sim-stop-on-collision         with --screenshot-sim: play from there to the end with Stop on
+//                                   collision, pressing play at each stop, and check it stops at
+//                                   every collision in order (exit 13 when not)
 //   --machine-part <name>=<0|1>     with --screenshot-sim: hide or show a machine part (repeat)
 //   --screenshot-closed-sim <png>   with --screenshot-sim: close the simulation, save the 3D view
 //   --new-tool <type>               with --screenshot-tools: add a tool of this type first
@@ -1548,6 +1551,11 @@ int main(int argc, char** argv) {
                        "and print how far playback got."),
         QStringLiteral("seconds"));
     parser.addOption(simPlay);
+    const QCommandLineOption simStopOnCollision(
+        QStringLiteral("sim-stop-on-collision"),
+        QStringLiteral("With --screenshot-sim, play to the end with Stop on collision, playing on "
+                       "at each stop, and check that it stops at every collision in order."));
+    parser.addOption(simStopOnCollision);
     const QCommandLineOption machinePart(
         QStringLiteral("machine-part"),
         QStringLiteral("With --screenshot-sim, hide (0) or show (1) a part of the machine."),
@@ -3267,6 +3275,9 @@ int main(int argc, char** argv) {
     bool played = false;
     bool between = false;
     std::pair<int, std::size_t> playFrom;
+    bool stopPlayed = false;
+    std::vector<std::pair<int, std::size_t>> collisionStops;
+    std::size_t stopsSeen = 0;
     if (parser.isSet(smokeTest)) {
         if (files.isEmpty()) {
             std::fprintf(stderr, "--smoke-test requires a file\n");
@@ -3365,6 +3376,52 @@ int main(int argc, char** argv) {
                                 b.oldTool ? "last" : "next", b.axes.c_str());
                     std::fflush(stdout);
                     return; // The next poll waits for the frame this asked for.
+                }
+                if (parser.isSet(simStopOnCollision)) {
+                    // Each pause must be the next collision, named; then play on to the end.
+                    const auto fail = [&](const char* why) {
+                        std::fprintf(stderr, "stop on collision: %s\n", why);
+                        poll->stop();
+                        QApplication::exit(13);
+                    };
+                    if (!stopPlayed) {
+                        stopPlayed = true;
+                        collisionStops = SimulationPanelProbe(*panel).collisionPositions();
+                        if (collisionStops.empty()) {
+                            fail("the simulation found no collisions");
+                            return;
+                        }
+                        SimulationPanelProbe(*panel).setStopOnCollision(true);
+                        SimulationPanelProbe(*panel).setFastestSpeed();
+                        SimulationPanelProbe(*panel).play();
+                        return;
+                    }
+                    if (SimulationPanelProbe(*panel).playing()) {
+                        return;
+                    }
+                    const auto at = SimulationPanelProbe(*panel).position();
+                    const std::string text = SimulationPanelProbe(*panel).stopText();
+                    if (text.empty()) {
+                        // Played to the end: every collision must have stopped it on the way.
+                        std::printf("collision stops: %zu of %zu, ended at %d:%zu\n", stopsSeen,
+                                    collisionStops.size(), at.first, at.second);
+                        std::fflush(stdout);
+                        if (stopsSeen != collisionStops.size()) {
+                            fail("playback ended before stopping at every collision");
+                            return;
+                        }
+                    } else {
+                        std::printf("collision stop at %d:%zu: %s\n", at.first, at.second,
+                                    text.c_str());
+                        std::fflush(stdout);
+                        if (stopsSeen >= collisionStops.size() || at != collisionStops[stopsSeen]) {
+                            fail("playback stopped where the next collision is not");
+                            return;
+                        }
+                        ++stopsSeen;
+                        SimulationPanelProbe(*panel).play();
+                        return;
+                    }
                 }
                 if (parser.isSet(simPlay) && !played) {
                     // Play from the position shown, then pause where playback got to.
