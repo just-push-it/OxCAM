@@ -73,7 +73,16 @@ wall pass at every inside corner):
   places an edge to within a cell, which is worth that much where the engagement changes fast
   along the path (entering an acute corner, a step read 28° to 58° and the replay 66° at its
   end). Cutting at a steady engagement is not affected.
-- **The limit is θ\* − 2°**, for what remains of the two grids' difference.
+- **A cut clears on the engagement grid only the cells its disk takes whole** (their centres
+  half a cell inside its edge), so the edge an earlier cut left errs toward too much material.
+  Cleared by their centres, that edge stood up to half a cell inside where it was, and a cut
+  running nearly along it (a slice across a narrow channel, a third of a millimetre on from the
+  last) read it 12° under: 58° on the grid, 70° on the replay, where the limit was 66°. Where
+  two circles of nearly the same radius cross, a small error in either moves their crossing a
+  long way round them. (The second grid below, which decides whether a trace still has work,
+  is cleared by the tool's own disk: what is left there is a real rim.)
+- **The limit is θ\* − 1°**, for what remains of the two grids' difference. (It was 2° while
+  the engagement grid cleared by cell centres; the scenarios' worst is now under the limit.)
 
 **On the cutting side.** Climbing, the engaged arc starts beside the tool on the side of the
 finished wall and runs forward from there: a step is within the limit only when all the material
@@ -375,8 +384,11 @@ The scenarios now take 1–5 s each (the traced clearing 2–90 s).
 ## Known limitations
 
 - Experimental: not the default, no document-level tests yet, the patent gate is open.
-- The bound is held on the grid; the replay (a different grid) reads up to about 2° more at
-  single points.
+- The bound is held on the grid; the replay (a different grid) reads up to about a degree more
+  than the grid held at single points (with the limit held 1° under θ\*, the scenarios' worst is
+  θ\* + 0.1°). Before the engagement grid kept the cells a cut's disk does not take whole, the
+  slices across the 1.3 D gap read 69° to 69.5° against a 66.4° limit, and the rounding of
+  macOS's arm64 build (fused multiply-adds) moved the worst over the test's 3°.
 - The material's polygons are still recomputed whole after each trace; a ring-shaped pocket or
   a narrow gap is taken in hundreds of slices. Local updates (only near the last trace) would be
   the next step if generation time matters again.

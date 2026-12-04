@@ -199,11 +199,18 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     work.fill(remaining, true, tol);
     // Cutting clears both (into undo logs when given: `log` the work grid's, `gridLog` the
     // engagement grid's).
+    // The engagement grid keeps the cells the tool's disk does not take whole (their centres up
+    // to half a cell inside its edge): the material an engagement is read on errs toward too much,
+    // never too little. Cleared by their centres, the edge a cut left stood anywhere up to half a
+    // cell inside where it is, and a cut running nearly along that edge (the slices across a
+    // narrow channel, a third of a millimetre on from the last) read it 12° under: an independent
+    // replay found 70° where the limit was 66° and the grid here 58°.
+    const double engagementClear = r - 0.5 * cell;
     std::uint64_t gridVersion = 0; // changes whenever the grids do (a ring read is then stale)
     const auto cutDisk = [&](const Vec2& q, std::vector<std::uint32_t>* log = nullptr,
                              std::vector<std::uint32_t>* gridLog = nullptr) {
         ++gridVersion;
-        grid.clearDisk(q, r, gridLog);
+        grid.clearDisk(q, engagementClear, gridLog);
         work.clearDisk(q, r, log);
     };
     // The tool's positions keep on or inside the line the pass along the walls runs on (a cell
@@ -225,12 +232,14 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // allows, and below it only where there is less to take (a thin band at a wall, the tip of a
     // corner). (Read on a ring a cell outside the tool, the measured angle is the larger, so the
     // cut is a little narrower than that.)
-    // The tool is held 2° under it: an independent replay on a finer grid still read up to 3° to
-    // 6° more than the grid here where a lead-in meets material in a tight place.
-    // (At most a quarter of the angle: at a stepover whose angle is under 8° the 2° would be most
+    // The tool is held 1° under it: an independent replay on a finer grid reads up to a degree
+    // more than the grid here. (Held 2° under while the grid read a cut's edge where its cells'
+    // centres put it, the replay still read 3° to 6° more where a cut met material in a tight
+    // place; reading the edge as the engagement grid now does, the scenarios' worst is under it.)
+    // (At most a quarter of the angle: at a stepover whose angle is under 4° the 1° would be most
     // of it, or all, and no step could be taken.)
     const double thetaStar = engagementAngle(ae, r);
-    const double thetaMax = thetaStar - std::min(degToRad(2.0), 0.25 * thetaStar);
+    const double thetaMax = thetaStar - std::min(degToRad(1.0), 0.25 * thetaStar);
     const double ds = std::max(cell, std::min(0.5, 0.1 * r));
     // The tightest turn: a radius of a quarter of the tool's, so the tool wraps round the tip of
     // a corner of material without zigzagging along an edge.
