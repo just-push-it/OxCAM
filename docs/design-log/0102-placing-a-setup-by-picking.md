@@ -32,8 +32,8 @@ sits; there is no snap mode, no carrier choice and no machine point to read or t
 - a flat face: its centre, or where the rotary axis that turns it meets it when the face is
   square to that axis (a rotary table's top, a faceplate); the work is seated on the face;
 - a circle or an arc: its centre, seated on its plane (the flat face it bounds, else the plane
-  across its axis, facing the way the work's up points);
-- a round face: the point of its axis, seated across the axis;
+  across its axis, facing out of the machine part clicked);
+- a round face: the point of its axis, seated across the axis, facing out of the part;
 - a corner or a straight edge: that point, seated on the flat face it lies on (of several, the one
   nearest the way the work's up points now); not on a flat face, just moved there.
 
@@ -43,8 +43,9 @@ axis, seated across it); a mesh has no edges or corners to pick.
 
 The axis carrying the part clicked carries the work (`carrier`), as before; the panel says it.
 
-**Seated.** The work's up is its workholding's (the template's Z, posed: DL-0100, DL-0101), else
-the WCS Z (the stock's bottom on the face). Seating stores `seat`, the shortest rotation taking the
+**Seated.** The work's up (`workUp`) is its workholding's: the template's own up
+(`WorkholdingTemplate::up`, not its model's Z: a vise drawn Y-up stands on its jaw tops' side),
+posed (DL-0100, DL-0101); else the WCS Z (the stock's bottom on the face). Seating stores `seat`, the shortest rotation taking the
 up, as the typed rotation leaves it, onto the face's outward normal, as turns about machine X,
 then Y, then Z. The work's turn is `seat * rotation`, so the typed rotation is relative to the
 seat: a turn about the up spins the work on the face. Files without `seat` turn as before.
@@ -81,6 +82,8 @@ None.
   there; the vise of `vise_project` mounted on a 4th axis's faceplate by the bottom centre of its
   box stands out of the faceplate along +X, centred on the A axis, nothing behind the face, and by
   the stock's box the stock does.
+- `tests/unit/document/WorkholdingTest.cpp` (`[wizard]`): the vise drawn Y-up, posed, has its
+  template's up along the WCS Z and its model's Z elsewhere.
 - `tests/unit/document/ProjectTest.cpp`: the mount point, its box and the seat round-trip;
   `on_workholding` of older files reads as the workholding's mount datum.
 - GUI (`gui.setup_placement_pick`): a face of the plate picked on the work, then the round

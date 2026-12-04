@@ -204,6 +204,23 @@ Mat3 placementTurn(const SetupPlacement& placement) {
     return turn(placement.seat) * turn(placement.rotation);
 }
 
+Vec3 workUp(const Document& doc, const Setup& setup) {
+    Vec3 up = Vec3::UnitZ();
+    try {
+        const WorkholdingTemplate* t =
+            setup.workholding ? doc.project().findWorkholding(setup.workholding->templateId)
+                              : nullptr;
+        if (t && t->up.norm() > 1e-12) {
+            if (const auto pose = shownWorkholdingPose(doc, setup)) {
+                up = pose->templateToWcs.linear() * t->up.normalized();
+            }
+        }
+    } catch (const Error&) {
+        // The WCS Z.
+    }
+    return (setup.wcs.toParent().linear() * up).normalized();
+}
+
 Vec3 seatAngles(const Vec3& up, const Vec3& normal) {
     const Mat3 r =
         Eigen::Quaterniond::FromTwoVectors(up.normalized(), normal.normalized()).toRotationMatrix();
