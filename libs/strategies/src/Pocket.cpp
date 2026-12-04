@@ -893,7 +893,12 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         const Regions here =
             zp.material ? geom2d::subtract(zp.material(plan.z, plan.zAbove), plan.partZone, clip)
                         : geom2d::subtract(stockOutline, plan.partZone, clip);
-        plan.material = tidy(geom2d::intersect(here, plans[li + 1].partZone, clip));
+        // (Its part zone grown by the cell the clearing's pass along a wall leaves past the
+        // allowance: that film over a wall the level under ends at, the edge of a pocket under a
+        // flat, is this level's to cut. Left to the level under, which cuts to the film, it stood
+        // over the flat to the top of the column and the flat's rapids ran through it.)
+        plan.material = tidy(geom2d::intersect(
+            here, geom2d::offset(plans[li + 1].partZone, clearingCell(r) + tol, clip), clip));
         fineOrder.push_back(li);
     }
     // Column by column from the top, the deepest first in each.

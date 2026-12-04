@@ -16,19 +16,29 @@
 #include <ocam/toolpath/Toolpath.hpp>
 #include <ocam/view/SimulationFrame.hpp>
 
+#include <QAbstractItemView>
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
+#include <QApplication>
 #include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QItemSelectionModel>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
+#include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
 #include <QSlider>
 #include <QStandardPaths>
+#include <QTextEdit>
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
@@ -374,13 +384,13 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     auto* playRow = new QHBoxLayout;
     auto* back = new QToolButton(this);
     back->setText(QStringLiteral("⏮"));
-    back->setToolTip(tr("Previous operation"));
+    back->setToolTip(tr("Previous operation (Up: straight to its start)"));
     playButton_ = new QToolButton(this);
     playButton_->setText(QStringLiteral("▶"));
-    playButton_->setToolTip(tr("Play / pause"));
+    playButton_->setToolTip(tr("Play / pause (Space)"));
     auto* forward = new QToolButton(this);
     forward->setText(QStringLiteral("⏭"));
-    forward->setToolTip(tr("Next operation"));
+    forward->setToolTip(tr("Next operation (Down: straight to its start)"));
     speedCombo_ = new QComboBox(this);
     for (const double speed : {0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 100.0, 500.0}) {
         speedCombo_->addItem(tr("%1×").arg(speed), speed);
@@ -396,11 +406,11 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
                                "at 10 m/min)"));
     auto* stepBack = new QToolButton(this);
     stepBack->setText(QStringLiteral("|◀"));
-    stepBack->setToolTip(tr("Previous move"));
+    stepBack->setToolTip(tr("Previous move (Left)"));
     stepBack->setAutoRepeat(true);
     auto* stepForward = new QToolButton(this);
     stepForward->setText(QStringLiteral("▶|"));
-    stepForward->setToolTip(tr("Next move"));
+    stepForward->setToolTip(tr("Next move (Right)"));
     stepForward->setAutoRepeat(true);
     connect(stepBack, &QToolButton::clicked, this, [this] { stepMove(-1); });
     connect(stepForward, &QToolButton::clicked, this, [this] { stepMove(1); });
@@ -410,7 +420,23 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     playRow->addWidget(stepForward);
     playRow->addWidget(forward);
     playRow->addWidget(speedCombo_, 1);
+    // Pausing at each collision, so finding one needs no scrubbing (kept between sessions).
+    stopOnCollision_ = new QCheckBox(tr("Stop on collision"), this);
+    stopOnCollision_->setObjectName(QStringLiteral("simulationStopOnCollision"));
+    stopOnCollision_->setToolTip(tr("Pause playback at each move where the simulation found a "
+                                    "collision, with the collision named; play goes on to the "
+                                    "next one"));
+    stopOnCollision_->setChecked(
+        QSettings().value(QStringLiteral("simulationStopOnCollision"), false).toBool());
+    connect(stopOnCollision_, &QCheckBox::toggled, this,
+            [](bool on) { QSettings().setValue(QStringLiteral("simulationStopOnCollision"), on); });
+    playRow->addWidget(stopOnCollision_);
     layout->addLayout(playRow);
+    stopLabel_ = new QLabel(this);
+    stopLabel_->setWordWrap(true);
+    stopLabel_->setStyleSheet(QStringLiteral("color: rgb(200, 40, 40);"));
+    stopLabel_->hide();
+    layout->addWidget(stopLabel_);
 
     auto* options = new QHBoxLayout;
     showTool_ = new QCheckBox(tr("Tool"), this);
@@ -605,6 +631,66 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
         updatePreviewBusy();
     });
     rebuildControls();
+    // The playback keys work wherever the focus is in the window (the 3D view, the panel).
+    qApp->installEventFilter(this);
+}
+
+bool SimulationPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() != QEvent::KeyPress || !sim_ || !dockShown_ || suppressed_ || simRunning_ ||
+        !isVisible()) {
+        return QWidget::eventFilter(watched, event);
+    }
+    auto* key = static_cast<QKeyEvent*>(event);
+    if (key->modifiers() & ~Qt::KeypadModifier) {
+        return QWidget::eventFilter(watched, event);
+    }
+    // Only in the main window and this panel (its dock may float), and not where the keys
+    // already mean something: text, lists and menus anywhere, and outside this panel also combo
+    // boxes and sliders (the panel's own operation, speed and move controls take the keys).
+    auto* target = qobject_cast<QWidget*>(watched);
+    if (!target || (target->window() != window() && target->window() != view_->window())) {
+        return QWidget::eventFilter(watched, event);
+    }
+    const bool inPanel = isAncestorOf(target) || target == this;
+    for (QWidget* w = target; w; w = w->parentWidget()) {
+        if (qobject_cast<QLineEdit*>(w) || qobject_cast<QAbstractSpinBox*>(w) ||
+            qobject_cast<QTextEdit*>(w) || qobject_cast<QPlainTextEdit*>(w) ||
+            qobject_cast<QAbstractItemView*>(w) || qobject_cast<QMenu*>(w) ||
+            (!inPanel && (qobject_cast<QComboBox*>(w) || qobject_cast<QAbstractSlider*>(w)))) {
+            return QWidget::eventFilter(watched, event);
+        }
+    }
+    switch (key->key()) {
+    case Qt::Key_Space:
+        if (!key->isAutoRepeat()) {
+            togglePlay();
+        }
+        return true;
+    case Qt::Key_Left:
+        stepMove(-1);
+        return true;
+    case Qt::Key_Right:
+        stepMove(1);
+        return true;
+    case Qt::Key_Up:
+    case Qt::Key_Down:
+        // Down the operation list (as the project tree lists them) to the next operation's start
+        // (the last one's end), up to the previous one's start (the first one's), playing on if
+        // playing.
+        if (!key->isAutoRepeat()) {
+            const int op = std::max(0, opCombo_->currentIndex());
+            const int to = key->key() == Qt::Key_Down ? op + 1 : op - 1;
+            if (to >= 0 && to < opCombo_->count()) {
+                opCombo_->setCurrentIndex(to);
+                slider_->setValue(0);
+            } else {
+                slider_->setValue(to < 0 ? 0 : static_cast<int>(movesOf(op)));
+            }
+        }
+        return true;
+    default:
+        return QWidget::eventFilter(watched, event);
+    }
 }
 
 SimulationPanel::~SimulationPanel() {
@@ -989,6 +1075,27 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
     }
     progress_->setValue(1000);
     collisions_->clear();
+    clearStop();
+    stops_.clear();
+    passedStop_.reset();
+    // Where Stop on collision pauses: after the move that collides, or at the operation's first
+    // move for a collision in the machine's moves before it. Collisions at one place share a stop.
+    const auto addStop = [&](std::size_t op, const auto& c, QListWidgetItem* item) {
+        if (op >= startTimes_.size()) {
+            return;
+        }
+        const auto& times = startTimes_[op];
+        const std::size_t move = c.during.empty() ? std::min(c.firstMove + 1, times.size() - 1) : 0;
+        const int row = collisions_->row(item);
+        for (CollisionStop& s : stops_) {
+            if (s.op == static_cast<int>(op) && s.move == move) {
+                s.names.push_back(item->text());
+                s.rows.push_back(row);
+                return;
+            }
+        }
+        stops_.push_back({static_cast<int>(op), move, times[move], {item->text()}, {row}});
+    };
     for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
         const auto& op = sim_->operations[i];
         for (const auto& c : op.collisions) {
@@ -1006,6 +1113,7 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
             item->setData(Qt::UserRole, static_cast<int>(i));
             item->setData(Qt::UserRole + 1, static_cast<qulonglong>(c.firstMove));
             item->setForeground(QColor(200, 40, 40));
+            addStop(i, c, item);
         }
         for (const auto& c : op.machineCollisions) {
             auto* item = new QListWidgetItem(
@@ -1022,6 +1130,7 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
             item->setData(Qt::UserRole, static_cast<int>(i));
             item->setData(Qt::UserRole + 1, static_cast<qulonglong>(c.firstMove));
             item->setForeground(QColor(200, 110, 0));
+            addStop(i, c, item);
         }
         for (const auto& c : op.fixtureCollisions) {
             auto* item = new QListWidgetItem(
@@ -1038,6 +1147,7 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
             item->setData(Qt::UserRole, static_cast<int>(i));
             item->setData(Qt::UserRole + 1, static_cast<qulonglong>(c.firstMove));
             item->setForeground(QColor(200, 40, 40));
+            addStop(i, c, item);
         }
         if (!op.error.empty()) {
             auto* item = new QListWidgetItem(
@@ -1048,6 +1158,9 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
             item->setData(Qt::UserRole + 1, 0);
         }
     }
+    std::sort(stops_.begin(), stops_.end(), [](const CollisionStop& a, const CollisionStop& b) {
+        return std::tie(a.op, a.time, a.move) < std::tie(b.op, b.time, b.move);
+    });
     rebuildControls();
     showFinal();
     if (startAt_) {
@@ -1144,6 +1257,8 @@ void SimulationPanel::operationChanged(int index) {
     if (!sim_ || index < 0) {
         return;
     }
+    clearStop();
+    passedStop_.reset();
     const QSignalBlocker block(slider_);
     slider_->setRange(0, static_cast<int>(movesOf(index)));
     slider_->setValue(playTimer_->isActive() ? 0 : static_cast<int>(movesOf(index)));
@@ -1153,6 +1268,8 @@ void SimulationPanel::operationChanged(int index) {
 }
 
 void SimulationPanel::sliderChanged(int /*value*/) {
+    clearStop();
+    passedStop_.reset();
     syncPlayTime();
     updateMoveLabel();
     requestFrame();
@@ -1565,6 +1682,28 @@ void SimulationPanel::togglePlay() {
         slider_->setValue(0);
     }
     syncPlayTime();
+    // Playing on from the collision stop playback paused at, or from after a colliding move (a
+    // collision picked in the list), passes that stop. From an operation's start, a collision in
+    // the moves before it still stops playback.
+    const int atOp = opCombo_->currentIndex();
+    const auto atMove = static_cast<std::size_t>(std::max(0, slider_->value()));
+    const auto here = [&](std::size_t k) {
+        return k < stops_.size() && stops_[k].op == atOp && stops_[k].move == atMove;
+    };
+    if (!passedStop_ || !here(*passedStop_)) {
+        passedStop_.reset();
+        for (std::size_t k = 0; k < stops_.size(); ++k) {
+            if (here(k) && atMove > 0) {
+                passedStop_ = k;
+                break;
+            }
+        }
+    }
+    if (passedStop_) {
+        playTime_ = stops_[*passedStop_].time;
+        playAt_ = {atOp, atMove, 0.0};
+    }
+    clearStop();
     playClock_.start();
     playTimer_->start();
     playButton_->setText(QStringLiteral("⏸"));
@@ -1622,26 +1761,42 @@ void SimulationPanel::playTick() {
     const double dt = std::min(static_cast<double>(playClock_.restart()) / 1000.0, 0.05);
     double t = playTime_ + dt * speedCombo_->currentData().toDouble();
     int op = std::max(0, opCombo_->currentIndex());
+    const int fromOp = op;
+    const double fromTime = playTime_;
+    bool end = false;
     while (t >= durationOf(op)) {
         if (op + 1 >= static_cast<int>(sim_->operations.size())) {
-            // The end: show the final state.
-            playTimer_->stop();
-            playButton_->setText(QStringLiteral("▶"));
-            {
-                const QSignalBlocker block(slider_);
-                slider_->setValue(static_cast<int>(movesOf(op)));
-            }
-            syncPlayTime();
-            updateMoveLabel();
-            requestFrame();
-            return;
+            end = true;
+            t = durationOf(op);
+            break;
         }
         t -= durationOf(op);
         ++op;
+    }
+    if (stopOnCollision_->isChecked()) {
+        if (const auto stop = nextStop(fromOp, fromTime, op, t)) {
+            pauseAtStop(*stop);
+            return;
+        }
+    }
+    if (op != fromOp) {
         const QSignalBlocker blockCombo(opCombo_);
         const QSignalBlocker blockSlider(slider_);
         opCombo_->setCurrentIndex(op);
         slider_->setRange(0, static_cast<int>(movesOf(op)));
+    }
+    if (end) {
+        // The end: show the final state.
+        playTimer_->stop();
+        playButton_->setText(QStringLiteral("▶"));
+        {
+            const QSignalBlocker block(slider_);
+            slider_->setValue(static_cast<int>(movesOf(op)));
+        }
+        syncPlayTime();
+        updateMoveLabel();
+        requestFrame();
+        return;
     }
     playTime_ = t;
     playAt_ = positionAt(op, t);
@@ -1651,6 +1806,58 @@ void SimulationPanel::playTick() {
     }
     updateMoveLabel();
     requestFrame(playAt_); // the frame shows the tool and the stock together
+}
+
+std::optional<std::size_t> SimulationPanel::nextStop(int op0, double t0, int op1, double t1) const {
+    // Playing on from a stop passes it and every stop before it in playback order, those at
+    // the same time included (after moves that take no time).
+    for (std::size_t k = passedStop_ ? *passedStop_ + 1 : 0; k < stops_.size(); ++k) {
+        const CollisionStop& s = stops_[k];
+        if (std::tie(s.op, s.time) >= std::tie(op0, t0) &&
+            std::tie(s.op, s.time) <= std::tie(op1, t1)) {
+            return k;
+        }
+    }
+    return std::nullopt;
+}
+
+void SimulationPanel::pauseAtStop(std::size_t index) {
+    const CollisionStop& s = stops_[index];
+    playTimer_->stop();
+    playButton_->setText(QStringLiteral("▶"));
+    {
+        const QSignalBlocker blockCombo(opCombo_);
+        const QSignalBlocker blockSlider(slider_);
+        opCombo_->setCurrentIndex(s.op);
+        slider_->setRange(0, static_cast<int>(movesOf(s.op)));
+        slider_->setValue(static_cast<int>(s.move));
+    }
+    playTime_ = s.time;
+    playAt_ = {s.op, s.move, 0.0};
+    passedStop_ = index;
+    updateMoveLabel();
+    requestFrame();
+    {
+        const QSignalBlocker block(collisions_);
+        collisions_->clearSelection();
+        // Every collision of the stop, though the list takes one row at a time from the user.
+        for (const int row : s.rows) {
+            collisions_->selectionModel()->select(collisions_->model()->index(row, 0),
+                                                  QItemSelectionModel::Select);
+        }
+        if (QListWidgetItem* item = collisions_->item(s.rows.front())) {
+            collisions_->scrollToItem(item);
+        }
+    }
+    stopLabel_->setText(tr("Stopped at a collision: %1").arg(s.names.join(QStringLiteral("; "))));
+    stopLabel_->show();
+}
+
+void SimulationPanel::clearStop() {
+    if (stopLabel_) {
+        stopLabel_->clear();
+        stopLabel_->hide();
+    }
 }
 
 void SimulationPanel::setDockShown(bool shown) {
@@ -2178,6 +2385,9 @@ void SimulationPanel::closeSimulation() {
     sim_.reset();
     cached_.reset();
     collisions_->clear();
+    stops_.clear();
+    passedStop_.reset();
+    clearStop();
     stats_->clear();
     progress_->setValue(0);
     view_->setSimulation(std::nullopt);
