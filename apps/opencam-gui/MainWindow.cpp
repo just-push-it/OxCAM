@@ -565,12 +565,23 @@ void MainWindow::createActions() {
 
     const QString editCategory = tr("Edit");
     QMenu* edit = menuBar()->addMenu(tr("&Edit"));
-    undo_ =
-        command("edit.undo", editCategory, tr("Undo"),
-                edit->addAction(tr("&Undo"), QKeySequence::Undo, this, [this] { doc_->undo(); }));
-    redo_ =
-        command("edit.redo", editCategory, tr("Redo"),
-                edit->addAction(tr("&Redo"), QKeySequence::Redo, this, [this] { doc_->redo(); }));
+    undo_ = command("edit.undo", editCategory, tr("Undo"),
+                    edit->addAction(tr("&Undo"), QKeySequence::Undo, this, [this] {
+                        // Placing a setup: the placement's own steps.
+                        if (placing_) {
+                            placing_->undo();
+                        } else {
+                            doc_->undo();
+                        }
+                    }));
+    redo_ = command("edit.redo", editCategory, tr("Redo"),
+                    edit->addAction(tr("&Redo"), QKeySequence::Redo, this, [this] {
+                        if (placing_) {
+                            placing_->redo();
+                        } else {
+                            doc_->redo();
+                        }
+                    }));
     edit->addSeparator();
     deleteAction_ = command(
         "edit.delete", editCategory, tr("Delete"),
@@ -1137,6 +1148,7 @@ void MainWindow::refresh() {
     redo_->setEnabled(doc_->canRedo() && !simulationMode_ && !placing_);
     redo_->setText(doc_->canRedo() ? tr("&Redo %1").arg(QString::fromStdString(doc_->redoLabel()))
                                    : tr("&Redo"));
+    updatePlacementUndo(); // placing: its own steps
     updateTitle();
 }
 
@@ -2450,11 +2462,21 @@ SetupPlacementPanel* MainWindow::startPlacement(std::optional<Uuid> setupId) {
     for (QAction* a : editActions_) {
         a->setEnabled(false);
     }
-    undo_->setEnabled(false);
-    redo_->setEnabled(false);
+    connect(placing_, &SetupPlacementPanel::historyChanged, this, &MainWindow::updatePlacementUndo);
+    updatePlacementUndo();
     connect(placing_, &SetupPlacementPanel::finished, this, &MainWindow::endPlacement,
             Qt::QueuedConnection);
     return placing_;
+}
+
+void MainWindow::updatePlacementUndo() {
+    if (!placing_) {
+        return;
+    }
+    undo_->setEnabled(placing_->canUndo());
+    undo_->setText(tr("&Undo placement change"));
+    redo_->setEnabled(placing_->canRedo());
+    redo_->setText(tr("&Redo placement change"));
 }
 
 void MainWindow::endPlacement(bool apply) {

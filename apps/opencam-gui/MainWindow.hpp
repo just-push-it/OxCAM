@@ -100,6 +100,8 @@ private:
     SetupPlacementPanel* startPlacement(std::optional<Uuid> setupId);
     /// Ends placeOnMachine: `apply` commits the placement; the properties and the view come back.
     void endPlacement(bool apply);
+    /// Undo and Redo while placing: the placement panel's own steps.
+    void updatePlacementUndo();
     /// The dialog of setUpWorkholding, not yet shown (nullptr when the setup cannot have one): it
     /// deletes itself when closed, and OK commits what it holds.
     WorkholdingSetupDialog* workholdingDialog(std::optional<Uuid> setupId);

@@ -48,7 +48,8 @@
 //                                   --place-on <x,y,z> that machine-zero point of the machine,
 //                                   --place-box <k> the stock box's point k, x + 3 y + 9 z,
 //                                   --place-drag drags the handle: 33 deg, 10 mm along X,
-//                                   --place-mouse-drag <ring|arrow> drags it with the mouse),
+//                                   --place-mouse-drag <ring|arrow> drags it with the mouse,
+//                                   --place-undo then Edit > Undo and Redo),
 //                                   print, save the window, exit
 //   --set-choice <key>=<value>      with --select-operation: choose it in that parameter's list
 //                                   (or in a list by its object name; by value or by text)
@@ -1834,6 +1835,10 @@ int main(int argc, char** argv) {
                        "the handle with the mouse."),
         QStringLiteral("ring|arrow"));
     parser.addOption(placeMouseDrag);
+    const QCommandLineOption placeUndo(
+        QStringLiteral("place-undo"),
+        QStringLiteral("With --screenshot-placement, after the drag, Edit > Undo, then Redo."));
+    parser.addOption(placeUndo);
     const QCommandLineOption selectOperation(
         QStringLiteral("select-operation"),
         QStringLiteral("With --smoke-test, select operation <n> (0-based) of the first setup."),
@@ -3966,6 +3971,26 @@ int main(int argc, char** argv) {
                         if (parser.isSet(placeDrag)) {
                             std::printf("drag: %s\n",
                                         SetupPlacementPanelProbe(*placing).dragHandle().c_str());
+                        }
+                        if (parser.isSet(placeUndo)) {
+                            const auto* undo = window.commands().find(QStringLiteral("edit.undo"));
+                            const auto* redo = window.commands().find(QStringLiteral("edit.redo"));
+                            SetupPlacementPanelProbe probe(*placing);
+                            const std::string dragged = probe.turnAndShift();
+                            const bool canUndo = undo && undo->action->isEnabled();
+                            if (canUndo) {
+                                undo->action->trigger();
+                            }
+                            const std::string undone = probe.turnAndShift();
+                            const bool canRedo = redo && redo->action->isEnabled();
+                            if (canRedo) {
+                                redo->action->trigger();
+                            }
+                            std::printf("undo: dragged %s; undone (%s) %s; redone (%s) %s\n",
+                                        dragged.c_str(), canUndo ? "enabled" : "disabled",
+                                        undone.c_str(), canRedo ? "enabled" : "disabled",
+                                        probe.turnAndShift().c_str());
+                            std::fflush(stdout);
                         }
                         std::printf("placement: %s\n",
                                     SetupPlacementPanelProbe(*placing).statusText().c_str());

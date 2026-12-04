@@ -57,9 +57,18 @@ public:
     /// The placement as edited; unset = none of its own (the default placement).
     const std::optional<document::SetupPlacement>& placement() const noexcept { return placement_; }
 
+    /// The panel's own undo history (until Done or Cancel): each change to the placement (a
+    /// click, a field, a drag) is a step.
+    bool canUndo() const noexcept { return !undo_.empty(); }
+    bool canRedo() const noexcept { return !redo_.empty(); }
+    void undo();
+    void redo();
+
 signals:
     /// Done (`apply`: keep the placement) or Cancel.
     void finished(bool apply);
+    /// canUndo or canRedo changed.
+    void historyChanged();
 
 private:
     /// Poses the setup's workholding and puts its bodies after the others.
@@ -118,6 +127,12 @@ private:
     bool fitted_ = false;
     bool loading_ = false;
     bool pickingWork_ = false;
+    /// Undo history: the placements before (undo_) and after (redo_) the one shown; `shown_` is
+    /// the placement last shown, to tell a change.
+    std::vector<std::optional<document::SetupPlacement>> undo_;
+    std::vector<std::optional<document::SetupPlacement>> redo_;
+    std::optional<document::SetupPlacement> shown_;
+    bool restoring_ = false;
     /// The placement when the handle's drag started.
     std::optional<document::SetupPlacement> dragStart_;
     bool framedOnce_ = false; ///< The view was framed (first on everything).
