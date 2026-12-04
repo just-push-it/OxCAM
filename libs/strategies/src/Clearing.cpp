@@ -228,9 +228,9 @@ double engagementAngle(double width, double radius) {
 }
 
 double clearingCell(double toolRadius) {
-    // Capped: the tool's centre keeps half a cell off the area's edge and the wall passes a
-    // cell and a half inside it, so a wall keeps the allowance plus up to that; a 1/2" tool
-    // on a 0.2 mm grid left 0.3 mm more than asked.
+    // Capped: the tool's centre keeps a cell inside the area's edge, where the wall passes run,
+    // so a wall keeps the allowance plus a cell; a 1/2" tool on a 0.2 mm grid left 0.3 mm more
+    // than asked.
     return std::clamp(toolRadius / 32.0, 0.03, 0.15);
 }
 
@@ -258,9 +258,12 @@ LevelLinks::LevelLinks(const LevelClearing& in, const CellGrid& material, const 
                                      geom2d::offset(in.forbidden, ctx.heights.feedClearance, clip),
                                      clip),
                     true, ctx.chordTolerance);
+    // Hops keep a cell off the forbidden area as well: the walls the levels above left stand a
+    // cell past the allowance (the line the pass along the walls runs on), and a hop straight
+    // past a corner of the part came within it and rapided through the film there (#72).
     hopArea_ = geom2d::subtract(
         geom2d::unite(geom2d::offset(whole, 4.0 * ctx.chordTolerance, clip), in.travel, clip),
-        in.overhead, clip);
+        geom2d::unite(in.overhead, geom2d::offset(in.forbidden, cell, clip), clip), clip);
 }
 
 bool LevelLinks::standingWithin(const Vec2& p, double d) const {
