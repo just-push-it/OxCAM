@@ -533,8 +533,9 @@ void WorkholdingWizard::buildSteps() {
         mount = tr("Click the back of the chuck");
         mountHelp = tr("The face it mounts by: on a lathe's spindle, on a mill's table, fixture "
                        "plate or zero-point receiver, or on a 4th axis's faceplate. A setup can "
-                       "snap it onto the machine, which also turns it out of the face it is "
-                       "snapped to. Skip to use the centre of its back.");
+                       "snap it onto the machine; on a mill that also turns it out of the face "
+                       "it is snapped to, when the face is square to a WCS axis (otherwise set "
+                       "\"Chuck faces\" on the setup page). Skip to use the centre of its back.");
     }
     steps_.push_back({Ask::Face, Slot::Mount, mount, mountHelp, true});
     steps_.push_back({Ask::Finish, Slot::None, tr("Name it and try it"),

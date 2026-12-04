@@ -91,8 +91,8 @@ None: an axis permutation is the case where the transformed box is exact.
   collisions, a bar 2 mm off the A axis gets the "2.000 mm off the A axis" warning, and the same
   chuck standing on the table (+Z) gets none.
 
-The GUI check `--check-workholding-up` (`tests/gui`) sets the setup page's "Chuck faces" on a
-4th-axis project and checks the pose and the jaw labels follow it.
+The GUI check `--workholding-axis-test` (`tests/gui`, ctest `gui.workholding_axis`) sets the
+setup page's "Chuck faces" on a 4th-axis project and checks the pose and the jaw labels follow it.
 
 ## Known limitations
 
