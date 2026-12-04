@@ -75,6 +75,20 @@ add_test(NAME gui.simulation_trail
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_sim_trail.png
             --sim-position 1:90 --sim-paths trail:40)
+# Between operations (DL-0099): just after the facing, its tool on its way up to the tool change
+# position; then the pocket's tool coming down to the pocket's start (6.06 s of moves).
+add_test(NAME gui.simulation_between_up
+    COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --sim-position 1:0 --sim-between 0.05
+            --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_between_up.png)
+set_tests_properties(gui.simulation_between_up PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "between: [0-9.]+ s of moves, tip [-0-9. ]+, last tool")
+add_test(NAME gui.simulation_between_down
+    COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --sim-position 1:0 --sim-between 5.95
+            --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_between_down.png)
+set_tests_properties(gui.simulation_between_down PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "between: [0-9.]+ s of moves, tip [-0-9. ]+, next tool")
 # A new project while simulating leaves simulation mode.
 add_test(NAME gui.simulation_new_project
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
@@ -475,7 +489,7 @@ add_test(NAME gui.workholding_setup
             --screenshot-window ${PROJECT_BINARY_DIR}/workholding_setup.png)
 set_tests_properties(gui.workholding_setup PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "workholding setup test: all ok")
-# A chuck on a 4-axis mill's faceplate (DL-0099): the setup's "Chuck faces" turns it along A.
+# A chuck on a 4-axis mill's faceplate (DL-0100): the setup's "Chuck faces" turns it along A.
 add_test(NAME gui.workholding_axis
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding_axis
             --workholding-folder ${OCAM_FIXTURE_DIR}

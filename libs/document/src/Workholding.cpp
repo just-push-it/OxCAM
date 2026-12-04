@@ -2162,7 +2162,7 @@ double gripLength(const Document& doc, const SetupWorkholding& sw, const StockHo
     return sw.gripDepth.value_or(held ? held->gripDepth : 0.0);
 }
 
-/// Why a chuck on a rotary axis (DL-0099) does not turn the stock about its own axis: its axis
+/// Why a chuck on a rotary axis (DL-0100) does not turn the stock about its own axis: its axis
 /// lies along the innermost rotary axis carrying the work, but off that axis's line, as the
 /// setup's placement puts it on the machine. Empty otherwise (no rotary axis carries the work, or
 /// the chuck's axis lies across it: a chuck standing on a 4th axis machine's table).
@@ -2220,7 +2220,7 @@ std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& s
     if (machine && machine->isLathe()) {
         sw.up = Vec3::UnitZ();
     }
-    // The workholding's frame (DL-0099): its up along Z. Exact for the six axes it may lie on.
+    // The workholding's frame (DL-0100): its up along Z. Exact for the six axes it may lie on.
     Transform3 toWcs = Transform3::Identity();
     toWcs.linear() = holdingFrame(sw.up);
     geom3d::Aabb3 bounds;

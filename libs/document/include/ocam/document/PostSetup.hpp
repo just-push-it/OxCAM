@@ -69,7 +69,7 @@ Setup withPlacedWorkholding(const Document& doc, const Setup& setup);
 /// The project frame at machine zero (project -> model frame) for a placement.
 Transform3 projectOnMachine(const Setup& setup, const SetupPlacement& placement);
 
-/// The setup's workholding up (SetupWorkholding::up, DL-0099) when it sits on a machine face whose
+/// The setup's workholding up (SetupWorkholding::up, DL-0100) when it sits on a machine face whose
 /// outward normal is `normal` (model frame at machine zero), the work placed by `placement`: the
 /// normal turned into the WCS and snapped to its nearest axis. Worked out when the face is picked,
 /// as the WCS axes are. Nullopt when the normal is more than kUpSnapDegrees from every WCS axis.

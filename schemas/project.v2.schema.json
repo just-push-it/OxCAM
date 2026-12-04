@@ -220,7 +220,7 @@
         "jaws": { "enum": ["stock", "opening"] },
         "opening": { "type": "number", "minimum": 0 },
         "grip_depth": { "type": "number", "minimum": 0 },
-        "up": { "description": "The workholding's up (out of it, towards the stock) along this WCS axis (absent: +z). Along x: a chuck on a 4th axis's faceplate (DL-0099).", "enum": ["+x", "-x", "+y", "-y", "+z", "-z"] },
+        "up": { "description": "The workholding's up (out of it, towards the stock) along this WCS axis (absent: +z). Along x: a chuck on a 4th axis's faceplate (DL-0100).", "enum": ["+x", "-x", "+y", "-y", "+z", "-z"] },
         "rotation": { "description": "Degrees about 'up'.", "enum": [0, 90, 180, 270] },
         "shift": { "type": "number" },
         "holding": { "type": "string" },

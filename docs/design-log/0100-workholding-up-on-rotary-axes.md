@@ -1,4 +1,4 @@
-# DL-0099: Workholding standing along any WCS axis (a chuck on a 4th axis)
+# DL-0100: Workholding standing along any WCS axis (a chuck on a 4th axis)
 
 - **Status:** implemented
 - **Module:** libs/document (`SetupWorkholding::up`, `holdingFrame`, `snappedWcsAxis`,

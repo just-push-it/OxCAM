@@ -2423,7 +2423,7 @@ SetupPlacementDialog* MainWindow::placementDialog(std::optional<Uuid> setupId) {
         changeProject("Place setup on machine", [&](document::Project& p) {
             if (document::Setup* s = p.findSetup(id)) {
                 s->placement = placement;
-                // Turned out of the face it was placed on (DL-0099).
+                // Turned out of the face it was placed on (DL-0100).
                 if (up && s->workholding) {
                     s->workholding->up = *up;
                 }

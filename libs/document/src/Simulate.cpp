@@ -1018,6 +1018,161 @@ SimulationOptions sourceOptions(const SimulationOptions& options) {
     return out;
 }
 
+namespace {
+
+/// The tool number of a setup's operation; -1 without a tool.
+int toolNumberOf(const Project& project, const Setup& setup, const Uuid& operationId) {
+    for (const Operation& op : setup.operations) {
+        if (op.id == operationId && op.toolId) {
+            if (const tooling::Tool* tool = project.tools.findTool(*op.toolId)) {
+                return tool->number;
+            }
+        }
+    }
+    return -1;
+}
+
+/// Where a simulated mill operation's tool tip `tip` puts the machine's axes, at rotary `q`.
+std::optional<machine::AxisPosition> millAxes(const machine::MachineModel& model,
+                                              const OperationSimulation& os,
+                                              const machine::IndexAngles& q, const Vec3& tip) {
+    if (!os.mount || !os.tool) {
+        return std::nullopt;
+    }
+    return machine::positionFor(model, q, os.mount->carrier, os.mount->wcs * tip,
+                                sim::gaugeLength(*os.tool));
+}
+
+/// Where a simulated mill operation leaves the machine: at its toolpath's last position.
+std::optional<machine::AxisPosition> millEnd(const machine::MachineModel& model,
+                                             const OperationSimulation& os) {
+    if (!os.error.empty() || os.toolpath.moves.empty() ||
+        os.rotary.angles.size() != os.toolpath.moves.size()) {
+        return std::nullopt;
+    }
+    Vec3 end = os.toolpath.start;
+    for (const toolpath::Move& m : os.toolpath.moves) {
+        if (m.kind != toolpath::MoveKind::Dwell) {
+            end = m.end;
+        }
+    }
+    return millAxes(model, os, os.rotary.angles.back(), end);
+}
+
+/// The tool tips of `motion`'s steps [from, to) as rapids (WCS, with their tool axes), for
+/// checking the tool against the stock and the fixtures; `kinds` gets each move's step.
+toolpath::Toolpath millLinkPath(const machine::MachineModel& model,
+                                const machine::MillMotion& motion, const machine::WorkMount& work,
+                                std::size_t from, std::size_t to, double gauge,
+                                std::vector<machine::LinkStep::Kind>& kinds) {
+    constexpr double kStep = 1.0;   // [mm]
+    constexpr double kAngle = 0.01; // [rad]
+    toolpath::Toolpath path;
+    machine::AxisPosition at = from == 0 ? motion.start : motion.steps[from - 1].to;
+    path.start = machine::toolPoseAt(model, at, work.carrier, work.wcs, gauge).tip;
+    for (std::size_t k = from; k < to; ++k) {
+        const machine::MillStep& s = motion.steps[k];
+        const double travel = (s.to.linear - at.linear).norm();
+        const double turn =
+            std::max({std::abs(s.to.rotary.a - at.rotary.a), std::abs(s.to.rotary.b - at.rotary.b),
+                      std::abs(s.to.rotary.c - at.rotary.c)});
+        if (travel < 1e-9 && turn < 1e-12) {
+            continue; // standing still: the tool change itself
+        }
+        const int n =
+            std::max(1, static_cast<int>(std::min(
+                            1e5, std::max(std::ceil(travel / kStep), std::ceil(turn / kAngle)))));
+        for (int i = 1; i <= n; ++i) {
+            const machine::ToolPose pose =
+                machine::toolPoseAt(model, machine::lerpAxes(at, s.to, static_cast<double>(i) / n),
+                                    work.carrier, work.wcs, gauge);
+            toolpath::Move m;
+            m.kind = toolpath::MoveKind::Rapid;
+            m.feedClass = toolpath::FeedClass::Rapid;
+            m.end = pose.tip;
+            m.axis = pose.axis;
+            path.moves.push_back(m);
+            kinds.push_back(s.kind);
+        }
+        at = s.to;
+    }
+    return path;
+}
+
+/// The moves of a mill from where operation `before` (null: the program's start) left the
+/// machine to `os`'s start (DL-0099), and their collisions against the machine, the fixtures and
+/// `stock` (the stock before `os`).
+void simulateMillLink(const machine::Machine& machine, const machine::MachineModel& model,
+                      OperationSimulation& os, const OperationSimulation* before, int toolBefore,
+                      int toolAfter, const sim::Stock& stock, const geom3d::Mesh& part,
+                      const geom3d::Aabb3& stockBounds,
+                      const std::vector<sim::FixtureBody>& fixtures, CancelToken& cancel) {
+    if (!os.mount || !os.tool || os.toolpath.moves.empty()) {
+        return;
+    }
+    machine::MillLinkInput input;
+    const auto start = millAxes(model, os, os.rotary.start, os.toolpath.start);
+    if (!start) {
+        return;
+    }
+    input.start = *start;
+    if (before && before->tool) {
+        input.from = millEnd(model, *before);
+        input.gaugeBefore = sim::gaugeLength(*before->tool);
+    }
+    input.toolBefore = toolBefore;
+    input.toolAfter = toolAfter;
+    input.gaugeAfter = sim::gaugeLength(*os.tool);
+    input.indexed = machine.hasRotary();
+    machine::MillMotion motion = machine::millMotion(machine, input);
+    const sim::ToolShape* old = input.from ? before->tool.get() : nullptr;
+
+    std::vector<sim::MachineCollision> hits = sim::checkMachineMotion(
+        machine, motion, *os.mount, part, stockBounds, fixtures, old, *os.tool, {}, &cancel);
+    os.machineCollisions.insert(os.machineCollisions.begin(), hits.begin(), hits.end());
+
+    // The tool against the stock and the fixtures, each tool for its steps.
+    const std::size_t split = std::min(motion.toolFrom, motion.steps.size());
+    std::vector<sim::Collision> touches;
+    std::vector<sim::FixtureCollision> fixtureTouches;
+    auto check = [&](const sim::ToolShape& tool, double gauge, std::size_t from, std::size_t to) {
+        std::vector<machine::LinkStep::Kind> kinds;
+        const toolpath::Toolpath path =
+            millLinkPath(model, motion, *os.mount, from, to, gauge, kinds);
+        if (path.moves.empty()) {
+            return;
+        }
+        auto during = [&](std::size_t move) {
+            return std::string(machine::toString(kinds[std::min(move, kinds.size() - 1)]));
+        };
+        sim::Stock copy = stock;
+        for (sim::Collision c : sim::simulateToolpath(copy, tool, path, {}, &cancel).collisions) {
+            c.during = during(c.firstMove);
+            c.firstMove = 0;
+            c.lastMove = 0;
+            touches.push_back(std::move(c));
+        }
+        if (!fixtures.empty()) {
+            for (sim::FixtureCollision c : sim::checkFixtures(path, fixtures, tool, {}, &cancel)) {
+                c.during = during(c.firstMove);
+                c.firstMove = 0;
+                c.lastMove = 0;
+                fixtureTouches.push_back(std::move(c));
+            }
+        }
+    };
+    if (old && split > 0) {
+        check(*old, motion.gaugeBefore, 0, split);
+    }
+    check(*os.tool, motion.gaugeAfter, split, motion.steps.size());
+    os.collisions.insert(os.collisions.begin(), touches.begin(), touches.end());
+    os.fixtureCollisions.insert(os.fixtureCollisions.begin(), fixtureTouches.begin(),
+                                fixtureTouches.end());
+    os.millMotion = std::move(motion);
+}
+
+} // namespace
+
 SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
                               const SimulationOptions& options, CancelToken& cancel,
                               ProgressSink& allProgress) {
@@ -1226,6 +1381,7 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
                 tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;
             os.tool =
                 std::make_shared<const sim::ToolShape>(sim::ToolShape::fromTool(*tool, holder));
+            const sim::Stock stockBefore = current;
             sim::Stock stock = current;
             sim::SimulateOptions simOptions;
             if (tool->type == tooling::ToolType::Probe) {
@@ -1260,6 +1416,19 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
                 os.fixtureCollisions =
                     sim::checkFixtures(os.toolpath, fixtures, *os.tool, {}, &cancel);
             }
+            // How the machine got here from the operation before (DL-0099).
+            const OperationSimulation* before = nullptr;
+            int toolBefore = -1;
+            for (std::size_t k = out.operations.size(); k-- > 0;) {
+                const OperationSimulation& prev = out.operations[k];
+                if (prev.error.empty() && prev.tool && !prev.toolpath.moves.empty()) {
+                    before = &prev;
+                    toolBefore = toolNumberOf(project, *setup, prev.operationId);
+                    break;
+                }
+            }
+            simulateMillLink(machine, model, os, before, toolBefore, tool->number, stockBefore,
+                             out.part, bounds, fixtures, cancel);
         } catch (const OperationCancelled&) {
             throw;
         } catch (const Error& e) {

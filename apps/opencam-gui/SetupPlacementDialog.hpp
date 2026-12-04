@@ -7,7 +7,7 @@
 // face, or the point clicked) and makes the axis carrying that part carry the work; clicking the
 // work first picks the point of it that goes there (the WCS origin otherwise). Offsets and
 // rotations are typed on top of the snap. With the work placed by its workholding's mount, the
-// flat face clicked also says which way the workholding stands (DL-0099): out of the face, as a
+// flat face clicked also says which way the workholding stands (DL-0100): out of the face, as a
 // chuck bolted to a 4th axis's faceplate faces along the A axis.
 
 #pragma once

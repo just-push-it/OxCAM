@@ -10,6 +10,7 @@
 #include "ocam/document/Document.hpp"
 
 #include <ocam/geom3d/Bvh.hpp>
+#include <ocam/machine/Link.hpp>
 #include <ocam/sim/Compare.hpp>
 #include <ocam/sim/FixtureCheck.hpp>
 #include <ocam/sim/Lathe.hpp>
@@ -86,6 +87,12 @@ struct OperationSimulation {
     std::optional<machine::WorkMount> mount;
     /// A lathe with a layout (DL-0067): which station cuts and how the machine got there.
     std::optional<machine::LatheMotion> latheMotion;
+    /// A mill (DL-0099): how the machine got to the toolpath's start from where the operation
+    /// before it left it (machine::operationLink): the tool change, the Z return, the index and
+    /// the approach. Its collisions are in `collisions`, `machineCollisions` and
+    /// `fixtureCollisions` with their `during` set. Unset where the machine is not simulated
+    /// (no `mount`).
+    std::optional<machine::MillMotion> millMotion;
     std::string error; ///< Set when the operation could not be generated or simulated.
     /// Turning: the axisymmetric stock after this operation and the insert outline used (lathe
     /// plane u = Z, v = radius, relative to the programmed point), with the insert's thickness

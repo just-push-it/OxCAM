@@ -471,7 +471,7 @@ TEST_CASE("setups with a workholding: validation and project round-trip",
     const Project back = projectFromJson(doc);
     CHECK(back == p);
     CHECK(dumpJson(toJson(back)) == dumpJson(doc));
-    // On a 4th axis's faceplate (DL-0099): its up along WCS -X.
+    // On a 4th axis's faceplate (DL-0100): its up along WCS -X.
     Project sideways = p;
     sideways.setups[0].workholding->up = -Vec3::UnitX();
     CHECK(sideways.validate().empty());

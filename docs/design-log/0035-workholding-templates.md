@@ -223,7 +223,7 @@ Nothing in a chuck or collet is particular to the lathe: on a mill it stands on 
 fixture plate or a zero-point receiver (its mount, the back of the chuck, snaps onto the machine
 as a vise's does), and holds the stock standing up along WCS Z, the axis the mill's spindle works
 along; on a 4th axis's faceplate it faces along the A axis instead, the bar lying along WCS X,
-and turns with it (DL-0099: a workholding stands along any WCS axis). The wizard says so, and names the axis datum "Chuck axis" ("Collet axis"; templates of
+and turns with it (DL-0100: a workholding stands along any WCS axis). The wizard says so, and names the axis datum "Chuck axis" ("Collet axis"; templates of
 earlier versions keep "Spindle axis", which holdings name). A collet chuck needs no set of
 collets: it grips stock from its smallest diameter to its largest (`minDiameter`,
 `maxDiameter`: an ER40 chuck, 3 to 26 mm, with whichever collet fits), and the collet in the
@@ -332,7 +332,7 @@ None.
 - **No tool holder on the lathe.** Turning clearance checks the insert outline only; the
   holder's shank behind it is not modelled yet.
 - **Along a WCS axis.** A holding stands along one WCS axis (WCS Z by default; any of the six,
-  DL-0099) and turns the stock about it only (0, 90, 180, 270 degrees); stock tilted in a fixture
+  DL-0100) and turns the stock about it only (0, 90, 180, 270 degrees); stock tilted in a fixture
   is a setup of its own.
 - **Box stock.** Holdings use the stock's bounding box in the WCS (a cylinder's bounds for round
   stock; a chuck grips its width along the setup's direction as the diameter); V-blocks are not

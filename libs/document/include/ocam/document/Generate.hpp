@@ -122,7 +122,7 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // largest, and toolpaths keep clear of it where it then stands; 32: in soft jaws, a lathe's stock
 // carried over from an earlier setup is gripped over the depth bored, not the grip length; 33:
 // multi-axis and wrapped toolpaths that reach the fixtures or workholding are refused, no longer
-// passed with a warning (DL-0099)
+// passed with a warning (DL-0100)
 inline constexpr int kToolpathRevision = 33;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,

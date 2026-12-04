@@ -849,7 +849,7 @@ std::vector<std::string> Project::validate() const {
             if (w->rotation != 0 && w->rotation != 90 && w->rotation != 180 && w->rotation != 270) {
                 issues.push_back(label + ": the workholding turns by 0, 90, 180 or 270 degrees");
             }
-            // Up along one of the WCS axes (DL-0099): a unit vector with one component of 1.
+            // Up along one of the WCS axes (DL-0100): a unit vector with one component of 1.
             if (std::abs(w->up.cwiseAbs().maxCoeff() - 1.0) > 1e-9 ||
                 std::abs(w->up.cwiseAbs().sum() - 1.0) > 1e-9) {
                 issues.push_back(label + ": the workholding's up must lie along a WCS axis");

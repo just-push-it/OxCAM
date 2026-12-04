@@ -259,7 +259,7 @@ struct WorkholdingPose {
     std::string refusal;
 };
 
-/// The holding frame of a workholding whose up lies along `up` in the WCS (DL-0099): its Z along
+/// The holding frame of a workholding whose up lies along `up` in the WCS (DL-0100): its Z along
 /// `up`, its X along WCS X (along WCS Y when `up` lies along X), as a rotation holding frame ->
 /// WCS. A setup's `rotation` turns the stock about its Z from its X. Identity for +Z. Throws
 /// Error(InvalidArgument) when `up` is not one of the WCS axes.
@@ -271,7 +271,7 @@ std::optional<Vec3> snappedWcsAxis(const Vec3& direction);
 
 /// Places a template around a stock with these bounds (WCS): the holding's members close on the
 /// stock (or to the typed opening), the stock sits where the holding puts it, and the template
-/// follows. The workholding's up lies along `placement.up` (DL-0099): what is said below of WCS Z
+/// follows. The workholding's up lies along `placement.up` (DL-0100): what is said below of WCS Z
 /// (the stock's bottom, the jaw tops, a chuck's axis) is along it; JawPlacement::stopZ is measured
 /// along it. Throws Error(InvalidArgument) with a user-facing message when a member would travel
 /// outside its range, the holding's datums do not make sense (jaw faces with no gap between

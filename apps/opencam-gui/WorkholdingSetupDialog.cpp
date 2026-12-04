@@ -756,7 +756,7 @@ void WorkholdingSetupDialog::fillPlacement() {
     }
     const HoldingKind kind = holding ? holding->kind : HoldingKind::Jaws;
     const bool chuck = kind == HoldingKind::Chuck;
-    // Which way it stands in the WCS (DL-0099): on a mill, up on the table or sideways on a
+    // Which way it stands in the WCS (DL-0100): on a mill, up on the table or sideways on a
     // rotary axis's faceplate. A lathe's stands on its spindle axis.
     const machine::Machine* machine = document::findMachineFor(p, s);
     const bool lathe = machine && machine->isLathe();

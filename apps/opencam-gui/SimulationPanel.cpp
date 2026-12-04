@@ -977,6 +977,9 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
                 first += step.duration;
             }
         }
+        if (op.millMotion) {
+            first += op.millMotion->duration();
+        }
         std::vector<double> times{first};
         for (std::size_t k = 0; k < durations.size(); ++k) {
             times.push_back(times.back() + durations[k]);
@@ -989,13 +992,16 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
     for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
         const auto& op = sim_->operations[i];
         for (const auto& c : op.collisions) {
+            const QString kind = QString::fromUtf8(
+                sim::toString(c.kind).data(), static_cast<qsizetype>(sim::toString(c.kind).size()));
             auto* item = new QListWidgetItem(
-                tr("%1: %2 collision, moves %3–%4")
-                    .arg(QString::fromStdString(op.name),
-                         QString::fromUtf8(sim::toString(c.kind).data(),
-                                           static_cast<qsizetype>(sim::toString(c.kind).size())))
-                    .arg(c.firstMove + 1)
-                    .arg(c.lastMove + 1),
+                c.during.empty() ? tr("%1: %2 collision, moves %3–%4")
+                                       .arg(QString::fromStdString(op.name), kind)
+                                       .arg(c.firstMove + 1)
+                                       .arg(c.lastMove + 1)
+                                 : tr("%1: %2 collision, in %3 before its first move")
+                                       .arg(QString::fromStdString(op.name), kind,
+                                            QString::fromStdString(c.during)),
                 collisions_);
             item->setData(Qt::UserRole, static_cast<int>(i));
             item->setData(Qt::UserRole + 1, static_cast<qulonglong>(c.firstMove));
@@ -1018,13 +1024,17 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
             item->setForeground(QColor(200, 110, 0));
         }
         for (const auto& c : op.fixtureCollisions) {
-            auto* item = new QListWidgetItem(tr("%1: %2 hits %3, moves %4–%5")
-                                                 .arg(QString::fromStdString(op.name),
-                                                      QString::fromStdString(c.toolPart),
-                                                      QString::fromStdString(c.body))
-                                                 .arg(c.firstMove + 1)
-                                                 .arg(c.lastMove + 1),
-                                             collisions_);
+            auto* item = new QListWidgetItem(
+                c.during.empty()
+                    ? tr("%1: %2 hits %3, moves %4–%5")
+                          .arg(QString::fromStdString(op.name), QString::fromStdString(c.toolPart),
+                               QString::fromStdString(c.body))
+                          .arg(c.firstMove + 1)
+                          .arg(c.lastMove + 1)
+                    : tr("%1: %2 hits %3, in %4 before its first move")
+                          .arg(QString::fromStdString(op.name), QString::fromStdString(c.toolPart),
+                               QString::fromStdString(c.body), QString::fromStdString(c.during)),
+                collisions_);
             item->setData(Qt::UserRole, static_cast<int>(i));
             item->setData(Qt::UserRole + 1, static_cast<qulonglong>(c.firstMove));
             item->setForeground(QColor(200, 40, 40));
@@ -1201,6 +1211,39 @@ double SimulationPanel::betweenDuration(int op) const {
                : 0.0;
 }
 
+std::optional<machine::AxisPosition> SimulationPanel::millBetween(const Position& at,
+                                                                  bool* oldTool) const {
+    if (!sim_ || at.between < 0.0 || at.op < 0 ||
+        at.op >= static_cast<int>(sim_->operations.size()) || machineModel_.empty()) {
+        return std::nullopt;
+    }
+    const auto& op = sim_->operations[static_cast<std::size_t>(at.op)];
+    if (!op.millMotion || !op.mount) {
+        return std::nullopt;
+    }
+    std::size_t step = 0;
+    const machine::AxisPosition position = op.millMotion->at(at.between, &step);
+    if (oldTool) {
+        *oldTool = step < op.millMotion->toolFrom;
+    }
+    return position;
+}
+
+std::shared_ptr<const sim::ToolShape> SimulationPanel::toolAt(const Position& at) const {
+    const auto& op = sim_->operations[static_cast<std::size_t>(at.op)];
+    bool oldTool = false;
+    if (millBetween(at, &oldTool) && oldTool) {
+        // The operation before it that the machine comes from (as the simulation found it).
+        for (int k = at.op - 1; k >= 0; --k) {
+            const auto& before = sim_->operations[static_cast<std::size_t>(k)];
+            if (before.error.empty() && before.tool && !before.toolpath.moves.empty()) {
+                return before.tool;
+            }
+        }
+    }
+    return op.tool;
+}
+
 std::optional<SimulationPanel::MachineAt> SimulationPanel::latheMachineAt(const Position& at,
                                                                           QString* axes) const {
     const auto& op = sim_->operations[static_cast<std::size_t>(at.op)];
@@ -1310,19 +1353,22 @@ std::optional<SimulationPanel::MachineAt> SimulationPanel::machineAt(const Posit
     if (angles.size() != op.toolpath.moves.size() || !op.mount) {
         return std::nullopt;
     }
-    // Rotary positions between the move's ends, the tip where the tool is.
-    const machine::IndexAngles before = at.move == 0 || angles.empty()
-                                            ? op.rotary.start
-                                            : angles[std::min(at.move, angles.size()) - 1];
-    const machine::IndexAngles after = at.move < angles.size() ? angles[at.move] : before;
-    const double t = at.fraction;
-    const machine::IndexAngles q{before.a + (after.a - before.a) * t,
-                                 before.b + (after.b - before.b) * t,
-                                 before.c + (after.c - before.c) * t};
-    const Vec3 tip = toolPose(at).first;
-    const double gauge = op.tool ? sim::gaugeLength(*op.tool) : 0.0;
-    const auto position =
-        machine::positionFor(machineModel_, q, op.mount->carrier, op.mount->wcs * tip, gauge);
+    std::optional<machine::AxisPosition> position = millBetween(at, nullptr);
+    if (!position) {
+        // Rotary positions between the move's ends, the tip where the tool is.
+        const machine::IndexAngles before = at.move == 0 || angles.empty()
+                                                ? op.rotary.start
+                                                : angles[std::min(at.move, angles.size()) - 1];
+        const machine::IndexAngles after = at.move < angles.size() ? angles[at.move] : before;
+        const double t = at.fraction;
+        const machine::IndexAngles q{before.a + (after.a - before.a) * t,
+                                     before.b + (after.b - before.b) * t,
+                                     before.c + (after.c - before.c) * t};
+        const Vec3 tip = toolPose(at).first;
+        const double gauge = op.tool ? sim::gaugeLength(*op.tool) : 0.0;
+        position =
+            machine::positionFor(machineModel_, q, op.mount->carrier, op.mount->wcs * tip, gauge);
+    }
     if (!position) {
         return std::nullopt;
     }
@@ -1400,8 +1446,16 @@ void SimulationPanel::rebuildPartList() {
 
 std::pair<Vec3, Vec3> SimulationPanel::toolPose(const Position& at) const {
     const auto index = static_cast<std::size_t>(at.op);
-    return view::toolPoseAt(sim_->operations[index], startTips_[index],
-                            view::SimPosition{at.op, at.move, at.fraction});
+    const auto& op = sim_->operations[index];
+    bool oldTool = false;
+    if (const auto position = millBetween(at, &oldTool)) {
+        // A mill on its way from the operation before (DL-0099).
+        const machine::ToolPose pose =
+            machine::toolPoseAt(machineModel_, *position, op.mount->carrier, op.mount->wcs,
+                                oldTool ? op.millMotion->gaugeBefore : op.millMotion->gaugeAfter);
+        return {pose.tip, pose.axis};
+    }
+    return view::toolPoseAt(op, startTips_[index], view::SimPosition{at.op, at.move, at.fraction});
 }
 
 SimulationPanel::PathsShown SimulationPanel::pathsShown() const {
@@ -1411,7 +1465,7 @@ SimulationPanel::PathsShown SimulationPanel::pathsShown() const {
 std::shared_ptr<const toolpath::Toolpath> SimulationPanel::trailAt(const Position& at) const {
     if (!sim_ || at.op < 0 || at.op >= static_cast<int>(sim_->operations.size()) ||
         at.op >= static_cast<int>(startLengths_.size()) || at.between >= 0.0) {
-        return nullptr; // a lathe's machine between operations: the tool has come along none
+        return nullptr; // the machine between operations: the tool has come along none
     }
     const auto index = static_cast<std::size_t>(at.op);
     const toolpath::Toolpath& path = sim_->operations[index].toolpath;
@@ -1794,7 +1848,7 @@ void SimulationPanel::startFrame(Position target) {
                     const auto& op = sim->operations[static_cast<std::size_t>(target.op)];
                     if (showTool_->isChecked() && dockShown_) {
                         if (op.tool) {
-                            scene.tool = op.tool;
+                            scene.tool = toolAt(target);
                         } else if (!op.insert.isEmpty()) {
                             // Turning: the insert, kept alive (and its identity kept) by the
                             // simulation.

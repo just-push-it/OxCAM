@@ -2805,7 +2805,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             // Kept clear above, as the areas they sweep turning with the spindle.
         } else if (toolpath::isMultiAxis(tp) || isWrapped(op.type)) {
             // They cannot go around it: the tool is checked at every pose, tilted as the rotary
-            // axes turn the work and what holds it (a chuck on a 4th axis, DL-0099), and a
+            // axes turn the work and what holds it (a chuck on a 4th axis, DL-0100), and a
             // toolpath that reaches it within the clearance is refused.
             const tooling::Holder* holder =
                 tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;

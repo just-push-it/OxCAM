@@ -12,11 +12,14 @@
 
 #include <ocam/geom3d/Bvh.hpp>
 #include <ocam/geom3d/Convex.hpp>
+#include <ocam/machine/Link.hpp>
 #include <ocam/machine/Model.hpp>
+#include <ocam/machine/Turret.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -61,6 +64,21 @@ Transform3 translation(const Vec3& v) {
     return xf;
 }
 
+/// Checks the machine at one position of its axes; `during` names what it is doing between
+/// operations (empty for a toolpath's own moves).
+using PoseSink = std::function<void(std::size_t move, const machine::AxisPosition& position,
+                                    std::string_view during)>;
+
+/// The machine, the tool, the workpiece (WCS -> model frame at machine zero `wcsZero`, carried by
+/// `carrier`) and the fixtures at every position `poses` gives.
+std::vector<MachineCollision> checkPoses(const machine::Machine& machine,
+                                         const machine::MachineModel& model,
+                                         std::string_view carrier, const Transform3& wcsZero,
+                                         const geom3d::Mesh& partWcs, const geom3d::Aabb3& stockWcs,
+                                         const std::vector<FixtureBody>& fixturesWcs,
+                                         const ToolShape& tool, const MachineCheckOptions& options,
+                                         const std::function<void(const PoseSink&)>& poses);
+
 } // namespace
 
 double gaugeLength(const ToolShape& tool) {
@@ -102,11 +120,130 @@ checkMachine(const machine::Machine& machine, const toolpath::Toolpath& path,
     }
     const Transform3 mounted = machine::mountedWcs(machine, path, wcsInTable);
     const double gauge = gaugeLength(tool);
+    // The workpiece: WCS -> model frame at machine zero.
+    const Transform3 wcsZero =
+        translation(machine::tableCentre(model, mount.wcs.translation())) * mounted;
+    const std::string_view carrier = mount.carrier;
+
+    // Poses every `step` of tip travel or `angleStep` of rotary motion, at the ends of rapids
+    // and at the end of the toolpath.
+    return checkPoses(
+        machine, model, carrier, wcsZero, partWcs, stockWcs, fixturesWcs, tool, options,
+        [&](const PoseSink& checkAt) {
+            auto checkPose = [&](std::size_t move, const Vec3& tipWcs, const IndexAngles& q) {
+                if (const auto position =
+                        machine::positionFor(model, q, carrier, wcsZero * tipWcs, gauge)) {
+                    checkAt(move, *position, {});
+                }
+            };
+            Vec3 p = path.start;
+            IndexAngles q = track.start;
+            checkPose(0, p, q);
+            double since = 0.0;
+            IndexAngles checked = q;
+            for (std::size_t k = 0; k < n; ++k) {
+                if (cancel && (k & 255u) == 0) {
+                    cancel->throwIfCancelled();
+                }
+                const auto& m = path.moves[k];
+                if (m.kind == toolpath::MoveKind::Dwell) {
+                    continue;
+                }
+                const double travel = (m.end - p).norm();
+                const int steps =
+                    std::max(1, static_cast<int>(std::min(
+                                    1e5, std::max(std::ceil(travel / options.step),
+                                                  std::ceil(angleChange(q, track.angles[k]) /
+                                                            options.angleStep)))));
+                for (int s = 1; s <= steps; ++s) {
+                    const double t = static_cast<double>(s) / steps;
+                    const IndexAngles qs = lerp(q, track.angles[k], t);
+                    since += travel / steps;
+                    const bool last = k + 1 == n && s == steps;
+                    if (since >= options.step - 1e-9 ||
+                        angleChange(checked, qs) >= options.angleStep || last ||
+                        m.kind == toolpath::MoveKind::Rapid) {
+                        checkPose(k, p + (m.end - p) * t, qs);
+                        since = 0.0;
+                        checked = qs;
+                    }
+                }
+                p = m.end;
+                q = track.angles[k];
+            }
+        });
+}
+
+std::vector<MachineCollision>
+checkMachineMotion(const machine::Machine& machine, const machine::MillMotion& motion,
+                   const machine::WorkMount& work, const geom3d::Mesh& partWcs,
+                   const geom3d::Aabb3& stockWcs, const std::vector<FixtureBody>& fixturesWcs,
+                   const ToolShape* before, const ToolShape& after,
+                   const MachineCheckOptions& options, CancelToken* cancel) {
+    const bool parts = std::any_of(machine.model.parts.begin(), machine.model.parts.end(),
+                                   [](const machine::ModelPart& p) { return p.collides; });
+    if ((machine.components.empty() && !parts) || motion.steps.empty() || machine.isLathe()) {
+        return {};
+    }
+    const machine::MachineModel model = machine::effectiveModel(machine);
+    // Each step sampled every `step` of linear travel or `angleStep` of rotary motion, with the
+    // tool in the spindle then.
+    auto walk = [&](std::size_t from, std::size_t to) {
+        return [&, from, to](const PoseSink& checkAt) {
+            machine::AxisPosition at = from == 0 ? motion.start : motion.steps[from - 1].to;
+            if (from == 0) {
+                checkAt(0, at, machine::toString(motion.steps.front().kind));
+            }
+            for (std::size_t k = from; k < to; ++k) {
+                if (cancel) {
+                    cancel->throwIfCancelled();
+                }
+                const machine::MillStep& s = motion.steps[k];
+                const double travel = (s.to.linear - at.linear).norm();
+                const int n =
+                    std::max(1, static_cast<int>(std::min(
+                                    1e5, std::max(std::ceil(travel / options.step),
+                                                  std::ceil(angleChange(at.rotary, s.to.rotary) /
+                                                            options.angleStep)))));
+                for (int i = 1; i <= n; ++i) {
+                    checkAt(0, machine::lerpAxes(at, s.to, static_cast<double>(i) / n),
+                            machine::toString(s.kind));
+                }
+                at = s.to;
+            }
+        };
+    };
+    std::vector<MachineCollision> out;
+    const std::size_t split = std::min(motion.toolFrom, motion.steps.size());
+    if (before && split > 0) {
+        out = checkPoses(machine, model, work.carrier, work.wcs, partWcs, stockWcs, fixturesWcs,
+                         *before, options, walk(0, split));
+    }
+    if (split < motion.steps.size()) {
+        std::vector<MachineCollision> more =
+            checkPoses(machine, model, work.carrier, work.wcs, partWcs, stockWcs, fixturesWcs,
+                       after, options, walk(split, motion.steps.size()));
+        out.insert(out.end(), more.begin(), more.end());
+    }
+    return out;
+}
+
+namespace {
+
+std::vector<MachineCollision> checkPoses(const machine::Machine& machine,
+                                         const machine::MachineModel& model,
+                                         std::string_view carrier, const Transform3& wcsZero,
+                                         const geom3d::Mesh& partWcs, const geom3d::Aabb3& stockWcs,
+                                         const std::vector<FixtureBody>& fixturesWcs,
+                                         const ToolShape& tool, const MachineCheckOptions& options,
+                                         const std::function<void(const PoseSink&)>& poses) {
+    std::vector<MachineCollision> out;
+    const double gauge = gaugeLength(tool);
 
     // Bodies: 0 the base, 1 + i axis i, then the tool and the workpiece.
-    auto bodyOf = [&](std::string_view carrier) -> std::size_t {
+    auto bodyOf = [&](std::string_view axis) -> std::size_t {
         for (std::size_t i = 0; i < model.axes.size(); ++i) {
-            if (model.axes[i].name == carrier) {
+            if (model.axes[i].name == axis) {
                 return i + 1;
             }
         }
@@ -120,7 +257,7 @@ checkMachine(const machine::Machine& machine, const toolpath::Toolpath& path,
     }
     const std::size_t spindleBody = bodyOf(model.spindleCarrier);
     const std::size_t tableBody = bodyOf(machine::tableEnd(model));
-    const std::size_t carrierBody = bodyOf(mount.carrier);
+    const std::size_t carrierBody = bodyOf(carrier);
     parent[toolBody] = spindleBody;
     parent[workBody] = carrierBody;
     std::vector<bool> onSpindleChain(parent.size(), false);
@@ -189,9 +326,6 @@ checkMachine(const machine::Machine& machine, const toolpath::Toolpath& path,
         addTool("tool holder",
                 geom3d::Convex::cylinder(Vec3(0, 0, b.h0), Vec3::UnitZ(), b.radius, b.h1 - b.h0));
     }
-    // The workpiece: WCS -> model frame at machine zero.
-    const Transform3 wcsZero =
-        translation(machine::tableCentre(model, mount.wcs.translation())) * mounted;
     if (!partWcs.isEmpty()) {
         Collider col;
         col.name = "part";
@@ -261,29 +395,26 @@ checkMachine(const machine::Machine& machine, const toolpath::Toolpath& path,
     }
 
     auto record = [&](std::size_t move, const std::string& a, const std::string& b,
-                      const Contact& c, const Transform3& wcsToWorld) {
+                      const Contact& c, const Transform3& wcsToWorld, std::string_view during) {
         for (auto it = out.rbegin(); it != out.rend() && it->lastMove + 1 >= move; ++it) {
-            if (it->first == a && it->second == b) {
+            if (it->first == a && it->second == b && it->during == during) {
                 it->lastMove = std::max(it->lastMove, move);
                 it->distance = std::min(it->distance, c.distance);
                 return;
             }
         }
         if (out.size() < options.maxCollisions) {
-            out.push_back({move, move, a, b, wcsToWorld.inverse() * c.point, c.distance});
+            out.push_back({move, move, a, b, wcsToWorld.inverse() * c.point, c.distance,
+                           std::string(during)});
         }
     };
 
     std::vector<Transform3> bodies(parent.size(), Transform3::Identity());
     std::vector<std::optional<geom3d::Convex>> moved(colliders.size());
     std::vector<geom3d::Aabb3> boxes(colliders.size());
-    auto checkPose = [&](std::size_t move, const Vec3& tipWcs, const IndexAngles& q) {
-        const auto position =
-            machine::positionFor(model, q, mount.carrier, wcsZero * tipWcs, gauge);
-        if (!position) {
-            return;
-        }
-        const machine::ModelPose pose = machine::poseAt(model, *position);
+    const PoseSink checkPose = [&](std::size_t move, const machine::AxisPosition& position,
+                                   std::string_view during) {
+        const machine::ModelPose pose = machine::poseAt(model, position);
         for (std::size_t i = 0; i < model.axes.size(); ++i) {
             bodies[i + 1] = pose.axes[i];
         }
@@ -323,47 +454,15 @@ checkMachine(const machine::Machine& machine, const toolpath::Toolpath& path,
                                  bodies[y.body] * y.placement, p.clearance);
             }
             if (hit) {
-                record(move, x.name, y.name, *hit, wcsToWorld);
+                record(move, x.name, y.name, *hit, wcsToWorld, during);
             }
         }
     };
 
-    // Poses every `step` of tip travel or `angleStep` of rotary motion, at the ends of rapids
-    // and at the end of the toolpath.
-    Vec3 p = path.start;
-    IndexAngles q = track.start;
-    checkPose(0, p, q);
-    double since = 0.0;
-    IndexAngles checked = q;
-    for (std::size_t k = 0; k < n; ++k) {
-        if (cancel && (k & 255u) == 0) {
-            cancel->throwIfCancelled();
-        }
-        const auto& m = path.moves[k];
-        if (m.kind == toolpath::MoveKind::Dwell) {
-            continue;
-        }
-        const double travel = (m.end - p).norm();
-        const int steps = std::max(
-            1, static_cast<int>(std::min(
-                   1e5, std::max(std::ceil(travel / options.step),
-                                 std::ceil(angleChange(q, track.angles[k]) / options.angleStep)))));
-        for (int s = 1; s <= steps; ++s) {
-            const double t = static_cast<double>(s) / steps;
-            const IndexAngles qs = lerp(q, track.angles[k], t);
-            since += travel / steps;
-            const bool last = k + 1 == n && s == steps;
-            if (since >= options.step - 1e-9 || angleChange(checked, qs) >= options.angleStep ||
-                last || m.kind == toolpath::MoveKind::Rapid) {
-                checkPose(k, p + (m.end - p) * t, qs);
-                since = 0.0;
-                checked = qs;
-            }
-        }
-        p = m.end;
-        q = track.angles[k];
-    }
+    poses(checkPose);
     return out;
 }
+
+} // namespace
 
 } // namespace ocam::sim

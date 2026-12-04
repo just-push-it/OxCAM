@@ -361,6 +361,16 @@ public:
     bool hasSimulation() const;
     /// Shows or hides a part of the simulated machine, as its check box in the list does.
     void setMachinePartShown(const std::string& name, bool shown);
+    /// Shows the operation chosen `seconds` into the machine's moves before its first one
+    /// (DL-0099), as playback passes it, and says what is there: the time those moves take, the
+    /// tool tip (WCS), whether the tool is the operation before it's and the machine's axes.
+    struct Between {
+        double duration = 0.0;
+        Vec3 tip = Vec3::Zero();
+        bool oldTool = false;
+        std::string axes;
+    };
+    Between showBetween(double seconds);
 
 private:
     SimulationPanel& d_;
