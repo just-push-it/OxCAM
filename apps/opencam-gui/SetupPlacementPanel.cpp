@@ -11,6 +11,7 @@
 #include <ocam/document/MachineImport.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Simulate.hpp>
+#include <ocam/document/Wcs.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/geom3d/Bvh.hpp>
@@ -19,9 +20,11 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <cmath>
 
@@ -41,6 +44,18 @@ constexpr std::uint32_t kStockColour = 0xE8D9B8;
 constexpr std::uint32_t kFixtureColour = 0x6B809E;
 
 using document::MountPoint;
+
+/// The axis of the round face of a mesh part at `point` (model frame at machine zero): only
+/// where the surface there runs along the axis (a cylinder's wall), not a flat face whose
+/// region runs into fillets.
+std::optional<geom3d::AxisLine> roundWallAt(const machine::ModelPart& part, const Vec3& point) {
+    const auto round = machine::axisAtPoint(part, point);
+    const auto n = machine::normalAtPoint(part, point);
+    if (!round || !n || std::abs(n->normalized().dot(round->direction.normalized())) > 0.1) {
+        return std::nullopt;
+    }
+    return round;
+}
 
 } // namespace
 
@@ -154,23 +169,70 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
     }
     mountPoint_->setToolTip(tr("The point of the work put where you click on the machine"));
     form->addRow(tr("Mounting point"), mountPoint_);
+    // A picked point: as the WCS origin's, a Pick button and what was picked.
+    pointRow_ = new QWidget;
+    auto* pointLayout = new QHBoxLayout(pointRow_);
+    pointLayout->setContentsMargins(0, 0, 0, 0);
+    pick_ = new QPushButton(tr("Pick"));
+    pick_->setObjectName(QStringLiteral("placementPick"));
+    pick_->setCheckable(true);
+    pick_->setToolTip(tr("Hides the machine: click a circular edge (its centre), a face (its "
+                         "centre) or a corner of the work"));
+    workPoint_ = new QLabel;
+    workPoint_->setWordWrap(true);
+    pointLayout->addWidget(pick_);
+    pointLayout->addWidget(workPoint_, 1);
+    form->addRow(tr("Point"), pointRow_);
+    // A box point: as the WCS origin's, the level and the 3 x 3 position seen from above, or a
+    // click on the box drawn around the work.
     boxRow_ = new QWidget;
     auto* boxLayout = new QHBoxLayout(boxRow_);
     boxLayout->setContentsMargins(0, 0, 0, 0);
-    const char* axes[] = {"X", "Y", "Z"};
-    for (std::size_t k = 0; k < 3; ++k) {
-        box_[k] = new QComboBox;
-        box_[k]->addItem(tr("%1 min").arg(QLatin1String(axes[k])), 0);
-        box_[k]->addItem(tr("%1 centre").arg(QLatin1String(axes[k])), 1);
-        box_[k]->addItem(tr("%1 max").arg(QLatin1String(axes[k])), 2);
-        box_[k]->setToolTip(tr("Along the WCS %1 axis").arg(QLatin1String(axes[k])));
-        boxLayout->addWidget(box_[k]);
-        connect(box_[k], &QComboBox::currentIndexChanged, this, &SetupPlacementPanel::fieldsEdited);
+    boxLevel_ = new QComboBox;
+    boxLevel_->addItem(tr("Top"), 2);
+    boxLevel_->addItem(tr("Middle"), 1);
+    boxLevel_->addItem(tr("Bottom"), 0);
+    connect(boxLevel_, &QComboBox::currentIndexChanged, this, [this] {
+        if (!loading_) {
+            const auto b = current().mountBox;
+            chooseBoxPoint({b[0], b[1], boxLevel_->currentData().toInt()});
+        }
+    });
+    auto* grid = new QGridLayout;
+    grid->setSpacing(2);
+    const char* arrows[3][3] = {{"↖", "↑", "↗"}, {"←", "•", "→"}, {"↙", "↓", "↘"}};
+    const char* yNames[3] = {QT_TR_NOOP("back"), "", QT_TR_NOOP("front")};
+    const char* xNames[3] = {QT_TR_NOOP("left"), "", QT_TR_NOOP("right")};
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) {
+            auto* b = new QToolButton;
+            b->setText(QString::fromUtf8(arrows[row][col]));
+            b->setFixedSize(28, 24);
+            b->setCheckable(true);
+            const int ix = col;     // 0 = WCS X min (left)
+            const int iy = 2 - row; // 2 = WCS Y max (back)
+            const QString where =
+                row == 1 && col == 1
+                    ? tr("centre")
+                    : QStringLiteral("%1 %2").arg(tr(yNames[row]), tr(xNames[col])).trimmed();
+            b->setToolTip(tr("The point at the %1 of the box, seen from above").arg(where));
+            connect(b, &QToolButton::clicked, this,
+                    [this, ix, iy] { chooseBoxPoint({ix, iy, current().mountBox[2]}); });
+            grid->addWidget(b, row, col);
+            boxGrid_[static_cast<std::size_t>(ix + 3 * iy)] = b;
+        }
     }
-    form->addRow(QString(), boxRow_);
-    workPoint_ = new QLabel;
-    workPoint_->setWordWrap(true);
-    form->addRow(QString(), workPoint_);
+    boxPick_ = new QPushButton(tr("Pick"));
+    boxPick_->setObjectName(QStringLiteral("placementBoxPick"));
+    boxPick_->setCheckable(true);
+    boxPick_->setToolTip(tr("Hides the machine and draws the box: click one of its points"));
+    boxLayout->addWidget(boxLevel_);
+    boxLayout->addLayout(grid);
+    boxLayout->addWidget(boxPick_);
+    boxLayout->addStretch(1);
+    form->addRow(tr("Box point"), boxRow_);
+    connect(pick_, &QPushButton::clicked, this, [this] { setPickingWork(!pickingWork_); });
+    connect(boxPick_, &QPushButton::clicked, this, [this] { setPickingWork(!pickingWork_); });
 
     auto lengths = [&](std::array<LengthSpinBox*, 3>& spins) {
         auto* row = new QHBoxLayout;
@@ -321,7 +383,10 @@ void SetupPlacementPanel::refresh() {
     for (std::size_t k = 0; k < 3; ++k) {
         offset_[k]->setMm(p.offset[static_cast<int>(k)]);
         rotation_[k]->setValue(p.rotation[static_cast<int>(k)]);
-        box_[k]->setCurrentIndex(std::clamp(p.mountBox[k], 0, 2));
+    }
+    boxLevel_->setCurrentIndex(std::max(0, boxLevel_->findData(std::clamp(p.mountBox[2], 0, 2))));
+    for (std::size_t k = 0; k < boxGrid_.size(); ++k) {
+        boxGrid_[k]->setChecked(static_cast<int>(k) == p.mountBox[0] + 3 * p.mountBox[1]);
     }
     // The default placement puts the project origin there: shown as the point it is.
     const MountPoint shown = !placement_ ? MountPoint::Picked : p.mountPoint;
@@ -329,7 +394,9 @@ void SetupPlacementPanel::refresh() {
     const bool onBox = shown == MountPoint::WorkholdingBox || shown == MountPoint::StockBox ||
                        shown == MountPoint::PartBox;
     boxRow_->setVisible(onBox);
-    workPoint_->setVisible(shown == MountPoint::Picked);
+    pointRow_->setVisible(shown == MountPoint::Picked);
+    pick_->setChecked(pickingWork_);
+    boxPick_->setChecked(pickingWork_);
     workPoint_->setText(!placement_              ? tr("The project origin")
                         : !p.workPointOn.empty() ? tr("On %1").arg(qs(p.workPointOn))
                         : p.workPoint            ? tr("Typed")
@@ -354,7 +421,6 @@ void SetupPlacementPanel::fieldsEdited() {
     for (std::size_t k = 0; k < 3; ++k) {
         p.offset[static_cast<int>(k)] = offset_[k]->mm();
         p.rotation[static_cast<int>(k)] = rotation_[k]->value();
-        p.mountBox[k] = box_[k]->currentData().toInt();
     }
     placement_ = p;
     refresh();
@@ -375,21 +441,106 @@ void SetupPlacementPanel::mountPointChosen() {
         p.workPointOn.clear();
     }
     placement_ = p;
+    // A point to pick, or a box point to see: on the work, the machine hidden.
+    pickingWork_ = chosen != MountPoint::WcsOrigin && chosen != MountPoint::WorkholdingDatum;
+    if (pickingWork_) {
+        note_->setText(chosen == MountPoint::Picked
+                           ? tr("Click the point of the work it is mounted by.")
+                           : tr("Click the point of the box it is mounted by, or choose it "
+                                "above."));
+        fitted_ = false; // frames the work
+    }
     refresh();
+}
+
+void SetupPlacementPanel::setPickingWork(bool on) {
+    if (pickingWork_ == on) {
+        refresh();
+        return;
+    }
+    pickingWork_ = on;
+    if (on) {
+        const MountPoint m = current().mountPoint;
+        note_->setText(m == MountPoint::Picked || !placement_
+                           ? tr("Click the point of the work it is mounted by.")
+                           : tr("Click the point of the box it is mounted by."));
+        fitted_ = false; // frames the work
+    } else {
+        note_->setText(tr("Click a face, an edge or a point of the machine to mount the work "
+                          "there."));
+    }
+    refresh();
+}
+
+void SetupPlacementPanel::chooseBoxPoint(const std::array<int, 3>& at) {
+    document::SetupPlacement p = current();
+    p.mountBox = at;
+    placement_ = p;
+    refresh();
+}
+
+std::vector<Vec3> SetupPlacementPanel::boxPoints() const {
+    if (!placement_) {
+        return {};
+    }
+    document::OriginFrom from;
+    switch (placement_->mountPoint) {
+    case MountPoint::WorkholdingBox:
+        from = document::OriginFrom::FixtureBox;
+        break;
+    case MountPoint::StockBox:
+        from = document::OriginFrom::StockBox;
+        break;
+    case MountPoint::PartBox:
+        from = document::OriginFrom::PartBox;
+        break;
+    default:
+        return {};
+    }
+    std::vector<Vec3> out;
+    try {
+        document::Setup s = setup_;
+        s.placement = placement_;
+        const geom3d::Aabb3 box = document::originBox(*doc_, s, from);
+        if (box.isEmpty()) {
+            return {};
+        }
+        const document::Frame f = setup_.wcs.normalized();
+        Mat3 axes;
+        axes << f.xAxis, f.yAxis(), f.zAxis;
+        const Transform3 toWcs = setup_.wcs.toParent().inverse();
+        for (int z = 0; z < 3; ++z) {
+            for (int y = 0; y < 3; ++y) {
+                for (int x = 0; x < 3; ++x) {
+                    const int at[3] = {x, y, z};
+                    Vec3 along;
+                    for (int k = 0; k < 3; ++k) {
+                        along[k] = at[k] == 0   ? box.min[k]
+                                   : at[k] == 2 ? box.max[k]
+                                                : 0.5 * (box.min[k] + box.max[k]);
+                    }
+                    out.push_back(toWcs * (axes * along));
+                }
+            }
+        }
+    } catch (const Error&) {
+        return {}; // the problem line says why
+    }
+    return out;
 }
 
 void SetupPlacementPanel::updateScene() {
     const document::Setup placed = placedSetup();
     const machine::WorkMount mount = document::workMount(placed, machine_);
     OcctView::MachineScene scene;
-    scene.parts = parts_;
     scene.solids = solids_;
     scene.pickable = true;
     for (std::size_t i = 0; i < parts_->size(); ++i) {
         const machine::ModelPart& p = (*parts_)[i];
         if (i < machineParts_) {
             scene.placements.push_back(p.placement());
-            scene.hidden.push_back(!p.shown);
+            // Picking on the work: the machine out of the way.
+            scene.hidden.push_back(!p.shown || pickingWork_);
         } else {
             scene.placements.push_back(mount.wcs);
             scene.hidden.push_back(i == stockPart_ && !showStock_->isChecked());
@@ -403,9 +554,48 @@ void SetupPlacementPanel::updateScene() {
             all.extend(geom3d::transformed(p.geometry->bounds(), scene.placements[i]));
         }
     }
+    // Picking a box point: the box drawn around the work, its 27 points as markers to click.
+    markers_ = pickingWork_ ? boxPoints() : std::vector<Vec3>{};
+    markerParts_ = parts_->size();
+    if (markers_.empty()) {
+        scene.parts = parts_;
+    } else {
+        auto shown = std::make_shared<std::vector<machine::ModelPart>>(*parts_);
+        const Vec3 lo = markers_.front();
+        const Vec3 hi = markers_.back();
+        const double half = std::clamp(0.025 * (hi - lo).norm(), 0.75, 6.0);
+        const std::array<int, 3> chosen = current().mountBox;
+        const int chosenIndex = chosen[0] + 3 * chosen[1] + 9 * chosen[2];
+        for (std::size_t k = 0; k < markers_.size(); ++k) {
+            machine::Component cube;
+            cube.shape = machine::Component::Shape::Box;
+            cube.min = markers_[k] - Vec3::Constant(half);
+            cube.max = markers_[k] + Vec3::Constant(half);
+            machine::ModelPart marker;
+            marker.name = ss(tr("a point of the box"));
+            marker.colour = 0x2E86DE;
+            marker.geometry = std::make_shared<const geom3d::Mesh>(machine::componentMesh(cube));
+            shown->push_back(std::move(marker));
+            scene.placements.push_back(mount.wcs);
+            scene.hidden.push_back(false);
+            scene.highlighted.push_back(static_cast<int>(k) == chosenIndex);
+        }
+        scene.parts = shown;
+        // The box's 12 edges: between corners differing along one axis.
+        auto corner = [&](int x, int y, int z) {
+            return mount.wcs * markers_[static_cast<std::size_t>(2 * x + 6 * y + 18 * z)];
+        };
+        for (int a = 0; a < 2; ++a) {
+            for (int b = 0; b < 2; ++b) {
+                scene.lines.push_back({corner(0, a, b), corner(1, a, b), false, 0x2E86DE});
+                scene.lines.push_back({corner(a, 0, b), corner(a, 1, b), false, 0x2E86DE});
+                scene.lines.push_back({corner(a, b, 0), corner(a, b, 1), false, 0x2E86DE});
+            }
+        }
+    }
     const double length = all.isEmpty() ? 400.0 : std::max(200.0, 0.6 * all.size().norm());
     for (const machine::ModelAxis& a : model_.axes) {
-        if (a.rotary() && a.direction.norm() > 1e-9) {
+        if (!pickingWork_ && a.rotary() && a.direction.norm() > 1e-9) {
             const Vec3 d = a.direction.normalized() * length;
             scene.lines.push_back({a.pivot - d, a.pivot + d, false});
         }
@@ -512,14 +702,30 @@ void SetupPlacementPanel::clickedMachine(
         } else {
             what = tr("a point of '%1'").arg(on);
         }
-    } else {
-        try {
-            p.target = machine::snapOnPart(model_, part, point, machine::Snap::FaceCentre);
-            what = tr("the centre of a face of '%1'").arg(on);
-        } catch (const Error&) {
-            p.target = machine::snapOnPart(model_, part, point, machine::Snap::Point);
-            what = tr("a point of '%1'").arg(on);
+    } else if (const auto round = roundWallAt(part, point)) {
+        // A mesh (a part imported from STL): a round face, seated across its axis at the point
+        // of the axis nearest the click.
+        Vec3 axis = round->direction.normalized();
+        if (axis.dot(up) < 0.0) {
+            axis = -axis;
         }
+        p.target = round->point + (point - round->point).dot(axis) * axis;
+        normal = axis;
+        what = tr("the axis of a round face of '%1'").arg(on);
+    } else if (const auto face = machine::faceAtPoint(part, point)) {
+        // A mesh's flat face: its centre, or where the rotary axis turning it meets it.
+        const Vec3 n = face->normal.normalized();
+        std::string axisName;
+        const auto line = machine::rotaryLineOf(model_, part.carrier, &axisName);
+        const bool acrossAxis = line && std::abs(line->direction.normalized().dot(n)) > 1.0 - 1e-3;
+        p.target = acrossAxis ? machine::snapOnPart(model_, part, point, machine::Snap::AxisOnFace)
+                              : face->centre;
+        normal = n;
+        what = acrossAxis ? tr("the %1 axis on a face of '%2'").arg(qs(axisName), on)
+                          : tr("the centre of a face of '%1'").arg(on);
+    } else {
+        p.target = machine::snapOnPart(model_, part, point, machine::Snap::Point);
+        what = tr("a point of '%1'").arg(on);
     }
     p.carrier = part.carrier;
     p.targetOn = ss(what);
@@ -535,10 +741,28 @@ void SetupPlacementPanel::clickedMachine(
 }
 
 void SetupPlacementPanel::clicked(int index, double x, double y, double z) {
-    if (index < 0 || index >= static_cast<int>(parts_->size())) {
+    if (index < 0) {
         return;
     }
     const std::size_t i = static_cast<std::size_t>(index);
+    if (i >= markerParts_ && i - markerParts_ < markers_.size()) {
+        // A point of the box.
+        const int k = static_cast<int>(i - markerParts_);
+        exactPick_.reset();
+        pickingWork_ = false;
+        note_->setText(tr("Click a face, an edge or a point of the machine to mount the work "
+                          "there."));
+        chooseBoxPoint({k % 3, (k / 3) % 3, k / 9});
+        return;
+    }
+    if (i >= parts_->size()) {
+        return;
+    }
+    if (pickingWork_ && i >= machineParts_ && !markers_.empty()) {
+        exactPick_.reset();
+        note_->setText(tr("Click one of the points drawn on the box."));
+        return;
+    }
     const machine::ModelPart& part = (*parts_)[i];
     const Vec3 point(x, y, z);
     // The exact geometry under the click, for bodies drawn as B-rep (their own coordinates).
@@ -565,9 +789,20 @@ void SetupPlacementPanel::clicked(int index, double x, double y, double z) {
                     : machine::snapOnPart(model_, inWcs, atWcs, machine::Snap::Point);
             p.workPoint = setup_.wcs.toParent() * chosen;
             p.mountPoint = MountPoint::Picked;
-            p.workPointOn = ss(exact ? tr("the centre of a face of %1").arg(qs(part.name))
-                                     : tr("a point of %1").arg(qs(part.name)));
+            using Kind = cad::SubShapeGeometry::Kind;
+            const QString of = qs(part.name);
+            p.workPointOn =
+                ss(!exact                        ? tr("a point of %1").arg(of)
+                   : exact->kind == Kind::Point  ? tr("a corner of %1").arg(of)
+                   : exact->kind == Kind::Circle ? tr("the centre of a circle of %1").arg(of)
+                   : exact->kind == Kind::Line   ? tr("the middle of an edge of %1").arg(of)
+                   : exact->kind == Kind::Plane  ? tr("the centre of a face of %1").arg(of)
+                   : exact->hasAxis()            ? tr("a point on the axis of %1").arg(of)
+                                                 : tr("a point of %1").arg(of));
             placement_ = p;
+            if (pickingWork_) {
+                pickingWork_ = false; // the machine back, to mount it
+            }
             note_->setText(tr("Mounting point: %1. Click where it goes on the machine.")
                                .arg(qs(p.workPointOn)));
         }

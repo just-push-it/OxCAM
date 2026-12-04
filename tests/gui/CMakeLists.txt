@@ -732,6 +732,15 @@ add_test(NAME gui.setup_placement_pick
             --place-work 40,0,-40 --place-on 0,-190,0)
 set_tests_properties(gui.setup_placement_pick PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "WCS origin is at \\(-40[.0]*, 0[.0]*, 40[.0]* mm\\), carried by the C axis[.]\nin the properties' place: yes, done: placed")
+# Mounted by a point of the stock's box: the machine hidden, the box's 27 points drawn, the one
+# clicked (the top front right corner) chosen, the machine back to mount it.
+add_test(NAME gui.setup_placement_box
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+            --smoke-test ${OCAM_FIXTURE_DIR}/plate32_machine_project.ocam
+            --screenshot-placement ${PROJECT_BINARY_DIR}/setup_placement_box.png
+            --place-box 20)
+set_tests_properties(gui.setup_placement_box PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "box pick: machine hidden: yes, 27 points drawn, chosen \\(2, 0, 2\\), machine back: yes")
 # On the STEP part's exact geometry: the rim's cylinder, radius exactly the table's.
 set_tests_properties(gui.machine_axis_pick PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "round face of 'rotary table' \\(radius 210\\.00 mm\\): pivot \\(0\\.0, 0\\.0, -25\\.0\\), direction \\(0\\.0, 0\\.0, 1\\.0\\)")

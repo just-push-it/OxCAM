@@ -300,6 +300,10 @@ public:
     /// frame at machine zero; a work point in the WCS.
     std::string clickMachine(const Vec3& pointAtZero);
     std::string clickWork(const Vec3& pointWcs);
+    /// Chooses the stock box as the mounting point, clicks the box's point `k` (x + 3 y + 9 z)
+    /// drawn in the view and says whether the machine was hidden, how many points were drawn
+    /// and the box point chosen.
+    std::string pickStockBoxPoint(int k);
     /// What the panel shows it is mounted on, the problem line, and where the WCS origin is on
     /// the machine (machine zero) with the axis carrying it, which the panel does not show.
     std::string statusText() const;

@@ -7,8 +7,9 @@
 // mounts the work there: on a face, its centre; on a circle or arc, its centre; on a vertex or an
 // edge, that point. The work is seated on what was clicked: its up (its workholding's, else the
 // WCS Z) out of the face, the circle's plane or the face the point lies on, and the axis carrying
-// that part carries it. A click on the work picks the mounting point. Offsets and rotations are
-// typed on top, the rotation relative to the seat.
+// that part carries it. Picking the mounting point hides the machine: a click on the work picks a
+// point of it, or a click on one of the points drawn on the chosen box picks that point. Offsets
+// and rotations are typed on top, the rotation relative to the seat.
 
 #pragma once
 
@@ -28,6 +29,8 @@ class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
+class QPushButton;
+class QToolButton;
 class QWidget;
 
 namespace ocam::gui {
@@ -65,6 +68,13 @@ private:
     void fieldsEdited();
     void mountPointChosen();
     void clicked(int index, double x, double y, double z);
+    /// Picking the mounting point on the work (the machine hidden), or mounting on the machine.
+    void setPickingWork(bool on);
+    /// The chosen box's 27 points (min, centre, max per WCS axis; index x + 3 y + 9 z), WCS;
+    /// empty when the mounting point is not a box point or the box cannot be found.
+    std::vector<Vec3> boxPoints() const;
+    /// Sets the box point (per WCS axis 0 min, 1 centre, 2 max).
+    void chooseBoxPoint(const std::array<int, 3>& at);
     /// A click on the machine part `index` (exact geometry `exact` when it has it).
     void clickedMachine(std::size_t index, const Vec3& point,
                         const std::optional<cad::SubShapeGeometry>& exact,
@@ -104,6 +114,10 @@ private:
     std::size_t stockPart_ = 0; ///< Index of the stock among parts_ (== size when none).
     bool fitted_ = false;
     bool loading_ = false;
+    bool pickingWork_ = false;
+    /// Index of the first box point marker in the shown parts (after parts_); its 27 points.
+    std::size_t markerParts_ = 0;
+    std::vector<Vec3> markers_;
 
     OcctView* view_ = nullptr;
     QLabel* note_ = nullptr;
@@ -112,9 +126,13 @@ private:
     QLabel* problem_ = nullptr;
     QCheckBox* showStock_ = nullptr;
     QComboBox* mountPoint_ = nullptr;
-    QWidget* boxRow_ = nullptr;
-    std::array<QComboBox*, 3> box_{};
+    QWidget* pointRow_ = nullptr;
+    QPushButton* pick_ = nullptr;
     QLabel* workPoint_ = nullptr;
+    QWidget* boxRow_ = nullptr;
+    QComboBox* boxLevel_ = nullptr;
+    std::array<QToolButton*, 9> boxGrid_{};
+    QPushButton* boxPick_ = nullptr;
     std::array<LengthSpinBox*, 3> offset_{};
     std::array<QDoubleSpinBox*, 3> rotation_{};
 };
