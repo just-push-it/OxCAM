@@ -75,6 +75,20 @@ add_test(NAME gui.simulation_trail
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_sim_trail.png
             --sim-position 1:90 --sim-paths trail:40)
+# Between operations (DL-0099): just after the facing, its tool on its way up to the tool change
+# position; then the pocket's tool coming down to the pocket's start (6.06 s of moves).
+add_test(NAME gui.simulation_between_up
+    COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --sim-position 1:0 --sim-between 0.05
+            --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_between_up.png)
+set_tests_properties(gui.simulation_between_up PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "between: [0-9.]+ s of moves, tip [-0-9. ]+, last tool")
+add_test(NAME gui.simulation_between_down
+    COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --sim-position 1:0 --sim-between 5.95
+            --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_between_down.png)
+set_tests_properties(gui.simulation_between_down PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "between: [0-9.]+ s of moves, tip [-0-9. ]+, next tool")
 # A new project while simulating leaves simulation mode.
 add_test(NAME gui.simulation_new_project
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam

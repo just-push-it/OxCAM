@@ -6,6 +6,7 @@
 #include "ocam/post/Post.hpp"
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/machine/Link.hpp>
 #include <ocam/machine/Turret.hpp>
 
 #include <fmt/format.h>
@@ -333,69 +334,49 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
         begin.operation = operationIndex;
         program.instrs.push_back(begin);
 
-        const bool toolChange = path.toolNumber != currentTool;
+        // The moves from where the last operation left the machine (DL-0099): shared with the
+        // simulation, which plays them.
+        const bool tcp = job.rotary && job.rotary->tcp;
+        machine::LinkFrom linkFrom;
+        linkFrom.tool = currentTool;
+        linkFrom.index = currentIndex;
+        linkFrom.end = lastEnd;
+        linkFrom.positioned = positioned;
+        machine::LinkTo linkTo;
+        linkTo.tool = path.toolNumber;
+        linkTo.index = startRotary;
+        linkTo.start = path.start;
+        linkTo.live = path.live;
+        linkTo.toolLength = tcp || needToolLength;
+        machine::LinkRules rules;
+        rules.indexAtHome = options.indexAtHome;
+        rules.latheApproach = options.latheApproach;
+        const std::vector<machine::LinkStep> link = machine::operationLink(linkFrom, linkTo, rules);
+        const bool toolChange = machine::changesTool(link);
         if (toolChange) {
             setCoolant(tooling::Coolant::Off);
             setLive(0.0);
             setSpindle(0.0);
-            if (options.indexAtHome && currentTool >= 0) {
-                stopCycle();
-                program.instrs.push_back(instr(NcOp::HomeZ)); // a turret clear of it all (DL-0067)
+        }
+        // A live tool: the part stands still, its spindle a C axis. Back to turning, the other
+        // way. After the tool change, before anything else.
+        bool liveSet = false;
+        const auto liveTool = [&] {
+            if (liveSet) {
+                return;
             }
-            NcInstr tc = instr(NcOp::ToolChange);
-            tc.tool = path.toolNumber;
-            tc.toolName = job.toolName;
-            program.instrs.push_back(tc);
-            currentTool = path.toolNumber;
-        }
-        // A live tool: the part stands still, its spindle a C axis. Back to turning, the other way.
-        if (path.live) {
-            setSpindle(0.0);
-            currentIndex.reset(); // the C axis is engaged afresh
-            std::optional<toolpath::ArcPlane> milling;
-            if (path.liveAxes == toolpath::LiveAxes::HeldC) {
-                milling = path.liveAcross ? toolpath::ArcPlane::YZ : toolpath::ArcPlane::XY;
+            liveSet = true;
+            if (path.live) {
+                setSpindle(0.0);
+                currentIndex.reset(); // the C axis is engaged afresh
+                std::optional<toolpath::ArcPlane> milling;
+                if (path.liveAxes == toolpath::LiveAxes::HeldC) {
+                    milling = path.liveAcross ? toolpath::ArcPlane::YZ : toolpath::ArcPlane::XY;
+                }
+                setLive(path.spindleSpeed, path.strategy == "tap", milling);
+            } else {
+                setLive(0.0);
             }
-            setLive(path.spindleSpeed, path.strategy == "tap", milling);
-        } else {
-            setLive(0.0);
-        }
-        const bool reindex = startRotary && startRotary != currentIndex;
-        if (reindex && positioned && !toolChange && !path.live) {
-            stopCycle();
-            program.instrs.push_back(instr(NcOp::HomeZ)); // clear the part before turning it
-        }
-        if (toolChange || job.workOffset != currentOffset) {
-            NcInstr wo = instr(NcOp::WorkOffset);
-            wo.workOffset = job.workOffset;
-            program.instrs.push_back(wo);
-            currentOffset = job.workOffset;
-        }
-        if (reindex) {
-            NcInstr ix = instr(NcOp::Index);
-            ix.rotary = Vec3(startRotary->a, startRotary->b, startRotary->c);
-            ix.text = rotaryAxes.empty() ? "AC" : rotaryAxes;
-            program.instrs.push_back(ix);
-            currentIndex = startRotary;
-        }
-        positioned = true;
-
-        // Position above the start, start the spindle, apply tool length at the start height. A
-        // lathe goes along Z first, then in on X (DL-0067).
-        const double kUnset = std::numeric_limits<double>::quiet_NaN();
-        const bool homeFirst = toolChange && options.indexAtHome;
-        const bool zFirst =
-            options.latheApproach &&
-            !(lastEnd && !homeFirst && machine::approachOutFirst(*lastEnd, path.start));
-        for (const toolpath::Move& m : path.moves) {
-            if (m.kind != toolpath::MoveKind::Dwell) {
-                lastEnd = m.end;
-            }
-        }
-        const auto placeXY = [&] {
-            NcInstr xy = instr(NcOp::Rapid);
-            xy.target = Vec3(path.start.x(), path.start.y(), kUnset);
-            program.instrs.push_back(xy);
         };
         const auto spindleOn = [&] {
             if (!path.live) {
@@ -403,31 +384,79 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
                            path.spindleReverse);
             }
         };
-        const bool tcp = job.rotary && job.rotary->tcp;
-        const auto placeZ = [&] {
-            const Vec3 target = zFirst ? Vec3(kUnset, kUnset, path.start.z()) : path.start;
-            if (toolChange || tcp || needToolLength) {
+        bool sawToolChange = false;
+        bool offsetSet = false;
+        for (std::size_t k = 0; k < link.size(); ++k) {
+            const machine::LinkStep& step = link[k];
+            using Kind = machine::LinkStep::Kind;
+            const bool partOfToolChange =
+                toolChange && !sawToolChange &&
+                (step.kind == Kind::HomeZ || step.kind == Kind::ToolChange);
+            if (!partOfToolChange) {
+                liveTool();
+            }
+            if ((step.kind == Kind::Index || step.kind == Kind::Rapid ||
+                 step.kind == Kind::ToolLength) &&
+                !offsetSet) {
+                // After the tool change and the Z return, before the table turns.
+                offsetSet = true;
+                if (toolChange || job.workOffset != currentOffset) {
+                    NcInstr wo = instr(NcOp::WorkOffset);
+                    wo.workOffset = job.workOffset;
+                    program.instrs.push_back(wo);
+                    currentOffset = job.workOffset;
+                }
+            }
+            if (k + 1 == link.size()) {
+                spindleOn(); // just before the move to the start
+            }
+            switch (step.kind) {
+            case Kind::HomeZ:
+                stopCycle();
+                program.instrs.push_back(instr(NcOp::HomeZ));
+                break;
+            case Kind::ToolChange: {
+                NcInstr tc = instr(NcOp::ToolChange);
+                tc.tool = path.toolNumber;
+                tc.toolName = job.toolName;
+                program.instrs.push_back(tc);
+                currentTool = path.toolNumber;
+                sawToolChange = true;
+                break;
+            }
+            case Kind::WorkOffset:
+                break; // set before the first move, also when only the offset changes
+            case Kind::Index: {
+                NcInstr ix = instr(NcOp::Index);
+                ix.rotary = Vec3(startRotary->a, startRotary->b, startRotary->c);
+                ix.text = rotaryAxes.empty() ? "AC" : rotaryAxes;
+                program.instrs.push_back(ix);
+                currentIndex = startRotary;
+                break;
+            }
+            case Kind::Rapid: {
+                NcInstr r = instr(NcOp::Rapid);
+                r.target = step.target;
+                program.instrs.push_back(r);
+                break;
+            }
+            case Kind::ToolLength: {
                 NcInstr tl = instr(NcOp::ToolLength);
                 tl.tool = path.toolNumber;
-                tl.target = target;
+                tl.target = step.target;
                 tl.tcp = tcp;
                 program.instrs.push_back(tl);
                 needToolLength = false;
-            } else {
-                NcInstr z = instr(NcOp::Rapid);
-                z.target = target;
-                program.instrs.push_back(z);
+                break;
             }
-        };
-        if (zFirst) {
-            placeZ();
-            spindleOn();
-            placeXY();
-        } else {
-            placeXY();
-            spindleOn();
-            placeZ();
+            }
         }
+        for (const toolpath::Move& m : path.moves) {
+            if (m.kind != toolpath::MoveKind::Dwell) {
+                lastEnd = m.end;
+            }
+        }
+        positioned = true;
         setCoolant(path.coolant);
 
         const bool compensated = path.compensation != toolpath::Compensation::None;

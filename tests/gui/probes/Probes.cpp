@@ -907,6 +907,23 @@ void SimulationPanelProbe::setMachinePartShown(const std::string& name, bool sho
     d_.requestFrame();
 }
 
+SimulationPanelProbe::Between SimulationPanelProbe::showBetween(double seconds) {
+    Between out;
+    const int op = d_.opCombo_->currentIndex();
+    if (!d_.sim_ || op < 0) {
+        return out;
+    }
+    out.duration = d_.betweenDuration(op);
+    SimulationPanel::Position at{op, 0, 0.0, std::clamp(seconds, 0.0, out.duration)};
+    out.tip = d_.toolPose(at).first;
+    d_.millBetween(at, &out.oldTool);
+    QString axes;
+    d_.machineAt(at, &axes);
+    out.axes = axes.toStdString();
+    d_.requestFrame(at);
+    return out;
+}
+
 // -- ToolLibraryDialog ------------------------------------------------------------------------
 
 void ToolLibraryDialogProbe::showHolderTab() {

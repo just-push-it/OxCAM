@@ -14,6 +14,8 @@
 //   --sim-resolution <mm>           with --screenshot-sim: the stock's ray spacing (default: the
 //                                   panel's, Auto for a new user); not saved in the settings
 //   --sim-position <op>:<move>      with --screenshot-sim: show this playback position (0-based op)
+//   --sim-between <seconds>         with --sim-position <op>:0: show the machine this long into its
+//                                   moves before the operation's first (DL-0099) and print them
 //   --sim-play <seconds>            with --screenshot-sim: play from there for this long, pause,
 //                                   print where playback got to (exit 8 when it did not move)
 //   --machine-part <name>=<0|1>     with --screenshot-sim: hide or show a machine part (repeat)
@@ -1437,6 +1439,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --screenshot-sim, show operation <op> after <move> moves."),
         QStringLiteral("op:move"));
     parser.addOption(simPosition);
+    const QCommandLineOption simBetween(
+        QStringLiteral("sim-between"),
+        QStringLiteral("With --sim-position <op>:0, show the machine <seconds> into its moves "
+                       "before the operation's first, and print where the tool is."),
+        QStringLiteral("seconds"));
+    parser.addOption(simBetween);
     const QCommandLineOption simPlay(
         QStringLiteral("sim-play"),
         QStringLiteral("With --screenshot-sim, play for <seconds> (after --sim-position), pause "
@@ -3153,6 +3161,7 @@ int main(int argc, char** argv) {
     bool positioned = false;
     bool pathsSet = false;
     bool played = false;
+    bool between = false;
     std::pair<int, std::size_t> playFrom;
     if (parser.isSet(smokeTest)) {
         if (files.isEmpty()) {
@@ -3243,6 +3252,16 @@ int main(int argc, char** argv) {
                     return;
                 }
                 ocam::gui::SimulationPanel* panel = MainWindowProbe(window).simulationPanel();
+                if (parser.isSet(simBetween) && !between) {
+                    between = true;
+                    const auto b = SimulationPanelProbe(*panel).showBetween(
+                        parser.value(simBetween).toDouble());
+                    std::printf("between: %.2f s of moves, tip %.2f %.2f %.2f, %s tool, axes %s\n",
+                                b.duration, b.tip.x(), b.tip.y(), b.tip.z(),
+                                b.oldTool ? "last" : "next", b.axes.c_str());
+                    std::fflush(stdout);
+                    return; // The next poll waits for the frame this asked for.
+                }
                 if (parser.isSet(simPlay) && !played) {
                     // Play from the position shown, then pause where playback got to.
                     played = true;

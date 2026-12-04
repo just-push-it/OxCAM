@@ -16,6 +16,7 @@
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/geom3d/Mesh.hpp>
 #include <ocam/machine/Kinematics.hpp>
+#include <ocam/machine/Link.hpp>
 #include <ocam/machine/Model.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
@@ -34,8 +35,9 @@ struct MachineCollision {
     std::string second;
     Vec3 position = Vec3::Zero(); ///< A point of the contact (WCS).
     double distance = 0.0;        ///< Smallest distance found (0 = overlap) [mm].
-    /// A lathe's machine between operations, before the first move of this one: what it was doing
-    /// (machine::toString(LatheStep::Kind)); empty for the toolpath's own moves.
+    /// The machine between operations, before the first move of this one: what it was doing
+    /// (machine::toString of a LatheStep::Kind or LinkStep::Kind); empty for the toolpath's own
+    /// moves.
     std::string during;
 };
 
@@ -79,5 +81,17 @@ checkMachine(const machine::Machine& machine, const toolpath::Toolpath& path,
              const Transform3& wcsInTable, const geom3d::Mesh& partWcs,
              const geom3d::Aabb3& stockWcs, const ToolShape& tool,
              const MachineCheckOptions& options = {}, CancelToken* cancel = nullptr);
+
+/// A mill's moves between two operations (DL-0099): the machine through `motion`'s steps, the
+/// work carried by `work.carrier` with its WCS at machine zero `work.wcs` (WCS -> model frame, as
+/// OperationSimulation::mount has it). The steps before motion.toolFrom have `before` in the
+/// spindle (none: not checked), the others `after`. Collisions say the step in `during`, with
+/// move 0. The same pairs as checkMachine.
+std::vector<MachineCollision>
+checkMachineMotion(const machine::Machine& machine, const machine::MillMotion& motion,
+                   const machine::WorkMount& work, const geom3d::Mesh& partWcs,
+                   const geom3d::Aabb3& stockWcs, const std::vector<FixtureBody>& fixturesWcs,
+                   const ToolShape* before, const ToolShape& after,
+                   const MachineCheckOptions& options = {}, CancelToken* cancel = nullptr);
 
 } // namespace ocam::sim

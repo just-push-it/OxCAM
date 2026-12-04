@@ -56,6 +56,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   libraries) only in the project's folder, or where you allow it when OxCAM asks, and never over
   a file that is there unless it says so. Scripts and agents saving a project do not overwrite a
   file another program saved since they opened it
+- Milling simulation shows the machine between operations: the tool going up to the tool change
+  position, the new tool, the table turning to a new index, and the rapid over the next start and
+  down. These moves are checked for collisions with the stock, the fixtures and the machine
+
+### Fixes
+
+- With the same tool, a program now goes up to the next operation's start height before the
+  rapid over its start when that start is higher than where the last operation ended, instead of
+  crossing at the lower height
 
 ## 0.2.0
 

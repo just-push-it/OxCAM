@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <limits>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -39,6 +40,9 @@ struct Collision {
     std::size_t lastMove = 0;
     Vec3 position = Vec3::Zero(); ///< A point of the first contact (WCS).
     double depth = 0.0;           ///< Largest material overlap along a ray [mm].
+    /// The machine between operations, before the first move of this one: what it was doing
+    /// (machine::toString(LinkStep::Kind)); empty for the toolpath's own moves.
+    std::string during;
 };
 
 struct SimulateOptions {
