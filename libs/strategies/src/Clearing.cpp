@@ -424,6 +424,9 @@ std::vector<Vec2> LevelLinks::moveTo(toolpath::PathBuilder& b, const Vec2& e,
                 if (pathLength(way) > (e - here).norm() + std::numbers::pi * rho) {
                     break;
                 }
+                if (pathLength(way) > maxLink_ + 1e-9) { // no way at depth is longer
+                    continue;
+                }
                 // Clear as any link is, and in the area itself: a turn swings wider than the
                 // straight way, and `travel` holds centres over the allowance a fine level's
                 // stair keeps (a turn there cut into it on a rounded edge).
@@ -467,13 +470,13 @@ std::vector<Vec2> LevelLinks::moveTo(toolpath::PathBuilder& b, const Vec2& e,
         }
         return false;
     };
-    if (straight && clearLine(here, e, true)) {
+    if (!in_.fullRetract && straight && clearLine(here, e, true)) {
         // Nothing of the level stands in the way (and nothing over it: material above the
         // level stands over material of the level), just too far to feed: just off the floor,
         // straight (a rapid is not held to a way around things).
         b.retractTo(feedFrom);
         b.rapid(Vec3(e.x(), e.y(), feedFrom));
-    } else if (here3.z() <= in_.approachZ + 1e-9 && !nearPart(here, e) &&
+    } else if (!in_.fullRetract && here3.z() <= in_.approachZ + 1e-9 && !nearPart(here, e) &&
                geom2d::segmentInside(hopArea_, here, e, ctx_.chordTolerance)) {
         b.retractTo(in_.approachZ);
         b.rapid(Vec3(e.x(), e.y(), in_.approachZ));

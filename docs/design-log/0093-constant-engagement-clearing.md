@@ -185,15 +185,24 @@ move and is not tried again, nor one within a quarter of the tool's radius of it
 against a wall each entry took less than the one before: 447 cells, 291, 134, 79, 22, 10, 7, 4, 1,
 each with its link and lead-in; what is left there is the wall pass's).
 
-**Travel on time.** Getting from one cut to the next is decided on time, not on a length: a way
-at depth cutting nothing (`LevelLinks`: straight, or an arc, a straight and an arc, or round what
-stands in the way) at the cutting feed, against a lift (up, across and down at rapid, the last
-of the way down at the plunge feed). The rapid rate is the machine's
-where the setup has one that says it (`Context::rapidRate`, from the setup's machine; the
-toolpath's cache key holds it for this clearing only), else the time estimate's default
-(10 m/min): it is only for estimating time. A lift is taken only when it is the
-faster by that count; the candidates for the next start are ranked by the same cost. Nothing here
-changes a feed (ADR-0004): a way at depth is at the cutting feed as set.
+**Travel: the user's stay-down distance.** Getting from one cut to the next is a way at depth
+cutting nothing (`LevelLinks`: straight, or an arc, a straight and an arc, or round what stands in
+the way) at the cutting feed when it is no longer than the operation's **maximum stay-down
+distance** (`max_stay_down`, 20 mm unless set; 0: every link lifts), else a lift. The tangent way
+(arc, straight, arc) is held to it too, not only the straight distance. The same limit bounds a
+cutting link (below), a start under material above the level, and a gap the wall pass runs
+through instead of lifting. A way that would cut material lifts whatever its length
+(`LevelLinks::clearLine` / `clearWay`). (#74; before, the limit was weighed on time: a way at
+depth as long as a lift up, across and down at the machine's rapid rate would take, and half as
+long again, or eight stepovers or two diameters with no cutting feed set. Hidden from the user, it
+was replaced by the parameter on the maintainer's request.) The **retract type** (`retract_type`)
+chooses how high a lift goes: `minimum`, the lowest that is safe (DL-0018's cases 2 to 4: just
+off the floor, the approach height, over the retract height); `full`, always over the retract
+height. The candidates for the next start are still ranked on time, a way at depth (where it is
+within the stay-down distance) against a lift at the machine's rapid rate where the setup has one
+(`Context::rapidRate`; the toolpath's cache key holds it for this clearing only), else the time
+estimate's default (10 m/min): it only orders the starts. Nothing here changes a feed
+(ADR-0004): a way at depth is at the cutting feed as set.
 
 - A move of up to two steps is fed directly (the next cut starting where the last ended read as
   a lift: the tool touches the stock there, so no way is clear).
@@ -278,9 +287,10 @@ replay's grid (read on a ring outside the tool it added up to 15° along walls).
 largest engagement is within θ\* + 3° (the replay's own error), under a millimetre of feed is
 over θ\* + 2°, and under 2 mm² of material that some allowed position reaches is left.
 
-"The machine's rapid rate weighs a lift against a link": the star roughed for a machine with
-rapids at 1 m/min and at 60 m/min; the fast one lifts more and links less (37 lifts and 78 mm of
-links against 3 and 283 mm), both within the limit with nothing left.
+"The user's stay-down distance and retract type": the star roughed with a stay-down distance of
+3 mm and of 60 mm; the short one lifts more and links less, no way at depth from one cut to the
+next is longer than its limit, and with a full retract every lift goes over the retract height.
+All within the limit with nothing left.
 
 `[.benchmark]` (run by hand) prints the same measurements for every scenario (it compared the
 traced clearing too while it was there; the comparisons below are from then);

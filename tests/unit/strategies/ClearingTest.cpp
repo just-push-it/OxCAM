@@ -381,6 +381,53 @@ TEST_CASE("links between passes stay as low as is safe", "[strategies][clearing]
         CHECK(roundWay.size() > 2);
         CHECK(cutsNothing(*l, roundWay));
     }
+    SECTION("a full retract: every lift over the retract height, ways at depth as before") {
+        // Just off the floor and at the approach height with the minimum retract (above)...
+        auto l = level({}, box(-1, 2, 1, 20));
+        l->in.fullRetract = true;
+        const auto [over, overWay] = move(*l, 8.0, Vec2(-5.0, 6.0), Vec2(5.0, 6.0));
+        CHECK(overWay.empty());
+        CHECK(highest(over) == Approx(20.0));
+        CHECK(plungesLastMillimetre(over));
+        auto open = level({}, box(-1, -20, 1, 10));
+        open->in.fullRetract = true;
+        const auto [far, farWay] = move(*open, 12.0, Vec2(-25.0, 15.0), Vec2(25.0, 15.0));
+        CHECK(farWay.empty());
+        CHECK(highest(far) == Approx(20.0));
+        CHECK(plungesLastMillimetre(far));
+        // ... and within the stay-down distance it still stays down.
+        const auto [round, roundWay] = move(*l, 25.0, Vec2(-5.0, 6.0), Vec2(5.0, 6.0));
+        CHECK(onlyLinks(round));
+        CHECK(cutsNothing(*l, roundWay));
+    }
+    SECTION("the stay-down distance holds for a way tangent to the cuts") {
+        // Turn, straight, turn: longer than the straight way by the turns, it is taken only
+        // when that length is within the limit.
+        const auto l = level({}, {});
+        const auto tangent = [&](double maxLink) {
+            toolpath::Toolpath tp;
+            tp.start = Vec3(-5.0, 0.0, 0.0);
+            toolpath::PathBuilder b(tp);
+            const LevelLinks links(l->in, l->material, l->grid, cell, -0.5 * cell, maxLink, ctx);
+            // Heading across the way the link goes, arriving along it: a turn at the start.
+            const std::vector<Vec2> way =
+                links.moveTo(b, Vec2(5.0, 0.0), Vec2(0.0, 1.0), Vec2(1.0, 0.0));
+            double length = 0.0;
+            for (std::size_t k = 1; k < way.size(); ++k) {
+                length += (way[k] - way[k - 1]).norm();
+            }
+            return std::make_pair(tp, length);
+        };
+        const auto [loose, looseLength] = tangent(30.0);
+        CHECK(onlyLinks(loose));
+        CHECK(looseLength > 10.0 + 1e-3); // turned
+        const auto [tight, tightLength] = tangent(10.0 + 1e-3);
+        CHECK(onlyLinks(tight));
+        CHECK(tightLength <= 10.0 + 1e-3); // straight
+        const auto [none, noneLength] = tangent(9.0);
+        CHECK(noneLength == 0.0);
+        CHECK(highest(none) > 0.5);
+    }
     SECTION("round the part where it reaches out of the area, through `travel`") {
         // The part (with the tool's radius) crosses the area's lower edge; below the area is
         // air the tool may pass through.
@@ -405,6 +452,7 @@ TEST_CASE("Z-level roughing of a large open area stays down between passes",
     p.stockToLeaveXY = 0.5;
     p.stockToLeaveZ = 0.0;
     p.flatAreaLevels = false;
+    p.maxStayDown = 20.0; // the parameter's default
     const auto boss =
         heightMesh([](double x, double y) { return x * x + y * y <= 100.0 ? 10.0 : 0.0; }, -40, 40,
                    -40, 40, 320, -1);

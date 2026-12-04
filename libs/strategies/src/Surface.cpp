@@ -715,6 +715,8 @@ ZLevelRoughParams zLevelParams(const char* strategy, const Json& values, const t
     ZLevelRoughParams p;
     p.leadRadius = r.number("lead_radius");
     p.fineStepDown = r.number("fine_step_down");
+    p.maxStayDown = r.number("max_stay_down");
+    p.fullRetract = r.choice("retract_type") == "full";
     p.stepDown = presetStepDown(preset);
     p.stepoverRatio = presetStepoverRatio(preset, tool);
     p.stockToLeaveXY = r.number("stock_to_leave_xy");

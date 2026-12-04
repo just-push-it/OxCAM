@@ -125,8 +125,10 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // passed with a warning (DL-0100); 34: 3D roughing leaves every level's wall a cell past the
 // allowance (its moves keep to the line of the pass along the walls), goes on along a wall and
 // leads out where a trace ends against it, and cuts the film over a pocket's edge at the flat
-// above it (#72)
-inline constexpr int kToolpathRevision = 34;
+// above it (#72); 35: it stays down up to the operation's maximum stay-down distance (20 mm unless
+// set), not a limit weighed on the time of a lift, a tangent link included, and lifts over the
+// retract height with a full retract type (#74)
+inline constexpr int kToolpathRevision = 35;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
