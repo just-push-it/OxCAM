@@ -21,7 +21,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   the WCS origin is or by clicking one of the points drawn on the box; the machine is hidden while
   you pick. On machine parts imported from STL a click seats the work on the flat face or round
   wall under it. The rotation turns the work on the face it sits on. The offset and the rotation
-  have an axis to a line, and a handle in the view drags the work along or about its axes
+  have an axis to a line, and a handle in the view drags the work along or about its axes (turns
+  in 10 degree steps, 1 degree with Shift)
 - A new setup starts on the machine of the setup before it, with its stock from what that setup
   left
 - A setup's stock can be a model of the project (a casting, a forging, a blank machined

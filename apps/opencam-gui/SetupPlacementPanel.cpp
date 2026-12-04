@@ -21,6 +21,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QGridLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -493,7 +494,16 @@ void SetupPlacementPanel::handleDragged(const Transform3& move, bool finished) {
     if (!dragStart_) {
         dragStart_ = current();
     }
-    document::SetupPlacement p = document::movedPlacement(*dragStart_, move);
+    // The turn snaps to 10 degree steps, 1 degree with Shift held, about the handle's centre;
+    // the handle's own move is kept.
+    const double snap = degToRad(
+        QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ShiftModifier) ? 1.0 : 10.0);
+    const Vec3 centre = dragStart_->target + dragStart_->offset;
+    const Eigen::AngleAxisd turn(move.linear());
+    const double angle = std::round(turn.angle() / snap) * snap;
+    const Transform3 snapped(Eigen::Translation3d(move * centre) *
+                             Eigen::AngleAxisd(angle, turn.axis()) * Eigen::Translation3d(-centre));
+    document::SetupPlacement p = document::movedPlacement(*dragStart_, snapped);
     // Round numbers: whole degrees, and lengths to 0.1 mm (0.01 in).
     const double step = unit_ == LengthUnit::Inch ? 0.254 : 0.1;
     for (int k = 0; k < 3; ++k) {

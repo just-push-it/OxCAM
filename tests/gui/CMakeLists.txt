@@ -732,8 +732,8 @@ add_test(NAME gui.setup_placement_pick
             --place-work 40,0,-40 --place-on 0,-190,0)
 set_tests_properties(gui.setup_placement_pick PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "WCS origin is at \\(-40[.0]*, 0[.0]*, 40[.0]* mm\\), carried by the C axis[.]\nin the properties' place: yes, done: placed")
-# Mounted on the round table, then dragged with the handle: turned 30 degrees about the work's
-# up and moved 10 mm along X, which the rotation and the offset take.
+# Mounted on the round table, then dragged with the handle: turned 33 degrees about the work's up
+# (snapped to 30) and moved 10 mm along X, which the rotation and the offset take.
 add_test(NAME gui.setup_placement_drag
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
             --smoke-test ${OCAM_FIXTURE_DIR}/plate32_machine_project.ocam

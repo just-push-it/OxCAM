@@ -55,7 +55,8 @@ point, along the work's axes as mounted (OCCT's `AIS_Manipulator`, its size fixe
 moves the work along its arrows and turns it about its rings; the handle moves nothing itself:
 the view reports the drag since it started (`Scene::handleMove`) and `movedPlacement` makes the
 offset (the mounted point moved) and the rotation (the drag's turn taken back through the seat,
-so it stays relative to it), rounded to whole degrees and 0.1 mm (0.01 in).
+so it stays relative to it). A drag's turn snaps to 10 degree steps (1 degree with Shift held)
+about the handle's centre; the values are rounded to whole degrees and 0.1 mm (0.01 in).
 
 **The mounting point.** A list (`SetupPlacement::mountPoint`): the WCS origin; the workholding's
 mount datum (`on_workholding` before, still read); a point picked on the work (`workPoint`); or a
@@ -98,8 +99,8 @@ None.
 - `PlacementTest` (`[placement]`): a dragged placement puts the work exactly where the drag
   does (moves, turns about the work's up and about any axis), a turn about the up changes only
   the typed Z; the angles round-trip.
-- GUI (`gui.setup_placement_drag`): mounted on the round table, the handle shows; dragged 30
-  degrees about the up and 10 mm along X, the rotation and the offset take it.
+- GUI (`gui.setup_placement_drag`): mounted on the round table, the handle shows; dragged 33
+  degrees about the up (snapped to 30) and 10 mm along X, the rotation and the offset take it.
 - GUI (`gui.setup_placement_box`): the stock box chosen hides the machine and draws 27 points; a
   click on the top front right one chooses it and brings the machine back.
 
