@@ -15,6 +15,7 @@
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Sha256.hpp>
+#include <ocam/geom3d/Bvh.hpp>
 #include <ocam/tooling/Profile.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -466,9 +467,18 @@ TEST_CASE("setups with a workholding: validation and project round-trip",
     const Json doc = toJson(p);
     projectSchema().validate(doc, "project");
     CHECK_FALSE(doc.at("setups").at(0).at("workholding").contains("grip_depth"));
+    CHECK_FALSE(doc.at("setups").at(0).at("workholding").contains("up")); // +Z, as before
     const Project back = projectFromJson(doc);
     CHECK(back == p);
     CHECK(dumpJson(toJson(back)) == dumpJson(doc));
+    // On a 4th axis's faceplate (DL-0100): its up along WCS -X.
+    Project sideways = p;
+    sideways.setups[0].workholding->up = -Vec3::UnitX();
+    CHECK(sideways.validate().empty());
+    const Json sidewaysDoc = toJson(sideways);
+    projectSchema().validate(sidewaysDoc, "project");
+    CHECK(sidewaysDoc.at("setups").at(0).at("workholding").at("up") == "-x");
+    CHECK(projectFromJson(sidewaysDoc) == sideways);
 
     // Files without workholding stay as they were.
     const Json plain = toJson(testing::sampleProject());
@@ -485,11 +495,17 @@ TEST_CASE("setups with a workholding: validation and project round-trip",
     bad.setups[0].workholding->rotation = 45;
     CHECK_THAT(bad.validate().front(), ContainsSubstring("90"));
     bad = p;
+    bad.setups[0].workholding->up = Vec3(1, 0, 1).normalized();
+    CHECK_THAT(bad.validate().front(), ContainsSubstring("along a WCS axis"));
+    bad = p;
     bad.workholdings.clear();
     CHECK_THAT(bad.validate().front(), ContainsSubstring("missing template"));
 
     Json badDoc = doc;
     badDoc["setups"][0]["workholding"]["rotation"] = 45;
+    CHECK_THROWS_AS(projectFromJson(badDoc), Error);
+    badDoc = doc;
+    badDoc["setups"][0]["workholding"]["up"] = "x";
     CHECK_THROWS_AS(projectFromJson(badDoc), Error);
 
     removeUnusedWorkholdings(p);
@@ -1919,4 +1935,144 @@ TEST_CASE("a chuck on a mill grips the stock where it is held", "[document][work
         CHECK_THAT(deep.opening, WithinAbs(fixtures::bored::kOuterDiameter, kMesh));
         CHECK(near(deep.templateToWcs * Vec3(0, 0, kJawFront), Vec3(0, 0, -kLength + 30.0), kMesh));
     }
+}
+
+TEST_CASE("a workholding's up along any WCS axis: the holding frame and the pose",
+          "[document][workholding][chuck]") {
+    using namespace fixtures::chuck;
+    // The holding frame: Z along up, right-handed, X along WCS X (WCS Y when up lies along X).
+    for (int i = 0; i < 6; ++i) {
+        const Vec3 up = modelAxis(i);
+        const Mat3 f = holdingFrame(up);
+        CHECK(near(f.col(2), up));
+        CHECK(f.determinant() == Approx(1.0));
+        CHECK((f.transpose() * f).isIdentity(1e-12));
+        CHECK(near(f.col(0), std::abs(up.x()) > 0.5 ? Vec3(Vec3::UnitY()) : Vec3(Vec3::UnitX())));
+    }
+    CHECK(holdingFrame(Vec3::UnitZ()).isIdentity(1e-12));
+    CHECK_THROWS_WITH(holdingFrame(Vec3(1, 0, 1).normalized()),
+                      ContainsSubstring("must lie along a WCS axis"));
+    // A face snaps to the axis it is within 3 degrees of.
+    CHECK(near(*snappedWcsAxis(Vec3(1, 0.02, 0)), Vec3::UnitX()));
+    CHECK_FALSE(snappedWcsAxis(Vec3(1, 0.2, 0)));
+
+    // The chuck and the collet posed along each axis are the upright pose turned onto it.
+    for (const char* file : {"chuck.ocamhold", "collet.ocamhold"}) {
+        INFO(file);
+        const WorkholdingTemplate w = fixture(file).workholding;
+        const double d = std::string(file) == "chuck.ocamhold" ? 32.0 : 20.0;
+        SetupWorkholding placement;
+        placement.templateId = w.id;
+        const WorkholdingPose upright = poseWorkholding(w, placement, bar(d));
+        for (int i = 0; i < 6; ++i) {
+            INFO(modelDirectionText(modelAxis(i)));
+            Transform3 turn = Transform3::Identity();
+            turn.linear() = holdingFrame(modelAxis(i));
+            placement.up = modelAxis(i);
+            const WorkholdingPose pose =
+                poseWorkholding(w, placement, geom3d::transformed(bar(d), turn));
+            CHECK_THAT(pose.opening, WithinAbs(upright.opening, 1e-9));
+            CHECK(pose.templateToWcs.isApprox(turn * upright.templateToWcs, 1e-9));
+            CHECK(near(pose.mount, turn * upright.mount));
+            REQUIRE(pose.parts.size() == upright.parts.size());
+            for (std::size_t k = 0; k < pose.parts.size(); ++k) {
+                CHECK(pose.parts[k].toWcs.isApprox(turn * upright.parts[k].toWcs, 1e-9));
+            }
+        }
+    }
+
+    // On a 4th axis's faceplate, out of it along +X: a Ø32 bar along WCS X from X -105, held on
+    // the axis with the jaw front 15 mm along it, the first jaw towards +Y (turned 90: +Z).
+    const WorkholdingTemplate w = fixture("chuck.ocamhold").workholding;
+    SetupWorkholding placement;
+    placement.templateId = w.id;
+    placement.up = Vec3::UnitX();
+    const geom3d::Aabb3 alongX{Vec3(-105, -16, -16), Vec3(1, 16, 16)};
+    const WorkholdingPose pose = poseWorkholding(w, placement, alongX);
+    CHECK_THAT(pose.opening, WithinAbs(32.0, 1e-9));
+    CHECK(near(pose.templateToWcs * Vec3(0, 0, kJawFront), Vec3(-105 + kGripLength, 0, 0)));
+    CHECK(near(pose.templateToWcs.linear() * Vec3::UnitZ(), Vec3::UnitX()));
+    CHECK(near(partOn(pose, "Jaw 1").toWcs * Vec3(kGripRadius, 0, kJawFront),
+               Vec3(-105 + kGripLength, 16, 0)));
+    placement.rotation = 90;
+    CHECK(near(partOn(poseWorkholding(w, placement, alongX), "Jaw 1").toWcs *
+                   Vec3(kGripRadius, 0, kJawFront),
+               Vec3(-105 + kGripLength, 0, 16)));
+    // Its front towards -X (the rotary head on the right): it holds the bar's other end.
+    placement.rotation = 0;
+    placement.up = -Vec3::UnitX();
+    const WorkholdingPose other = poseWorkholding(w, placement, alongX);
+    CHECK(near(other.templateToWcs * Vec3(0, 0, kJawFront), Vec3(1 - kGripLength, 0, 0)));
+    CHECK(near(other.templateToWcs.linear() * Vec3::UnitZ(), -Vec3::UnitX()));
+    // Not along an axis: refused.
+    placement.up = Vec3(1, 1, 0).normalized();
+    CHECK_THROWS_WITH(poseWorkholding(w, placement, alongX),
+                      ContainsSubstring("must lie along a WCS axis"));
+}
+
+TEST_CASE("a chuck on a 4th axis turns with A, and wrapped toolpaths keep clear of it",
+          "[document][workholding][chuck][wrap]") {
+    using namespace fixtures::chuck;
+    CancelToken cancel;
+    NullProgress progress;
+    // The rotary shaft's Ø40 bar on the A axis (WCS X) from X 0 to 80, its ring groove at X 8..16.
+    Document doc = Document::open(kFixtures / "rotary_project.ocam");
+    const Uuid setupId = doc.project().setups.front().id;
+    const WorkholdingPackage chuck = fixture("chuck.ocamhold");
+    doc.useWorkholding(chuck, importWorkholdingBodies(chuck, cancel, progress), setupId);
+    const auto change = [&](const std::function<void(Setup&)>& edit) {
+        ::ocam::test::edit(doc).modify("Change it",
+                                       [&](Project& p) { edit(*p.findSetup(setupId)); });
+        return *doc.project().findSetup(setupId);
+    };
+    // On the faceplate, out of it along +X: it grips the bar's end, X 0..15, on the A axis.
+    Setup setup = change([](Setup& s) { s.workholding->up = Vec3::UnitX(); });
+    REQUIRE(doc.project().findSetup(setupId)->machine == "generic-4axis-vmc");
+    const auto pose = setupWorkholdingPose(doc, setup);
+    REQUIRE(pose);
+    constexpr double kMesh = 0.05; // the stock's mesh
+    CHECK_THAT(pose->opening, WithinAbs(fixtures::rotary::kDiameter, kMesh));
+    CHECK(near(pose->templateToWcs * Vec3(0, 0, kJawFront), Vec3(kGripLength, 0, 0), kMesh));
+    CHECK(near(pose->templateToWcs.linear() * Vec3::UnitZ(), Vec3::UnitX()));
+    CHECK(pose->warnings.empty());
+
+    // The jaws cover the ring groove: the wrapped pocket cannot go around them, and is refused.
+    const Operation op = setup.operations.front();
+    REQUIRE(op.type == "rotary_pocket");
+    CHECK_THROWS_WITH(generateToolpath(doc, setup, op, cancel, progress),
+                      ContainsSubstring("cannot go around it") &&
+                          ContainsSubstring("of the workholding"));
+
+    // A bar 60 mm longer, held by the extra: the jaw front 45 mm behind the part. The pocket
+    // generates, and the simulation finds nothing of the tool on the chuck as A turns.
+    setup = change([](Setup& s) {
+        s.stock.length = fixtures::rotary::kLength + 60.0;
+        s.stock.position[0].offset -= 30.0;
+    });
+    const auto held = setupWorkholdingPose(doc, setup);
+    REQUIRE(held);
+    CHECK(near(held->templateToWcs * Vec3(0, 0, kJawFront), Vec3(-60 + kGripLength, 0, 0), kMesh));
+    const toolpath::Toolpath tp = generateToolpath(doc, setup, op, cancel, progress);
+    CHECK_FALSE(tp.moves.empty());
+    SimulationOptions options;
+    options.compare = false;
+    const SetupSimulation sim = simulateSetup(doc, setupId, options, cancel, progress);
+    CHECK_FALSE(sim.hasErrors());
+    CHECK(sim.fixtureCollisionCount() == 0);
+
+    // The bar 2 mm off the A axis: the chuck does not turn it about its own axis, and says so.
+    setup = change([](Setup& s) { s.stock.position[1].offset = 2.0; });
+    const auto off = setupWorkholdingPose(doc, setup);
+    REQUIRE(off);
+    REQUIRE(off->warnings.size() == 1);
+    CHECK_THAT(off->warnings.front(), ContainsSubstring("2.000 mm off the A axis"));
+    // Standing on the table (its axis across A), it is not on A's line and nothing is said. (Its
+    // first jaw along Y, closing on the bar's Ø40, not its length.)
+    setup = change([](Setup& s) {
+        s.workholding->up = Vec3::UnitZ();
+        s.workholding->rotation = 90;
+    });
+    const auto standing = setupWorkholdingPose(doc, setup);
+    REQUIRE(standing);
+    CHECK(standing->warnings.empty());
 }

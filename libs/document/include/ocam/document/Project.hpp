@@ -397,9 +397,11 @@ struct SoftBore {
     bool operator==(const SoftBore&) const = default;
 };
 
-/// A workholding template holding a setup's stock (DL-0035). The stock's axes are the WCS's
-/// turned by `rotation` about WCS Z onto the holding's (jaws: their closing direction); the
-/// moving members close on it and the workholding is placed around it.
+/// A workholding template holding a setup's stock (DL-0035). The workholding's up (out of it,
+/// towards the stock) lies along `up` in the WCS (DL-0100); the stock's axes are the holding
+/// frame's (holdingFrame, Workholding.hpp) turned by `rotation` about `up` onto the holding's
+/// (jaws: their closing direction); the moving members close on it and the workholding is placed
+/// around it.
 struct SetupWorkholding {
     Uuid templateId;     ///< In Project::workholdings.
     std::string holding; ///< A stock holding of the template; empty = its first.
@@ -407,7 +409,11 @@ struct SetupWorkholding {
     double opening = 0.0; ///< JawSetting::Opening [mm].
     /// How far the stock reaches below the jaw tops [mm]; unset = the holding's.
     std::optional<double> gripDepth;
-    int rotation = 0;   ///< Degrees about WCS Z: 0, 90, 180 or 270.
+    /// The workholding's up in the WCS: one of its axes (+X, -X, +Y, -Y, +Z, -Z). +Z: standing
+    /// on a table under the spindle; along X: on a 4th axis's faceplate turning about WCS X
+    /// (DL-0100). Lathes keep +Z (their spindle axis).
+    Vec3 up = Vec3::UnitZ();
+    int rotation = 0;   ///< Degrees about `up`: 0, 90, 180 or 270.
     double shift = 0.0; ///< The stock moved along the jaws (Y of the holding) [mm].
     /// Travel of members the holding does not close [mm]; missing ones stay as modelled.
     std::map<std::string, double> travel;

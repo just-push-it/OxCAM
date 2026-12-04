@@ -14,6 +14,7 @@
 #include <ocam/post/Post.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -67,6 +68,13 @@ Setup withPlacedWorkholding(const Document& doc, const Setup& setup);
 
 /// The project frame at machine zero (project -> model frame) for a placement.
 Transform3 projectOnMachine(const Setup& setup, const SetupPlacement& placement);
+
+/// The setup's workholding up (SetupWorkholding::up, DL-0100) when it sits on a machine face whose
+/// outward normal is `normal` (model frame at machine zero), the work placed by `placement`: the
+/// normal turned into the WCS and snapped to its nearest axis. Worked out when the face is picked,
+/// as the WCS axes are. Nullopt when the normal is more than kUpSnapDegrees from every WCS axis.
+std::optional<Vec3> workholdingUpOn(const Setup& setup, const SetupPlacement& placement,
+                                    const Vec3& normal);
 
 /// The setup's work on the machine: the placement's carrier and the WCS at machine zero.
 machine::WorkMount workMount(const Setup& setup, const machine::Machine& machine);

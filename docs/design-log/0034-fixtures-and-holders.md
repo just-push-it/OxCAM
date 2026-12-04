@@ -67,9 +67,12 @@ the clearance nothing is in reach, and nothing beyond the largest radius in XY.
 - With cutter compensation the path is the contour, so the clearance grows by the tool radius.
 
 Warnings report the stretches of cutting left out (and their length), raised rapids and skipped
-holes. Generation runs the pass last (after smoothing) on every milling operation of a setup
-with fixtures; turning, 4th-axis and 5-axis toolpaths get a warning instead. The toolpath key
-includes the holder when the setup has fixtures, and the clearance through the setup.
+holes. Generation runs the pass last (after smoothing) on every 3-axis milling operation of a
+setup with fixtures. Multi-axis and wrapped (4th-axis) toolpaths are not trimmed: the tool and
+holder are checked along them against the fixtures and workholding, and one that comes within the
+clearance is refused (DL-0100). Turning keeps clear of what turns with the spindle its own way
+(DL-0035). The toolpath key includes the holder when the setup has fixtures, and the clearance
+through the setup.
 
 ### Holders
 
@@ -130,8 +133,9 @@ result can be pushed out by exactly the tolerance and stay outside the solid.
 
 ## Known limitations
 
-- **3-axis only.** Multi-axis, 4th-axis and turning toolpaths are not trimmed (a warning says
-  so); check them in the simulation.
+- **3-axis only.** Multi-axis, 4th-axis and turning toolpaths are not trimmed. Multi-axis and
+  wrapped toolpaths that reach the fixtures or workholding are refused (DL-0100); turning keeps
+  clear its own way (DL-0035).
 - **Conservative shapes.** Every solid reaches up without end, so a narrow neck above a wide
   head (slot cutters, lollipops) and room under an overhanging clamp are not used. Non-torus
   cutters are cylinders.

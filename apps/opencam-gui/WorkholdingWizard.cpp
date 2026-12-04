@@ -505,15 +505,15 @@ void WorkholdingWizard::buildSteps() {
                           false});
         steps_.push_back({Ask::Face, Slot::Axis, tr("Click a round face on the chuck's axis"),
                           tr("The chuck body's outside or its bore: the stock is held on its "
-                             "axis (a lathe's spindle axis; on a mill, the axis the stock stands "
-                             "up along)."),
+                             "axis (a lathe's spindle axis; on a mill, the axis the bar stands up "
+                             "along, or lies along on a 4th axis)."),
                           false});
         steps_.push_back({Ask::Face, Slot::FaceA, tr("Click a jaw's gripping face"),
                           tr("The face of one jaw that touches the stock: its distance from the "
                              "axis is the radius gripped."),
                           false});
         steps_.push_back({Ask::Face, Slot::Top, tr("Click the front of the jaws"),
-                          tr("The jaws' front face (their top on a mill), or the step the "
+                          tr("The jaws' front face (their top on a mill's table), or the step the "
                              "stock's end sits against: the stock reaches the grip length behind "
                              "it."),
                           false});
@@ -524,16 +524,18 @@ void WorkholdingWizard::buildSteps() {
                              "its diameter is the stock's."),
                           false});
         steps_.push_back({Ask::Face, Slot::Top, tr("Click the front of the collet"),
-                          tr("Its front face (its top on a mill): the stock reaches the grip "
-                             "length behind it."),
+                          tr("Its front face (its top on a mill's table): the stock reaches the "
+                             "grip length behind it."),
                           false});
         break;
     }
     if (chuck()) {
         mount = tr("Click the back of the chuck");
-        mountHelp = tr("The face it mounts by: on a lathe's spindle, or on a mill's table, "
-                       "fixture plate or zero-point receiver. A setup can snap it onto the "
-                       "machine. Skip to use the centre of its back.");
+        mountHelp = tr("The face it mounts by: on a lathe's spindle, on a mill's table, fixture "
+                       "plate or zero-point receiver, or on a 4th axis's faceplate. A setup can "
+                       "snap it onto the machine; on a mill that also turns it out of the face "
+                       "it is snapped to, when the face is square to a WCS axis (otherwise set "
+                       "\"Chuck faces\" on the setup page). Skip to use the centre of its back.");
     }
     steps_.push_back({Ask::Face, Slot::Mount, mount, mountHelp, true});
     steps_.push_back({Ask::Finish, Slot::None, tr("Name it and try it"),

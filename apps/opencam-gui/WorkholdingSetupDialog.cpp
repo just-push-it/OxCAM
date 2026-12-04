@@ -756,6 +756,32 @@ void WorkholdingSetupDialog::fillPlacement() {
     }
     const HoldingKind kind = holding ? holding->kind : HoldingKind::Jaws;
     const bool chuck = kind == HoldingKind::Chuck;
+    // Which way it stands in the WCS (DL-0100): on a mill, up on the table or sideways on a
+    // rotary axis's faceplate. A lathe's stands on its spindle axis.
+    const machine::Machine* machine = document::findMachineFor(p, s);
+    const bool lathe = machine && machine->isLathe();
+    if (!lathe) {
+        auto* up = new QComboBox;
+        up->setObjectName(QStringLiteral("setupWorkholdingUp"));
+        up->addItem(tr("WCS +Z (on the table)"), 4);
+        up->addItem(tr("WCS +X (on a 4th axis faceplate)"), 0);
+        up->addItem(tr("WCS -X (on a 4th axis faceplate)"), 1);
+        up->addItem(tr("WCS +Y"), 2);
+        up->addItem(tr("WCS -Y"), 3);
+        up->addItem(tr("WCS -Z"), 5);
+        up->setCurrentIndex(std::max(0, up->findData(document::modelAxisIndex(w.up))));
+        up->setToolTip(tr("The direction out of the %1, towards the stock: +Z when it stands on "
+                          "the table under the spindle; along X when it is bolted to a 4th axis's "
+                          "faceplate, the A axis turning the work about WCS X. Placing the work "
+                          "on the machine by the workholding's mount sets it from the face "
+                          "clicked.")
+                           .arg(chuck ? tr("chuck") : tr("workholding")));
+        connect(up, &QComboBox::currentIndexChanged, this, [this, up] {
+            const Vec3 axis = document::modelAxis(up->currentData().toInt());
+            place("Turn workholding up", [&](SetupWorkholding& h) { h.up = axis; });
+        });
+        form->addRow(chuck ? tr("Chuck faces") : tr("Up along"), up);
+    }
     const WorkholdingTemplate* set = w.jawSet ? p.findWorkholding(*w.jawSet) : nullptr;
     const bool jawSetOn = chuck && t->jawMount && set && set->jawSet;
     const bool soft = jawSetOn && set->jawSet->kind == document::JawSet::Kind::Soft;
@@ -819,10 +845,18 @@ void WorkholdingSetupDialog::fillPlacement() {
     }
     auto* along = new QComboBox;
     along->setObjectName(QStringLiteral("setupJawAlong"));
-    along->addItem(tr("WCS X"), 0);
-    along->addItem(tr("WCS Y"), 90);
-    along->addItem(tr("WCS -X"), 180);
-    along->addItem(tr("WCS -Y"), 270);
+    // The holding frame's X turned about its up (WCS X, Y, -X, -Y when up is +Z).
+    Mat3 frame = Mat3::Identity();
+    try {
+        frame = document::holdingFrame(lathe ? Vec3(Vec3::UnitZ()) : w.up);
+    } catch (const Error&) {
+        // Not along an axis: the problem line says so.
+    }
+    const Vec3 turns[] = {Vec3::UnitX(), Vec3::UnitY(), -Vec3::UnitX(), -Vec3::UnitY()};
+    for (int k = 0; k < 4; ++k) {
+        const std::string name = document::modelDirectionText(frame * turns[k]);
+        along->addItem(tr("WCS %1").arg(qs(name.front() == '+' ? name.substr(1) : name)), 90 * k);
+    }
     along->setCurrentIndex(std::max(0, along->findData(w.rotation)));
     along->setToolTip(kind == HoldingKind::Seat
                           ? tr("The stock's direction that lies along the seat's X axis")

@@ -36,6 +36,27 @@ Vec3 vecFrom(const Json& j) {
     return {j.at(0).get<double>(), j.at(1).get<double>(), j.at(2).get<double>()};
 }
 
+/// One of the six axes as written ("+x" ... "-z"); a setup's workholding up is one of them.
+constexpr const char* kAxisNames[] = {"+x", "-x", "+y", "-y", "+z", "-z"};
+
+std::string axisText(const Vec3& axis) {
+    const int i = modelAxisIndex(axis);
+    if (i < 0) {
+        throw Error(ErrorCode::InvalidArgument,
+                    "a setup's workholding up must lie along a WCS axis to be saved");
+    }
+    return kAxisNames[i];
+}
+
+Vec3 axisFromText(const std::string& text) {
+    for (int i = 0; i < 6; ++i) {
+        if (text == kAxisNames[i]) {
+            return modelAxis(i);
+        }
+    }
+    throw Error(ErrorCode::Parse, fmt::format("unknown axis '{}'", text));
+}
+
 Json frameJson(const Frame& f) {
     return {{"origin", vec(f.origin)}, {"x_axis", vec(f.xAxis)}, {"z_axis", vec(f.zAxis)}};
 }
@@ -492,6 +513,9 @@ Json setupJson(const Setup& s) {
         if (w->gripDepth) {
             wj["grip_depth"] = *w->gripDepth;
         }
+        if (!w->up.isApprox(Vec3::UnitZ(), 1e-12)) {
+            wj["up"] = axisText(w->up);
+        }
         if (!w->travel.empty()) {
             Json travel = Json::object();
             for (const auto& [member, t] : w->travel) {
@@ -661,6 +685,9 @@ Setup setupFrom(const Json& j) {
         sw.holding = w.value("holding", "");
         if (w.contains("grip_depth")) {
             sw.gripDepth = w.at("grip_depth").get<double>();
+        }
+        if (w.contains("up")) {
+            sw.up = axisFromText(w.at("up").get<std::string>());
         }
         sw.rotation = w.value("rotation", sw.rotation);
         sw.shift = w.value("shift", sw.shift);

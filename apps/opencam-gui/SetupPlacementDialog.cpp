@@ -135,17 +135,8 @@ SetupPlacementDialog::SetupPlacementDialog(const document::Document& doc, const 
             addBody(entry->name, *model, document::modelToWcs(*entry, setup_), kFixtureColour);
         }
     }
-    try {
-        if (const auto pose = document::shownWorkholdingPose(doc, setup_)) {
-            for (const document::PosedPart& body : pose->parts) {
-                if (const cad::Model* model = document::posedPartModel(doc, body)) {
-                    addBody(body.name, *model, body.toWcs, kFixtureColour);
-                }
-            }
-        }
-    } catch (const Error&) {
-        // Shown without it.
-    }
+    workholdingParts_ = parts_->size();
+    addWorkholding();
 
     auto* layout = new QHBoxLayout(this);
     auto* splitter = new QSplitter;
@@ -240,6 +231,18 @@ SetupPlacementDialog::SetupPlacementDialog(const document::Document& doc, const 
     workButtons->addStretch(1);
     workRow->addLayout(workButtons);
     form->addRow(tr("Work point"), workRow);
+    workholdingFaces_ = new QLabel;
+    workholdingFaces_->setObjectName(QStringLiteral("placementWorkholdingUp"));
+    workholdingFaces_->setWordWrap(true);
+    workholdingFaces_->setToolTip(
+        tr("The direction out of the workholding, towards the stock, in the WCS. With the work "
+           "placed by the workholding's mount, a click on a flat face of the machine sets it: out "
+           "of the face (a chuck on a 4th axis's faceplate faces along the A axis)."));
+    if (setup_.workholding && !machine_.isLathe()) {
+        form->addRow(tr("Workholding faces"), workholdingFaces_);
+    } else {
+        workholdingFaces_->hide();
+    }
     form->addRow(tr("Offset"), lengths(offset_));
     auto* rotationRow = new QHBoxLayout;
     for (std::size_t k = 0; k < 3; ++k) {
@@ -294,6 +297,7 @@ SetupPlacementDialog::SetupPlacementDialog(const document::Document& doc, const 
         p.workPointOn.clear();
         p.onWorkholding = true;
         placement_ = p;
+        applyFaceToWorkholding();
         refresh();
     });
     connect(carrier_, &QComboBox::currentIndexChanged, this, &SetupPlacementDialog::fieldsEdited);
@@ -310,9 +314,72 @@ document::SetupPlacement SetupPlacementDialog::current() const {
     return placement_ ? *placement_ : document::defaultPlacement(machine_);
 }
 
+void SetupPlacementDialog::addWorkholding() {
+    // A new list: the view keeps the one it was given.
+    auto parts = std::make_shared<std::vector<machine::ModelPart>>(
+        parts_->begin(), parts_->begin() + static_cast<std::ptrdiff_t>(workholdingParts_));
+    solids_.resize(workholdingParts_);
+    document::Setup s = setup_;
+    if (workholdingUp_ && s.workholding) {
+        s.workholding->up = *workholdingUp_;
+    }
+    try {
+        if (const auto pose = document::shownWorkholdingPose(*doc_, s)) {
+            for (const document::PosedPart& body : pose->parts) {
+                const cad::Model* model = document::posedPartModel(*doc_, body);
+                if (!model) {
+                    continue;
+                }
+                try {
+                    const cad::Model inWcs = cad::transformed(*model, body.toWcs);
+                    geom3d::Mesh mesh = cad::tessellate(inWcs, {0.1, 0.35});
+                    if (mesh.isEmpty()) {
+                        continue;
+                    }
+                    machine::ModelPart part;
+                    part.name = body.name;
+                    part.colour = kFixtureColour;
+                    part.geometry = std::make_shared<const geom3d::Mesh>(std::move(mesh));
+                    parts->push_back(std::move(part));
+                    solids_.push_back(inWcs);
+                } catch (const Error&) {
+                    // Shown without it.
+                }
+            }
+        }
+    } catch (const Error&) {
+        // Shown without it.
+    }
+    parts_ = std::move(parts);
+}
+
+void SetupPlacementDialog::applyFaceToWorkholding() {
+    const document::SetupPlacement p = current();
+    if (!faceNormal_ || !p.onWorkholding || !setup_.workholding || machine_.isLathe()) {
+        return;
+    }
+    const QString before = note_->text();
+    const std::optional<Vec3> up = document::workholdingUpOn(setup_, p, *faceNormal_);
+    if (!up) {
+        note_->setText(tr("%1 That face is not square to a WCS axis, so the workholding faces "
+                          "as it did.")
+                           .arg(before));
+        return;
+    }
+    if (!up->isApprox(workholdingUp_.value_or(setup_.workholding->up), 1e-9)) {
+        workholdingUp_ = *up;
+        addWorkholding();
+    }
+    note_->setText(tr("%1 The workholding faces WCS %2, out of that face.")
+                       .arg(before, qs(document::modelDirectionText(*up))));
+}
+
 document::Setup SetupPlacementDialog::placedSetup() const {
     document::Setup s = setup_;
     s.placement = placement_;
+    if (workholdingUp_ && s.workholding) {
+        s.workholding->up = *workholdingUp_;
+    }
     // On the workholding: its mount datum where the stock puts the workholding.
     try {
         return document::withPlacedWorkholding(*doc_, s);
@@ -359,6 +426,13 @@ void SetupPlacementDialog::refresh() {
         workPoint_->setText(tr("The project origin (default)"));
     } else {
         workPoint_->setText(tr("The WCS origin"));
+    }
+    if (setup_.workholding) {
+        workholdingFaces_->setText(
+            tr("WCS %1%2")
+                .arg(qs(document::modelDirectionText(
+                         workholdingUp_.value_or(setup_.workholding->up))),
+                     workholdingUp_ ? tr(" (from the face clicked)") : QString()));
     }
     loading_ = false;
     updateScene();
@@ -468,9 +542,14 @@ void SetupPlacementDialog::clicked(int index, double x, double y, double z) {
                             : snap == machine::Snap::AxisOnFace
                                 ? tr("the rotary axis on a face of '%1'").arg(qs(part.name))
                                 : tr("a point of '%1'").arg(qs(part.name)));
+            faceNormal_.reset();
+            if (exact && exact->kind == cad::SubShapeGeometry::Kind::Plane) {
+                faceNormal_ = (part.placement().linear() * exact->direction).normalized();
+            }
             placement_ = p;
             note_->setText(tr("Snapped to %1; the work is carried by %2.")
                                .arg(qs(p.targetOn), carrierText(p.carrier)));
+            applyFaceToWorkholding();
         } else {
             // A point of the work, in the WCS: the work moves to put it on the machine point.
             const machine::WorkMount mount = document::workMount(placedSetup(), machine_);

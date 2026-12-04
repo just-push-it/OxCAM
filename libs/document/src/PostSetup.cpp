@@ -190,6 +190,13 @@ Transform3 projectOnMachine(const Setup& setup, const SetupPlacement& placement)
            Eigen::Translation3d(-workPoint);
 }
 
+std::optional<Vec3> workholdingUpOn(const Setup& setup, const SetupPlacement& placement,
+                                    const Vec3& normal) {
+    const Mat3 wcsOnMachine =
+        projectOnMachine(setup, placement).linear() * setup.wcs.toParent().linear();
+    return snappedWcsAxis(wcsOnMachine.transpose() * normal);
+}
+
 machine::WorkMount workMount(const Setup& setup, const machine::Machine& machine) {
     const SetupPlacement placement = placementOf(setup, machine);
     return {placement.carrier, projectOnMachine(setup, placement) * setup.wcs.toParent()};

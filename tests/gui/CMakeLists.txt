@@ -489,6 +489,15 @@ add_test(NAME gui.workholding_setup
             --screenshot-window ${PROJECT_BINARY_DIR}/workholding_setup.png)
 set_tests_properties(gui.workholding_setup PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "workholding setup test: all ok")
+# A chuck on a 4-axis mill's faceplate (DL-0100): the setup's "Chuck faces" turns it along A.
+add_test(NAME gui.workholding_axis
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding_axis
+            --workholding-folder ${OCAM_FIXTURE_DIR}
+            --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --select-setup
+            --workholding-axis-test
+            --screenshot-window ${PROJECT_BINARY_DIR}/workholding_axis.png)
+set_tests_properties(gui.workholding_axis PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "workholding axis test: all ok")
 add_test(NAME gui.workholding_jaws
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:oxcam-gui-test>
             -DFIXTURES=${OCAM_FIXTURE_DIR} -DOUT=${PROJECT_BINARY_DIR}/workholding-jaws
