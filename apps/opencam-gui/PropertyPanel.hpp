@@ -266,6 +266,8 @@ private:
     void buildWorkholding(QFormLayout* form, const document::Setup& setup);
     /// A row naming what holds the stock (or its jaws), with Set up... (WorkholdingSetupDialog).
     QWidget* setUpRow(const QString& name, const QString& objectName, const Uuid& setupId);
+    /// Says the setup's workholding and fixtures are kept from `source` (DL-0101).
+    QLabel* linkedNote(const document::Setup& source);
     /// An action that needs a picked face or edge (a "Z ⟂ face" button): run on the current
     /// selection, or on the next pick when nothing suitable is selected.
     struct PendingPick {

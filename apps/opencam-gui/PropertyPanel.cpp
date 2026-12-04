@@ -1347,6 +1347,10 @@ void PropertyPanel::buildSetup(const Setup& setup) {
                           ? tr("Fixtures")
                           : tr("Fixtures (%1)").arg(static_cast<int>(setup.fixtures.size())),
                       false);
+    const Setup* linkedSource = document::workholdingSource(p, setup);
+    if (linkedSource) {
+        form->addRow(QString(), linkedNote(*linkedSource));
+    }
     for (const auto& m : p.models) {
         if (setup.modelId == m.id ||
             (setup.stock.kind == StockKind::Model && setup.stock.model == m.id)) {
@@ -1356,6 +1360,7 @@ void PropertyPanel::buildSetup(const Setup& setup) {
         box->setChecked(std::find(setup.fixtures.begin(), setup.fixtures.end(), m.id) !=
                         setup.fixtures.end());
         box->setToolTip(tr("Toolpaths of this setup keep the tool and its holder clear of it"));
+        box->setEnabled(!linkedSource); // the source setup's (DL-0101)
         const Uuid mid = m.id;
         connect(box, &QCheckBox::toggled, this, [edit, mid](bool on) {
             edit(on ? "Add fixture" : "Remove fixture", [&](Setup& s) {
@@ -1477,6 +1482,23 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
             edit("Change stock source", [&](document::Stock& st) { st.sourceSetup = sid; });
         });
         form->addRow(tr("Source setup"), source);
+        // The clamped unit as the source setup left it (DL-0101): its workholding, jaws and
+        // fixtures, where they closed there. The placement and machine stay this setup's.
+        auto* same = new QCheckBox(tr("Workholding: same as source setup"));
+        same->setObjectName(QStringLiteral("setupSameWorkholding"));
+        same->setChecked(stock.workholdingFromSource);
+        same->setEnabled(stock.sourceSetup.has_value());
+        same->setToolTip(
+            tr("Keep the source setup's workholding, jaws and fixtures exactly where they closed "
+               "there: the stock, part and workholding stay one clamped unit. The placement and "
+               "machine stay this setup's own (they start as the source's), so the unit can move "
+               "onto a 4th axis, an angle plate or another angle. Turned off, this setup keeps a "
+               "copy to edit"));
+        connect(same, &QCheckBox::toggled, this, [edit](bool on) {
+            edit(on ? "Keep the source setup's workholding" : "Give the setup its own workholding",
+                 [&](document::Stock& st) { st.workholdingFromSource = on; });
+        });
+        form->addRow(QString(), same);
     } else if (stock.kind == StockKind::Model) {
         // Any model but the part and the fixtures; its placement (on the model's page) puts it.
         auto* model = new QComboBox;
@@ -1963,6 +1985,16 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
     }
 }
 
+QLabel* PropertyPanel::linkedNote(const Setup& source) {
+    auto* note = new QLabel(
+        tr("The workholding and fixtures of setup '%1', where its jaws closed (Stock: Workholding "
+           "same as source setup). Set them up there, or turn that off to edit a copy here.")
+            .arg(qs(source.name)));
+    note->setObjectName(QStringLiteral("setupWorkholdingLinked"));
+    note->setWordWrap(true);
+    return note;
+}
+
 QWidget* PropertyPanel::setUpRow(const QString& name, const QString& objectName,
                                  const Uuid& setupId) {
     auto* row = new QWidget;
@@ -1989,8 +2021,16 @@ void PropertyPanel::buildWorkholding(QFormLayout* form, const Setup& setup) {
     // (WorkholdingSetupDialog); the page names them, and says what is wrong.
     const document::WorkholdingTemplate* t =
         setup.workholding ? p.findWorkholding(setup.workholding->templateId) : nullptr;
-    form->addRow(tr("Workholding"), setUpRow(t ? qs(t->name) : tr("(none)"),
-                                             QStringLiteral("setupWorkholdingName"), setup.id));
+    QWidget* row =
+        setUpRow(t ? qs(t->name) : tr("(none)"), QStringLiteral("setupWorkholdingName"), setup.id);
+    form->addRow(tr("Workholding"), row);
+    // Kept from the source setup (DL-0101): shown, set up there.
+    if (const Setup* source = document::workholdingSource(p, setup)) {
+        if (auto* button = row->findChild<QPushButton*>()) {
+            button->setEnabled(false);
+        }
+        form->addRow(QString(), linkedNote(*source));
+    }
     if (!setup.workholding) {
         return;
     }

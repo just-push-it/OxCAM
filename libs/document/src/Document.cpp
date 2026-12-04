@@ -81,7 +81,9 @@ Document::Document()
 
 Document::Document(Project project)
     : project_(std::move(project)), toolpathCache_(std::make_shared<ToolpathCache>()),
-      meshPoints_(std::make_shared<MeshPoints>()) {}
+      meshPoints_(std::make_shared<MeshPoints>()) {
+    keepLinkedWorkholdings(project_);
+}
 
 Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
                         ProgressSink& progress) {
@@ -245,6 +247,7 @@ bool Document::fileChangedOnDisk() const {
 void Document::modify(const std::string& label, const std::function<void(Project&)>& change) {
     Project next = project_;
     change(next);
+    keepLinkedWorkholdings(next, &project_);
     keepWcsOrigins(next);
     if (next == project_) {
         return;

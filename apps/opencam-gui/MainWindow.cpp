@@ -2447,6 +2447,14 @@ WorkholdingSetupDialog* MainWindow::workholdingDialog(std::optional<Uuid> setupI
     if (!setup) {
         return nullptr;
     }
+    // A setup keeping its source's workholding (DL-0101): set up there, where it closed.
+    if (const document::Setup* source = document::workholdingSource(doc_->project(), *setup)) {
+        statusBar()->showMessage(
+            tr("Setup '%1' keeps the workholding of setup '%2': setting it up there")
+                .arg(QString::fromStdString(setup->name), QString::fromStdString(source->name)),
+            8000);
+        setup = source;
+    }
     auto* dialog = new WorkholdingSetupDialog(*doc_, setup->id, doc_->project().displayUnit, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &QDialog::accepted, this, [this, dialog] {

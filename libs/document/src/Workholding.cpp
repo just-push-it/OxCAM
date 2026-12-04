@@ -2199,7 +2199,33 @@ std::string chuckOffItsAxis(const Setup& setup, const WorkholdingTemplate& w,
                        w.name, off.norm(), name, name);
 }
 
-std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& setup) {
+/// The setup's workholding placed around its stock, without the check of a chuck on a rotary
+/// axis (posedForSetup).
+std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup& setup) {
+    if (const Setup* source = workholdingSource(doc.project(), setup)) {
+        // Kept from the source setup (DL-0101): where it closed there, on that setup's stock, at
+        // the same place in the project (the stock, part and workholding are one clamped unit),
+        // in this setup's WCS. Not closed again on what the source left.
+        std::optional<WorkholdingPose> pose = posedAroundStock(doc, *source);
+        if (!pose) {
+            return pose;
+        }
+        const Transform3 move = setup.wcs.toParent().inverse() * source->wcs.toParent();
+        pose->templateToWcs = move * pose->templateToWcs;
+        for (PosedPart& part : pose->parts) {
+            part.toWcs = move * part.toWcs;
+        }
+        pose->mount = move * pose->mount;
+        if (pose->jaws) {
+            // Along the workholding's up, now from this setup's WCS origin.
+            const SetupWorkholding sw = source->workholding.value_or(SetupWorkholding{});
+            const machine::Machine* machine = findMachineFor(doc.project(), *source);
+            const Vec3 up =
+                machine && machine->isLathe() ? Vec3(Vec3::UnitZ()) : Vec3(sw.up.normalized());
+            pose->jaws->stopZ += move.translation().dot(move.linear() * up);
+        }
+        return pose;
+    }
     if (!setup.workholding) {
         return std::nullopt;
     }
@@ -2304,10 +2330,25 @@ std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& s
             }
         }
     }
-    WorkholdingPose pose = poseWorkholding(*w, sw, bounds, jawSet, inside, true);
-    if (machine && !machine->isLathe() && held && held->kind == HoldingKind::Chuck) {
-        if (std::string off = chuckOffItsAxis(setup, *w, *held, pose, *machine); !off.empty()) {
-            pose.warnings.push_back(std::move(off));
+    return poseWorkholding(*w, sw, bounds, jawSet, inside, true);
+}
+
+std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& setup) {
+    std::optional<WorkholdingPose> pose = posedAroundStock(doc, setup);
+    if (!pose || !setup.workholding) {
+        return pose;
+    }
+    // Where this setup's placement puts it: a chuck kept from the source setup may now be on a
+    // rotary axis.
+    const WorkholdingTemplate* w = doc.project().findWorkholding(setup.workholding->templateId);
+    const StockHolding* held = !w ? nullptr
+                               : setup.workholding->holding.empty()
+                                   ? (w->holdings.empty() ? nullptr : &w->holdings.front())
+                                   : w->findHolding(setup.workholding->holding);
+    const machine::Machine* machine = findMachineFor(doc.project(), setup);
+    if (w && machine && !machine->isLathe() && held && held->kind == HoldingKind::Chuck) {
+        if (std::string off = chuckOffItsAxis(setup, *w, *held, *pose, *machine); !off.empty()) {
+            pose->warnings.push_back(std::move(off));
         }
     }
     return pose;

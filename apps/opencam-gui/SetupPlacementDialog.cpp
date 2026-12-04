@@ -238,7 +238,9 @@ SetupPlacementDialog::SetupPlacementDialog(const document::Document& doc, const 
         tr("The direction out of the workholding, towards the stock, in the WCS. With the work "
            "placed by the workholding's mount, a click on a flat face of the machine sets it: out "
            "of the face (a chuck on a 4th axis's faceplate faces along the A axis)."));
-    if (setup_.workholding && !machine_.isLathe()) {
+    // A workholding kept from the source setup (DL-0101) faces as it did there: the rotation
+    // turns the whole clamped unit.
+    if (setup_.workholding && !machine_.isLathe() && !document::linksWorkholding(setup_)) {
         form->addRow(tr("Workholding faces"), workholdingFaces_);
     } else {
         workholdingFaces_->hide();
@@ -355,7 +357,8 @@ void SetupPlacementDialog::addWorkholding() {
 
 void SetupPlacementDialog::applyFaceToWorkholding() {
     const document::SetupPlacement p = current();
-    if (!faceNormal_ || !p.onWorkholding || !setup_.workholding || machine_.isLathe()) {
+    if (!faceNormal_ || !p.onWorkholding || !setup_.workholding || machine_.isLathe() ||
+        document::linksWorkholding(setup_)) {
         return;
     }
     const QString before = note_->text();

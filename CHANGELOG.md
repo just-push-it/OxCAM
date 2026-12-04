@@ -8,6 +8,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- A setup whose stock comes from an earlier setup can keep that setup's workholding (**Workholding:
+  same as source setup**): the vise or chuck, its jaws where they closed and the fixtures, one
+  clamped unit with the stock and the part, following changes made there. Its placement and
+  machine stay its own, so the same clamped vise can move onto a 4th axis, an angle plate or
+  another angle
 - A setup's stock can be a model of the project (a casting, a forging, a blank machined
   elsewhere): the simulation and the toolpaths start from it, and a later setup with stock from
   an earlier setup carries on from what was left of it. Project files are now version 2

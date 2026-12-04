@@ -4,6 +4,7 @@
 #include "ocam/document/Project.hpp"
 
 #include "ocam/document/PostSetup.hpp"
+#include "ocam/document/Workholding.hpp"
 
 #include <ocam/foundation/Error.hpp>
 
@@ -579,6 +580,65 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
 bool hasFixtures(const Setup& setup) noexcept {
     return !setup.fixtures.empty() || setup.workholding.has_value() ||
            setup.tailstock.has_value() || setup.steadyRest.has_value();
+}
+
+bool linksWorkholding(const Setup& setup) noexcept {
+    return setup.stock.kind == StockKind::FromSetup && setup.stock.sourceSetup &&
+           setup.stock.workholdingFromSource;
+}
+
+const Setup* workholdingSource(const Project& project, const Setup& setup) {
+    if (!linksWorkholding(setup)) {
+        return nullptr;
+    }
+    for (const Setup& other : project.setups) {
+        if (other.id == setup.id) {
+            return nullptr; // only earlier setups
+        }
+        if (other.id == *setup.stock.sourceSetup) {
+            return &other;
+        }
+    }
+    return nullptr;
+}
+
+void keepLinkedWorkholdings(Project& project, const Project* before) {
+    bool dropped = false; // a template a linked setup no longer uses
+    for (Setup& s : project.setups) {
+        if (s.stock.kind != StockKind::FromSetup) {
+            s.stock.workholdingFromSource = false; // what it had stays, its own
+            continue;
+        }
+        const Setup* source = workholdingSource(project, s);
+        if (!source) {
+            continue;
+        }
+        // Earlier setups first: a source that keeps its own source's is already in step.
+        const auto templates = [](const std::optional<SetupWorkholding>& w) {
+            return w ? std::pair(std::optional(w->templateId), w->jawSet)
+                     : std::pair(std::optional<Uuid>(), std::optional<Uuid>());
+        };
+        dropped = dropped || templates(s.workholding) != templates(source->workholding);
+        s.workholding = source->workholding;
+        s.fixtures = source->fixtures;
+        if (!before) {
+            continue; // as read: the placement and machine are the setup's own
+        }
+        const Setup* was = before->findSetup(s.id);
+        if (was && linksWorkholding(*was) && was->stock.sourceSetup == s.stock.sourceSetup) {
+            continue;
+        }
+        // Newly linked: the unit starts where the source has it, placed by the same point of the
+        // work whatever this setup's WCS (an unset point is the source's WCS origin).
+        s.machine = source->machine;
+        s.placement = source->placement;
+        if (s.placement && !s.placement->onWorkholding && !s.placement->workPoint) {
+            s.placement->workPoint = source->wcs.origin;
+        }
+    }
+    if (dropped) {
+        removeUnusedWorkholdings(project);
+    }
 }
 
 bool isStockModel(const Project& project, const Uuid& modelId) noexcept {

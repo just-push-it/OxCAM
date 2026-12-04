@@ -90,7 +90,8 @@ Frame orientedAxes(const WcsOrientation& o, const Frame& current) {
 void setOrientation(Setup& setup, const WcsOrientation& orientation, bool onWorkholding) {
     const Frame before = setup.wcs.normalized();
     const Frame after = orientedAxes(orientation, setup.wcs);
-    if (onWorkholding && setup.workholding) {
+    // A workholding kept from the source setup (DL-0101) stays where it closed there.
+    if (onWorkholding && setup.workholding && !linksWorkholding(setup)) {
         if ((after.zAxis - before.zAxis).norm() > 1e-6) {
             throw userError("the workholding stands on the WCS Z axis: pick Z on the part or a "
                             "fixture model");

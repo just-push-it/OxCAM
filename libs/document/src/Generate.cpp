@@ -1209,7 +1209,7 @@ geom2d::Regions carriedLatheStock(const Document& doc, const Setup& setup,
     }
     cuts.takeCuts(earlier.carriedCuts, move);
     cuts.takeCuts(left, move);
-    if (setup.workholding) {
+    if (setup.workholding && !linksWorkholding(setup)) { // kept: where it closed (DL-0101)
         warnings.push_back(fmt::format(
             "the workholding closes on the first stock of setup '{}', not on what it left: check "
             "the jaws against the stock by eye",

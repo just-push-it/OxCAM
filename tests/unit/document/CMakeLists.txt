@@ -32,6 +32,7 @@ ocam_add_test(document
         TransferTest.cpp
         TurningBench.cpp
         WcsTest.cpp
+        WorkholdingLinkTest.cpp
         WorkholdingTest.cpp
         WrappedContourTest.cpp
     DEPS

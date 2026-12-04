@@ -230,6 +230,7 @@ void applyChange(Document& doc, const std::string& label,
         doc.keepMachineFiles(m);
     }
     Project expected = after;
+    keepLinkedWorkholdings(expected, &before); // as the document keeps them
     try {
         doc.transaction(label, [&] {
             const Exec exec = [&](std::string_view name, const Json& args) {
