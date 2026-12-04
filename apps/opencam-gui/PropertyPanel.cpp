@@ -1988,7 +1988,7 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
 QLabel* PropertyPanel::linkedNote(const Setup& source) {
     auto* note = new QLabel(
         tr("The workholding and fixtures of setup '%1', where its jaws closed (Stock: Workholding "
-           "same as source setup). Set them up there, or turn that off to edit a copy here.")
+           "same as source setup). Set up... opens them there; turn that off to edit a copy here.")
             .arg(qs(source.name)));
     note->setObjectName(QStringLiteral("setupWorkholdingLinked"));
     note->setWordWrap(true);
@@ -2024,10 +2024,11 @@ void PropertyPanel::buildWorkholding(QFormLayout* form, const Setup& setup) {
     QWidget* row =
         setUpRow(t ? qs(t->name) : tr("(none)"), QStringLiteral("setupWorkholdingName"), setup.id);
     form->addRow(tr("Workholding"), row);
-    // Kept from the source setup (DL-0101): shown, set up there.
+    // Kept from the source setup (DL-0101): shown, and Set up... opens the source's.
     if (const Setup* source = document::workholdingSource(p, setup)) {
         if (auto* button = row->findChild<QPushButton*>()) {
-            button->setEnabled(false);
+            button->setToolTip(tr("Set up the workholding of setup '%1', which this setup keeps")
+                                   .arg(qs(source->name)));
         }
         form->addRow(QString(), linkedNote(*source));
     }

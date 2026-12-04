@@ -33,7 +33,8 @@ the workholding sees it), on reading a project (`projectFromJson`) and on a new 
 command layer's panel change (`commands::applyChange`) expects the same. So everything that reads
 a setup's workholding or fixtures (clearance, the fixture and machine collision checks, the
 simulation, the views, the cache keys, the agent's queries) reads the source's, and a change to
-the source follows. The linked setup's own copy is never edited: `setup.workholding` refuses, the
+the source follows. A setup new since the change began (added, or a duplicate of a linked one)
+keeps the machine and placement it was given. The linked setup's own copy is never edited: `setup.workholding` refuses, the
 setup page shows it read-only with a note naming the source, and its Set up... opens the source's.
 Turning the link off leaves the copy as the setup's own, to edit from there. A setup whose stock
 no longer comes from an earlier setup drops the link the same way.
@@ -44,7 +45,8 @@ chain), and takes the pose into this setup's WCS with the rigid change of frame
 `M = WCS_this^-1 * WCS_source`: the template, each part and the mount datum by `M`; a jaw set's
 stop face (measured along the workholding's up from the WCS origin) by `M`'s translation along the
 up. In the project frame the workholding is therefore exactly where the source has it, whatever
-this setup's WCS: the stock, the part and the workholding are one clamped unit. The check that a
+this setup's WCS: the stock, the part and the workholding are one clamped unit. Soft jaws kept
+this way were bored in the source setup; boring them again in the linked setup is refused. The check that a
 chuck on a rotary axis turns the stock about its own axis (DL-0100) is made for this setup, with
 its own machine and placement, since the unit may now sit on a rotary axis.
 

@@ -849,9 +849,10 @@ const Setup* workholdingSource(const Project& project, const Setup& setup);
 
 /// Brings the linked setups (linksWorkholding) in step with their sources, earlier setups first:
 /// their workholding and fixtures become the source's. A setup whose stock no longer comes from
-/// an earlier setup keeps what it has, unlinked. A setup that `before` did not link to the same
+/// an earlier setup keeps what it has, unlinked. A setup of `before` that did not link to the same
 /// source (newly linked, or to another source) also takes the source's machine and placement,
-/// placed by the same point of the work, so the clamped unit starts where the source has it.
+/// placed by the same point of the work, so the clamped unit starts where the source has it; a
+/// setup new since `before` keeps the machine and placement it was given.
 void keepLinkedWorkholdings(Project& project, const Project* before = nullptr);
 
 /// Human-readable work offset, e.g. 1 -> "G54", 7 -> "G54.1 P1".

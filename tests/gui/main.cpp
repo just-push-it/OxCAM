@@ -1100,8 +1100,9 @@ int keepWorkholdingTestRun(ocam::gui::MainWindow& window, const QString& prefix)
     const auto* note = window.findChild<QLabel*>(QStringLiteral("setupWorkholdingLinked"));
     const auto* setUp = window.findChild<QPushButton*>(QStringLiteral("setupWorkholdingNameSetUp"));
     expect(note && note->text().contains(QString::fromStdString(first().name)) && setUp &&
-               !setUp->isEnabled(),
-           "read-only, naming the first setup");
+               setUp->isEnabled() &&
+               setUp->toolTip().contains(QString::fromStdString(first().name)),
+           "read-only, naming the first setup, Set up... opening it there");
     // The same bodies at the same places in the project.
     const auto bodies = [&](const doc::Setup& s) {
         std::vector<std::pair<std::string, ocam::geom3d::Aabb3>> out;
@@ -1112,17 +1113,18 @@ int keepWorkholdingTestRun(ocam::gui::MainWindow& window, const QString& prefix)
         return out;
     };
     const auto sameBodies = [](const auto& a, const auto& b) {
-        bool same = !a.empty() && a.size() == b.size();
-        for (std::size_t k = 0; same && k < a.size(); ++k) {
-            same = a[k].first == b[k].first && (a[k].second.min - b[k].second.min).norm() < 1e-6 &&
-                   (a[k].second.max - b[k].second.max).norm() < 1e-6;
+        bool equal = !a.empty() && a.size() == b.size();
+        for (std::size_t k = 0; equal && k < a.size(); ++k) {
+            equal = a[k].first == b[k].first && (a[k].second.min - b[k].second.min).norm() < 1e-6 &&
+                    (a[k].second.max - b[k].second.max).norm() < 1e-6;
         }
-        return same;
+        return equal;
     };
     const auto held = bodies(first());
     expect(sameBodies(bodies(second()), held), "the vise where its jaws closed in the first setup");
     if (!prefix.isEmpty()) {
-        window.grab().save(prefix + QStringLiteral("_table.png"));
+        expect(grabWithView(window, *probe.view()).save(prefix + QStringLiteral("_table.png")),
+               "the table screenshot is written");
     }
 
     // The same clamped vise onto the 4th axis: its mount on the faceplate, its up along +X.

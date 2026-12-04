@@ -396,4 +396,11 @@ TEST_CASE("the same clamped vise moved onto a 4th axis",
     REQUIRE(op.mount);
     CHECK(op.mount->carrier == "A");
     CHECK(sim.fixtureCollisionCount() == 0);
+
+    // A duplicate keeps the link and stays on the 4th axis.
+    const Json copy = commands::run(f.doc, "setup.duplicate", Json{{"setup", f.second.toString()}});
+    const Setup& twin = *f.doc.project().findSetup(*Uuid::parse(copy.at("id").get<std::string>()));
+    CHECK(linksWorkholding(twin));
+    CHECK(twin.machine == m.id);
+    CHECK(twin.placement == f.setup(f.second).placement);
 }

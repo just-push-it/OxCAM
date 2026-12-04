@@ -710,6 +710,12 @@ std::vector<sim::FixtureBody> fixtureBodiesInWcs(const Document& doc, const Setu
 }
 
 SoftJawBoring softJawBoring(const Document& doc, const Setup& setup) {
+    // Jaws kept from the source setup (DL-0101) were bored there, where they closed.
+    if (const Setup* source = workholdingSource(doc.project(), setup)) {
+        throw userError(fmt::format("the jaws are setup '{}''s, which this setup keeps: bore them "
+                                    "there",
+                                    source->name));
+    }
     const auto pose = setupWorkholdingPose(doc, setup);
     if (!pose || !pose->jaws || !pose->jaws->boreDiameter) {
         throw userError("the setup's jaws are not soft jaws bored to fit: choose a soft jaw set "

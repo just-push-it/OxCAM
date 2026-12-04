@@ -230,7 +230,6 @@ void applyChange(Document& doc, const std::string& label,
         doc.keepMachineFiles(m);
     }
     Project expected = after;
-    keepLinkedWorkholdings(expected, &before); // as the document keeps them
     try {
         doc.transaction(label, [&] {
             const Exec exec = [&](std::string_view name, const Json& args) {
@@ -366,6 +365,8 @@ void applyChange(Document& doc, const std::string& label,
                     s.wcs.origin = doc.project().findSetup(s.id)->wcs.origin;
                 }
             }
+            // And the linked workholdings (DL-0101), from the sources' origins as now kept.
+            keepLinkedWorkholdings(expected, &before);
             if (!(doc.project() == expected)) {
                 throw NotTheChange{};
             }

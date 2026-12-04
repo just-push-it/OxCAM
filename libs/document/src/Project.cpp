@@ -624,8 +624,10 @@ void keepLinkedWorkholdings(Project& project, const Project* before) {
         if (!before) {
             continue; // as read: the placement and machine are the setup's own
         }
+        // A new setup (added, or a duplicate of a linked one) keeps the placement and machine it
+        // was given.
         const Setup* was = before->findSetup(s.id);
-        if (was && linksWorkholding(*was) && was->stock.sourceSetup == s.stock.sourceSetup) {
+        if (!was || (linksWorkholding(*was) && was->stock.sourceSetup == s.stock.sourceSetup)) {
             continue;
         }
         // Newly linked: the unit starts where the source has it, placed by the same point of the
