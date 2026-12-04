@@ -28,6 +28,7 @@
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
+class QFormLayout;
 class QLabel;
 class QPushButton;
 class QToolButton;
@@ -73,6 +74,8 @@ private:
     /// The chosen box's 27 points (min, centre, max per WCS axis; index x + 3 y + 9 z), WCS;
     /// empty when the mounting point is not a box point or the box cannot be found.
     std::vector<Vec3> boxPoints() const;
+    /// The handle dragged by `move` (machine model frame) since the drag started.
+    void handleDragged(const Transform3& move, bool finished);
     /// Sets the box point (per WCS axis 0 min, 1 centre, 2 max).
     void chooseBoxPoint(const std::array<int, 3>& at);
     /// A click on the machine part `index` (exact geometry `exact` when it has it).
@@ -115,6 +118,8 @@ private:
     bool fitted_ = false;
     bool loading_ = false;
     bool pickingWork_ = false;
+    /// The placement when the handle's drag started.
+    std::optional<document::SetupPlacement> dragStart_;
     bool framedOnce_ = false; ///< The view was framed (first on everything).
     /// Index of the first box point marker in the shown parts (after parts_); its 27 points.
     std::size_t markerParts_ = 0;
@@ -126,6 +131,8 @@ private:
     QLabel* status_ = nullptr;
     QLabel* problem_ = nullptr;
     QCheckBox* showStock_ = nullptr;
+    QCheckBox* showHandle_ = nullptr;
+    QFormLayout* form_ = nullptr;
     QComboBox* mountPoint_ = nullptr;
     QWidget* pointRow_ = nullptr;
     QPushButton* pick_ = nullptr;

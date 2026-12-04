@@ -86,6 +86,8 @@ public:
     /// hover highlights besides the one under the cursor.
     int hoverAt(const QPoint& position);
     bool simulationShown() const;
+    /// The machine scene shows its drag handle.
+    bool handleShown() const;
     /// Whether the view shows a model, and shows it as a setup's stock (a stock model).
     bool showsModel(const Uuid& id) const;
     bool showsAsStock(const Uuid& id) const;
@@ -304,6 +306,10 @@ public:
     /// drawn in the view and says whether the machine was hidden, how many points were drawn
     /// and the box point chosen.
     std::string pickStockBoxPoint(int k);
+    /// Drags the handle as a user would turn the work 30 degrees about its up and move it 10 mm
+    /// along machine X, and says whether the handle shows and how the rotation and offset
+    /// changed.
+    std::string dragHandle();
     /// What the panel shows it is mounted on, the problem line, and where the WCS origin is on
     /// the machine (machine zero) with the axis carrying it, which the panel does not show.
     std::string statusText() const;
