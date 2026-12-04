@@ -793,7 +793,7 @@ std::string SetupPlacementPanelProbe::dragHandle() {
     const Vec3 at = before.target + before.offset;
     const Vec3 up = document::placementTurn(before) * Vec3::UnitZ();
     const Transform3 move(Eigen::Translation3d(Vec3(10, 0, 0) + at) *
-                          Eigen::AngleAxisd(std::numbers::pi / 6.0, up) *
+                          Eigen::AngleAxisd(33.0 * std::numbers::pi / 180.0, up) *
                           Eigen::Translation3d(-at));
     p_.handleDragged(move, false);
     p_.handleDragged(move, true);
