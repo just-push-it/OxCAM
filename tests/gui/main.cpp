@@ -75,6 +75,8 @@
 //   --workholding-folder <dir>      use <dir> as the workholding library for this run
 //   --workholding-up-test <png>     a Y-up vise (--workholding-step): the wizard's up, the
 //                                   editor's warning for up +X, up picked on the jaw tops
+//   --workholding-axis-test         with --smoke-test of the rotary project, --select-setup and
+//                                   --workholding-folder: a chuck facing WCS +X on the 4th axis
 //   --fittings-folder <dir>         use <dir> as the turret block and centre library for this run
 //   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
 //                                   the turret window's station comes round past the last
@@ -179,6 +181,7 @@
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectLock.hpp>
 #include <ocam/document/StepBodies.hpp>
+#include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Progress.hpp>
@@ -199,6 +202,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QFormLayout>
 #include <QGroupBox>
 #include <QImage>
 #include <QKeyEvent>
@@ -1023,6 +1027,99 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
     return failed == 0 ? 0 : 6;
 }
 
+/// A chuck on a 4th axis (DL-0099), on the rotary project (a 4-axis mill, its Ø40 bar along WCS
+/// X): the workholding dialog puts the library's chuck on the setup, "Chuck faces" turns it to
+/// face WCS +X, so it grips the bar's end on the A axis and its jaws are named along WCS Y and Z;
+/// OK takes it as one undo step. Saves the dialog to `png` if given. The exit code of the test.
+int workholdingAxisTestRun(ocam::gui::MainWindow& window, const QString& png) {
+    namespace doc = ocam::document;
+    using ocam::Vec3;
+    const auto setup = [&]() -> const doc::Setup& {
+        return MainWindowProbe(window).document()->project().setups.front();
+    };
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "WRONG");
+        failed += ok ? 0 : 1;
+    };
+    auto* dialog = MainWindowProbe(window).setUpWorkholding(setup().id);
+    if (!dialog) {
+        std::fprintf(stderr, "no workholding dialog\n");
+        return 3;
+    }
+    QApplication::processEvents();
+    // The library's chuck: the first row of the kind Chuck (name | kind | where).
+    QString chuckName;
+    for (const QString& row : WorkholdingSetupDialogProbe(*dialog).holdingRows()) {
+        const QStringList cells = row.split(QStringLiteral(" | "));
+        if (cells.size() >= 2 && cells[1].startsWith(QStringLiteral("Chuck"))) {
+            chuckName = cells[0];
+            break;
+        }
+    }
+    expect(!chuckName.isEmpty() && WorkholdingSetupDialogProbe(*dialog).chooseHolding(chuckName),
+           "a chuck from the library");
+    QApplication::processEvents();
+    const auto edited = [&]() -> const doc::Setup& {
+        return dialog->edited().project().setups.front();
+    };
+    auto* up = dialog->findChild<QComboBox*>(QStringLiteral("setupWorkholdingUp"));
+    const auto* form = up ? qobject_cast<QFormLayout*>(up->parentWidget()->layout()) : nullptr;
+    const auto* label = form ? qobject_cast<QLabel*>(form->labelForField(up)) : nullptr;
+    expect(up && label && label->text() == QStringLiteral("Chuck faces") &&
+               up->currentData().toInt() == 4 && edited().workholding &&
+               edited().workholding->up.isApprox(Vec3::UnitZ()),
+           "Chuck faces: WCS +Z, on the table");
+    if (!up) {
+        return 4;
+    }
+    up->setCurrentIndex(up->findData(0)); // WCS +X
+    for (int i = 0; i < 5; ++i) {
+        QApplication::processEvents(); // the form is built again
+    }
+    expect(edited().workholding->up.isApprox(Vec3::UnitX()), "turned to face WCS +X");
+    std::optional<doc::WorkholdingPose> pose;
+    try {
+        pose = doc::shownWorkholdingPose(dialog->edited(), edited());
+    } catch (const std::exception& e) {
+        std::printf("pose: %s\n", e.what());
+    }
+    // The chuck's front 15 mm (its grip length) along +X from the bar's end at X 0, on the A axis.
+    const Vec3 front = pose ? Vec3(pose->templateToWcs.translation()) : Vec3::Zero();
+    std::printf("chuck axis (%.3f, %.3f, %.3f), opening %.3f\n",
+                pose ? (pose->templateToWcs.linear() * Vec3::UnitZ()).x() : 0.0,
+                pose ? (pose->templateToWcs.linear() * Vec3::UnitZ()).y() : 0.0,
+                pose ? (pose->templateToWcs.linear() * Vec3::UnitZ()).z() : 0.0,
+                pose ? pose->opening : 0.0);
+    expect(pose && (pose->templateToWcs.linear() * Vec3::UnitZ()).isApprox(Vec3::UnitX(), 1e-9) &&
+               std::abs(front.y()) < 0.05 && std::abs(front.z()) < 0.05 &&
+               std::abs(pose->opening - 40.0) < 0.05 && pose->warnings.empty(),
+           "the chuck on the A axis grips the Ø40 bar");
+    const auto* along = dialog->findChild<QComboBox*>(QStringLiteral("setupJawAlong"));
+    QStringList alongItems;
+    for (int i = 0; along && i < along->count(); ++i) {
+        alongItems << along->itemText(i);
+    }
+    std::printf("first jaw along: %s\n",
+                alongItems.join(QStringLiteral(", ")).toUtf8().constData());
+    expect(alongItems == QStringList{QStringLiteral("WCS Y"), QStringLiteral("WCS Z"),
+                                     QStringLiteral("WCS -Y"), QStringLiteral("WCS -Z")},
+           "the jaws are named across the A axis");
+    expect(WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(), "no problem");
+    if (!png.isEmpty()) {
+        waitFor(500);
+        WorkholdingSetupDialogProbe(*dialog).snapshot().save(png);
+    }
+    dialog->accept();
+    QApplication::processEvents();
+    expect(setup().workholding && setup().workholding->up.isApprox(Vec3::UnitX()) &&
+               MainWindowProbe(window).document()->undoLabel() == "Set up workholding",
+           "OK: facing +X, one undo step");
+    std::printf("workholding axis test: %s\n", failed == 0 ? "all ok" : "WRONG");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 /// How the view follows the setup's machine as it stands (DL-0077), on the turret project (a
 /// horizontal lathe): the cube's names, the standard views, a click on the cube, the machine made a
 /// vertical lathe and then none. Saves the 3D view as a horizontal and as a vertical lathe. The
@@ -1763,6 +1860,13 @@ int main(int argc, char** argv) {
                        "library, and work the workholding dialog: its lists, Update from library, "
                        "a jaw set, Cancel and OK; with --screenshot-window, save the dialog."));
     parser.addOption(workholdingSetupTest);
+    const QCommandLineOption workholdingAxisTest(
+        QStringLiteral("workholding-axis-test"),
+        QStringLiteral("With --smoke-test of the rotary project, --select-setup and "
+                       "--workholding-folder holding chuck.ocamhold: put the chuck on the setup, "
+                       "face it along WCS +X (a 4th axis's faceplate) and check its pose; with "
+                       "--screenshot-window, save the dialog."));
+    parser.addOption(workholdingAxisTest);
     const QCommandLineOption workholdingJawsTest(
         QStringLiteral("workholding-jaws-test"),
         QStringLiteral("With --workholding-folder <dir> holding chuck.ocamhold's copy: write a "
@@ -3835,6 +3939,11 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(orientationTestOption)) {
                         QApplication::exit(orientationTest(window, parser.value(screenshotWindow)));
+                        return;
+                    }
+                    if (parser.isSet(workholdingAxisTest)) {
+                        QApplication::exit(
+                            workholdingAxisTestRun(window, parser.value(screenshotWindow)));
                         return;
                     }
                     if (parser.isSet(workholdingSetupTest)) {

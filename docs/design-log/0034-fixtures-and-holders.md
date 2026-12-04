@@ -130,8 +130,9 @@ result can be pushed out by exactly the tolerance and stay outside the solid.
 
 ## Known limitations
 
-- **3-axis only.** Multi-axis, 4th-axis and turning toolpaths are not trimmed (a warning says
-  so); check them in the simulation.
+- **3-axis only.** Multi-axis, 4th-axis and turning toolpaths are not trimmed. Multi-axis and
+  wrapped toolpaths that reach the fixtures or workholding are refused (DL-0099); turning keeps
+  clear its own way (DL-0035).
 - **Conservative shapes.** Every solid reaches up without end, so a narrow neck above a wide
   head (slot cutters, lollipops) and room under an overhanging clamp are not used. Non-torus
   cutters are cylinders.

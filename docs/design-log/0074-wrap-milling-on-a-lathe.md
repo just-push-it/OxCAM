@@ -66,7 +66,7 @@ collision, about the slot's volume taken, no gouge; Haas's and Fanuc's words, th
 - **Not run on a machine.** Run the first in the air: above all the C direction and whether `Y0` is where C0 is.
 - **Haas's Setting 102** (the C axis's diameter) governs feeds with `M154` on: check it against the mode's radius on your machine.
 - **Only from the model:** wrapped pockets come from a recess the part has. There is no text or sketch wrapped onto a diameter, and other strategies are not wrapped, save the wrapped contour (DL-0084), which follows edges or a slot's floor.
-- **Generating does not avoid the fixtures here**, as for a 4th axis: it warns, and the simulation shows them.
+- **Generating does not avoid the fixtures here**, as for a 4th axis: a toolpath that reaches them is refused (DL-0099), and the simulation shows them.
 - **Arcs in the unrolled plane are lines:** within the tolerance, more blocks than a `G2`/`G3` would be.
 - **A part not about X on a 4th axis** is refused when it lies across the axis, its surface coming to the axis without going around it (DL-0076). With the axis through it, it is not: it is slow, and cancels between levels.
 - **A square-cornered slot keeps its corners:** a round tool leaves its radius there, and the simulation shows that as stock left.

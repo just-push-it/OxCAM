@@ -2804,8 +2804,37 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         if (tp.isTurning() || (onLathe && isHoleOperation(op.type))) {
             // Kept clear above, as the areas they sweep turning with the spindle.
         } else if (toolpath::isMultiAxis(tp) || isWrapped(op.type)) {
-            tp.warnings.push_back("multi-axis toolpaths do not avoid the " + what +
-                                  ": check them in the simulation");
+            // They cannot go around it: the tool is checked at every pose, tilted as the rotary
+            // axes turn the work and what holds it (a chuck on a 4th axis, DL-0099), and a
+            // toolpath that reaches it within the clearance is refused.
+            const tooling::Holder* holder =
+                tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;
+            std::vector<sim::FixtureBody> bodies = fixtureBodiesInWcs(doc, owner);
+            const Transform3 frame = operationFrame(op);
+            if (!frame.isApprox(Transform3::Identity(), 1e-12)) {
+                for (sim::FixtureBody& body : bodies) {
+                    body.mesh.transform(frame.inverse());
+                }
+            }
+            sim::FixtureCheckOptions options;
+            options.clearance = setup.fixtureClearance;
+            options.maxCollisions = 1;
+            const std::vector<sim::FixtureCollision> hits =
+                sim::checkFixtures(toolpath::expandCycles(tp), bodies,
+                                   sim::ToolShape::fromTool(*tool, holder), options, &cancel);
+            if (!hits.empty()) {
+                const sim::FixtureCollision& hit = hits.front();
+                const Vec3 at = frame * hit.position;
+                throw userError(fmt::format(
+                    "the {} comes {} '{}' of the {} at ({:.3f}, {:.3f}, {:.3f}) (WCS), move {}: "
+                    "multi-axis toolpaths cannot go around it, so keep the operation clear of it "
+                    "(its selection or its range along the rotary axis), or lower the setup's "
+                    "fixture clearance",
+                    hit.toolPart,
+                    hit.distance > 0.0 ? fmt::format("within {:.3f} mm of", hit.distance)
+                                       : std::string("into"),
+                    hit.body, what, at.x(), at.y(), at.z(), hit.firstMove + 1));
+            }
         } else {
             const tooling::Holder* holder =
                 tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;

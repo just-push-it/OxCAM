@@ -56,6 +56,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   libraries) only in the project's folder, or where you allow it when OxCAM asks, and never over
   a file that is there unless it says so. Scripts and agents saving a project do not overwrite a
   file another program saved since they opened it
+- Workholding on a mill can face along any WCS axis, not only stand up on the table: a chuck on a
+  4th axis's faceplate faces along WCS X (the A axis), grips the bar there and turns with it. The
+  setup's "Chuck faces" ("Up along") sets it, and placing the work on the machine by the
+  workholding's mount sets it from the face clicked (#60)
+
+### Toolpath Changes
+
+- Multi-axis and wrapped toolpaths (rotary pocket and contour) that reach the fixtures or the
+  workholding are refused, naming what they hit and where, instead of generated with a warning
 
 ## 0.2.0
 

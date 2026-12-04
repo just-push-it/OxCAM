@@ -15,7 +15,9 @@
 #include <ocam/foundation/Sha256.hpp>
 #include <ocam/foundation/Units.hpp>
 #include <ocam/geom2d/Clip.hpp>
+#include <ocam/geom3d/Bvh.hpp>
 #include <ocam/machine/Machine.hpp>
+#include <ocam/machine/Model.hpp>
 
 #include <fmt/format.h>
 #include <miniz.h>
@@ -1631,9 +1633,34 @@ std::string reachMessage(const WorkholdingReach& r, LengthUnit unit) {
     return {};
 }
 
-WorkholdingPose poseWorkholding(const WorkholdingTemplate& w, const SetupWorkholding& placement,
-                                const geom3d::Aabb3& stockWcs, const WorkholdingTemplate* jawSet,
-                                std::optional<double> insideDiameter, bool asFarAsItGoes) {
+Mat3 holdingFrame(const Vec3& up) {
+    const int i = modelAxisIndex(up);
+    if (i < 0) {
+        throw userError(fmt::format("the workholding's up ({}) must lie along a WCS axis",
+                                    modelDirectionText(up)));
+    }
+    const Vec3 z = modelAxis(i);
+    const Vec3 x = std::abs(z.x()) > 0.5 ? Vec3(Vec3::UnitY()) : Vec3(Vec3::UnitX());
+    Mat3 out;
+    out << x, z.cross(x), z;
+    return out;
+}
+
+std::optional<Vec3> snappedWcsAxis(const Vec3& direction) {
+    const UpSnap s = snapUp(direction);
+    if (direction.norm() < 1e-12 || !s.snapped) {
+        return std::nullopt;
+    }
+    return modelAxis(s.axis);
+}
+
+namespace {
+
+/// poseWorkholding with the workholding's up along WCS Z: the stock's bounds and everything
+/// returned in the holding frame.
+WorkholdingPose poseUpright(const WorkholdingTemplate& w, const SetupWorkholding& placement,
+                            const geom3d::Aabb3& stockWcs, const WorkholdingTemplate* jawSet,
+                            std::optional<double> insideDiameter, bool asFarAsItGoes) {
     if (stockWcs.isEmpty()) {
         throw userError("the workholding needs the setup's stock");
     }
@@ -2054,6 +2081,30 @@ WorkholdingPose poseWorkholding(const WorkholdingTemplate& w, const SetupWorkhol
     return out;
 }
 
+} // namespace
+
+WorkholdingPose poseWorkholding(const WorkholdingTemplate& w, const SetupWorkholding& placement,
+                                const geom3d::Aabb3& stockWcs, const WorkholdingTemplate* jawSet,
+                                std::optional<double> insideDiameter, bool asFarAsItGoes) {
+    const Mat3 frame = holdingFrame(placement.up);
+    if (frame.isIdentity(1e-12)) {
+        return poseUpright(w, placement, stockWcs, jawSet, insideDiameter, asFarAsItGoes);
+    }
+    // Posed upright in the holding frame (the stock's box turns exactly onto its axes), then
+    // turned into the WCS.
+    Transform3 toWcs = Transform3::Identity();
+    toWcs.linear() = frame;
+    const geom3d::Aabb3 inFrame =
+        stockWcs.isEmpty() ? stockWcs : geom3d::transformed(stockWcs, toWcs.inverse());
+    WorkholdingPose out = poseUpright(w, placement, inFrame, jawSet, insideDiameter, asFarAsItGoes);
+    out.templateToWcs = toWcs * out.templateToWcs;
+    for (PosedPart& part : out.parts) {
+        part.toWcs = toWcs * part.toWcs;
+    }
+    out.mount = toWcs * out.mount;
+    return out;
+}
+
 Json toJson(const WorkholdingDatum& datum) {
     return datumJson(datum);
 }
@@ -2111,6 +2162,43 @@ double gripLength(const Document& doc, const SetupWorkholding& sw, const StockHo
     return sw.gripDepth.value_or(held ? held->gripDepth : 0.0);
 }
 
+/// Why a chuck on a rotary axis (DL-0099) does not turn the stock about its own axis: its axis
+/// lies along the innermost rotary axis carrying the work, but off that axis's line, as the
+/// setup's placement puts it on the machine. Empty otherwise (no rotary axis carries the work, or
+/// the chuck's axis lies across it: a chuck standing on a 4th axis machine's table).
+std::string chuckOffItsAxis(const Setup& setup, const WorkholdingTemplate& w,
+                            const StockHolding& held, const WorkholdingPose& pose,
+                            const machine::Machine& machine) {
+    Setup placed = setup;
+    if (placed.placement && placed.placement->onWorkholding) {
+        // withPlacedWorkholding without posing it again.
+        placed.placement->workPoint = setup.wcs.toParent() * pose.mount;
+        placed.placement->onWorkholding = false;
+    }
+    const machine::MachineModel model = machine::effectiveModel(machine);
+    std::string name;
+    const auto line = machine::rotaryLineOf(model, placementOf(placed, machine).carrier, &name);
+    if (!line) {
+        return {};
+    }
+    const ChuckAxis axis = chuckAxis(w, held, pose.travel);
+    const Transform3 toModel = workMount(placed, machine).wcs * pose.templateToWcs;
+    const Vec3 d = (toModel.linear() * axis.direction).normalized();
+    const Vec3 along = line->direction.normalized();
+    if (std::abs(std::abs(d.dot(along)) - 1.0) > 1e-6) {
+        return {};
+    }
+    Vec3 off = toModel * axis.point - line->point;
+    off -= off.dot(along) * along;
+    if (off.norm() < 0.01) {
+        return {};
+    }
+    return fmt::format("the axis of '{}' is {:.3f} mm off the {} axis that turns it, so the stock "
+                       "does not turn about its own axis: centre the stock on the {} axis, or "
+                       "place the setup's work on the machine by its workholding",
+                       w.name, off.norm(), name, name);
+}
+
 std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& setup) {
     if (!setup.workholding) {
         return std::nullopt;
@@ -2123,28 +2211,41 @@ std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& s
     if (!stock) {
         throw userError("the workholding needs the setup's stock, which cannot be resolved");
     }
-    geom3d::Aabb3 bounds = stock->bounds();
     const StockHolding* held = setup.workholding->holding.empty()
                                    ? (w->holdings.empty() ? nullptr : &w->holdings.front())
                                    : w->findHolding(setup.workholding->holding);
+    // A lathe's workholding stands on its spindle axis, WCS Z, whatever the setup says.
+    SetupWorkholding sw = *setup.workholding;
+    const machine::Machine* machine = findMachineFor(doc.project(), setup);
+    if (machine && machine->isLathe()) {
+        sw.up = Vec3::UnitZ();
+    }
+    // The workholding's frame (DL-0099): its up along Z. Exact for the six axes it may lie on.
+    Transform3 toWcs = Transform3::Identity();
+    toWcs.linear() = holdingFrame(sw.up);
+    geom3d::Aabb3 bounds;
     // On a lathe, stock from an earlier setup is what that setup left (DL-0044): a chuck closes on
     // what is there in its jaws, not on the bar it was.
     if (setup.stock.kind != StockKind::FromSetup || !machineFor(doc.project(), setup).isLathe()) {
+        geom3d::Mesh inFrame = *stock;
+        inFrame.transform(toWcs.inverse());
+        bounds = inFrame.bounds();
         // A chuck or collet (on a mill as on a lathe) closes on the stock where it is held: its
-        // width and middle over the length in its jaws from its bottom end, not its largest. That
-        // is the grip length; in soft jaws, the depth bored less how far the stock stands out
-        // from the bore's floor. A hard jaw set's step holds the stock as a whole, as before.
-        const SetupWorkholding& sw = *setup.workholding;
+        // width and middle over the length in its jaws from its held end (its bottom, below the
+        // workholding's up), not its largest. That is the grip length; in soft jaws, the depth
+        // bored less how far the stock stands out from the bore's floor. A hard jaw set's step
+        // holds the stock as a whole, as before.
         const double inJawsLength = gripLength(doc, sw, held);
         if (held && held->kind == HoldingKind::Chuck && (!sw.jawSet || softJawLength(doc, sw)) &&
             inJawsLength > 0.0) {
-            const geom3d::Aabb3 inJaws =
-                boundsBetween(*stock, bounds.min.z(), bounds.min.z() + std::max(inJawsLength, 0.1));
+            const geom3d::Aabb3 inJaws = boundsBetween(
+                inFrame, bounds.min.z(), bounds.min.z() + std::max(inJawsLength, 0.1));
             if (!inJaws.isEmpty()) {
                 bounds.min.head<2>() = inJaws.min.head<2>();
                 bounds.max.head<2>() = inJaws.max.head<2>();
             }
         }
+        bounds = geom3d::transformed(bounds, toWcs);
     } else {
         CancelToken never;
         const geom2d::Regions carried = latheGeometry(doc, setup, never).stock;
@@ -2203,7 +2304,13 @@ std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& s
             }
         }
     }
-    return poseWorkholding(*w, *setup.workholding, bounds, jawSet, inside, true);
+    WorkholdingPose pose = poseWorkholding(*w, sw, bounds, jawSet, inside, true);
+    if (machine && !machine->isLathe() && held && held->kind == HoldingKind::Chuck) {
+        if (std::string off = chuckOffItsAxis(setup, *w, *held, pose, *machine); !off.empty()) {
+            pose.warnings.push_back(std::move(off));
+        }
+    }
+    return pose;
 }
 
 } // namespace

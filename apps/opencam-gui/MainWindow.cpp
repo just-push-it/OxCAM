@@ -2419,9 +2419,14 @@ SetupPlacementDialog* MainWindow::placementDialog(std::optional<Uuid> setupId) {
     const Uuid id = setup->id;
     connect(dialog, &QDialog::accepted, this, [this, dialog, id] {
         const auto placement = dialog->placement();
+        const auto up = dialog->workholdingUp();
         changeProject("Place setup on machine", [&](document::Project& p) {
             if (document::Setup* s = p.findSetup(id)) {
                 s->placement = placement;
+                // Turned out of the face it was placed on (DL-0099).
+                if (up && s->workholding) {
+                    s->workholding->up = *up;
+                }
             }
         });
     });
