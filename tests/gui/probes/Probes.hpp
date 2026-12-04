@@ -348,8 +348,6 @@ public:
     bool playing() const;
     /// The position shown on the controls: the operation and the moves done in it.
     std::pair<int, std::size_t> position() const;
-    /// The moves of an operation (the slider's end).
-    std::size_t moves(int op) const;
     /// Stock frames shown since the count was reset (playback moves on).
     int frameCount() const;
     void resetFrameCount();

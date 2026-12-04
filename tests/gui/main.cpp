@@ -3397,7 +3397,6 @@ int main(int argc, char** argv) {
                         return probe.position();
                     };
                     const auto from = probe.position();
-                    const std::size_t moves = probe.moves(from.first);
                     bool ok = true;
                     const auto expect = [&](const char* key, std::pair<int, std::size_t> at,
                                             std::pair<int, std::size_t> want) {
@@ -3407,8 +3406,8 @@ int main(int argc, char** argv) {
                     };
                     expect("key Right", press(view, Qt::Key_Right), {from.first, from.second + 1});
                     expect(", Left", press(view, Qt::Key_Left), from);
-                    expect(", Up", press(view, Qt::Key_Up), {from.first, moves});
-                    expect(", Down", press(view, Qt::Key_Down), {from.first, 0});
+                    expect(", Down", press(view, Qt::Key_Down), {from.first + 1, 0});
+                    expect(", Up", press(view, Qt::Key_Up), {from.first, 0});
                     auto* field = panel->findChild<QWidget*>(QStringLiteral("simResolution"));
                     expect(", Right in a field", press(field, Qt::Key_Right), {from.first, 0});
                     press(view, Qt::Key_Space);

@@ -383,13 +383,13 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     auto* playRow = new QHBoxLayout;
     auto* back = new QToolButton(this);
     back->setText(QStringLiteral("⏮"));
-    back->setToolTip(tr("Previous operation (Down)"));
+    back->setToolTip(tr("Previous operation (Up: straight to its start)"));
     playButton_ = new QToolButton(this);
     playButton_->setText(QStringLiteral("▶"));
     playButton_->setToolTip(tr("Play / pause (Space)"));
     auto* forward = new QToolButton(this);
     forward->setText(QStringLiteral("⏭"));
-    forward->setToolTip(tr("Next operation (Up)"));
+    forward->setToolTip(tr("Next operation (Down: straight to its start)"));
     speedCombo_ = new QComboBox(this);
     for (const double speed : {0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 100.0, 500.0}) {
         speedCombo_->addItem(tr("%1×").arg(speed), speed);
@@ -672,13 +672,19 @@ bool SimulationPanel::eventFilter(QObject* watched, QEvent* event) {
         stepMove(1);
         return true;
     case Qt::Key_Up:
-        if (!key->isAutoRepeat()) {
-            step(1);
-        }
-        return true;
     case Qt::Key_Down:
+        // Down the operation list (as the project tree lists them) to the next operation's start
+        // (the last one's end), up to the previous one's start (the first one's), playing on if
+        // playing.
         if (!key->isAutoRepeat()) {
-            step(-1);
+            const int op = std::max(0, opCombo_->currentIndex());
+            const int to = key->key() == Qt::Key_Down ? op + 1 : op - 1;
+            if (to >= 0 && to < opCombo_->count()) {
+                opCombo_->setCurrentIndex(to);
+                slider_->setValue(0);
+            } else {
+                slider_->setValue(to < 0 ? 0 : static_cast<int>(movesOf(op)));
+            }
         }
         return true;
     default:

@@ -532,13 +532,14 @@ add_test(NAME gui.simulation_stop_on_collision
 set_tests_properties(gui.simulation_stop_on_collision PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "collision stops: [1-9][0-9]* of [1-9][0-9]*, ended at"
     FAIL_REGULAR_EXPRESSION "stop on collision: ")
-# The playback keys in the 3D view: Right and Left a move, Up and Down an operation, Space plays.
+# The playback keys in the 3D view: Right and Left a move, Down and Up to the next and previous
+# operation's start, Space plays.
 add_test(NAME gui.simulation_keys
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/turret_project.ocam --sim-position 1:10 --sim-keys
             --screenshot-sim ${PROJECT_BINARY_DIR}/simulation_keys.png)
 set_tests_properties(gui.simulation_keys PROPERTIES LABELS gui TIMEOUT 300
-    PASS_REGULAR_EXPRESSION "key Right: 1:11, Left: 1:10, Up: 1:[0-9]+, Down: 1:0, Right in a field: 1:0, Space: playing, Space: paused"
+    PASS_REGULAR_EXPRESSION "key Right: 1:11, Left: 1:10, Down: 2:0, Up: 1:0, Right in a field: 1:0, Space: playing, Space: paused"
     FAIL_REGULAR_EXPRESSION "playback keys: ")
 # A 2D trace picks single edges: two of the block's top edges meeting at a corner make one
 # open chain (DL-0088).

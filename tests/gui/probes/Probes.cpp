@@ -873,10 +873,6 @@ std::pair<int, std::size_t> SimulationPanelProbe::position() const {
             static_cast<std::size_t>(std::max(0, d_.slider_->value()))};
 }
 
-std::size_t SimulationPanelProbe::moves(int op) const {
-    return d_.movesOf(op);
-}
-
 int SimulationPanelProbe::frameCount() const {
     return d_.frameCount_;
 }
