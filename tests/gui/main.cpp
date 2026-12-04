@@ -18,6 +18,13 @@
 //                                   moves before the operation's first (DL-0099) and print them
 //   --sim-play <seconds>            with --screenshot-sim: play from there for this long, pause,
 //                                   print where playback got to (exit 8 when it did not move)
+//   --sim-stop-on-collision         with --screenshot-sim: play from there to the end with Stop on
+//                                   collision, pressing play at each stop, and check it stops at
+//                                   every collision from there on in order, with all of a stop's
+//                                   collisions selected in the list (exit 13 when not)
+//   --sim-keys                      with --sim-position: press the playback keys in the 3D view
+//                                   (Right, Left, Up, Down, Space) and check where each one goes
+//                                   (exit 14 when one does not)
 //   --machine-part <name>=<0|1>     with --screenshot-sim: hide or show a machine part (repeat)
 //   --screenshot-closed-sim <png>   with --screenshot-sim: close the simulation, save the 3D view
 //   --new-tool <type>               with --screenshot-tools: add a tool of this type first
@@ -1548,6 +1555,16 @@ int main(int argc, char** argv) {
                        "and print how far playback got."),
         QStringLiteral("seconds"));
     parser.addOption(simPlay);
+    const QCommandLineOption simStopOnCollision(
+        QStringLiteral("sim-stop-on-collision"),
+        QStringLiteral("With --screenshot-sim, play to the end with Stop on collision, playing on "
+                       "at each stop, and check that it stops at every collision in order."));
+    parser.addOption(simStopOnCollision);
+    const QCommandLineOption simKeys(
+        QStringLiteral("sim-keys"),
+        QStringLiteral("With --sim-position, press the playback keys in the 3D view and check "
+                       "where each one goes."));
+    parser.addOption(simKeys);
     const QCommandLineOption machinePart(
         QStringLiteral("machine-part"),
         QStringLiteral("With --screenshot-sim, hide (0) or show (1) a part of the machine."),
@@ -3267,6 +3284,10 @@ int main(int argc, char** argv) {
     bool played = false;
     bool between = false;
     std::pair<int, std::size_t> playFrom;
+    bool stopPlayed = false;
+    std::vector<std::pair<int, std::size_t>> collisionStops;
+    std::vector<std::size_t> collisionsAt; // the collisions at each stop
+    std::size_t stopsSeen = 0;
     if (parser.isSet(smokeTest)) {
         if (files.isEmpty()) {
             std::fprintf(stderr, "--smoke-test requires a file\n");
@@ -3365,6 +3386,108 @@ int main(int argc, char** argv) {
                                 b.oldTool ? "last" : "next", b.axes.c_str());
                     std::fflush(stdout);
                     return; // The next poll waits for the frame this asked for.
+                }
+                if (parser.isSet(simKeys)) {
+                    // Each key in the 3D view moves playback; a key in a field does not.
+                    SimulationPanelProbe probe(*panel);
+                    QWidget* view = MainWindowProbe(window).view();
+                    const auto press = [&](QWidget* to, int key) {
+                        QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier);
+                        QApplication::sendEvent(to, &down);
+                        QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier);
+                        QApplication::sendEvent(to, &up);
+                        return probe.position();
+                    };
+                    const auto from = probe.position();
+                    bool keysOk = true;
+                    const auto expect = [&](const char* key, std::pair<int, std::size_t> at,
+                                            std::pair<int, std::size_t> want) {
+                        std::printf("%s: %d:%zu%s", key, at.first, at.second,
+                                    at == want ? "" : " (wrong)");
+                        keysOk = keysOk && at == want;
+                    };
+                    expect("key Right", press(view, Qt::Key_Right), {from.first, from.second + 1});
+                    expect(", Left", press(view, Qt::Key_Left), from);
+                    expect(", Down", press(view, Qt::Key_Down), {from.first + 1, 0});
+                    expect(", Up", press(view, Qt::Key_Up), {from.first, 0});
+                    auto* field = panel->findChild<QWidget*>(QStringLiteral("simResolution"));
+                    expect(", Right in a field", press(field, Qt::Key_Right), {from.first, 0});
+                    press(view, Qt::Key_Space);
+                    const bool spacePlays = probe.playing();
+                    press(view, Qt::Key_Space);
+                    const bool paused = !probe.playing();
+                    std::printf(", Space: %s, Space: %s\n", spacePlays ? "playing" : "not playing",
+                                paused ? "paused" : "playing");
+                    std::fflush(stdout);
+                    if (!keysOk || !spacePlays || !paused) {
+                        std::fprintf(stderr, "playback keys: a key went somewhere else\n");
+                        poll->stop();
+                        QApplication::exit(14);
+                        return;
+                    }
+                }
+                if (parser.isSet(simStopOnCollision)) {
+                    // Each pause must be the next collision, named; then play on to the end.
+                    const auto fail = [&](const char* why) {
+                        std::fprintf(stderr, "stop on collision: %s\n", why);
+                        poll->stop();
+                        QApplication::exit(13);
+                    };
+                    if (!stopPlayed) {
+                        stopPlayed = true;
+                        // The collisions playback reaches from where it starts: after this
+                        // position, or at it for a collision before an operation's first move (play
+                        // from a colliding move goes on from it); from the end it starts over.
+                        const auto from = SimulationPanelProbe(*panel).position();
+                        const bool restart = SimulationPanelProbe(*panel).atEnd();
+                        for (const auto& [p, n] :
+                             SimulationPanelProbe(*panel).collisionPositions()) {
+                            if (restart || p > from || (p == from && from.second == 0)) {
+                                collisionStops.push_back(p);
+                                collisionsAt.push_back(n);
+                            }
+                        }
+                        if (collisionStops.empty()) {
+                            fail("playback reaches no collisions from there");
+                            return;
+                        }
+                        SimulationPanelProbe(*panel).setStopOnCollision(true);
+                        SimulationPanelProbe(*panel).setFastestSpeed();
+                        SimulationPanelProbe(*panel).play();
+                        return;
+                    }
+                    if (SimulationPanelProbe(*panel).playing()) {
+                        return;
+                    }
+                    const auto at = SimulationPanelProbe(*panel).position();
+                    const std::string text = SimulationPanelProbe(*panel).stopText();
+                    if (text.empty()) {
+                        // Played to the end: every collision must have stopped it on the way.
+                        std::printf("collision stops: %zu of %zu, ended at %d:%zu\n", stopsSeen,
+                                    collisionStops.size(), at.first, at.second);
+                        std::fflush(stdout);
+                        if (stopsSeen != collisionStops.size()) {
+                            fail("playback ended before stopping at every collision");
+                            return;
+                        }
+                    } else {
+                        const std::size_t selected =
+                            SimulationPanelProbe(*panel).selectedCollisionRows().size();
+                        std::printf("collision stop at %d:%zu (%zu selected): %s\n", at.first,
+                                    at.second, selected, text.c_str());
+                        std::fflush(stdout);
+                        if (stopsSeen >= collisionStops.size() || at != collisionStops[stopsSeen]) {
+                            fail("playback stopped where the next collision is not");
+                            return;
+                        }
+                        if (selected != collisionsAt[stopsSeen]) {
+                            fail("the list does not select every collision of the stop");
+                            return;
+                        }
+                        ++stopsSeen;
+                        SimulationPanelProbe(*panel).play();
+                        return;
+                    }
                 }
                 if (parser.isSet(simPlay) && !played) {
                     // Play from the position shown, then pause where playback got to.

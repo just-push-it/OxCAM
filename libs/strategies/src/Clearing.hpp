@@ -68,9 +68,9 @@ private:
 /// The engagement angle of a straight cut `width` wide with a tool of `radius`.
 double engagementAngle(double width, double radius);
 
-/// The clearing grid's cell for a tool radius: the tool's centre keeps half a cell off the
-/// area's edge and the passes along the edge (walls) run a cell and a half inside it, so a
-/// wall keeps the allowance plus up to that (0.225 mm at most).
+/// The clearing grid's cell for a tool radius (the engagement clearing's is this or finer): the
+/// tool's centre keeps a cell inside the area's edge, where the passes along the edge (walls)
+/// run, so a wall keeps the allowance plus that (0.15 mm at most).
 double clearingCell(double toolRadius);
 
 /// One connected piece of a level's allowed tool-centre area and what it needs to be cleared.

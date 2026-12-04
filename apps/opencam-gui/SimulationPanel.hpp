@@ -13,6 +13,7 @@
 #include <ocam/machine/Model.hpp>
 
 #include <QElapsedTimer>
+#include <QStringList>
 #include <QWidget>
 #include <atomic>
 #include <deque>
@@ -116,6 +117,11 @@ signals:
     /// computed (empty).
     void previewBusyChanged(const QString& text);
 
+protected:
+    /// Playback keys while the simulation shows (Space, the arrow keys), unless the focus is
+    /// somewhere that takes them (text, lists, the slider, menus).
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     /// A playback position: `move` moves of operation `op` done, and `fraction` of the next.
     struct Position {
@@ -140,6 +146,24 @@ private:
     /// One move forward or back (crossing into the neighbouring operation), paused.
     void stepMove(int direction);
     void playTick();
+    /// A place where playback pauses with Stop on collision: the position after the move that
+    /// collides (or the operation's first move, for a collision in the machine's moves before it)
+    /// and the collisions there, as the list names them.
+    struct CollisionStop {
+        int op = 0;
+        std::size_t move = 0; ///< Moves done, as the slider shows it.
+        double time = 0.0;    ///< Machine time into the operation [s].
+        QStringList names;
+        std::vector<int> rows; ///< Their rows in the collision list.
+    };
+    /// Per simulation: the stops in playback order.
+    std::vector<CollisionStop> stops_;
+    /// The stop playback paused at, which playing on from it passes.
+    std::optional<std::size_t> passedStop_;
+    /// The first stop from (op0, t0) (inclusive) to (op1, t1) after the stop passed, if any.
+    std::optional<std::size_t> nextStop(int op0, double t0, int op1, double t1) const;
+    void pauseAtStop(std::size_t index);
+    void clearStop();
     /// Starts a stock frame for `at`, or the slider position.
     void requestFrame(std::optional<Position> at = std::nullopt);
     void startFrame(Position target);
@@ -298,6 +322,8 @@ private:
     QLabel* moveLabel_ = nullptr;
     QToolButton* playButton_ = nullptr;
     QComboBox* speedCombo_ = nullptr;
+    QCheckBox* stopOnCollision_ = nullptr;
+    QLabel* stopLabel_ = nullptr; ///< The collision playback stopped at.
     QDoubleSpinBox* resolution_ = nullptr;
     double resolutionMm_ = 0.0; ///< Ray spacing for new simulations; 0 = automatic.
     QCheckBox* showTool_ = nullptr;
