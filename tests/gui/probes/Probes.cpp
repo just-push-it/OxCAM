@@ -760,6 +760,26 @@ std::string SetupPlacementPanelProbe::clickWork(const Vec3& pointWcs) {
     return ss(p_.note_->text());
 }
 
+std::string SetupPlacementPanelProbe::pickStockBoxPoint(int k) {
+    p_.mountPoint_->setCurrentIndex(
+        p_.mountPoint_->findData(static_cast<int>(document::MountPoint::StockBox)));
+    p_.updateScene();
+    const bool hidden = p_.pickingWork_;
+    const std::size_t drawn = p_.markers_.size();
+    if (k < 0 || static_cast<std::size_t>(k) >= drawn) {
+        return "no such box point (" + std::to_string(drawn) + " drawn)";
+    }
+    const machine::WorkMount mount = document::workMount(p_.placedSetup(), p_.machine_);
+    p_.frame(true);
+    OcctViewProbe view(*p_.view_);
+    view.pickAt(view.widgetPoint(mount.wcs * p_.markers_[static_cast<std::size_t>(k)]));
+    const auto b = p_.current().mountBox;
+    return std::string("machine hidden: ") + (hidden ? "yes" : "no") + ", " +
+           std::to_string(drawn) + " points drawn, chosen (" + std::to_string(b[0]) + ", " +
+           std::to_string(b[1]) + ", " + std::to_string(b[2]) +
+           "), machine back: " + (p_.pickingWork_ ? "no" : "yes");
+}
+
 std::string SetupPlacementPanelProbe::statusText() const {
     const machine::WorkMount mount = document::workMount(p_.placedSetup(), p_.machine_);
     const Vec3 o = mount.wcs.translation();

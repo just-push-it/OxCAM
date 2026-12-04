@@ -17,8 +17,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   Cancel. Click a face, a circle, an edge or a corner of the machine and the work is mounted there,
   seated on it (its workholding's bottom on the face); the axis carrying it follows from what you
   clicked. The mounting point is a list: the WCS origin, the workholding's mounting datum, a point
-  picked on the work, or a point of the box of the workholding, the stock or the part. The
-  rotation turns the work on the face it sits on
+  picked on the work, or a point of the box of the workholding, the stock or the part, chosen as
+  the WCS origin is or by clicking one of the points drawn on the box; the machine is hidden while
+  you pick. On machine parts imported from STL a click seats the work on the flat face or round
+  wall under it. The rotation turns the work on the face it sits on
 - A new setup starts on the machine of the setup before it, with its stock from what that setup
   left
 - A setup's stock can be a model of the project (a casting, a forging, a blank machined

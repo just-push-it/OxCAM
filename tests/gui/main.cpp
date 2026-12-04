@@ -45,7 +45,8 @@
 //   --select-setup                  with --smoke-test: select the first setup before screenshots
 //   --screenshot-placement <png>    with --smoke-test: place the first setup on its machine
 //                                   (--place-work <x,y,z> clicks that WCS point of the work,
-//                                   --place-on <x,y,z> that machine-zero point of the machine),
+//                                   --place-on <x,y,z> that machine-zero point of the machine,
+//                                   --place-box <k> the stock box's point k, x + 3 y + 9 z),
 //                                   print, save the window, exit
 //   --set-choice <key>=<value>      with --select-operation: choose it in that parameter's list
 //                                   (or in a list by its object name; by value or by text)
@@ -1814,6 +1815,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --screenshot-placement, click this machine-zero point."),
         QStringLiteral("x,y,z"));
     parser.addOption(placeOn);
+    const QCommandLineOption placeBox(
+        QStringLiteral("place-box"),
+        QStringLiteral("With --screenshot-placement, mount by a stock box point: click point k "
+                       "(x + 3 y + 9 z, 0 min, 1 centre, 2 max) of the box drawn."),
+        QStringLiteral("k"));
+    parser.addOption(placeBox);
     const QCommandLineOption selectOperation(
         QStringLiteral("select-operation"),
         QStringLiteral("With --smoke-test, select operation <n> (0-based) of the first setup."),
@@ -3921,6 +3928,12 @@ int main(int argc, char** argv) {
                             std::printf("work pick: %s\n",
                                         SetupPlacementPanelProbe(*placing)
                                             .clickWork(point(parser.value(placeWork)))
+                                            .c_str());
+                        }
+                        if (parser.isSet(placeBox)) {
+                            std::printf("box pick: %s\n",
+                                        SetupPlacementPanelProbe(*placing)
+                                            .pickStockBoxPoint(parser.value(placeBox).toInt())
                                             .c_str());
                         }
                         if (parser.isSet(placeOn)) {
