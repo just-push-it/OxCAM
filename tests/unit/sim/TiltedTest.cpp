@@ -268,3 +268,43 @@ TEST_CASE("a tilted shank collision stays reported when a later move cuts the ma
     CHECK(r.collisions.front().firstMove == 1);
     CHECK(r.collisions.front().lastMove == 1);
 }
+
+TEST_CASE("a tilted probe move sees what the 3-axis moves before it cut", "[sim][tilted]") {
+    // A slot cut with the tool upright, then a probe move along it with the tool leaning along
+    // the slot. The probe is checked against the stock with the slot in it.
+    tooling::Tool tool = tooling::makeFlatEndMill(1, 6.0, 10.0, 60.0);
+    tool.stickout = 40.0;
+    const ToolShape shape = ToolShape::fromTool(tool);
+    Stock stock = Stock::box({Vec3(0, 0, 0), Vec3(40, 40, 20)}, 0.5);
+    toolpath::Toolpath tp;
+    tp.start = Vec3(-10, 20, 10);
+    tp.moves.push_back(line(Vec3(50, 20, 10), Vec3::UnitZ()));
+    toolpath::Move probe = line(Vec3(20, 20, 10.5), Vec3(std::sin(0.087), 0, std::cos(0.087)));
+    probe.kind = toolpath::MoveKind::Probe;
+    tp.moves.push_back(probe);
+    const SimulateResult r = simulateToolpath(stock, shape, tp);
+    CHECK(r.collisions.empty());
+}
+
+TEST_CASE("a tilted probe move reports its shank in the stock", "[sim][tilted]") {
+    // Tilted 60 degrees and probed deep: the body above the 10 mm flutes enters the stock.
+    tooling::Tool tool = tooling::makeFlatEndMill(1, 6.0, 10.0, 60.0);
+    tool.stickout = 40.0;
+    const ToolShape shape = ToolShape::fromTool(tool);
+    Stock stock = Stock::box({Vec3(0, 0, 0), Vec3(40, 40, 20)}, 0.5);
+    const double before = stock.volume();
+    const Vec3 axis = Vec3(std::sin(1.0472), 0, std::cos(1.0472));
+    toolpath::Toolpath tp;
+    tp.start = Vec3(20, 20, 40);
+    tp.moves.push_back(line(Vec3(20, 20, 30), axis, toolpath::FeedClass::Rapid));
+    toolpath::Move probe = line(Vec3(20, 20, 2), axis);
+    probe.kind = toolpath::MoveKind::Probe;
+    tp.moves.push_back(probe);
+    const SimulateResult r = simulateToolpath(stock, shape, tp);
+    bool shank = false;
+    for (const Collision& c : r.collisions) {
+        shank = shank || c.kind == CollisionKind::Shank;
+    }
+    CHECK(shank);
+    CHECK(stock.volume() == before); // a probe never cuts
+}

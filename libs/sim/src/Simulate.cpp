@@ -890,22 +890,6 @@ private:
         }
         const bool check = options_.checkCollisions;
         const double tol = options_.collisionTolerance;
-        if (m.kind == MoveKind::Probe) {
-            // A probe never removes material: it is only checked.
-            if (check && zmin < topZ_) {
-                settle();
-                const std::vector<SolidPiece> stylus =
-                    detail::shrink(tool_.cutterPieces(), options_.probeAllowance);
-                for (const TiltPiece& s : tilt_) {
-                    const Hit hit = scanTilted(stock_, stylus, s, tol);
-                    if (hit.hit) {
-                        record(CollisionKind::Probe, index, hit);
-                        break;
-                    }
-                }
-            }
-            return;
-        }
         // Whether the pieces can reach the stock in this move: below its top and inside its
         // box. On a part turned on a rotary axis the tool mostly points sideways, so the shank
         // and holder are below the top in almost every move but rarely near the stock.
@@ -922,13 +906,53 @@ private:
             }
             return false;
         };
+        const bool shank = check && below(shankCheck_);
+        const bool holder = check && below(holderCheck_);
+        if (m.kind == MoveKind::Probe) {
+            // A probe never removes material: it is only checked, stylus, body and holder,
+            // against the stock after every move before it.
+            const bool stylusCheck = check && zmin < topZ_;
+            if (!stylusCheck && !shank && !holder) {
+                return;
+            }
+            settle();
+            remover_.flush();
+            if (stylusCheck) {
+                const std::vector<SolidPiece> stylus =
+                    detail::shrink(tool_.cutterPieces(), options_.probeAllowance);
+                for (const TiltPiece& s : tilt_) {
+                    const Hit hit = scanTilted(stock_, stylus, s, tol);
+                    if (hit.hit) {
+                        record(CollisionKind::Probe, index, hit);
+                        break;
+                    }
+                }
+            }
+            for (const TiltPiece& s : tilt_) {
+                if (shank) {
+                    const Hit hit = scanTilted(stock_, shankCheck_, s, tol);
+                    if (hit.hit) {
+                        record(CollisionKind::Shank, index, hit);
+                        break;
+                    }
+                }
+                if (holder) {
+                    const Hit hit = scanTilted(stock_, holderCheck_, s, tol);
+                    if (hit.hit) {
+                        record(CollisionKind::Holder, index, hit);
+                        break;
+                    }
+                }
+            }
+            return;
+        }
         TiltedMove q;
         q.index = index;
         q.first = queuedPieces_.size();
         q.count = tilt_.size();
         q.rapid = check && m.kind == MoveKind::Rapid && zmin < topZ_;
-        q.shank = check && below(shankCheck_);
-        q.holder = check && below(holderCheck_);
+        q.shank = shank;
+        q.holder = holder;
         queuedPieces_.insert(queuedPieces_.end(), tilt_.begin(), tilt_.end());
         queued_.push_back(q);
         if (queuedPieces_.size() > 4096) {
