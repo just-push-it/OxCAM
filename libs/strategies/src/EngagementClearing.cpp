@@ -784,6 +784,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             return anyContains(near, c, tol) ? in.nearPartZ : in.approachZ;
         };
         if (in.entry == EntryKind::Plunge) {
+            if ((b.position().head<2>() - c).norm() > 1e-9) {
+                lifter.lift(b, in.retract);
+            }
             b.rapidAbove(c, in.retract, downTo(0.0));
             b.feed(Vec3(c.x(), c.y(), z), FeedClass::Plunge, ctx.feeds.plunge);
             cutDisk(c);
@@ -801,6 +804,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             circle.reverse();
         }
         const Vec2 s = circle.vertices().front().p;
+        if ((b.position().head<2>() - s).norm() > 1e-9) {
+            lifter.lift(b, in.retract);
+        }
         b.rapidAbove(s, in.retract, downTo(rh));
         const double rampTan = std::tan(std::clamp(in.rampAngle, degToRad(0.1), degToRad(45.0)));
         if (in.entry == EntryKind::Helix) {
@@ -1280,6 +1286,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         cutPaths.clear();
     }
     report.uncut = remaining;
+    lifter.lift(b, in.retract);
     // What the traces could not take (reported).
     {
         Regions left =

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <queue>
@@ -263,6 +264,87 @@ LevelLinks::LevelLinks(const LevelClearing& in, const CellGrid& material, const 
         in.overhead, clip);
 }
 
+bool LevelLinks::nearPart(const Vec2& a, const Vec2& c) const {
+    // Within the feed clearance of the part's allowance (off `rapidable_`) material over the
+    // part may stand above the approach height: the wall the levels above left (their passes
+    // along it keep up to a cell and a half more than this level's cut, which may reach the
+    // allowance: rapids along the wall grazed it, 2 to 9 mm high, #72), and in rest roughing
+    // the stair an earlier operation left.
+    if (in_.nearPartZ <= in_.approachZ + 1e-9) {
+        return false;
+    }
+    const int n = std::max(1, static_cast<int>(std::ceil((c - a).norm() / cell_)));
+    for (int k = 0; k <= n; ++k) {
+        if (!rapidable_.at(a + (c - a) * (static_cast<double>(k) / n))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::optional<Vec2> LevelLinks::offWall(const Vec2& p) const {
+    const auto nearest = [&](const Vec2& q) {
+        geom2d::ClosestPoint best;
+        best.distance = std::numeric_limits<double>::infinity();
+        for (const geom2d::Region& region : in_.forbidden) {
+            const auto consider = [&](const Polyline& loop) {
+                if (loop.segmentCount() > 0) {
+                    const geom2d::ClosestPoint c = geom2d::closestPoint(loop, q);
+                    if (c.distance < best.distance) {
+                        best = c;
+                    }
+                }
+            };
+            consider(region.outer);
+            for (const Polyline& hole : region.holes) {
+                consider(hole);
+            }
+        }
+        return best;
+    };
+    // The levels above cut the wall a cell inside their area (their pass along it), give or take
+    // half a cell where a trace reached it: two cells off the allowance, nothing of it is near.
+    const double off = 2.0 * cell_;
+    const geom2d::ClosestPoint at = nearest(p);
+    if (at.distance >= off) {
+        return p;
+    }
+    if (at.distance < 1e-9 || anyContains(in_.forbidden, p, ctx_.chordTolerance)) {
+        return std::nullopt;
+    }
+    const Vec2 q = at.point + (off + cell_) * (p - at.point).normalized();
+    if (nearest(q).distance < off || !clearLine(p, q)) {
+        return std::nullopt;
+    }
+    return q;
+}
+
+void LevelLinks::lift(toolpath::PathBuilder& b, double toZ, bool stepOff) const {
+    const Vec3 p = b.position();
+    if (p.z() >= toZ - 1e-9) {
+        return;
+    }
+    const double top = std::min(in_.nearPartZ, toZ);
+    if (p.z() < top - 1e-9 && nearPart(p.head<2>(), p.head<2>())) {
+        // At depth in plain roughing, off the wall the levels above left at the cutting feed
+        // (a fraction of a millimetre), then up at rapid.
+        const std::optional<Vec2> off =
+            stepOff && in_.wallFilmOnly && std::abs(p.z() - in_.z) < 1e-9 ? offWall(p.head<2>())
+                                                                          : std::nullopt;
+        if (off) {
+            if ((*off - p.head<2>()).norm() > 1e-9) {
+                b.feed(Vec3(off->x(), off->y(), p.z()), FeedClass::Link, ctx_.feeds.cut);
+            }
+        } else {
+            // Fed from where the tool stands, not from the top of the level's column: as it
+            // rises, the top of its flutes meets the wall above at once (a rapid up the column
+            // alone cut into it a flute length over the column's top).
+            b.feed(Vec3(p.x(), p.y(), top), FeedClass::Link, ctx_.feeds.cut);
+        }
+    }
+    b.retractTo(toZ);
+}
+
 bool LevelLinks::standingWithin(const Vec2& p, double d) const {
     return material_.anyWithin(p, d) || (films_ != nullptr && films_->anyWithin(p, d));
 }
@@ -449,33 +531,34 @@ std::vector<Vec2> LevelLinks::moveTo(toolpath::PathBuilder& b, const Vec2& e,
         return way;
     }
     const double feedFrom = z + ctx_.heights.feedClearance;
-    // Within the feed clearance of the part's allowance (off `rapidable_`) material over the
-    // part may stand above the approach height (rest roughing): there the tool comes down from
-    // `nearPartZ` and hops over it, never at the approach height.
-    const auto nearPart = [&](const Vec2& a, const Vec2& c) {
-        if (in_.nearPartZ <= in_.approachZ + 1e-9) {
-            return false;
-        }
-        const int n = std::max(1, static_cast<int>(std::ceil((c - a).norm() / cell_)));
-        for (int k = 0; k <= n; ++k) {
-            if (!rapidable_.at(a + (c - a) * (static_cast<double>(k) / n))) {
-                return true;
-            }
-        }
-        return false;
-    };
     if (straight && clearLine(here, e, true)) {
         // Nothing of the level stands in the way (and nothing over it: material above the
         // level stands over material of the level), just too far to feed: just off the floor,
         // straight (a rapid is not held to a way around things).
-        b.retractTo(feedFrom);
+        lift(b, feedFrom, false); // (the way was checked from here)
         b.rapid(Vec3(e.x(), e.y(), feedFrom));
     } else if (here3.z() <= in_.approachZ + 1e-9 && !nearPart(here, e) &&
                geom2d::segmentInside(hopArea_, here, e, ctx_.chordTolerance)) {
         b.retractTo(in_.approachZ);
         b.rapid(Vec3(e.x(), e.y(), in_.approachZ));
     } else {
-        b.rapidAbove(e, in_.retract, nearPart(e, e) ? in_.nearPartZ : in_.approachZ);
+        // Over the retract height (lifted fed near the part); near the part it comes down to
+        // `nearPartZ` at rapid and feeds from there (below).
+        if ((e - here).norm() > 1e-9) {
+            lift(b, in_.retract);
+            b.rapid(Vec3(e.x(), e.y(), b.position().z()));
+        }
+        const double to = nearPart(e, e) ? in_.nearPartZ : in_.approachZ;
+        if (to > b.position().z()) {
+            lift(b, to);
+        } else {
+            b.rapid(Vec3(e.x(), e.y(), to));
+        }
+    }
+    if (nearPart(e, e) && b.position().z() > in_.nearPartFrom + 1e-9) {
+        // Through what may stand near the part, fed.
+        b.feed(Vec3(e.x(), e.y(), std::max(in_.nearPartFrom, z)), FeedClass::Plunge,
+               ctx_.feeds.plunge);
     }
     // The level's material stands from the top of its column down to the level, so the column
     // over a point the tool there keeps the feed clearance from holds none of it: rapid down to
@@ -483,8 +566,8 @@ std::vector<Vec2> LevelLinks::moveTo(toolpath::PathBuilder& b, const Vec2& e,
     // grid by half a cell) is fed down from the approach height: a rapid straight down there
     // grazed the material's edge over the column's whole height (the stair a fine level takes
     // on the dome, 0.97 mm deep in the simulation). So is one under material above the level
-    // (`overhead`, `standing`), and one near the part from `nearPartZ`.
-    if (b.position().z() > feedFrom + 1e-9 && linkable_.at(e) && !nearPart(e, e) &&
+    // (`overhead`, `standing`). (Near the part it has come down fed to `nearPartFrom`.)
+    if (b.position().z() > feedFrom + 1e-9 && linkable_.at(e) &&
         !standingWithin(e, in_.toolRadius + ctx_.heights.feedClearance)) {
         b.rapid(Vec3(e.x(), e.y(), feedFrom));
     }

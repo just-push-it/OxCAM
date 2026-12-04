@@ -1110,9 +1110,15 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         // In rest roughing the in-process stock over the part's allowance (and the slack the
         // part zone keeps) is nobody's material, of any height: entries beside the part come
         // down from the retract height (a rapid to the approach height beside the dome grazed
-        // the stair the rough left, 0.09 mm deep).
+        // the stair the rough left, 0.09 mm deep). Otherwise, next to the part the wall the
+        // levels above left may stand over this level's column, up to the top (#72).
         if (zp.material) {
             in.nearPartZ = retract;
+            in.nearPartFrom = z;
+        } else {
+            in.nearPartZ = topZ + ctx.heights.feedClearance;
+            in.nearPartFrom = plan.columnTop;
+            in.wallFilmOnly = true;
         }
         in.climb = climb;
         in.entry = zp.entry;
@@ -1157,7 +1163,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
                 cleared.emplace_back(z, whole);
             }
         }
-        b.retractTo(retract);
+        b.retractTo(retract); // (the clearing has lifted the tool, fed near the part)
         ctx.progress.report(static_cast<double>(n + 1) / items.size(), "Z-level roughing");
     }
     if (!cutAnything && noEntry.empty()) {

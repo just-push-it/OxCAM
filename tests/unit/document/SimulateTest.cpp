@@ -7,6 +7,7 @@
 #include "ToolpathCompare.hpp"
 
 #include <ocam/cad/Features.hpp>
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Simulate.hpp>
@@ -381,6 +382,49 @@ TEST_CASE("3D roughing, rest roughing and finishing of the dome", "[document][si
     // The ball finish brings the dome to size; stock remains only on the base's sides, which the
     // parallel pass does not reach.
     CHECK(sim.finalStock().volume() < kVolume + 0.06 * (82.0 * 82.0 * 31.0 - kVolume));
+}
+
+TEST_CASE("3D roughing beside the part rapids through no material (#72)",
+          "[document][simulate][3d]") {
+    // The issue's project, by the commands `oxcam-cli` ran: the stock runs 20 mm past the part in
+    // +X and 5 mm over it. Every level leaves the wall a little thicker or thinner than the next
+    // (a cell of its clearing), and the rapids along the wall, and up and down beside it, cut
+    // into what the levels above left (12 hits, 2 to 9 mm high).
+    namespace cmd = ocam::document::commands;
+    const std::u8string step =
+        (std::filesystem::path(OCAM_FIXTURE_DIR) / "fillet_pocket.step").u8string();
+    Document doc = cmd::newProject(Json{{"name", "Z"}});
+    (void)cmd::run(doc, "model.import", Json{{"path", std::string(step.begin(), step.end())}});
+    (void)cmd::run(doc, "setup.add", Json{{"name", "Op1"}});
+    const Json atMin{{"side", "min"}, {"offset", 0}};
+    (void)cmd::run(doc, "setup.stock",
+                   Json{{"setup", "Op1"},
+                        {"stock",
+                         {{"shape", "box"},
+                          {"size", "fixed"},
+                          {"box_size", {100, 60, 30}},
+                          {"position", {atMin, atMin, atMin}}}}});
+    (void)cmd::run(doc, "tool.add",
+                   Json{{"type", "flat_end_mill"}, {"number", 1}, {"diameter", 6}});
+    (void)cmd::run(doc, "operation.add",
+                   Json{{"setup", "Op1"}, {"type", "zlevel_rough"}, {"name", "Rough"}});
+
+    CancelToken cancel;
+    NullProgress progress;
+    SimulationOptions options;
+    options.resolution = 0.1;
+    const SetupSimulation sim =
+        simulateSetup(doc, doc.project().setups.front().id, options, cancel, progress);
+    REQUIRE(sim.operations.size() == 1);
+    const auto& op = sim.operations.front();
+    INFO(op.error);
+    REQUIRE(op.error.empty());
+    CHECK(op.removedVolume > 70000.0);
+    for (const sim::Collision& c : op.collisions) {
+        INFO("move " << c.firstMove << " at (" << c.position.x() << ", " << c.position.y() << ", "
+                     << c.position.z() << "), " << c.depth << " mm");
+        CHECK(c.kind != sim::CollisionKind::Rapid);
+    }
 }
 
 TEST_CASE("turning the shaft fixture on a lathe", "[document][simulate][lathe]") {
