@@ -708,7 +708,9 @@ void OcctView::OnObjectDragged(const occ::handle<AIS_InteractiveContext>& contex
     }
     switch (action) {
     case AIS_DragAction_Start:
-        break; // it may not start: dragging only once confirmed
+        // Taken (OCCT holds it as the dragged object): it stays as it is until let go.
+        scene_->setHandleDragging(!myDragObject.IsNull());
+        break;
     case AIS_DragAction_Confirmed:
         scene_->setHandleDragging(true);
         break;

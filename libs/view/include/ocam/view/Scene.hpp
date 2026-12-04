@@ -184,7 +184,7 @@ public:
     /// A machine part's exact geometry, when it is drawn as B-rep (null otherwise).
     cad::Model machineSolid(int index) const;
     /// The machine scene shows a drag handle (MachineScene::handle).
-    bool hasHandle() const noexcept { return !handle_.IsNull(); }
+    bool hasHandle() const { return handle_ && context_->IsDisplayed(handle_); }
     /// Whether `object` is the machine scene's drag handle (MachineScene::handle).
     bool isHandle(const occ::handle<AIS_InteractiveObject>& object) const;
     /// While the handle is dragged it stays as dragged (setMachine does not put it back).

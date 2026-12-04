@@ -741,6 +741,19 @@ add_test(NAME gui.setup_placement_drag
             --place-on 0,-190,0 --place-drag)
 set_tests_properties(gui.setup_placement_drag PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "drag: handle shown: yes, turned 30[.]0 deg, moved 10[.]0 mm")
+# The handle dragged with the mouse, as a user does: a ring turns the work, an arrow moves it,
+# and the handle is there again after.
+foreach(part ring arrow)
+    add_test(NAME gui.setup_placement_mouse_${part}
+        COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+                --smoke-test ${OCAM_FIXTURE_DIR}/plate32_machine_project.ocam
+                --screenshot-placement ${PROJECT_BINARY_DIR}/setup_placement_mouse_${part}.png
+                --place-on 0,-190,0 --place-mouse-drag ${part})
+endforeach()
+set_tests_properties(gui.setup_placement_mouse_ring PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "mouse drag: dragged, turned, not moved, handle shown: yes")
+set_tests_properties(gui.setup_placement_mouse_arrow PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "mouse drag: dragged, not turned, moved, handle shown: yes")
 # Mounted by a point of the stock's box: the machine hidden, the box's 27 points drawn, the one
 # clicked (the top front right corner) chosen, the machine back to mount it.
 add_test(NAME gui.setup_placement_box

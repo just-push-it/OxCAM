@@ -22,6 +22,7 @@
 
 #include <ocam/document/PostSetup.hpp>
 
+#include <AIS_ManipulatorOwner.hxx>
 #include <AIS_ViewCube.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <QAbstractButton>
@@ -257,6 +258,57 @@ int OcctViewProbe::hoverAt(const QPoint& position) {
 
 bool OcctViewProbe::handleShown() const {
     return v_.scene_ && v_.scene_->hasHandle();
+}
+
+bool OcctViewProbe::dragHandleWithMouse(const QPoint& centre, bool turn, int steps, int stride) {
+    v_.ensureViewer();
+    v_.view_->Redraw();
+    auto flush = [&] {
+        v_.FlushViewEvents(v_.context_, v_.view_, true);
+    };
+    const AIS_ManipulatorMode want = turn ? AIS_MM_Rotation : AIS_MM_Translation;
+    std::optional<QPoint> found;
+    for (int r = 8; r <= 220 && !found; r += 3) {
+        for (int a = 0; a < 360 && !found; a += 7) {
+            const double t = a * std::numbers::pi / 180.0;
+            const QPoint at(centre.x() + static_cast<int>(r * std::cos(t)),
+                            centre.y() + static_cast<int>(r * std::sin(t)));
+            v_.UpdateMousePosition(v_.devicePoint(QPointF(at)), Aspect_VKeyMouse_NONE,
+                                   Aspect_VKeyFlags_NONE, false);
+            flush();
+            const auto owner = occ::down_cast<AIS_ManipulatorOwner>(v_.context_->DetectedOwner());
+            if (owner && owner->Mode() == want) {
+                found = at;
+            }
+        }
+    }
+    if (!found) {
+        return false;
+    }
+    // Pressed there, moved across (square to the way to the centre: along a ring), let go.
+    QPointF at(*found);
+    const QPointF out = QPointF(*found - centre);
+    const double len = std::max(1.0, std::hypot(out.x(), out.y()));
+    const QPointF along = turn ? QPointF(-out.y() / len, out.x() / len) : QPointF(out / len);
+    v_.UpdateMouseButtons(v_.devicePoint(at), Aspect_VKeyMouse_LeftButton, Aspect_VKeyFlags_NONE,
+                          false);
+    flush();
+    for (int i = 0; i < steps; ++i) {
+        at += along * stride;
+        v_.UpdateMousePosition(v_.devicePoint(at), Aspect_VKeyMouse_LeftButton,
+                               Aspect_VKeyFlags_NONE, false);
+        flush();
+        QCoreApplication::processEvents();
+    }
+    v_.UpdateMouseButtons(v_.devicePoint(at), Aspect_VKeyMouse_NONE, Aspect_VKeyFlags_NONE, false);
+    flush();
+    QCoreApplication::processEvents();
+    // And the cursor moved on, over the handle made again.
+    v_.UpdateMousePosition(v_.devicePoint(QPointF(centre)), Aspect_VKeyMouse_NONE,
+                           Aspect_VKeyFlags_NONE, false);
+    flush();
+    QCoreApplication::processEvents();
+    return true;
 }
 
 bool OcctViewProbe::simulationShown() const {
@@ -803,6 +855,27 @@ std::string SetupPlacementPanelProbe::dragHandle() {
                   shown ? "yes" : "no", after.rotation.z() - before.rotation.z(),
                   after.offset.x() - before.offset.x());
     return text;
+}
+
+std::string SetupPlacementPanelProbe::dragHandleWithMouse(bool turn) {
+    p_.updateScene();
+    const document::SetupPlacement before = p_.current();
+    OcctViewProbe view(*p_.view_);
+    const QPoint centre = view.widgetPoint(before.target + before.offset);
+    if (!view.dragHandleWithMouse(centre, turn)) {
+        return turn ? "no ring of the handle found" : "no arrow of the handle found";
+    }
+    // Again, on the handle where the first drag left it.
+    const document::SetupPlacement between = p_.current();
+    if (!view.dragHandleWithMouse(view.widgetPoint(between.target + between.offset), turn)) {
+        return "the handle is gone after a drag";
+    }
+    const document::SetupPlacement after = p_.current();
+    const bool turned = (after.rotation - before.rotation).norm() > 1e-9;
+    const bool moved = (after.offset - before.offset).norm() > 1e-9;
+    return std::string("dragged, ") + (turned ? "turned" : "not turned") + ", " +
+           (moved ? "moved" : "not moved") +
+           ", handle shown: " + (view.handleShown() ? "yes" : "no");
 }
 
 std::string SetupPlacementPanelProbe::statusText() const {

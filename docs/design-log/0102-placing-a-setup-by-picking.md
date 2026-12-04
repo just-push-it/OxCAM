@@ -101,6 +101,10 @@ None.
   the typed Z; the angles round-trip.
 - GUI (`gui.setup_placement_drag`): mounted on the round table, the handle shows; dragged 33
   degrees about the up (snapped to 30) and 10 mm along X, the rotation and the offset take it.
+- GUI (`gui.setup_placement_mouse_ring`, `_arrow`): a ring and an arrow of the handle found
+  under the mouse and dragged twice, as a user does: the work turns (or moves) and the handle is
+  there again. One handle is kept and only moved: OCCT crashes dragging a manipulator detached
+  from its object, which a handle made again under the cursor was.
 - GUI (`gui.setup_placement_box`): the stock box chosen hides the machine and draws 27 points; a
   click on the top front right one chooses it and brings the machine back.
 
