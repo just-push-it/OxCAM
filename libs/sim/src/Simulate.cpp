@@ -89,6 +89,71 @@ Vec3 rayOrigin(const DexelGrid& g, int i, int j) {
     return o;
 }
 
+/// The lowest and highest height of the pieces along the tool.
+std::pair<double, double> heightRange(const std::vector<SolidPiece>& pieces) {
+    double lo = std::numeric_limits<double>::infinity();
+    double hi = -lo;
+    for (const SolidPiece& s : pieces) {
+        lo = std::min(lo, s.h0);
+        hi = std::max(hi, s.h1);
+    }
+    return {lo, hi};
+}
+
+/// The largest radius of the pieces.
+double largestRadius(const std::vector<SolidPiece>& pieces) {
+    double r = 0.0;
+    for (const SolidPiece& s : pieces) {
+        r = std::max(r, s.sphere > 0.0 ? s.sphere : std::max(s.r0, s.r1));
+    }
+    return r;
+}
+
+/// A cheap test before the exact swept span: whether the ray from `origin` along `axis` has
+/// material inside the cylinder of `radius` about the line through `centre` along `u`. With
+/// the tool's largest radius plus half the piece's travel, and `centre` on the tool axis at
+/// the middle of the travel, that cylinder contains everything the piece sweeps.
+bool mayTouch(const IntervalList& ray, const Vec3& origin, int axis, const Vec3& centre,
+              const Vec3& u, double radius, double h0, double h1) {
+    const Vec3 w = origin - centre;
+    const double eu = u[axis];
+    const double wu = w.dot(u);
+    const double a = 1.0 - eu * eu;
+    if (a < 1e-6) {
+        return true; // ray nearly along the tool: no useful bound
+    }
+    const double b = w[axis] - wu * eu;
+    const double c = w.squaredNorm() - wu * wu - radius * radius;
+    const double disc = b * b - a * c;
+    if (disc < 0.0) {
+        return false;
+    }
+    const double sq = std::sqrt(disc);
+    double lo = (-b - sq) / a - 1e-6;
+    double hi = (-b + sq) / a + 1e-6;
+    // Between the heights h0 and h1 along the tool: h0 <= wu + s eu <= h1.
+    if (std::abs(eu) > 1e-9) {
+        const double sa = (h0 - wu) / eu;
+        const double sb = (h1 - wu) / eu;
+        lo = std::max(lo, std::min(sa, sb) - 1e-6);
+        hi = std::min(hi, std::max(sa, sb) + 1e-6);
+        if (lo > hi) {
+            return false;
+        }
+    } else if (wu < h0 || wu > h1) {
+        return false;
+    }
+    for (const Interval& iv : ray) {
+        if (iv.lo > hi) {
+            return false;
+        }
+        if (iv.hi >= lo) {
+            return true;
+        }
+    }
+    return false;
+}
+
 double distToSegment(const Vec2& p, const Vec2& a, const Vec2& b) {
     const Vec2 ab = b - a;
     const double len2 = ab.squaredNorm();
@@ -227,6 +292,52 @@ private:
                           });
     }
 
+    /// Like forEachBinned, but one task per tile instead of per row of tiles: `fn(p, i0, i1, j)`
+    /// gets the part of row j of piece p's range inside one tile. Pieces that stay in a narrow
+    /// band (a tool going round a part on a rotary axis) still spread over many tiles.
+    template <class Fn>
+    void forEachTile(DexelGrid& g, const std::vector<IndexRange>& ranges, Fn&& fn) {
+        const int K = DexelGrid::kTile;
+        const std::size_t cols = static_cast<std::size_t>(g.tileColumns());
+        bins_.assign(static_cast<std::size_t>(g.tileRows()) * cols, {});
+        for (std::size_t p = 0; p < ranges.size(); ++p) {
+            const IndexRange& r = ranges[p];
+            if (r.empty()) {
+                continue;
+            }
+            g.detach(r.i0, r.i1, r.j0, r.j1);
+            for (int tj = r.j0 / K; tj <= r.j1 / K; ++tj) {
+                for (int ti = r.i0 / K; ti <= r.i1 / K; ++ti) {
+                    bins_[static_cast<std::size_t>(tj) * cols + static_cast<std::size_t>(ti)]
+                        .push_back(static_cast<std::uint32_t>(p));
+                }
+            }
+        }
+        rows_.clear();
+        for (std::size_t t = 0; t < bins_.size(); ++t) {
+            if (!bins_[t].empty()) {
+                rows_.push_back(static_cast<int>(t));
+            }
+        }
+        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, rows_.size()),
+                          [&](const tbb::blocked_range<std::size_t>& br) {
+                              for (std::size_t k = br.begin(); k != br.end(); ++k) {
+                                  const std::size_t t = static_cast<std::size_t>(rows_[k]);
+                                  const int iLo = static_cast<int>(t % cols) * K;
+                                  const int jLo = static_cast<int>(t / cols) * K;
+                                  for (const std::uint32_t p : bins_[t]) {
+                                      const IndexRange& r = ranges[p];
+                                      const int i0 = std::max(r.i0, iLo);
+                                      const int i1 = std::min(r.i1, iLo + K - 1);
+                                      for (int j = std::max(r.j0, jLo);
+                                           j <= std::min(r.j1, jLo + K - 1); ++j) {
+                                          fn(p, i0, i1, j);
+                                      }
+                                  }
+                              }
+                          });
+    }
+
     void flushZ() {
         DexelGrid& g = stock_.grid(2);
         const double R = tool_.cutRadius();
@@ -336,17 +447,22 @@ private:
             std::tie(r.j0, r.j1) = g.vRange(b.min[g.vAxis()], b.max[g.vAxis()]);
             along_[p] = {b.min[axis], b.max[axis]};
         }
-        forEachBinned(g, ranges_, [&](std::uint32_t p, int j) {
+        const double rmax = largestRadius(pieces);
+        const auto heights = heightRange(pieces);
+        forEachTile(g, ranges_, [&](std::uint32_t p, int i0, int i1, int j) {
             const TiltPiece& s = tiltPieces_[p];
-            const IndexRange& r = ranges_[p];
             const Vec3 d = s.p1 - s.p0;
-            for (int i = r.i0; i <= r.i1; ++i) {
+            for (int i = i0; i <= i1; ++i) {
                 const IntervalList& ray = g.ray(i, j);
                 if (ray.empty() || ray.back().hi < along_[p].first ||
                     ray.front().lo > along_[p].second) {
                     continue;
                 }
                 const Vec3 origin = rayOrigin(g, i, j);
+                if (!mayTouch(ray, origin, axis, s.p0 + 0.5 * d, s.u, rmax + 0.5 * d.norm(),
+                              heights.first - 0.5 * d.norm(), heights.second + 0.5 * d.norm())) {
+                    continue;
+                }
                 for (const SolidPiece& piece : pieces) {
                     double lo = 0.0, hi = 0.0;
                     if (detail::sweptSpan(piece, s.p0, d, s.u, origin, axis, lo, hi)) {
@@ -481,6 +597,9 @@ Hit scanTilted(const Stock& stock, const std::vector<SolidPiece>& pieces, const 
     geom3d::Aabb3 b = detail::piecesBounds(pieces, s.p0, s.u);
     b.extend(detail::piecesBounds(pieces, s.p1, s.u));
     const Vec3 d = s.p1 - s.p0;
+    const Vec3 centre = s.p0 + 0.5 * d;
+    const double reach = largestRadius(pieces) + 0.5 * d.norm();
+    const auto heights = heightRange(pieces);
     for (int axis = 2; axis >= 0; --axis) {
         if (axis != 2 && !stock.triDexel()) {
             continue;
@@ -502,6 +621,10 @@ Hit scanTilted(const Stock& stock, const std::vector<SolidPiece>& pieces, const 
                     continue;
                 }
                 const Vec3 origin = rayOrigin(g, i, j);
+                if (!mayTouch(ray, origin, axis, centre, s.u, reach, heights.first - 0.5 * d.norm(),
+                              heights.second + 0.5 * d.norm())) {
+                    continue;
+                }
                 for (const SolidPiece& piece : pieces) {
                     double lo = 0.0, hi = 0.0;
                     if (!detail::sweptSpan(piece, s.p0, d, s.u, origin, axis, lo, hi)) {
@@ -590,6 +713,7 @@ public:
             // it passes (DL-0083).
             return;
         }
+        settle();
         zPieces_.clear();
         linePieces_.clear();
         if (m.isArc()) {
@@ -652,7 +776,10 @@ public:
         }
     }
 
-    void finish() { remover_.flush(); }
+    void finish() {
+        settle();
+        remover_.flush();
+    }
     std::vector<Collision> takeCollisions() { return std::move(collisions_); }
 
 private:
@@ -763,34 +890,6 @@ private:
         }
         const bool check = options_.checkCollisions;
         const double tol = options_.collisionTolerance;
-        const bool probe = m.kind == MoveKind::Probe;
-        if (probe && check && zmin < topZ_) {
-            remover_.flush();
-            const std::vector<SolidPiece> stylus =
-                detail::shrink(tool_.cutterPieces(), options_.probeAllowance);
-            for (const TiltPiece& s : tilt_) {
-                const Hit hit = scanTilted(stock_, stylus, s, tol);
-                if (hit.hit) {
-                    record(CollisionKind::Probe, index, hit);
-                    break;
-                }
-            }
-        }
-        if (check && m.kind == MoveKind::Rapid && zmin < topZ_) {
-            remover_.flush();
-            for (const TiltPiece& s : tilt_) {
-                const Hit hit = scanTilted(stock_, tool_.cutterPieces(), s, tol);
-                if (hit.hit) {
-                    record(CollisionKind::Rapid, index, hit);
-                    break;
-                }
-            }
-        }
-        if (!probe) {
-            for (const TiltPiece& s : tilt_) {
-                remover_.add(s); // a probe never removes material
-            }
-        }
         // Whether the pieces can reach the stock in this move: below its top and inside its
         // box. On a part turned on a rotary axis the tool mostly points sideways, so the shank
         // and holder are below the top in almost every move but rarely near the stock.
@@ -809,8 +908,26 @@ private:
         };
         const bool shank = check && below(shankCheck_);
         const bool holder = check && below(holderCheck_);
-        if (shank || holder) {
+        if (m.kind == MoveKind::Probe) {
+            // A probe never removes material: it is only checked, stylus, body and holder,
+            // against the stock after every move before it.
+            const bool stylusCheck = check && zmin < topZ_;
+            if (!stylusCheck && !shank && !holder) {
+                return;
+            }
+            settle();
             remover_.flush();
+            if (stylusCheck) {
+                const std::vector<SolidPiece> stylus =
+                    detail::shrink(tool_.cutterPieces(), options_.probeAllowance);
+                for (const TiltPiece& s : tilt_) {
+                    const Hit hit = scanTilted(stock_, stylus, s, tol);
+                    if (hit.hit) {
+                        record(CollisionKind::Probe, index, hit);
+                        break;
+                    }
+                }
+            }
             for (const TiltPiece& s : tilt_) {
                 if (shank) {
                     const Hit hit = scanTilted(stock_, shankCheck_, s, tol);
@@ -827,9 +944,105 @@ private:
                     }
                 }
             }
-        } else if (remover_.pending() > 4096) {
-            remover_.flush();
+            return;
         }
+        TiltedMove q;
+        q.index = index;
+        q.first = queuedPieces_.size();
+        q.count = tilt_.size();
+        q.rapid = check && m.kind == MoveKind::Rapid && zmin < topZ_;
+        q.shank = shank;
+        q.holder = holder;
+        queuedPieces_.insert(queuedPieces_.end(), tilt_.begin(), tilt_.end());
+        queued_.push_back(q);
+        if (queuedPieces_.size() > 4096) {
+            settle();
+        }
+    }
+
+    /// A tilted move waiting in the queue: its pieces and the checks it needs.
+    struct TiltedMove {
+        std::size_t index = 0;
+        std::size_t first = 0;
+        std::size_t count = 0;
+        bool rapid = false;
+        bool shank = false;
+        bool holder = false;
+    };
+
+    /// The first hit of `pieces` over a queued move's pieces, in order.
+    Hit scanMove(const TiltedMove& q, const std::vector<SolidPiece>& pieces) const {
+        for (std::size_t k = q.first; k < q.first + q.count; ++k) {
+            const Hit hit =
+                scanTilted(stock_, pieces, queuedPieces_[k], options_.collisionTolerance);
+            if (hit.hit) {
+                return hit;
+            }
+        }
+        return {};
+    }
+
+    /// The shank, then the holder, piece by piece (the order the hits are reported in).
+    void shankAndHolderTilted(const TiltedMove& q) {
+        const double tol = options_.collisionTolerance;
+        for (std::size_t k = q.first; k < q.first + q.count; ++k) {
+            const TiltPiece& s = queuedPieces_[k];
+            if (q.shank) {
+                const Hit hit = scanTilted(stock_, shankCheck_, s, tol);
+                if (hit.hit) {
+                    record(CollisionKind::Shank, q.index, hit);
+                    break;
+                }
+            }
+            if (q.holder) {
+                const Hit hit = scanTilted(stock_, holderCheck_, s, tol);
+                if (hit.hit) {
+                    record(CollisionKind::Holder, q.index, hit);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Applies the queued tilted moves: their checks and their removal, with the result of
+    /// doing them one move at a time. All the checks are first made against the stock as it is
+    /// before any queued move cuts. Material only goes away, so a check that finds nothing there
+    /// finds nothing later either, and the checks of different moves can run in parallel. Only
+    /// a move with a hit is checked again in program order, after the moves before it have cut.
+    void settle() {
+        if (queued_.empty()) {
+            return;
+        }
+        remover_.flush();
+        std::vector<char> suspect(queued_.size(), 0);
+        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, queued_.size()),
+                          [&](const tbb::blocked_range<std::size_t>& range) {
+                              for (std::size_t k = range.begin(); k != range.end(); ++k) {
+                                  const TiltedMove& q = queued_[k];
+                                  suspect[k] = (q.rapid && scanMove(q, tool_.cutterPieces()).hit) ||
+                                               (q.shank && scanMove(q, shankCheck_).hit) ||
+                                               (q.holder && scanMove(q, holderCheck_).hit);
+                              }
+                          });
+        for (std::size_t k = 0; k < queued_.size(); ++k) {
+            const TiltedMove& q = queued_[k];
+            if (suspect[k] && q.rapid) {
+                remover_.flush();
+                if (const Hit hit = scanMove(q, tool_.cutterPieces()); hit.hit) {
+                    record(CollisionKind::Rapid, q.index, hit);
+                }
+            }
+            for (std::size_t p = q.first; p < q.first + q.count; ++p) {
+                remover_.add(queuedPieces_[p]);
+            }
+            if (suspect[k] && (q.shank || q.holder)) {
+                remover_.flush();
+                shankAndHolderTilted(q);
+            }
+        }
+        remover_.flush();
+        queued_.clear();
+        queuedPieces_.clear();
     }
 
     void record(CollisionKind kind, std::size_t index, const Hit& hit) {
@@ -939,6 +1152,8 @@ private:
     std::vector<ZPiece> zPieces_;
     std::vector<LinePiece> linePieces_;
     std::vector<TiltPiece> tilt_;
+    std::vector<TiltPiece> queuedPieces_; ///< Pieces of the tilted moves not yet applied.
+    std::vector<TiltedMove> queued_;
     std::vector<SolidPiece> shankCheck_;
     std::vector<SolidPiece> holderCheck_;
     std::vector<Collision> collisions_;
