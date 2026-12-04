@@ -820,6 +820,16 @@ TEST_CASE("up snaps to the model's axes and is checked against the jaw tops",
     const WorkholdingDatum top =
         pickedDatum("", jaw, *in.modelOf(jaw), cad::SubShapeType::Face, a.top->index);
     CHECK(snapUp(*upFromDatum(top)).axis == 2);
+    // Posed in a setup, its up (not the model's Z) stands along the WCS up: what a placement on
+    // the machine seats on the face it is put on (workUp, DL-0102).
+    {
+        SetupWorkholding sw;
+        sw.templateId = w.id;
+        const WorkholdingPose pose =
+            poseWorkholding(w, sw, geom3d::Aabb3{Vec3(-20, -15, -20), Vec3(20, 15, 0)});
+        CHECK((pose.templateToWcs.linear() * w.up).isApprox(Vec3::UnitZ()));
+        CHECK_FALSE(pose.templateToWcs.linear().col(2).isApprox(Vec3::UnitZ()));
+    }
     // Saved with up +X (upright on screen, sideways for the stock): the jaw tops disagree.
     w.up = Vec3::UnitX();
     const auto mismatch = upMismatch(w);

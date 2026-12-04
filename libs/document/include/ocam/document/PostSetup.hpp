@@ -70,6 +70,11 @@ Setup withPlacedWorkholding(const Document& doc, const Setup& setup);
 /// The turn of the work onto the machine: `rotation`, then `seat` (SetupPlacement).
 Mat3 placementTurn(const SetupPlacement& placement);
 
+/// The way the setup's work stands up, project frame (unit): out of its workholding (the
+/// template's own up, WorkholdingTemplate::up, as the workholding is posed), else the WCS Z (the
+/// stock's bottom down). What a placement seats on the face the work is put on.
+Vec3 workUp(const Document& doc, const Setup& setup);
+
 /// SetupPlacement::seat for a work whose up is `up` (model frame, the placement's rotation
 /// applied) put on a face whose outward normal is `normal` (model frame): the shortest turn that
 /// takes one onto the other, as turns about X, then Y, then Z [deg].

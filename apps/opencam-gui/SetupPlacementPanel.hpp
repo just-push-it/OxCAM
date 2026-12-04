@@ -115,6 +115,7 @@ private:
     bool fitted_ = false;
     bool loading_ = false;
     bool pickingWork_ = false;
+    bool framedOnce_ = false; ///< The view was framed (first on everything).
     /// Index of the first box point marker in the shown parts (after parts_); its 27 points.
     std::size_t markerParts_ = 0;
     std::vector<Vec3> markers_;

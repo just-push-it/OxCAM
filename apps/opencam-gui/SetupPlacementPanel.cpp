@@ -45,6 +45,16 @@ constexpr std::uint32_t kFixtureColour = 0x6B809E;
 
 using document::MountPoint;
 
+/// `axis` (either sense) pointing out of `part`'s body at `point` (model frame at machine zero):
+/// away from the centre of its box, a faceplate's face standing out of the rotary head.
+Vec3 outOfPart(const machine::ModelPart& part, const Vec3& point, const Vec3& axis) {
+    if (!part.geometry || part.geometry->isEmpty()) {
+        return axis;
+    }
+    const Vec3 centre = part.placement() * part.geometry->bounds().center();
+    return (point - centre).dot(axis) < 0.0 ? Vec3(-axis) : axis;
+}
+
 /// The axis of the round face of a mesh part at `point` (model frame at machine zero): only
 /// where the surface there runs along the axis (a cylinder's wall), not a flat face whose
 /// region runs into fillets.
@@ -293,15 +303,7 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
     layout->addLayout(buttons);
 
     // The work's up: its workholding's, else the WCS Z (the stock's bottom on the face).
-    workUp_ = setup_.wcs.toParent().linear() * Vec3::UnitZ();
-    try {
-        if (const auto pose = document::shownWorkholdingPose(doc, setup_)) {
-            workUp_ = setup_.wcs.toParent().linear() * pose->templateToWcs.linear().col(2);
-        }
-    } catch (const Error&) {
-        // The WCS Z.
-    }
-    workUp_.normalize();
+    workUp_ = document::workUp(doc, setup_);
 
     connect(done, &QPushButton::clicked, this, [this] { emit finished(true); });
     connect(cancel, &QPushButton::clicked, this, [this] { emit finished(false); });
@@ -468,6 +470,7 @@ void SetupPlacementPanel::setPickingWork(bool on) {
     } else {
         note_->setText(tr("Click a face, an edge or a point of the machine to mount the work "
                           "there."));
+        fitted_ = false; // frames the machine and the work again
     }
     refresh();
 }
@@ -548,10 +551,15 @@ void SetupPlacementPanel::updateScene() {
         scene.highlighted.push_back(false);
     }
     geom3d::Aabb3 all;
+    geom3d::Aabb3 work;
     for (std::size_t i = 0; i < parts_->size(); ++i) {
         const auto& p = (*parts_)[i];
         if (p.geometry && !scene.hidden[i]) {
-            all.extend(geom3d::transformed(p.geometry->bounds(), scene.placements[i]));
+            const geom3d::Aabb3 b = geom3d::transformed(p.geometry->bounds(), scene.placements[i]);
+            all.extend(b);
+            if (i >= machineParts_) {
+                work.extend(b);
+            }
         }
     }
     // Picking a box point: the box drawn around the work, its 27 points as markers to click.
@@ -603,12 +611,22 @@ void SetupPlacementPanel::updateScene() {
     scene.frames = {mount.wcs};
     view_->setMachine(scene);
     if (!fitted_) {
-        if (all.isEmpty()) {
+        // Opened: everything. Picking on the work: the work (the machine is hidden). Back from
+        // it: the work with what is around it, where it is mounted.
+        geom3d::Aabb3 box = all;
+        if (framedOnce_ && !pickingWork_ && !work.isEmpty()) {
+            const Vec3 half = (0.5 * work.size()).cwiseMax(Vec3::Constant(50.0)) * 2.5;
+            box = geom3d::Aabb3();
+            box.extend(work.center() - half);
+            box.extend(work.center() + half);
+        }
+        if (box.isEmpty()) {
             view_->fitAll();
         } else {
-            view_->fitBox(all);
+            view_->fitBox(box);
         }
         fitted_ = true;
+        framedOnce_ = true;
     }
     std::string problem = document::placementProblem(placed, machine_);
     if (problem.empty() && placement_ && placement_->resolvedFromWork()) {
@@ -678,12 +696,9 @@ void SetupPlacementPanel::clickedMachine(
             what = acrossAxis ? tr("the %1 axis on a face of '%2'").arg(qs(axisName), on)
                               : tr("the centre of a face of '%1'").arg(on);
         } else if (onAxis) {
-            // Its plane: the flat face it bounds square to its axis, else its axis the way the
-            // work's up points.
-            Vec3 axis = (toModel * exact->direction).normalized();
-            if (axis.dot(up) < 0.0) {
-                axis = -axis;
-            }
+            // Its plane: the flat face it bounds square to its axis, else its axis out of the
+            // part's body.
+            const Vec3 axis = outOfPart(part, point, (toModel * exact->direction).normalized());
             normal = axis;
             if (sub) {
                 if (const auto plane = planeAround(index, sub->first, sub->second, axis);
@@ -705,10 +720,7 @@ void SetupPlacementPanel::clickedMachine(
     } else if (const auto round = roundWallAt(part, point)) {
         // A mesh (a part imported from STL): a round face, seated across its axis at the point
         // of the axis nearest the click.
-        Vec3 axis = round->direction.normalized();
-        if (axis.dot(up) < 0.0) {
-            axis = -axis;
-        }
+        const Vec3 axis = outOfPart(part, point, round->direction.normalized());
         p.target = round->point + (point - round->point).dot(axis) * axis;
         normal = axis;
         what = tr("the axis of a round face of '%1'").arg(on);
@@ -750,6 +762,7 @@ void SetupPlacementPanel::clicked(int index, double x, double y, double z) {
         const int k = static_cast<int>(i - markerParts_);
         exactPick_.reset();
         pickingWork_ = false;
+        fitted_ = false; // frames the machine and the work again
         note_->setText(tr("Click a face, an edge or a point of the machine to mount the work "
                           "there."));
         chooseBoxPoint({k % 3, (k / 3) % 3, k / 9});
@@ -802,6 +815,7 @@ void SetupPlacementPanel::clicked(int index, double x, double y, double z) {
             placement_ = p;
             if (pickingWork_) {
                 pickingWork_ = false; // the machine back, to mount it
+                fitted_ = false;
             }
             note_->setText(tr("Mounting point: %1. Click where it goes on the machine.")
                                .arg(qs(p.workPointOn)));
