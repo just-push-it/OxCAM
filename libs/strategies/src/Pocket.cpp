@@ -893,7 +893,12 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         const Regions here =
             zp.material ? geom2d::subtract(zp.material(plan.z, plan.zAbove), plan.partZone, clip)
                         : geom2d::subtract(stockOutline, plan.partZone, clip);
-        plan.material = tidy(geom2d::intersect(here, plans[li + 1].partZone, clip));
+        // (Its part zone grown by the cell the clearing's pass along a wall leaves past the
+        // allowance: that film over a wall the level under ends at, the edge of a pocket under a
+        // flat, is this level's to cut. Left to the level under, which cuts to the film, it stood
+        // over the flat to the top of the column and the flat's rapids ran through it.)
+        plan.material = tidy(geom2d::intersect(
+            here, geom2d::offset(plans[li + 1].partZone, clearingCell(r) + tol, clip), clip));
         fineOrder.push_back(li);
     }
     // Column by column from the top, the deepest first in each.
@@ -1110,15 +1115,9 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         // In rest roughing the in-process stock over the part's allowance (and the slack the
         // part zone keeps) is nobody's material, of any height: entries beside the part come
         // down from the retract height (a rapid to the approach height beside the dome grazed
-        // the stair the rough left, 0.09 mm deep). Otherwise, next to the part the wall the
-        // levels above left may stand over this level's column, up to the top (#72).
+        // the stair the rough left, 0.09 mm deep).
         if (zp.material) {
             in.nearPartZ = retract;
-            in.nearPartFrom = z;
-        } else {
-            in.nearPartZ = topZ + ctx.heights.feedClearance;
-            in.nearPartFrom = plan.columnTop;
-            in.wallFilmOnly = true;
         }
         in.climb = climb;
         in.entry = zp.entry;
@@ -1163,7 +1162,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
                 cleared.emplace_back(z, whole);
             }
         }
-        b.retractTo(retract); // (the clearing has lifted the tool, fed near the part)
+        b.retractTo(retract);
         ctx.progress.report(static_cast<double>(n + 1) / items.size(), "Z-level roughing");
     }
     if (!cutAnything && noEntry.empty()) {

@@ -68,9 +68,9 @@ private:
 /// The engagement angle of a straight cut `width` wide with a tool of `radius`.
 double engagementAngle(double width, double radius);
 
-/// The clearing grid's cell for a tool radius: the tool's centre keeps half a cell off the
-/// area's edge and the passes along the edge (walls) run a cell and a half inside it, so a
-/// wall keeps the allowance plus up to that (0.225 mm at most).
+/// The clearing grid's cell for a tool radius (the engagement clearing's is this or finer): the
+/// tool's centre keeps a cell inside the area's edge, where the passes along the edge (walls)
+/// run, so a wall keeps the allowance plus that (0.15 mm at most).
 double clearingCell(double toolRadius);
 
 /// One connected piece of a level's allowed tool-centre area and what it needs to be cleared.
@@ -92,19 +92,9 @@ struct LevelClearing {
     double approachZ = 0.0; ///< Hops within the area and feeds down start here.
     double retract = 0.0;   ///< Hops that leave the area go over this height.
     /// Entries and hops within the feed clearance of the part's allowance come down from here
-    /// when it is above `approachZ`: material over the part may stand above the approach height
-    /// there (the wall the levels above left, up to a cell and a half thicker than this level's
-    /// cut; in rest roughing, the stair an earlier operation left).
+    /// when it is above `approachZ`: in rest roughing, material over the part (the stair an
+    /// earlier operation left) may stand above the approach height there.
     double nearPartZ = -std::numeric_limits<double>::infinity();
-    /// With `nearPartZ`: the height that material near the part may stand from. Coming down
-    /// there, the tool feeds from `nearPartZ` to here (the level's own column, under the levels
-    /// above; in rest roughing, where material over the part's allowance stands at any height,
-    /// the level's floor). Lifting there it feeds from where it stands up to `nearPartZ`.
-    double nearPartFrom = std::numeric_limits<double>::infinity();
-    /// With `nearPartZ`: all that may stand there is the wall the levels above left, a cell or
-    /// so past the allowance (their passes along it run a cell inside their area), not the stair
-    /// of rest roughing: two cells off it the tool lifts at rapid.
-    bool wallFilmOnly = false;
     bool climb = true;
     EntryKind entry = EntryKind::Helix; ///< Into a closed area (no air to start from).
     double rampAngle = 0.0;
@@ -131,9 +121,7 @@ struct LevelClearing {
 /// From 2 to 4, a rapid down to the feed clearance and a plunge feed of the rest; where the tool
 /// at the end point comes within the feed clearance of the level's material to the side (an
 /// entry just off it), which stands from the top of its column, the plunge feed starts at the
-/// approach height. Within the feed clearance of the part's allowance a hop goes over the retract
-/// height, the tool lifts fed up to `nearPartZ` (`lift`) and comes down fed from there to
-/// `nearPartFrom`.
+/// approach height.
 class LevelLinks {
 public:
     /// `material`: the level's material left (updated by the caller as it cuts); `box`, `cell`:
@@ -153,11 +141,6 @@ public:
     std::vector<Vec2> moveTo(toolpath::PathBuilder& b, const Vec2& e,
                              const std::optional<Vec2>& from = std::nullopt,
                              const std::optional<Vec2>& into = std::nullopt) const;
-    /// Lifts the tool where it stands to `toZ` (no lower): at rapid, but within the feed
-    /// clearance of the part's allowance first (at the cutting feed, as links) off the wall at
-    /// depth when `in.wallFilmOnly` and `stepOff` are set and the way is clear, else up to
-    /// `nearPartZ`.
-    void lift(toolpath::PathBuilder& b, double toZ, bool stepOff = true) const;
     /// Whether the tool can feed straight from `a` to `c` at depth cutting nothing; with
     /// `rapid`, whether it keeps the feed clearance from everything to the side as well.
     bool clearLine(const Vec2& a, const Vec2& c, bool rapid = false) const;
@@ -167,12 +150,6 @@ public:
 
 private:
     bool clearAt(const Vec2& p) const;
-    /// Whether any point from `a` to `c` is within the feed clearance of the part's allowance
-    /// where material may stand over the level (only with `nearPartZ` above `approachZ`).
-    bool nearPart(const Vec2& a, const Vec2& c) const;
-    /// `p` (at depth), or the nearest point two cells off the forbidden area straight away from
-    /// it when the way there at depth is clear; none otherwise.
-    std::optional<Vec2> offWall(const Vec2& p) const;
     /// Material, or a film left standing, within `d` of `p`: what a rapid keeps clear of.
     bool standingWithin(const Vec2& p, double d) const;
 

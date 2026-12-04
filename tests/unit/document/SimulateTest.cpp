@@ -384,7 +384,7 @@ TEST_CASE("3D roughing, rest roughing and finishing of the dome", "[document][si
     CHECK(sim.finalStock().volume() < kVolume + 0.06 * (82.0 * 82.0 * 31.0 - kVolume));
 }
 
-TEST_CASE("3D roughing beside the part rapids through no material (#72)",
+TEST_CASE("3D roughing beside the part rapids and rubs through no material (#72)",
           "[document][simulate][3d]") {
     // The issue's project, by the commands `oxcam-cli` ran: the stock runs 20 mm past the part in
     // +X and 5 mm over it. Every level leaves the wall a little thicker or thinner than the next
@@ -420,10 +420,11 @@ TEST_CASE("3D roughing beside the part rapids through no material (#72)",
     INFO(op.error);
     REQUIRE(op.error.empty());
     CHECK(op.removedVolume > 70000.0);
+    // Nor does the shank rub a wall a level above left thicker than the one it cuts.
     for (const sim::Collision& c : op.collisions) {
         INFO("move " << c.firstMove << " at (" << c.position.x() << ", " << c.position.y() << ", "
                      << c.position.z() << "), " << c.depth << " mm");
-        CHECK(c.kind != sim::CollisionKind::Rapid);
+        CHECK(false);
     }
 }
 
