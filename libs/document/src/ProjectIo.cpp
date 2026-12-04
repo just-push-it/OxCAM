@@ -565,8 +565,14 @@ Json setupJson(const Setup& s) {
         if (!pl->workPointOn.empty()) {
             pj["work_point_on"] = pl->workPointOn;
         }
-        if (pl->onWorkholding) {
-            pj["on_workholding"] = true;
+        if (pl->mountPoint != MountPoint::WcsOrigin) {
+            pj["mount_point"] = std::string(toString(pl->mountPoint));
+        }
+        if (pl->resolvedFromWork() && pl->mountPoint != MountPoint::WorkholdingDatum) {
+            pj["mount_box"] = pl->mountBox;
+        }
+        if (pl->seat != Vec3::Zero()) {
+            pj["seat"] = vec(pl->seat);
         }
         if (pl->offset != Vec3::Zero()) {
             pj["offset"] = vec(pl->offset);
@@ -738,7 +744,17 @@ Setup setupFrom(const Json& j) {
             pl.workPoint = vecFrom(pj.at("work_point"));
         }
         pl.workPointOn = pj.value("work_point_on", "");
-        pl.onWorkholding = pj.value("on_workholding", false);
+        if (pj.contains("mount_point")) {
+            pl.mountPoint = parseMountPoint(pj.at("mount_point").get<std::string>()).value();
+        } else if (pj.value("on_workholding", false)) {
+            pl.mountPoint = MountPoint::WorkholdingDatum; // files of earlier versions
+        }
+        if (pj.contains("mount_box")) {
+            pl.mountBox = pj.at("mount_box").get<std::array<int, 3>>();
+        }
+        if (pj.contains("seat")) {
+            pl.seat = vecFrom(pj.at("seat"));
+        }
         if (pj.contains("offset")) {
             pl.offset = vecFrom(pj.at("offset"));
         }

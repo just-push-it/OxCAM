@@ -56,8 +56,8 @@ rotation) and the machine stay the setup's own. They place the project frame on 
 moves the whole unit and nothing inside it. When a setup becomes linked (or linked to another
 source), it starts from the source's machine and placement, placed by the same point of the work:
 an unset work point is the source's WCS origin, made explicit, so the unit starts exactly where
-the source has it even when this setup's WCS differs. In the placement dialog the click on a
-machine face no longer turns a kept workholding's up (DL-0100): the rotation turns the unit.
+the source has it even when this setup's WCS differs. A click on a machine face seats the whole
+unit on it (DL-0102).
 
 The WCS, work offset, post, operations, fixture clearance and a lathe's tailstock and steady rest
 stay the setup's own.
@@ -100,8 +100,5 @@ No toolpath of an existing project changes: `kToolpathRevision` stays.
 
 ## Known limitations
 
-- **Typed rotation.** Clicking a machine face in the placement dialog does not turn a kept
-  workholding's unit out of the face (it does turn a setup's own workholding's up, DL-0100); the
-  rotation is typed.
 - **Fixtures are models placed like the part.** They come along; models of the project that are
   not the setup's fixtures do not.

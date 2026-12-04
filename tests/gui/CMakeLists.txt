@@ -722,15 +722,16 @@ set_tests_properties(gui.machine_library_orientation PROPERTIES LABELS gui TIMEO
     PASS_REGULAR_EXPRESSION "after: stands: \\+Y up, front \\+Z[;] preview up \\(-0\\.41, 0\\.82, -0\\.41\\)[;] cube axes right, back, up: X -Z Y\n")
 set_tests_properties(gui.machine_gauge_pick PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "gauge point \\(0\\.0, 0\\.0, 450\\.0\\)")
-# The plate of the 3+2 project placed by picks: its right face's centre (a point of the
-# work) onto the round table where the C axis meets its top (carried by C).
+# The plate of the 3+2 project placed by picks, in the main window (DL-0102): its right face's
+# centre (a point of the work) onto the round table's top, where the C axis meets it (carried by
+# C), seated on it.
 add_test(NAME gui.setup_placement_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
             --smoke-test ${OCAM_FIXTURE_DIR}/plate32_machine_project.ocam
             --screenshot-placement ${PROJECT_BINARY_DIR}/setup_placement_pick.png
-            --place-snap axis --place-work 40,0,-40 --place-on 0,-190,0)
+            --place-work 40,0,-40 --place-on 0,-190,0)
 set_tests_properties(gui.setup_placement_pick PROPERTIES LABELS gui TIMEOUT 120
-    PASS_REGULAR_EXPRESSION "WCS origin is at \\(-40[.0]*, 0[.0]*, 40[.0]* mm\\), carried by the C axis")
+    PASS_REGULAR_EXPRESSION "WCS origin is at \\(-40[.0]*, 0[.0]*, 40[.0]* mm\\), carried by the C axis[.]\nin the properties' place: yes, done: placed")
 # On the STEP part's exact geometry: the rim's cylinder, radius exactly the table's.
 set_tests_properties(gui.machine_axis_pick PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "round face of 'rotary table' \\(radius 210\\.00 mm\\): pivot \\(0\\.0, 0\\.0, -25\\.0\\), direction \\(0\\.0, 0\\.0, 1\\.0\\)")

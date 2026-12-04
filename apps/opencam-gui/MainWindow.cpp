@@ -13,7 +13,7 @@
 #include "PostProcessDialog.hpp"
 #include "PreferencesDialog.hpp"
 #include "PropertyPanel.hpp"
-#include "SetupPlacementDialog.hpp"
+#include "SetupPlacementPanel.hpp"
 #include "SimulationPanel.hpp"
 #include "StartHub.hpp"
 #include "ToolLibraries.hpp"
@@ -298,6 +298,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     auto* panelDock = new QDockWidget(tr("Properties"), this);
     panelDock->setObjectName(QStringLiteral("propertiesDock"));
     panelDock->setWidget(panel_);
+    panelDock_ = panelDock;
     addDockWidget(Qt::RightDockWidgetArea, panelDock);
 
     simPanel_ = new SimulationPanel(
@@ -1044,6 +1045,9 @@ void MainWindow::updatePinnedSection() {
 }
 
 void MainWindow::setDocument(std::unique_ptr<document::Document> doc) {
+    if (placing_) {
+        endPlacement(false);
+    }
     if (doc_) {
         doc_->removeListener(listener_);
     }
@@ -1118,21 +1122,28 @@ void MainWindow::scheduleRefresh() {
 }
 
 void MainWindow::refresh() {
+    if (placing_ && !doc_->project().findSetup(placing_->setupId())) {
+        endPlacement(false); // the setup it places is gone
+        return;
+    }
     updateToolpaths();
     tree_->rebuild(doc_->project());
     panel_->showSelection(tree_->selection());
     turretWindow_->refresh();
     refreshView();
-    undo_->setEnabled(doc_->canUndo() && !simulationMode_);
+    undo_->setEnabled(doc_->canUndo() && !simulationMode_ && !placing_);
     undo_->setText(doc_->canUndo() ? tr("&Undo %1").arg(QString::fromStdString(doc_->undoLabel()))
                                    : tr("&Undo"));
-    redo_->setEnabled(doc_->canRedo() && !simulationMode_);
+    redo_->setEnabled(doc_->canRedo() && !simulationMode_ && !placing_);
     redo_->setText(doc_->canRedo() ? tr("&Redo %1").arg(QString::fromStdString(doc_->redoLabel()))
                                    : tr("&Redo"));
     updateTitle();
 }
 
 void MainWindow::refreshView() {
+    if (placing_) {
+        return; // the view shows the machine
+    }
     // The scene render() draws too (libs/view): a model's page shows every model, to place it
     // against any other (DL-0096), and the triad shows the selected operation's tool axis.
     view::ProjectSceneOptions options;
@@ -1264,6 +1275,9 @@ void MainWindow::startNextToolpathJob() {
 }
 
 void MainWindow::refreshToolpathDisplay() {
+    if (placing_) {
+        return; // the view shows the machine
+    }
     std::vector<OcctView::ToolpathView> views;
     const auto setupId = currentSetupId();
     const document::Setup* setup = setupId ? doc_->project().findSetup(*setupId) : nullptr;
@@ -2017,6 +2031,9 @@ void MainWindow::openToolLibraryWindow(bool project,
 }
 
 void MainWindow::setSimulationMode(bool on) {
+    if (on && placing_) {
+        endPlacement(false);
+    }
     // While simulating the program cannot change: what is played back stays what was simulated.
     simulationMode_ = on;
     panel_->setEnabled(!on);
@@ -2396,12 +2413,10 @@ void MainWindow::showMachineLibrary() {
 }
 
 void MainWindow::placeOnMachine(std::optional<Uuid> setupId) {
-    if (SetupPlacementDialog* dialog = placementDialog(setupId)) {
-        dialog->exec();
-    }
+    (void)startPlacement(setupId);
 }
 
-SetupPlacementDialog* MainWindow::placementDialog(std::optional<Uuid> setupId) {
+SetupPlacementPanel* MainWindow::startPlacement(std::optional<Uuid> setupId) {
     if (!setupId) {
         setupId = currentSetupId();
     }
@@ -2414,23 +2429,64 @@ SetupPlacementDialog* MainWindow::placementDialog(std::optional<Uuid> setupId) {
         QMessageBox::warning(this, tr("Place on machine"), QString::fromStdString(problem));
         return nullptr;
     }
-    auto* dialog = new SetupPlacementDialog(*doc_, setup->id, doc_->project().displayUnit, this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    const Uuid id = setup->id;
-    connect(dialog, &QDialog::accepted, this, [this, dialog, id] {
-        const auto placement = dialog->placement();
-        const auto up = dialog->workholdingUp();
+    if (placing_) {
+        endPlacement(false);
+    }
+    simDock_->hide();
+    // The machine in the view, at machine zero, and the panel in the properties' place.
+    view_->setModels({});
+    view_->setStock(std::nullopt);
+    view_->setWcs(std::nullopt);
+    view_->setToolpaths({});
+    if (const machine::Machine* m = document::findMachineFor(doc_->project(), *setup)) {
+        view_->setReferenceFrame(Mat3::Identity(), m->standing().worldAxes());
+    }
+    placing_ = new SetupPlacementPanel(*doc_, setup->id, doc_->project().displayUnit, view_);
+    panel_->hide();
+    panelDock_->setWidget(placing_);
+    panelDock_->setWindowTitle(tr("Place on machine"));
+    panelDock_->show();
+    tree_->setEnabled(false);
+    for (QAction* a : editActions_) {
+        a->setEnabled(false);
+    }
+    undo_->setEnabled(false);
+    redo_->setEnabled(false);
+    connect(placing_, &SetupPlacementPanel::finished, this, &MainWindow::endPlacement,
+            Qt::QueuedConnection);
+    return placing_;
+}
+
+void MainWindow::endPlacement(bool apply) {
+    if (!placing_) {
+        return;
+    }
+    SetupPlacementPanel* panel = placing_;
+    placing_ = nullptr;
+    const Uuid id = panel->setupId();
+    const auto placement = panel->placement();
+    panelDock_->setWidget(panel_);
+    panelDock_->setWindowTitle(tr("Properties"));
+    panel_->show();
+    panel->deleteLater();
+    tree_->setEnabled(true);
+    for (QAction* a : editActions_) {
+        a->setEnabled(!simulationMode_);
+    }
+    view_->setMachine(std::nullopt);
+    const bool changed = [&] {
+        const document::Setup* s = doc_ ? doc_->project().findSetup(id) : nullptr;
+        return apply && s && s->placement != placement;
+    }();
+    if (changed) {
         changeProject("Place setup on machine", [&](document::Project& p) {
             if (document::Setup* s = p.findSetup(id)) {
                 s->placement = placement;
-                // Turned out of the face it was placed on (DL-0100).
-                if (up && s->workholding) {
-                    s->workholding->up = *up;
-                }
             }
         });
-    });
-    return dialog;
+    } else if (doc_) {
+        refresh();
+    }
 }
 
 void MainWindow::setUpWorkholding(std::optional<Uuid> setupId) {

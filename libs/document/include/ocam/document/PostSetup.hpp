@@ -60,21 +60,24 @@ SetupPlacement defaultPlacement(const machine::Machine& machine);
 /// The setup's placement, or the default.
 SetupPlacement placementOf(const Setup& setup, const machine::Machine& machine);
 
-/// The setup with its placement's work point taken from its workholding when the placement
-/// sits on it (SetupPlacement::onWorkholding: the workholding's mount datum, placed around the
-/// stock, goes to the target), for the functions below. Unchanged otherwise. Throws
-/// Error(InvalidArgument) when the workholding cannot be placed.
+/// The setup with its placement's mount point worked out (SetupPlacement::resolvedFromWork):
+/// the workholding's mount datum, placed around the stock, or the point of the box of the
+/// workholding and fixtures, the stock or the part, made the placement's work point, for the
+/// functions below. Unchanged otherwise. Throws Error(InvalidArgument) when it cannot be worked
+/// out (no workholding, a stock that cannot be resolved).
 Setup withPlacedWorkholding(const Document& doc, const Setup& setup);
 
-/// The project frame at machine zero (project -> model frame) for a placement.
-Transform3 projectOnMachine(const Setup& setup, const SetupPlacement& placement);
+/// The turn of the work onto the machine: `rotation`, then `seat` (SetupPlacement).
+Mat3 placementTurn(const SetupPlacement& placement);
 
-/// The setup's workholding up (SetupWorkholding::up, DL-0100) when it sits on a machine face whose
-/// outward normal is `normal` (model frame at machine zero), the work placed by `placement`: the
-/// normal turned into the WCS and snapped to its nearest axis. Worked out when the face is picked,
-/// as the WCS axes are. Nullopt when the normal is more than kUpSnapDegrees from every WCS axis.
-std::optional<Vec3> workholdingUpOn(const Setup& setup, const SetupPlacement& placement,
-                                    const Vec3& normal);
+/// SetupPlacement::seat for a work whose up is `up` (model frame, the placement's rotation
+/// applied) put on a face whose outward normal is `normal` (model frame): the shortest turn that
+/// takes one onto the other, as turns about X, then Y, then Z [deg].
+Vec3 seatAngles(const Vec3& up, const Vec3& normal);
+
+/// The project frame at machine zero (project -> model frame) for a placement. A mount point
+/// worked out from the work (withPlacedWorkholding) counts as the WCS origin.
+Transform3 projectOnMachine(const Setup& setup, const SetupPlacement& placement);
 
 /// The setup's work on the machine: the placement's carrier and the WCS at machine zero.
 machine::WorkMount workMount(const Setup& setup, const machine::Machine& machine);

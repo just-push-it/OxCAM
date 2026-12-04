@@ -436,24 +436,47 @@ struct SetupWorkholding {
     bool operator==(const SetupWorkholding&) const = default;
 };
 
+/// The point of a setup's work that its placement puts on the machine (DL-0102).
+enum class MountPoint {
+    WcsOrigin,        ///< The setup's WCS origin.
+    WorkholdingDatum, ///< The workholding's mount datum, posed around the stock (DL-0035).
+    Picked,           ///< SetupPlacement::workPoint, a point picked on the work.
+    WorkholdingBox,   ///< A point of the box of the workholding and fixtures (WCS axes).
+    StockBox,         ///< A point of the stock's box (WCS axes).
+    PartBox,          ///< A point of the part's box (WCS axes).
+};
+std::string_view toString(MountPoint point) noexcept;
+std::optional<MountPoint> parseMountPoint(std::string_view text) noexcept;
+
 /// Where a setup's work (its WCS with the stock, part, fixtures and workholding) sits on its
-/// machine (DL-0037): carried by a machine axis, with a point of the work (the WCS origin unless
-/// another was picked) at a point of the machine, both at machine zero. The work's axes are the
-/// project frame's turned by `rotation` onto the machine's (0 = the part upright, as modelled).
-/// Setups without one use defaultPlacement (PostSetup.hpp).
+/// machine (DL-0037, DL-0102): carried by a machine axis, with a point of the work (`mountPoint`)
+/// at a point of the machine, both at machine zero. The work's axes are the project frame's
+/// turned by `rotation`, then seated by `seat` (the work's up onto the face it was put on) onto
+/// the machine's (both 0 = the part upright, as modelled). Setups without one use
+/// defaultPlacement (PostSetup.hpp).
 struct SetupPlacement {
     std::string carrier;        ///< The machine axis that carries the work; empty = the base.
     Vec3 target = Vec3::Zero(); ///< Machine point, model frame at machine zero [mm].
-    std::string targetOn;       ///< What it was snapped to, as shown; empty = typed.
-    /// The point of the work placed there, project frame; unset = the WCS origin.
+    std::string targetOn;       ///< What it was put on, as shown; empty = typed.
+    MountPoint mountPoint = MountPoint::WcsOrigin;
+    /// MountPoint::Picked (and WcsOrigin, as set before mount points): the point of the work
+    /// placed there, project frame; unset = the WCS origin.
     std::optional<Vec3> workPoint;
     std::string workPointOn; ///< What it was picked on, as shown.
-    /// The workholding's mount datum (posed around the stock) is the point placed there, so the
-    /// workholding snaps onto the machine and the stock, part and WCS follow (DL-0035).
-    bool onWorkholding = false;
-    Vec3 offset = Vec3::Zero();   ///< Moves the work from the target, model frame [mm].
-    Vec3 rotation = Vec3::Zero(); ///< About machine X, then Y, then Z, about the target [deg].
+    /// The box mount points: per WCS axis, the box's min (0), centre (1) or max (2).
+    std::array<int, 3> mountBox{1, 1, 0};
+    Vec3 offset = Vec3::Zero(); ///< Moves the work from the target, model frame [mm].
+    /// Turns the work about the project's X, then Y, then Z, before it is seated [deg].
+    Vec3 rotation = Vec3::Zero();
+    /// Seats the work on the face it was put on: turns about machine X, then Y, then Z that take
+    /// the work's up (its workholding's, else the WCS Z) out of that face [deg].
+    Vec3 seat = Vec3::Zero();
 
+    /// The mount point is worked out from the setup's workholding, stock or part
+    /// (withPlacedWorkholding).
+    bool resolvedFromWork() const noexcept {
+        return mountPoint != MountPoint::WcsOrigin && mountPoint != MountPoint::Picked;
+    }
     bool operator==(const SetupPlacement&) const = default;
 };
 

@@ -242,8 +242,10 @@ private:
     Uuid importModel(const std::filesystem::path& path, CancelToken& cancel,
                      ProgressSink& progress);
 
-    /// Adds a setup for a model with box stock offset from the part and the WCS at the top of the
-    /// stock, at its minimum-X / minimum-Y corner. Returns the setup id.
+    /// Adds a setup for a model with the WCS at the top of the stock, at its minimum-X /
+    /// minimum-Y corner. The first setup's stock is a box offset from the part; a later one
+    /// carries on from the setup before it: its machine, its stock from what that setup left.
+    /// Returns the setup id.
     Uuid addSetup(const std::optional<Uuid>& modelId);
 
     struct Step {

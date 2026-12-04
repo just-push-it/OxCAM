@@ -1,0 +1,86 @@
+# DL-0102: Placing a setup on its machine by picking, in the main window
+
+- **Status:** implemented
+- **Module:** libs/document (`MountPoint`, `SetupPlacement::mountPoint`, `mountBox`, `seat`,
+  `withPlacedWorkholding`, `placementTurn`, `seatAngles`, `projectOnMachine`, `Document::addSetup`),
+  libs/cad (`facesAround`), apps/opencam-gui (`SetupPlacementPanel`, `MainWindow`)
+- **Patent gate:** low (citation only). The shortest rotation between two directions.
+- **Author(s):** OxCAM contributors
+
+## Problem
+
+Placing a setup's work on its machine (DL-0037) took a window of its own with a choice of how a
+click snaps (a face's centre, where a rotary axis meets it, the point clicked), the axis carrying
+the work, the machine point in machine coordinates, and a work point set by buttons or a click.
+The work was never turned by what it was put on: a vise put on a 4th axis's faceplate stood as on
+the table, and only a click with the work placed by its workholding turned the workholding's up
+(DL-0100), which a kept workholding (DL-0101) cannot do. Users had to type rotations, and read
+numbers that mean nothing to them. A second setup also started on the default machine with box
+stock, when it almost always carries on from the setup before it.
+
+## Approach
+
+**In the main window.** Place on machine replaces the properties with `SetupPlacementPanel` and
+shows the machine at machine zero in the main view, with the work where the placement puts it,
+until Done (the placement committed as one undo step) or Cancel. Meanwhile the project tree, the
+edit actions and undo are disabled, and the view does not follow the project. Simulating, opening
+a project, or the setup going away cancels it.
+
+**A click mounts the work.** What was clicked on the machine says where the work goes and how it
+sits; there is no snap mode, no carrier choice and no machine point to read or type:
+
+- a flat face: its centre, or where the rotary axis that turns it meets it when the face is
+  square to that axis (a rotary table's top, a faceplate); the work is seated on the face;
+- a circle or an arc: its centre, seated on its plane (the flat face it bounds, else the plane
+  across its axis, facing the way the work's up points);
+- a round face: the point of its axis, seated across the axis;
+- a corner or a straight edge: that point, seated on the flat face it lies on (of several, the one
+  nearest the way the work's up points now); not on a flat face, just moved there.
+
+The axis carrying the part clicked carries the work (`carrier`), as before; the panel says it.
+
+**Seated.** The work's up is its workholding's (the template's Z, posed: DL-0100, DL-0101), else
+the WCS Z (the stock's bottom on the face). Seating stores `seat`, the shortest rotation taking the
+up, as the typed rotation leaves it, onto the face's outward normal, as turns about machine X,
+then Y, then Z. The work's turn is `seat * rotation`, so the typed rotation is relative to the
+seat: a turn about the up spins the work on the face. Files without `seat` turn as before.
+
+**The mounting point.** A list (`SetupPlacement::mountPoint`): the WCS origin; the workholding's
+mount datum (`on_workholding` before, still read); a point picked on the work (`workPoint`); or a
+point of the box, along the WCS axes, of the workholding and fixtures, the stock or the part
+(`mountBox`: min, centre or max per axis; bottom centre by default). Points worked out from the
+work are resolved where the work is placed (`withPlacedWorkholding`), so they follow the stock
+and the workholding.
+
+**New setups.** A setup added after another starts on that setup's machine, with its stock from
+what that setup left (`StockKind::FromSetup`).
+
+## Sources
+
+- R. M. Murray, Z. Li, S. S. Sastry, *A Mathematical Introduction to Robotic Manipulation*, CRC
+  Press, 1994, chapter 2 (rotations, the exponential coordinates of a rotation).
+
+## Deviations from sources
+
+None.
+
+## Correctness and tests
+
+- `tests/unit/document/PlacementTest.cpp` (tag `[placement]`): seating takes the up onto the
+  normal for several normals (including the up itself and its opposite), and a typed spin keeps it
+  there; the vise of `vise_project` mounted on a 4th axis's faceplate by the bottom centre of its
+  box stands out of the faceplate along +X, centred on the A axis, nothing behind the face, and by
+  the stock's box the stock does.
+- `tests/unit/document/ProjectTest.cpp`: the mount point, its box and the seat round-trip;
+  `on_workholding` of older files reads as the workholding's mount datum.
+- GUI (`gui.setup_placement_pick`): a face of the plate picked on the work, then the round
+  table's top: carried by C, the WCS where the C axis meets the top.
+
+No toolpath changes: `kToolpathRevision` stays.
+
+## Known limitations
+
+- A corner where several flat faces meet seats on the one nearest the work's current up, not the
+  one under the cursor.
+- The click on a machine face no longer turns a workholding's up (DL-0100); a workholding that
+  faces along another WCS axis is set up so in its own dialog, and the placement seats it.

@@ -33,7 +33,7 @@ namespace ocam::gui {
 class AgentLink;
 class OcctView;
 class PropertyPanel;
-class SetupPlacementDialog;
+class SetupPlacementPanel;
 class WorkholdingSetupDialog;
 class SimulationPanel;
 class TurretWindow;
@@ -76,8 +76,9 @@ public:
     /// The workholding library; with a current setup, offers to use a vise for it.
     void showWorkholdingLibrary();
     void showFittingsLibrary();
-    /// Places a setup's work on its machine (the current setup when unset): modal, the change
-    /// committed on OK.
+    /// Places a setup's work on its machine (the current setup when unset), in this window: the
+    /// placement panel takes the properties' place and the view shows the machine until Done
+    /// (the change committed) or Cancel.
     void placeOnMachine(std::optional<Uuid> setupId = std::nullopt);
     /// Sets up a setup's workholding (the current setup when unset): what holds the stock, its
     /// jaws, the project's copies; modal, taken on OK.
@@ -95,9 +96,12 @@ protected:
     void closeEvent(QCloseEvent* event) override;
 
 private:
-    /// The dialogs of placeOnMachine and setUpWorkholding, not yet shown (nullptr when the setup
-    /// cannot have one): they delete themselves when closed, and OK commits what they hold.
-    SetupPlacementDialog* placementDialog(std::optional<Uuid> setupId);
+    /// Starts placeOnMachine and returns its panel (nullptr when the setup cannot be placed).
+    SetupPlacementPanel* startPlacement(std::optional<Uuid> setupId);
+    /// Ends placeOnMachine: `apply` commits the placement; the properties and the view come back.
+    void endPlacement(bool apply);
+    /// The dialog of setUpWorkholding, not yet shown (nullptr when the setup cannot have one): it
+    /// deletes itself when closed, and OK commits what it holds.
     WorkholdingSetupDialog* workholdingDialog(std::optional<Uuid> setupId);
     void createActions();
     void setDocument(std::unique_ptr<document::Document> doc);
@@ -244,6 +248,8 @@ private:
     OcctView* view_ = nullptr;
     ProjectTree* tree_ = nullptr;
     PropertyPanel* panel_ = nullptr;
+    QDockWidget* panelDock_ = nullptr;
+    SetupPlacementPanel* placing_ = nullptr; ///< While placing a setup on its machine.
     SimulationPanel* simPanel_ = nullptr;
     QDockWidget* simDock_ = nullptr;
     /// The current setup's machine and turret, beside the setup page (its turret section's
