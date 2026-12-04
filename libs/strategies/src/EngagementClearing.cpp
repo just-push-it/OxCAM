@@ -614,7 +614,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         for (std::size_t k = 1; k <= n && length < r; ++k) {
             const Vec2& q = (*best)[(at + k) % n];
             const Vec2 d = q - way.back();
-            if (d.norm() < 1e-9) {
+            // (A step of a thousandth of a millimetre onto the line was a move the post wrote
+            // as none: the program's moves no longer matched the toolpath's.)
+            if (d.norm() < 0.5 * ds) {
                 continue;
             }
             if (!within(way.back(), d.normalized(), q, false)) {
@@ -1275,11 +1277,10 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 }
                 const Vec2 d = q - seg.back();
                 // (A step of a hundredth of a millimetre at a vertex of the edge read as a jump
-                // in the engagement along the path, and stopped the pass.)
-                if (d.norm() < 0.5 * ds && i + 1 < pts.size()) {
-                    continue;
-                }
-                if (d.norm() < 1e-9) {
+                // in the engagement along the path, and stopped the pass. At the run's end, a
+                // thousandth of a millimetre was a move the post wrote as none: the program's
+                // moves no longer matched the toolpath's.)
+                if (d.norm() < 0.5 * ds) {
                     continue;
                 }
                 // (On the area's edge by construction: the allowed positions' grid, read in
