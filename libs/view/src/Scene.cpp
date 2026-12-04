@@ -576,40 +576,46 @@ void Scene::setMachine(const std::optional<MachineScene>& scene) {
 }
 
 void Scene::placeHandle(const std::optional<Transform3>& at) {
-    // Made again each time: dragged, a manipulator keeps its own transformation.
-    if (handle_) {
-        handle_->Detach();
-        context_->Remove(handle_, false);
-        handle_.Nullify();
-    }
-    if (handleAnchor_) {
-        context_->Remove(handleAnchor_, false);
-        handleAnchor_.Nullify();
+    // One handle, kept: OCCT may still hold the one being dragged (or just let go), and a
+    // manipulator detached from its object while it is dragged crashes. Never moved while dragged.
+    if (handle_ && handle_->HasActiveTransformation()) {
+        return;
     }
     if (!at) {
+        if (handle_ && context_->IsDisplayed(handle_)) {
+            context_->Erase(handle_, false);
+        }
         return;
     }
     const Vec3 o = at->translation();
     const Vec3 z = at->linear().col(2).normalized();
     const Vec3 x = at->linear().col(0).normalized();
-    occ::handle<AIS_Point> anchor = new AIS_Point(new Geom_CartesianPoint(o.x(), o.y(), o.z()));
-    anchor->Attributes()->SetPointAspect(
-        new Prs3d_PointAspect(Aspect_TOM_EMPTY, Quantity_NOC_WHITE, 1.0));
-    context_->Display(anchor, false);
-    context_->Deactivate(anchor);
-    handleAnchor_ = anchor;
-    handle_ = new AIS_Manipulator();
-    handle_->SetPart(AIS_MM_Scaling, false);
-    handle_->SetModeActivationOnDetection(true);
-    handle_->Attach(anchor, AIS_Manipulator::OptionsForAttach()
-                                .SetAdjustPosition(false)
-                                .SetAdjustSize(false)
-                                .SetEnableModes(true));
+    if (!handle_) {
+        // The point the handle moves: where it is does not matter, only how far it was moved
+        // (handleMove).
+        occ::handle<AIS_Point> anchor = new AIS_Point(new Geom_CartesianPoint(0, 0, 0));
+        anchor->Attributes()->SetPointAspect(
+            new Prs3d_PointAspect(Aspect_TOM_EMPTY, Quantity_NOC_WHITE, 1.0));
+        context_->Display(anchor, false);
+        context_->Deactivate(anchor);
+        handleAnchor_ = anchor;
+        handle_ = new AIS_Manipulator();
+        handle_->SetPart(AIS_MM_Scaling, false);
+        handle_->SetModeActivationOnDetection(true);
+        handle_->Attach(anchor, AIS_Manipulator::OptionsForAttach()
+                                    .SetAdjustPosition(false)
+                                    .SetAdjustSize(false)
+                                    .SetEnableModes(true));
+        handle_->SetZoomPersistence(true);
+        handle_->SetSize(110.0f);
+    } else if (!context_->IsDisplayed(handle_)) {
+        context_->Display(handle_, false);
+        handle_->EnableMode(AIS_MM_Translation);
+        handle_->EnableMode(AIS_MM_Rotation);
+    }
+    handleAnchor_->ResetTransformation(); // a drag since now
     handle_->SetPosition(gp_Ax2(gp_Pnt(o.x(), o.y(), o.z()), gp_Dir(z.x(), z.y(), z.z()),
                                 gp_Dir(x.x(), x.y(), x.z())));
-    handle_->SetZoomPersistence(true);
-    handle_->SetSize(110.0f);
-    context_->Redisplay(handle_, false);
 }
 
 bool Scene::isHandle(const occ::handle<AIS_InteractiveObject>& object) const {

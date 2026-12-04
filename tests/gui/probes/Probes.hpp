@@ -88,6 +88,10 @@ public:
     bool simulationShown() const;
     /// The machine scene shows its drag handle.
     bool handleShown() const;
+    /// Finds a part of the drag handle around `centre` (widget pixels) that turns (`turn`) or
+    /// moves the work and drags it with the mouse, as a user would, `steps` moves of `stride`
+    /// pixels. False when no such part shows.
+    bool dragHandleWithMouse(const QPoint& centre, bool turn, int steps = 12, int stride = 6);
     /// Whether the view shows a model, and shows it as a setup's stock (a stock model).
     bool showsModel(const Uuid& id) const;
     bool showsAsStock(const Uuid& id) const;
@@ -310,6 +314,9 @@ public:
     /// move it 10 mm along machine X, and says whether the handle shows and how the rotation and
     /// offset changed.
     std::string dragHandle();
+    /// Drags a ring (`turn`) or an arrow of the handle with the mouse in the view, twice, and
+    /// says what changed.
+    std::string dragHandleWithMouse(bool turn);
     /// What the panel shows it is mounted on, the problem line, and where the WCS origin is on
     /// the machine (machine zero) with the axis carrying it, which the panel does not show.
     std::string statusText() const;

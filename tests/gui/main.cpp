@@ -47,7 +47,8 @@
 //                                   (--place-work <x,y,z> clicks that WCS point of the work,
 //                                   --place-on <x,y,z> that machine-zero point of the machine,
 //                                   --place-box <k> the stock box's point k, x + 3 y + 9 z,
-//                                   --place-drag drags the handle: 33 deg, 10 mm along X),
+//                                   --place-drag drags the handle: 33 deg, 10 mm along X,
+//                                   --place-mouse-drag <ring|arrow> drags it with the mouse),
 //                                   print, save the window, exit
 //   --set-choice <key>=<value>      with --select-operation: choose it in that parameter's list
 //                                   (or in a list by its object name; by value or by text)
@@ -1827,6 +1828,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --screenshot-placement, after the clicks, drag the handle: the work "
                        "turned 33 degrees about its up and moved 10 mm along machine X."));
     parser.addOption(placeDrag);
+    const QCommandLineOption placeMouseDrag(
+        QStringLiteral("place-mouse-drag"),
+        QStringLiteral("With --screenshot-placement, after the clicks, drag a ring or an arrow of "
+                       "the handle with the mouse."),
+        QStringLiteral("ring|arrow"));
+    parser.addOption(placeMouseDrag);
     const QCommandLineOption selectOperation(
         QStringLiteral("select-operation"),
         QStringLiteral("With --smoke-test, select operation <n> (0-based) of the first setup."),
@@ -3947,6 +3954,14 @@ int main(int argc, char** argv) {
                                         SetupPlacementPanelProbe(*placing)
                                             .clickMachine(point(parser.value(placeOn)))
                                             .c_str());
+                        }
+                        if (parser.isSet(placeMouseDrag)) {
+                            std::printf("mouse drag: %s\n",
+                                        SetupPlacementPanelProbe(*placing)
+                                            .dragHandleWithMouse(parser.value(placeMouseDrag) ==
+                                                                 QStringLiteral("ring"))
+                                            .c_str());
+                            std::fflush(stdout);
                         }
                         if (parser.isSet(placeDrag)) {
                             std::printf("drag: %s\n",
