@@ -8,6 +8,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Double-clicking a setup in the project tree makes it current and shows its isometric view, as
+  **Alt+7** does. A double-click no longer expands or collapses a setup; its arrow still does
 - A setup whose stock comes from an earlier setup can keep that setup's workholding (**Workholding:
   same as source setup**): the vise or chuck, its jaws where they closed and the fixtures, one
   clamped unit with the stock and the part, following changes made there. Its placement and

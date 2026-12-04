@@ -38,6 +38,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
@@ -273,6 +274,10 @@ bool OcctViewProbe::showsAsStock(const Uuid& id) const {
 
 OcctView* MainWindowProbe::view() const {
     return w_.view_;
+}
+
+ProjectTree* MainWindowProbe::tree() const {
+    return w_.tree_;
 }
 
 const document::Document* MainWindowProbe::document() const {
@@ -1010,6 +1015,45 @@ bool ToolLibraryDialogProbe::selectToolNumber(int number) {
 
 int PropertyPanelProbe::turretStation() const {
     return d_.turretStation_;
+}
+
+std::optional<QPoint> ProjectTreeProbe::setupPoint(const Uuid& id) {
+    QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id});
+    if (!item) {
+        return std::nullopt;
+    }
+    t_.scrollToItem(item);
+    const QRect line = t_.visualItemRect(item);
+    return QPoint(line.left() + 12, line.center().y());
+}
+
+bool ProjectTreeProbe::setupExpanded(const Uuid& id) const {
+    const QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id});
+    return item && item->isExpanded();
+}
+
+namespace {
+
+void sendMouse(QWidget* target, QEvent::Type type, const QPoint& point, Qt::MouseButtons buttons) {
+    const QPointF local(point);
+    QMouseEvent event(type, local, target->mapToGlobal(local), Qt::LeftButton, buttons,
+                      Qt::NoModifier);
+    QCoreApplication::sendEvent(target, &event);
+}
+
+} // namespace
+
+void ProjectTreeProbe::click(const QPoint& point) {
+    QWidget* viewport = t_.viewport();
+    sendMouse(viewport, QEvent::MouseButtonPress, point, Qt::LeftButton);
+    sendMouse(viewport, QEvent::MouseButtonRelease, point, Qt::NoButton);
+}
+
+void ProjectTreeProbe::doubleClick(const QPoint& point) {
+    click(point);
+    QWidget* viewport = t_.viewport();
+    sendMouse(viewport, QEvent::MouseButtonDblClick, point, Qt::LeftButton);
+    sendMouse(viewport, QEvent::MouseButtonRelease, point, Qt::NoButton);
 }
 
 } // namespace ocam::gui::test

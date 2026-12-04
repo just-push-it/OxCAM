@@ -498,6 +498,13 @@ add_test(NAME gui.workholding_axis
             --screenshot-window ${PROJECT_BINARY_DIR}/workholding_axis.png)
 set_tests_properties(gui.workholding_axis PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "workholding axis test: all ok")
+# A double-click on a setup shows its isometric view, as Alt+7 does (#79).
+add_test(NAME gui.setup_double_click
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --select-setup
+            --setup-double-click-test)
+set_tests_properties(gui.setup_double_click PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "setup double-click test: all ok")
 # A setup keeping its source's vise (DL-0101), then on a 4th axis's faceplate.
 add_test(NAME gui.keep_workholding
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:oxcam-gui-test>

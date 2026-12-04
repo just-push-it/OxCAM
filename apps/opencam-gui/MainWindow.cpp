@@ -392,6 +392,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
         }
     });
     connect(tree_, &ProjectTree::contextMenuRequested, this, &MainWindow::showContextMenu);
+    // A double-click on a setup shows its isometric view, as Alt+7 does with it current.
+    connect(tree_, &ProjectTree::setupDoubleClicked, this, [this](const Uuid& id) {
+        // Selecting it applies its frame to the view at once (refreshView()), so the view below
+        // is taken in its axes; the first click of the double-click has done this already.
+        tree_->select({Selection::Kind::Setup, id});
+        if (currentSetupId() != id) {
+            return;
+        }
+        if (const Command* isometric = commands_.find(QStringLiteral("view.isometric"))) {
+            isometric->action->trigger();
+        }
+    });
     connect(tree_, &ProjectTree::operationMoveRequested, this,
             [this](const Uuid& op, const Uuid& setup, int index) {
                 if (simulationMode_) {
