@@ -347,7 +347,7 @@ TEST_CASE("the same clamped vise moved onto a 4th axis",
         SetupPlacement placement;
         placement.carrier = "A";
         placement.target = faceplate;
-        placement.onWorkholding = true;
+        placement.mountPoint = MountPoint::WorkholdingDatum;
         placement.rotation = Vec3(0, 90, 0);
         s.placement = placement;
         s.wcs = p.findSetup(f.first)->wcs;

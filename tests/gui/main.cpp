@@ -46,7 +46,11 @@
 //   --screenshot-placement <png>    with --smoke-test: place the first setup on its machine
 //                                   (--place-work <x,y,z> clicks that WCS point of the work,
 //                                   --place-on <x,y,z> that machine-zero point of the machine,
-//                                   --place-snap face|axis|point), print, save the dialog, exit
+//                                   --place-box <k> the stock box's point k, x + 3 y + 9 z,
+//                                   --place-drag drags the handle: 33 deg, 10 mm along X,
+//                                   --place-mouse-drag <ring|arrow> drags it with the mouse,
+//                                   --place-undo then Edit > Undo and Redo),
+//                                   print, save the window, exit
 //   --set-choice <key>=<value>      with --select-operation: choose it in that parameter's list
 //                                   (or in a list by its object name; by value or by text)
 //   --expect-params <k[@tab],...>   with --select-operation: the page shows these parameters
@@ -167,7 +171,7 @@
 #include "PreferencesDialog.hpp"
 #include "ProjectTree.hpp"
 #include "PropertyPanel.hpp"
-#include "SetupPlacementDialog.hpp"
+#include "SetupPlacementPanel.hpp"
 #include "SimulationPanel.hpp"
 #include "StartHub.hpp"
 #include "ToolLibraries.hpp"
@@ -1150,7 +1154,7 @@ int keepWorkholdingTestRun(ocam::gui::MainWindow& window, const QString& prefix)
             doc::defaultPlacement(*ocam::machine::builtinMachine(s.machine));
         placement.target = faceplate;
         placement.workPoint.reset();
-        placement.onWorkholding = true;
+        placement.mountPoint = doc::MountPoint::WorkholdingDatum;
         placement.rotation = Vec3(0, 90, 0);
         s.placement = placement;
         doc::Operation front;
@@ -1937,7 +1941,7 @@ int main(int argc, char** argv) {
     parser.addOption(selectSetup);
     const QCommandLineOption screenshotPlacement(
         QStringLiteral("screenshot-placement"),
-        QStringLiteral("With --smoke-test, place the first setup on its machine, save the dialog "
+        QStringLiteral("With --smoke-test, place the first setup on its machine, save the window "
                        "to <png>, exit."),
         QStringLiteral("png"));
     parser.addOption(screenshotPlacement);
@@ -1951,12 +1955,27 @@ int main(int argc, char** argv) {
         QStringLiteral("With --screenshot-placement, click this machine-zero point."),
         QStringLiteral("x,y,z"));
     parser.addOption(placeOn);
-    const QCommandLineOption placeSnap(
-        QStringLiteral("place-snap"),
-        QStringLiteral("With --screenshot-placement, snap to the face's centre (face), the "
-                       "rotary axis on it (axis) or the point (point)."),
-        QStringLiteral("mode"));
-    parser.addOption(placeSnap);
+    const QCommandLineOption placeBox(
+        QStringLiteral("place-box"),
+        QStringLiteral("With --screenshot-placement, mount by a stock box point: click point k "
+                       "(x + 3 y + 9 z, 0 min, 1 centre, 2 max) of the box drawn."),
+        QStringLiteral("k"));
+    parser.addOption(placeBox);
+    const QCommandLineOption placeDrag(
+        QStringLiteral("place-drag"),
+        QStringLiteral("With --screenshot-placement, after the clicks, drag the handle: the work "
+                       "turned 33 degrees about its up and moved 10 mm along machine X."));
+    parser.addOption(placeDrag);
+    const QCommandLineOption placeMouseDrag(
+        QStringLiteral("place-mouse-drag"),
+        QStringLiteral("With --screenshot-placement, after the clicks, drag a ring or an arrow of "
+                       "the handle with the mouse."),
+        QStringLiteral("ring|arrow"));
+    parser.addOption(placeMouseDrag);
+    const QCommandLineOption placeUndo(
+        QStringLiteral("place-undo"),
+        QStringLiteral("With --screenshot-placement, after the drag, Edit > Undo, then Redo."));
+    parser.addOption(placeUndo);
     const QCommandLineOption selectOperation(
         QStringLiteral("select-operation"),
         QStringLiteral("With --smoke-test, select operation <n> (0-based) of the first setup."),
@@ -4054,41 +4073,96 @@ int main(int argc, char** argv) {
                     c->action->trigger();
                 }
                 if (parser.isSet(screenshotPlacement)) {
-                    auto* dialog = MainWindowProbe(window).placeOnMachine();
-                    if (!dialog) {
+                    auto* placing = MainWindowProbe(window).placeOnMachine();
+                    if (!placing) {
                         std::fprintf(stderr, "no setup to place\n");
                         QApplication::exit(7);
                         return;
                     }
-                    QTimer::singleShot(500, &app, [&, dialog] {
+                    QTimer::singleShot(500, &app, [&, placing] {
                         auto point = [](const QString& text) {
                             const QStringList xyz = text.split(QLatin1Char(','));
                             return ocam::Vec3(xyz.value(0).toDouble(), xyz.value(1).toDouble(),
                                               xyz.value(2).toDouble());
                         };
-                        const QString mode = parser.value(placeSnap);
-                        const ocam::machine::Snap snap =
-                            mode == QStringLiteral("axis")    ? ocam::machine::Snap::AxisOnFace
-                            : mode == QStringLiteral("point") ? ocam::machine::Snap::Point
-                                                              : ocam::machine::Snap::FaceCentre;
                         if (parser.isSet(placeWork)) {
                             std::printf("work pick: %s\n",
-                                        SetupPlacementDialogProbe(*dialog)
-                                            .clickWork(point(parser.value(placeWork)), snap)
+                                        SetupPlacementPanelProbe(*placing)
+                                            .clickWork(point(parser.value(placeWork)))
+                                            .c_str());
+                        }
+                        if (parser.isSet(placeBox)) {
+                            std::printf("box pick: %s\n",
+                                        SetupPlacementPanelProbe(*placing)
+                                            .pickStockBoxPoint(parser.value(placeBox).toInt())
                                             .c_str());
                         }
                         if (parser.isSet(placeOn)) {
                             std::printf("machine pick: %s\n",
-                                        SetupPlacementDialogProbe(*dialog)
-                                            .clickMachine(point(parser.value(placeOn)), snap)
+                                        SetupPlacementPanelProbe(*placing)
+                                            .clickMachine(point(parser.value(placeOn)))
                                             .c_str());
                         }
+                        if (parser.isSet(placeMouseDrag)) {
+                            std::printf("mouse drag: %s\n",
+                                        SetupPlacementPanelProbe(*placing)
+                                            .dragHandleWithMouse(parser.value(placeMouseDrag) ==
+                                                                 QStringLiteral("ring"))
+                                            .c_str());
+                            std::fflush(stdout);
+                        }
+                        if (parser.isSet(placeDrag)) {
+                            std::printf("drag: %s\n",
+                                        SetupPlacementPanelProbe(*placing).dragHandle().c_str());
+                        }
+                        if (parser.isSet(placeUndo)) {
+                            const auto* undo = window.commands().find(QStringLiteral("edit.undo"));
+                            const auto* redo = window.commands().find(QStringLiteral("edit.redo"));
+                            SetupPlacementPanelProbe probe(*placing);
+                            const std::string dragged = probe.turnAndShift();
+                            const bool canUndo = undo && undo->action->isEnabled();
+                            if (canUndo) {
+                                undo->action->trigger();
+                            }
+                            const std::string undone = probe.turnAndShift();
+                            const bool canRedo = redo && redo->action->isEnabled();
+                            if (canRedo) {
+                                redo->action->trigger();
+                            }
+                            std::printf("undo: dragged %s; undone (%s) %s; redone (%s) %s\n",
+                                        dragged.c_str(), canUndo ? "enabled" : "disabled",
+                                        undone.c_str(), canRedo ? "enabled" : "disabled",
+                                        probe.turnAndShift().c_str());
+                            std::fflush(stdout);
+                        }
                         std::printf("placement: %s\n",
-                                    SetupPlacementDialogProbe(*dialog).statusText().c_str());
+                                    SetupPlacementPanelProbe(*placing).statusText().c_str());
                         std::fflush(stdout);
-                        const bool saved = SetupPlacementDialogProbe(*dialog).snapshot().save(
+                        const bool saved = SetupPlacementPanelProbe(*placing).snapshot().save(
                             parser.value(screenshotPlacement));
-                        dialog->accept();
+                        // In the properties' place until Done, which commits the placement and
+                        // brings the properties back.
+                        auto* dock =
+                            window.findChild<QDockWidget*>(QStringLiteral("propertiesDock"));
+                        const bool inDock = dock && dock->widget() == placing;
+                        auto* done =
+                            placing->findChild<QPushButton*>(QStringLiteral("placementDone"));
+                        if (done) {
+                            done->click();
+                        }
+                        for (int i = 0; i < 20; ++i) {
+                            QApplication::processEvents();
+                        }
+                        const auto* first =
+                            MainWindowProbe(window).document()
+                                ? &MainWindowProbe(window).document()->project().setups.front()
+                                : nullptr;
+                        std::printf("in the properties' place: %s, done: %s\n",
+                                    inDock ? "yes" : "no",
+                                    dock && dock->widget() != placing && first && first->placement
+                                        ? "placed"
+                                        : "not placed");
+                        std::fflush(stdout);
                         QApplication::exit(saved ? 0 : 4);
                     });
                     return;

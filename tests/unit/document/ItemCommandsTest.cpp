@@ -248,6 +248,13 @@ TEST_CASE("lathe fittings: from the examples, by command", "[document][commands]
 TEST_CASE("setups are reordered by command", "[document][commands][items]") {
     Document doc = plate();
     (void)cmd::run(doc, "setup.add", Json{{"name", "Op 2"}});
+    // A new setup carries on from the one before it, so it cannot go before it.
+    CHECK_THAT(refused(doc, "setup.move", Json{{"setup", "Op 2"}, {"index", 0}}).what(),
+               ContainsSubstring("stock must come from an earlier setup"));
+    (void)cmd::run(
+        doc, "setup.stock",
+        Json{{"setup", "Op 2"},
+             {"stock", {{"shape", "box"}, {"size", "fixed"}, {"box_size", {50, 50, 20}}}}});
     (void)exactly(doc, "setup.move", Json{{"setup", "Op 2"}, {"index", 0}});
     CHECK(doc.project().setups.front().name == "Op 2");
     CHECK(refused(doc, "setup.move", Json{{"setup", "Op 2"}, {"index", -1}}).path() == "/index");

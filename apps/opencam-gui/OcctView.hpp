@@ -148,6 +148,9 @@ signals:
     /// emitted just before machinePartPicked/Clicked. `type` is a cad::SubShapeType, `subIndex`
     /// its 1-based index in the part's model; the point is in the view frame.
     void machineShapeClicked(int index, int type, int subIndex, double x, double y, double z);
+    /// The machine scene's handle (MachineScene::handle) was dragged: `move` (view frame) since
+    /// the drag started; `finished` when it is let go.
+    void machineHandleDragged(const ocam::Transform3& move, bool finished);
 
 protected:
     QPaintEngine* paintEngine() const override { return nullptr; }
@@ -160,6 +163,8 @@ protected:
 
     void handleViewRedraw(const occ::handle<AIS_InteractiveContext>& context,
                           const occ::handle<V3d_View>& view) override;
+    void OnObjectDragged(const occ::handle<AIS_InteractiveContext>& context,
+                         const occ::handle<V3d_View>& view, AIS_DragAction action) override;
     void OnSelectionChanged(const occ::handle<AIS_InteractiveContext>& context,
                             const occ::handle<V3d_View>& view) override;
 

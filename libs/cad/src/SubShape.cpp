@@ -16,8 +16,11 @@
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_List.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
@@ -339,6 +342,36 @@ std::vector<int> faceEdges(const Model& model, int faceIndex) {
             if (std::find(out.begin(), out.end(), e) == out.end()) {
                 out.push_back(e);
             }
+        }
+    }
+    return out;
+}
+
+std::vector<int> facesAround(const Model& model, SubShapeType type, int index) {
+    if (type == SubShapeType::Face) {
+        return index >= 1 && index <= subShapeCount(model, type) ? std::vector<int>{index}
+                                                                 : std::vector<int>{};
+    }
+    const ShapeIndexMap shapes = mapOf(model, type);
+    if (index < 1 || index > shapes.Extent()) {
+        return {};
+    }
+    const ShapeIndexMap faces = mapOf(model, SubShapeType::Face);
+    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>,
+                               TopTools_ShapeMapHasher>
+        around;
+    TopExp::MapShapesAndAncestors(model.impl().shape,
+                                  type == SubShapeType::Edge ? TopAbs_EDGE : TopAbs_VERTEX,
+                                  TopAbs_FACE, around);
+    std::vector<int> out;
+    const int at = around.FindIndex(shapes(index));
+    if (at == 0) {
+        return out;
+    }
+    for (const TopoDS_Shape& face : around(at)) {
+        const int f = faces.FindIndex(face);
+        if (f > 0 && std::find(out.begin(), out.end(), f) == out.end()) {
+            out.push_back(f);
         }
     }
     return out;

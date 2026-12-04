@@ -12,7 +12,7 @@
 #include "OcctView.hpp"
 #include "ProjectTree.hpp"
 #include "PropertyPanel.hpp"
-#include "SetupPlacementDialog.hpp"
+#include "SetupPlacementPanel.hpp"
 #include "SimulationPanel.hpp"
 #include "ToolLibraryDialog.hpp"
 #include "TurretPreview.hpp"
@@ -22,6 +22,7 @@
 
 #include <ocam/document/PostSetup.hpp>
 
+#include <AIS_ManipulatorOwner.hxx>
 #include <AIS_ViewCube.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <QAbstractButton>
@@ -53,7 +54,9 @@
 #include <QTreeWidget>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <map>
+#include <numbers>
 #include <type_traits>
 
 namespace ocam::gui::test {
@@ -254,6 +257,61 @@ int OcctViewProbe::hoverAt(const QPoint& position) {
     return static_cast<int>(v_.hoverOwners_.size());
 }
 
+bool OcctViewProbe::handleShown() const {
+    return v_.scene_ && v_.scene_->hasHandle();
+}
+
+bool OcctViewProbe::dragHandleWithMouse(const QPoint& centre, bool turn, int steps, int stride) {
+    v_.ensureViewer();
+    v_.view_->Redraw();
+    auto flush = [&] {
+        v_.FlushViewEvents(v_.context_, v_.view_, true);
+    };
+    const AIS_ManipulatorMode want = turn ? AIS_MM_Rotation : AIS_MM_Translation;
+    std::optional<QPoint> found;
+    for (int r = 8; r <= 220 && !found; r += 3) {
+        for (int a = 0; a < 360 && !found; a += 7) {
+            const double t = a * std::numbers::pi / 180.0;
+            const QPoint at(centre.x() + static_cast<int>(r * std::cos(t)),
+                            centre.y() + static_cast<int>(r * std::sin(t)));
+            v_.UpdateMousePosition(v_.devicePoint(QPointF(at)), Aspect_VKeyMouse_NONE,
+                                   Aspect_VKeyFlags_NONE, false);
+            flush();
+            const auto owner = occ::down_cast<AIS_ManipulatorOwner>(v_.context_->DetectedOwner());
+            if (owner && owner->Mode() == want) {
+                found = at;
+            }
+        }
+    }
+    if (!found) {
+        return false;
+    }
+    // Pressed there, moved across (square to the way to the centre: along a ring), let go.
+    QPointF at(*found);
+    const QPointF out = QPointF(*found - centre);
+    const double len = std::max(1.0, std::hypot(out.x(), out.y()));
+    const QPointF along = turn ? QPointF(-out.y() / len, out.x() / len) : QPointF(out / len);
+    v_.UpdateMouseButtons(v_.devicePoint(at), Aspect_VKeyMouse_LeftButton, Aspect_VKeyFlags_NONE,
+                          false);
+    flush();
+    for (int i = 0; i < steps; ++i) {
+        at += along * stride;
+        v_.UpdateMousePosition(v_.devicePoint(at), Aspect_VKeyMouse_LeftButton,
+                               Aspect_VKeyFlags_NONE, false);
+        flush();
+        QCoreApplication::processEvents();
+    }
+    v_.UpdateMouseButtons(v_.devicePoint(at), Aspect_VKeyMouse_NONE, Aspect_VKeyFlags_NONE, false);
+    flush();
+    QCoreApplication::processEvents();
+    // And the cursor moved on, over the handle made again.
+    v_.UpdateMousePosition(v_.devicePoint(QPointF(centre)), Aspect_VKeyMouse_NONE,
+                           Aspect_VKeyFlags_NONE, false);
+    flush();
+    QCoreApplication::processEvents();
+    return true;
+}
+
 bool OcctViewProbe::simulationShown() const {
     return v_.simulating_;
 }
@@ -385,12 +443,8 @@ void MainWindowProbe::newDocument() {
     w_.setDocument(w_.newDocument());
 }
 
-SetupPlacementDialog* MainWindowProbe::placeOnMachine(std::optional<Uuid> setupId) {
-    SetupPlacementDialog* dialog = w_.placementDialog(setupId);
-    if (dialog) {
-        dialog->show();
-    }
-    return dialog;
+SetupPlacementPanel* MainWindowProbe::placeOnMachine(std::optional<Uuid> setupId) {
+    return w_.startPlacement(setupId);
 }
 
 WorkholdingSetupDialog* MainWindowProbe::setUpWorkholding(std::optional<Uuid> setupId) {
@@ -750,33 +804,112 @@ QImage WorkholdingSetupDialogProbe::snapshot() {
     return grabWithView(d_, *d_.preview_);
 }
 
-// -- SetupPlacementDialog ---------------------------------------------------------------------
+// -- SetupPlacementPanel ----------------------------------------------------------------------
 
-std::string SetupPlacementDialogProbe::clickMachine(const Vec3& pointAtZero, machine::Snap snap) {
-    d_.setSnapMode(snap);
-    d_.updateScene();
-    OcctViewProbe view(*d_.view_);
+std::string SetupPlacementPanelProbe::clickMachine(const Vec3& pointAtZero) {
+    p_.updateScene();
+    OcctViewProbe view(*p_.view_);
     view.pickAt(view.widgetPoint(pointAtZero));
-    return ss(d_.note_->text());
+    return ss(p_.note_->text());
 }
 
-std::string SetupPlacementDialogProbe::clickWork(const Vec3& pointWcs, machine::Snap snap) {
-    d_.setSnapMode(snap);
-    d_.updateScene();
-    d_.frame(true); // as a user zooms in on a small part
-    const machine::WorkMount mount = document::workMount(d_.placedSetup(), d_.machine_);
-    OcctViewProbe view(*d_.view_);
+std::string SetupPlacementPanelProbe::clickWork(const Vec3& pointWcs) {
+    p_.updateScene();
+    p_.frame(true); // as a user zooms in on a small part
+    const machine::WorkMount mount = document::workMount(p_.placedSetup(), p_.machine_);
+    OcctViewProbe view(*p_.view_);
     view.pickAt(view.widgetPoint(mount.wcs * pointWcs));
-    d_.frame(false);
-    return ss(d_.note_->text());
+    p_.frame(false);
+    return ss(p_.note_->text());
 }
 
-std::string SetupPlacementDialogProbe::statusText() const {
-    return ss(d_.status_->text() + QLatin1Char(' ') + d_.problem_->text());
+std::string SetupPlacementPanelProbe::pickStockBoxPoint(int k) {
+    p_.mountPoint_->setCurrentIndex(
+        p_.mountPoint_->findData(static_cast<int>(document::MountPoint::StockBox)));
+    p_.updateScene();
+    const bool hidden = p_.pickingWork_;
+    const std::size_t drawn = p_.markers_.size();
+    if (k < 0 || static_cast<std::size_t>(k) >= drawn) {
+        return "no such box point (" + std::to_string(drawn) + " drawn)";
+    }
+    const machine::WorkMount mount = document::workMount(p_.placedSetup(), p_.machine_);
+    p_.frame(true);
+    OcctViewProbe view(*p_.view_);
+    view.pickAt(view.widgetPoint(mount.wcs * p_.markers_[static_cast<std::size_t>(k)]));
+    const auto b = p_.current().mountBox;
+    return std::string("machine hidden: ") + (hidden ? "yes" : "no") + ", " +
+           std::to_string(drawn) + " points drawn, chosen (" + std::to_string(b[0]) + ", " +
+           std::to_string(b[1]) + ", " + std::to_string(b[2]) +
+           "), machine back: " + (p_.pickingWork_ ? "no" : "yes");
 }
 
-QImage SetupPlacementDialogProbe::snapshot() {
-    return grabWithView(d_, *d_.view_);
+std::string SetupPlacementPanelProbe::dragHandle() {
+    p_.updateScene();
+    const bool shown = OcctViewProbe(*p_.view_).handleShown();
+    const document::SetupPlacement before = p_.current();
+    const Vec3 at = before.target + before.offset;
+    const Vec3 up = document::placementTurn(before) * Vec3::UnitZ();
+    const Transform3 move(Eigen::Translation3d(Vec3(10, 0, 0) + at) *
+                          Eigen::AngleAxisd(33.0 * std::numbers::pi / 180.0, up) *
+                          Eigen::Translation3d(-at));
+    p_.handleDragged(move, false);
+    p_.handleDragged(move, true);
+    const document::SetupPlacement after = p_.current();
+    char text[160];
+    std::snprintf(text, sizeof text, "handle shown: %s, turned %.1f deg, moved %.1f mm",
+                  shown ? "yes" : "no", after.rotation.z() - before.rotation.z(),
+                  after.offset.x() - before.offset.x());
+    return text;
+}
+
+std::string SetupPlacementPanelProbe::dragHandleWithMouse(bool turn) {
+    p_.updateScene();
+    const document::SetupPlacement before = p_.current();
+    OcctViewProbe view(*p_.view_);
+    const QPoint centre = view.widgetPoint(before.target + before.offset);
+    if (!view.dragHandleWithMouse(centre, turn)) {
+        return turn ? "no ring of the handle found" : "no arrow of the handle found";
+    }
+    // Again, on the handle where the first drag left it.
+    const document::SetupPlacement between = p_.current();
+    if (!view.dragHandleWithMouse(view.widgetPoint(between.target + between.offset), turn)) {
+        return "the handle is gone after a drag";
+    }
+    const document::SetupPlacement after = p_.current();
+    const bool turned = (after.rotation - before.rotation).norm() > 1e-9;
+    const bool moved = (after.offset - before.offset).norm() > 1e-9;
+    return std::string("dragged, ") + (turned ? "turned" : "not turned") + ", " +
+           (moved ? "moved" : "not moved") +
+           ", handle shown: " + (view.handleShown() ? "yes" : "no");
+}
+
+std::string SetupPlacementPanelProbe::turnAndShift() const {
+    const document::SetupPlacement p = p_.current();
+    char text[96];
+    std::snprintf(text, sizeof text, "rotation %.1f deg, offset %.1f mm", p.rotation.z() + 0.0,
+                  p.offset.x() + 0.0);
+    return text;
+}
+
+std::string SetupPlacementPanelProbe::statusText() const {
+    const machine::WorkMount mount = document::workMount(p_.placedSetup(), p_.machine_);
+    const Vec3 o = mount.wcs.translation();
+    auto c = [](double x) {
+        return std::abs(x) < 5e-4 ? 0.0 : x;
+    };
+    return ss(
+        QStringLiteral("On %1. %2 The WCS origin is at (%3, %4, %5 mm), carried by %6.")
+            .arg(p_.mountedOn_->text(), p_.problem_->text())
+            .arg(c(o.x()), 0, 'f', 3)
+            .arg(c(o.y()), 0, 'f', 3)
+            .arg(c(o.z()), 0, 'f', 3)
+            .arg(mount.carrier.empty()
+                     ? QStringLiteral("the machine base")
+                     : QStringLiteral("the %1 axis").arg(QString::fromStdString(mount.carrier))));
+}
+
+QImage SetupPlacementPanelProbe::snapshot() {
+    return grabWithView(*p_.window(), *p_.view_);
 }
 
 // -- MachinePartsImportDialog -----------------------------------------------------------------

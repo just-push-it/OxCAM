@@ -2166,14 +2166,53 @@ double gripLength(const Document& doc, const SetupWorkholding& sw, const StockHo
 /// lies along the innermost rotary axis carrying the work, but off that axis's line, as the
 /// setup's placement puts it on the machine. Empty otherwise (no rotary axis carries the work, or
 /// the chuck's axis lies across it: a chuck standing on a 4th axis machine's table).
-std::string chuckOffItsAxis(const Setup& setup, const WorkholdingTemplate& w,
+std::string chuckOffItsAxis(const Document& doc, const Setup& setup, const WorkholdingTemplate& w,
                             const StockHolding& held, const WorkholdingPose& pose,
                             const machine::Machine& machine) {
     Setup placed = setup;
-    if (placed.placement && placed.placement->onWorkholding) {
-        // withPlacedWorkholding without posing it again.
+    // withPlacedWorkholding without posing the workholding again.
+    const MountPoint mountPoint =
+        placed.placement ? placed.placement->mountPoint : MountPoint::WcsOrigin;
+    if (mountPoint == MountPoint::WorkholdingDatum) {
         placed.placement->workPoint = setup.wcs.toParent() * pose.mount;
-        placed.placement->onWorkholding = false;
+        placed.placement->mountPoint = MountPoint::Picked;
+    } else if (mountPoint == MountPoint::WorkholdingBox) {
+        // The box of the fixtures and of this pose, along the WCS axes.
+        const Mat3 axes = setup.wcs.toParent().linear();
+        geom3d::Aabb3 box;
+        for (const Uuid& id : setup.fixtures) {
+            if (const auto b = doc.modelBounds(id, axes); b && !b->isEmpty()) {
+                box.extend(*b);
+            }
+        }
+        for (const PosedPart& part : pose.parts) {
+            const cad::Model* m = posedPartModel(doc, part);
+            const geom3d::Aabb3 local = m ? m->info().bounds : geom3d::Aabb3{};
+            for (int c = 0; c < 8 && !local.isEmpty(); ++c) {
+                box.extend(axes.transpose() * (setup.wcs.toParent() * part.toWcs *
+                                               Vec3((c & 1) ? local.max.x() : local.min.x(),
+                                                    (c & 2) ? local.max.y() : local.min.y(),
+                                                    (c & 4) ? local.max.z() : local.min.z())));
+            }
+        }
+        if (box.isEmpty()) {
+            return {};
+        }
+        Vec3 along;
+        for (int k = 0; k < 3; ++k) {
+            const int at = placed.placement->mountBox[static_cast<std::size_t>(k)];
+            along[k] = at <= 0   ? box.min[k]
+                       : at >= 2 ? box.max[k]
+                                 : 0.5 * (box.min[k] + box.max[k]);
+        }
+        placed.placement->workPoint = axes * along;
+        placed.placement->mountPoint = MountPoint::Picked;
+    } else if (placed.placement && placed.placement->resolvedFromWork()) {
+        try {
+            placed = withPlacedWorkholding(doc, setup); // the stock's or the part's box
+        } catch (const Error&) {
+            return {}; // the placement says why
+        }
     }
     const machine::MachineModel model = machine::effectiveModel(machine);
     std::string name;
@@ -2347,7 +2386,8 @@ std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& s
                                    : w->findHolding(setup.workholding->holding);
     const machine::Machine* machine = findMachineFor(doc.project(), setup);
     if (w && machine && !machine->isLathe() && held && held->kind == HoldingKind::Chuck) {
-        if (std::string off = chuckOffItsAxis(setup, *w, *held, *pose, *machine); !off.empty()) {
+        if (std::string off = chuckOffItsAxis(doc, setup, *w, *held, *pose, *machine);
+            !off.empty()) {
             pose->warnings.push_back(std::move(off));
         }
     }

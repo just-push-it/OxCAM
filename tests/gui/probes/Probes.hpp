@@ -46,7 +46,7 @@ class OcctView;
 class LatheFittingsDialog;
 class ProjectTree;
 class PropertyPanel;
-class SetupPlacementDialog;
+class SetupPlacementPanel;
 class SimulationPanel;
 class ToolLibraryDialog;
 class TurretPreview;
@@ -87,6 +87,12 @@ public:
     /// hover highlights besides the one under the cursor.
     int hoverAt(const QPoint& position);
     bool simulationShown() const;
+    /// The machine scene shows its drag handle.
+    bool handleShown() const;
+    /// Finds a part of the drag handle around `centre` (widget pixels) that turns (`turn`) or
+    /// moves the work and drags it with the mouse, as a user would, `steps` moves of `stride`
+    /// pixels. False when no such part shows.
+    bool dragHandleWithMouse(const QPoint& centre, bool turn, int steps = 12, int stride = 6);
     /// Whether the view shows a model, and shows it as a setup's stock (a stock model).
     bool showsModel(const Uuid& id) const;
     bool showsAsStock(const Uuid& id) const;
@@ -121,7 +127,7 @@ public:
     bool importInBackground(const QString& path);
     /// The dialogs of Place on machine and Set up workholding, shown (not modal); OK commits
     /// what they hold, as it does from the menus. nullptr when the setup cannot have one.
-    SetupPlacementDialog* placeOnMachine(std::optional<Uuid> setupId = std::nullopt);
+    SetupPlacementPanel* placeOnMachine(std::optional<Uuid> setupId = std::nullopt);
     WorkholdingSetupDialog* setUpWorkholding(std::optional<Uuid> setupId = std::nullopt);
     /// Opens the tool library to choose a tool for the operation, as its tool picker's Select
     /// from library does; returns when the window closes.
@@ -312,21 +318,35 @@ private:
     WorkholdingSetupDialog& d_;
 };
 
-class SetupPlacementDialogProbe {
+class SetupPlacementPanelProbe {
 public:
-    explicit SetupPlacementDialogProbe(SetupPlacementDialog& dialog) : d_(dialog) {}
+    explicit SetupPlacementPanelProbe(SetupPlacementPanel& panel) : p_(panel) {}
 
-    /// Clicks where a point shows, with a snap mode, and returns the note shown. A machine point
-    /// is in the model frame at machine zero; a work point in the WCS.
-    std::string clickMachine(const Vec3& pointAtZero, machine::Snap snap);
-    std::string clickWork(const Vec3& pointWcs, machine::Snap snap);
-    /// The text under the view: where the work sits and why it cannot sit there.
+    /// Clicks where a point shows and returns the note shown. A machine point is in the model
+    /// frame at machine zero; a work point in the WCS.
+    std::string clickMachine(const Vec3& pointAtZero);
+    std::string clickWork(const Vec3& pointWcs);
+    /// Chooses the stock box as the mounting point, clicks the box's point `k` (x + 3 y + 9 z)
+    /// drawn in the view and says whether the machine was hidden, how many points were drawn
+    /// and the box point chosen.
+    std::string pickStockBoxPoint(int k);
+    /// Drags the handle as a user would turn the work 33 degrees about its up (it snaps to 30) and
+    /// move it 10 mm along machine X, and says whether the handle shows and how the rotation and
+    /// offset changed.
+    std::string dragHandle();
+    /// The rotation about Z and the offset along X, as "rotation 30.0 deg, offset 10.0 mm".
+    std::string turnAndShift() const;
+    /// Drags a ring (`turn`) or an arrow of the handle with the mouse in the view, twice, and
+    /// says what changed.
+    std::string dragHandleWithMouse(bool turn);
+    /// What the panel shows it is mounted on, the problem line, and where the WCS origin is on
+    /// the machine (machine zero) with the axis carrying it, which the panel does not show.
     std::string statusText() const;
-    /// The dialog with its 3D view drawn in.
+    /// The window with its 3D view drawn in.
     QImage snapshot();
 
 private:
-    SetupPlacementDialog& d_;
+    SetupPlacementPanel& p_;
 };
 
 class MachinePartsImportDialogProbe {

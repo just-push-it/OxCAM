@@ -253,7 +253,7 @@
       "additionalProperties": false
     },
     "setupPlacement": {
-      "description": "Where the setup's work (its WCS with the stock, part, fixtures and workholding) sits on its machine, at machine zero in the machine model's frame: carried by the 'carrier' axis (absent = the machine base), with 'work_point' (project frame; absent = the WCS origin) at 'target' + 'offset' mm, the project axes turned 'rotation' degrees about machine X, then Y, then Z. 'target_on' and 'work_point_on' say what was snapped to. Setups without it sit at the table centre on the end of the table chain, project origin there and project axes along the machine's.",
+      "description": "Where the setup's work (its WCS with the stock, part, fixtures and workholding) sits on its machine, at machine zero in the machine model's frame: carried by the 'carrier' axis (absent = the machine base), with the 'mount_point' of the work at 'target' + 'offset' mm, the project axes turned 'rotation' degrees about X, then Y, then Z, then seated 'seat' degrees about machine X, then Y, then Z (the work's up out of the face it was put on). 'target_on' and 'work_point_on' say what was picked. Setups without it sit at the table centre on the end of the table chain, project origin there and project axes along the machine's.",
       "type": "object",
       "required": ["target"],
       "properties": {
@@ -263,11 +263,23 @@
         "work_point": { "$ref": "#/definitions/vec3" },
         "work_point_on": { "type": "string" },
         "on_workholding": {
-          "description": "The workholding's mount datum (placed around the stock) is the work point: the workholding snaps onto the machine and the stock, part and WCS follow.",
+          "description": "Files of earlier versions: mount_point workholding_datum.",
           "type": "boolean"
         },
+        "mount_point": {
+          "description": "The point of the work put on the target (absent = wcs_origin): the WCS origin, the workholding's mount datum (placed around the stock: the stock, part and WCS follow the workholding), 'work_point' (absent: the WCS origin), or a point of the box of the workholding and fixtures, the stock or the part along the WCS axes ('mount_box').",
+          "enum": ["wcs_origin", "workholding_datum", "picked", "workholding_box", "stock_box", "part_box"]
+        },
+        "mount_box": {
+          "description": "Per WCS axis, the box's min (0), centre (1) or max (2). Absent: [1, 1, 0].",
+          "type": "array",
+          "items": { "enum": [0, 1, 2] },
+          "minItems": 3,
+          "maxItems": 3
+        },
         "offset": { "$ref": "#/definitions/vec3" },
-        "rotation": { "$ref": "#/definitions/vec3" }
+        "rotation": { "$ref": "#/definitions/vec3" },
+        "seat": { "$ref": "#/definitions/vec3" }
       },
       "additionalProperties": false
     },
