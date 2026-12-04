@@ -2,3 +2,17 @@
 # and show up after the test assertions have passed.
 leak:TPrsStd_DriverTable::Get
 leak:TCollection_AsciiString::allocate
+# Render (under xvfb, in the ASan job): Mesa, X11 and fontconfig keep process-lifetime
+# allocations of their own, none of them built with ASan.
+leak:libGLX_mesa.so
+leak:libgallium
+leak:swrast_dri.so
+leak:libLLVM
+leak:libX11.so
+leak:libxcb.so
+leak:libfontconfig.so
+leak:libEGL_mesa.so
+# OpenCASCADE's OpenGL frame buffers: blocks its constructor and Init allocate are not freed
+# with it (about 20 KB a render, inside OpenCASCADE; render's own view and viewer are freed).
+leak:OpenGl_FrameBuffer::OpenGl_FrameBuffer
+leak:OpenGl_FrameBuffer::Init

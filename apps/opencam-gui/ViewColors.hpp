@@ -6,20 +6,14 @@
 
 #pragma once
 
-#include <ocam/toolpath/Toolpath.hpp>
+#include <ocam/view/Colors.hpp>
 
 #include <QColor>
-#include <Quantity_Color.hxx>
 #include <vector>
 
 namespace ocam::gui {
 
-/// A colour as OpenCASCADE takes it (sRGB, as the user picked it).
-inline Quantity_Color toQuantity(const QColor& c) {
-    return Quantity_Color(static_cast<double>(c.redF()), static_cast<double>(c.greenF()),
-                          static_cast<double>(c.blueF()), Quantity_TOC_sRGB);
-}
-
+/// The defaults are libs/view's (view::Colors).
 struct ViewColors {
     QColor part{184, 191, 204};
     /// The part while transparent stock is shown over it: something that stands out from the
@@ -40,8 +34,8 @@ struct ViewColors {
     QColor backgroundTop{77, 84, 97};
     QColor backgroundBottom{20, 23, 28};
 
-    /// The colour of a move type in the toolpaths.
-    QColor forMove(toolpath::FeedClass feedClass) const;
+    /// The colours as the 3D scene takes them.
+    view::Colors sceneColors() const;
 
     /// One colour as the preferences list it.
     struct Entry {

@@ -16,6 +16,7 @@
 #include "WorkholdingLibrary.hpp"
 
 #include <ocam/cad/Features.hpp>
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/HoleSelection.hpp>
 #include <ocam/document/LatheMachine.hpp>
@@ -59,6 +60,22 @@
 
 namespace ocam::gui {
 namespace {
+
+/// Puts a fitting from the library into the project, replacing the project's copy of the same
+/// id: in the same step as choosing it, so one choice is one undo step.
+void putFitting(document::Project& p, const std::optional<document::LatheFitting>& fitting) {
+    if (!fitting) {
+        return;
+    }
+    const auto it =
+        std::find_if(p.fittings.begin(), p.fittings.end(),
+                     [&](const document::LatheFitting& f) { return f.id == fitting->id; });
+    if (it != p.fittings.end()) {
+        *it = *fitting;
+    } else {
+        p.fittings.push_back(*fitting);
+    }
+}
 
 /// Operations that follow closed loops of edges (contours, chamfers).
 bool takesEdges(const std::string& type) {
@@ -474,9 +491,12 @@ void PropertyPanel::commit(const std::string& label, const std::function<void(Pr
         return;
     }
     try {
-        doc_->modify(label, change);
+        // As the commands an agent runs (ADR-0010), one undo step.
+        document::commands::applyChange(*doc_, label, change);
     } catch (const Error& e) {
         QMessageBox::warning(this, tr("Edit"), QString::fromUtf8(e.what()));
+        // The project is as it was: so are the fields (not the refused value left in one).
+        refreshLater();
     }
 }
 
@@ -1765,7 +1785,7 @@ std::optional<document::Stock> PropertyPanel::fixedStock(const Uuid& setupId,
 void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup& setup) {
     const Uuid id = setup.id;
     auto edit = [this, id](const char* what, auto change) {
-        doc_->modify(what, [&](document::Project& p) {
+        commit(what, [&](document::Project& p) {
             if (document::Setup* s = p.findSetup(id)) {
                 change(*s);
             }
@@ -1854,7 +1874,7 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
         }
         centreBox->insertSeparator(centreBox->count());
         centreBox->addItem(tr("Manage centres..."), QStringLiteral("manage"));
-        connect(centreBox, &QComboBox::activated, this, [this, edit, centreBox, centres](int i) {
+        connect(centreBox, &QComboBox::activated, this, [this, id, centreBox, centres](int i) {
             const QString itemText = centreBox->itemData(i).toString();
             if (itemText == QLatin1String("manage")) {
                 // Once the list is done with its signal: the library rebuilds this page.
@@ -1862,22 +1882,25 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
                 return;
             }
             const auto chosen = Uuid::parse(ss(itemText));
+            std::optional<document::LatheFitting> taken;
             if (chosen) {
                 const auto it = std::find_if(
                     centres.begin(), centres.end(),
                     [&](const document::FittingPackage& pkg) { return pkg.fitting.id == *chosen; });
                 if (it != centres.end()) {
                     try {
-                        doc_->useFitting(*it);
+                        doc_->keepFittingFile(*it);
                     } catch (const Error& e) {
                         QMessageBox::warning(this, tr("Tailstock"), QString::fromUtf8(e.what()));
                         return;
                     }
+                    taken = it->fitting;
                 }
             }
-            edit("Change the tailstock's centre", [&](document::Setup& st) {
-                if (st.tailstock) {
-                    st.tailstock->centre = chosen;
+            commit("Change the tailstock's centre", [&](Project& p) {
+                putFitting(p, taken);
+                if (Setup* st = p.findSetup(id); st && st->tailstock) {
+                    st->tailstock->centre = chosen;
                 }
             });
         });
@@ -2333,7 +2356,10 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                           (op.type == "bore" && (tool.type == tooling::ToolType::Reamer ||
                                                  tool.type == tooling::ToolType::BoringBar));
     const double d = tool.mill.diameter;
-    const int flutes = std::max(1, tool.mill.flutes);
+    // The flutes generation multiplies by (none is no feed), and one to divide an entered
+    // value by.
+    const int flutes = std::max(0, tool.mill.flutes);
+    const int divisor = std::max(1, flutes);
     const bool inch = unit_ == LengthUnit::Inch;
     // Values the operation sets for itself; one equal to the preset's is not stored.
     auto store = [editOverrides](std::optional<double> document::PresetOverrides::*field,
@@ -2423,18 +2449,18 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     } else if (drilling && d > 0.0) {
         // Feed per revolution (fz z) and the plunge feed rate it gives at this spindle speed.
         auto* fr = new LengthSpinBox(effective.feedPerTooth * flutes, unit_, 0.0);
-        connect(fr, &LengthSpinBox::mmChanged, this, [store, preset, flutes](double v) {
-            store(&document::PresetOverrides::feedPerTooth, preset.feedPerTooth, v / flutes);
+        connect(fr, &LengthSpinBox::mmChanged, this, [store, preset, divisor](double v) {
+            store(&document::PresetOverrides::feedPerTooth, preset.feedPerTooth, v / divisor);
         });
         fr->setToolTip(tr("How far the tool advances per spindle revolution"));
         form->addRow(tr("Feed per revolution"), fr);
         auto* vf =
             spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
         connect(vf, &QDoubleSpinBox::valueChanged, this,
-                [store, preset, n, flutes, factor](double v) {
+                [store, preset, n, divisor, factor](double v) {
                     if (n > 0.0) {
                         store(&document::PresetOverrides::feedPerTooth, preset.feedPerTooth,
-                              v / factor / (flutes * n));
+                              v / factor / (divisor * n));
                     }
                 });
         vf->setToolTip(tr("The feed into the hole: feed per revolution × spindle speed"));
@@ -2471,10 +2497,10 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             auto* vf =
                 spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
             connect(vf, &QDoubleSpinBox::valueChanged, this,
-                    [store, preset, n, flutes, factor](double v) {
+                    [store, preset, n, divisor, factor](double v) {
                         if (n > 0.0) {
                             store(&document::PresetOverrides::feedPerTooth, preset.feedPerTooth,
-                                  v / factor / (flutes * n));
+                                  v / factor / (divisor * n));
                         }
                     });
             vf->setToolTip(tr("Cutting feed: feed per tooth × flutes × spindle speed"));
@@ -3603,7 +3629,7 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
         // Its row is the one chosen, for the turret preview (connected first: called first).
         connect(box, &QComboBox::activated, this,
                 [this, station] { selectTurretStation(station); });
-        connect(box, &QComboBox::activated, this, [this, edit, box, library, label, chosen](int i) {
+        connect(box, &QComboBox::activated, this, [this, id, box, library, label, chosen](int i) {
             const auto source = static_cast<BlockSource>(box->itemData(i, kSourceRole).toInt());
             const auto blockId = Uuid::parse(ss(box->itemData(i).toString()));
             if (source == ManageBlocks) {
@@ -3611,20 +3637,25 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
                 QTimer::singleShot(0, this, [this] { emit manageFittingsRequested(); });
                 return;
             }
+            std::optional<document::LatheFitting> taken;
             if (source == LibraryBlock && blockId) {
                 const auto it = std::find_if(library.begin(), library.end(),
                                              [&](const document::FittingPackage& pkg) {
                                                  return pkg.fitting.id == *blockId;
                                              });
                 try {
-                    doc_->useFitting(*it);
+                    doc_->keepFittingFile(*it);
                 } catch (const Error& e) {
                     QMessageBox::warning(this, tr("Turret"), QString::fromUtf8(e.what()));
                     return;
                 }
+                taken = it->fitting;
             }
-            edit(ss(label), [&](document::Setup& st) {
-                chosen(st, source != NoBlock ? blockId : std::nullopt);
+            commit(ss(label), [&](Project& p) {
+                putFitting(p, taken);
+                if (Setup* st = p.findSetup(id)) {
+                    chosen(*st, source != NoBlock ? blockId : std::nullopt);
+                }
             });
         });
         return box;

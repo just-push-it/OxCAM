@@ -14,26 +14,28 @@ QString settingsKey(const char* key) {
 
 } // namespace
 
-QColor ViewColors::forMove(toolpath::FeedClass feedClass) const {
-    using toolpath::FeedClass;
-    switch (feedClass) {
-    case FeedClass::Rapid:
-        return rapid;
-    case FeedClass::Cut:
-        return cut;
-    case FeedClass::Plunge:
-        return plunge;
-    case FeedClass::Ramp:
-        return ramp;
-    case FeedClass::LeadIn:
-    case FeedClass::LeadOut:
-        return lead;
-    case FeedClass::Link:
-        return link;
-    case FeedClass::Probe:
-        return probe;
-    }
-    return cut;
+view::Colors ViewColors::sceneColors() const {
+    const auto rgb = [](const QColor& c) {
+        return static_cast<std::uint32_t>(c.rgb() & 0xFFFFFFu);
+    };
+    view::Colors c;
+    c.part = rgb(part);
+    c.partThroughStock = rgb(partThroughStock);
+    c.fixture = rgb(fixture);
+    c.stock = rgb(stock);
+    c.stockBox = rgb(stockBox);
+    c.rapid = rgb(rapid);
+    c.cut = rgb(cut);
+    c.plunge = rgb(plunge);
+    c.ramp = rgb(ramp);
+    c.lead = rgb(lead);
+    c.link = rgb(link);
+    c.probe = rgb(probe);
+    c.selected = rgb(selected);
+    c.hover = rgb(hover);
+    c.backgroundTop = rgb(backgroundTop);
+    c.backgroundBottom = rgb(backgroundBottom);
+    return c;
 }
 
 const std::vector<ViewColors::Entry>& ViewColors::entries() {

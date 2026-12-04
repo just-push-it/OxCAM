@@ -1,0 +1,1567 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "Edits.hpp"
+
+#include "DocumentEditor.hpp"
+#include "Queries.hpp"
+#include "Resolve.hpp"
+#include "ocam/document/Commands.hpp"
+#include "ocam/document/Generate.hpp"
+#include "ocam/document/GeometryIds.hpp"
+#include "ocam/document/HoleSelection.hpp"
+#include "ocam/document/PostSetup.hpp"
+#include "ocam/document/ProjectIo.hpp"
+
+#include <ocam/cad/SubShape.hpp>
+#include <ocam/foundation/Cancel.hpp>
+#include <ocam/foundation/Progress.hpp>
+#include <ocam/foundation/Sha256.hpp>
+#include <ocam/foundation/Units.hpp>
+#include <ocam/strategies/Common.hpp>
+#include <ocam/tooling/ToolLibrary.hpp>
+
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <limits>
+#include <map>
+#include <optional>
+#include <string>
+
+namespace ocam::document::commands {
+
+namespace {
+thread_local bool tPanelEdit = false;
+} // namespace
+
+PanelEditScope::PanelEditScope() : was_(tPanelEdit) {
+    tPanelEdit = true;
+}
+
+PanelEditScope::~PanelEditScope() {
+    tPanelEdit = was_;
+}
+
+bool PanelEditScope::active() noexcept {
+    return tPanelEdit;
+}
+
+} // namespace ocam::document::commands
+
+namespace ocam::document::commands::edits {
+
+using namespace detail;
+
+namespace {
+
+/// The face, edge and vertex references in a project-file form, without their sides.
+void collectShapeRefs(const Json& j, std::vector<Json>& out) {
+    if (j.is_object()) {
+        if (j.contains("model") && j.contains("index") && j.contains("signature")) {
+            Json shape = j;
+            shape.erase("side");
+            out.push_back(std::move(shape));
+            return;
+        }
+        for (const auto& [key, value] : j.items()) {
+            collectShapeRefs(value, out);
+        }
+    } else if (j.is_array()) {
+        for (const Json& value : j) {
+            collectShapeRefs(value, out);
+        }
+    }
+}
+
+/// `fields` may not bring in a face, edge or vertex: an agent names them by the ids a query gives,
+/// which are checked against the model's revision (ADR-0010 section 2). Kept, moved or dropped
+/// ones are fine; the property panel's picks (PanelEditScope) are too.
+void refuseNewShapeRefs(const Json& before, const Json& after, std::string_view command,
+                        std::string_view path) {
+    if (PanelEditScope::active()) {
+        return;
+    }
+    std::vector<Json> had;
+    std::vector<Json> has;
+    collectShapeRefs(before, had);
+    collectShapeRefs(after, has);
+    for (const Json& shape : has) {
+        const auto it = std::find(had.begin(), had.end(), shape);
+        if (it == had.end()) {
+            refuse(command, path,
+                   "faces, edges and points are chosen by the ids a query gives "
+                   "(operation.geometry, the shape of operation.set's heights), not in "
+                   "fields");
+        }
+        had.erase(it);
+    }
+}
+
+std::filesystem::path pathFromUtf8(const std::string& text) {
+    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+}
+
+Vec3 vecArg(const Json& j) {
+    return Vec3(j[0].get<double>(), j[1].get<double>(), j[2].get<double>());
+}
+
+/// The first of nth(1), nth(2), ... no operation (or setup) of the project is named: a name a
+/// command chooses itself can always be used to refer to what it names.
+std::string freeName(const Project& p, bool setups, const std::function<std::string(int)>& nth) {
+    const auto taken = [&](const std::string& name) {
+        for (const Setup& s : p.setups) {
+            if (setups && s.name == name) {
+                return true;
+            }
+            if (!setups && std::any_of(s.operations.begin(), s.operations.end(),
+                                       [&](const Operation& op) { return op.name == name; })) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (int n = 1;; ++n) {
+        std::string name = nth(n);
+        if (!taken(name)) {
+            return name;
+        }
+    }
+}
+
+std::string copyName(const Project& p, bool setups, const std::string& of) {
+    return freeName(p, setups, [&](int n) {
+        return n == 1 ? of + " (copy)" : fmt::format("{} (copy {})", of, n);
+    });
+}
+
+/// Refuses a text that is empty or only spaces as a name.
+std::string nameArg(const Json& value, std::string_view command, std::string_view path) {
+    std::string name = value.get<std::string>();
+    if (name.find_first_not_of(" \t") == std::string::npos) {
+        refuse(command, path, "a name cannot be empty");
+    }
+    return name;
+}
+
+// -- Geometry ids -------------------------------------------------------------------------------
+
+/// Whether a reference still finds its own sub-shape on the model's file now: one broken by a
+/// change of the file (the face that kept its index but changed) is picked again, not kept.
+bool stillFound(const Document& doc, const ShapeRef& r) {
+    const cad::Model* model = doc.model(r.modelId);
+    return model && cad::matchSubShape(*model, r.type, r.signature, r.index) == r.index;
+}
+
+/// A geometry id as the reference it names: a face, an edge or a vertex, with the signature it
+/// has on the model's file now; a hole by its first wall face (as a click on it selects it). A
+/// reference among `kept` (what the operation has picked already) on the same sub-shape is
+/// taken as it is, with its own signature.
+ShapeRef shapeRefFromId(const Document& doc, const Json& value, std::string_view command,
+                        const std::string& path, const std::vector<ShapeRef>& kept = {}) {
+    if (!value.is_string()) {
+        refuse(command, path, "a geometry id must be a string, like part@3f9a1c:f12");
+    }
+    const std::string id = value.get<std::string>();
+    // Ids are checked against the model's file now (stale ones refused) before anything else.
+    if (const auto parsed = parseGeometryId(id)) {
+        if (const ModelEntry* m = findModelByRef(doc.project(), parsed->model)) {
+            if (parsed->revision != modelRevision(*m)) {
+                (void)resolveGeometryId(doc, id, command, path); // refuses it, saying why
+            }
+            const cad::SubShapeType type =
+                parsed->kind == GeometryKind::Edge     ? cad::SubShapeType::Edge
+                : parsed->kind == GeometryKind::Vertex ? cad::SubShapeType::Vertex
+                                                       : cad::SubShapeType::Face;
+            const auto same = std::find_if(kept.begin(), kept.end(), [&](const ShapeRef& r) {
+                return r.modelId == m->id && r.type == type && r.index == parsed->index &&
+                       stillFound(doc, r);
+            });
+            if (same != kept.end()) {
+                return *same;
+            }
+        }
+    }
+    const ResolvedGeometry g = resolveGeometryId(doc, id, command, path);
+    ShapeRef ref;
+    ref.modelId = g.model->id;
+    ref.type = g.kind == GeometryKind::Edge     ? cad::SubShapeType::Edge
+               : g.kind == GeometryKind::Vertex ? cad::SubShapeType::Vertex
+                                                : cad::SubShapeType::Face;
+    ref.index = g.index;
+    const cad::Model* model = doc.model(g.model->id);
+    if (!model) {
+        throw CommandError(ErrorCode::Unsupported, std::string(command), path,
+                           fmt::format("the model '{}' is not loaded", g.model->name));
+    }
+    ref.signature = cad::signatureOf(*model, ref.type, ref.index);
+    return ref;
+}
+
+std::vector<ShapeRef> shapeRefsFromIds(const Document& doc, const Json& ids,
+                                       std::string_view command, const std::string& path,
+                                       const std::vector<ShapeRef>& kept = {}) {
+    std::vector<ShapeRef> refs;
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        refs.push_back(shapeRefFromId(doc, ids[i], command, fmt::format("{}/{}", path, i), kept));
+    }
+    return refs;
+}
+
+std::optional<GeometrySide> sideArg(const Json& args) {
+    if (!args.contains("side")) {
+        return std::nullopt;
+    }
+    const std::string side = args.at("side").get<std::string>();
+    return side == "outside"  ? GeometrySide::Outside
+           : side == "inside" ? GeometrySide::Inside
+                              : GeometrySide::Default;
+}
+
+// -- Operations ---------------------------------------------------------------------------------
+
+/// The unit a parameter's value is in, as the editor shows it.
+std::string_view unitOf(strategies::ParamKind kind) {
+    switch (kind) {
+    case strategies::ParamKind::Length:
+        return " mm";
+    case strategies::ParamKind::Angle:
+        return "°";
+    case strategies::ParamKind::Time:
+        return " s";
+    case strategies::ParamKind::SurfaceSpeed:
+        return " m/min";
+    case strategies::ParamKind::Feed:
+        return " mm/min";
+    default:
+        return "";
+    }
+}
+
+/// Checks the parameter values an edit sets against the strategy's ParamDefs, as generation
+/// reads them (ParamReader): known keys only, each of its kind and in its range or choices. A
+/// null value unsets the parameter (its default applies again).
+void checkParameters(const std::string& type, const std::string& opName, const Json& given,
+                     const Json& merged, std::string_view command, const std::string& path) {
+    const strategies::StrategyInfo* info = strategies::findStrategy(type);
+    if (!info) {
+        refuse(command, "/type", fmt::format("no operation type '{}'", type));
+    }
+    const strategies::ParamReader reader(*info, merged);
+    for (const auto& [key, value] : given.items()) {
+        if (value.is_null()) {
+            continue; // removing a parameter, one the type has or not, changes nothing wrong
+        }
+        const std::string at = path + "/" + key;
+        const strategies::ParamDef* d = info->find(key);
+        if (!d) {
+            std::string known;
+            for (const strategies::ParamDef& p : info->params) {
+                known += known.empty() ? p.key : ", " + p.key;
+            }
+            refuse(command, at,
+                   fmt::format("{} has no parameter '{}' (it has {})", info->label, key, known));
+        }
+        const std::string what = fmt::format("{} of {}", d->label, opName);
+        switch (d->kind) {
+        case strategies::ParamKind::Boolean:
+            if (!value.is_boolean()) {
+                refuse(command, at, fmt::format("{}: must be true or false", what));
+            }
+            break;
+        case strategies::ParamKind::Choice: {
+            std::string allowed;
+            for (const auto& [v, label] : d->choices) {
+                allowed += allowed.empty() ? v : ", " + v;
+            }
+            try {
+                (void)reader.choice(key);
+            } catch (const Error&) {
+                refuse(command, at, fmt::format("{}: must be one of {}", what, allowed));
+            }
+            break;
+        }
+        default: {
+            const bool integer = d->kind == strategies::ParamKind::Integer;
+            if (!value.is_number() || !std::isfinite(value.get<double>()) ||
+                (integer && std::trunc(value.get<double>()) != value.get<double>())) {
+                refuse(command, at,
+                       fmt::format("{}: must be {}", what, integer ? "an integer" : "a number"));
+            }
+            const double v = value.get<double>();
+            const std::string_view unit = unitOf(d->kind);
+            if (v < d->min) {
+                refuse(command, at,
+                       fmt::format("{}: {}{} is below the minimum, {}{}", what, v, unit, d->min,
+                                   unit));
+            }
+            if (v > d->max) {
+                refuse(command, at,
+                       fmt::format("{}: {}{} is above the maximum, {}{}", what, v, unit, d->max,
+                                   unit));
+            }
+            (void)reader.number(key); // as generation reads it
+            break;
+        }
+        }
+    }
+}
+
+/// Applies a parameters object to an operation's: a value sets, null unsets.
+void mergeParameters(Json& parameters, const Json& given) {
+    if (!parameters.is_object()) {
+        parameters = Json::object();
+    }
+    for (const auto& [key, value] : given.items()) {
+        if (value.is_null()) {
+            parameters.erase(key);
+        } else {
+            parameters[key] = value;
+        }
+    }
+}
+
+/// The preset overrides as operation.get names them, in the editors' units.
+struct OverrideKey {
+    const char* key;
+    std::optional<double> PresetOverrides::*field;
+    /// Divides the given value, as the GUI's editors do (a product would differ by an ulp for
+    /// some values, and so would the project and its toolpath cache key).
+    double divisor;
+    /// Above 0, as project files require (a speed or feed rate of 0 is no override: the
+    /// preset's own value is set to 0 instead); otherwise 0 or more.
+    bool positive;
+};
+constexpr double kPerMinute = 60.0; // mm/min -> mm/s
+const OverrideKey kOverrideKeys[] = {
+    // as surfaceSpeedToMmPerSecond
+    {"surface_speed_m_min", &PresetOverrides::surfaceSpeed, 0.06, true},
+    {"feed_per_tooth_mm", &PresetOverrides::feedPerTooth, 1.0, false},
+    // A turning tool's: one cutting edge, so its feed per tooth is per revolution.
+    {"feed_per_rev_mm", &PresetOverrides::feedPerTooth, 1.0, false},
+    {"axial_depth_mm", &PresetOverrides::axialDepth, 1.0, false},
+    {"radial_depth_mm", &PresetOverrides::radialDepth, 1.0, false},
+    {"plunge_feed_mm_min", &PresetOverrides::plungeFeed, kPerMinute, true},
+    {"ramp_feed_mm_min", &PresetOverrides::rampFeed, kPerMinute, true},
+    {"lead_feed_mm_min", &PresetOverrides::leadFeed, kPerMinute, true},
+    {"part_off_end_feed_per_rev_mm", &PresetOverrides::partOffEndFeed, 1.0, false},
+    {"lead_feed_per_rev_mm", &PresetOverrides::leadFeedPerRev, 1.0, false},
+    {"pull_feed_mm_min", &PresetOverrides::pullFeed, kPerMinute, true},
+};
+
+/// Applies preset overrides to an operation whose tool (`tool`, null for none) is already set:
+/// a turning tool's feed is feed_per_rev_mm, any other tool's feed_per_tooth_mm (a drill's feed
+/// per revolution, as operation.get derives it, is that times its flutes).
+void applyOverrides(PresetOverrides& o, const tooling::Tool* tool, const Json& given,
+                    std::string_view command) {
+    const bool turning = tool && tooling::isTurningTool(tool->type);
+    if (given.contains("feed_per_tooth_mm") && given.contains("feed_per_rev_mm")) {
+        refuse(command, "/preset_overrides/feed_per_rev_mm",
+               "give feed_per_tooth_mm or feed_per_rev_mm, not both: they set the same value");
+    }
+    for (const auto& [key, value] : given.items()) {
+        const std::string at = "/preset_overrides/" + key;
+        const auto it = std::find_if(std::begin(kOverrideKeys), std::end(kOverrideKeys),
+                                     [&](const OverrideKey& k) { return key == k.key; });
+        if (it == std::end(kOverrideKeys)) {
+            std::string known;
+            for (const OverrideKey& k : kOverrideKeys) {
+                known += known.empty() ? std::string(k.key) : ", " + std::string(k.key);
+            }
+            refuse(command, at, fmt::format("no preset override '{}' (there are {})", key, known));
+        }
+        if (key == "feed_per_rev_mm" && !turning) {
+            refuse(command, at,
+                   "feed_per_rev_mm is a turning tool's feed; this operation's tool takes "
+                   "feed_per_tooth_mm (a drill's feed per revolution is that times its flutes)");
+        }
+        if (key == "feed_per_tooth_mm" && turning) {
+            refuse(command, at,
+                   "a turning tool's feed is per revolution: give feed_per_rev_mm instead");
+        }
+        if (value.is_null()) {
+            o.*(it->field) = std::nullopt; // the preset's value again
+            continue;
+        }
+        if (!value.is_number() || !std::isfinite(value.get<double>()) ||
+            value.get<double>() < 0.0 || (it->positive && value.get<double>() <= 0.0)) {
+            refuse(command, at,
+                   fmt::format("{} must be a number, {}", key,
+                               it->positive ? "above 0 (null takes the preset's value)"
+                                            : "0 or more"));
+        }
+        o.*(it->field) = value.get<double>() / it->divisor;
+    }
+}
+
+HeightSetting* heightOf(OperationHeights& h, std::string_view key) {
+    return key == "clearance" ? &h.clearance
+           : key == "retract" ? &h.retract
+           : key == "feed"    ? &h.feed
+           : key == "top"     ? &h.top
+           : key == "bottom"  ? &h.bottom
+                              : nullptr;
+}
+
+void applyHeights(const Document& doc, Operation& op, const Json& given, std::string_view command) {
+    for (const auto& [key, value] : given.items()) {
+        const std::string at = "/heights/" + key;
+        HeightSetting* h = heightOf(op.heights, key);
+        if (!h) {
+            refuse(command, at,
+                   fmt::format("no height '{}' (there are clearance, retract, feed, "
+                               "top and bottom)",
+                               key));
+        }
+        if (value.is_null()) {
+            OperationHeights defaults = defaultHeights(op);
+            *h = *heightOf(defaults, key); // the operation's default again
+            continue;
+        }
+        if (!value.is_object()) {
+            refuse(command, at, "a height is an object: {from, offset, shape}");
+        }
+        HeightSetting next = *h;
+        if (value.contains("from")) {
+            const auto from = value.at("from").is_string()
+                                  ? parseHeightRef(value.at("from").get<std::string>())
+                                  : std::nullopt;
+            if (!from || *from == HeightRef::Default) {
+                refuse(command, at + "/from",
+                       "from must be one of stock_top, stock_bottom, part_top, part_bottom, "
+                       "geometry, origin, clearance, retract, top_height, picked, hole_top, "
+                       "hole_bottom");
+            }
+            next.from = *from;
+        }
+        if (value.contains("offset")) {
+            if (!value.at("offset").is_number()) {
+                refuse(command, at + "/offset", "offset must be a number [mm]");
+            }
+            next.offset = value.at("offset").get<double>();
+        }
+        if (value.contains("shape")) {
+            if (value.at("shape").is_null() ||
+                (value.at("shape").is_string() && value.at("shape").get<std::string>().empty())) {
+                next.shape.reset();
+            } else {
+                std::vector<ShapeRef> kept;
+                if (h->shape) {
+                    kept.push_back(*h->shape);
+                }
+                next.shape = shapeRefFromId(doc, value.at("shape"), command, at + "/shape", kept);
+            }
+        }
+        for (const auto& [k, v] : value.items()) {
+            if (k != "from" && k != "offset" && k != "shape") {
+                refuse(command, at + "/" + k,
+                       fmt::format("a height has from, offset and shape, not '{}'", k));
+            }
+        }
+        if (next.from == HeightRef::Picked && !next.shape) {
+            refuse(command, at + "/shape", "a picked height needs the face or edge: shape");
+        }
+        *h = next;
+    }
+}
+
+Frame frameArg(const Json& j, const Frame& base, std::string_view command,
+               const std::string& path) {
+    Frame f = base;
+    for (const auto& [key, value] : j.items()) {
+        const bool point =
+            value.is_array() && value.size() == 3 &&
+            std::all_of(value.begin(), value.end(), [](const Json& v) { return v.is_number(); });
+        if (key != "origin" && key != "x_axis" && key != "z_axis") {
+            refuse(command, path + "/" + key,
+                   fmt::format("a frame has origin, x_axis and z_axis, not '{}'", key));
+        }
+        if (!point) {
+            refuse(command, path + "/" + key, fmt::format("{} must be [x, y, z]", key));
+        }
+        (key == "origin" ? f.origin : key == "x_axis" ? f.xAxis : f.zAxis) = vecArg(value);
+    }
+    if (!j.contains("x_axis") && !j.contains("z_axis")) {
+        return f; // a new origin: the axes as they are
+    }
+    // Axes already unit and square to each other are kept exactly as given (the GUI's, or a
+    // frame read back from a query); others are made so.
+    const bool orthonormal = std::abs(f.zAxis.norm() - 1.0) < 1e-12 &&
+                             std::abs(f.xAxis.norm() - 1.0) < 1e-12 &&
+                             std::abs(f.xAxis.dot(f.zAxis)) < 1e-12;
+    if (orthonormal) {
+        return f;
+    }
+    try {
+        return f.normalized();
+    } catch (const Error& e) {
+        refuse(command, path, e.what());
+    }
+}
+
+/// Applies the operation fields an add or a set gives (all but the operation and its setup).
+/// Drops the values of parameters a strategy does not have: they would only lie in the file.
+void pruneParameters(Operation& op, const strategies::StrategyInfo& info) {
+    if (op.parameters.is_object()) {
+        for (auto it = op.parameters.begin(); it != op.parameters.end();) {
+            if (!info.find(it.key()) && it.key() != strategies::kMultipleStepDownsKey) {
+                it = op.parameters.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+}
+
+void applyOperationArgs(const Document& doc, Operation& op, const Json& args,
+                        std::string_view command) {
+    const Project& p = doc.project();
+    if (args.contains("name")) {
+        op.name = nameArg(args.at("name"), command, "/name");
+    }
+    if (args.contains("comment")) {
+        op.comment = args.at("comment").get<std::string>();
+    }
+    if (args.contains("enabled")) {
+        op.enabled = args.at("enabled").get<bool>();
+    }
+    if (args.contains("type")) {
+        const std::string type = args.at("type").get<std::string>();
+        const strategies::StrategyInfo* info = strategies::findStrategy(type);
+        if (!info) {
+            refuse(command, "/type", fmt::format("no operation type '{}'", type));
+        }
+        op.type = type;
+        pruneParameters(op, *info);
+    }
+    if (args.contains("tool")) {
+        const std::string ref = args.at("tool").get<std::string>();
+        if (ref.empty()) {
+            op.toolId.reset();
+            op.presetId.reset();
+        } else {
+            const tooling::Tool& tool = findToolArg(p, args.at("tool"), command, "/tool");
+            if (op.toolId != tool.id) {
+                assignTool(op, tool); // its first preset, and its Live tool
+            }
+        }
+    }
+    if (args.contains("preset")) {
+        const std::string ref = args.at("preset").get<std::string>();
+        if (ref.empty()) {
+            op.presetId.reset();
+        } else {
+            const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
+            if (!tool) {
+                refuse(command, "/preset", "the operation has no tool to take a preset from");
+            }
+            op.presetId = findPresetArg(*tool, args.at("preset"), command, "/preset").id;
+        }
+    }
+    if (args.contains("parameters")) {
+        Json merged = op.parameters;
+        mergeParameters(merged, args.at("parameters"));
+        checkParameters(op.type, op.name, args.at("parameters"), merged, command, "/parameters");
+        op.parameters = std::move(merged);
+    }
+    if (args.contains("preset_overrides")) {
+        applyOverrides(op.presetOverrides, op.toolId ? p.tools.findTool(*op.toolId) : nullptr,
+                       args.at("preset_overrides"), command);
+    }
+    if (args.contains("heights")) {
+        applyHeights(doc, op, args.at("heights"), command);
+    }
+    if (args.contains("start_point")) {
+        const Json& v = args.at("start_point");
+        if (v.get<std::string>().empty()) {
+            op.startPoint.reset();
+        } else {
+            std::vector<ShapeRef> kept;
+            if (op.startPoint) {
+                kept.push_back(*op.startPoint);
+            }
+            op.startPoint = shapeRefFromId(doc, v, command, "/start_point", kept);
+        }
+    }
+    if (args.contains("tool_orientation")) {
+        const Json& v = args.at("tool_orientation");
+        if (v.is_null() || v.empty()) {
+            op.orientation.reset(); // the setup's WCS
+        } else {
+            ToolOrientation o = op.orientation.value_or(ToolOrientation{});
+            Json frame = v;
+            if (frame.contains("work_offset")) {
+                const Json& offset = frame.at("work_offset");
+                if (!offset.is_number_integer() || offset.get<std::int64_t>() < 0 ||
+                    offset.get<std::int64_t>() > std::numeric_limits<int>::max()) {
+                    refuse(command, "/tool_orientation/work_offset",
+                           "work_offset must be an integer, 0 or more");
+                }
+                o.workOffset = frame.at("work_offset").get<int>();
+                frame.erase("work_offset");
+            }
+            o.frame = frameArg(frame, o.frame, command, "/tool_orientation");
+            op.orientation = o;
+        }
+    }
+}
+
+/// The outline an edge is on (loop_of), as a click on it in the GUI selects it: the loop of the
+/// planar face across the operation's tool axis that has the edge, or the loop of `loop_face`
+/// that has it (the face-to-edge query).
+std::vector<ShapeRef> edgeLoop(const Document& doc, const Setup& setup, const Operation& op,
+                               const Json& args, std::string_view command, const std::string& at) {
+    const ResolvedGeometry edge =
+        resolveGeometryId(doc, args.at("loop_of").get<std::string>(), command, at + "/loop_of");
+    if (edge.kind != GeometryKind::Edge) {
+        refuse(command, at + "/loop_of", "loop_of is an edge id (e)");
+    }
+    const cad::Model* model = doc.model(edge.model->id);
+    if (!model) {
+        throw CommandError(ErrorCode::Unsupported, std::string(command), at + "/loop_of",
+                           fmt::format("the model '{}' is not loaded", edge.model->name));
+    }
+    std::vector<int> loop;
+    if (args.contains("loop_face")) {
+        const ResolvedGeometry face = resolveGeometryId(
+            doc, args.at("loop_face").get<std::string>(), command, at + "/loop_face");
+        if (face.kind != GeometryKind::Face || face.model->id != edge.model->id) {
+            refuse(command, at + "/loop_face",
+                   fmt::format("loop_face is a face of {}", edge.model->name));
+        }
+        for (const std::vector<int>& l : cad::faceEdgeLoops(*model, face.index)) {
+            if (std::find(l.begin(), l.end(), edge.index) != l.end()) {
+                loop = l;
+            }
+        }
+        if (loop.empty()) {
+            refuse(command, at + "/loop_of",
+                   fmt::format("{} does not bound {}", args.at("loop_of").get<std::string>(),
+                               args.at("loop_face").get<std::string>()));
+        }
+    } else {
+        // The tool axis in the model's own coordinates, as the GUI's pick has it.
+        const Vec3 axis = edge.model->placement.toParent().linear().transpose() *
+                          operationSetup(setup, op).wcs.zAxis.normalized();
+        loop = cad::edgeLoopOf(*model, edge.index, axis);
+    }
+    std::vector<ShapeRef> refs;
+    for (const int index : loop) {
+        refs.push_back({edge.model->id, cad::SubShapeType::Edge, index,
+                        cad::signatureOf(*model, cad::SubShapeType::Edge, index)});
+    }
+    return refs;
+}
+
+/// Sets, adds to or removes from an operation's geometry (operation.geometry, and the geometry
+/// of operation.add).
+void applyGeometry(const Document& doc, const Setup& setup, Operation& op, const Json& args,
+                   std::string_view command, const std::string& at = "") {
+    const std::optional<GeometrySide> side = sideArg(args);
+    auto withSide = [&](std::vector<ShapeRef> refs) {
+        if (side) {
+            for (ShapeRef& r : refs) {
+                r.side = *side;
+            }
+        }
+        return refs;
+    };
+    if (args.contains("clear") && args.at("clear").get<bool>()) {
+        op.geometry.clear();
+    }
+    if (args.contains("set")) {
+        op.geometry =
+            withSide(shapeRefsFromIds(doc, args.at("set"), command, at + "/set", op.geometry));
+    }
+    if (args.contains("add")) {
+        for (ShapeRef& r : withSide(shapeRefsFromIds(doc, args.at("add"), command, at + "/add"))) {
+            const auto same = std::find_if(op.geometry.begin(), op.geometry.end(),
+                                           [&](const ShapeRef& g) { return g.sameShape(r); });
+            if (same == op.geometry.end()) {
+                op.geometry.push_back(r);
+            } else if (!stillFound(doc, *same)) {
+                // Picked again where the reference broke: the new one repairs it.
+                if (!side) {
+                    r.side = same->side;
+                }
+                *same = r;
+            } else if (side) {
+                same->side = *side;
+            }
+        }
+    }
+    if (args.contains("remove")) {
+        const std::vector<ShapeRef> gone =
+            shapeRefsFromIds(doc, args.at("remove"), command, at + "/remove", op.geometry);
+        std::erase_if(op.geometry, [&](const ShapeRef& g) {
+            return std::any_of(gone.begin(), gone.end(),
+                               [&](const ShapeRef& r) { return r.sameShape(g); });
+        });
+    }
+    if (args.contains("same_size_as")) {
+        const ShapeRef picked = shapeRefFromId(doc, args.at("same_size_as"), command,
+                                               at + "/same_size_as", op.geometry);
+        const bool sameZ = args.value("same_z", false);
+        std::vector<ShapeRef> holes = sameSizeHoles(doc, operationSetup(setup, op), picked,
+                                                    picksBosses(op), sameZ, op.geometry);
+        if (holes.empty()) {
+            refuse(command, at + "/same_size_as",
+                   fmt::format("{} is not a wall of a hole the tool can enter along the "
+                               "operation's tool axis",
+                               args.at("same_size_as").get<std::string>()));
+        }
+        for (ShapeRef& r : withSide(std::move(holes))) {
+            if (std::none_of(op.geometry.begin(), op.geometry.end(),
+                             [&](const ShapeRef& g) { return g.sameShape(r); })) {
+                op.geometry.push_back(r);
+            }
+        }
+    }
+    if (args.contains("loop_of")) {
+        for (ShapeRef& r : withSide(edgeLoop(doc, setup, op, args, command, at))) {
+            if (std::none_of(op.geometry.begin(), op.geometry.end(),
+                             [&](const ShapeRef& g) { return g.sameShape(r); })) {
+                op.geometry.push_back(r);
+            }
+        }
+    } else if (args.contains("loop_face")) {
+        refuse(command, at + "/loop_face", "loop_face goes with loop_of");
+    }
+    if (side && !args.contains("set") && !args.contains("add") && !args.contains("same_size_as") &&
+        !args.contains("loop_of")) {
+        for (ShapeRef& r : op.geometry) {
+            r.side = *side; // the side of what is selected
+        }
+    }
+}
+
+Json operationResult(const Document& doc, const Uuid& id) {
+    return queries::operationGet(doc, Json{{"operation", id.toString()}});
+}
+
+Json setupResult(const Document& doc, const Uuid& id) {
+    return queries::setupGet(doc, Json{{"setup", id.toString()}});
+}
+
+/// An operation with `patch` (its project.json form, internal units) merged into it, its id
+/// kept. The parameters it changes are checked against their ParamDefs.
+Operation patchedOperation(const Operation& op, const Json& patch, std::string_view command) {
+    if (patch.contains("id")) {
+        refuse(command, "/fields/id", "id cannot be changed");
+    }
+    static const SchemaValidator schema(projectSchemaDefinition("operation"));
+    const Json was = operationToJson(op);
+    Json merged = was;
+    merged.merge_patch(patch);
+    refuseNewShapeRefs(was, merged, command, "/fields");
+    Operation next;
+    try {
+        schema.validate(merged, "the operation");
+        next = operationFromJson(merged);
+    } catch (const std::exception& e) {
+        refuse(command, "/fields", e.what());
+    }
+    next.id = op.id;
+    if (next.type != op.type) {
+        // As the type argument does: the old type's parameters go.
+        const strategies::StrategyInfo* info = strategies::findStrategy(next.type);
+        if (!info) {
+            refuse(command, "/fields/type", fmt::format("no operation type '{}'", next.type));
+        }
+        pruneParameters(next, *info);
+    }
+    // Written while unset, "multiple_step_downs": false stays unset unless the patch sets it.
+    const std::string stepDowns(strategies::kMultipleStepDownsKey);
+    const bool patched = patch.contains("parameters") && patch.at("parameters").is_object() &&
+                         patch.at("parameters").contains(stepDowns);
+    if (!patched && !op.parameters.contains(stepDowns) && next.parameters.is_object()) {
+        next.parameters.erase(stepDowns);
+    }
+    Json changed = Json::object();
+    if (next.parameters.is_object()) {
+        for (const auto& [key, value] : next.parameters.items()) {
+            if (!op.parameters.is_object() || !op.parameters.contains(key) ||
+                op.parameters.at(key) != value) {
+                changed[key] = value;
+            }
+        }
+    }
+    checkParameters(next.type, next.name, changed, next.parameters, command, "/fields/parameters");
+    return next;
+}
+
+// -- Setups -------------------------------------------------------------------------------------
+
+const SchemaValidator& setupSchema() {
+    static const SchemaValidator validator(projectSchemaDefinition("setup"));
+    return validator;
+}
+
+/// A setup with `json` (its project.json form) merged into it, its id and operations kept.
+Setup patchedSetup(const Setup& setup, const Json& patch, std::string_view command,
+                   std::string_view path) {
+    for (const char* fixed : {"id", "operations"}) {
+        if (patch.contains(fixed)) {
+            refuse(command, fmt::format("{}/{}", path, fixed),
+                   fmt::format("{} cannot be changed here", fixed));
+        }
+    }
+    const Json was = setupToJson(setup);
+    Json merged = was;
+    merged.merge_patch(patch);
+    refuseNewShapeRefs(was, merged, command, path);
+    try {
+        setupSchema().validate(merged, "the setup");
+        Setup next = setupFromJson(merged);
+        if (!merged.contains("fixture_clearance")) {
+            // The file form leaves it out of a setup without fixtures: it is kept, not reset.
+            next.fixtureClearance = setup.fixtureClearance;
+        }
+        next.id = setup.id;
+        next.operations = setup.operations;
+        return next;
+    } catch (const CommandError&) {
+        throw;
+    } catch (const std::exception& e) {
+        refuse(command, path, e.what());
+    }
+}
+
+std::string libraryName(const tooling::Tool& tool) {
+    return fmt::format("T{} {}", tool.number, tool.name);
+}
+
+/// A tool with `patch` (its tool-library form) merged into it, its id kept.
+tooling::Tool patchedTool(const tooling::Tool& tool, const Json& patch, std::string_view command,
+                          std::string_view path) {
+    if (patch.contains("id")) {
+        refuse(command, fmt::format("{}/id", path), "id cannot be changed");
+    }
+    Json merged = toolJson(tool);
+    merged.merge_patch(patch);
+    tooling::ToolLibrary lib;
+    lib.tools.push_back(tool);
+    Json doc = tooling::toJson(lib);
+    doc["tools"] = Json::array({merged});
+    try {
+        tooling::Tool next = tooling::toolLibraryFromForm(doc, "the tool").tools.at(0);
+        next.id = tool.id;
+        return next;
+    } catch (const std::exception& e) {
+        refuse(command, path, e.what());
+    }
+}
+
+void replaceTool(Document& doc, const tooling::Tool& tool, const std::string& label) {
+    DocumentEditor::modify(doc, label, [&](Project& p) {
+        if (tooling::Tool* t = p.tools.findTool(tool.id)) {
+            *t = tool;
+        }
+    });
+}
+
+} // namespace
+
+Json toolJson(const tooling::Tool& tool) {
+    tooling::ToolLibrary lib;
+    lib.tools.push_back(tool);
+    return tooling::toJson(lib).at("tools").at(0);
+}
+
+Json holderJson(const tooling::Holder& holder) {
+    tooling::ToolLibrary lib;
+    lib.holders.push_back(holder);
+    return tooling::toJson(lib).at("holders").at(0);
+}
+
+Json mergePatch(const Json& from, const Json& to) {
+    if (!from.is_object() || !to.is_object()) {
+        return to;
+    }
+    Json patch = Json::object();
+    for (const auto& [key, value] : from.items()) {
+        if (!to.contains(key)) {
+            patch[key] = nullptr;
+        }
+    }
+    for (const auto& [key, value] : to.items()) {
+        const auto it = from.find(key);
+        if (it == from.end()) {
+            patch[key] = value;
+        } else if (*it != value) {
+            patch[key] = it->is_object() && value.is_object() ? mergePatch(*it, value) : value;
+        }
+    }
+    return patch;
+}
+
+tooling::Tool toolThroughForm(const tooling::Tool& tool) {
+    tooling::ToolLibrary lib;
+    lib.tools.push_back(tool);
+    tooling::Tool next = tooling::toolLibraryFromForm(tooling::toJson(lib), "the tool").tools.at(0);
+    next.id = tool.id;
+    return next;
+}
+
+tooling::Holder holderThroughForm(const tooling::Holder& holder) {
+    tooling::ToolLibrary lib;
+    lib.holders.push_back(holder);
+    return tooling::toolLibraryFromForm(tooling::toJson(lib), "the holder").holders.at(0);
+}
+
+Json toolAddFields(const tooling::Tool& tool) {
+    // From the tool .add starts with: the fields it does not have are taken away (null).
+    Json fields =
+        mergePatch(toolJson(tooling::makeDefaultTool(tool.type, tool.number)), toolJson(tool));
+    fields["number"] = tool.number;
+    fields["id"] = tool.id.toString();
+    return fields;
+}
+
+// -- Project ------------------------------------------------------------------------------------
+
+Json projectSet(Document& doc, const Json& args) {
+    constexpr std::string_view command = "project.set";
+    std::optional<std::string> name;
+    if (args.contains("name")) {
+        name = nameArg(args.at("name"), command, "/name");
+    }
+    DocumentEditor::modify(doc, "Edit project", [&](Project& p) {
+        if (name) {
+            p.name = *name;
+        }
+        if (args.contains("display_unit")) {
+            p.displayUnit = args.at("display_unit").get<std::string>() == "in"
+                                ? LengthUnit::Inch
+                                : LengthUnit::Millimeter;
+        }
+        if (args.contains("notes")) {
+            p.notes = args.at("notes").get<std::string>();
+        }
+    });
+    return queries::projectGet(doc, Json::object());
+}
+
+// -- Models -------------------------------------------------------------------------------------
+
+namespace {
+
+Json modelResult(const Document& doc, const Uuid& id) {
+    const Project& p = doc.project();
+    const ModelEntry& m = *p.findModel(id);
+    Json j{
+        {"id", m.id.toString()},
+        {"name", m.name},
+        {"ref", modelRefName(p, m)},
+        {"revision", modelRevision(m)},
+        {"placement",
+         {{"origin",
+           Json::array({m.placement.origin.x(), m.placement.origin.y(), m.placement.origin.z()})},
+          {"x_axis",
+           Json::array({m.placement.xAxis.x(), m.placement.xAxis.y(), m.placement.xAxis.z()})},
+          {"z_axis",
+           Json::array({m.placement.zAxis.x(), m.placement.zAxis.y(), m.placement.zAxis.z()})}}}};
+    if (const auto b = doc.modelBounds(id)) {
+        j["bounds"] = Json{{"min", Json::array({b->min.x(), b->min.y(), b->min.z()})},
+                           {"max", Json::array({b->max.x(), b->max.y(), b->max.z()})}};
+    }
+    return j;
+}
+
+ImportedModel readModel(const Json& path, std::string_view command) {
+    CancelToken cancel;
+    NullProgress progress;
+    try {
+        return importModelFile(pathFromUtf8(path.get<std::string>()), cancel, progress);
+    } catch (const Error& e) {
+        throw CommandError(e.code(), std::string(command), "/path", e.what());
+    }
+}
+
+/// The file at `path`, imported, or taken from the document when it has imported the same bytes
+/// already (Document::keepImported: the GUI imports in the background).
+ImportedModel readModelOrKept(const Document& doc, const Json& path, std::string_view command) {
+    const std::filesystem::path file = pathFromUtf8(path.get<std::string>());
+    std::string bytes;
+    try {
+        bytes = readFileBytes(file);
+    } catch (const Error& e) {
+        throw CommandError(e.code(), std::string(command), "/path", e.what());
+    }
+    const std::string sha = sha256Hex(bytes);
+    const cad::Model* kept = doc.modelData(sha);
+    if (!kept || !doc.modelFile(sha)) {
+        return readModel(path, command);
+    }
+    ImportedModel m;
+    const std::u8string stem = file.stem().u8string();
+    const std::u8string whole = file.u8string();
+    m.name = std::string(stem.begin(), stem.end());
+    m.sourcePath = std::string(whole.begin(), whole.end());
+    m.bytes = std::move(bytes);
+    m.sha256 = sha;
+    m.model = *kept;
+    return m;
+}
+
+} // namespace
+
+Json modelImport(Document& doc, const Json& args) {
+    constexpr std::string_view command = "model.import";
+    std::optional<Uuid> fixtureOf;
+    if (args.contains("fixture_of")) {
+        fixtureOf = findSetupArg(doc.project(), args.at("fixture_of"), command, "/fixture_of").id;
+    }
+    ImportedModel imported = readModelOrKept(doc, args.at("path"), command);
+    if (args.contains("name")) {
+        imported.name = nameArg(args.at("name"), command, "/name");
+    }
+    const Uuid id = fixtureOf
+                        ? DocumentEditor::addImportedFixture(doc, std::move(imported), *fixtureOf)
+                        : DocumentEditor::addImportedModel(doc, std::move(imported));
+    return modelResult(doc, id);
+}
+
+Json modelReplace(Document& doc, const Json& args) {
+    constexpr std::string_view command = "model.replace";
+    const ModelEntry& entry = findModelArg(doc.project(), args.at("model"), command, "/model");
+    const Uuid id = entry.id;
+    const std::string oldRevision = modelRevision(entry);
+    const ModelEntry before = entry;
+    const ModelReplacement report =
+        DocumentEditor::replaceModel(doc, id, readModelOrKept(doc, args.at("path"), command));
+    const Project& p = doc.project();
+    const ModelEntry& now = *p.findModel(id);
+    const auto kindOf = [](cad::SubShapeType t) {
+        return t == cad::SubShapeType::Edge     ? GeometryKind::Edge
+               : t == cad::SubShapeType::Vertex ? GeometryKind::Vertex
+                                                : GeometryKind::Face;
+    };
+    Json moved = Json::array();
+    for (const ModelReplacement::Moved& m : report.moved) {
+        moved.push_back(Json{{"from", geometryId(p, before, kindOf(m.type), m.from)},
+                             {"to", geometryId(p, now, kindOf(m.type), m.to)}});
+    }
+    Json broken = Json::array();
+    for (const ShapeRef& r : report.broken) {
+        broken.push_back(geometryId(p, before, kindOf(r.type), r.index));
+    }
+    Json result = modelResult(doc, id);
+    result["previous_revision"] = oldRevision;
+    result["kept"] = report.kept;
+    result["moved"] = moved;
+    result["broken"] = broken;
+    return result;
+}
+
+Json modelRemove(Document& doc, const Json& args) {
+    const ModelEntry& entry =
+        findModelArg(doc.project(), args.at("model"), "model.remove", "/model");
+    const std::string name = entry.name;
+    DocumentEditor::removeModel(doc, entry.id);
+    return Json{{"removed", name}};
+}
+
+Json modelSet(Document& doc, const Json& args) {
+    constexpr std::string_view command = "model.set";
+    const ModelEntry& entry = findModelArg(doc.project(), args.at("model"), command, "/model");
+    const Uuid id = entry.id;
+    std::optional<std::string> name;
+    if (args.contains("name")) {
+        name = nameArg(args.at("name"), command, "/name");
+    }
+    Json frame = Json::object();
+    for (const char* key : {"origin", "x_axis", "z_axis"}) {
+        if (args.contains(key)) {
+            frame[key] = args.at(key);
+        }
+    }
+    const Frame placement =
+        frame.empty() ? entry.placement : frameArg(frame, entry.placement, command, "");
+    DocumentEditor::modify(doc, (frame.empty() ? "Rename " : "Place ") + entry.name,
+                           [&](Project& p) {
+                               for (ModelEntry& m : p.models) {
+                                   if (m.id == id) {
+                                       m.placement = placement;
+                                       if (name) {
+                                           m.name = *name;
+                                       }
+                                   }
+                               }
+                           });
+    return modelResult(doc, id);
+}
+
+// -- Setups -------------------------------------------------------------------------------------
+
+namespace {
+
+/// setup.set, and setup.stock (its stock alone) under its own name in errors.
+Json setSetup(Document& doc, const Json& args, std::string_view command) {
+    const Project& p = doc.project();
+    const Setup& setup = findSetupArg(p, args.at("setup"), command, "/setup");
+    const Uuid id = setup.id;
+    Json patch = args.value("fields", Json::object());
+    if (args.contains("name")) {
+        patch["name"] = nameArg(args.at("name"), command, "/name");
+    }
+    if (args.contains("model")) {
+        const std::string ref = args.at("model").get<std::string>();
+        patch["model"] =
+            ref.empty() ? Json()
+                        : Json(findModelArg(p, args.at("model"), command, "/model").id.toString());
+    }
+    if (args.contains("machine")) {
+        patch["machine"] = args.at("machine");
+    }
+    if (args.contains("work_offset")) {
+        if (args.at("work_offset").get<int>() < 1) {
+            refuse(command, "/work_offset", "work_offset is 1 (G54) or more");
+        }
+        patch["work_offset"] = args.at("work_offset");
+    }
+    if (args.contains("fixture_clearance")) {
+        if (args.at("fixture_clearance").get<double>() < 0.0) {
+            refuse(command, "/fixture_clearance", "fixture_clearance must be 0 or more");
+        }
+        patch["fixture_clearance"] = args.at("fixture_clearance");
+    }
+    if (args.contains("stock")) {
+        patch["stock"] = args.at("stock");
+    }
+    const Setup next =
+        patchedSetup(setup, patch, command, args.contains("fields") ? "/fields" : "");
+    if (next.machine != setup.machine) {
+        Project probe = p;
+        *probe.findSetup(id) = next;
+        if (const std::string problem = machineProblem(probe, next); !problem.empty()) {
+            refuse(command, args.contains("machine") ? "/machine" : "/fields/machine", problem);
+        }
+    }
+    DocumentEditor::modify(doc, "Edit " + setup.name, [&](Project& pr) {
+        if (Setup* s = pr.findSetup(id)) {
+            *s = next;
+        }
+    });
+    return setupResult(doc, id);
+}
+
+} // namespace
+
+Json setupSet(Document& doc, const Json& args) {
+    return setSetup(doc, args, "setup.set");
+}
+
+Json setupStock(Document& doc, const Json& args) {
+    return setSetup(doc, args, "setup.stock");
+}
+
+Json setupAdd(Document& doc, const Json& args) {
+    constexpr std::string_view command = "setup.add";
+    const Project& p = doc.project();
+    std::optional<Uuid> model;
+    if (args.contains("model")) {
+        if (!args.at("model").get<std::string>().empty()) {
+            model = findModelArg(p, args.at("model"), command, "/model").id;
+        }
+    } else if (!p.models.empty()) {
+        model = p.models.front().id; // as the GUI's Add setup: the first model
+    }
+    const Uuid id = DocumentEditor::addSetup(doc, model);
+    Json rest = args;
+    rest.erase("model");
+    if (!rest.empty()) {
+        rest["setup"] = id.toString();
+        (void)setupSet(doc, rest);
+    }
+    return setupResult(doc, id);
+}
+
+Json setupRemove(Document& doc, const Json& args) {
+    const Setup& setup = findSetupArg(doc.project(), args.at("setup"), "setup.remove", "/setup");
+    const Uuid id = setup.id;
+    const std::string name = setup.name;
+    DocumentEditor::modify(doc, "Delete " + name, [&](Project& pr) {
+        std::erase_if(pr.setups, [&](const Setup& s) { return s.id == id; });
+    });
+    return Json{{"removed", name}};
+}
+
+Json setupDuplicate(Document& doc, const Json& args) {
+    constexpr std::string_view command = "setup.duplicate";
+    const Setup& source = findSetupArg(doc.project(), args.at("setup"), command, "/setup");
+    Setup copy = source;
+    copy.id = Uuid::generate();
+    copy.name = args.contains("name") ? nameArg(args.at("name"), command, "/name")
+                                      : copyName(doc.project(), true, source.name);
+    // The post's options of each operation are kept by its id: they go with the copy's new ids.
+    const Json* options = copy.postOptions.is_object() && copy.postOptions.contains("operations")
+                              ? &copy.postOptions.at("operations")
+                              : nullptr;
+    Json copiedOptions = Json::object();
+    for (Operation& op : copy.operations) {
+        const std::string was = op.id.toString();
+        op.id = Uuid::generate();
+        if (options && options->is_object() && options->contains(was)) {
+            copiedOptions[op.id.toString()] = options->at(was);
+        }
+    }
+    if (options) {
+        copy.postOptions["operations"] = std::move(copiedOptions);
+    }
+    const Uuid sourceId = source.id;
+    DocumentEditor::modify(doc, "Duplicate " + source.name, [&](Project& pr) {
+        const auto it = std::find_if(pr.setups.begin(), pr.setups.end(),
+                                     [&](const Setup& s) { return s.id == sourceId; });
+        pr.setups.insert(it == pr.setups.end() ? it : std::next(it), copy);
+    });
+    return setupResult(doc, copy.id);
+}
+
+Json setupMove(Document& doc, const Json& args) {
+    constexpr std::string_view command = "setup.move";
+    const Setup& setup = findSetupArg(doc.project(), args.at("setup"), command, "/setup");
+    const int index = args.at("index").get<int>();
+    if (index < 0) {
+        refuse(command, "/index", "index is 0 (first) or more");
+    }
+    const Uuid id = setup.id;
+    DocumentEditor::modify(doc, "Move " + setup.name, [&](Project& pr) {
+        const auto it = std::find_if(pr.setups.begin(), pr.setups.end(),
+                                     [&](const Setup& s) { return s.id == id; });
+        Setup moved = std::move(*it);
+        pr.setups.erase(it);
+        const std::size_t to = std::min(static_cast<std::size_t>(index), pr.setups.size());
+        pr.setups.insert(pr.setups.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
+    });
+    return setupResult(doc, id);
+}
+
+// -- Tools --------------------------------------------------------------------------------------
+
+Json toolAdd(Document& doc, const Json& args) {
+    constexpr std::string_view command = "tool.add";
+    const Project& p = doc.project();
+    const auto type = tooling::parseToolType(args.at("type").get<std::string>());
+    if (!type) {
+        refuse(command, "/type",
+               fmt::format("no tool type '{}'", args.at("type").get<std::string>()));
+    }
+    int number = p.tools.nextFreeNumber();
+    if (args.contains("number")) {
+        number = args.at("number").get<int>();
+        if (number < 1) {
+            refuse(command, "/number", "a tool number is 1 or more");
+        }
+    }
+    // A number another tool has is a consistency problem (validate): refused for agents by
+    // runEdit, shown by the editors, as tool.set's.
+    // As the GUI's New tool: its starting sizes and its Default preset (ADR-0010 section 6).
+    tooling::Tool tool =
+        args.contains("diameter")
+            ? tooling::makeDefaultTool(*type, number, args.at("diameter").get<double>())
+            : tooling::makeDefaultTool(*type, number);
+    if (args.contains("name")) {
+        tool.name = nameArg(args.at("name"), command, "/name");
+    }
+    if (args.contains("fields")) {
+        Json fields = args.at("fields");
+        if (fields.contains("id")) {
+            // Its own id, new to the project (the GUI's tool library window chose it).
+            const auto id = fields.at("id").is_string()
+                                ? Uuid::parse(fields.at("id").get<std::string>())
+                                : std::nullopt;
+            if (!id) {
+                refuse(command, "/fields/id", "id is a UUID");
+            }
+            if (p.tools.findTool(*id)) {
+                refuse(command, "/fields/id",
+                       fmt::format("the project has a tool {} already", id->toString()));
+            }
+            tool.id = *id;
+            fields.erase("id");
+        }
+        tool = patchedTool(tool, fields, command, "/fields");
+    }
+    DocumentEditor::modify(doc, "Add " + libraryName(tool),
+                           [&](Project& pr) { pr.tools.tools.push_back(tool); });
+    return toolJson(tool);
+}
+
+Json toolSet(Document& doc, const Json& args) {
+    constexpr std::string_view command = "tool.set";
+    const tooling::Tool& tool = findToolArg(doc.project(), args.at("tool"), command, "/tool");
+    Json patch = args.value("fields", Json::object());
+    if (args.contains("name")) {
+        patch["name"] = nameArg(args.at("name"), command, "/name");
+    }
+    if (args.contains("number")) {
+        patch["number"] = args.at("number");
+    }
+    const tooling::Tool next = patchedTool(tool, patch, command, "/fields");
+    replaceTool(doc, next, "Edit " + libraryName(tool));
+    return toolJson(next);
+}
+
+Json toolRemove(Document& doc, const Json& args) {
+    const tooling::Tool& tool = findToolArg(doc.project(), args.at("tool"), "tool.remove", "/tool");
+    const Uuid id = tool.id;
+    const std::string name = libraryName(tool);
+    Json released = Json::array();
+    DocumentEditor::modify(doc, "Delete " + name, [&](Project& pr) {
+        std::erase_if(pr.tools.tools, [&](const tooling::Tool& t) { return t.id == id; });
+        // Operations that had it have no tool now (and say so), rather than a missing one.
+        for (Setup& s : pr.setups) {
+            for (Operation& op : s.operations) {
+                if (op.toolId == id) {
+                    op.toolId.reset();
+                    op.presetId.reset();
+                    released.push_back(Json{{"id", op.id.toString()}, {"name", op.name}});
+                }
+            }
+            std::erase_if(s.turret, [&](const TurretEntry& e) { return e.tool == id; });
+        }
+    });
+    return Json{{"removed", name}, {"operations_without_tool", released}};
+}
+
+Json toolFromLibrary(Document& doc, const Json& args) {
+    constexpr std::string_view command = "tool.from_library";
+    tooling::ToolLibrary lib;
+    try {
+        lib = tooling::loadToolLibrary(pathFromUtf8(args.at("library").get<std::string>()));
+    } catch (const Error& e) {
+        throw CommandError(e.code(), std::string(command), "/library", e.what());
+    }
+    Project fromLib;
+    fromLib.tools = lib;
+    tooling::Tool tool = findToolArg(fromLib, args.at("tool"), command, "/tool");
+    const Project& p = doc.project();
+    if (p.tools.findTool(tool.id)) {
+        tool.id = Uuid::generate(); // a second copy of the same library tool
+    }
+    if (args.contains("number")) {
+        tool.number = args.at("number").get<int>();
+        if (tool.number < 1) {
+            refuse(command, "/number", "a tool number is 1 or more");
+        }
+    }
+    if (p.tools.findToolByNumber(tool.number)) {
+        if (args.contains("number")) {
+            refuse(command, "/number", fmt::format("the project has a T{} already", tool.number));
+        }
+        tool.number = p.tools.nextFreeNumber();
+    }
+    std::optional<tooling::Holder> holder; // its holder comes along
+    if (tool.holderId) {
+        if (const tooling::Holder* h = lib.findHolder(*tool.holderId)) {
+            holder = *h;
+        }
+    }
+    DocumentEditor::modify(doc, "Add " + libraryName(tool), [&](Project& pr) {
+        if (holder && !pr.tools.findHolder(holder->id)) {
+            pr.tools.holders.push_back(*holder);
+        }
+        pr.tools.tools.push_back(tool);
+    });
+    return toolJson(tool);
+}
+
+Json presetAdd(Document& doc, const Json& args) {
+    constexpr std::string_view command = "preset.add";
+    const tooling::Tool& tool = findToolArg(doc.project(), args.at("tool"), command, "/tool");
+    tooling::Tool next = tool;
+    tooling::CuttingPreset preset = tooling::defaultPreset(tool);
+    preset.id = Uuid::generate();
+    if (args.contains("name")) {
+        preset.name = nameArg(args.at("name"), command, "/name");
+    }
+    next.presets.push_back(preset);
+    if (args.contains("fields")) {
+        Json patch = Json{{"presets", toolJson(next).at("presets")}};
+        patch["presets"].back().merge_patch(args.at("fields"));
+        next = patchedTool(next, patch, command, "/fields");
+    }
+    replaceTool(doc, next, "Add preset to " + libraryName(tool));
+    return toolJson(next);
+}
+
+Json presetSet(Document& doc, const Json& args) {
+    constexpr std::string_view command = "preset.set";
+    const tooling::Tool& tool = findToolArg(doc.project(), args.at("tool"), command, "/tool");
+    const tooling::CuttingPreset& preset =
+        findPresetArg(tool, args.at("preset"), command, "/preset");
+    const auto index = static_cast<std::size_t>(&preset - tool.presets.data());
+    Json fields = args.value("fields", Json::object());
+    if (args.contains("name")) {
+        fields["name"] = nameArg(args.at("name"), command, "/name");
+    }
+    if (fields.contains("id")) {
+        refuse(command, "/fields/id", "id cannot be changed");
+    }
+    Json patch = Json{{"presets", toolJson(tool).at("presets")}};
+    patch["presets"][index].merge_patch(fields);
+    const tooling::Tool next = patchedTool(tool, patch, command, "/fields");
+    replaceTool(doc, next, "Edit preset of " + libraryName(tool));
+    return toolJson(next);
+}
+
+// -- Operations ---------------------------------------------------------------------------------
+
+Json operationAdd(Document& doc, const Json& args) {
+    constexpr std::string_view command = "operation.add";
+    const Project& p = doc.project();
+    const Setup& setup = findSetupArg(p, args.at("setup"), command, "/setup");
+    const std::string type = args.at("type").get<std::string>();
+    const strategies::StrategyInfo* info = strategies::findStrategy(type);
+    if (!info) {
+        std::string known;
+        for (const strategies::StrategyInfo& s : strategies::strategies()) {
+            known += known.empty() ? s.id : ", " + s.id;
+        }
+        refuse(command, "/type", fmt::format("no operation type '{}' (there are {})", type, known));
+    }
+    const std::string name =
+        args.contains("name")
+            ? nameArg(args.at("name"), command, "/name")
+            : freeName(p, false, [&](int n) {
+                  return n == 1 ? info->label : fmt::format("{} {}", info->label, n);
+              });
+    const Json parameters = args.value("parameters", Json::object());
+    checkParameters(type, name, parameters, parameters, command, "/parameters");
+    // As the GUI's Add operation: the first suitable tool, its first preset, measured heights.
+    Operation op = newOperation(p, type, name, parameters);
+    Json rest = args;
+    for (const char* done : {"setup", "type", "name", "parameters", "geometry"}) {
+        rest.erase(done);
+    }
+    applyOperationArgs(doc, op, rest, command);
+    // A tool given sets its Live value again: one the parameters give stays.
+    if (const std::string live(strategies::kLiveToolKey); parameters.contains(live)) {
+        op.parameters[live] = parameters.at(live);
+    }
+    if (args.contains("geometry")) {
+        // operation.geometry's arguments, checked against its declaration.
+        const Json& geometry = args.at("geometry");
+        Json probe = geometry;
+        probe["operation"] = "";
+        try {
+            checkArgs(*findCommand("operation.geometry"), probe);
+        } catch (const CommandError& e) {
+            throw CommandError(e.code(), std::string(command), "/geometry" + e.path(), e.what());
+        }
+        if (geometry.contains("operation")) {
+            refuse(command, "/geometry/operation", "the geometry of a new operation is its own");
+        }
+        applyGeometry(doc, setup, op, geometry, command, "/geometry");
+    }
+    const Uuid setupId = setup.id;
+    DocumentEditor::modify(doc, "Add " + op.name, [&](Project& pr) {
+        if (Setup* s = pr.findSetup(setupId)) {
+            s->operations.push_back(op);
+        }
+    });
+    return operationResult(doc, op.id);
+}
+
+Json operationSet(Document& doc, const Json& args) {
+    constexpr std::string_view command = "operation.set";
+    const OperationIn in =
+        findOperationArg(doc.project(), args.at("operation"), command, "/operation");
+    Operation op = *in.op;
+    if (args.contains("fields")) {
+        op = patchedOperation(op, args.at("fields"), command);
+    }
+    Json rest = args;
+    rest.erase("operation");
+    rest.erase("fields");
+    applyOperationArgs(doc, op, rest, command);
+    const Uuid id = op.id;
+    DocumentEditor::modify(doc, "Edit " + in.op->name, [&](Project& pr) {
+        if (Operation* o = pr.findOperation(id)) {
+            *o = op;
+        }
+    });
+    return operationResult(doc, id);
+}
+
+Json operationGeometry(Document& doc, const Json& args) {
+    constexpr std::string_view command = "operation.geometry";
+    const OperationIn in =
+        findOperationArg(doc.project(), args.at("operation"), command, "/operation");
+    Operation op = *in.op;
+    applyGeometry(doc, *in.setup, op, args, command);
+    const Uuid id = op.id;
+    DocumentEditor::modify(doc, "Select geometry of " + op.name, [&](Project& pr) {
+        if (Operation* o = pr.findOperation(id)) {
+            o->geometry = op.geometry;
+        }
+    });
+    return operationResult(doc, id);
+}
+
+Json operationMove(Document& doc, const Json& args) {
+    constexpr std::string_view command = "operation.move";
+    const Project& p = doc.project();
+    const OperationIn in = findOperationArg(p, args.at("operation"), command, "/operation");
+    const Setup& to =
+        args.contains("setup") ? findSetupArg(p, args.at("setup"), command, "/setup") : *in.setup;
+    const int index = args.at("index").get<int>();
+    if (index < 0) {
+        refuse(command, "/index", "index is 0 (first) or more");
+    }
+    const Uuid id = in.op->id;
+    const Uuid setupId = to.id;
+    DocumentEditor::modify(doc, "Move " + in.op->name, [&](Project& pr) {
+        (void)pr.moveOperation(id, setupId, static_cast<std::size_t>(index));
+    });
+    return setupResult(doc, setupId);
+}
+
+Json operationDuplicate(Document& doc, const Json& args) {
+    constexpr std::string_view command = "operation.duplicate";
+    const OperationIn in =
+        findOperationArg(doc.project(), args.at("operation"), command, "/operation");
+    Operation copy = *in.op;
+    copy.id = Uuid::generate();
+    copy.name = args.contains("name") ? nameArg(args.at("name"), command, "/name")
+                                      : copyName(doc.project(), false, in.op->name);
+    const Uuid sourceId = in.op->id;
+    const Uuid setupId = in.setup->id;
+    DocumentEditor::modify(doc, "Duplicate " + in.op->name, [&](Project& pr) {
+        if (Setup* s = pr.findSetup(setupId)) {
+            const auto it = std::find_if(s->operations.begin(), s->operations.end(),
+                                         [&](const Operation& o) { return o.id == sourceId; });
+            s->operations.insert(it == s->operations.end() ? it : std::next(it), copy);
+        }
+    });
+    return operationResult(doc, copy.id);
+}
+
+Json operationRemove(Document& doc, const Json& args) {
+    const OperationIn in =
+        findOperationArg(doc.project(), args.at("operation"), "operation.remove", "/operation");
+    const Uuid id = in.op->id;
+    const std::string name = in.op->name;
+    DocumentEditor::modify(doc, "Delete " + name, [&](Project& pr) {
+        for (Setup& s : pr.setups) {
+            std::erase_if(s.operations, [&](const Operation& o) { return o.id == id; });
+        }
+    });
+    return Json{{"removed", name}};
+}
+
+tooling::Tool patchTool(const tooling::Tool& tool, const Json& patch, std::string_view command,
+                        std::string_view path) {
+    return patchedTool(tool, patch, command, path);
+}
+
+std::string checkedName(const Json& value, std::string_view command, std::string_view path) {
+    return nameArg(value, command, path);
+}
+
+} // namespace ocam::document::commands::edits

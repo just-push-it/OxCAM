@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 #include "ToolpathCompare.hpp"
@@ -78,11 +79,11 @@ TEST_CASE("simulate the block fixture: face, pocket and contour", "[document][si
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid modelId = doc.importModel(
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
-    const Uuid setupId = doc.addSetup(modelId);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
     const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
-    doc.modify("setup", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         p.tools.tools.push_back(tool);
         auto add = [&](const std::string& type, std::vector<ShapeRef> geometry, Json params,
                        PresetOverrides po = {}) {
@@ -159,12 +160,12 @@ TEST_CASE("contour tabs stand in the simulated stock", "[document][simulate][tab
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid modelId = doc.importModel(
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
-    const Uuid setupId = doc.addSetup(modelId);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
     const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
     // The contour around the block, down to its bottom, with and without four 5 x 3 mm tabs.
-    doc.modify("setup", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         p.tools.tools.push_back(tool);
         for (const bool tabs : {false, true}) {
             Operation op;
@@ -195,7 +196,7 @@ TEST_CASE("contour tabs stand in the simulated stock", "[document][simulate][tab
     const double without = sim.operations[0].removedVolume;
     CHECK(sim.operations[1].removedVolume < 0.01 * without);
 
-    doc.modify("drop the untabbed contour", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("drop the untabbed contour", [&](Project& p) {
         auto& ops = p.findSetup(setupId)->operations;
         ops.erase(ops.begin());
     });
@@ -220,10 +221,10 @@ TEST_CASE("simulation reports operations that cannot be generated", "[document][
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid modelId = doc.importModel(
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
-    const Uuid setupId = doc.addSetup(modelId);
-    doc.modify("op", [&](Project& p) {
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
+    ::ocam::test::edit(doc).modify("op", [&](Project& p) {
         Operation op;
         op.name = "No tool";
         op.type = "facing";
@@ -244,14 +245,14 @@ TEST_CASE("rest pocketing clears what a larger tool left", "[document][simulate]
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid modelId = doc.importModel(
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
-    const Uuid setupId = doc.addSetup(modelId);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
     const tooling::Tool big = testing::withPreset(tooling::makeFlatEndMill(1, 16.0, 25.0, 60.0));
     const tooling::Tool small = testing::withPreset(tooling::makeFlatEndMill(2, 6.0, 15.0, 50.0));
     const tooling::Tool face = testing::withPreset(tooling::makeFlatEndMill(3, 10.0, 25.0, 60.0));
     Uuid restId;
-    doc.modify("setup", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         p.tools.tools = {big, small, face};
         auto add = [&](const std::string& name, const std::string& type, const tooling::Tool& tool,
                        std::vector<ShapeRef> geometry, Json params, PresetOverrides po = {}) {
@@ -292,7 +293,7 @@ TEST_CASE("rest pocketing clears what a larger tool left", "[document][simulate]
     CHECK(restStats.cutLength < 0.4 * fullStats.cutLength);
     // The key follows earlier operations.
     const std::string key = toolpathInputKey(doc, setup, restOp);
-    doc.modify("rough stepover", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("rough stepover", [&](Project& p) {
         p.findSetup(setupId)->operations[1].presetOverrides.radialDepth = 8.0;
     });
     CHECK(toolpathInputKey(doc, *doc.project().findSetup(setupId),
@@ -311,7 +312,8 @@ TEST_CASE("rest pocketing clears what a larger tool left", "[document][simulate]
     CHECK_FALSE(withRest.comparison->hasGouges());
     CHECK(withRest.comparison->maxExcess < 0.05);
 
-    doc.modify("disable rest", [&](Project& p) { p.findOperation(restId)->enabled = false; });
+    ::ocam::test::edit(doc).modify("disable rest",
+                                   [&](Project& p) { p.findOperation(restId)->enabled = false; });
     const SetupSimulation without = simulateSetup(doc, setupId, options, cancel, progress);
     REQUIRE(without.comparison);
     CHECK(without.comparison->excessVolume > 10.0);
@@ -323,15 +325,15 @@ TEST_CASE("3D roughing, rest roughing and finishing of the dome", "[document][si
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid modelId =
-        doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / "dome.step", cancel, progress);
-    const Uuid setupId = doc.addSetup(modelId);
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "dome.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
     const tooling::Tool rougher =
         testing::withPreset(tooling::makeFlatEndMill(1, 12.0, 40.0, 80.0));
     const tooling::Tool rester = testing::withPreset(tooling::makeFlatEndMill(2, 6.0, 40.0, 80.0));
     const tooling::Tool ball = testing::withPreset(tooling::makeBallEndMill(3, 6.0, 40.0, 80.0));
     Uuid restId;
-    doc.modify("ops", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("ops", [&](Project& p) {
         p.tools.tools = {rougher, rester, ball};
         auto add = [&](const std::string& name, const std::string& type, const tooling::Tool& tool,
                        Json params, PresetOverrides po = {}) {
@@ -386,15 +388,15 @@ TEST_CASE("turning the shaft fixture on a lathe", "[document][simulate][lathe]")
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid modelId =
-        doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step", cancel, progress);
-    const Uuid setupId = doc.addSetup(modelId);
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
     tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
     turn.insert.noseRadius = 0.4;
     tooling::Tool part = tooling::makeDefaultTool(tooling::ToolType::PartingInsert, 2);
     part.insert.width = 3.0;
     part.insert.noseRadius = 0.1;
-    doc.modify("lathe setup", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("lathe setup", [&](Project& p) {
         Setup* s = p.findSetup(setupId);
         s->machine = "generic-2axis-lathe";
         s->originFrom.reset();                                   // the origin as set
@@ -516,16 +518,16 @@ TEST_CASE("turning in an ISO holder", "[document][simulate][lathe]") {
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid modelId =
-        doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step", cancel, progress);
-    const Uuid setupId = doc.addSetup(modelId);
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
     tooling::Holder holder =
         tooling::makeTurningHolder(*tooling::parseDesignation("PCLNR 2525M 12"));
     tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
     turn.insert.noseRadius = 0.4;
     turn.holderId = holder.id;
     tooling::fitToHolder(turn, holder);
-    doc.modify("lathe setup", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("lathe setup", [&](Project& p) {
         Setup* s = p.findSetup(setupId);
         s->machine = "generic-2axis-lathe";
         s->originFrom.reset();
@@ -588,7 +590,7 @@ TEST_CASE("turning in an ISO holder", "[document][simulate][lathe]") {
               Approx(turn.insert.cuttingEdgeAngle));
     }
     SECTION("a boring bar does not") {
-        doc.modify("boring bar", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("boring bar", [&](Project& p) {
             tooling::setTurningHolderCode(p.tools.holders[0],
                                           *tooling::parseDesignation("S25T-PCLNR 12"));
         });
@@ -597,7 +599,7 @@ TEST_CASE("turning in an ISO holder", "[document][simulate][lathe]") {
         }
     }
     SECTION("nor does a left-hand holder") {
-        doc.modify("left hand", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("left hand", [&](Project& p) {
             tooling::setTurningHolderCode(p.tools.holders[0],
                                           *tooling::parseDesignation("PCLNL 2525M 12"));
         });
@@ -613,11 +615,11 @@ TEST_CASE("tube stock is hollow, in milling and on a lathe", "[document][simulat
     SECTION("milling: a tube along WCS Z around the block") {
         using namespace fixtures::block_pocket;
         Document doc;
-        const Uuid modelId = doc.importModel(
+        const Uuid modelId = ::ocam::test::edit(doc).importModel(
             std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
-        const Uuid setupId = doc.addSetup(modelId);
+        const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
         constexpr double kOuter = 130, kInner = 40, kTubeLength = 40;
-        doc.modify("tube", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("tube", [&](Project& p) {
             Stock& st = p.findSetup(setupId)->stock;
             st.kind = StockKind::Tube;
             st.size = StockSize::Fixed;
@@ -674,10 +676,10 @@ TEST_CASE("tube stock is hollow, in milling and on a lathe", "[document][simulat
     SECTION("turning: the shaft in a tube, no additional stock") {
         using namespace fixtures::shaft;
         Document doc;
-        const Uuid modelId = doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step",
-                                             cancel, progress);
-        const Uuid setupId = doc.addSetup(modelId);
-        doc.modify("lathe tube", [&](Project& p) {
+        const Uuid modelId = ::ocam::test::edit(doc).importModel(
+            std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step", cancel, progress);
+        const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
+        ::ocam::test::edit(doc).modify("lathe tube", [&](Project& p) {
             Setup* s = p.findSetup(setupId);
             s->machine = "generic-2axis-lathe";
             s->originFrom.reset();
@@ -721,11 +723,11 @@ TEST_CASE("hex bar stock is a closed hexagonal prism", "[document][simulate][sto
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid modelId = doc.importModel(
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
-    const Uuid setupId = doc.addSetup(modelId);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
     constexpr double kFlats = 140, kHexLength = 40;
-    doc.modify("hex", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("hex", [&](Project& p) {
         Stock& st = p.findSetup(setupId)->stock;
         st.kind = StockKind::Hex;
         st.size = StockSize::Fixed;
@@ -758,13 +760,13 @@ TEST_CASE("stock from an earlier setup carries what it cut", "[document][simulat
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid modelId = doc.importModel(
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
-    const Uuid first = doc.addSetup(modelId);
-    const Uuid second = doc.addSetup(modelId);
+    const Uuid first = ::ocam::test::edit(doc).addSetup(modelId);
+    const Uuid second = ::ocam::test::edit(doc).addSetup(modelId);
     const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
     Uuid facingId;
-    doc.modify("setups", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("setups", [&](Project& p) {
         p.tools.tools.push_back(tool);
         // The first setup pockets the top.
         Operation pocket;
@@ -850,7 +852,7 @@ TEST_CASE("stock from an earlier setup carries what it cut", "[document][simulat
 
     // The second setup's toolpaths and simulation follow changes to the first.
     const std::string key = simulationInputKey(doc, secondSetup, options);
-    doc.modify("deeper", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("deeper", [&](Project& p) {
         p.findSetup(first)->operations.front().presetOverrides.axialDepth = 2.0;
     });
     CHECK(simulationInputKey(doc, *doc.project().findSetup(second), options) != key);
@@ -863,15 +865,15 @@ TEST_CASE("stock from a model, and the setup after it carries on from it",
     NullProgress progress;
     Document doc;
     const auto file = std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step";
-    const Uuid modelId = doc.importModel(file, cancel, progress);
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(file, cancel, progress);
     // The stock: a near-net blank shaped like the part (its pocket already in it), 3 mm higher.
-    const Uuid castingId = doc.importModel(file, cancel, progress);
-    const Uuid first = doc.addSetup(modelId);
-    const Uuid second = doc.addSetup(modelId);
+    const Uuid castingId = ::ocam::test::edit(doc).importModel(file, cancel, progress);
+    const Uuid first = ::ocam::test::edit(doc).addSetup(modelId);
+    const Uuid second = ::ocam::test::edit(doc).addSetup(modelId);
     const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
     Uuid faceFirst;
     Uuid faceSecond;
-    doc.modify("setups", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("setups", [&](Project& p) {
         p.tools.tools.push_back(tool);
         for (ModelEntry& m : p.models) {
             if (m.id == castingId) {
@@ -937,7 +939,7 @@ TEST_CASE("stock from a model, and the setup after it carries on from it",
 
     // Moving the stock model changes the simulation's key (its placement is an input).
     const std::string key = simulationInputKey(doc, oneSetup, options);
-    doc.modify("move", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("move", [&](Project& p) {
         for (ModelEntry& m : p.models) {
             if (m.id == castingId) {
                 m.placement.origin.x() += 1.0;
@@ -952,13 +954,13 @@ TEST_CASE("chamfers are not gouges, in their setup and the next", "[document][si
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid modelId = doc.importModel(
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
-    const Uuid first = doc.addSetup(modelId);
-    const Uuid second = doc.addSetup(modelId);
+    const Uuid first = ::ocam::test::edit(doc).addSetup(modelId);
+    const Uuid second = ::ocam::test::edit(doc).addSetup(modelId);
     const tooling::Tool tool =
         testing::withPreset(tooling::makeChamferMill(1, 10.0, 0.0, degToRad(90.0), 50.0));
-    doc.modify("setups", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("setups", [&](Project& p) {
         p.tools.tools.push_back(tool);
         // A 1 mm chamfer round the top face's edges, which the model does not have.
         Operation chamfer;
@@ -1003,11 +1005,11 @@ TEST_CASE("a simulation goes on from the operations that did not change",
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid modelId = doc.importModel(
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
-    const Uuid setupId = doc.addSetup(modelId);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
     const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
-    doc.modify("setup", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         p.tools.tools.push_back(tool);
         for (const char* type : {"facing", "pocket2d"}) {
             Operation op;
@@ -1053,7 +1055,7 @@ TEST_CASE("a simulation goes on from the operations that did not change",
 
     // The pocket changes: the facing is taken as it was, the pocket simulated again, and the
     // result is what a simulation from the start gives.
-    doc.modify("deeper", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("deeper", [&](Project& p) {
         p.findSetup(setupId)->operations[1].presetOverrides.axialDepth = 2.0;
     });
     SimulationOptions resumed = options;
@@ -1072,7 +1074,7 @@ TEST_CASE("a simulation goes on from the operations that did not change",
     CHECK(second.comparison->excessVolume == fresh.comparison->excessVolume);
 
     // The facing changes: nothing after it is the same, so only the initial stock is taken.
-    doc.modify("facing", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("facing", [&](Project& p) {
         p.findSetup(setupId)->operations[0].presetOverrides.axialDepth = 0.5;
     });
     const SetupSimulation third = simulateSetup(doc, setupId, resumed, cancel, progress);
@@ -1094,11 +1096,11 @@ TEST_CASE("a setup simulation saved to bytes and read back", "[document][simulat
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid modelId = doc.importModel(
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
-    const Uuid setupId = doc.addSetup(modelId);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
     const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
-    doc.modify("setup", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         p.tools.tools.push_back(tool);
         for (const char* type : {"facing", "pocket2d"}) {
             Operation op;

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Escape hatch to the underlying OpenCASCADE shape. Including this header requires linking
-// OpenCASCADE, so only the GUI viewer and test tooling may use it.
+// OpenCASCADE, so only libs/view (which draws and picks shapes), the GUI and test tooling may
+// use it.
 
 #pragma once
 

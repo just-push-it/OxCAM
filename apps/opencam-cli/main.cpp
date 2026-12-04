@@ -4,6 +4,7 @@
 // Headless entry point.
 //   oxcam-cli info
 //   oxcam-cli toollib check <file.ocamtools>
+//   oxcam-cli toollib edit <file.ocamtools> <command> [<args-json>]
 //   oxcam-cli project info <file.ocam>
 //   oxcam-cli project toolpaths <file.ocam> [--json <dir>]
 //   oxcam-cli project post <file.ocam> [--setup S] [--post ID|P.js] [--option name=value]...
@@ -12,458 +13,276 @@
 //   oxcam-cli project simulate <file.ocam> [--setup S] [--resolution R] [--tolerance T]
 //                                            [--max-excess E] [--json report.json]
 //   oxcam-cli backplot <file.nc>
+//   oxcam-cli commands
+//   oxcam-cli query <file.ocam> <query> [<args-json>]
+//   oxcam-cli edit <file.ocam> <command> [<args-json>] [-o out.ocam] [--ignore-lock]
+//   oxcam-cli edit <file.ocam> --batch <edits.json | -> [-o out.ocam] [--ignore-lock]
+//   oxcam-cli project new <out.ocam> [--name N] [--model part.step] [--ignore-lock]
+//   oxcam-cli render <file.ocam> -o <out.png> [--setup S] [--view iso|top|bottom|front|back|
+//                    left|right] [--width W] [--height H] [--toolpaths all|none|<operation>]
+//                    [--no-part] [--no-stock] [--no-fixtures]
+//                    [--sim-operation <operation> [--sim-move N] [--no-tool]]
+//   oxcam-cli mcp [--attach [--window <project path | process id>]]
+//
+// Every subcommand prints text for people; with --json (before the subcommand, or after it where
+// the subcommand has no --json option of its own) it prints exactly one JSON object instead:
+// {"ok", "exit_code", "result"} or {"ok": false, "exit_code", "error"}. Exit codes: 0 done,
+// 1 done but problems found, 2 refused, 3 internal error (ADR-0010).
 
+#include <ocam/agent/McpServer.hpp>
+#include <ocam/agent/Reports.hpp>
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Document.hpp>
-#include <ocam/document/Generate.hpp>
-#include <ocam/document/MachineImport.hpp>
-#include <ocam/document/PostSetup.hpp>
-#include <ocam/document/Simulate.hpp>
-#include <ocam/document/Workholding.hpp>
+#include <ocam/document/ProjectLock.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Log.hpp>
 #include <ocam/foundation/Version.hpp>
-#include <ocam/post/Engine.hpp>
-#include <ocam/post/Post.hpp>
-#include <ocam/tooling/ToolLibrary.hpp>
 
 #include <CLI/CLI.hpp>
 #include <fmt/format.h>
-#include <fmt/ranges.h>
 
-#include <algorithm>
-#include <cmath>
+#include <cstring>
 #include <exception>
 #include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
 #include <optional>
 #include <string>
 
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 namespace {
 
-struct Vec3Print {
-    ocam::Vec3 v;
-};
+namespace cli = ocam::agent;
+namespace cmd = ocam::document::commands;
 
-void printInfo() {
-    fmt::print("{} {}\n", ocam::kProductName, ocam::kVersionString);
-    fmt::print("license: GPL-3.0-or-later\n");
-    fmt::print("internal units: mm, rad, s\n");
-#if defined(_MSC_VER)
-    fmt::print("compiler: MSVC {}\n", _MSC_VER);
-#elif defined(__clang__)
-    fmt::print("compiler: Clang {}.{}.{}\n", __clang_major__, __clang_minor__,
-               __clang_patchlevel__);
-#elif defined(__GNUC__)
-    fmt::print("compiler: GCC {}.{}.{}\n", __GNUC__, __GNUC_MINOR__, __GNUC_PATCHLEVEL__);
-#endif
+void printJson(const ocam::Json& j) {
+    fmt::print("{}", cli::jsonText(j));
 }
 
-// Prints issues and returns the process exit code: 0 when there are none, 1 otherwise.
-int reportIssues(const std::vector<std::string>& issues) {
-    if (issues.empty()) {
-        return 0;
+/// Prints a report as --json asks, and returns its exit code.
+int finish(const cli::Report& report) {
+    if (cli::jsonOutput()) {
+        printJson(cli::envelope(report));
     }
-    fmt::print("{} problem(s):\n", issues.size());
-    for (const auto& issue : issues) {
-        fmt::print("  - {}\n", issue);
-    }
-    return 1;
+    return report.exitCode;
 }
 
-int checkToolLibrary(const std::filesystem::path& path) {
-    const ocam::tooling::ToolLibrary lib = ocam::tooling::loadToolLibrary(path);
-    fmt::print("{}\n", lib.name.empty() ? "(unnamed library)" : lib.name);
-    for (const auto& t : lib.tools) {
-        const bool turning = ocam::tooling::isTurningTool(t.type);
-        fmt::print("  T{:<4} {:<22} {:>9}  {}\n", t.number, ocam::tooling::displayName(t.type),
-                   turning ? std::string() : fmt::format("Ø{:g}", t.mill.diameter), t.name);
+int listCommands() {
+    const ocam::Json catalog = cmd::catalogJson();
+    if (cli::jsonOutput()) {
+        return finish(cli::Report{cli::kExitOk, catalog, {}});
     }
-    const auto issues = lib.validate();
-    if (issues.empty()) {
-        fmt::print("{} tools, {} holders, no problems\n", lib.tools.size(), lib.holders.size());
-    }
-    return reportIssues(issues);
-}
-
-int projectInfo(const std::filesystem::path& path) {
-    const ocam::document::Document doc = ocam::document::Document::open(path);
-    const ocam::document::Project& p = doc.project();
-    fmt::print("project: {}\n", p.name);
-    fmt::print("models: {}\n", p.models.size());
-    for (const auto& m : p.models) {
-        const auto bounds = doc.modelBounds(m.id);
-        const ocam::Vec3 size = bounds ? bounds->size() : ocam::Vec3::Zero();
-        fmt::print("  {} [{}] {:.3f} x {:.3f} x {:.3f} mm\n", m.name, m.sha256.substr(0, 12),
-                   size.x(), size.y(), size.z());
-    }
-    fmt::print("tools: {}\n", p.tools.tools.size());
-    fmt::print("setups: {}\n", p.setups.size());
-    for (const auto& s : p.setups) {
-        const auto stock = doc.stockShape(s.id);
-        const ocam::Vec3 size = !stock ? ocam::Vec3::Zero()
-                                : stock->kind == ocam::document::StockShape::Kind::Box
-                                    ? stock->box.size()
-                                    : stock->bounds().size();
-        fmt::print("  {} ({}), stock {:.3f} x {:.3f} x {:.3f} mm, {} operation(s)\n", s.name,
-                   ocam::document::workOffsetName(p, s, s.workOffset), size.x(), size.y(), size.z(),
-                   s.operations.size());
-        if (s.workholding) {
-            const auto* w = p.findWorkholding(s.workholding->templateId);
-            try {
-                const auto pose = ocam::document::setupWorkholdingPose(doc, s);
-                fmt::print("    workholding: {}, jaws {:.3f} mm apart\n", w ? w->name : "?",
-                           pose ? pose->opening : 0.0);
-            } catch (const ocam::Error& e) {
-                fmt::print("    workholding: {} cannot be placed: {}\n", w ? w->name : "?",
-                           e.what());
-            }
+    fmt::print("commands version {}\n", cmd::kCommandsVersion);
+    for (const cmd::CommandInfo& c : cmd::catalog()) {
+        std::string args;
+        for (const cmd::Arg& a : c.args) {
+            args += fmt::format(" {}{}{}", a.required ? "" : "[", a.name, a.required ? "" : "]");
         }
-        for (const auto& op : s.operations) {
-            fmt::print("    - {} [{}]{}\n", op.name, op.type, op.enabled ? "" : " (disabled)");
-        }
+        fmt::print("  {:<15} {}{}\n      {}\n", c.name, cmd::toString(c.kind), args, c.help);
     }
-    return reportIssues(p.validate());
+    return cli::kExitOk;
 }
 
-int projectToolpaths(const std::filesystem::path& path, const std::string& jsonDir) {
-    const ocam::document::Document doc = ocam::document::Document::open(path);
-    int total = 0;
-    int ok = 0;
-    for (const auto& setup : doc.project().setups) {
-        fmt::print("{} ({})\n", setup.name,
-                   ocam::document::workOffsetName(doc.project(), setup, setup.workOffset));
-        for (const auto& op : setup.operations) {
-            if (!op.enabled) {
-                continue;
-            }
-            ++total;
-            try {
-                ocam::CancelToken cancel;
-                ocam::NullProgress progress;
-                const ocam::toolpath::Toolpath tp =
-                    *ocam::document::cachedToolpath(doc, setup, op, cancel, progress);
-                const auto stats = ocam::toolpath::computeStats(
-                    tp, ocam::document::machineLimitsFor(doc.project(), setup));
-                fmt::print("  {:<20} T{:<3} {:>6} moves  {:>9.1f} mm  {:>6.1f} s\n", op.name,
-                           tp.toolNumber, stats.moveCount, stats.cutLength, stats.totalTime);
-                for (const auto& w : tp.warnings) {
-                    fmt::print("      warning: {}\n", w);
-                }
-                if (!jsonDir.empty()) {
-                    std::filesystem::create_directories(jsonDir);
-                    ocam::writeFileAtomic(std::filesystem::path(jsonDir) /
-                                              (op.id.toString() + ".json"),
-                                          ocam::dumpJson(ocam::toolpath::toJson(tp)));
-                }
-                ++ok;
-            } catch (const ocam::Error& e) {
-                fmt::print("  {:<20} FAILED: {}\n", op.name, e.what());
-            }
-        }
+int runQuery(const std::string& file, const std::string& name, const std::string& argsText) {
+    const ocam::document::Document doc = ocam::document::Document::open(cli::pathFromUtf8(file));
+    const ocam::Json args =
+        argsText.empty() ? ocam::Json::object() : ocam::parseJson(argsText, "the arguments");
+    cli::Report report;
+    report.json = cmd::query(doc, name, args);
+    if (!cli::jsonOutput()) {
+        printJson(report.json);
     }
-    fmt::print("{} of {} operations generated\n", ok, total);
-    return ok == total ? 0 : 1;
+    return finish(report);
 }
 
-const ocam::document::Setup* findSetup(const ocam::document::Document& doc,
-                                       const std::string& name) {
-    for (const auto& s : doc.project().setups) {
-        if (name.empty() || s.name == name) {
-            return &s;
-        }
-    }
-    return nullptr;
-}
-
-struct PostArgs {
+struct RenderArgs {
     std::string file;
-    std::string setup;
-    std::string post;
-    std::vector<std::string> options;
-    std::string machine;
     std::string output;
-    std::string ir;
-    bool verify = false;
-    double tolerance = 0.0015;
-};
-
-/// A --option value: true, false, a number, or text.
-ocam::Json optionValue(const std::string& text) {
-    if (text == "true" || text == "false") {
-        return text == "true";
-    }
-    try {
-        std::size_t used = 0;
-        const double number = std::stod(text, &used);
-        if (used == text.size()) {
-            return number;
-        }
-    } catch (const std::exception&) {
-    }
-    return text;
-}
-
-int projectPost(const PostArgs& args) {
-    const ocam::document::Document doc =
-        ocam::document::Document::open(std::filesystem::path(args.file));
-    const ocam::document::Setup* setup = findSetup(doc, args.setup);
-    if (!setup) {
-        ocam::logError("no setup named '{}'", args.setup);
-        return 2;
-    }
-    const ocam::machine::Machine machine =
-        args.machine.empty() ? ocam::document::machineFor(doc.project(), *setup)
-                             : ocam::document::loadMachineFile(std::filesystem::path(args.machine));
-    ocam::CancelToken cancel;
-    ocam::NullProgress progress;
-    // A built-in post by id, or a post file (*.js).
-    std::optional<ocam::post::PostScript> loaded;
-    if (!args.post.empty() &&
-        (args.post.ends_with(".js") || std::filesystem::exists(std::filesystem::path(args.post)))) {
-        const std::filesystem::path path(args.post);
-        const std::u8string name = path.filename().u8string();
-        loaded = ocam::post::PostScript::load(ocam::readFileBytes(path),
-                                              std::string(name.begin(), name.end()), cancel);
-    }
-    if (!loaded && args.post.empty()) {
-        loaded = ocam::document::postFor(doc.project(), *setup, machine); // the setup's post
-    }
-    const ocam::post::PostScript& post = loaded ? *loaded : ocam::post::builtinPost(args.post);
-    // The setup's and the machine's option values, with --option values for the program over
-    // them.
-    ocam::Json options = ocam::document::postOptionsFor(doc.project(), *setup, machine, post);
-    for (const std::string& option : args.options) {
-        const auto equals = option.find('=');
-        if (equals == std::string::npos || equals == 0) {
-            ocam::logError("--option '{}': expected name=value", option);
-            return 2;
-        }
-        options["program"][option.substr(0, equals)] = optionValue(option.substr(equals + 1));
-    }
-    if (!args.ir.empty()) {
-        // What the post receives: the lowered program (NC program JSON).
-        const auto lowered = ocam::document::lowerSetup(
-            doc, setup->id, machine, ocam::post::lowerOptionsFor(post.manifest()), cancel,
-            progress);
-        if (!lowered.ok()) {
-            for (const auto& e : lowered.errors) {
-                ocam::logError("{}", e);
-            }
-            return 1;
-        }
-        ocam::writeFileAtomic(std::filesystem::path(args.ir),
-                              ocam::dumpJson(ocam::post::toJson(lowered.program)));
-        ocam::logInfo("wrote NC program JSON {} ({} instructions)", args.ir,
-                      lowered.program.instrs.size());
-        if (args.output.empty() && !args.verify) {
-            return 0;
-        }
-    }
-    const auto out =
-        ocam::document::postSetup(doc, setup->id, machine, post, cancel, progress, options);
-    for (const auto& w : out.warnings) {
-        ocam::logWarn("{}", w);
-    }
-    if (!out.ok()) {
-        for (const auto& e : out.errors) {
-            ocam::logError("{}", e);
-        }
-        return 1;
-    }
-    if (args.output.empty()) {
-        fmt::print("{}", out.gcode);
-    } else {
-        ocam::writeFileAtomic(std::filesystem::path(args.output), out.gcode);
-        ocam::logInfo("wrote {} ({} lines) for {} with {}", args.output,
-                      std::count(out.gcode.begin(), out.gcode.end(), '\n'), machine.name,
-                      post.manifest().name);
-    }
-    if (args.verify) {
-        // The post says which back-plot dialect reads its output, if any.
-        const auto& dialect = post.manifest().verify;
-        if (!dialect) {
-            ocam::logError("{} declares no back-plot dialect: its output cannot be verified",
-                           post.name());
-            return 1;
-        }
-        const bool lathe = *dialect == "fanuc-lathe";
-        ocam::post::BackplotOptions plotOptions;
-        plotOptions.lathe = lathe;
-        plotOptions.machine = &machine; // rotary words give the tool axis
-        const auto plotted = ocam::post::backplot(out.gcode, plotOptions);
-        double deviation = 0.0;
-        // Lathe feeds per revolution at constant surface speed have no rpm to compare against.
-        const auto diff = ocam::post::compareBackplot(out.toolpaths, plotted.path, args.tolerance,
-                                                      &deviation, !lathe);
-        if (diff) {
-            ocam::logError("verification failed: {}", *diff);
-            return 1;
-        }
-        ocam::logInfo(
-            "verified: back-plotted G-code matches the toolpaths (max deviation {:.6f} mm)",
-            deviation);
-    }
-    return 0;
-}
-
-struct SimulateArgs {
-    std::string file;
     std::string setup;
-    double resolution = 0.0;
-    double tolerance = 0.02;
-    double maxExcess = -1.0;
-    std::string json;
+    std::string view;
+    std::optional<long long> width;
+    std::optional<long long> height;
+    std::string toolpaths;
+    bool noPart = false;
+    bool noStock = false;
+    bool noFixtures = false;
+    std::string simOperation;
+    std::optional<long long> simMove;
+    bool noTool = false;
 };
 
-int projectSimulate(const SimulateArgs& args) {
-    const ocam::document::Document doc =
-        ocam::document::Document::open(std::filesystem::path(args.file));
-    const ocam::document::Setup* setup = findSetup(doc, args.setup);
-    if (!setup) {
-        ocam::logError("no setup named '{}'", args.setup);
-        return 2;
+/// The render arguments the options give (view::renderArgsSchema), and the picture.
+int runRender(const RenderArgs& r) {
+    ocam::Json args = ocam::Json::object();
+    if (!r.setup.empty()) {
+        args["setup"] = r.setup;
     }
-    ocam::document::SimulationOptions options;
-    options.resolution = args.resolution;
-    options.tolerance = args.tolerance;
-    ocam::CancelToken cancel;
-    ocam::NullProgress progress;
-    const auto sim = ocam::document::simulateSetup(doc, setup->id, options, cancel, progress);
-    for (const auto& w : sim.warnings) {
-        ocam::logWarn("{}", w);
+    if (!r.view.empty()) {
+        args["view"] = r.view;
     }
-    // A lathe setup is simulated on its profile, without rays.
-    ocam::Vec3 size = sim.initialStock.bounds().size() - ocam::Vec3::Constant(2.0 * sim.resolution);
-    double initialVolume = sim.initialStock.volume();
-    double finalVolume = sim.finalStock().volume();
-    if (sim.latheInitial) {
-        ocam::geom2d::Aabb2 profile;
-        for (const auto& r : sim.latheInitial->profile()) {
-            profile.extend(r.bounds());
-        }
-        size = ocam::Vec3(2.0 * profile.max.y(), 2.0 * profile.max.y(),
-                          profile.max.x() - profile.min.x());
-        initialVolume = sim.latheInitial->volume();
-        const auto last = sim.latheBefore(sim.operations.size());
-        finalVolume = (last ? *last : *sim.latheInitial).volume();
-        fmt::print("{} ({}): stock {:.3f} x {:.3f} x {:.3f} mm, lathe profile\n", setup->name,
-                   ocam::document::workOffsetName(doc.project(), *setup, setup->workOffset),
-                   size.x(), size.y(), size.z());
-    } else {
-        fmt::print("{} ({}): stock {:.3f} x {:.3f} x {:.3f} mm, {:.3f} mm rays{}\n", setup->name,
-                   ocam::document::workOffsetName(doc.project(), *setup, setup->workOffset),
-                   size.x(), size.y(), size.z(), sim.resolution,
-                   sim.initialStock.triDexel() ? " (tri-dexel)" : "");
+    // Every value given goes on, to be checked with the arguments (0 or less is refused).
+    if (r.width) {
+        args["width"] = *r.width;
     }
-    ocam::Json report{{"setup", setup->name},
-                      {"resolution", sim.resolution},
-                      {"initialVolume", initialVolume},
-                      {"operations", ocam::Json::array()}};
-    bool failed = false;
-    for (const auto& op : sim.operations) {
-        ocam::Json entry{{"name", op.name},
-                         {"removedVolume", op.removedVolume},
-                         {"collisions", ocam::Json::array()}};
-        if (!op.error.empty()) {
-            fmt::print("  {:<20} FAILED: {}\n", op.name, op.error);
-            entry["error"] = op.error;
-            failed = true;
-        } else {
-            fmt::print("  {:<20} removed {:>10.1f} mm3  {} collision(s)", op.name, op.removedVolume,
-                       op.collisions.size());
-            if (!op.machineCollisions.empty()) {
-                fmt::print(", {} machine collision(s)", op.machineCollisions.size());
-            }
-            if (!op.fixtureCollisions.empty()) {
-                fmt::print(", {} workholding collision(s)", op.fixtureCollisions.size());
-            }
-            fmt::print("\n");
-        }
-        entry["fixtureCollisions"] = ocam::Json::array();
-        for (const auto& c : op.fixtureCollisions) {
-            fmt::print(
-                "      workholding: {} hits {}, moves {}..{}, near X{:.3f} Y{:.3f} Z{:.3f}\n",
-                c.toolPart, c.body, c.firstMove, c.lastMove, c.position.x(), c.position.y(),
-                c.position.z());
-            entry["fixtureCollisions"].push_back({{"body", c.body},
-                                                  {"toolPart", c.toolPart},
-                                                  {"firstMove", c.firstMove},
-                                                  {"lastMove", c.lastMove},
-                                                  {"distance", c.distance}});
-            failed = true;
-        }
-        entry["machineCollisions"] = ocam::Json::array();
-        for (const auto& c : op.machineCollisions) {
-            fmt::print("      machine: {} / {}, moves {}..{}, near X{:.3f} Y{:.3f} Z{:.3f} "
-                       "(distance {:.3f} mm)\n",
-                       c.first, c.second, c.firstMove, c.lastMove, c.position.x(), c.position.y(),
-                       c.position.z(), c.distance);
-            entry["machineCollisions"].push_back({{"first", c.first},
-                                                  {"second", c.second},
-                                                  {"firstMove", c.firstMove},
-                                                  {"lastMove", c.lastMove},
-                                                  {"distance", c.distance}});
-            failed = true;
-        }
-        for (const auto& c : op.collisions) {
-            fmt::print(
-                "      {} collision, moves {}..{}, near X{:.3f} Y{:.3f} Z{:.3f} ({:.3f} mm)\n",
-                ocam::sim::toString(c.kind), c.firstMove, c.lastMove, c.position.x(),
-                c.position.y(), c.position.z(), c.depth);
-            entry["collisions"].push_back({{"kind", ocam::sim::toString(c.kind)},
-                                           {"firstMove", c.firstMove},
-                                           {"lastMove", c.lastMove},
-                                           {"depth", c.depth}});
-            failed = true;
-        }
-        report["operations"].push_back(entry);
+    if (r.height) {
+        args["height"] = *r.height;
     }
-    report["finalVolume"] = finalVolume;
-    fmt::print("final stock {:.1f} mm3", finalVolume);
-    if (!sim.part.isEmpty()) {
-        fmt::print(", part {:.1f} mm3", sim.part.signedVolume());
-        report["partVolume"] = sim.part.signedVolume();
+    if (!r.toolpaths.empty()) {
+        args["toolpaths"] = r.toolpaths;
     }
-    fmt::print("\n");
-    if (sim.comparison) {
-        const auto& c = *sim.comparison;
-        fmt::print("comparison (tolerance {:.3f} mm): excess {:.1f} mm3 (max {:.3f} mm), "
-                   "gouge {:.1f} mm3 (max {:.3f} mm)\n",
-                   c.tolerance, c.excessVolume, c.maxExcess, c.gougeVolume, c.maxGouge);
-        report["comparison"] = {{"tolerance", c.tolerance},
-                                {"excessVolume", c.excessVolume},
-                                {"maxExcess", c.maxExcess},
-                                {"gougeVolume", c.gougeVolume},
-                                {"maxGouge", c.maxGouge}};
-        if (c.hasGouges()) {
-            failed = true;
+    if (r.noPart) {
+        args["part"] = false;
+    }
+    if (r.noStock) {
+        args["stock"] = false;
+    }
+    if (r.noFixtures) {
+        args["fixtures"] = false;
+    }
+    if (!r.simOperation.empty()) {
+        ocam::Json sim{{"operation", r.simOperation}};
+        if (r.simMove) {
+            sim["move"] = *r.simMove;
         }
-        if (args.maxExcess >= 0.0 && c.maxExcess > args.maxExcess) {
-            ocam::logError("stock left on the part exceeds {:.3f} mm", args.maxExcess);
-            failed = true;
+        if (r.noTool) {
+            sim["tool"] = false;
         }
+        args["simulation"] = sim;
+    } else if (r.simMove || r.noTool) {
+        throw ocam::Error(ocam::ErrorCode::InvalidArgument,
+                          "--sim-move and --no-tool go with --sim-operation");
     }
-    if (!args.json.empty()) {
-        ocam::writeFileAtomic(std::filesystem::path(args.json), ocam::dumpJson(report));
-    }
-    fmt::print("result: {}\n", failed ? "PROBLEMS FOUND" : "ok");
-    return failed ? 1 : 0;
+    const ocam::document::Document doc = ocam::document::Document::open(cli::pathFromUtf8(r.file));
+    return finish(cli::projectRender(doc, args, r.output));
 }
 
-int backplotFile(const std::string& file) {
-    const auto result = ocam::post::backplot(ocam::readFileBytes(std::filesystem::path(file)));
-    const auto stats = ocam::toolpath::computeStats(result.path);
-    for (const auto& w : result.warnings) {
-        ocam::logWarn("{}", w);
+struct EditArgs {
+    std::string file;
+    std::string command;
+    std::string args;
+    std::string batch;
+    std::string output;
+    bool ignoreLock = false;
+};
+
+/// Opens the project, runs one edit or a batch as one change, and saves only when it succeeds.
+int runEdit(const EditArgs& e) {
+    if (e.command.empty() == e.batch.empty()) {
+        throw ocam::Error(ocam::ErrorCode::InvalidArgument,
+                          "edit needs a command or --batch, not both");
     }
-    fmt::print("tools: {}\n", fmt::join(result.toolChanges, ", "));
-    fmt::print("moves: {}, feed length {:.1f} mm, rapid length {:.1f} mm, estimated {:.1f} s\n",
-               stats.moveCount, stats.cutLength, stats.rapidLength, stats.totalTime);
-    const Vec3Print lo{stats.bounds.min};
-    const Vec3Print hi{stats.bounds.max};
-    fmt::print("extent: X {:.3f}..{:.3f}  Y {:.3f}..{:.3f}  Z {:.3f}..{:.3f}\n", lo.v.x(), hi.v.x(),
-               lo.v.y(), hi.v.y(), lo.v.z(), hi.v.z());
-    return 0;
+    if (!e.batch.empty() && !e.args.empty()) {
+        throw ocam::Error(ocam::ErrorCode::InvalidArgument,
+                          "with --batch, the arguments are in the batch");
+    }
+    const std::filesystem::path in = cli::pathFromUtf8(e.file);
+    const std::filesystem::path out = e.output.empty() ? in : cli::pathFromUtf8(e.output);
+    // Not behind the back of an OxCAM window that has it open (ADR-0010 section 3).
+    ocam::document::checkLockForWrite(out, e.ignoreLock);
+    ocam::document::Document doc = ocam::document::Document::open(in);
+    cli::Report report;
+    if (e.batch.empty()) {
+        const ocam::Json args =
+            e.args.empty() ? ocam::Json::object() : ocam::parseJson(e.args, "the arguments");
+        const cmd::CommandInfo* info = cmd::findCommand(e.command);
+        if (info && info->kind == cmd::Kind::Query) {
+            throw cmd::CommandError(ocam::ErrorCode::InvalidArgument, e.command, "",
+                                    fmt::format("{} is a query: run it with 'query'", e.command));
+        }
+        if (info && info->kind == cmd::Kind::DocumentAction) {
+            throw cmd::CommandError(
+                ocam::ErrorCode::InvalidArgument, e.command, "",
+                fmt::format("{} has no meaning across calls: edit saves the project itself",
+                            e.command));
+        }
+        report.json = cmd::run(doc, e.command, args);
+    } else {
+        std::string text;
+        if (e.batch == "-") {
+            text.assign(std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>());
+        } else {
+            std::ifstream file(cli::pathFromUtf8(e.batch), std::ios::binary);
+            if (!file) {
+                throw ocam::Error(ocam::ErrorCode::Io,
+                                  fmt::format("cannot read the batch file {}", e.batch));
+            }
+            text.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        }
+        report.json = cmd::runBatch(doc, ocam::parseJson(text, "the batch"));
+    }
+    // Again just before writing: a window may have opened the project meanwhile, or another
+    // program saved it (an import can take a while).
+    if (out == in && doc.fileChangedOnDisk()) {
+        throw ocam::Error(ocam::ErrorCode::InvalidArgument,
+                          fmt::format("{} changed on disk while it was being edited: run the edit "
+                                      "again",
+                                      cli::utf8(in)));
+    }
+    ocam::document::checkLockForWrite(out, e.ignoreLock);
+    doc.save(out);
+    if (!cli::jsonOutput()) {
+        printJson(report.json);
+        fmt::print("saved {}\n", cli::utf8(out));
+    }
+    return finish(report);
+}
+
+/// Runs a tool-library command on a library file (toollib.new makes it); the file is saved by the
+/// command, only when it succeeds.
+int runToolLibraryEdit(const std::string& file, const std::string& command,
+                       const std::string& argsText) {
+    const ocam::Json args =
+        argsText.empty() ? ocam::Json::object() : ocam::parseJson(argsText, "the arguments");
+    const std::filesystem::path path = cli::pathFromUtf8(file);
+    cli::Report report;
+    report.json = cmd::runLibrary(path, command, args);
+    if (!cli::jsonOutput()) {
+        printJson(report.json);
+        fmt::print("saved {}\n", cli::utf8(path));
+    }
+    return finish(report);
+}
+
+int projectNew(const std::string& file, const std::string& name, const std::string& model,
+               bool ignoreLock) {
+    const std::filesystem::path out = cli::pathFromUtf8(file);
+    ocam::document::checkLockForWrite(out, ignoreLock);
+    ocam::Json args = ocam::Json::object();
+    if (!name.empty()) {
+        args["name"] = name;
+    }
+    if (!model.empty()) {
+        args["model"] = model;
+    }
+    ocam::document::Document doc = cmd::newProject(args);
+    doc.save(out);
+    cli::Report report;
+    report.json = cmd::query(doc, "project.get", ocam::Json::object());
+    report.json["saved"] = cli::utf8(out);
+    if (!cli::jsonOutput()) {
+        fmt::print("{}: new project '{}'", cli::utf8(out), doc.project().name);
+        for (const ocam::Json& m : report.json.at("models")) {
+            fmt::print(", model {}@{}", m.at("ref").get<std::string>(),
+                       m.at("revision").get<std::string>());
+        }
+        fmt::print("\n");
+    }
+    return finish(report);
+}
+
+int runMcpServer(bool attach, const std::string& window) {
+#if defined(_WIN32)
+    // One "\n" per message, not "\r\n".
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    return attach ? cli::runMcpAttached(std::cin, std::cout, window)
+                  : cli::runMcp(std::cin, std::cout);
 }
 
 } // namespace
@@ -472,9 +291,13 @@ int main(int argc, char** argv) {
     CLI::App app{"OxCAM command-line interface", "oxcam-cli"};
     app.set_version_flag("-V,--version", fmt::format("oxcam-cli {}", ocam::kVersionString));
     app.require_subcommand(0, 1);
+    app.fallthrough();
 
     bool verbose = false;
     app.add_flag("-v,--verbose", verbose, "Enable debug logging");
+    bool json = false;
+    CLI::Option* jsonFlag = app.add_flag(
+        "--json", json, "Print one JSON object on stdout instead of text (logs stay on stderr)");
 
     auto* info = app.add_subcommand("info", "Print version and build information");
 
@@ -483,6 +306,15 @@ int main(int argc, char** argv) {
     std::string toolLibraryFile;
     auto* check = toollib->add_subcommand("check", "Validate a tool library and list its tools");
     check->add_option("file", toolLibraryFile, "Tool library (*.ocamtools)")->required();
+    std::string toolLibraryEditFile;
+    std::string toolLibraryCommand;
+    std::string toolLibraryArgs;
+    auto* toollibEdit = toollib->add_subcommand(
+        "edit", "Run a tool-library command on a library file, and save it (see 'commands')");
+    toollibEdit->add_option("file", toolLibraryEditFile, "Tool library (*.ocamtools)")->required();
+    toollibEdit->add_option("command", toolLibraryCommand, "The command, e.g. toollib.add")
+        ->required();
+    toollibEdit->add_option("args", toolLibraryArgs, "Its arguments as a JSON object");
 
     auto* project = app.add_subcommand("project", "Project files");
     project->require_subcommand(1);
@@ -498,7 +330,7 @@ int main(int argc, char** argv) {
     toolpathsCmd->add_option("--json", toolpathJsonDir,
                              "Write each toolpath as JSON into this directory");
 
-    PostArgs postArgs;
+    cli::PostArgs postArgs;
     auto* postCmd = project->add_subcommand("post", "Post process a setup to G-code");
     postCmd->add_option("file", postArgs.file, "Project (*.ocam)")->required();
     postCmd->add_option("--setup", postArgs.setup, "Setup name (default: the first setup)");
@@ -517,7 +349,7 @@ int main(int argc, char** argv) {
     postCmd->add_option("--tolerance", postArgs.tolerance,
                         "Largest deviation --verify accepts, in mm (default 0.0015: 3 decimals)");
 
-    SimulateArgs simArgs;
+    cli::SimulateArgs simArgs;
     auto* simulateCmd =
         project->add_subcommand("simulate", "Simulate a setup's material removal and compare");
     simulateCmd->add_option("file", simArgs.file, "Project (*.ocam)")->required();
@@ -534,38 +366,168 @@ int main(int argc, char** argv) {
     auto* backplotCmd = app.add_subcommand("backplot", "Parse a G-code file and report its motion");
     backplotCmd->add_option("file", backplotPath, "G-code file")->required();
 
-    CLI11_PARSE(app, argc, argv);
+    auto* commandsCmd = app.add_subcommand("commands", "List the commands and their arguments");
+
+    std::string queryFile;
+    std::string queryName;
+    std::string queryArgs;
+    auto* queryCmd = app.add_subcommand("query", "Run a query on a project (see 'commands')");
+    queryCmd->add_option("file", queryFile, "Project (*.ocam)")->required();
+    queryCmd->add_option("query", queryName, "The query, e.g. model.holes")->required();
+    queryCmd->add_option("args", queryArgs, "Its arguments as a JSON object");
+
+    EditArgs editArgs;
+    auto* editCmd = app.add_subcommand(
+        "edit", "Run an edit or a batch of edits on a project, and save it (see 'commands')");
+    editCmd->add_option("file", editArgs.file, "Project (*.ocam)")->required();
+    editCmd->add_option("command", editArgs.command, "The edit, e.g. operation.add");
+    editCmd->add_option("args", editArgs.args, "Its arguments as a JSON object");
+    editCmd->add_option("--batch", editArgs.batch,
+                        "A JSON array of {\"command\", \"args\"}, from a file or - (stdin): "
+                        "one change, all or none");
+    editCmd->add_option("-o,--output", editArgs.output, "Save to this file instead");
+    const char* ignoreLockHelp = "Write even though another OxCAM holds the file's lock (one "
+                                 "that crashed on another computer)";
+    editCmd->add_flag("--ignore-lock", editArgs.ignoreLock, ignoreLockHelp);
+
+    std::string newFile;
+    std::string newName;
+    std::string newModel;
+    auto* newCmd = project->add_subcommand("new", "Make a new project file");
+    newCmd->add_option("file", newFile, "The new project (*.ocam)")->required();
+    newCmd->add_option("--name", newName, "Its name");
+    newCmd->add_option("--model", newModel, "A STEP file to import into it");
+    bool newIgnoreLock = false;
+    newCmd->add_flag("--ignore-lock", newIgnoreLock, ignoreLockHelp);
+
+    RenderArgs renderArgs;
+    auto* renderCmd = app.add_subcommand(
+        "render", "Draw a PNG of a project as the 3D view shows it, without a window");
+    renderCmd->add_option("file", renderArgs.file, "Project (*.ocam)")->required();
+    renderCmd->add_option("-o,--output", renderArgs.output, "The PNG to write")->required();
+    renderCmd->add_option("--setup", renderArgs.setup, "Setup id or name (default: the first)");
+    renderCmd->add_option("--view", renderArgs.view,
+                          "iso (default), top, bottom, front, back, left or right, as the "
+                          "setup's machine stands");
+    renderCmd->add_option("--width", renderArgs.width, "Width in pixels (default 1200)");
+    renderCmd->add_option("--height", renderArgs.height, "Height in pixels (default 800)");
+    renderCmd->add_option("--toolpaths", renderArgs.toolpaths,
+                          "all (default), none, or one operation's id or name");
+    renderCmd->add_flag("--no-part", renderArgs.noPart, "Leave out the part");
+    renderCmd->add_flag("--no-stock", renderArgs.noStock, "Leave out the stock");
+    renderCmd->add_flag("--no-fixtures", renderArgs.noFixtures,
+                        "Leave out fixtures and workholding");
+    renderCmd->add_option("--sim-operation", renderArgs.simOperation,
+                          "Show the simulated stock after this operation (id or name)");
+    renderCmd->add_option("--sim-move", renderArgs.simMove,
+                          "With --sim-operation: after this many of its moves (default: all)");
+    renderCmd->add_flag("--no-tool", renderArgs.noTool, "With --sim-operation: leave out the tool");
+
+    auto* mcpCmd = app.add_subcommand("mcp", "Serve the Model Context Protocol on stdin/stdout");
+    bool mcpAttach = false;
+    std::string mcpWindow;
+    auto* attachFlag = mcpCmd->add_flag(
+        "--attach", mcpAttach,
+        "Act on the project open in OxCAM's window (it must let AI agents connect: Preferences)");
+    mcpCmd
+        ->add_option("--window", mcpWindow,
+                     "With --attach, when several windows are open: the window's project path "
+                     "or process id")
+        ->needs(attachFlag);
+
+    for (CLI::App* sub :
+         {info, toollib, check, toollibEdit, project, projectInfoCmd, toolpathsCmd, postCmd,
+          simulateCmd, backplotCmd, commandsCmd, queryCmd, editCmd, newCmd, renderCmd, mcpCmd}) {
+        sub->fallthrough();
+    }
+
+    // UTF-8 arguments on every platform (paths: cli::pathFromUtf8).
+    argv = app.ensure_utf8(argv);
+    try {
+        app.parse(argc, argv);
+    } catch (const CLI::ParseError& e) {
+        if (e.get_exit_code() == static_cast<int>(CLI::ExitCodes::Success)) {
+            return app.exit(e); // --help, --version
+        }
+        // The program's --json, as parsed (a subcommand's own --json <file> is not it).
+        if (jsonFlag->count() > 0) {
+            printJson(cli::errorEnvelope(cli::kExitRefused,
+                                         ocam::Json{{"code", "Usage"}, {"message", e.what()}}));
+        } else {
+            (void)app.exit(e);
+        }
+        return cli::kExitRefused;
+    }
 
     ocam::setLogLevel(verbose ? ocam::LogLevel::Debug : ocam::LogLevel::Info);
+    cli::setJsonOutput(json);
 
     try {
+        if (mcpCmd->parsed()) {
+            return runMcpServer(mcpAttach, mcpWindow);
+        }
         if (check->parsed()) {
-            return checkToolLibrary(std::filesystem::path(toolLibraryFile));
+            return finish(cli::checkToolLibrary(cli::pathFromUtf8(toolLibraryFile)));
+        }
+        if (toollibEdit->parsed()) {
+            return runToolLibraryEdit(toolLibraryEditFile, toolLibraryCommand, toolLibraryArgs);
         }
         if (postCmd->parsed()) {
-            return projectPost(postArgs);
+            const ocam::document::Document doc =
+                ocam::document::Document::open(cli::pathFromUtf8(postArgs.file));
+            return finish(cli::projectPost(doc, postArgs));
         }
         if (simulateCmd->parsed()) {
-            return projectSimulate(simArgs);
+            const ocam::document::Document doc =
+                ocam::document::Document::open(cli::pathFromUtf8(simArgs.file));
+            return finish(cli::projectSimulate(doc, simArgs));
         }
         if (backplotCmd->parsed()) {
-            return backplotFile(backplotPath);
+            return finish(cli::backplotFile(backplotPath));
         }
         if (toolpathsCmd->parsed()) {
-            return projectToolpaths(std::filesystem::path(toolpathFile), toolpathJsonDir);
+            const ocam::document::Document doc =
+                ocam::document::Document::open(cli::pathFromUtf8(toolpathFile));
+            return finish(cli::projectToolpaths(doc, toolpathJsonDir));
         }
         if (projectInfoCmd->parsed()) {
-            return projectInfo(std::filesystem::path(projectFile));
+            const ocam::document::Document doc =
+                ocam::document::Document::open(cli::pathFromUtf8(projectFile));
+            return finish(cli::projectInfo(doc));
+        }
+        if (commandsCmd->parsed()) {
+            return listCommands();
+        }
+        if (queryCmd->parsed()) {
+            return runQuery(queryFile, queryName, queryArgs);
+        }
+        if (editCmd->parsed()) {
+            return runEdit(editArgs);
+        }
+        if (newCmd->parsed()) {
+            return projectNew(newFile, newName, newModel, newIgnoreLock);
+        }
+        if (renderCmd->parsed()) {
+            return runRender(renderArgs);
         }
         if (info->parsed() || app.get_subcommands().empty()) {
-            printInfo();
+            return finish(cli::info());
         }
     } catch (const ocam::Error& e) {
         ocam::logError("{}: {}", ocam::toString(e.code()), e.what());
-        return 2;
+        // A broken invariant is a bug, not a refusal of what was asked.
+        const int code =
+            e.code() == ocam::ErrorCode::Internal ? cli::kExitInternal : cli::kExitRefused;
+        if (json) {
+            printJson(cli::errorEnvelope(code, cmd::errorJson(e)));
+        }
+        return code;
     } catch (const std::exception& e) {
         ocam::logError("unexpected error: {}", e.what());
-        return 3;
+        if (json) {
+            printJson(cli::errorEnvelope(cli::kExitInternal, cmd::errorJson(e)));
+        }
+        return cli::kExitInternal;
     }
-    return 0;
+    return cli::kExitOk;
 }

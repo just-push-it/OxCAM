@@ -7,12 +7,15 @@
 ocam_add_executable(oxcam-gui-test
     SOURCES
         main.cpp
+        AgentAttachCheck.cpp
+        AgentAttachCheck.hpp
         HolderEditorCheck.cpp
         HolderEditorCheck.hpp
         probes/Probes.cpp
         probes/Probes.hpp
     DEPS
         oxcam_gui_lib)
+target_include_directories(oxcam-gui-test PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
 ocam_add_memory_cap(oxcam-gui-test 0)
 # Runs from bin/ beside oxcam-gui, which copies Qt's platform plugin there.
 add_dependencies(oxcam-gui-test oxcam-gui)
@@ -25,6 +28,19 @@ set_tests_properties(gui.smoke_test PROPERTIES LABELS gui TIMEOUT 120)
 add_test(NAME gui.smoke_test_project
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam)
 set_tests_properties(gui.smoke_test_project PROPERTIES LABELS gui TIMEOUT 120)
+# oxcam-cli render draws what the GUI's 3D view shows (ADR-0010 section 5).
+add_test(NAME gui.render_as_screenshot
+    COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:oxcam-capped-run>
+            -DCLI=$<TARGET_FILE:oxcam-cli> -DPNG_CHECK=$<TARGET_FILE:oxcam-png-check>
+            -DGUI_TEST=$<TARGET_FILE:oxcam-gui-test>
+            -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam -DOPERATION=Pocket
+            -DWORK_DIR=${PROJECT_BINARY_DIR}/render-as-screenshot
+            -DREQUIRED=${OCAM_TESTS_REQUIRE_RENDER}
+            -P ${PROJECT_SOURCE_DIR}/tests/cmake/Render.cmake)
+set_tests_properties(gui.render_as_screenshot PROPERTIES
+    PASS_REGULAR_EXPRESSION "render: checked"
+    SKIP_REGULAR_EXPRESSION "render skipped"
+    LABELS gui TIMEOUT 300)
 add_test(NAME gui.smoke_test_simulation
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_sim.png)
@@ -722,6 +738,21 @@ add_test(NAME gui.smoke_test_workholding_origin
             --smoke-test ${OCAM_FIXTURE_DIR}/vise_origin_project.ocam --select-setup
             --screenshot-window ${PROJECT_BINARY_DIR}/vise_origin_project.png)
 set_tests_properties(gui.smoke_test_workholding_origin PROPERTIES LABELS gui TIMEOUT 120)
+# AI agents attached to the window through oxcam-cli mcp --attach (ADR-0010 section 5).
+add_test(NAME gui.agent_attach
+    COMMAND ${CMAKE_COMMAND} -DGUI_TEST=$<TARGET_FILE:oxcam-gui-test>
+            -DCLI=$<TARGET_FILE:oxcam-cli> -DPROJECT=${OCAM_FIXTURE_DIR}/sample_project.ocam
+            -DWORK_DIR=${PROJECT_BINARY_DIR}/agent-attach
+            -P ${PROJECT_SOURCE_DIR}/tests/cmake/AgentAttach.cmake)
+set_tests_properties(gui.agent_attach PROPERTIES
+    PASS_REGULAR_EXPRESSION "agent attach: checked"
+    LABELS gui TIMEOUT 600)
+# The project's lock file while a window has it open (ADR-0010 section 3).
+add_test(NAME gui.project_lock
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-project_lock
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --lock-test ${PROJECT_BINARY_DIR}/project_lock.ocam)
+set_tests_properties(gui.project_lock PROPERTIES LABELS gui TIMEOUT 120)
 # A model as a setup's stock, then placed against the part on its page (DL-0096).
 add_test(NAME gui.model_stock
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-model_stock

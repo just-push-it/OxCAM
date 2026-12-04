@@ -3,6 +3,7 @@
 //
 // Milling, thread milling and helical boring with a live tool on a lathe (DL-0066).
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "HolesThatFit.hpp"
 #include "TestProject.hpp"
@@ -50,10 +51,11 @@ struct MillTurn {
         return generateToolpath(doc, setup(), setup().operations[k], cancel, progress);
     }
     void machine(const char* id) {
-        doc.modify("machine", [&](Project& p) { p.setups.front().machine = id; });
+        ::ocam::test::edit(doc).modify("machine",
+                                       [&](Project& p) { p.setups.front().machine = id; });
     }
     void axes(std::size_t k, const char* value) {
-        doc.modify("axes", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("axes", [&](Project& p) {
             p.setups.front().operations[k].parameters["live_axes"] = value;
         });
     }
@@ -168,7 +170,8 @@ TEST_CASE("an external thread milled on the turned diameter with a live tool",
     op.parameters = Json{{"side", "external"}, {"major_diameter", kDiameter}};
     op.heights = defaultHeights(op);
     op.heights.bottom = document::testing::belowHoleTop(kLengthOfThread);
-    f.doc.modify("thread", [&](Project& p) { p.setups.front().operations.push_back(op); });
+    ::ocam::test::edit(f.doc).modify(
+        "thread", [&](Project& p) { p.setups.front().operations.push_back(op); });
     const std::size_t k = f.setup().operations.size() - 1;
     selectHolesThatFit(f.doc); // the turned diameter, a boss
     REQUIRE_FALSE(f.setup().operations[k].geometry.empty());
@@ -236,9 +239,9 @@ TEST_CASE("an external thread on a stud across the part, C held still",
     CancelToken cancel;
     NullProgress progress;
     Document doc;
-    const Uuid model = doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / "stud_bar.step",
-                                       cancel, progress);
-    const Uuid setupId = doc.addSetup(model);
+    const Uuid model = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "stud_bar.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(model);
     tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::ThreadMill, 1, 6.0);
     mill.mill.threadPitch = 1.5;
     mill.mill.shankDiameter = 4.0;
@@ -266,7 +269,7 @@ TEST_CASE("an external thread on a stud across the part, C held still",
     op.orientation = ToolOrientation{
         Frame{Vec3(kFlatX, 0.0, kStudZ - kLength), Vec3::UnitY(), Vec3::UnitX()}, 0};
     op.heights = defaultHeights(op);
-    doc.modify("setup", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         Setup* s = p.findSetup(setupId);
         s->machine = "generic-lathe-live-y";
         s->originFrom.reset();
@@ -330,7 +333,7 @@ TEST_CASE("an external thread on a stud across the part, C held still",
     REQUIRE(out.ok());
     MillTurn::matchesBackplot(out);
     // Polar interpolation is for the face only.
-    doc.modify("polar", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("polar", [&](Project& p) {
         p.findSetup(setupId)->operations.front().parameters["live_axes"] = "polar";
     });
     CHECK_THROWS_WITH(generate(), ContainsSubstring("Live tool axes"));
@@ -346,8 +349,9 @@ TEST_CASE("a live tap after milling, which only the simulation can check",
         CHECK(sim.operations[kTap].collisions.empty());
     }
     SECTION("without the drill, the tap reads as going into solid") {
-        f.doc.modify("no drill",
-                     [&](Project& p) { p.setups.front().operations[kTapDrill].enabled = false; });
+        ::ocam::test::edit(f.doc).modify("no drill", [&](Project& p) {
+            p.setups.front().operations[kTapDrill].enabled = false;
+        });
         CHECK_NOTHROW(f.generate(kTap));
         const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, {}, f.cancel, f.progress);
         const auto& op = sim.operations[kTap - 1];
@@ -375,7 +379,7 @@ TEST_CASE("a live tool's milling in the program", "[document][lathe][live][mill]
     }
     SECTION("Y axis with C held: X a diameter, G17, the C on the page") {
         f.axes(kPocket, "y");
-        f.doc.modify("c", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("c", [&](Project& p) {
             p.setups.front().operations[kPocket].parameters["live_c"] = 90.0;
         });
         const auto out = f.post("haas-lathe");
@@ -433,7 +437,7 @@ TEST_CASE("another lathe setup goes on from the milling", "[document][lathe][liv
     MillTurn f;
     const Uuid firstId = f.setup().id;
     const Operation turning = f.setup().operations[kFinish];
-    f.doc.modify("second setup", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("second setup", [&](Project& p) {
         Setup two = p.setups.front();
         two.id = Uuid::generate();
         two.name = "Goes on";
@@ -507,7 +511,7 @@ TEST_CASE("a live tool traces edges on a lathe's face", "[document][lathe][live]
     trace.geometry = ell;
     trace.parameters = Json{{"depth", 0.5}};
     trace.heights = {};
-    f.doc.modify("trace", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("trace", [&](Project& p) {
         auto& ops = p.setups.front().operations;
         ops.insert(ops.begin() + static_cast<std::ptrdiff_t>(kPocket) + 1, trace);
     });
@@ -616,15 +620,17 @@ TEST_CASE("wrapping a pocket around a lathe's diameter", "[document][lathe][live
         CHECK(nearest < 0.1);
     }
     SECTION("the machine without live tooling refuses") {
-        f.doc.modify("m", [&](Project& p) { p.setups.front().machine = "generic-2axis-lathe"; });
+        ::ocam::test::edit(f.doc).modify(
+            "m", [&](Project& p) { p.setups.front().machine = "generic-2axis-lathe"; });
         CHECK_THROWS_WITH(f.generate(), ContainsSubstring("no live tooling"));
     }
     SECTION("a mill with no rotary axis refuses") {
-        f.doc.modify("m", [&](Project& p) { p.setups.front().machine = "generic-3axis-vmc"; });
+        ::ocam::test::edit(f.doc).modify(
+            "m", [&](Project& p) { p.setups.front().machine = "generic-3axis-vmc"; });
         CHECK_THROWS_WITH(f.generate(), ContainsSubstring("no rotary axis"));
     }
     SECTION("a 4th axis takes it with the shaft on its axis, and refuses it across") {
-        f.doc.modify("m", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("m", [&](Project& p) {
             Setup& s = p.setups.front();
             s.machine = "generic-4axis-vmc";
             s.post.reset();
@@ -637,7 +643,7 @@ TEST_CASE("wrapping a pocket around a lathe's diameter", "[document][lathe][live
         };
         // As it is on the lathe, standing on Z with WCS X across it.
         CHECK_THROWS_WITH(slot(), ContainsSubstring("does not go around the WCS X axis"));
-        f.doc.modify("m", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("m", [&](Project& p) {
             Setup& s = p.setups.front();
             s.wcs.origin = Vec3::Zero();
             s.wcs.xAxis = Vec3::UnitZ();

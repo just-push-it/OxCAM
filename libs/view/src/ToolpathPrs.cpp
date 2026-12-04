@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "ToolpathPrs.hpp"
+#include "ocam/view/ToolpathPrs.hpp"
+
+#include "ocam/view/Occt.hpp"
 
 #include <Graphic3d_ArrayOfSegments.hxx>
 #include <Graphic3d_AspectLine3d.hxx>
@@ -9,10 +11,10 @@
 #include <Prs3d_Presentation.hxx>
 #include <map>
 
-namespace ocam::gui {
+namespace ocam::view {
 
 ToolpathPrs::ToolpathPrs(const toolpath::Toolpath& path, const Transform3& wcsToProject,
-                         bool emphasized, const ViewColors& colors)
+                         bool emphasized, const Colors& colors)
     : emphasized_(emphasized), colors_(colors) {
     runs_ = toolpath::sampleRuns(path, 0.01);
     for (auto& run : runs_) {
@@ -48,10 +50,10 @@ void ToolpathPrs::Compute(const occ::handle<PrsMgr_PresentationManager>& /*manag
         const bool rapid = feedClass == toolpath::FeedClass::Rapid;
         occ::handle<Graphic3d_Group> group = prs->NewGroup();
         group->SetPrimitivesAspect(new Graphic3d_AspectLine3d(
-            toQuantity(colors_.forMove(feedClass)), rapid ? Aspect_TOL_DASH : Aspect_TOL_SOLID,
+            quantity(colors_.forMove(feedClass)), rapid ? Aspect_TOL_DASH : Aspect_TOL_SOLID,
             emphasized_ && !rapid ? 2.0 : 1.0));
         group->AddPrimitiveArray(segments);
     }
 }
 
-} // namespace ocam::gui
+} // namespace ocam::view

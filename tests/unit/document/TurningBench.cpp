@@ -5,6 +5,7 @@
 // with
 //   test_document "[turnbench]"
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 
@@ -41,15 +42,15 @@ Uuid shaftSetup(Document& doc, double depthOfCut, double extraBar = 0.0) {
     using namespace fixtures::shaft;
     CancelToken cancel;
     NullProgress progress;
-    const Uuid modelId =
-        doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step", cancel, progress);
-    const Uuid setupId = doc.addSetup(modelId);
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
     tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
     turn.insert.noseRadius = 0.4;
     tooling::Tool part = tooling::makeDefaultTool(tooling::ToolType::PartingInsert, 2);
     part.insert.width = 3.0;
     part.insert.noseRadius = 0.1;
-    doc.modify("lathe setup", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("lathe setup", [&](Project& p) {
         Setup* s = p.findSetup(setupId);
         s->machine = "generic-2axis-lathe";
         s->originFrom.reset();
@@ -95,7 +96,7 @@ TEST_CASE("turning toolpaths per holder", "[.][turnplot]") {
     for (const char* code : {"PCLNR 2525M 12", "PDJNR 2525M 15", "PSSNR 2525M 12"}) {
         Document doc;
         const Uuid setupId = shaftSetup(doc, 1.5);
-        doc.modify("in the holder", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("in the holder", [&](Project& p) {
             Setup* s = p.findSetup(setupId);
             tooling::Holder holder = tooling::makeTurningHolder(*tooling::parseDesignation(code));
             tooling::fitToHolder(p.tools.tools[0], holder);

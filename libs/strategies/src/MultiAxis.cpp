@@ -710,10 +710,7 @@ RotaryPocketParams rotaryPocketParams(const Json& values, const tooling::Tool& t
     p.entry = entry == "helix"    ? EntryKind::Helix
               : entry == "plunge" ? EntryKind::Plunge
                                   : EntryKind::Ramp;
-    p.rampAngle = r.number("ramp_angle");
-    if (!r.isSet("ramp_angle") && preset && preset->rampAngle > 0.0) {
-        p.rampAngle = preset->rampAngle;
-    }
+    p.rampAngle = numberOrPreset(r, "ramp_angle", preset);
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
     return p;

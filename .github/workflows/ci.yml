@@ -44,10 +44,11 @@ jobs:
           - { os: windows-2022, preset: ci-msvc-headless, triplet: x64-windows, python: true }
           - { os: ubuntu-24.04, preset: ci-linux-gcc-headless, triplet: x64-linux, python: true }
           - { os: ubuntu-24.04, preset: ci-linux-clang-headless, triplet: x64-linux }
-          - { os: ubuntu-24.04, preset: ci-linux-clang-asan, triplet: x64-linux }
+          # Render draws here too (under xvfb): ASan sees the whole of a render, OpenGL included.
+          - { os: ubuntu-24.04, preset: ci-linux-clang-asan, triplet: x64-linux, test-wrapper: xvfb-run -a, require-render: true }
           - { os: macos-15, preset: ci-macos-clang-headless, triplet: arm64-osx }
           - { os: windows-2022, preset: ci-msvc-gui, triplet: x64-windows, save-vcpkg: true }
-          - { os: ubuntu-24.04, preset: ci-linux-gcc-gui, triplet: x64-linux, test-wrapper: xvfb-run -a, save-vcpkg: true }
+          - { os: ubuntu-24.04, preset: ci-linux-gcc-gui, triplet: x64-linux, test-wrapper: xvfb-run -a, save-vcpkg: true, python: true, require-render: true }
           - { os: macos-15, preset: ci-macos-clang-gui, triplet: arm64-osx, save-vcpkg: true }
     steps:
       - uses: actions/checkout@v7
@@ -195,6 +196,10 @@ jobs:
           extra="-DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache"
           if [ "${{ matrix.python }}" = "true" ]; then
             extra="$extra -DOCAM_BUILD_PYTHON=ON -DPython_EXECUTABLE=$(python -c 'import sys; print(sys.executable)')"
+          fi
+          # Under xvfb, render must draw: its tests (CLI, MCP, GUI, Python) fail instead of skipping.
+          if [ "${{ matrix.require-render }}" = "true" ]; then
+            extra="$extra -DOCAM_TESTS_REQUIRE_RENDER=ON"
           fi
           cmake --preset ${{ matrix.preset }} $extra
 

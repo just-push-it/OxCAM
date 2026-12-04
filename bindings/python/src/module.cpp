@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Python bindings (nanobind). The surface is deliberately small and data-oriented: documents
-// are opened from files, and results come back as plain Python dicts and lists in the same
-// shapes as OxCAM's JSON formats (toolpaths, NC programs, simulation reports). See
-// docs/design-log/0015.
+// are opened from files or made new, edited and queried through the command layer (ADR-0010:
+// the same commands, arguments and results as the CLI and MCP), and results come back as plain
+// Python dicts and lists in the same shapes as OxCAM's JSON formats (toolpaths, NC programs,
+// simulation reports). See docs/design-log/0015.
 
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Document.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -16,6 +18,7 @@
 #include <ocam/post/Engine.hpp>
 #include <ocam/post/Post.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
+#include <ocam/view/Render.hpp>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
@@ -25,6 +28,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -109,10 +113,116 @@ Json toolJson(const ocam::tooling::Tool& t) {
                 {"thread_pitch", t.mill.threadPitch}};
 }
 
+namespace cmd = ocam::document::commands;
+
+/// Keyword arguments as a command's JSON arguments.
+Json argsOf(const nb::kwargs& kwargs) {
+    Json args = Json::object();
+    for (auto [key, value] : kwargs) {
+        args[nb::cast<std::string>(nb::str(key))] = fromPy(value);
+    }
+    return args;
+}
+
+/// A tool library file (*.ocamtools), edited by the tool-library commands: each edit loads the
+/// file, changes it and saves it back (ADR-0010).
+class PyToolLibrary {
+public:
+    explicit PyToolLibrary(std::string path) : path_(std::move(path)) {}
+
+    nb::object edit(const std::string& command, const nb::kwargs& kwargs) {
+        return toPy(cmd::runLibrary(file(), command, argsOf(kwargs)));
+    }
+    const std::string& path() const { return path_; }
+    /// The file as it is now, in its own form (mm).
+    nb::object data() const { return toPy(ocam::tooling::toJson(load())); }
+    std::string name() const { return load().name; }
+    std::vector<std::string> problems() const { return load().validate(); }
+    std::filesystem::path file() const { return std::filesystem::u8path(path_); }
+
+private:
+    ocam::tooling::ToolLibrary load() const { return ocam::tooling::loadToolLibrary(file()); }
+    std::string path_;
+};
+
 class PyDocument {
 public:
     explicit PyDocument(const std::string& path)
         : doc_(ocam::document::Document::open(std::filesystem::u8path(path))) {}
+    explicit PyDocument(ocam::document::Document doc) : doc_(std::move(doc)) {}
+
+    /// A project edit: one undo step; a refusal (CommandError) changes nothing.
+    nb::object edit(const std::string& command, const nb::kwargs& kwargs) {
+        const cmd::CommandInfo* info = cmd::findCommand(command);
+        if (info && info->kind != cmd::Kind::ProjectEdit) {
+            throw cmd::CommandError(ocam::ErrorCode::InvalidArgument, command, "",
+                                    command + " is not an edit" +
+                                        (info->kind == cmd::Kind::Query
+                                             ? std::string(": use Document.query")
+                                         : info->kind == cmd::Kind::LibraryCommand
+                                             ? std::string(": it is a command of a tool library "
+                                                           "file, run with ToolLibrary(path).edit")
+                                             : std::string(": it is a method of Document")));
+        }
+        return toPy(cmd::run(doc_, command, argsOf(kwargs)));
+    }
+
+    /// Project edits as one undo step, all or none: [{"command": ..., "args": {...}}, ...] or
+    /// [(command, {args}), ...].
+    nb::object batch(nb::handle commands, const std::optional<std::string>& label) {
+        Json list = Json::array();
+        for (nb::handle item : commands) {
+            if (nb::isinstance<nb::tuple>(item) && nb::len(item) == 2) {
+                list.push_back(
+                    Json{{"command", nb::cast<std::string>(item[0])}, {"args", fromPy(item[1])}});
+            } else {
+                list.push_back(fromPy(item));
+            }
+        }
+        return toPy(cmd::runBatch(doc_, list, label.value_or(std::string())));
+    }
+
+    nb::object query(const std::string& name, const nb::kwargs& kwargs) const {
+        return toPy(cmd::query(doc_, name, argsOf(kwargs)));
+    }
+
+    nb::object action(const std::string& name, const Json& args) {
+        return toPy(cmd::runAction(doc_, name, args));
+    }
+
+    nb::object save(const std::optional<std::string>& path, bool ignoreLock, bool overwrite) {
+        Json args = path ? Json{{"path", *path}} : Json::object();
+        if (ignoreLock) {
+            args["ignore_lock"] = true;
+        }
+        if (overwrite) {
+            args["overwrite"] = true;
+        }
+        return action("save", args);
+    }
+
+    /// A PNG of the project (ADR-0010 section 5), with render's arguments; written to path too
+    /// when given.
+    nb::bytes render(const std::optional<std::string>& path, const nb::kwargs& kwargs) const {
+        // Drawn without the GIL: on a snapshot with shapes of its own, which another thread's
+        // edit() cannot change meanwhile.
+        const ocam::document::Document snap = doc_.drawingSnapshot();
+        const auto options = ocam::view::renderOptionsFromJson(snap, argsOf(kwargs));
+        ocam::view::RenderResult result;
+        {
+            nb::gil_scoped_release unlocked;
+            result = ocam::view::render(snap, options);
+        }
+        if (path) {
+            // Whole or not at all, as the CLI writes it.
+            ocam::writeFileAtomic(std::filesystem::u8path(*path),
+                                  std::string_view(reinterpret_cast<const char*>(result.png.data()),
+                                                   result.png.size()));
+        }
+        return nb::bytes(reinterpret_cast<const char*>(result.png.data()), result.png.size());
+    }
+
+    bool modified() const { return doc_.isModified(); }
 
     std::string name() const { return doc_.project().name; }
 
@@ -147,7 +257,10 @@ public:
     }
 
     nb::object toolpaths(const std::optional<std::string>& setupName) const {
-        const auto& setup = findSetup(setupName);
+        // Worked out without the GIL: on a snapshot, which another thread's edit() cannot
+        // change meanwhile.
+        const ocam::document::Document snap = doc_.snapshot();
+        const auto& setup = findSetup(snap, setupName);
         Json out = Json::array();
         {
             nb::gil_scoped_release release;
@@ -160,7 +273,7 @@ public:
                     ocam::CancelToken cancel;
                     ocam::NullProgress progress;
                     const auto tp =
-                        ocam::document::generateToolpath(doc_, setup, op, cancel, progress);
+                        ocam::document::generateToolpath(snap, setup, op, cancel, progress);
                     const auto stats = ocam::toolpath::computeStats(tp);
                     entry["tool_number"] = tp.toolNumber;
                     entry["warnings"] = tp.warnings;
@@ -182,7 +295,10 @@ public:
 
     nb::object simulate(const std::optional<std::string>& setupName, double resolution,
                         double tolerance) const {
-        const auto& setup = findSetup(setupName);
+        // Worked out without the GIL: on a snapshot, which another thread's edit() cannot
+        // change meanwhile.
+        const ocam::document::Document snap = doc_.snapshot();
+        const auto& setup = findSetup(snap, setupName);
         Json report;
         {
             nb::gil_scoped_release release;
@@ -192,7 +308,7 @@ public:
             ocam::CancelToken cancel;
             ocam::NullProgress progress;
             const auto sim =
-                ocam::document::simulateSetup(doc_, setup.id, options, cancel, progress);
+                ocam::document::simulateSetup(snap, setup.id, options, cancel, progress);
             report = {{"setup", setup.name},
                       {"resolution", sim.resolution},
                       {"initial_volume", sim.initialStock.volume()},
@@ -234,10 +350,13 @@ public:
     std::string post(const std::optional<std::string>& setupName,
                      const std::optional<std::string>& postName,
                      const std::optional<std::string>& machinePath, nb::handle options) const {
-        const auto& setup = findSetup(setupName);
+        // Worked out without the GIL: on a snapshot, which another thread's edit() cannot
+        // change meanwhile.
+        const ocam::document::Document snap = doc_.snapshot();
+        const auto& setup = findSetup(snap, setupName);
         const ocam::machine::Machine machine =
             machinePath ? ocam::machine::loadMachine(std::filesystem::u8path(*machinePath))
-                        : ocam::document::machineFor(doc_.project(), setup);
+                        : ocam::document::machineFor(snap.project(), setup);
         const Json optionValues = options.is_none() ? Json::object() : fromPy(options);
         ocam::document::PostOutput out;
         {
@@ -254,18 +373,18 @@ public:
                     ocam::readFileBytes(path), std::string(file.begin(), file.end()), cancel);
             }
             if (!loaded && !postName) {
-                loaded = ocam::document::postFor(doc_.project(), setup, machine);
+                loaded = ocam::document::postFor(snap.project(), setup, machine);
             }
             const ocam::post::PostScript& post =
                 loaded ? *loaded : ocam::post::builtinPost(*postName);
             // The setup's and the machine's option values, with the given program options over
             // them.
-            Json values = ocam::document::postOptionsFor(doc_.project(), setup, machine, post);
+            Json values = ocam::document::postOptionsFor(snap.project(), setup, machine, post);
             for (const auto& [id, value] : optionValues.items()) {
                 values["program"][id] = value;
             }
             out =
-                ocam::document::postSetup(doc_, setup.id, machine, post, cancel, progress, values);
+                ocam::document::postSetup(snap, setup.id, machine, post, cancel, progress, values);
         }
         if (!out.ok()) {
             throw ocam::Error(ocam::ErrorCode::InvalidArgument, out.errors.front());
@@ -275,16 +394,19 @@ public:
 
     nb::object ncProgram(const std::optional<std::string>& setupName, bool cannedCycles,
                          const std::optional<std::string>& machinePath, bool tcp) const {
-        const auto& setup = findSetup(setupName);
+        // Worked out without the GIL: on a snapshot, which another thread's edit() cannot
+        // change meanwhile.
+        const ocam::document::Document snap = doc_.snapshot();
+        const auto& setup = findSetup(snap, setupName);
         const ocam::machine::Machine machine =
             machinePath ? ocam::machine::loadMachine(std::filesystem::u8path(*machinePath))
-                        : ocam::document::machineFor(doc_.project(), setup);
+                        : ocam::document::machineFor(snap.project(), setup);
         ocam::document::LoweredSetup lowered;
         {
             nb::gil_scoped_release release;
             ocam::CancelToken cancel;
             ocam::NullProgress progress;
-            lowered = ocam::document::lowerSetup(doc_, setup.id, machine,
+            lowered = ocam::document::lowerSetup(snap, setup.id, machine,
                                                  ocam::post::LowerOptions{cannedCycles, tcp},
                                                  cancel, progress);
         }
@@ -299,8 +421,9 @@ public:
     }
 
 private:
-    const ocam::document::Setup& findSetup(const std::optional<std::string>& name) const {
-        for (const auto& s : doc_.project().setups) {
+    static const ocam::document::Setup& findSetup(const ocam::document::Document& doc,
+                                                  const std::optional<std::string>& name) {
+        for (const auto& s : doc.project().setups) {
             if (!name || s.name == *name) {
                 return s;
             }
@@ -318,12 +441,88 @@ private:
 NB_MODULE(_oxcam, m) {
     m.doc() = "OxCAM: open-source CAM (GPL-3.0-or-later)";
     m.attr("__version__") = std::string(ocam::kVersionString);
-    nb::exception<ocam::Error>(m, "Error");
+    nb::object error = nb::exception<ocam::Error>(m, "Error");
+    // A refused command: oxcam.CommandError (an oxcam.Error) with .error, the structured error
+    // the CLI and MCP give ({code, command, path, index, message}).
+    // The type lives as long as the module (a handle: nothing to release at exit).
+    const nb::handle commandError =
+        nb::exception<cmd::CommandError>(m, "CommandError", error.ptr()).release();
+    nb::register_exception_translator(
+        [](const std::exception_ptr& p, void* type) {
+            try {
+                std::rethrow_exception(p);
+            } catch (const cmd::CommandError& e) {
+                const nb::handle errorType(static_cast<PyObject*>(type));
+                nb::object value = errorType(nb::str(e.what()));
+                value.attr("error") = toPy(cmd::errorJson(e));
+                PyErr_SetObject(errorType.ptr(), value.ptr());
+            }
+        },
+        commandError.ptr());
+    // No display or OpenGL to render with: oxcam.RenderUnavailable (an oxcam.Error) with .code,
+    // "NoDisplay", "NoOpenGL" or "Unsupported", as the CLI and MCP name it.
+    const nb::handle renderUnavailable =
+        nb::exception<ocam::view::RenderUnavailable>(m, "RenderUnavailable", error.ptr()).release();
+    nb::register_exception_translator(
+        [](const std::exception_ptr& p, void* type) {
+            try {
+                std::rethrow_exception(p);
+            } catch (const ocam::view::RenderUnavailable& e) {
+                const nb::handle errorType(static_cast<PyObject*>(type));
+                nb::object value = errorType(nb::str(e.what()));
+                value.attr("code") = nb::str(e.name().data(), e.name().size());
+                PyErr_SetObject(errorType.ptr(), value.ptr());
+            }
+        },
+        renderUnavailable.ptr());
 
-    nb::class_<PyDocument>(m, "Document", "An OxCAM project (*.ocam), opened read-only.")
+    nb::class_<PyDocument>(m, "Document", "An OxCAM project (*.ocam).")
         .def_static(
             "open", [](const std::string& path) { return new PyDocument(path); }, "path"_a,
             nb::rv_policy::take_ownership, "Opens a project file.")
+        .def_static(
+            "new",
+            [](const std::optional<std::string>& name, const std::optional<std::string>& model) {
+                Json args = Json::object();
+                if (name) {
+                    args["name"] = *name;
+                }
+                if (model) {
+                    args["model"] = *model;
+                }
+                return new PyDocument(cmd::newProject(args));
+            },
+            "name"_a = nb::none(), "model"_a = nb::none(), nb::rv_policy::take_ownership,
+            "A new project, with a STEP file imported when given. Nothing is written until "
+            "save(path).")
+        .def("edit", &PyDocument::edit, "command"_a, "kwargs"_a,
+             "Runs a project edit, e.g. doc.edit('operation.add', setup='Op 1', type='drill'), "
+             "as one undo step, and returns its result. A refusal raises oxcam.CommandError and "
+             "changes nothing. oxcam.commands() lists the edits and their arguments.")
+        .def("batch", &PyDocument::batch, "commands"_a, "label"_a = nb::none(),
+             "Runs project edits as one undo step, all or none: [(command, {args}), ...] or "
+             "[{'command': ..., 'args': {...}}, ...]. Returns {'results': [...]}.")
+        .def("query", &PyDocument::query, "name"_a, "kwargs"_a,
+             "Runs a query, e.g. doc.query('model.holes', setup='Op 1').")
+        .def(
+            "undo", [](PyDocument& d) { return d.action("undo", Json::object()); },
+            "Undoes the last change; returns what it undid.")
+        .def(
+            "redo", [](PyDocument& d) { return d.action("redo", Json::object()); },
+            "Redoes the change last undone.")
+        .def("save", &PyDocument::save, "path"_a = nb::none(), "ignore_lock"_a = false,
+             "overwrite"_a = false,
+             "Writes the project to its file, or to path (which it then is). Refused "
+             "(CommandError) while another OxCAM has the file open, unless ignore_lock, and "
+             "over a file it did not write (another file, or its own saved by another program "
+             "since it was opened), unless overwrite.")
+        .def("render", &PyDocument::render, "path"_a = nb::none(), "kwargs"_a,
+             "A PNG of the project as bytes, written to path too when given: "
+             "doc.render(view='top', width=800, height=600, toolpaths='Pocket', "
+             "simulation={'operation': 'Pocket', 'move': 40}). The arguments are those of "
+             "oxcam-cli render and the MCP render tool. Raises oxcam.RenderUnavailable when "
+             "there is no display or OpenGL to draw with.")
+        .def_prop_ro("modified", &PyDocument::modified, "Changed since it was opened or saved.")
         .def_prop_ro("name", &PyDocument::name)
         .def_prop_ro("setups", &PyDocument::setups, "Setups with their operations.")
         .def_prop_ro("tools", &PyDocument::tools, "The project's tools.")
@@ -340,6 +539,42 @@ NB_MODULE(_oxcam, m) {
              "Multi-axis toolpaths give tool tips with tool centre point control (tcp=True) or "
              "machine positions with inverse-time feeds (tcp=False).");
 
+    nb::class_<PyToolLibrary>(m, "ToolLibrary",
+                              "A tool library file (*.ocamtools), edited by the tool-library "
+                              "commands (toollib.add, toollib.set, toollib.remove).")
+        .def_static(
+            "open",
+            [](const std::string& path) {
+                auto* lib = new PyToolLibrary(path);
+                (void)lib->name(); // read now: a file that cannot be read is refused here
+                return lib;
+            },
+            "path"_a, nb::rv_policy::take_ownership, "Opens a tool library file.")
+        .def_static(
+            "new",
+            [](const std::string& path, const std::optional<std::string>& name) {
+                Json args = Json::object();
+                if (name) {
+                    args["name"] = *name;
+                }
+                (void)cmd::runLibrary(std::filesystem::u8path(path), "toollib.new", args);
+                return new PyToolLibrary(path);
+            },
+            "path"_a, "name"_a = nb::none(), nb::rv_policy::take_ownership,
+            "Makes a tool library file with no tools (refused when the file exists).")
+        .def("edit", &PyToolLibrary::edit, "command"_a, "kwargs"_a,
+             "Runs a tool-library command on the file and saves it, e.g. "
+             "lib.edit('toollib.add', type='flat_end_mill', diameter=6), and returns its result. "
+             "A refusal raises oxcam.CommandError and changes nothing.")
+        .def_prop_ro("path", &PyToolLibrary::path)
+        .def_prop_ro("name", &PyToolLibrary::name)
+        .def_prop_ro("data", &PyToolLibrary::data,
+                     "The library as its file has it: {'name', 'tools', 'holders', ...}.")
+        .def_prop_ro("problems", &PyToolLibrary::problems, "What is wrong with it, if anything.");
+
+    m.def(
+        "commands", [] { return toPy(cmd::catalogJson()); },
+        "The command catalog: every query and edit with its arguments' JSON Schema.");
     m.def(
         "builtin_posts", [] { return ocam::post::builtinPostIds(); },
         "The ids of the built-in posts (for Document.post(post=...)).");

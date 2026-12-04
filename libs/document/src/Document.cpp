@@ -3,6 +3,7 @@
 
 #include "ocam/document/Document.hpp"
 
+#include "ocam/document/Commands.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/MachineImport.hpp"
 #include "ocam/document/ProjectIo.hpp"
@@ -10,6 +11,7 @@
 #include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
 
+#include <ocam/cad/SubShape.hpp>
 #include <ocam/cad/Tessellation.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
@@ -84,7 +86,8 @@ Document::Document(Project project)
 Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
                         ProgressSink& progress) {
     const std::string name = utf8(path.filename());
-    ArchiveContents archive = readArchive(readFileBytes(path), name);
+    const std::string bytes = readFileBytes(path);
+    ArchiveContents archive = readArchive(bytes, name);
 
     Document doc;
     doc.project_ = projectFromJson(parseJson(archive.projectJson, name + "/project.json"),
@@ -136,6 +139,7 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
         }
     }
     doc.path_ = path;
+    doc.stampFile(bytes);
     progress.report(1.0, "Done");
     return doc;
 }
@@ -147,6 +151,10 @@ Document Document::open(const std::filesystem::path& path) {
 }
 
 void Document::save(const std::filesystem::path& path) {
+    if (transaction_) {
+        // A change that fails must leave no file behind (ADR-0010): save after it.
+        throw Error(ErrorCode::InvalidArgument, "save cannot be part of a change: save after it");
+    }
     ArchiveContents archive;
     archive.projectJson = dumpJson(toJson(project_));
     for (const auto& entry : project_.models) {
@@ -195,10 +203,43 @@ void Document::save(const std::filesystem::path& path) {
     if (const Json cache = toolpathCache_->toJson(current); !cache.at("entries").empty()) {
         archive.toolpathCache = cache.dump();
     }
-    writeFileAtomic(path, writeArchive(archive));
+    const std::string bytes = writeArchive(archive);
+    writeFileAtomic(path, bytes);
     path_ = path;
+    stampFile(bytes);
     cleanIndex_ = undoIndex_;
     notify();
+}
+
+void Document::stampFile(std::string_view bytes) {
+    FileStamp stamp;
+    stamp.size = bytes.size();
+    std::error_code ec;
+    stamp.time = std::filesystem::last_write_time(*path_, ec);
+    stamp.sha256 = sha256Hex(bytes);
+    stamp_ = std::move(stamp);
+}
+
+bool Document::fileChangedOnDisk() const {
+    if (!path_ || !stamp_) {
+        return false;
+    }
+    std::error_code ec;
+    if (!std::filesystem::exists(*path_, ec)) {
+        return false;
+    }
+    const std::uintmax_t size = std::filesystem::file_size(*path_, ec);
+    if (!ec && size == stamp_->size) {
+        const auto time = std::filesystem::last_write_time(*path_, ec);
+        if (!ec && time == stamp_->time) {
+            return false; // untouched
+        }
+    }
+    try {
+        return sha256Hex(readFileBytes(*path_)) != stamp_->sha256;
+    } catch (const Error&) {
+        return true; // there, and not readable: not ours to replace
+    }
 }
 
 void Document::modify(const std::string& label, const std::function<void(Project&)>& change) {
@@ -208,17 +249,49 @@ void Document::modify(const std::string& label, const std::function<void(Project
     if (next == project_) {
         return;
     }
+    if (transaction_) {
+        project_ = std::move(next); // recorded and notified when the transaction ends
+        if (transaction_->label.empty()) {
+            transaction_->label = label; // a transaction with no label of its own
+        }
+        return;
+    }
+    Project before = std::move(project_);
+    project_ = std::move(next);
+    record(label, std::move(before));
+}
+
+void Document::transaction(const std::string& label, const std::function<void()>& body) {
+    if (transaction_) {
+        body(); // part of the outer one
+        return;
+    }
+    transaction_ = Transaction{label, project_};
+    try {
+        body();
+    } catch (...) {
+        project_ = std::move(transaction_->before);
+        transaction_.reset();
+        throw;
+    }
+    Transaction done = std::move(*transaction_);
+    transaction_.reset();
+    if (!(done.before == project_)) {
+        record(done.label, std::move(done.before));
+    }
+}
+
+void Document::record(const std::string& label, Project before) {
     history_.resize(undoIndex_); // drop the redo branch
     if (cleanIndex_ > undoIndex_) {
         cleanIndex_ = static_cast<std::size_t>(-1); // the saved state is no longer reachable
     }
-    history_.push_back({label, project_, next});
+    history_.push_back({label, std::move(before), project_});
     if (history_.size() > kMaxHistory) {
         history_.erase(history_.begin());
         cleanIndex_ = cleanIndex_ == 0 ? static_cast<std::size_t>(-1) : cleanIndex_ - 1;
     }
     undoIndex_ = history_.size();
-    project_ = std::move(next);
     notify();
 }
 
@@ -260,6 +333,9 @@ std::string Document::redoLabel() const {
 }
 
 void Document::undo() {
+    if (transaction_) {
+        throw Error(ErrorCode::InvalidArgument, "undo cannot be part of a change: undo after it");
+    }
     if (!canUndo()) {
         return;
     }
@@ -269,6 +345,9 @@ void Document::undo() {
 }
 
 void Document::redo() {
+    if (transaction_) {
+        throw Error(ErrorCode::InvalidArgument, "redo cannot be part of a change: redo after it");
+    }
     if (!canRedo()) {
         return;
     }
@@ -287,6 +366,10 @@ ModelEntry Document::cacheImported(ImportedModel& imported) {
                             std::make_shared<const std::string>(std::move(imported.bytes)));
     models_.try_emplace(imported.sha256, std::move(imported.model));
     return entry;
+}
+
+void Document::keepImported(ImportedModel imported) {
+    (void)cacheImported(imported);
 }
 
 Uuid Document::addImportedModel(ImportedModel imported) {
@@ -346,6 +429,73 @@ void Document::removeModel(const Uuid& modelId) {
     });
 }
 
+void forEachShapeRef(Project& project, const std::function<void(ShapeRef&)>& visit) {
+    const auto optional = [&](std::optional<ShapeRef>& ref) {
+        if (ref) {
+            visit(*ref);
+        }
+    };
+    for (Setup& s : project.setups) {
+        if (s.orientation) {
+            if (s.orientation->first) {
+                optional(s.orientation->first->shape);
+            }
+            if (s.orientation->z) {
+                optional(s.orientation->z->shape);
+            }
+        }
+        if (s.originFrom) {
+            optional(s.originFrom->point);
+        }
+        for (Operation& op : s.operations) {
+            for (ShapeRef& r : op.geometry) {
+                visit(r);
+            }
+            optional(op.startPoint);
+            for (HeightSetting* h : {&op.heights.clearance, &op.heights.retract, &op.heights.feed,
+                                     &op.heights.top, &op.heights.bottom}) {
+                optional(h->shape);
+            }
+        }
+    }
+}
+
+ModelReplacement Document::replaceModel(const Uuid& modelId, ImportedModel imported) {
+    const ModelEntry* entry = project_.findModel(modelId);
+    if (!entry) {
+        throw Error(ErrorCode::InvalidArgument, "no such model");
+    }
+    const std::string name = entry->name;
+    const ModelEntry cached = cacheImported(imported);
+    const cad::Model* model = modelData(cached.sha256);
+    ModelReplacement report;
+    modify("Replace " + name, [&](Project& p) {
+        for (ModelEntry& m : p.models) {
+            if (m.id == modelId) {
+                m.sha256 = cached.sha256;
+                m.sourcePath = cached.sourcePath;
+            }
+        }
+        forEachShapeRef(p, [&](ShapeRef& ref) {
+            if (ref.modelId != modelId) {
+                return;
+            }
+            const auto index = model
+                                   ? cad::matchSubShape(*model, ref.type, ref.signature, ref.index)
+                                   : std::nullopt;
+            if (!index) {
+                report.broken.push_back(ref);
+            } else if (*index != ref.index) {
+                report.moved.push_back({ref.type, ref.index, *index});
+                ref.index = *index;
+            } else {
+                ++report.kept;
+            }
+        });
+    });
+    return report;
+}
+
 Uuid Document::importModel(const std::filesystem::path& path, CancelToken& cancel,
                            ProgressSink& progress) {
     return addImportedModel(importModelFile(path, cancel, progress));
@@ -370,8 +520,8 @@ std::shared_ptr<const std::string> Document::modelFile(const std::string& sha256
     return it == modelBytes_.end() ? nullptr : it->second;
 }
 
-void Document::cacheWorkholding(const WorkholdingPackage& package,
-                                std::map<std::string, cad::Model> models) {
+void Document::keepWorkholdingFiles(const WorkholdingPackage& package,
+                                    std::map<std::string, cad::Model> models) {
     const WorkholdingTemplate& w = package.workholding;
     if (const auto issues = w.validate(); !issues.empty()) {
         throw Error(ErrorCode::InvalidArgument,
@@ -403,8 +553,8 @@ void Document::updateWorkholding(const WorkholdingPackage& package,
         throw Error(ErrorCode::InvalidArgument,
                     fmt::format("workholding '{}' is not in the project", w.name));
     }
-    cacheWorkholding(package, std::move(models));
-    modify("Update workholding " + w.name, [&](Project& p) {
+    keepWorkholdingFiles(package, std::move(models));
+    commands::applyChange(*this, "Update workholding " + w.name, [&](Project& p) {
         for (WorkholdingTemplate& own : p.workholdings) {
             if (own.id == w.id) {
                 own = w;
@@ -445,7 +595,7 @@ void Document::takeWorkholding(const Document& from, const Uuid& setupId) {
             }
         }
     }
-    modify("Set up workholding", [&](Project& p) {
+    commands::applyChange(*this, "Set up workholding", [&](Project& p) {
         for (const WorkholdingTemplate* w : taken) {
             const auto own =
                 std::find_if(p.workholdings.begin(), p.workholdings.end(),
@@ -472,29 +622,9 @@ void Document::useWorkholding(const WorkholdingPackage& package,
             ErrorCode::InvalidArgument,
             fmt::format("jaw set '{}' goes on a chuck: choose the setup's chuck first", w.name));
     }
-    cacheWorkholding(package, std::move(models));
-    modify("Use workholding " + w.name, [&](Project& p) {
-        auto it = std::find_if(p.workholdings.begin(), p.workholdings.end(),
-                               [&](const WorkholdingTemplate& t) { return t.id == w.id; });
-        if (it != p.workholdings.end()) {
-            *it = w;
-        } else {
-            p.workholdings.push_back(w);
-        }
-        Setup& s = *p.findSetup(setupId);
-        SetupWorkholding placement = s.workholding.value_or(SetupWorkholding{});
-        if (w.jawSet) {
-            if (placement.jawSet != w.id) {
-                placement.jawOption.clear(); // another set's ways and steps are its own
-                placement.step.clear();
-            }
-            placement.jawSet = w.id; // on the setup's chuck (DL-0069)
-        } else {
-            placement.templateId = w.id;
-        }
-        s.workholding = placement;
-        removeUnusedWorkholdings(p);
-    });
+    keepWorkholdingFiles(package, std::move(models));
+    commands::applyChange(*this, "Use workholding " + w.name,
+                          [&](Project& p) { useWorkholdingTemplate(p, w, setupId); });
 }
 
 std::optional<WorkholdingPackage> Document::workholdingPackage(const Uuid& templateId) const {
@@ -511,7 +641,7 @@ std::optional<WorkholdingPackage> Document::workholdingPackage(const Uuid& templ
     return out;
 }
 
-void Document::useFitting(const FittingPackage& package) {
+void Document::keepFittingFile(const FittingPackage& package) {
     if (const auto issues = package.fitting.validate(); !issues.empty()) {
         throw Error(ErrorCode::InvalidArgument,
                     fmt::format("fitting '{}': {}", package.fitting.name, issues.front()));
@@ -525,7 +655,11 @@ void Document::useFitting(const FittingPackage& package) {
     if (!models_.contains(package.fitting.sha256)) {
         models_.emplace(package.fitting.sha256, stepModel(package.file, package.fitting.name));
     }
-    modify("Use " + package.fitting.name, [&](Project& p) {
+}
+
+void Document::useFitting(const FittingPackage& package) {
+    keepFittingFile(package);
+    commands::applyChange(*this, "Use " + package.fitting.name, [&](Project& p) {
         auto it = std::find_if(p.fittings.begin(), p.fittings.end(),
                                [&](const LatheFitting& f) { return f.id == package.fitting.id; });
         if (it != p.fittings.end()) {
@@ -534,6 +668,34 @@ void Document::useFitting(const FittingPackage& package) {
             p.fittings.push_back(package.fitting);
         }
     });
+}
+
+void Document::keepMachineFiles(const machine::Machine& machine) {
+    for (const machine::ModelPart& part : machine.model.parts) {
+        if ((part.mesh.empty() && part.step.empty()) || (!part.stepFile && !part.geometry)) {
+            continue; // nothing loaded to keep
+        }
+        const std::string name = machine::partFileName(part);
+        if (!machineFiles_.contains(name)) {
+            machineFiles_.emplace(
+                name, std::make_shared<const std::string>(machine::partFileBytes(part)));
+        }
+    }
+}
+
+std::optional<std::string> Document::machineFile(const std::string& name) const {
+    if (const auto it = machineFiles_.find(name); it != machineFiles_.end()) {
+        return *it->second;
+    }
+    for (const machine::Machine& m : project_.machines) {
+        for (const machine::ModelPart& part : m.model.parts) {
+            if ((!part.mesh.empty() || !part.step.empty()) && (part.stepFile || part.geometry) &&
+                machine::partFileName(part) == name) {
+                return machine::partFileBytes(part);
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<FittingPackage> Document::fittingPackage(const Uuid& id) const {
@@ -655,8 +817,17 @@ Document Document::snapshot() const {
     copy.path_ = path_;
     copy.modelBytes_ = modelBytes_;
     copy.models_ = models_;
+    copy.machineFiles_ = machineFiles_;
     copy.toolpathCache_ = toolpathCache_;
     copy.meshPoints_ = meshPoints_;
+    return copy;
+}
+
+Document Document::drawingSnapshot() const {
+    Document copy = snapshot();
+    for (auto& [sha, model] : copy.models_) {
+        model = model.independentCopy();
+    }
     return copy;
 }
 

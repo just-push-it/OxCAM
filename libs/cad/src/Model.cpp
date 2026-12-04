@@ -8,6 +8,7 @@
 
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
 #include <BRep_Builder.hxx>
@@ -234,6 +235,16 @@ ModelInfo Model::info() const {
 
 const TopoDS_Shape& occtShape(const Model& model) {
     return model.impl().shape;
+}
+
+Model Model::independentCopy() const {
+    if (!impl_) {
+        return {};
+    }
+    // Geometry and triangulation copied (copyGeom, copyMesh); the info cache is the same model's.
+    auto impl = std::make_shared<Impl>(Impl{BRepBuilderAPI_Copy(impl_->shape, true, true).Shape()});
+    impl->info = impl_->info;
+    return Model(std::move(impl));
 }
 
 Model modelFromShape(const TopoDS_Shape& shape) {

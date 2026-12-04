@@ -1,0 +1,5 @@
+Setup 1 (G54)
+  Face top             T1       34 moves     1800.1 mm    94.6 s
+  Pocket               T2      137 moves     1158.6 mm    61.1 s
+  Profile              T1       73 moves     1565.4 mm    84.2 s
+3 of 3 operations generated

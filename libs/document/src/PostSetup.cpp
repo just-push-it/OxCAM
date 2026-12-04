@@ -318,6 +318,16 @@ Json postOptionsFor(const Project& project, const Setup& setup, const machine::M
     return options;
 }
 
+std::string projectPostId(const ProjectPost& post) {
+    Project one;
+    one.posts = {post};
+    try {
+        return projectPosts(one).front().manifest().id;
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
 post::PostScript postFor(const Project& project, const Setup& setup,
                          const machine::Machine& machine) {
     auto inProject = [&](const std::string& id) -> std::optional<post::PostScript> {
@@ -619,6 +629,7 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
             }
             op.options = post.operationOptionValues(values);
         }
+        out.program = lowered.program;
         post::PostResult result = post.run(lowered.program, post.optionValues(program), cancel);
         out.gcode = std::move(result.text);
         out.warnings.insert(out.warnings.end(), std::make_move_iterator(result.warnings.begin()),

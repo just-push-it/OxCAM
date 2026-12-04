@@ -1,0 +1,12 @@
+project: block_pocket
+models: 1
+  block_pocket [0123456789ab] 100.000 x 60.000 x 30.000 mm
+tools: 3
+setups: 1
+  Setup 1 (G54), stock 102.000 x 62.000 x 31.000 mm, 3 operation(s)
+    - Face top [facing]
+    - Pocket [pocket2d]
+    - Profile [contour2d]
+2 problem(s):
+  - tools: tool number 1 is used more than once
+  - setup 'Setup 1': unknown machine 'no-such-machine'

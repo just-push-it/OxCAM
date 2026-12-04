@@ -8,6 +8,7 @@
 #include "UpdateCheck.hpp"
 
 #include <ocam/document/Document.hpp>
+#include <ocam/document/ProjectLock.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
 #include <QMainWindow>
@@ -15,6 +16,7 @@
 #include <array>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -28,6 +30,7 @@ class QTimer;
 
 namespace ocam::gui {
 
+class AgentLink;
 class OcctView;
 class PropertyPanel;
 class SetupPlacementDialog;
@@ -153,6 +156,13 @@ private:
     void checkForUpdatesNow();
     bool updateCheckPending_ = false;
     void deleteSelected();
+    /// Runs an edit of the command layer (ADR-0010) as one undo step labelled `label`; a refusal
+    /// is shown and changes nothing. Returns the command's result, null when refused.
+    Json runCommand(const std::string& label, std::string_view command, const Json& args);
+    /// A change of the project's fields, run as the commands that make it
+    /// (commands::applyChange); a refusal is shown and changes nothing (false).
+    bool changeProject(const std::string& label,
+                       const std::function<void(document::Project&)>& change);
     void showContextMenu(const Selection& selection, const QString& group, const QPoint& pos);
     void renameSelected();
     void duplicateSetup(const Uuid& setupId);
@@ -219,6 +229,14 @@ private:
     bool prepareOnOpen_ = false;
 
     std::unique_ptr<document::Document> doc_;
+    /// part.ocam.lock while the document's file is open here (ADR-0010 section 3): oxcam-cli
+    /// does not edit it behind this window's back.
+    std::unique_ptr<document::ProjectLock> lock_;
+    /// "Also open in another OxCAM", kept in the status bar while it is so (a passing message
+    /// would be replaced by "Opened" at once).
+    QLabel* lockWarning_ = nullptr;
+    /// Holds the lock of the document's file (none for a document not saved yet).
+    void holdLock();
     int listener_ = 0;
     bool refreshPending_ = false;
     std::shared_ptr<CancelToken> loadCancel_;
@@ -234,6 +252,10 @@ private:
     QAction* undo_ = nullptr;
     QAction* redo_ = nullptr;
     QMenu* recentMenu_ = nullptr;
+    /// What AI agents attached to this window act on (ADR-0010 section 5), and their link.
+    class AgentWindow;
+    std::unique_ptr<AgentWindow> agentWindow_;
+    AgentLink* agentLink_ = nullptr;
     /// Toolpaths shown in the view: 0 = every operation of the setup, 1 = the selected
     /// operation only, 2 = none.
     int toolpathMode_ = 0;

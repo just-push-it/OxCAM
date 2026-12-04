@@ -3,6 +3,8 @@
 
 #include "Probes.hpp"
 
+#include "AgentLink.hpp"
+#include "DocumentProbe.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibraryDialog.hpp"
 #include "MachinePartsImportDialog.hpp"
@@ -28,11 +30,16 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QEventLoop>
 #include <QFile>
 #include <QGroupBox>
 #include <QLabel>
 #include <QListWidget>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QMessageBox>
 #include <QPainter>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
@@ -41,6 +48,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <algorithm>
 #include <cmath>
@@ -93,6 +101,82 @@ void setLibraryFolder(const QString& key, const QString& folder) {
     } else {
         settings.setValue(key, folder);
     }
+}
+
+// -- AgentLink --------------------------------------------------------------------------------
+
+QMessageBox* AgentLinkProbe::question() const {
+    return l_.question_ && l_.question_->isVisible() ? l_.question_.data() : nullptr;
+}
+
+void AgentLinkProbe::answer(bool allow) {
+    QMessageBox* box = question();
+    if (!box) {
+        return;
+    }
+    for (QAbstractButton* button : box->buttons()) {
+        const auto role = box->buttonRole(button);
+        if ((allow && role == QMessageBox::AcceptRole) ||
+            (!allow && role == QMessageBox::RejectRole)) {
+            button->click();
+            return;
+        }
+    }
+}
+
+int AgentLinkProbe::connected() const {
+    return static_cast<int>(l_.sessions_.size());
+}
+
+int AgentLinkProbe::closing() const {
+    return static_cast<int>(l_.closing_.size());
+}
+
+bool AgentLinkProbe::listening() const {
+    return l_.server_ && l_.server_->isListening();
+}
+
+bool AgentLinkProbe::indicatorShown() const {
+    return !l_.indicator_->isHidden();
+}
+
+QString AgentLinkProbe::indicatorText() const {
+    return l_.indicatorText_->text();
+}
+
+void AgentLinkProbe::clickDisconnect() {
+    l_.disconnect_->click();
+}
+
+QString AgentLinkProbe::questionText() const {
+    QMessageBox* box = question();
+    return box ? box->text() + QLatin1Char('\n') + box->informativeText() : QString();
+}
+
+bool AgentLinkProbe::defaultIsDontAllow() const {
+    QMessageBox* box = question();
+    return box && box->defaultButton() &&
+           box->buttonRole(box->defaultButton()) == QMessageBox::RejectRole;
+}
+
+bool AgentLinkProbe::escapeIsDontAllow() const {
+    QMessageBox* box = question();
+    auto* escape = box ? qobject_cast<QAbstractButton*>(box->escapeButton()) : nullptr;
+    return escape && box->buttonRole(escape) == QMessageBox::RejectRole;
+}
+
+void AgentLinkProbe::setPromptWait(int ms) {
+    l_.promptWaitMs_ = ms;
+}
+
+qintptr AgentLinkProbe::firstConnection() const {
+    return l_.sessions_.empty() || !l_.sessions_.front()->socket
+               ? qintptr{-1}
+               : l_.sessions_.front()->socket->socketDescriptor();
+}
+
+std::string AgentLinkProbe::endpointName() const {
+    return l_.name_;
 }
 
 // -- OcctView ---------------------------------------------------------------------------------
@@ -169,16 +253,19 @@ int OcctViewProbe::hoverAt(const QPoint& position) {
 }
 
 bool OcctViewProbe::simulationShown() const {
-    return v_.simActive_;
+    return v_.simulating_;
 }
 
 bool OcctViewProbe::showsModel(const Uuid& id) const {
-    return v_.shown_.contains(id);
+    return v_.scene_ && v_.scene_->models().contains(id);
 }
 
 bool OcctViewProbe::showsAsStock(const Uuid& id) const {
-    const auto it = v_.shown_.find(id);
-    return it != v_.shown_.end() && it->second.stock;
+    if (!v_.scene_) {
+        return false;
+    }
+    const auto it = v_.scene_->models().find(id);
+    return it != v_.scene_->models().end() && it->second.stock;
 }
 
 // -- MainWindow -------------------------------------------------------------------------------
@@ -238,13 +325,49 @@ void MainWindowProbe::selectModel(const Uuid& id) {
     w_.tree_->select({Selection::Kind::Model, id});
 }
 
-Uuid MainWindowProbe::importModel(const QString& path) {
-    CancelToken cancel;
-    NullProgress progress;
-    const Uuid id = w_.doc_->addImportedModel(
-        document::importModelFile(std::filesystem::path(path.toStdU16String()), cancel, progress));
-    w_.refresh();
-    return id;
+bool MainWindowProbe::importInBackground(const QString& path) {
+    QEventLoop loop;
+    bool done = false;
+    const QMetaObject::Connection finished =
+        QObject::connect(&w_, &MainWindow::loadFinished, &loop, [&](bool success) {
+            done = success;
+            loop.quit();
+        });
+    QTimer::singleShot(120000, &loop, &QEventLoop::quit);
+    w_.importStep(path);
+    loop.exec();
+    QObject::disconnect(finished);
+    return done;
+}
+
+bool MainWindowProbe::holdsLock() const {
+    return w_.lock_ && w_.lock_->held();
+}
+
+AgentLink& MainWindowProbe::agentLink() const {
+    return *w_.agentLink_;
+}
+
+void MainWindowProbe::setSimulationMode(bool on) {
+    w_.setSimulationMode(on);
+}
+
+void MainWindowProbe::renameFirstOperation(const std::string& name) {
+    ::ocam::test::edit(*w_.doc_).modify("Rename operation", [&](document::Project& p) {
+        p.setups.front().operations.front().name = name;
+    });
+}
+
+void MainWindowProbe::undo() {
+    w_.undo_->trigger();
+}
+
+void MainWindowProbe::redo() {
+    w_.redo_->trigger();
+}
+
+void MainWindowProbe::newDocument() {
+    w_.setDocument(w_.newDocument());
 }
 
 SetupPlacementDialog* MainWindowProbe::placeOnMachine(std::optional<Uuid> setupId) {

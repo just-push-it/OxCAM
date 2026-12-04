@@ -302,6 +302,13 @@ WorkholdingDatum datumFromJson(const Json& j);
 /// Drops the templates no setup uses.
 void removeUnusedWorkholdings(Project& project);
 
+/// Puts `workholding` into the project (replacing the project's copy of the same id) and places
+/// it in the setup, keeping the setup's jaw and placement settings: a jaw set goes on the setup's
+/// chuck (DL-0069), with no jaw option or step of another set. Templates no setup uses any more
+/// are dropped. The setup must exist.
+void useWorkholdingTemplate(Project& project, const WorkholdingTemplate& workholding,
+                            const Uuid& setupId);
+
 // -- Setting up common workholding by its type (the editor's setup wizard) ---------------------
 
 /// The common kinds of workholding the setup wizard knows. Others are set up by hand (members,

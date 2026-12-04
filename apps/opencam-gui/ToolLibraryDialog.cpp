@@ -10,6 +10,7 @@
 #include "Units.hpp"
 
 #include <ocam/cad/Model.hpp>
+#include <ocam/document/Commands.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 
@@ -1313,8 +1314,32 @@ bool ToolLibraryDialog::saveFile(bool askForPath) {
         if (libraryName_) {
             lib_.name = libraryName_->text().trimmed().toStdString();
         }
-        tooling::saveToolLibrary(lib_, *target);
-        saved_ = lib_;
+        // As the tool-library commands that make it (ADR-0010); the window then holds what the
+        // file does. Saved as another file that is there (the file dialog asked to replace
+        // it), this window's library replaces it, its id and all.
+        const bool same = target == file_;
+        const bool replace = !same && std::filesystem::exists(*target);
+        tooling::ToolLibrary written;
+        try {
+            // The file is compared with what was opened as it is read to be written.
+            written = document::commands::saveLibraryChange(*target, lib_, same ? &saved_ : nullptr,
+                                                            replace);
+        } catch (const document::commands::LibraryFileChanged&) {
+            // Another program or an AI agent changed it since it was opened here: saving would
+            // drop that change, so the user decides.
+            const auto answer = QMessageBox::question(
+                this, tr("Save tool library"),
+                tr("%1 was changed since it was opened here (by another program or an AI agent). "
+                   "Save this window's library over it?")
+                    .arg(QString::fromStdU16String(target->filename().u16string())),
+                QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel);
+            if (answer != QMessageBox::Save) {
+                return false;
+            }
+            written = document::commands::saveLibraryChange(*target, lib_);
+        }
+        lib_ = written;
+        saved_ = written;
         setFile(target);
         return true;
     } catch (const Error& e) {

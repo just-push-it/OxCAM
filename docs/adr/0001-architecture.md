@@ -30,11 +30,13 @@ a CLI and, later, from Python.
 
 ```
 foundation -> geom2d, geom3d -> tooling -> toolpath -> strategies, machine -> sim, post
-           -> document -> apps (cli, gui), bindings
+           -> document -> view -> apps (cli, gui), bindings
 ```
 
-- OpenCASCADE is linked only by `cad`. Toolpath strategies take neutral inputs: 2D regions,
-  depth ranges, hole lists and meshes.
+- Among the libraries under `libs/`, OpenCASCADE is linked only by `cad`, and its visualisation
+  toolkits also by `view` (the 3D scene, ADR-0010). The GUI (`apps/opencam-gui`) links them
+  directly too, for its viewer. Toolpath strategies take neutral inputs: 2D regions, depth ranges, hole
+  lists and meshes.
 - Qt is linked only by `apps/opencam-gui`.
 
 **Pipeline.** Each operation runs through these stages:

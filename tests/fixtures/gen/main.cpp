@@ -4,6 +4,7 @@
 // Generates the STEP fixtures used by the tests: oxcam-fixture-gen <output-dir>
 // Geometry is defined in FixtureSpecs.hpp.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "ViseTemplate.hpp"
 
@@ -842,8 +843,9 @@ int main(int argc, char** argv) {
         document::Document doc;
         CancelToken cancel;
         NullProgress progress;
-        const Uuid model = doc.importModel(out / "block_pocket.step", cancel, progress);
-        const Uuid setup = doc.addSetup(model);
+        const Uuid model =
+            ::ocam::test::edit(doc).importModel(out / "block_pocket.step", cancel, progress);
+        const Uuid setup = ::ocam::test::edit(doc).addSetup(model);
         const cad::Model& blockModel = *doc.model(model);
         auto faceAt = [&](double height) {
             document::ShapeRef ref;
@@ -855,7 +857,7 @@ int main(int argc, char** argv) {
             }
             return ref;
         };
-        doc.modify("Add tooling", [&](document::Project& p) {
+        ::ocam::test::edit(doc).modify("Add tooling", [&](document::Project& p) {
             tooling::Tool mill = withPreset(tooling::makeFlatEndMill(1, 10.0, 22.0, 72.0));
             tooling::Tool small = withPreset(tooling::makeFlatEndMill(2, 6.0, 15.0, 57.0));
             auto op = [&](const char* name, const char* type, const tooling::Tool& tool,
@@ -883,12 +885,24 @@ int main(int argc, char** argv) {
         saveFixture(doc, out / "sample_project.ocam");
         std::printf("wrote %s\n", (out / "sample_project.ocam").string().c_str());
 
+        // The sample with problems (ADR-0010's tests): a tool number used twice, and a setup on a
+        // machine the project does not have.
+        ::ocam::test::edit(doc).modify("problems", [&](document::Project& p) {
+            tooling::Tool twin = p.tools.tools.front();
+            twin.id = Uuid::generate();
+            p.tools.tools.push_back(twin);
+            p.setups.front().machine = "no-such-machine";
+        });
+        saveFixture(doc, out / "problems_project.ocam");
+        std::printf("wrote %s\n", (out / "problems_project.ocam").string().c_str());
+
         // The block faced, then 2D traces (DL-0088) along two top edges meeting at a corner (an
         // open chain) and beside the pocket's mouth (a closed one, outside it).
         {
             document::Document traced;
-            const Uuid block = traced.importModel(out / "block_pocket.step", cancel, progress);
-            const Uuid tracedSetup = traced.addSetup(block);
+            const Uuid block =
+                ::ocam::test::edit(traced).importModel(out / "block_pocket.step", cancel, progress);
+            const Uuid tracedSetup = ::ocam::test::edit(traced).addSetup(block);
             const cad::Model& m = *traced.model(block);
             using namespace block_pocket;
             std::vector<document::ShapeRef> corner;
@@ -908,7 +922,7 @@ int main(int argc, char** argv) {
                     mouth.push_back(ref);
                 }
             }
-            traced.modify("Add tooling", [&](document::Project& p) {
+            ::ocam::test::edit(traced).modify("Add tooling", [&](document::Project& p) {
                 tooling::Tool mill = withPreset(tooling::makeFlatEndMill(1, 10.0, 22.0, 72.0));
                 tooling::Tool ball = withPreset(tooling::makeBallEndMill(2, 6.0, 15.0, 57.0));
                 auto op = [&](const char* name, const char* type, const tooling::Tool& tool,
@@ -942,12 +956,13 @@ int main(int argc, char** argv) {
         // The block held in vise jaws: the profile keeps clear of the jaws, the tool sits in a
         // collet chuck.
         document::Document held;
-        const Uuid heldModel = held.importModel(out / "block_pocket.step", cancel, progress);
-        const Uuid heldSetup = held.addSetup(heldModel);
-        held.addImportedFixture(document::importModelFile(out / "vise_jaws.step", cancel, progress),
-                                heldSetup);
+        const Uuid heldModel =
+            ::ocam::test::edit(held).importModel(out / "block_pocket.step", cancel, progress);
+        const Uuid heldSetup = ::ocam::test::edit(held).addSetup(heldModel);
+        ::ocam::test::edit(held).addImportedFixture(
+            document::importModelFile(out / "vise_jaws.step", cancel, progress), heldSetup);
         const cad::Model& heldBlock = *held.model(heldModel);
-        held.modify("Add tooling", [&](document::Project& p) {
+        ::ocam::test::edit(held).modify("Add tooling", [&](document::Project& p) {
             using namespace block_pocket;
             p.name = "block in a vise";
             tooling::HolderDimensions chuck;
@@ -1205,12 +1220,13 @@ int main(int argc, char** argv) {
 
         // block_pocket's stock in the vise, the jaws closed on its width (WCS Y).
         document::Document inVise;
-        const Uuid viseModel = inVise.importModel(out / "block_pocket.step", cancel, progress);
-        const Uuid viseSetup = inVise.addSetup(viseModel);
+        const Uuid viseModel =
+            ::ocam::test::edit(inVise).importModel(out / "block_pocket.step", cancel, progress);
+        const Uuid viseSetup = ::ocam::test::edit(inVise).addSetup(viseModel);
         inVise.useWorkholding(vise, document::importWorkholdingBodies(vise, cancel, progress),
                               viseSetup);
         const cad::Model& viseBlock = *inVise.model(viseModel);
-        inVise.modify("Add tooling", [&](document::Project& p) {
+        ::ocam::test::edit(inVise).modify("Add tooling", [&](document::Project& p) {
             p.name = "block in a vise template";
             document::Setup& s = *p.findSetup(viseSetup);
             s.workholding->rotation = 90;
@@ -1242,7 +1258,7 @@ int main(int argc, char** argv) {
         saveFixture(inVise, out / "vise_project.ocam");
         std::printf("wrote %s\n", (out / "vise_project.ocam").string().c_str());
         // The same, its WCS origin at the bottom centre of the vise (a zero-point plate's WCS).
-        inVise.modify("WCS origin on the vise", [&](document::Project& p) {
+        ::ocam::test::edit(inVise).modify("WCS origin on the vise", [&](document::Project& p) {
             document::WcsOrigin o;
             o.from = document::OriginFrom::FixtureBox;
             o.box = {1, 1, 0};
@@ -1253,9 +1269,10 @@ int main(int argc, char** argv) {
 
         // A 3D project on the dome: roughing, rest roughing, parallel and waterline finishing.
         document::Document dome;
-        const Uuid domeModel = dome.importModel(out / "dome.step", cancel, progress);
-        const Uuid domeSetup = dome.addSetup(domeModel);
-        dome.modify("Add 3D operations", [&](document::Project& p) {
+        const Uuid domeModel =
+            ::ocam::test::edit(dome).importModel(out / "dome.step", cancel, progress);
+        const Uuid domeSetup = ::ocam::test::edit(dome).addSetup(domeModel);
+        ::ocam::test::edit(dome).modify("Add 3D operations", [&](document::Project& p) {
             p.name = "dome";
             const tooling::Tool rougher = withPreset(tooling::makeFlatEndMill(1, 12.0, 40.0, 90.0));
             const tooling::Tool rester = withPreset(tooling::makeFlatEndMill(2, 6.0, 40.0, 90.0));
@@ -1288,9 +1305,10 @@ int main(int argc, char** argv) {
         // An external thread milled on the boss plate's boss, after a pocket clears around it
         // (DL-0081).
         document::Document bossThread;
-        const Uuid bossModel = bossThread.importModel(out / "boss_plate.step", cancel, progress);
-        const Uuid bossSetup = bossThread.addSetup(bossModel);
-        bossThread.modify("Add the operations", [&](document::Project& p) {
+        const Uuid bossModel =
+            ::ocam::test::edit(bossThread).importModel(out / "boss_plate.step", cancel, progress);
+        const Uuid bossSetup = ::ocam::test::edit(bossThread).addSetup(bossModel);
+        ::ocam::test::edit(bossThread).modify("Add the operations", [&](document::Project& p) {
             using namespace boss_plate;
             p.name = "boss thread";
             const cad::Model& bossCad = *bossThread.model(bossModel);
@@ -1334,9 +1352,10 @@ int main(int argc, char** argv) {
         // The hole plate drilled, tapped and bored, and its top contoured, posted with the
         // Haas-style post (its smoothing options are not for the hole operations).
         document::Document holes;
-        const Uuid holesModel = holes.importModel(out / "hole_plate.step", cancel, progress);
-        const Uuid holesSetup = holes.addSetup(holesModel);
-        holes.modify("Add the operations", [&](document::Project& p) {
+        const Uuid holesModel =
+            ::ocam::test::edit(holes).importModel(out / "hole_plate.step", cancel, progress);
+        const Uuid holesSetup = ::ocam::test::edit(holes).addSetup(holesModel);
+        ::ocam::test::edit(holes).modify("Add the operations", [&](document::Project& p) {
             using namespace hole_plate;
             p.name = "holes";
             p.findSetup(holesSetup)->post = document::PostChoice{"haas-classic-mill", false};
@@ -1383,9 +1402,9 @@ int main(int argc, char** argv) {
         auto finishing = [&](const char* step, const char* name, const char* file,
                              const std::function<void(document::Project&, const Uuid&)>& add) {
             document::Document d;
-            const Uuid imported = d.importModel(out / step, cancel, progress);
-            const Uuid setupId = d.addSetup(imported);
-            d.modify("Add 3D operations", [&](document::Project& p) {
+            const Uuid imported = ::ocam::test::edit(d).importModel(out / step, cancel, progress);
+            const Uuid setupId = ::ocam::test::edit(d).addSetup(imported);
+            ::ocam::test::edit(d).modify("Add 3D operations", [&](document::Project& p) {
                 p.name = name;
                 add(p, setupId);
             });
@@ -1438,9 +1457,10 @@ int main(int argc, char** argv) {
                 p.tools.tools = {rougher, big, small};
             });
 
-        const Uuid boredModel = boredLathe.importModel(out / "bored.step", cancel, progress);
-        const Uuid boredSetup = boredLathe.addSetup(boredModel);
-        boredLathe.modify("Add the operations", [&](document::Project& p) {
+        const Uuid boredModel =
+            ::ocam::test::edit(boredLathe).importModel(out / "bored.step", cancel, progress);
+        const Uuid boredSetup = ::ocam::test::edit(boredLathe).addSetup(boredModel);
+        ::ocam::test::edit(boredLathe).modify("Add the operations", [&](document::Project& p) {
             p.name = "bored from solid";
             document::Setup& s = *p.findSetup(boredSetup);
             s.name = "Lathe";
@@ -1492,7 +1512,7 @@ int main(int argc, char** argv) {
         std::printf("wrote %s\n", (out / "bored_project.ocam").string().c_str());
 
         // The same part with its tools in holders: a shank outside, a bar in the bore.
-        boredLathe.modify("Add the holders", [&](document::Project& p) {
+        ::ocam::test::edit(boredLathe).modify("Add the holders", [&](document::Project& p) {
             const tooling::Holder shank =
                 tooling::makeTurningHolder(*tooling::parseDesignation("PCLNR 2525M 12"));
             const tooling::Holder bar =
@@ -1508,9 +1528,10 @@ int main(int argc, char** argv) {
 
         // A shaft with holes only a live tool can drill, on a lathe with live tooling and Y.
         document::Document liveLathe;
-        const Uuid liveModel = liveLathe.importModel(out / "live.step", cancel, progress);
-        const Uuid liveSetup = liveLathe.addSetup(liveModel);
-        liveLathe.modify("Add the operations", [&](document::Project& p) {
+        const Uuid liveModel =
+            ::ocam::test::edit(liveLathe).importModel(out / "live.step", cancel, progress);
+        const Uuid liveSetup = ::ocam::test::edit(liveLathe).addSetup(liveModel);
+        ::ocam::test::edit(liveLathe).modify("Add the operations", [&](document::Project& p) {
             p.name = "live tooling";
             document::Setup& s = *p.findSetup(liveSetup);
             s.name = "Lathe";
@@ -1572,8 +1593,9 @@ int main(int argc, char** argv) {
 
         // A bar turned and then milled by live tools, on a lathe with live tooling and Y.
         document::Document millTurn;
-        const Uuid millTurnModel = millTurn.importModel(out / "millturn.step", cancel, progress);
-        const Uuid millTurnSetup = millTurn.addSetup(millTurnModel);
+        const Uuid millTurnModel =
+            ::ocam::test::edit(millTurn).importModel(out / "millturn.step", cancel, progress);
+        const Uuid millTurnSetup = ::ocam::test::edit(millTurn).addSetup(millTurnModel);
         const cad::Model& millTurnPart = *millTurn.model(millTurnModel);
         const auto floorAt = [&](double height) {
             document::ShapeRef ref;
@@ -1585,7 +1607,7 @@ int main(int argc, char** argv) {
             }
             return ref;
         };
-        millTurn.modify("Add the operations", [&](document::Project& p) {
+        ::ocam::test::edit(millTurn).modify("Add the operations", [&](document::Project& p) {
             using namespace millturn;
             p.name = "mill turn";
             document::Setup& s = *p.findSetup(millTurnSetup);
@@ -1674,9 +1696,10 @@ int main(int argc, char** argv) {
 
         // A shaft turned, then a slot wrapped around its big diameter by cylindrical interpolation.
         document::Document wrappedDoc;
-        const Uuid wrappedModel = wrappedDoc.importModel(out / "wrapped.step", cancel, progress);
-        const Uuid wrappedSetup = wrappedDoc.addSetup(wrappedModel);
-        wrappedDoc.modify("Add the operations", [&](document::Project& p) {
+        const Uuid wrappedModel =
+            ::ocam::test::edit(wrappedDoc).importModel(out / "wrapped.step", cancel, progress);
+        const Uuid wrappedSetup = ::ocam::test::edit(wrappedDoc).addSetup(wrappedModel);
+        ::ocam::test::edit(wrappedDoc).modify("Add the operations", [&](document::Project& p) {
             using namespace wrapped;
             p.name = "wrapped";
             document::Setup& s = *p.findSetup(wrappedSetup);
@@ -1720,9 +1743,10 @@ int main(int argc, char** argv) {
 
         // A spool roughed across Z, then each side of its flange with a Z range and a flip.
         document::Document ranged;
-        const Uuid rangedModel = ranged.importModel(out / "spool.step", cancel, progress);
-        const Uuid rangedSetup = ranged.addSetup(rangedModel);
-        ranged.modify("Add the operations", [&](document::Project& p) {
+        const Uuid rangedModel =
+            ::ocam::test::edit(ranged).importModel(out / "spool.step", cancel, progress);
+        const Uuid rangedSetup = ::ocam::test::edit(ranged).addSetup(rangedModel);
+        ::ocam::test::edit(ranged).modify("Add the operations", [&](document::Project& p) {
             using namespace spool;
             p.name = "Z ranges";
             document::Setup& s = *p.findSetup(rangedSetup);
@@ -1769,9 +1793,10 @@ int main(int argc, char** argv) {
         // A spool with both ends turned towards the flange: the near one towards the chuck, the
         // far one away from it, with a left-hand tool from behind.
         document::Document backTurn;
-        const Uuid backModel = backTurn.importModel(out / "spool.step", cancel, progress);
-        const Uuid backSetup = backTurn.addSetup(backModel);
-        backTurn.modify("Add the operations", [&](document::Project& p) {
+        const Uuid backModel =
+            ::ocam::test::edit(backTurn).importModel(out / "spool.step", cancel, progress);
+        const Uuid backSetup = ::ocam::test::edit(backTurn).addSetup(backModel);
+        ::ocam::test::edit(backTurn).modify("Add the operations", [&](document::Project& p) {
             using namespace spool;
             p.name = "back turning";
             document::Setup& s = *p.findSetup(backSetup);
@@ -1823,9 +1848,10 @@ int main(int argc, char** argv) {
 
         // A taper finished with the nose compensated in the computer, then by the control.
         document::Document nose;
-        const Uuid noseModel = nose.importModel(out / "tapered.step", cancel, progress);
-        const Uuid noseSetup = nose.addSetup(noseModel);
-        nose.modify("Add the operations", [&](document::Project& p) {
+        const Uuid noseModel =
+            ::ocam::test::edit(nose).importModel(out / "tapered.step", cancel, progress);
+        const Uuid noseSetup = ::ocam::test::edit(nose).addSetup(noseModel);
+        ::ocam::test::edit(nose).modify("Add the operations", [&](document::Project& p) {
             using namespace tapered;
             p.name = "nose compensation";
             document::Setup& s = *p.findSetup(noseSetup);
@@ -1866,10 +1892,11 @@ int main(int argc, char** argv) {
 
         // A shaft faced and centre drilled in one setup, then turned on a tailstock centre.
         document::Document centres;
-        const Uuid centresModel = centres.importModel(out / "shaft.step", cancel, progress);
-        const Uuid firstOp = centres.addSetup(centresModel);
-        const Uuid betweenCentres = centres.addSetup(centresModel);
-        centres.modify("Add the operations", [&](document::Project& p) {
+        const Uuid centresModel =
+            ::ocam::test::edit(centres).importModel(out / "shaft.step", cancel, progress);
+        const Uuid firstOp = ::ocam::test::edit(centres).addSetup(centresModel);
+        const Uuid betweenCentres = ::ocam::test::edit(centres).addSetup(centresModel);
+        ::ocam::test::edit(centres).modify("Add the operations", [&](document::Project& p) {
             using namespace shaft;
             p.name = "on a tailstock";
             tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
@@ -1933,9 +1960,10 @@ int main(int argc, char** argv) {
 
         // Grooves of each kind on a part turned from tube.
         document::Document grooves;
-        const Uuid groovedModel = grooves.importModel(out / "grooved.step", cancel, progress);
-        const Uuid grooveSetup = grooves.addSetup(groovedModel);
-        grooves.modify("Add the operations", [&](document::Project& p) {
+        const Uuid groovedModel =
+            ::ocam::test::edit(grooves).importModel(out / "grooved.step", cancel, progress);
+        const Uuid grooveSetup = ::ocam::test::edit(grooves).addSetup(groovedModel);
+        ::ocam::test::edit(grooves).modify("Add the operations", [&](document::Project& p) {
             p.name = "grooves";
             document::Setup& s = *p.findSetup(grooveSetup);
             s.name = "Lathe";
@@ -1983,9 +2011,10 @@ int main(int argc, char** argv) {
 
         // The kinds of thread on a bushing: inside, left hand, two starts and tapered.
         document::Document threads;
-        const Uuid bushingModel = threads.importModel(out / "bushing.step", cancel, progress);
-        const Uuid threadSetup = threads.addSetup(bushingModel);
-        threads.modify("Add the operations", [&](document::Project& p) {
+        const Uuid bushingModel =
+            ::ocam::test::edit(threads).importModel(out / "bushing.step", cancel, progress);
+        const Uuid threadSetup = ::ocam::test::edit(threads).addSetup(bushingModel);
+        ::ocam::test::edit(threads).modify("Add the operations", [&](document::Project& p) {
             p.name = "threads";
             document::Setup& s = *p.findSetup(threadSetup);
             s.name = "Lathe";
@@ -2039,10 +2068,11 @@ int main(int argc, char** argv) {
 
         // A part turned from both sides: the second setup flips it and takes up the first's stock.
         document::Document flipLathe;
-        const Uuid spoolModel = flipLathe.importModel(out / "spool.step", cancel, progress);
-        const Uuid firstSide = flipLathe.addSetup(spoolModel);
-        const Uuid secondSide = flipLathe.addSetup(spoolModel);
-        flipLathe.modify("Add the operations", [&](document::Project& p) {
+        const Uuid spoolModel =
+            ::ocam::test::edit(flipLathe).importModel(out / "spool.step", cancel, progress);
+        const Uuid firstSide = ::ocam::test::edit(flipLathe).addSetup(spoolModel);
+        const Uuid secondSide = ::ocam::test::edit(flipLathe).addSetup(spoolModel);
+        ::ocam::test::edit(flipLathe).modify("Add the operations", [&](document::Project& p) {
             p.name = "turned from both sides";
             tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
             turn.name = "CNMG 120404";
@@ -2086,9 +2116,10 @@ int main(int argc, char** argv) {
 
         // A turning project on the shaft: face, rough, finish, thread and part off on a lathe.
         document::Document lathe;
-        const Uuid shaftModel = lathe.importModel(out / "shaft.step", cancel, progress);
-        const Uuid latheSetup = lathe.addSetup(shaftModel);
-        lathe.modify("Add turning operations", [&](document::Project& p) {
+        const Uuid shaftModel =
+            ::ocam::test::edit(lathe).importModel(out / "shaft.step", cancel, progress);
+        const Uuid latheSetup = ::ocam::test::edit(lathe).addSetup(shaftModel);
+        ::ocam::test::edit(lathe).modify("Add turning operations", [&](document::Project& p) {
             using namespace shaft;
             p.name = "shaft";
             document::Setup& s = *p.findSetup(latheSetup);
@@ -2136,7 +2167,7 @@ int main(int argc, char** argv) {
 
         // The same shaft in the 3-jaw chuck: a longer bar, 15 mm of it in the jaws, so the jaw
         // front is 10 mm behind the part's back end.
-        lathe.modify("Hold it in the chuck", [&](document::Project& p) {
+        ::ocam::test::edit(lathe).modify("Hold it in the chuck", [&](document::Project& p) {
             p.name = "shaft in a chuck";
             p.setups.front().stock.offsetBottom = 25.0;
         });
@@ -2148,12 +2179,13 @@ int main(int argc, char** argv) {
 
         // A 4th-axis project: wrapped pocketing of the grooves of the rotary shaft.
         document::Document rotaryDoc;
-        const Uuid rotaryModel = rotaryDoc.importModel(out / "rotary_shaft.step", cancel, progress);
-        const Uuid rotarySetup = rotaryDoc.addSetup(rotaryModel);
+        const Uuid rotaryModel =
+            ::ocam::test::edit(rotaryDoc).importModel(out / "rotary_shaft.step", cancel, progress);
+        const Uuid rotarySetup = ::ocam::test::edit(rotaryDoc).addSetup(rotaryModel);
         // The bar on the A axis from the shaft's end: moved from centred on the part's box.
         const Vec3 rotaryShift =
             Vec3(rotary::kLength / 2, 0, 0) - rotaryDoc.modelBounds(rotaryModel)->center();
-        rotaryDoc.modify("Add 4th-axis operations", [&](document::Project& p) {
+        ::ocam::test::edit(rotaryDoc).modify("Add 4th-axis operations", [&](document::Project& p) {
             using namespace rotary;
             p.name = "rotary";
             document::Setup& s = *p.findSetup(rotarySetup);
@@ -2189,9 +2221,10 @@ int main(int argc, char** argv) {
         // 3 axes, finished with a ball end mill leaning 10 degrees in the feed direction, and
         // its base walls finished in 3 axes again (the table turns back to zero).
         document::Document five;
-        const Uuid fiveModel = five.importModel(out / "dome.step", cancel, progress);
-        const Uuid fiveSetup = five.addSetup(fiveModel);
-        five.modify("Add 5-axis operations", [&](document::Project& p) {
+        const Uuid fiveModel =
+            ::ocam::test::edit(five).importModel(out / "dome.step", cancel, progress);
+        const Uuid fiveSetup = ::ocam::test::edit(five).addSetup(fiveModel);
+        ::ocam::test::edit(five).modify("Add 5-axis operations", [&](document::Project& p) {
             using namespace dome;
             p.name = "dome 5-axis";
             constexpr double kRiser = 20.0;
@@ -2241,7 +2274,7 @@ int main(int argc, char** argv) {
 
         // The same project on a trunnion machine built from STEP parts.
         const machine::Machine demo = trunnionMachine(out);
-        five.modify("Use the demo trunnion", [&](document::Project& p) {
+        ::ocam::test::edit(five).modify("Use the demo trunnion", [&](document::Project& p) {
             p.name = "dome 5-axis on the demo trunnion";
             p.machines = {demo};
             p.findSetup(fiveSetup)->machine = demo.id;
@@ -2253,8 +2286,9 @@ int main(int argc, char** argv) {
         // 3 axes, a rest roughing with the tool tilted 20 degrees about X (3+2), then each
         // boss's walls cut with the side of the tool, staying above the base plate's top.
         document::Document sw;
-        const Uuid swModel = sw.importModel(out / "swarf.step", cancel, progress);
-        const Uuid swSetup = sw.addSetup(swModel);
+        const Uuid swModel =
+            ::ocam::test::edit(sw).importModel(out / "swarf.step", cancel, progress);
+        const Uuid swSetup = ::ocam::test::edit(sw).addSetup(swModel);
         {
             using namespace swarf;
             const cad::Model& part = *sw.model(swModel);
@@ -2278,7 +2312,7 @@ int main(int argc, char** argv) {
             if (cone.size() != 1 || twist.size() != 4 || !floor) {
                 throw std::runtime_error("swarf: unexpected faces");
             }
-            sw.modify("Add swarf operations", [&](document::Project& p) {
+            ::ocam::test::edit(sw).modify("Add swarf operations", [&](document::Project& p) {
                 p.name = "swarf";
                 constexpr double kRiser = 20.0;
                 p.models.front().placement.origin = Vec3(-kBaseX / 2, -kBaseY / 2, kRiser);
@@ -2345,9 +2379,10 @@ int main(int argc, char** argv) {
         // orientation of its own (3+2), the front hole drilled with a canned cycle, the back
         // face with a work offset of its own.
         document::Document faces;
-        const Uuid facesModel = faces.importModel(out / "hole_plate.step", cancel, progress);
-        const Uuid facesSetup = faces.addSetup(facesModel);
-        faces.modify("Add operations on five faces", [&](document::Project& p) {
+        const Uuid facesModel =
+            ::ocam::test::edit(faces).importModel(out / "hole_plate.step", cancel, progress);
+        const Uuid facesSetup = ::ocam::test::edit(faces).addSetup(facesModel);
+        ::ocam::test::edit(faces).modify("Add operations on five faces", [&](document::Project& p) {
             using namespace hole_plate;
             p.name = "plate 3+2";
             constexpr double kRiser = 60.0;
@@ -2403,7 +2438,7 @@ int main(int argc, char** argv) {
         // front face, the head clears the 420 mm table (on the 60 mm one it hits it). The back
         // face is left out: at its index (A90 C0, DL-0019's choice) the head's column side reaches
         // over the table; A-90 C180 would clear it, but the index is not chosen per operation.
-        faces.modify("Use the demo trunnion", [&](document::Project& p) {
+        ::ocam::test::edit(faces).modify("Use the demo trunnion", [&](document::Project& p) {
             p.name = "plate 3+2 on the demo trunnion";
             p.machines = {demo};
             p.models.front().placement.origin.z() += 100.0;

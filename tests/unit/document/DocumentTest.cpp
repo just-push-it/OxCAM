@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 
@@ -39,22 +40,22 @@ TEST_CASE("undo, redo and modified state", "[document][undo]") {
     CHECK_FALSE(doc.isModified());
     CHECK_FALSE(doc.canUndo());
 
-    doc.modify("Rename", [](Project& p) { p.name = "A"; });
-    doc.modify("Rename again", [](Project& p) { p.name = "B"; });
+    ::ocam::test::edit(doc).modify("Rename", [](Project& p) { p.name = "A"; });
+    ::ocam::test::edit(doc).modify("Rename again", [](Project& p) { p.name = "B"; });
     CHECK(doc.project().name == "B");
     CHECK(doc.isModified());
     CHECK(doc.undoLabel() == "Rename again");
     CHECK(notifications == 2);
 
-    doc.modify("No-op", [](Project& p) { p.name = "B"; });
+    ::ocam::test::edit(doc).modify("No-op", [](Project& p) { p.name = "B"; });
     CHECK(doc.undoLabel() == "Rename again"); // not recorded
     CHECK(notifications == 2);
 
-    CHECK_THROWS_AS(doc.modify("Fails",
-                               [](Project& p) {
-                                   p.name = "C";
-                                   throw std::runtime_error("abort");
-                               }),
+    CHECK_THROWS_AS(::ocam::test::edit(doc).modify("Fails",
+                                                   [](Project& p) {
+                                                       p.name = "C";
+                                                       throw std::runtime_error("abort");
+                                                   }),
                     std::runtime_error);
     CHECK(doc.project().name == "B");
 
@@ -68,7 +69,7 @@ TEST_CASE("undo, redo and modified state", "[document][undo]") {
     doc.redo();
     CHECK(doc.project().name == "A");
 
-    doc.modify("Branch", [](Project& p) { p.name = "D"; });
+    ::ocam::test::edit(doc).modify("Branch", [](Project& p) { p.name = "D"; });
     CHECK_FALSE(doc.canRedo()); // redo branch discarded
     doc.removeListener(handle);
     doc.undo();
@@ -80,7 +81,8 @@ TEST_CASE("import a model, add a setup and resolve its stock", "[document]") {
     Document doc;
     CancelToken cancel;
     NullProgress progress;
-    const Uuid modelId = doc.importModel(fixture("block_pocket.step"), cancel, progress);
+    const Uuid modelId =
+        ::ocam::test::edit(doc).importModel(fixture("block_pocket.step"), cancel, progress);
     CHECK(doc.project().name == "block_pocket");
     REQUIRE(doc.model(modelId) != nullptr);
     CHECK(doc.project().models.at(0).sha256.size() == 64);
@@ -89,7 +91,7 @@ TEST_CASE("import a model, add a setup and resolve its stock", "[document]") {
     REQUIRE(bounds.has_value());
     CHECK_THAT(bounds->size().x(), WithinRel(kLength, 1e-6));
 
-    const Uuid setupId = doc.addSetup(modelId);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
     const Setup* setup = doc.project().findSetup(setupId);
     REQUIRE(setup != nullptr);
     CHECK(setup->name == "Setup 1");
@@ -102,7 +104,8 @@ TEST_CASE("import a model, add a setup and resolve its stock", "[document]") {
     CHECK(doc.project().validate().empty());
 
     // Moving the model moves its bounds.
-    doc.modify("Move model", [&](Project& p) { p.models[0].placement.origin = Vec3(10, 0, 0); });
+    ::ocam::test::edit(doc).modify(
+        "Move model", [&](Project& p) { p.models[0].placement.origin = Vec3(10, 0, 0); });
     CHECK_THAT(doc.modelBounds(modelId)->min.x(), WithinRel(10.0, 1e-9));
 
     // Undoing the import removes the entry; redo restores it with its geometry.
@@ -120,10 +123,12 @@ TEST_CASE("save and reopen a project archive", "[document][io]") {
     Document doc;
     CancelToken cancel;
     NullProgress progress;
-    const Uuid plate = doc.importModel(fixture("hole_plate.step"), cancel, progress);
-    doc.importModel(fixture("hole_plate.step"), cancel, progress); // same file twice
-    const Uuid setupId = doc.addSetup(plate);
-    doc.modify("Add tool and operation", [&](Project& p) {
+    const Uuid plate =
+        ::ocam::test::edit(doc).importModel(fixture("hole_plate.step"), cancel, progress);
+    ::ocam::test::edit(doc).importModel(fixture("hole_plate.step"), cancel,
+                                        progress); // same file twice
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(plate);
+    ::ocam::test::edit(doc).modify("Add tool and operation", [&](Project& p) {
         tooling::Tool t =
             testing::withPreset(tooling::makeDrill(1, 10.0, degToRad(118.0), 50.0, 90.0));
         Operation op;
@@ -170,7 +175,7 @@ TEST_CASE("project machines keep their part meshes in the archive", "[document][
     REQUIRE(m.validate().empty());
 
     Document doc;
-    doc.modify("Add machine", [&](Project& p) { p.machines.push_back(m); });
+    ::ocam::test::edit(doc).modify("Add machine", [&](Project& p) { p.machines.push_back(m); });
     doc.save(path);
     const auto archive = readArchive(readFileBytes(path), "test");
     CHECK(archive.machineFiles.size() == 2);

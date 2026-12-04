@@ -111,6 +111,13 @@
 //   --toolpath-data-long <png>      with --smoke-test: list a toolpath of 500000 moves
 //   --model-stock-test <step>       with --smoke-test: import <step> as the first setup's stock
 //                                   (setup page), turn it and offset it from the part (model page)
+//   --lock-test <copy.ocam>         with --smoke-test: copy the project to <copy.ocam> and open
+//                                   it: the window holds its lock file, a second lock of this
+//                                   process leaves the file to it, and a new document gives it
+//                                   back
+//   --agent-attach-test <oxcam-cli> with --smoke-test of a project of the test's own: drive
+//                                   `oxcam-cli mcp --attach` against the window
+//                                   (AgentAttachCheck)
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
 //   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
@@ -122,10 +129,12 @@
 //                                   of Close; the window saved; Select gives the operation tool 1
 //
 
+#include "AgentAttachCheck.hpp"
 #include "AppStartup.hpp"
 #include "Appearance.hpp"
 #include "ComboLists.hpp"
 #include "CuttingPresetDialog.hpp"
+#include "DocumentProbe.hpp"
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
 #include "LatheFittingsDialog.hpp"
@@ -168,6 +177,7 @@
 #include <ocam/document/LatheFitting.hpp>
 #include <ocam/document/LatheMachine.hpp>
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/document/ProjectLock.hpp>
 #include <ocam/document/StepBodies.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -186,6 +196,7 @@
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QGroupBox>
@@ -614,6 +625,18 @@ void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
 /// the default, left of Close in the bottom right, enabled with the library shown, and the
 /// library's own copy button is not shown. Saves the window to `png`, selects tool 1 and presses
 /// Select: the operation uses that tool then. Returns 0 when all hold, 12 otherwise.
+/// The window's last edit, made by commands (ADR-0010): Undo puts `before` back exactly and Redo
+/// the edit; false otherwise.
+bool undoesExactly(ocam::gui::MainWindow& window, const ocam::document::Project& before) {
+    const ocam::document::Project after = MainWindowProbe(window).document()->project();
+    MainWindowProbe(window).undo();
+    QApplication::processEvents();
+    const bool undone = MainWindowProbe(window).document()->project() == before;
+    MainWindowProbe(window).redo();
+    QApplication::processEvents();
+    return undone && MainWindowProbe(window).document()->project() == after;
+}
+
 int chooseToolTest(ocam::gui::MainWindow& window, const QString& png, const QString& lib) {
     int failures = 0;
     auto fail = [&](const QString& why) {
@@ -706,6 +729,7 @@ int chooseToolTest(ocam::gui::MainWindow& window, const QString& png, const QStr
         }
         QTimer::singleShot(2000, dialog, [dialog] { dialog->reject(); }); // not closed: fail below
     });
+    const ocam::document::Project beforeChoice = MainWindowProbe(window).document()->project();
     MainWindowProbe(window).chooseLibraryTool(opId);
     if (!opened) {
         fail(QStringLiteral("no tool library window opened"));
@@ -717,6 +741,9 @@ int chooseToolTest(ocam::gui::MainWindow& window, const QString& png, const QStr
         fail(QStringLiteral("the operation uses %1, not %2")
                  .arg(used ? QString::fromStdString(used->name) : QStringLiteral("no tool"),
                       QString::fromStdString(wanted->name)));
+    }
+    if (!undoesExactly(window, beforeChoice)) {
+        fail(QStringLiteral("Undo and Redo of the tool chosen do not give the projects back"));
     }
     std::printf("choose tool: %s\n", failures == 0 ? "ok" : "failed");
     std::fflush(stdout);
@@ -822,7 +849,7 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
     auto* changing = const_cast<doc::Document*>(MainWindowProbe(window).document());
     ocam::Uuid chuckId;
     ocam::Uuid hardId;
-    changing->modify("Jaws", [&](doc::Project& p) {
+    ::ocam::test::edit(*changing).modify("Jaws", [&](doc::Project& p) {
         const auto sets = testJawSets(p.workholdings.front());
         chuckId = p.workholdings.front().id;
         hardId = sets.first.id;
@@ -963,6 +990,7 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
                MainWindowProbe(window).document()->undoLabel() == before,
            "Cancel: nothing changed");
 
+    const doc::Project beforeOk = MainWindowProbe(window).document()->project();
     dialog = MainWindowProbe(window).setUpWorkholding(setup().id);
     QApplication::processEvents();
     const bool chosen =
@@ -980,6 +1008,7 @@ int workholdingSetupTestRun(ocam::gui::MainWindow& window, const QString& png) {
                chuck->name == package->workholding.name &&
                MainWindowProbe(window).document()->undoLabel() == "Set up workholding",
            "OK: the set and the library's chuck, one undo step");
+    expect(undoesExactly(window, beforeOk), "Undo and Redo give the projects back exactly");
     const auto* named = window.findChild<QLabel*>(QStringLiteral("setupWorkholdingName"));
     const auto* jaws = window.findChild<QLabel*>(QStringLiteral("setupJawSetName"));
     const auto* setUp = window.findChild<QPushButton*>(QStringLiteral("setupWorkholdingNameSetUp"));
@@ -1075,7 +1104,7 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
 
     // The same machine as a vertical lathe: Z up. The view turns to it.
     auto* changing = const_cast<doc::Document*>(MainWindowProbe(window).document());
-    changing->modify("Stand it up", [&](doc::Project& p) {
+    ::ocam::test::edit(*changing).modify("Stand it up", [&](doc::Project& p) {
         ocam::machine::Machine vtl = *ocam::machine::builtinMachine(p.setups.front().machine);
         vtl.orientation = ocam::machine::MachineOrientation{ocam::machine::AxisSense::PlusZ,
                                                             ocam::machine::AxisSense::MinusX};
@@ -1097,7 +1126,7 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
           QStringLiteral("a vertical lathe's Front, Z up"));
 
     // No machine of its own: the generic mill, as before.
-    changing->modify("No machine", [&](doc::Project& p) {
+    ::ocam::test::edit(*changing).modify("No machine", [&](doc::Project& p) {
         p.machines.clear();
         p.setups.front().machine.clear();
     });
@@ -1119,6 +1148,53 @@ template <typename T> T* namedChild(QWidget& root, const QString& name) {
         }
     }
     return nullptr;
+}
+
+/// The project's lock file while a window has it open (ADR-0010 section 3; --lock-test). The
+/// exit code of the test: 0 when all hold, 15 otherwise.
+int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
+    using namespace ocam;
+    MainWindowProbe probe(window);
+    int failed = 0;
+    auto check = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+        failed += ok ? 0 : 1;
+    };
+    const std::filesystem::path from = *probe.document()->path();
+    const std::filesystem::path to(copy.toStdU16String());
+    std::error_code ec;
+    std::filesystem::remove(to, ec);
+    std::filesystem::remove(document::lockFilePath(to), ec);
+    std::filesystem::copy_file(from, to, ec);
+    if (ec) {
+        std::fprintf(stderr, "cannot copy the project to %s\n", copy.toUtf8().constData());
+        return 2;
+    }
+    bool loaded = false;
+    QEventLoop loop;
+    QObject::connect(&window, &gui::MainWindow::loadFinished, &loop, [&](bool ok) {
+        loaded = ok;
+        loop.quit();
+    });
+    QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+    window.openFile(copy);
+    loop.exec();
+    check(loaded, "the copy opens");
+    check(probe.holdsLock(), "the window holds the copy's lock");
+    check(document::projectLockState(to) == document::LockState::Own,
+          "the lock file names this process");
+    {
+        // A second lock of this process counts as held and leaves the file to the window.
+        const document::ProjectLock second(to);
+        check(second.held(), "this process's own lock counts as held here");
+    }
+    check(std::filesystem::exists(document::lockFilePath(to)),
+          "the lock stays while the window has the project open");
+    probe.newDocument();
+    check(!probe.holdsLock(), "a new document holds no lock");
+    check(!std::filesystem::exists(document::lockFilePath(to)), "the lock file is given back");
+    std::filesystem::remove(to, ec);
+    return failed == 0 ? 0 : 15;
 }
 
 /// A model of the project as the first setup's stock, then placed against the part on its page
@@ -1143,7 +1219,15 @@ int modelStockTest(ocam::gui::MainWindow& window, const QString& step) {
         return 2;
     }
     const Uuid partId = *doc.project().setups.front().modelId;
-    const Uuid stockId = probe.importModel(step);
+    // Imported as the menu does: kept in the background, then one command (ADR-0010).
+    const document::Project beforeImport = doc.project();
+    check(probe.importInBackground(step), "the import in the background succeeds");
+    check(doc.project().models.size() == beforeImport.models.size() + 1, "the import adds a model");
+    if (doc.project().models.size() != beforeImport.models.size() + 1) {
+        return 14;
+    }
+    check(undoesExactly(window, beforeImport), "Undo and Redo of the import are exact");
+    const Uuid stockId = doc.project().models.back().id;
     const QString stockData = QString::fromStdString(stockId.toString());
     settle();
 
@@ -1524,6 +1608,20 @@ int main(int argc, char** argv) {
                        "above the part's on its page; exit 0 when all hold, 14 otherwise."),
         QStringLiteral("step"));
     parser.addOption(modelStock);
+    const QCommandLineOption lockTestOption(
+        QStringLiteral("lock-test"),
+        QStringLiteral("With --smoke-test: copy the project to <copy.ocam> and open it; exit 0 "
+                       "when the window holds its lock and gives it back for a new document, "
+                       "15 otherwise."),
+        QStringLiteral("copy.ocam"));
+    parser.addOption(lockTestOption);
+    const QCommandLineOption agentAttach(
+        QStringLiteral("agent-attach-test"),
+        QStringLiteral("With --smoke-test of a project of the test's own: drive "
+                       "<oxcam-cli> mcp --attach against the window; exit 0 when all checks "
+                       "hold, 16 otherwise."),
+        QStringLiteral("oxcam-cli"));
+    parser.addOption(agentAttach);
     const QCommandLineOption toolpathIssues(
         QStringLiteral("toolpath-issues-test"),
         QStringLiteral("With --select-operation, exit 0 when the box at the top of the operation's "
@@ -3061,7 +3159,13 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "--smoke-test requires a file\n");
             return 2;
         }
+        // Once, for the project opened: an import a test makes later finishes loading too.
+        static bool smokeStarted = false;
         QObject::connect(&window, &ocam::gui::MainWindow::loadFinished, &app, [&](bool ok) {
+            if (smokeStarted) {
+                return;
+            }
+            smokeStarted = true;
             if (!ok) {
                 QApplication::exit(3);
                 return;
@@ -3365,6 +3469,15 @@ int main(int argc, char** argv) {
                 if (parser.isSet(chooseTool)) {
                     QApplication::exit(chooseToolTest(window, parser.value(chooseTool),
                                                       parser.value(toolLibrary)));
+                    return;
+                }
+                if (parser.isSet(lockTestOption)) {
+                    QApplication::exit(lockTest(window, parser.value(lockTestOption)));
+                    return;
+                }
+                if (parser.isSet(agentAttach)) {
+                    QApplication::exit(
+                        ocam::gui::agentAttachTest(window, parser.value(agentAttach)));
                     return;
                 }
                 if (parser.isSet(modelStock)) {
@@ -3743,7 +3856,7 @@ int main(int argc, char** argv) {
                         ocam::Uuid hardId;
                         ocam::Uuid softId;
                         doc::WorkholdingTemplate soft;
-                        changing->modify("Jaws", [&](doc::Project& p) {
+                        ::ocam::test::edit(*changing).modify("Jaws", [&](doc::Project& p) {
                             const auto sets = testJawSets(p.workholdings.front());
                             hardId = sets.first.id;
                             softId = sets.second.id;
@@ -3944,7 +4057,7 @@ int main(int argc, char** argv) {
                         // A set no setup uses leaves the project: the soft one is put back.
                         if (!MainWindowProbe(window).document()->project().findWorkholding(
                                 softId)) {
-                            changing->modify("Soft jaws", [&](doc::Project& p) {
+                            ::ocam::test::edit(*changing).modify("Soft jaws", [&](doc::Project& p) {
                                 p.workholdings.push_back(soft);
                             });
                             settle();
@@ -4195,6 +4308,7 @@ int main(int argc, char** argv) {
                                     builtinsListed() == 1);
                         } else {
                             // Manage machine library..., then Use for the setup.
+                            const ocam::document::Project beforeUse = project();
                             QString useText;
                             onOpen("ocam::gui::MachineLibraryDialog", [&](QDialog* d) {
                                 opened = true;
@@ -4232,6 +4346,8 @@ int main(int argc, char** argv) {
                             check("one undo step",
                                   MainWindowProbe(window).document()->undoLabel() ==
                                       "Use machine My lathe (test)");
+                            check("Undo and Redo of taking the machine are exact",
+                                  undoesExactly(window, beforeUse));
                             std::printf("machine list shows: %s\n",
                                         machineList() ? qPrintable(machineList()->currentText())
                                                       : "(no list)");
@@ -4298,6 +4414,7 @@ int main(int argc, char** argv) {
                                       newerHint()->text().contains(QStringLiteral("revision 2")) &&
                                       update && machineList() &&
                                       update->parentWidget() == machineList()->parentWidget());
+                            const ocam::document::Project beforeUpdate = project();
                             if (update) {
                                 update->click();
                                 settle();
@@ -4315,6 +4432,9 @@ int main(int argc, char** argv) {
                             check("its own undo step",
                                   MainWindowProbe(window).document()->undoLabel() ==
                                       "Update machine My lathe (test) from the library");
+                            check("Undo and Redo of the update are exact",
+                                  undoesExactly(window, beforeUpdate));
+                            own = project().findMachine("my-test-lathe");
                             check("the note is gone", newerHint() == nullptr &&
                                                           updateButton() == nullptr &&
                                                           setup().machine == "my-test-lathe");
@@ -4565,7 +4685,7 @@ int main(int argc, char** argv) {
                         }
                         const int first = withTools[0];
                         const int second = withTools[1];
-                        changing->modify("Block", [&](doc::Project& p) {
+                        ::ocam::test::edit(*changing).modify("Block", [&](doc::Project& p) {
                             p.setups.front().turretBlocks.push_back({first, holder.fitting.id});
                         });
                         const auto settle = [] {
@@ -4779,7 +4899,7 @@ int main(int argc, char** argv) {
                             }
                         }
                         // The project changes: a block on the second station shows at once.
-                        changing->modify("Block", [&](doc::Project& p) {
+                        ::ocam::test::edit(*changing).modify("Block", [&](doc::Project& p) {
                             p.setups.front().turretBlocks.push_back({second, holder.fitting.id});
                         });
                         for (int i = 0; i < 10; ++i) {
@@ -4906,7 +5026,7 @@ int main(int argc, char** argv) {
                         doc::saveFitting(library, longNamed);
                         auto* changing =
                             const_cast<doc::Document*>(MainWindowProbe(window).document());
-                        changing->modify("Stations", [&](doc::Project& p) {
+                        ::ocam::test::edit(*changing).modify("Stations", [&](doc::Project& p) {
                             doc::Setup& st = p.setups.front();
                             ocam::machine::Machine m = doc::machineFor(p, st);
                             m.id += "-stations-test";
@@ -5041,10 +5161,15 @@ int main(int argc, char** argv) {
                         check("the turning tool put on station 2",
                               click(list("Tool", 2), QStringLiteral("CNMG")) &&
                                   numberOf("CNMG 120404") == 2);
+                        // The block from the library: the project takes the fitting with it.
+                        const doc::Project beforeBlock = project();
                         check("the OD holder put under it",
                               click(list("Block", 2), QStringLiteral("OD holder")) &&
                                   blockOn(2) == "OD holder (test)" &&
                                   list("Tool", 2)->currentText().contains(QStringLiteral("CNMG")));
+                        check("Undo and Redo of the block are exact",
+                              undoesExactly(window, beforeBlock));
+                        settle();
                         const auto load = [&] {
                             return doc::turretLoad(
                                 *MainWindowProbe(window).document(), project().setups.front(),
@@ -5209,7 +5334,7 @@ int main(int argc, char** argv) {
                         auto* changing =
                             const_cast<doc::Document*>(MainWindowProbe(window).document());
                         changing->useFitting(unit);
-                        changing->modify("Station test", [&](doc::Project& p) {
+                        ::ocam::test::edit(*changing).modify("Station test", [&](doc::Project& p) {
                             doc::Setup& st = p.setups.front();
                             ocam::machine::Machine m = doc::machineFor(p, st);
                             m.id += "-station-test";

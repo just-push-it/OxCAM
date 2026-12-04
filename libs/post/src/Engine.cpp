@@ -26,6 +26,7 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <optional>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -533,8 +534,27 @@ public:
 
 private:
     static int interrupt(JSRuntime*, void* opaque) {
-        return static_cast<Sandbox*>(opaque)->cancel_.isCancelled() ? 1 : 0;
+        auto* box = static_cast<Sandbox*>(opaque);
+        if (box->cancel_.isCancelled()) {
+            return 1;
+        }
+        if (box->deadline_ && std::chrono::steady_clock::now() > *box->deadline_) {
+            box->timedOut_ = true;
+            return 1;
+        }
+        return 0;
     }
+
+public:
+    /// Stops what runs after `time` from now (the host's clock: the post cannot read it).
+    void setDeadline(std::chrono::milliseconds time) {
+        deadline_ = std::chrono::steady_clock::now() + time;
+    }
+    bool timedOut() const noexcept { return timedOut_; }
+
+private:
+    std::optional<std::chrono::steady_clock::time_point> deadline_;
+    bool timedOut_ = false;
 
     static char* normalizeModule(JSContext* ctx, const char*, const char* name, void*) {
         if (std::string_view(name).starts_with(kModulePrefix)) {
@@ -842,26 +862,43 @@ PostScript PostScript::load(std::string source, std::string name, CancelToken& c
     script.limits_ = limits;
 
     Sandbox box(script.name_, limits, cancel);
-    const Value exports = box.evaluate(script.source_);
-    Json doc = Json::object();
-    for (const char* key : {"manifest", "options"}) {
-        const Value value = box.property(exports, key, ErrorCode::Parse);
-        if (JS_IsUndefined(value.get())) {
+    if (limits.loadTime.count() > 0) {
+        box.setDeadline(limits.loadTime);
+    }
+    const auto readExports = [&] {
+        const Value exports = box.evaluate(script.source_);
+        Json doc = Json::object();
+        for (const char* key : {"manifest", "options"}) {
+            const Value value = box.property(exports, key, ErrorCode::Parse);
+            if (JS_IsUndefined(value.get())) {
+                throw Error(ErrorCode::Parse,
+                            fmt::format("{}: the post does not export '{}'", script.name_, key));
+            }
+            if (auto json = box.toJson(value, ErrorCode::Parse)) {
+                doc[key] = std::move(*json);
+            }
+        }
+        exportsSchema().validate(doc, script.name_);
+        const Value constructor = box.property(exports, "default", ErrorCode::Parse);
+        if (!JS_IsConstructor(box.ctx(), constructor.get())) {
             throw Error(ErrorCode::Parse,
-                        fmt::format("{}: the post does not export '{}'", script.name_, key));
+                        fmt::format("{}: the post's default export must be a class", script.name_));
         }
-        if (auto json = box.toJson(value, ErrorCode::Parse)) {
-            doc[key] = std::move(*json);
+        script.manifest_ = manifestFromJson(doc.at("manifest"), script.name_);
+        script.options_ = optionsFromJson(doc.at("options"), script.name_);
+    };
+    try {
+        readExports();
+    } catch (const Error&) {
+        if (box.timedOut()) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("{}: the post's top level ran longer than {} ms when it "
+                                    "loaded, and was stopped: it should only declare the "
+                                    "manifest, the options and the post's class",
+                                    script.name_, limits.loadTime.count()));
         }
+        throw;
     }
-    exportsSchema().validate(doc, script.name_);
-    const Value constructor = box.property(exports, "default", ErrorCode::Parse);
-    if (!JS_IsConstructor(box.ctx(), constructor.get())) {
-        throw Error(ErrorCode::Parse,
-                    fmt::format("{}: the post's default export must be a class", script.name_));
-    }
-    script.manifest_ = manifestFromJson(doc.at("manifest"), script.name_);
-    script.options_ = optionsFromJson(doc.at("options"), script.name_);
     return script;
 }
 

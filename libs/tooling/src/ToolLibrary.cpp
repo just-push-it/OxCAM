@@ -197,6 +197,9 @@ struct Writer {
 
 struct Reader {
     LengthUnit unit;
+    /// Fills what older files left out (feeds that once followed others, holder kinds): only for
+    /// files, never for what a command is given (ADR-0004: an omitted feed stays 0).
+    bool migrate = true;
     double len(const Json& obj, const char* key) const { return toMm(obj.value(key, 0.0), unit); }
 
     CuttingPreset preset(const Json& j) const {
@@ -288,6 +291,10 @@ struct Reader {
         }
         for (const Json& pj : j.value("presets", Json::array())) {
             CuttingPreset p = preset(pj);
+            if (!migrate) {
+                t.presets.push_back(p);
+                continue;
+            }
             if (!pj.contains("plunge_feed") && pj.contains("plunge_feed_factor")) {
                 // Older files gave the plunge feed as a share of the cutting feed.
                 p.plungeFeed = pj.at("plunge_feed_factor").get<double>() *
@@ -527,11 +534,13 @@ Json toJson(const ToolLibrary& library, LengthUnit fileUnit) {
             {"holders", std::move(holders)}};
 }
 
-ToolLibrary toolLibraryFromJson(Json doc, std::string_view sourceName) {
+namespace {
+
+ToolLibrary readToolLibrary(Json doc, std::string_view sourceName, bool migrate) {
     toolLibraryFormat().upgrade(doc, sourceName);
     toolLibrarySchema().validate(doc, sourceName);
     try {
-        const Reader r{parseLengthUnit(doc.at("units").get<std::string>()).value()};
+        const Reader r{parseLengthUnit(doc.at("units").get<std::string>()).value(), migrate};
         ToolLibrary lib;
         if (doc.contains("id")) {
             lib.id = parseUuid(doc.at("id"));
@@ -542,7 +551,7 @@ ToolLibrary toolLibraryFromJson(Json doc, std::string_view sourceName) {
         }
         for (const Json& h : doc.at("holders")) {
             lib.holders.push_back(r.holder(h));
-            if (!h.contains("kind")) {
+            if (migrate && !h.contains("kind")) {
                 // Files written before holders had a kind: a holder that only turning tools use
                 // is a turning holder; any other is a milling holder.
                 Holder& holder = lib.holders.back();
@@ -563,6 +572,16 @@ ToolLibrary toolLibraryFromJson(Json doc, std::string_view sourceName) {
     } catch (const std::bad_optional_access&) {
         throw Error(ErrorCode::Parse, fmt::format("{}: unknown enumeration value", sourceName));
     }
+}
+
+} // namespace
+
+ToolLibrary toolLibraryFromJson(Json doc, std::string_view sourceName) {
+    return readToolLibrary(std::move(doc), sourceName, true);
+}
+
+ToolLibrary toolLibraryFromForm(Json doc, std::string_view sourceName) {
+    return readToolLibrary(std::move(doc), sourceName, false);
 }
 
 ToolLibrary loadToolLibrary(const std::filesystem::path& path) {

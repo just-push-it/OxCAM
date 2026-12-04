@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "HolesThatFit.hpp"
 #include "TestProject.hpp"
@@ -48,11 +49,12 @@ struct Fixture {
 
     Fixture(const char* step, tooling::Tool tool) {
         tool = testing::withPreset(std::move(tool));
-        modelId = doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / step, cancel, progress);
-        setupId = doc.addSetup(modelId);
+        modelId = ::ocam::test::edit(doc).importModel(
+            std::filesystem::path(OCAM_FIXTURE_DIR) / step, cancel, progress);
+        setupId = ::ocam::test::edit(doc).addSetup(modelId);
         toolId = tool.id;
         presetId = tool.presets.front().id;
-        doc.modify("tool", [&](Project& p) { p.tools.tools.push_back(tool); });
+        ::ocam::test::edit(doc).modify("tool", [&](Project& p) { p.tools.tools.push_back(tool); });
     }
 
     const Setup& setup() const { return *doc.project().findSetup(setupId); }
@@ -67,7 +69,8 @@ struct Fixture {
         op.geometry = std::move(geometry);
         op.parameters = std::move(params);
         op.presetOverrides = overrides;
-        doc.modify("op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
+        ::ocam::test::edit(doc).modify(
+            "op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
         return op.id;
     }
 
@@ -79,7 +82,8 @@ struct Fixture {
         const Operation* op = doc.project().findOperation(id, &owner);
         const std::vector<ShapeRef> holes = holesThatFit(doc, *owner, *op);
         REQUIRE_FALSE(holes.empty());
-        doc.modify("holes", [&](Project& p) { p.findOperation(id)->geometry = holes; });
+        ::ocam::test::edit(doc).modify("holes",
+                                       [&](Project& p) { p.findOperation(id)->geometry = holes; });
         return id;
     }
 
@@ -173,7 +177,8 @@ TEST_CASE("generate facing, pocket and contour on the block fixture", "[document
                                                     Json{{"stock_to_leave_xy", 500}})),
                           ContainsSubstring("stock_to_leave_xy"));
         const Uuid noTool = f.addOperation("facing");
-        f.doc.modify("clear tool", [&](Project& p) { p.findOperation(noTool)->toolId.reset(); });
+        ::ocam::test::edit(f.doc).modify(
+            "clear tool", [&](Project& p) { p.findOperation(noTool)->toolId.reset(); });
         CHECK_THROWS_WITH(f.generate(noTool), ContainsSubstring("choose a tool"));
         CHECK_THROWS_WITH(f.generate(f.addOperation("laser")),
                           ContainsSubstring("unknown operation type"));
@@ -213,7 +218,7 @@ TEST_CASE("generate drilling from recognized holes", "[document][generate]") {
 
     // A feed height is the cycles' R plane.
     const Uuid withFeed = f.addHoleOperation("drill");
-    f.doc.modify("feed", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("feed", [&](Project& p) {
         p.findOperation(withFeed)->heights.feed = {HeightRef::StockTop, 4.0};
     });
     const auto rPlane = f.generate(withFeed);
@@ -272,8 +277,8 @@ TEST_CASE("hole operations go down to a Bottom height per hole", "[document][gen
         f.addOperation("drill", {holeWall(f, kThroughDiameter), holeWall(f, kCboreHoleDiameter)},
                        Json{{"depth_mode", "tip"}});
     auto withBottom = [&](HeightSetting bottom) {
-        f.doc.modify("bottom",
-                     [&](Project& p) { p.findOperation(id)->heights.bottom = std::move(bottom); });
+        ::ocam::test::edit(f.doc).modify(
+            "bottom", [&](Project& p) { p.findOperation(id)->heights.bottom = std::move(bottom); });
         return f.generate(id);
     };
     // By default each hole as deep as it goes, through holes 1 mm past (the breakthrough).
@@ -334,7 +339,7 @@ TEST_CASE("peck tapping, where the setup's post takes it", "[document][generate]
     CHECK_THAT(out.gcode, ContainsSubstring(" Q2."));
 
     // A tap stops at a blind hole's bottom, and says so.
-    f.doc.modify("deeper", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("deeper", [&](Project& p) {
         p.findOperation(id)->heights.bottom = testing::belowHoleTop(10.0);
     });
     const toolpath::Toolpath stopped = f.generate(id);
@@ -344,12 +349,13 @@ TEST_CASE("peck tapping, where the setup's post takes it", "[document][generate]
     }));
 
     // A post that does not take it: refused when generating, not only when posting.
-    f.doc.modify("haas", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("haas", [&](Project& p) {
         p.findSetup(f.setupId)->post = PostChoice{"haas-classic-mill", false};
     });
     CHECK_THROWS_WITH(f.generate(id), ContainsSubstring("takes no peck tapping"));
     // Rigid tapping it takes.
-    f.doc.modify("rigid", [&](Project& p) { p.findOperation(id)->parameters["cycle"] = "rigid"; });
+    ::ocam::test::edit(f.doc).modify(
+        "rigid", [&](Project& p) { p.findOperation(id)->parameters["cycle"] = "rigid"; });
     CHECK(f.generate(id).cycles.at(0).type == toolpath::CycleType::Tap);
 }
 
@@ -404,7 +410,7 @@ TEST_CASE("thread milling around a boss", "[document][generate][threadmill]") {
     // The boss of the major diameter, selected; 10 mm of thread below its top.
     const Uuid found = f.addHoleOperation(
         "threadmill", Json{{"side", "external"}, {"major_diameter", kBossDiameter}});
-    f.doc.modify("length", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("length", [&](Project& p) {
         p.findOperation(found)->heights.bottom = testing::belowHoleTop(kThreadLength);
     });
     const toolpath::Toolpath tp = f.generate(found);
@@ -480,11 +486,12 @@ TEST_CASE("toolpath input keys track relevant changes only", "[document][generat
     const std::string k0 = key();
     f.addOperation("drill"); // another operation: no effect
     CHECK(key() == k0);
-    f.doc.modify("param",
-                 [&](Project& p) { p.findOperation(op)->presetOverrides.radialDepth = 2.0; });
+    ::ocam::test::edit(f.doc).modify(
+        "param", [&](Project& p) { p.findOperation(op)->presetOverrides.radialDepth = 2.0; });
     const std::string k1 = key();
     CHECK(k1 != k0);
-    f.doc.modify("tool", [&](Project& p) { p.tools.tools[0].mill.diameter = 8.0; });
+    ::ocam::test::edit(f.doc).modify("tool",
+                                     [&](Project& p) { p.tools.tools[0].mill.diameter = 8.0; });
     CHECK(key() != k1);
 }
 
@@ -514,12 +521,13 @@ TEST_CASE("feeds are output exactly as set, zero is refused", "[document][genera
     CHECK(tp.spindleSpeed == preset.spindleSpeed(tool.mill.diameter));
 
     // A plunge feed of 0 is not replaced by anything: the toolpath is refused, naming it.
-    f.doc.modify("no plunge feed",
-                 [](Project& p) { p.tools.tools.front().presets.front().plungeFeed = 0.0; });
+    ::ocam::test::edit(f.doc).modify("no plunge feed", [](Project& p) {
+        p.tools.tools.front().presets.front().plungeFeed = 0.0;
+    });
     CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("plunge feed"));
     // Set for this operation only, it is used as set.
-    f.doc.modify("plunge here",
-                 [&](Project& p) { p.findOperation(op)->presetOverrides.plungeFeed = 2.5; });
+    ::ocam::test::edit(f.doc).modify(
+        "plunge here", [&](Project& p) { p.findOperation(op)->presetOverrides.plungeFeed = 2.5; });
     for (const auto& m : f.generate(op).moves) {
         if (m.feedClass == toolpath::FeedClass::Plunge && m.kind != toolpath::MoveKind::Rapid) {
             CHECK(m.feedRate == 2.5);
@@ -530,8 +538,8 @@ TEST_CASE("feeds are output exactly as set, zero is refused", "[document][genera
 TEST_CASE("ramps and helixes feed at the ramp feed", "[document][generate][feeds]") {
     using namespace fixtures::block_pocket;
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
-    f.doc.modify("ramp feed",
-                 [](Project& p) { p.tools.tools.front().presets.front().rampFeed = 7.0; });
+    ::ocam::test::edit(f.doc).modify(
+        "ramp feed", [](Project& p) { p.tools.tools.front().presets.front().rampFeed = 7.0; });
     // The pocket enters each level by a helix.
     const Uuid op = f.addOperation("pocket2d", {f.faceAtHeight(kHeight - kPocketDepth)});
     bool ramped = false;
@@ -543,14 +551,15 @@ TEST_CASE("ramps and helixes feed at the ramp feed", "[document][generate][feeds
     }
     CHECK(ramped);
     // The operation's own value.
-    f.doc.modify("own", [&](Project& p) { p.findOperation(op)->presetOverrides.rampFeed = 3.0; });
+    ::ocam::test::edit(f.doc).modify(
+        "own", [&](Project& p) { p.findOperation(op)->presetOverrides.rampFeed = 3.0; });
     for (const auto& m : f.generate(op).moves) {
         if (m.feedClass == toolpath::FeedClass::Ramp) {
             CHECK(m.feedRate == 3.0);
         }
     }
     // Zero is refused, naming the ramp feed.
-    f.doc.modify("none", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("none", [&](Project& p) {
         p.findOperation(op)->presetOverrides.rampFeed.reset();
         p.tools.tools.front().presets.front().rampFeed = 0.0;
     });
@@ -560,8 +569,8 @@ TEST_CASE("ramps and helixes feed at the ramp feed", "[document][generate][feeds
 TEST_CASE("lead moves feed at the lead feed", "[document][generate][feeds]") {
     using namespace fixtures::block_pocket;
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
-    f.doc.modify("lead feed",
-                 [](Project& p) { p.tools.tools.front().presets.front().leadFeed = 6.0; });
+    ::ocam::test::edit(f.doc).modify(
+        "lead feed", [](Project& p) { p.tools.tools.front().presets.front().leadFeed = 6.0; });
     // A contour along the pocket's walls leads on and off them.
     ShapeRef floor = f.faceAtHeight(kHeight - kPocketDepth);
     floor.side = GeometrySide::Inside;
@@ -580,11 +589,12 @@ TEST_CASE("lead moves feed at the lead feed", "[document][generate][feeds]") {
     REQUIRE_FALSE(preset.empty());
     CHECK(std::all_of(preset.begin(), preset.end(), [](double v) { return v == 6.0; }));
     // The operation's own value.
-    f.doc.modify("own", [&](Project& p) { p.findOperation(op)->presetOverrides.leadFeed = 2.5; });
+    ::ocam::test::edit(f.doc).modify(
+        "own", [&](Project& p) { p.findOperation(op)->presetOverrides.leadFeed = 2.5; });
     const auto own = leads();
     CHECK(std::all_of(own.begin(), own.end(), [](double v) { return v == 2.5; }));
     // Zero is refused, naming the lead feed.
-    f.doc.modify("none", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("none", [&](Project& p) {
         p.findOperation(op)->presetOverrides.leadFeed.reset();
         p.tools.tools.front().presets.front().leadFeed = 0.0;
     });
@@ -599,13 +609,13 @@ TEST_CASE("toolpaths keep clear of the setup's fixtures", "[document][generate][
     CHECK(before.warnings.empty());
 
     // A stepped pin (the shaft: Ø30 to 50 mm, then Ø20 to 80) standing through the block.
-    const Uuid pin = f.doc.addImportedFixture(
+    const Uuid pin = ::ocam::test::edit(f.doc).addImportedFixture(
         importModelFile(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step", f.cancel,
                         f.progress),
         f.setupId);
     CHECK(f.setup().fixtures == std::vector<Uuid>{pin});
     CHECK(f.doc.undoLabel() == "Import fixture shaft");
-    f.doc.modify("place", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("place", [&](Project& p) {
         for (auto& m : p.models) {
             if (m.id == pin) {
                 m.placement.origin = Vec3(50, 30, 0);
@@ -642,18 +652,19 @@ TEST_CASE("toolpaths keep clear of the setup's fixtures", "[document][generate][
     CHECK(cutNearby); // the face around the pin is still cut
 
     // The clearance and the holder are inputs now.
-    f.doc.modify("clearance", [&](Project& p) { p.findSetup(f.setupId)->fixtureClearance = 2.0; });
+    ::ocam::test::edit(f.doc).modify(
+        "clearance", [&](Project& p) { p.findSetup(f.setupId)->fixtureClearance = 2.0; });
     const std::string k1 = key();
     CHECK(k1 != k0);
     tooling::Holder holder = tooling::makeHolder("chuck", {});
-    f.doc.modify("holder", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("holder", [&](Project& p) {
         p.tools.holders.push_back(holder);
         p.tools.tools[0].holderId = holder.id;
     });
     CHECK(key() != k1);
 
     // Removing the model removes it from the setup.
-    f.doc.removeModel(pin);
+    ::ocam::test::edit(f.doc).removeModel(pin);
     CHECK(f.setup().fixtures.empty());
     CHECK(f.doc.project().validate().empty());
     CHECK(f.generate(op).warnings.empty());
@@ -875,8 +886,8 @@ TEST_CASE("3+2 setup posts with table indexing", "[document][generate][index]") 
     using namespace fixtures::block_pocket;
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
     // Second setup on the front face (-Y) of the block, on the 5-axis trunnion machine.
-    const Uuid front = f.doc.addSetup(f.modelId);
-    f.doc.modify("front setup", [&](Project& p) {
+    const Uuid front = ::ocam::test::edit(f.doc).addSetup(f.modelId);
+    ::ocam::test::edit(f.doc).modify("front setup", [&](Project& p) {
         Setup* s = p.findSetup(front);
         s->machine = "generic-5axis-trunnion-ac";
         s->workOffset = 2;
@@ -913,7 +924,7 @@ TEST_CASE("operation heights and per-operation cutting values", "[document][gene
     const double floorZ = (kHeight - kPocketDepth) - (kHeight + 1);
     const Uuid id = f.addOperation("pocket2d", {f.faceAtHeight(kHeight - kPocketDepth)});
     auto change = [&](const std::function<void(Operation&)>& edit) {
-        f.doc.modify("edit", [&](Project& p) { edit(*p.findOperation(id)); });
+        ::ocam::test::edit(f.doc).modify("edit", [&](Project& p) { edit(*p.findOperation(id)); });
     };
     auto op = [&]() -> const Operation& {
         return *f.doc.project().findOperation(id);
@@ -1168,7 +1179,7 @@ TEST_CASE("contour from edge loops and simulating up to an operation", "[documen
         }
     }
     REQUIRE(corner > 0);
-    f.doc.modify("start", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("start", [&](Project& p) {
         p.findOperation(contour)->startPoint =
             ShapeRef{f.modelId, cad::SubShapeType::Vertex, corner,
                      cad::signatureOf(model, cad::SubShapeType::Vertex, corner)};
@@ -1281,7 +1292,7 @@ TEST_CASE("generated toolpaths are cached and saved with the project", "[documen
     CHECK(cached(reopened, pocket) == reopened.toolpathCache().find(pocket, key(reopened, pocket)));
 
     // Changed inputs: generated again; only the current toolpaths are saved.
-    reopened.modify(
+    ::ocam::test::edit(reopened).modify(
         "ae", [&](Project& p) { p.findOperation(facing)->presetOverrides.radialDepth = 2.0; });
     CHECK(reopened.toolpathCache().find(facing, key(reopened, facing)) == nullptr);
     CHECK(cached(reopened, facing) != nullptr);
@@ -1345,11 +1356,11 @@ TEST_CASE("operations with tool orientations of their own in one setup",
     using namespace fixtures::block_pocket;
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
     // Default setup: WCS at the stock's top corner (-1, -1, 31), stock 1 mm proud.
-    f.doc.modify("trunnion", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("trunnion", [&](Project& p) {
         p.findSetup(f.setupId)->machine = "generic-5axis-trunnion-ac";
     });
     auto orient = [&](const Uuid& id, const Vec3& z, const Vec3& x, int workOffset = 0) {
-        f.doc.modify("orient", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("orient", [&](Project& p) {
             p.findOperation(id)->orientation =
                 ToolOrientation{Frame{Vec3::Zero(), x, z}, workOffset};
         });
@@ -1426,7 +1437,7 @@ TEST_CASE("operations with tool orientations of their own in one setup",
         CHECK_THAT(lowest, WithinAbs(-31.0, 1e-6));
     }
     SECTION("a work offset of its own is measured at the orientation's origin") {
-        f.doc.modify("own offset", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("own offset", [&](Project& p) {
             p.findOperation(front)->orientation->workOffset = 2;
             p.findOperation(front)->orientation->frame.origin = Vec3(51, 0, -16);
         });
@@ -1441,8 +1452,8 @@ TEST_CASE("operations with tool orientations of their own in one setup",
         }
         CHECK_THAT(lowest, WithinAbs(-1.0, 1e-6));
         // The setup's own offset cannot be measured somewhere else too.
-        f.doc.modify("clash",
-                     [&](Project& p) { p.findOperation(front)->orientation->workOffset = 1; });
+        ::ocam::test::edit(f.doc).modify(
+            "clash", [&](Project& p) { p.findOperation(front)->orientation->workOffset = 1; });
         const auto clash = post();
         REQUIRE_FALSE(clash.ok());
         CHECK_THAT(clash.errors.front(), ContainsSubstring("G54"));
@@ -1452,7 +1463,8 @@ TEST_CASE("operations with tool orientations of their own in one setup",
         CHECK_THROWS_WITH(f.generate(right), ContainsSubstring("cannot turn the tool orientation"));
         const auto out = post();
         CHECK_FALSE(out.ok());
-        f.doc.modify("3-axis", [&](Project& p) { p.findSetup(f.setupId)->machine.clear(); });
+        ::ocam::test::edit(f.doc).modify(
+            "3-axis", [&](Project& p) { p.findSetup(f.setupId)->machine.clear(); });
         CHECK_THROWS_WITH(f.generate(front), ContainsSubstring("has no rotary axes"));
         // Turning about the tool axis only works without rotary axes.
         orient(right, Vec3::UnitZ(), Vec3::UnitY());
@@ -1463,7 +1475,8 @@ TEST_CASE("operations with tool orientations of their own in one setup",
         CHECK(flat.gcode.find(" A") == std::string::npos);
     }
     SECTION("the simulation cuts each face along its tool axis") {
-        f.doc.modify("only front", [&](Project& p) { p.findOperation(right)->enabled = false; });
+        ::ocam::test::edit(f.doc).modify(
+            "only front", [&](Project& p) { p.findOperation(right)->enabled = false; });
         SimulationOptions options;
         options.resolution = 0.5;
         options.compare = false;
@@ -1480,9 +1493,9 @@ TEST_CASE("rest machining in an operation's own frame", "[document][generate][or
     using namespace fixtures::block_pocket;
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
     const tooling::Tool big = testing::withPreset(tooling::makeFlatEndMill(2, 16.0, 25.0, 60.0));
-    f.doc.modify("big tool", [&](Project& p) { p.tools.tools.push_back(big); });
+    ::ocam::test::edit(f.doc).modify("big tool", [&](Project& p) { p.tools.tools.push_back(big); });
     const ShapeRef floor = f.faceAtHeight(kHeight - kPocketDepth);
-    f.doc.modify("rough", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("rough", [&](Project& p) {
         Operation op;
         op.name = "rough";
         op.type = "pocket2d";
@@ -1496,7 +1509,7 @@ TEST_CASE("rest machining in an operation's own frame", "[document][generate][or
     const Uuid turned = f.addOperation("pocket2d", {floor}, rest);
     // The same tool axis, its X along the WCS Y and its origin elsewhere: the rest stock is
     // built in this frame.
-    f.doc.modify("orient", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("orient", [&](Project& p) {
         p.findOperation(turned)->orientation =
             ToolOrientation{Frame{Vec3(7, 3, -2), Vec3::UnitY(), Vec3::UnitZ()}, 0};
     });
@@ -1504,7 +1517,8 @@ TEST_CASE("rest machining in an operation's own frame", "[document][generate][or
     const auto plainPath = f.generate(plain);
     const double plainLength = toolpath::computeStats(plainPath).cutLength;
     // Each after the rough only.
-    f.doc.modify("only one rest", [&](Project& p) { p.findOperation(plain)->enabled = false; });
+    ::ocam::test::edit(f.doc).modify("only one rest",
+                                     [&](Project& p) { p.findOperation(plain)->enabled = false; });
     const auto turnedPath = f.generate(turned);
     const double turnedLength = toolpath::computeStats(turnedPath).cutLength;
     const double fullLength = toolpath::computeStats(f.generate(full)).cutLength;
@@ -1522,7 +1536,8 @@ TEST_CASE("lowerSetup gives the NC program its project, tools, operations and ma
           "[document][post]") {
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
     const Uuid face = f.addOperation("facing");
-    f.doc.modify("comment", [&](Project& p) { p.findOperation(face)->comment = "skim the top"; });
+    ::ocam::test::edit(f.doc).modify(
+        "comment", [&](Project& p) { p.findOperation(face)->comment = "skim the top"; });
     const machine::Machine& machine = machineFor(f.doc.project(), f.setup());
     const LoweredSetup lowered =
         lowerSetup(f.doc, f.setupId, machine, post::LowerOptions{}, f.cancel, f.progress);
@@ -1604,28 +1619,28 @@ TEST_CASE("the post a setup is posted with, and its option values", "[document][
     shop.id = "shop-vmc-machine";
     shop.name = "Shop VMC";
     shop.post = "fanuc-generic-mill-4axis";
-    f.doc.modify("machine", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("machine", [&](Project& p) {
         p.machines.push_back(shop);
         p.findSetup(f.setupId)->machine = shop.id;
     });
     CHECK(postName() == "fanuc-generic-mill-4axis");
-    f.doc.modify("project post", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("project post", [&](Project& p) {
         p.posts.push_back({"shop-vmc.js", kProjectPost});
         p.machines.back().post = "shop-vmc";
     });
     CHECK(postName() == "shop-vmc");
 
     // The setup's choice wins.
-    f.doc.modify("choose", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("choose", [&](Project& p) {
         p.findSetup(f.setupId)->post = PostChoice{"fanuc-generic-mill", false};
     });
     CHECK(postName() == "fanuc-generic-mill");
-    f.doc.modify("choose",
-                 [&](Project& p) { p.findSetup(f.setupId)->post = PostChoice{"shop-vmc", true}; });
+    ::ocam::test::edit(f.doc).modify(
+        "choose", [&](Project& p) { p.findSetup(f.setupId)->post = PostChoice{"shop-vmc", true}; });
     CHECK(postName() == "shop-vmc");
 
     // Option values: the program's, and each operation's (the others take the default).
-    f.doc.modify("options", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("options", [&](Project& p) {
         p.findSetup(f.setupId)->postOptions =
             Json{{"program", {{"optionalStop", true}}},
                  {"operations", {{pocket.toString(), {{"smoothing", "finish"}}}}}};
@@ -1643,7 +1658,7 @@ TEST_CASE("the post a setup is posted with, and its option values", "[document][
     (void)face;
 
     // A wrong value is an error naming the option.
-    f.doc.modify("bad option", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("bad option", [&](Project& p) {
         p.findSetup(f.setupId)->postOptions["program"]["optionalStop"] = "yes";
     });
     const PostOutput bad = postSetup(f.doc, f.setupId, machine, f.cancel, f.progress);
@@ -1651,7 +1666,7 @@ TEST_CASE("the post a setup is posted with, and its option values", "[document][
     CHECK_THAT(bad.errors.front(), Catch::Matchers::ContainsSubstring("optionalStop"));
 
     // A chosen project post that is gone.
-    f.doc.modify("remove post", [&](Project& p) { p.posts.clear(); });
+    ::ocam::test::edit(f.doc).modify("remove post", [&](Project& p) { p.posts.clear(); });
     const PostOutput gone = postSetup(f.doc, f.setupId, machine, f.cancel, f.progress);
     REQUIRE_FALSE(gone.ok());
     CHECK_THAT(gone.errors.front(), Catch::Matchers::ContainsSubstring("not in the project"));
@@ -1664,14 +1679,14 @@ TEST_CASE("a machine that does not exist is refused, not taken for another",
     // A machine of the project's, for a toolpath to be kept under before it goes.
     machine::Machine own = machine::genericMill3();
     own.id = "our-mill";
-    f.doc.modify("machine", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("machine", [&](Project& p) {
         p.machines.push_back(own);
         p.findSetup(f.setupId)->machine = own.id;
     });
     const auto kept = cachedToolpath(f.doc, f.setup(), *f.doc.project().findOperation(face),
                                      f.cancel, f.progress);
     REQUIRE_FALSE(kept->moves.empty());
-    f.doc.modify("the machine goes", [&](Project& p) { p.machines.clear(); });
+    ::ocam::test::edit(f.doc).modify("the machine goes", [&](Project& p) { p.machines.clear(); });
     // After that edit: a change replaces the project, and what pointed into it with it.
     const Operation& op = *f.doc.project().findOperation(face);
 
@@ -1711,8 +1726,8 @@ TEST_CASE("a machine that does not exist is refused, not taken for another",
         CHECK(opened.project().setups.front().machine == "our-mill");
         CHECK_FALSE(opened.project().validate().empty());
         CHECK(findMachineFor(opened.project(), opened.project().setups.front()) == nullptr);
-        opened.modify("choose",
-                      [&](Project& p) { p.findSetup(setupId)->machine = "generic-3axis-vmc"; });
+        ::ocam::test::edit(opened).modify(
+            "choose", [&](Project& p) { p.findSetup(setupId)->machine = "generic-3axis-vmc"; });
         const Setup& fixed = *opened.project().findSetup(setupId);
         CHECK_FALSE(generateToolpath(opened, fixed, fixed.operations.front(), f.cancel, f.progress)
                         .moves.empty());
@@ -1788,8 +1803,9 @@ TEST_CASE("a 2D trace along selected edges, open and closed", "[document][genera
             }
         }
         // A plunge feed of 0 is not replaced: the toolpath is refused, naming it (ADR-0004).
-        f.doc.modify("no plunge feed",
-                     [](Project& p) { p.tools.tools.front().presets.front().plungeFeed = 0.0; });
+        ::ocam::test::edit(f.doc).modify("no plunge feed", [](Project& p) {
+            p.tools.tools.front().presets.front().plungeFeed = 0.0;
+        });
         const auto op =
             f.addOperation("trace2d", ell, Json{{"depth", 0.3}}, testing::stepDown(1.0));
         CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("plunge feed"));

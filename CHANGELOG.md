@@ -22,6 +22,40 @@ the GitHub release takes its notes from it, so every release needs its section b
   the tool start with
 - Tools have a product URL, an insert part number and an insert URL, next to the vendor and
   part number. The tool search finds insert part numbers too. Tool libraries are now version 2
+- AI agents and scripts can read projects (ADR-0010): `oxcam-cli --json` prints one JSON object
+  for any subcommand, `oxcam-cli query` lists a project's setups, operations (every value they
+  use), faces, edges and holes by stable ids, and `oxcam-cli mcp` serves the Model Context
+  Protocol so an agent can open, query, generate, simulate and post projects
+- AI agents and scripts can build projects too: `oxcam-cli edit` (one command or a batch, saved
+  only when all of it succeeds), `oxcam-cli project new`, MCP `new`, `edit`, `undo`, `redo` and
+  `save`, and editable `oxcam.Document` in Python. They add models, setups with stock, tools and
+  operations, and pick faces and holes by the ids queries give. While a project is open in
+  OxCAM, a `part.ocam.lock` file next to it keeps `oxcam-cli edit` from changing it
+- AI agents and scripts can see projects: `oxcam-cli render`, the MCP `render` tool and
+  `oxcam.Document.render` draw the 3D view as a PNG without a window: the part, stock,
+  toolpaths or the simulated stock at a point in an operation, from any side
+- AI agents can work in OxCAM's window: turn on Edit > Preferences > "Let AI agents connect to
+  this window" (off by default) and start the agent with `oxcam-cli mcp --attach`. OxCAM asks you
+  the first time one connects, the status bar shows it with a Disconnect button, and each of its
+  edits is a step you can undo, named "Agent: ...". The agent can also see what you have
+  selected, select faces and items to show you what it means, and take screenshots of the
+  window. Only your user account can connect; nothing is open to the network
+- MCP `generate`, `simulate` and `post` report progress and can be cancelled, and other requests
+  are answered while they run
+- Deleting a tool leaves the operations that used it without a tool, instead of naming a tool
+  that is gone
+- AI agents and scripts can do everything the window does: add and change machines, posts,
+  workholding (and place it in a setup), lathe turret blocks and centres, and tool holders, and
+  edit tool library files (`oxcam-cli toollib edit`, the MCP `toollib_edit` tool and
+  `oxcam.ToolLibrary` in Python). `model.edges` lists the edges of a face (`on_face`), and an
+  operation's geometry can be the outline an edge is on (`loop_of`), as a click selects it. Python
+  editors get the commands and their arguments from a type stub
+- The tool library window asks before it saves over a library file that changed since it opened
+  it (another program or an agent edited it)
+- An AI agent attached to OxCAM's window writes files (the project, G-code, pictures, tool
+  libraries) only in the project's folder, or where you allow it when OxCAM asks, and never over
+  a file that is there unless it says so. Scripts and agents saving a project do not overwrite a
+  file another program saved since they opened it
 
 ## 0.2.0
 

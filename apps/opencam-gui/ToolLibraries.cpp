@@ -3,6 +3,7 @@
 
 #include "ToolLibraries.hpp"
 
+#include <ocam/document/Commands.hpp>
 #include <ocam/foundation/Error.hpp>
 
 #include <QSettings>
@@ -181,9 +182,7 @@ std::filesystem::path ToolLibraries::create(const std::string& name) {
     for (int n = 2; std::filesystem::exists(file); ++n) {
         file = dir / (stem + "-" + std::to_string(n) + ".ocamtools");
     }
-    tooling::ToolLibrary library;
-    library.name = name;
-    tooling::saveToolLibrary(library, file);
+    document::commands::runLibrary(file, "toollib.new", Json{{"name", name}});
     add(file);
     return file;
 }

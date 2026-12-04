@@ -3,6 +3,7 @@
 
 #include "MainWindow.hpp"
 
+#include "AgentLink.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibrary.hpp"
 #include "MachineLibraryDialog.hpp"
@@ -29,6 +30,7 @@
 #include "WorkholdingSetupDialog.hpp"
 
 #include <ocam/cad/SubShape.hpp>
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ToolpathCache.hpp>
@@ -36,9 +38,11 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Version.hpp>
 #include <ocam/strategies/Common.hpp>
+#include <ocam/view/ProjectScene.hpp>
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QBuffer>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDockWidget>
@@ -50,7 +54,9 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPainter>
 #include <QProgressDialog>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QStatusBar>
@@ -85,6 +91,10 @@ QString fromPath(const std::filesystem::path& p) {
     return QString::fromStdU16String(p.u16string());
 }
 
+std::filesystem::path fromUtf8(const std::string& s) {
+    return std::filesystem::path(std::u8string(s.begin(), s.end()));
+}
+
 // Progress of background work, read by the GUI thread.
 class AtomicProgress final : public ProgressSink {
 public:
@@ -108,6 +118,169 @@ void runInBackground(QObject* context, Work work, Done done) {
 }
 
 } // namespace
+
+/// The window as AI agents see it (agent::AttachedWindow): its project, selection and picture.
+/// Called on the GUI thread only.
+class MainWindow::AgentWindow final : public agent::AttachedWindow {
+public:
+    explicit AgentWindow(MainWindow& window) : w_(window) {}
+
+    document::Document& document() override { return *w_.doc_; }
+
+    std::string editBlocked() override {
+        if (w_.simulationMode_) {
+            return "the simulation is open in OxCAM's window: the project cannot change until the "
+                   "user closes it";
+        }
+        // A dialog edits a copy of the project and applies it when the user closes it: an
+        // agent's edit meanwhile would be lost, or pull the project from under the dialog.
+        if (const QWidget* dialog = QApplication::activeModalWidget()) {
+            const QString title = dialog->windowTitle();
+            return (title.isEmpty() ? QStringLiteral("a dialog")
+                                    : QStringLiteral("the dialog \"%1\"").arg(title))
+                       .toStdString() +
+                   " is open in OxCAM's window: the project cannot change until the user closes "
+                   "it";
+        }
+        if (QApplication::activePopupWidget()) {
+            return "a menu is open in OxCAM's window: the project cannot change until the user "
+                   "closes it";
+        }
+        if (w_.loadCancel_) {
+            return "OxCAM's window is opening or importing a file: try again when it is done";
+        }
+        if (w_.tree_->dragging()) {
+            return "the user is dragging an item in OxCAM's project tree: try again when they "
+                   "drop it";
+        }
+        return {};
+    }
+
+    void save(const std::optional<std::string>& path, bool ignoreLock) override {
+        std::filesystem::path target;
+        if (path) {
+            target = fromUtf8(*path);
+        } else if (w_.doc_->path()) {
+            target = *w_.doc_->path();
+        } else {
+            throw Error(ErrorCode::InvalidArgument,
+                        "the project in OxCAM's window has no file yet: give save a path");
+        }
+        // This window's own lock is no obstacle; another OxCAM's is.
+        document::checkLockForWrite(target, ignoreLock);
+        w_.doc_->save(target);
+        w_.holdLock();
+        RecentProjects::add(fromPath(target));
+        w_.updateTitle();
+        w_.statusBar()->showMessage(
+            tr("Saved %1 (AI agent)").arg(QFileInfo(fromPath(target)).fileName()));
+    }
+
+    agent::WindowSelection selection() override {
+        agent::WindowSelection s;
+        const Selection item = w_.tree_->selection();
+        switch (item.kind) {
+        case Selection::Kind::None:
+            break;
+        case Selection::Kind::Project:
+            s.kind = "project";
+            break;
+        case Selection::Kind::Model:
+            s.kind = "model";
+            break;
+        case Selection::Kind::Tool:
+            s.kind = "tool";
+            break;
+        case Selection::Kind::Setup:
+            s.kind = "setup";
+            break;
+        case Selection::Kind::Operation:
+            s.kind = "operation";
+            break;
+        }
+        s.id = item.id;
+        for (const auto& picked : w_.view_->selectedShapes()) {
+            s.shapes.push_back({picked.model, picked.type, picked.index});
+        }
+        return s;
+    }
+
+    void select(const agent::WindowSelection& s) override {
+        Selection item;
+        if (s.kind == "project") {
+            item.kind = Selection::Kind::Project;
+        } else if (s.kind == "model") {
+            item.kind = Selection::Kind::Model;
+        } else if (s.kind == "tool") {
+            item.kind = Selection::Kind::Tool;
+        } else if (s.kind == "setup") {
+            item.kind = Selection::Kind::Setup;
+        } else if (s.kind == "operation") {
+            item.kind = Selection::Kind::Operation;
+        }
+        item.id = s.id;
+        if (item.kind != Selection::Kind::None) {
+            w_.tree_->select(item);
+        } else {
+            w_.tree_->setCurrentItem(nullptr); // no item given: none selected
+            w_.tree_->clearSelection();
+        }
+        std::vector<OcctView::PickedShape> picked;
+        for (const auto& shape : s.shapes) {
+            picked.push_back({shape.model, shape.type, shape.index});
+        }
+        w_.view_->selectShapes(picked);
+    }
+
+    bool allowWrite(const std::string& what, const std::filesystem::path& path) override {
+        QMessageBox box(QMessageBox::Warning, tr("AI agent"),
+                        tr("An AI agent asks to write %1 outside the project's folder:")
+                            .arg(QString::fromStdString(what)),
+                        QMessageBox::NoButton, &w_);
+        box.setObjectName(QStringLiteral("agentWrite"));
+        box.setTextFormat(Qt::PlainText); // the path is the agent's: never markup
+        box.setInformativeText(fromPath(path));
+        QPushButton* allow = box.addButton(tr("Allow"), QMessageBox::AcceptRole);
+        QPushButton* deny = box.addButton(tr("Don't Allow"), QMessageBox::RejectRole);
+        box.setDefaultButton(deny);
+        box.setEscapeButton(deny);
+        box.exec();
+        return box.clickedButton() == allow;
+    }
+
+    std::vector<std::uint8_t> screenshot(bool viewOnly) override {
+        QImage picture = w_.view_->picture();
+        if (picture.isNull()) {
+            throw Error(ErrorCode::Internal, "OxCAM could not draw its 3D view for the screenshot");
+        }
+        if (!viewOnly) {
+            // The window, with the 3D view (a native window grab() does not see) drawn in.
+            QImage window = w_.grab().toImage();
+            QPainter painter(&window);
+            const QPoint at = w_.view_->mapTo(&w_, QPoint(0, 0));
+            painter.drawImage(QRectF(at.x(), at.y(), w_.view_->width(), w_.view_->height()),
+                              picture);
+            painter.end();
+            picture = window;
+        }
+        // A screen of any size gives a picture an agent can take.
+        constexpr int kLargest = 4096;
+        if (picture.width() > kLargest || picture.height() > kLargest) {
+            picture =
+                picture.scaled(kLargest, kLargest, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        }
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::WriteOnly);
+        if (!picture.save(&buffer, "PNG")) {
+            throw Error(ErrorCode::Internal, "could not encode the screenshot as PNG");
+        }
+        return std::vector<std::uint8_t>(bytes.begin(), bytes.end());
+    }
+
+private:
+    MainWindow& w_;
+};
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     resize(1400, 860);
@@ -198,6 +371,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     if (const auto newer = UpdateCheck::knownNewer()) {
         showNewerRelease(*newer);
     }
+    agentWindow_ = std::make_unique<AgentWindow>(*this);
+    agentLink_ = new AgentLink(this, *agentWindow_);
+    statusBar()->addPermanentWidget(agentLink_->indicator());
+    connect(agentLink_, &AgentLink::message, this,
+            [this](const QString& text) { statusBar()->showMessage(text, 8000); });
     // Picking geometry hides the in-process stock, so the part can be picked.
     connect(panel_, &PropertyPanel::pickPrompt, this,
             [this](const QString& prompt) { simPanel_->setSuppressed(!prompt.isEmpty()); });
@@ -230,9 +408,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
                         return; // dropped where it already was
                     }
                 }
-                doc_->modify("Move operation", [&](document::Project& pr) {
-                    pr.moveOperation(op, setup, static_cast<std::size_t>(std::max(0, index)));
-                });
+                runCommand("Move operation", "operation.move",
+                           Json{{"operation", op.toString()},
+                                {"setup", setup.toString()},
+                                {"index", std::max(0, index)}});
             });
     tree_->setOperationState([this](const Uuid& id) { return toolpathState(id); });
     tree_->setOperationInfo([this](const Uuid& id) { return operationInfo(id); });
@@ -329,6 +508,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
 }
 
 MainWindow::~MainWindow() {
+    // Agents' sessions end before the project they act on.
+    delete agentLink_;
+    agentLink_ = nullptr;
     // QWidget's destructor may still close the window, hiding the simulation dock after this
     // class's members are gone: its handler must not run then.
     disconnect(simDock_, nullptr, this, nullptr);
@@ -885,9 +1067,42 @@ void MainWindow::setDocument(std::unique_ptr<document::Document> doc) {
     panel_->setDocument(doc_.get());
     turretWindow_->setDocument(doc_.get());
     prepareOnOpen_ = !doc_->project().setups.empty();
+    holdLock();
     tree_->clear(); // a new document starts with a fully expanded tree
     view_->setModels({});
     refresh();
+}
+
+void MainWindow::holdLock() {
+    const std::optional<std::filesystem::path>& path = doc_->path();
+    if (agentLink_) {
+        agentLink_->setProject(path); // agents find the window by its project
+    }
+    if (!path) {
+        lock_.reset();
+    } else if (!lock_ || lock_->project() != *path || !lock_->held()) {
+        lock_.reset(); // the old file's first
+        lock_ = std::make_unique<document::ProjectLock>(*path);
+    }
+    if (!lockWarning_) {
+        lockWarning_ = new QLabel(this);
+        statusBar()->addPermanentWidget(lockWarning_);
+        lockWarning_->hide();
+    }
+    // Another OxCAM has it open: its lock stays its own. Said in the status bar for as long as
+    // it is so, not in a dialog: opening goes on as it always has.
+    const std::optional<document::LockOwner> other =
+        lock_ ? lock_->heldBy() : std::optional<document::LockOwner>();
+    if (other) {
+        lockWarning_->setText(tr("%1 is also open in another OxCAM (process %2 on %3): saving "
+                                 "here may overwrite its changes.")
+                                  .arg(fromPath(path->filename()))
+                                  .arg(other->pid)
+                                  .arg(QString::fromStdString(other->computer)));
+        lockWarning_->show();
+    } else {
+        lockWarning_->hide();
+    }
 }
 
 void MainWindow::scheduleRefresh() {
@@ -918,106 +1133,26 @@ void MainWindow::refresh() {
 }
 
 void MainWindow::refreshView() {
-    const auto setupId = currentSetupId();
-    const document::Setup* setup = setupId ? doc_->project().findSetup(*setupId) : nullptr;
-    // Fixtures show with the current setup only (each setup holds the part its own way).
-    std::set<Uuid> fixtures;
-    for (const auto& s : doc_->project().setups) {
-        fixtures.insert(s.fixtures.begin(), s.fixtures.end());
+    // The scene render() draws too (libs/view): a model's page shows every model, to place it
+    // against any other (DL-0096), and the triad shows the selected operation's tool axis.
+    view::ProjectSceneOptions options;
+    options.setup = currentSetupId();
+    const Selection selected = tree_->selection();
+    options.allModels = selected.kind == Selection::Kind::Model;
+    if (selected.kind == Selection::Kind::Operation) {
+        options.operation = selected.id;
     }
-    // The setup's stock model shows as its stock, other setups' stock models not at all. A
-    // model's page shows every model, to place it against any other (DL-0096).
-    const bool modelPage = tree_->selection().kind == Selection::Kind::Model;
-    std::optional<Uuid> stockModel;
-    if (setup) {
-        if (const auto stock = doc_->stockShape(setup->id)) {
-            stockModel = stock->model;
-        }
-    }
-    std::vector<OcctView::ViewModel> models;
-    for (const auto& entry : doc_->project().models) {
-        const bool fixture = fixtures.contains(entry.id);
-        if (!modelPage && fixture &&
-            !(setup && std::find(setup->fixtures.begin(), setup->fixtures.end(), entry.id) !=
-                           setup->fixtures.end())) {
-            continue;
-        }
-        const bool anyStock = document::isStockModel(doc_->project(), entry.id);
-        if (!modelPage && anyStock && stockModel != entry.id) {
-            continue;
-        }
-        if (const cad::Model* m = doc_->model(entry.id)) {
-            OcctView::ViewModel shown{entry.id, *m, entry.placement.toParent(), fixture};
-            shown.stock = stockModel == entry.id || (modelPage && anyStock);
-            models.push_back(std::move(shown));
-        }
-    }
-    // The current setup's vise, placed around its stock (pickable only for a WCS origin on it:
-    // its parts are no project models).
-    if (setup) {
-        try {
-            // Stock beyond its reach: the jaws as far as they go, in red (the setup page says why).
-            if (const auto pose = document::shownWorkholdingPose(*doc_, *setup)) {
-                const Transform3 wcsToProject = setup->wcs.toParent();
-                for (const document::PosedPart& body : pose->parts) {
-                    if (!body.shown) {
-                        continue;
-                    }
-                    if (const cad::Model* m = document::posedPartModel(*doc_, body)) {
-                        models.push_back({body.id, *m, wcsToProject * body.toWcs, true,
-                                          workholdingPickable_,
-                                          body.outOfReach ? std::optional<std::uint32_t>(0xD03A2Fu)
-                                                          : std::nullopt});
-                    }
-                }
-            }
-        } catch (const Error&) {
-            // the setup page says why the vise cannot be placed
-        }
-        try {
-            for (const document::LatheSupport& support : document::latheSupports(*doc_, *setup)) {
-                models.push_back({support.id, support.model, setup->wcs.toParent(), true, false});
-            }
-        } catch (const Error&) {
-            // the simulation and the toolpaths say why
-        }
-    }
-    view_->setModels(models);
+    options.workholdingPickable = workholdingPickable_;
+    const view::ProjectScene scene = view::projectScene(*doc_, options);
+    const document::Setup* setup =
+        options.setup ? doc_->project().findSetup(*options.setup) : nullptr;
+    view_->setModels(scene.models);
     simPanel_->setCurrentSetup(setup ? std::optional(setup->id) : std::nullopt);
-    view_->setStock(setup ? doc_->stockShape(setup->id) : std::nullopt);
-    // The triad shows the tool axis: the selected operation's own orientation, else the WCS.
-    std::optional<document::Frame> triad;
-    if (setup) {
-        triad = setup->wcs;
-        const Selection selected = tree_->selection();
-        const document::Operation* op = selected.kind == Selection::Kind::Operation
-                                            ? doc_->project().findOperation(selected.id)
-                                            : nullptr;
-        if (op && op->orientation) {
-            try {
-                triad = document::operationSetup(*setup, *op).wcs;
-            } catch (const Error&) {
-                // an invalid orientation shows the setup's WCS
-            }
-        }
-    }
-    view_->setWcs(triad);
+    view_->setStock(scene.stock);
+    view_->setWcs(scene.wcs);
     // Standard views and the view cube follow the current setup's WCS, and how its machine stands
-    // (DL-0077): a lathe's spindle across the view, a mill's or a vertical lathe's Z up. Another
-    // machine's standing turns the view to it.
-    Mat3 frame = Mat3::Identity();
-    Mat3 standing = Mat3::Identity();
-    if (setup) {
-        try {
-            frame = setup->wcs.normalized().toParent().linear();
-        } catch (const Error&) {
-            // an invalid WCS keeps the project axes
-        }
-        if (const machine::Machine* m = document::findMachineFor(doc_->project(), *setup)) {
-            standing = m->standing().worldAxes();
-        }
-    }
-    if (view_->setReferenceFrame(frame, standing)) {
+    // (DL-0077). Another machine's standing turns the view to it.
+    if (view_->setReferenceFrame(scene.frame, scene.standing)) {
         view_->snapView(V3d_XposYnegZpos);
     }
     view_->setDisplayUnit(doc_->project().displayUnit);
@@ -1399,6 +1534,7 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
             if (loadCancel_ != cancel) {
                 return; // superseded
             }
+            loadCancel_.reset();
             if (!result->model) {
                 statusBar()->showMessage(tr("Import failed"));
                 QMessageBox::warning(this, tr("Import failed"),
@@ -1406,8 +1542,16 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
                 emit loadFinished(false);
                 return;
             }
+            // Imported in the background: the commands take the file from the document.
+            doc_->keepImported(std::move(*result->model));
+            const std::string pathText = path.toStdString();
             if (fixtureFor && doc_->project().findSetup(*fixtureFor)) {
-                doc_->addImportedFixture(std::move(*result->model), *fixtureFor);
+                if (runCommand({}, "model.import",
+                               Json{{"path", pathText}, {"fixture_of", fixtureFor->toString()}})
+                        .is_null()) {
+                    emit loadFinished(false);
+                    return;
+                }
                 refresh();
                 statusBar()->showMessage(
                     tr("Imported fixture %1 into %2")
@@ -1416,9 +1560,13 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
                 emit loadFinished(true);
                 return;
             }
-            const Uuid modelId = doc_->addImportedModel(std::move(*result->model));
+            const Json model = runCommand({}, "model.import", Json{{"path", pathText}});
+            if (model.is_null()) {
+                emit loadFinished(false);
+                return;
+            }
             if (doc_->project().setups.empty()) {
-                doc_->addSetup(modelId);
+                runCommand({}, "setup.add", Json{{"model", model.at("id")}});
             }
             refresh();
             view_->fitAll();
@@ -1458,6 +1606,7 @@ void MainWindow::openProject(const QString& path) {
             if (loadCancel_ != cancel) {
                 return;
             }
+            loadCancel_.reset();
             if (!result->doc) {
                 statusBar()->showMessage(tr("Open failed"));
                 QMessageBox::warning(this, tr("Open failed"),
@@ -1479,6 +1628,7 @@ bool MainWindow::save() {
     }
     try {
         doc_->save(*doc_->path());
+        holdLock();
         RecentProjects::add(fromPath(*doc_->path()));
         statusBar()->showMessage(tr("Saved"));
         return true;
@@ -1501,6 +1651,7 @@ bool MainWindow::saveAs() {
     }
     try {
         doc_->save(toPath(path));
+        holdLock();
         RecentProjects::add(path);
         statusBar()->showMessage(tr("Saved %1").arg(QFileInfo(path).fileName()));
         return true;
@@ -1560,9 +1711,13 @@ void MainWindow::addSetup() {
     } else if (!p.models.empty()) {
         modelId = p.models.front().id;
     }
-    const Uuid id = doc_->addSetup(modelId);
+    const Json added =
+        runCommand({}, "setup.add", Json{{"model", modelId ? modelId->toString() : std::string()}});
+    if (added.is_null()) {
+        return;
+    }
     tree_->rebuild(doc_->project());
-    tree_->select({Selection::Kind::Setup, id});
+    tree_->select({Selection::Kind::Setup, *Uuid::parse(added.at("id").get<std::string>())});
 }
 
 void MainWindow::addOperation(const QString& type, const QString& name) {
@@ -1574,114 +1729,17 @@ void MainWindow::addOperation(const QString& type, const QString& name) {
             return;
         }
     }
-    document::Operation op;
-    op.type = type.toStdString();
-    op.name = name.toStdString();
-    const auto& tools = doc_->project().tools.tools;
-    const tooling::Tool* tool = nullptr;
-    if (!tools.empty() && op.type != "spindle_transfer") { // a transfer has no tool (ADR-0007)
-        using tooling::ToolType;
-        // Probing operations take probes, and nothing else does (DL-0090).
-        const bool probing = op.type.rfind("probe_", 0) == 0;
-        auto suits = [&](ToolType t) {
-            if (probing || t == ToolType::Probe) {
-                return probing && t == ToolType::Probe;
-            }
-            if (op.type == "chamfer2d") {
-                return t == ToolType::Chamfer || t == ToolType::Engraver ||
-                       t == ToolType::SpotDrill;
-            }
-            if (op.type == "trace2d") {
-                return t == ToolType::Engraver || t == ToolType::Chamfer ||
-                       t == ToolType::SpotDrill || t == ToolType::BallEndMill ||
-                       t == ToolType::FlatEndMill;
-            }
-            if (op.type == "edgebreak3d") {
-                return t == ToolType::Chamfer || t == ToolType::BallEndMill;
-            }
-            if (op.type == "backbore") {
-                return t == ToolType::BoringBar || t == ToolType::Lollipop ||
-                       t == ToolType::SlotCutter;
-            }
-            if (op.type == "tap") {
-                return t == ToolType::Tap;
-            }
-            if (op.type == "threadmill") {
-                return t == ToolType::ThreadMill;
-            }
-            if (op.type == "drill") {
-                return t == ToolType::Drill || t == ToolType::SpotDrill ||
-                       t == ToolType::CenterDrill;
-            }
-            if (op.type == "turn_face" || op.type == "turn_rough" || op.type == "turn_finish") {
-                return t == ToolType::TurningInsert;
-            }
-            if (op.type == "turn_groove") {
-                return t == ToolType::GroovingInsert;
-            }
-            if (op.type == "turn_thread") {
-                return t == ToolType::ThreadingInsert;
-            }
-            if (op.type == "turn_partoff") {
-                return t == ToolType::PartingInsert;
-            }
-            if (op.type == "bar_pull") {
-                return t == ToolType::BarPuller;
-            }
-            if (op.type == "parallel3d" || op.type == "waterline3d" || op.type == "contour3d" ||
-                op.type == "steep_shallow3d" || op.type == "pencil3d") {
-                return t == ToolType::BallEndMill || t == ToolType::BullNoseEndMill;
-            }
-            if (op.type == "flat3d") {
-                return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill;
-            }
-            if (op.type == "multiaxis_finish") {
-                return t == ToolType::BallEndMill;
-            }
-            if (op.type == "swarf5x") {
-                return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill ||
-                       t == ToolType::BallEndMill;
-            }
-            if (op.type == "bore") {
-                return t == ToolType::BoringBar || t == ToolType::Reamer ||
-                       t == ToolType::FlatEndMill;
-            }
-            return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill;
-        };
-        // The first tool that suits the type, else the first of the right kind (turning or
-        // milling), else none: a turning operation never starts with a mill, nor the reverse.
-        const bool turning = op.type.rfind("turn_", 0) == 0;
-        auto it = std::find_if(tools.begin(), tools.end(),
-                               [&](const tooling::Tool& t) { return suits(t.type); });
-        if (it == tools.end() && op.type != "bar_pull") { // only a puller pulls a bar
-            it = std::find_if(tools.begin(), tools.end(), [&](const tooling::Tool& t) {
-                return tooling::isTurningTool(t.type) == turning &&
-                       (t.type == ToolType::Probe) == probing;
-            });
-        }
-        if (it != tools.end()) {
-            tool = &*it;
-        }
-    }
     // The user's own starting values for this type (Edit > Preferences > Operation Defaults).
-    const Json defaults = operationDefaults(op.type);
-    for (const auto& [key, value] : defaults.items()) {
-        op.parameters[key] = value;
+    const Json added = runCommand("Add " + name.toStdString(), "operation.add",
+                                  Json{{"setup", setupId->toString()},
+                                       {"type", type.toStdString()},
+                                       {"name", name.toStdString()},
+                                       {"parameters", operationDefaults(type.toStdString())}});
+    if (added.is_null()) {
+        return;
     }
-    // Its first preset until another is chosen, and its Live tool.
-    if (tool) {
-        document::assignTool(op, *tool);
-    }
-    // Its heights as they are measured, not "default" (0.2" above the stock, and so on).
-    op.heights = document::defaultHeights(op);
-    const Uuid opId = op.id;
-    doc_->modify("Add " + op.name, [&](document::Project& p) {
-        if (document::Setup* s = p.findSetup(*setupId)) {
-            s->operations.push_back(op);
-        }
-    });
     tree_->rebuild(doc_->project());
-    tree_->select({Selection::Kind::Operation, opId});
+    tree_->select({Selection::Kind::Operation, *Uuid::parse(added.at("id").get<std::string>())});
 }
 
 void MainWindow::deleteSelected() {
@@ -1689,17 +1747,10 @@ void MainWindow::deleteSelected() {
     const document::Project& p = doc_->project();
     switch (s.kind) {
     case Selection::Kind::Operation:
-        doc_->modify("Delete operation", [&](document::Project& pr) {
-            for (auto& setup : pr.setups) {
-                std::erase_if(setup.operations,
-                              [&](const document::Operation& o) { return o.id == s.id; });
-            }
-        });
+        runCommand("Delete operation", "operation.remove", Json{{"operation", s.id.toString()}});
         break;
     case Selection::Kind::Setup:
-        doc_->modify("Delete setup", [&](document::Project& pr) {
-            std::erase_if(pr.setups, [&](const document::Setup& st) { return st.id == s.id; });
-        });
+        runCommand("Delete setup", "setup.remove", Json{{"setup", s.id.toString()}});
         break;
     case Selection::Kind::Tool: {
         const bool used =
@@ -1712,16 +1763,15 @@ void MainWindow::deleteSelected() {
                         QMessageBox::Yes) {
             return;
         }
-        doc_->modify("Delete tool", [&](document::Project& pr) {
-            std::erase_if(pr.tools.tools, [&](const tooling::Tool& t) { return t.id == s.id; });
-        });
+        // Its operations are left without a tool (and say so), not with a missing one.
+        runCommand("Delete tool", "tool.remove", Json{{"tool", s.id.toString()}});
         break;
     }
     case Selection::Kind::Model:
         if (QMessageBox::question(this, tr("Remove model"),
                                   tr("Remove this model from the project? Setups and operations "
                                      "that use it lose it too.")) == QMessageBox::Yes) {
-            doc_->removeModel(s.id);
+            runCommand({}, "model.remove", Json{{"model", s.id.toString()}}); // "Remove <name>"
         }
         break;
     default:
@@ -1841,11 +1891,16 @@ bool MainWindow::configurePost(const Uuid& setupId, bool forPosting) {
     if (settings.exec() != QDialog::Accepted) {
         return false;
     }
+    // The setup may have gone while the dialog was open.
+    const document::Setup* still = doc_->project().findSetup(setupId);
+    if (!still) {
+        return false;
+    }
     document::Project changed = doc_->project();
     if (settings.apply(changed)) {
-        const std::string setupName = doc_->project().findSetup(setupId)->name;
-        doc_->modify("Post settings of " + setupName,
-                     [&](document::Project& p) { settings.apply(p); });
+        const std::string setupName = still->name;
+        changeProject("Post settings of " + setupName,
+                      [&](document::Project& p) { settings.apply(p); });
     }
     return true;
 }
@@ -1891,48 +1946,49 @@ void MainWindow::openToolLibraryWindow(bool project,
             return doc_->project().tools;
         };
         hooks.apply = [this](const tooling::ToolLibrary& edited) {
-            doc_->modify("Edit project tools", [&](document::Project& p) { p.tools = edited; });
+            return changeProject("Edit project tools",
+                                 [&](document::Project& p) { p.tools = edited; });
         };
         hooks.copy = [this, forOperation, &window](const std::vector<tooling::Tool>& tools,
                                                    const std::vector<tooling::Holder>& holders) {
             QString chosen;
-            doc_->modify(forOperation ? "Use library tool" : "Add tools to project",
-                         [&](document::Project& p) {
-                             for (const auto& h : holders) {
-                                 if (!p.tools.findHolder(h.id)) {
-                                     p.tools.holders.push_back(h);
-                                 }
-                             }
-                             for (const auto& t : tools) {
-                                 if (p.tools.findTool(t.id)) {
-                                     continue;
-                                 }
-                                 tooling::Tool copy = t;
-                                 if (const auto* clash = p.tools.findToolByNumber(copy.number);
-                                     clash && clash->id != copy.id) {
-                                     copy.number = p.tools.nextFreeNumber();
-                                 }
-                                 p.tools.tools.push_back(std::move(copy));
-                             }
-                             document::Operation* op =
-                                 forOperation ? p.findOperation(*forOperation) : nullptr;
-                             if (!op) {
-                                 return;
-                             }
-                             for (const auto& picked : tools) {
-                                 // The project's tool of that id: the copy, or the one the
-                                 // project already had (which it keeps).
-                                 const tooling::Tool* t = p.tools.findTool(picked.id);
-                                 if (!t || !PropertyPanel::toolSuitsOperation(op->type, *t)) {
-                                     continue;
-                                 }
-                                 // The tool's first preset until another is chosen, and
-                                 // its Live tool.
-                                 document::assignTool(*op, *t);
-                                 chosen = QString::fromStdString(t->name);
-                                 break;
-                             }
-                         });
+            changeProject(forOperation ? "Use library tool" : "Add tools to project",
+                          [&](document::Project& p) {
+                              for (const auto& h : holders) {
+                                  if (!p.tools.findHolder(h.id)) {
+                                      p.tools.holders.push_back(h);
+                                  }
+                              }
+                              for (const auto& t : tools) {
+                                  if (p.tools.findTool(t.id)) {
+                                      continue;
+                                  }
+                                  tooling::Tool copy = t;
+                                  if (const auto* clash = p.tools.findToolByNumber(copy.number);
+                                      clash && clash->id != copy.id) {
+                                      copy.number = p.tools.nextFreeNumber();
+                                  }
+                                  p.tools.tools.push_back(std::move(copy));
+                              }
+                              document::Operation* op =
+                                  forOperation ? p.findOperation(*forOperation) : nullptr;
+                              if (!op) {
+                                  return;
+                              }
+                              for (const auto& picked : tools) {
+                                  // The project's tool of that id: the copy, or the one the
+                                  // project already had (which it keeps).
+                                  const tooling::Tool* t = p.tools.findTool(picked.id);
+                                  if (!t || !PropertyPanel::toolSuitsOperation(op->type, *t)) {
+                                      continue;
+                                  }
+                                  // The tool's first preset until another is chosen, and
+                                  // its Live tool.
+                                  document::assignTool(*op, *t);
+                                  chosen = QString::fromStdString(t->name);
+                                  break;
+                              }
+                          });
             if (forOperation) {
                 statusBar()->showMessage(
                     chosen.isEmpty()
@@ -2041,12 +2097,8 @@ void MainWindow::showContextMenu(const Selection& selection, const QString& grou
             enabled->setChecked(op->enabled);
             enabled->setObjectName(QStringLiteral("operationEnabled"));
             connect(enabled, &QAction::toggled, this, [this, id](bool on) {
-                doc_->modify(on ? "Enable operation" : "Disable operation",
-                             [&](document::Project& pr) {
-                                 if (document::Operation* o = pr.findOperation(id)) {
-                                     o->enabled = on;
-                                 }
-                             });
+                runCommand(on ? "Enable operation" : "Disable operation", "operation.set",
+                           Json{{"operation", id.toString()}, {"enabled", on}});
             });
             const Uuid setupId = owner->id;
             menu.addAction(tr("Regenerate Toolpath"), this, [this, id, setupId] {
@@ -2105,77 +2157,64 @@ void MainWindow::renameSelected() {
         return;
     }
     const std::string n = name.toStdString();
-    doc_->modify("Rename", [&](document::Project& pr) {
-        switch (s.kind) {
-        case Selection::Kind::Project:
-            pr.name = n;
-            break;
-        case Selection::Kind::Model:
-            for (auto& m : pr.models) {
-                if (m.id == s.id) {
-                    m.name = n;
-                }
-            }
-            break;
-        case Selection::Kind::Setup:
-            if (auto* st = pr.findSetup(s.id)) {
-                st->name = n;
-            }
-            break;
-        case Selection::Kind::Operation:
-            if (auto* op = pr.findOperation(s.id)) {
-                op->name = n;
-            }
-            break;
-        default:
-            break;
-        }
-    });
+    switch (s.kind) {
+    case Selection::Kind::Project:
+        runCommand("Rename", "project.set", Json{{"name", n}});
+        break;
+    case Selection::Kind::Model:
+        runCommand("Rename", "model.set", Json{{"model", s.id.toString()}, {"name", n}});
+        break;
+    case Selection::Kind::Setup:
+        runCommand("Rename", "setup.set", Json{{"setup", s.id.toString()}, {"name", n}});
+        break;
+    case Selection::Kind::Operation:
+        runCommand("Rename", "operation.set", Json{{"operation", s.id.toString()}, {"name", n}});
+        break;
+    default:
+        break;
+    }
+}
+
+bool MainWindow::changeProject(const std::string& label,
+                               const std::function<void(document::Project&)>& change) {
+    try {
+        document::commands::applyChange(*doc_, label, change);
+        return true;
+    } catch (const Error& e) {
+        QMessageBox::warning(this, QString::fromStdString(label), QString::fromUtf8(e.what()));
+        return false;
+    }
+}
+
+Json MainWindow::runCommand(const std::string& label, std::string_view command, const Json& args) {
+    try {
+        return document::commands::run(*doc_, command, args, label);
+    } catch (const Error& e) {
+        QMessageBox::warning(this,
+                             QString::fromStdString(label.empty() ? std::string(command) : label),
+                             QString::fromUtf8(e.what()));
+        return Json();
+    }
 }
 
 void MainWindow::duplicateSetup(const Uuid& setupId) {
-    const document::Setup* source = doc_->project().findSetup(setupId);
-    if (!source) {
+    const Json copy =
+        runCommand("Duplicate setup", "setup.duplicate", Json{{"setup", setupId.toString()}});
+    if (copy.is_null()) {
         return;
     }
-    document::Setup copy = *source;
-    copy.id = Uuid::generate();
-    copy.name = source->name + " (copy)";
-    for (auto& op : copy.operations) {
-        op.id = Uuid::generate();
-    }
-    const Uuid id = copy.id;
-    doc_->modify("Duplicate setup", [&](document::Project& pr) {
-        auto it = std::find_if(pr.setups.begin(), pr.setups.end(),
-                               [&](const document::Setup& s) { return s.id == setupId; });
-        pr.setups.insert(it == pr.setups.end() ? it : std::next(it), copy);
-    });
     tree_->rebuild(doc_->project());
-    tree_->select({Selection::Kind::Setup, id});
+    tree_->select({Selection::Kind::Setup, *Uuid::parse(copy.at("id").get<std::string>())});
 }
 
 void MainWindow::duplicateOperation(const Uuid& operationId) {
-    document::Setup* owner = nullptr;
-    document::Project probe = doc_->project();
-    const document::Operation* source = probe.findOperation(operationId, &owner);
-    if (!source || !owner) {
+    const Json copy = runCommand("Duplicate operation", "operation.duplicate",
+                                 Json{{"operation", operationId.toString()}});
+    if (copy.is_null()) {
         return;
     }
-    document::Operation copy = *source;
-    copy.id = Uuid::generate();
-    copy.name = source->name + " (copy)";
-    const Uuid setupId = owner->id;
-    const Uuid id = copy.id;
-    doc_->modify("Duplicate operation", [&](document::Project& pr) {
-        if (document::Setup* s = pr.findSetup(setupId)) {
-            auto it =
-                std::find_if(s->operations.begin(), s->operations.end(),
-                             [&](const document::Operation& o) { return o.id == operationId; });
-            s->operations.insert(it == s->operations.end() ? it : std::next(it), copy);
-        }
-    });
     tree_->rebuild(doc_->project());
-    tree_->select({Selection::Kind::Operation, id});
+    tree_->select({Selection::Kind::Operation, *Uuid::parse(copy.at("id").get<std::string>())});
 }
 
 void MainWindow::regenerateToolpaths(const Uuid& setupId) {
@@ -2226,6 +2265,7 @@ void MainWindow::showPreferences(int page) {
     }
     if (dialog.exec() == QDialog::Accepted) {
         applyColors();
+        agentLink_->applySettings();
         commands_.applyShortcuts();
         updatePinnedSection();
         panel_->showSelection(tree_->selection());
@@ -2331,7 +2371,8 @@ void MainWindow::showMachineLibrary() {
         const Uuid id = setup->id;
         dialog.setUseHandler(QString::fromStdString(setup->name), [this,
                                                                    id](const machine::Machine& m) {
-            doc_->modify("Use machine " + m.name, [&](document::Project& p) {
+            // The machine's copy is the project's own (phase 5); the setup's choice a command.
+            changeProject("Use machine " + m.name, [&](document::Project& p) {
                 if (!machine::builtinMachine(m.id) || p.findMachine(m.id)) {
                     auto it = std::find_if(p.machines.begin(), p.machines.end(),
                                            [&](const machine::Machine& x) { return x.id == m.id; });
@@ -2378,7 +2419,7 @@ SetupPlacementDialog* MainWindow::placementDialog(std::optional<Uuid> setupId) {
     const Uuid id = setup->id;
     connect(dialog, &QDialog::accepted, this, [this, dialog, id] {
         const auto placement = dialog->placement();
-        doc_->modify("Place setup on machine", [&](document::Project& p) {
+        changeProject("Place setup on machine", [&](document::Project& p) {
             if (document::Setup* s = p.findSetup(id)) {
                 s->placement = placement;
             }

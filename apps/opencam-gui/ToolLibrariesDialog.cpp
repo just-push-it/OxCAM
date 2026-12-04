@@ -7,6 +7,7 @@
 #include "ToolLibraries.hpp"
 #include "ToolLibraryDialog.hpp"
 
+#include <ocam/document/Commands.hpp>
 #include <ocam/foundation/Error.hpp>
 
 #include <QColor>
@@ -156,15 +157,15 @@ ToolLibrariesDialog::ToolLibrariesDialog(ProjectHooks project, QWidget* parent)
         }
         editorKey_.clear(); // shown again from the file below
         try {
-            tooling::ToolLibrary lib = tooling::loadToolLibrary(file);
+            const tooling::ToolLibrary lib = tooling::loadToolLibrary(file);
             bool ok = false;
             const QString name =
                 QInputDialog::getText(this, tr("Rename Tool Library"), tr("Name:"),
                                       QLineEdit::Normal, QString::fromStdString(lib.name), &ok)
                     .trimmed();
             if (ok && !name.isEmpty() && name.toStdString() != lib.name) {
-                lib.name = name.toStdString();
-                tooling::saveToolLibrary(lib, file);
+                document::commands::runLibrary(file, "toollib.set",
+                                               Json{{"name", name.toStdString()}});
             }
         } catch (const Error& e) {
             QMessageBox::warning(this, tr("Rename Tool Library"), QString::fromUtf8(e.what()));
@@ -377,7 +378,9 @@ bool ToolLibrariesDialog::leaveEntry() {
                     return true;
                 }
             }
-            project_.apply(edited);
+            if (!project_.apply(edited)) {
+                return false;
+            }
             projectShown_ = edited;
         }
     } else if (editor_->file() && fromPath(*editor_->file()) != editorKey_) {

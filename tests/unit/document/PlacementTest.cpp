@@ -4,6 +4,7 @@
 // Setup placements (DL-0037): the work snapped onto a machine's geometry, carried by the axis
 // under it, and solve, the post and the simulation using where it sits.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 
@@ -97,10 +98,10 @@ struct Block {
     explicit Block(const machine::Machine& machine) {
         const tooling::Tool tool =
             testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
-        const Uuid modelId = doc.importModel(
+        const Uuid modelId = ::ocam::test::edit(doc).importModel(
             std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
-        setupId = doc.addSetup(modelId);
-        doc.modify("setup", [&](Project& p) {
+        setupId = ::ocam::test::edit(doc).addSetup(modelId);
+        ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
             p.tools.tools.push_back(tool);
             p.machines.push_back(machine);
             Setup& s = *p.findSetup(setupId);
@@ -124,7 +125,8 @@ struct Block {
     const machine::Machine& machine() const { return machineFor(doc.project(), setup()); }
 
     void place(const SetupPlacement& placement) {
-        doc.modify("place", [&](Project& p) { p.findSetup(setupId)->placement = placement; });
+        ::ocam::test::edit(doc).modify(
+            "place", [&](Project& p) { p.findSetup(setupId)->placement = placement; });
     }
 
     /// The lowest Z the front facing is posted at (relative to the setup's work offset).
@@ -306,8 +308,9 @@ TEST_CASE("placements the machine cannot carry are refused, naming why", "[docum
                                            ContainsSubstring("turns the A axis") &&
                                            ContainsSubstring("does not sit on it"));
         // Without the front, the top facing posts with A at 0.
-        b.doc.modify("top only",
-                     [&](Project& pr) { pr.findSetup(b.setupId)->operations[1].enabled = false; });
+        ::ocam::test::edit(b.doc).modify("top only", [&](Project& pr) {
+            pr.findSetup(b.setupId)->operations[1].enabled = false;
+        });
         const PostOutput top = postSetup(b.doc, b.setupId, b.machine(), defaultPostFor(b.machine()),
                                          b.cancel, b.progress);
         INFO((top.errors.empty() ? std::string() : top.errors.front()));
@@ -325,7 +328,7 @@ TEST_CASE("workholding snapped onto the machine", "[document][placement]") {
     Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "vise_project.ocam");
     const machine::Machine m = trunnionWithPlate();
     const Uuid setupId = doc.project().setups.front().id;
-    doc.modify("machine", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("machine", [&](Project& p) {
         p.machines.push_back(m);
         p.findSetup(setupId)->machine = m.id;
     });
@@ -350,7 +353,8 @@ TEST_CASE("workholding snapped onto the machine", "[document][placement]") {
     p.target = machine::snapOnPart(model, partNamed(m, "zero-point plate"), Vec3(0, 10, 50),
                                    machine::Snap::FaceCentre);
     p.workPoint = setup.wcs.toParent() * bottomCentre;
-    doc.modify("place", [&](Project& pr) { pr.findSetup(setupId)->placement = p; });
+    ::ocam::test::edit(doc).modify("place",
+                                   [&](Project& pr) { pr.findSetup(setupId)->placement = p; });
     const machine::WorkMount mount = workMount(*doc.project().findSetup(setupId), m);
     CHECK(near(mount.wcs * bottomCentre, Vec3(0, 0, 50)));
 
@@ -379,7 +383,7 @@ TEST_CASE("the workholding's mount datum snapped onto the machine", "[document][
     const machine::MachineModel model = machine::effectiveModel(m);
     const Vec3 plateTop = machine::snapOnPart(model, partNamed(m, "zero-point plate"),
                                               Vec3(0, 10, 50), machine::Snap::FaceCentre);
-    doc.modify("machine", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("machine", [&](Project& p) {
         p.machines.push_back(m);
         Setup& s = *p.findSetup(setupId);
         s.machine = m.id;
@@ -399,7 +403,8 @@ TEST_CASE("the workholding's mount datum snapped onto the machine", "[document][
     const auto [vise, mount] = mountOfVise();
     CHECK(near(vise, plateTop));
     // A wider stock: the vise's mount stays on the plate, the WCS moves.
-    doc.modify("wider", [&](Project& p) { p.findSetup(setupId)->stock.offsetSide = 6.0; });
+    ::ocam::test::edit(doc).modify(
+        "wider", [&](Project& p) { p.findSetup(setupId)->stock.offsetSide = 6.0; });
     const auto [vise2, mount2] = mountOfVise();
     CHECK(near(vise2, plateTop));
     CHECK_FALSE(near(mount2.wcs.translation(), mount.wcs.translation()));
@@ -419,7 +424,8 @@ TEST_CASE("the workholding's mount datum snapped onto the machine", "[document][
         CHECK(op.mount->wcs.isApprox(mount2.wcs, 1e-9));
     }
     // Without a workholding the placement cannot sit on it.
-    doc.modify("no vise", [&](Project& p) { p.findSetup(setupId)->workholding.reset(); });
+    ::ocam::test::edit(doc).modify("no vise",
+                                   [&](Project& p) { p.findSetup(setupId)->workholding.reset(); });
     CHECK_THROWS_WITH(withPlacedWorkholding(doc, *doc.project().findSetup(setupId)),
                       ContainsSubstring("workholding"));
 }

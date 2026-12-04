@@ -724,10 +724,7 @@ ZLevelRoughParams zLevelParams(const char* strategy, const Json& values, const t
     p.entry = entry == "ramp"     ? EntryKind::Ramp
               : entry == "plunge" ? EntryKind::Plunge
                                   : EntryKind::Helix;
-    p.rampAngle = r.number("ramp_angle");
-    if (!r.isSet("ramp_angle") && preset && preset->rampAngle > 0.0) {
-        p.rampAngle = preset->rampAngle;
-    }
+    p.rampAngle = numberOrPreset(r, "ramp_angle", preset);
     if (r.isSet("helix_radius")) {
         p.helixRadius = r.number("helix_radius");
     }
@@ -758,10 +755,7 @@ FlatFinishParams flatFinishParams(const Json& values, const tooling::Tool& /*too
     p.entry = entry == "helix"    ? EntryKind::Helix
               : entry == "plunge" ? EntryKind::Plunge
                                   : EntryKind::Ramp;
-    p.rampAngle = r.number("ramp_angle");
-    if (!r.isSet("ramp_angle") && preset && preset->rampAngle > 0.0) {
-        p.rampAngle = preset->rampAngle;
-    }
+    p.rampAngle = numberOrPreset(r, "ramp_angle", preset);
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
     p.bridgeOpenings = r.flag("bridge_openings") ? r.number("bridge_max") : 0.0;

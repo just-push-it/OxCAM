@@ -14,6 +14,7 @@
 #include <ocam/sim/LatheMachine.hpp>
 #include <ocam/sim/MachineCheck.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
+#include <ocam/view/SimulationFrame.hpp>
 
 #include <QCheckBox>
 #include <QColor>
@@ -214,70 +215,6 @@ private:
 namespace {
 
 using ToolpathMap = std::map<Uuid, std::shared_ptr<const toolpath::Toolpath>>;
-
-/// The axisymmetric stock with `move` moves of a turning operation done and `fraction` of the
-/// next, from `before`: the stock with `from` moves done and `fromFraction` of the next.
-sim::LatheStock turnedTo(const document::OperationSimulation& op, const sim::LatheStock& before,
-                         std::size_t from, double fromFraction, std::size_t move, double fraction) {
-    sim::LatheStock lathe = before;
-    if (!op.holeProfile.empty()) {
-        // A live tool's holes: as far as the moves go, and the move it is in as far as it got.
-        sim::cutHoles(lathe, op.holeProfile, op.toolpath, from, move);
-        if (fraction > 0.0 && move < op.toolpath.moves.size()) {
-            toolpath::Toolpath piece;
-            piece.start = sim::toolPositionAt(op.toolpath, move);
-            if (const auto part =
-                    toolpath::partialMove(piece.start, toolpath::axisBefore(op.toolpath, move),
-                                          op.toolpath.moves[move], fraction)) {
-                piece.moves.push_back(*part);
-                sim::cutHoles(lathe, op.holeProfile, piece);
-            }
-        }
-        return lathe;
-    }
-    // Cuts move `k` from fraction t0 of it to t1.
-    auto cutPart = [&](std::size_t k, double t0, double t1) {
-        const toolpath::Move& m = op.toolpath.moves[k];
-        toolpath::Toolpath piece;
-        piece.start = sim::toolPositionAt(op.toolpath, k);
-        if (m.pitch > 0.0 && op.toolpath.isTurning()) {
-            lathe.cutThread(op.insert, Vec2(piece.start.z(), piece.start.x()),
-                            Vec2(m.end.z(), m.end.x()), m.pitch, t0, t1);
-            return;
-        }
-        // The rest of a threading toolpath takes nothing off.
-        if (std::any_of(op.toolpath.moves.begin(), op.toolpath.moves.end(),
-                        [](const toolpath::Move& t) { return t.pitch > 0.0; })) {
-            return;
-        }
-        Vec3 axis = toolpath::axisBefore(op.toolpath, k);
-        if (t0 > 0.0) {
-            const auto head = toolpath::partialMove(piece.start, axis, m, t0);
-            if (!head) {
-                return;
-            }
-            piece.start = head->end;
-            axis = head->axis;
-        }
-        // The rest of a move is the same move from where it got to.
-        if (const auto rest = toolpath::partialMove(piece.start, axis, m, (t1 - t0) / (1.0 - t0))) {
-            piece.moves.push_back(*rest);
-            sim::simulateTurning(lathe, op.insert, piece);
-        }
-    };
-    std::size_t next = from;
-    if (fromFraction > 0.0 && next < move) {
-        cutPart(next, fromFraction, 1.0);
-        ++next;
-    }
-    if (move > next) {
-        sim::simulateTurning(lathe, op.insert, op.toolpath, next, move);
-    }
-    if (fraction > 0.0) {
-        cutPart(move, next == move ? fromFraction : 0.0, fraction);
-    }
-    return lathe;
-}
 
 std::function<std::optional<toolpath::Toolpath>(const document::Operation&)>
 toolpathsFrom(ToolpathMap paths) {
@@ -1041,14 +978,11 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
             }
         }
         std::vector<double> times{first};
-        std::vector<Vec3> tips{op.toolpath.start};
         for (std::size_t k = 0; k < durations.size(); ++k) {
             times.push_back(times.back() + durations[k]);
-            const auto& m = op.toolpath.moves[k];
-            tips.push_back(m.kind == toolpath::MoveKind::Dwell ? tips.back() : m.end);
         }
         startTimes_.push_back(std::move(times));
-        startTips_.push_back(std::move(tips));
+        startTips_.push_back(view::moveStarts(op.toolpath));
     }
     progress_->setValue(1000);
     collisions_->clear();
@@ -1465,18 +1399,9 @@ void SimulationPanel::rebuildPartList() {
 }
 
 std::pair<Vec3, Vec3> SimulationPanel::toolPose(const Position& at) const {
-    const auto& op = sim_->operations[static_cast<std::size_t>(at.op)];
-    const auto& tips = startTips_[static_cast<std::size_t>(at.op)];
-    Vec3 tip = tips[std::min(at.move, tips.size() - 1)];
-    Vec3 axis = toolpath::axisBefore(op.toolpath, at.move);
-    if (at.fraction > 0.0 && at.move < op.toolpath.moves.size()) {
-        if (const auto part =
-                toolpath::partialMove(tip, axis, op.toolpath.moves[at.move], at.fraction)) {
-            tip = part->end;
-            axis = part->axis;
-        }
-    }
-    return {tip, axis};
+    const auto index = static_cast<std::size_t>(at.op);
+    return view::toolPoseAt(sim_->operations[index], startTips_[index],
+                            view::SimPosition{at.op, at.move, at.fraction});
 }
 
 SimulationPanel::PathsShown SimulationPanel::pathsShown() const {
@@ -1719,10 +1644,7 @@ document::SimulationOptions SimulationPanel::baseOptions() const {
 }
 
 std::shared_ptr<sim::StockDisplay> SimulationPanel::makeDisplay() const {
-    sim::DisplayOptions displayOptions;
-    displayOptions.maxCells = 800; // fine rays show as a fine lattice
-    displayOptions.stockColour = stockColour_;
-    return std::make_shared<sim::StockDisplay>(displayOptions);
+    return std::make_shared<sim::StockDisplay>(view::simulationDisplayOptions(stockColour_));
 }
 
 void SimulationPanel::setStockColour(const QColor& colour) {
@@ -1815,139 +1737,28 @@ void SimulationPanel::startFrame(Position target) {
     };
     auto result = std::make_shared<Result>();
     runInBackground(
-        [sim, target, base, baseLathe, from, fromFraction, compare, hasOps, result, cutBase,
-         display, continuing, stockColour = stockColour_] {
+        [sim, target, base, baseLathe, from, fromFraction, compare, result, cutBase, display,
+         continuing, stockColour = stockColour_] {
             try {
-                if (sim->playsOnProfile(hasOps ? static_cast<std::size_t>(target.op) : 0)) {
-                    // Turning, drawn as this frame's exact profile revolved and compared in the
-                    // lathe plane: the dexel stock plays no part.
-                    std::shared_ptr<const sim::LatheStock> lathe = sim->latheInitial;
-                    if (hasOps) {
-                        const auto& op = sim->operations[static_cast<std::size_t>(target.op)];
-                        if (target.move >= op.toolpath.moves.size() ||
-                            (op.insert.isEmpty() && op.holeProfile.empty())) {
-                            lathe = op.latheAfter;
-                        } else {
-                            const auto before =
-                                baseLathe ? baseLathe
-                                          : sim->latheBefore(static_cast<std::size_t>(target.op));
-                            lathe = std::make_shared<const sim::LatheStock>(turnedTo(
-                                op, *before, baseLathe ? from : 0, baseLathe ? fromFraction : 0.0,
-                                target.move, target.fraction));
-                        }
-                    }
-                    result->baseLathe = lathe;
-                    result->chunks = {std::make_shared<const sim::DisplayMesh>(
-                        document::latheDisplayMesh(*sim, static_cast<std::size_t>(target.op),
-                                                   *lathe, compare, stockColour))};
-                    if (compare) {
-                        result->comparison = document::latheComparison(*sim, *lathe);
-                    }
-                    result->volume = lathe->volume();
-                    result->initialVolume = sim->latheInitial->volume();
-                    result->done = true;
-                    return;
-                }
-                sim::Stock stock;
-                if (!hasOps) {
-                    stock = sim->initialStock;
-                } else {
-                    const auto& op = sim->operations[static_cast<std::size_t>(target.op)];
-                    if (target.move >= op.toolpath.moves.size()) {
-                        stock = op.stockAfter;
-                    } else {
-                        stock =
-                            base ? *base : sim->stockBefore(static_cast<std::size_t>(target.op));
-                        // Turning what a live tool has milled: the stock before it, clipped to
-                        // this frame's profile.
-                        if (!op.insert.isEmpty()) {
-                            const auto index = static_cast<std::size_t>(target.op);
-                            stock = sim->stockBefore(index);
-                            sim::clipToLathe(stock, turnedTo(op, *sim->latheBefore(index), 0, 0.0,
-                                                             target.move, target.fraction));
-                        } else if (op.tool && target.move > from && op.toolpath.strategy != "tap") {
-                            sim::SimulateOptions options;
-                            options.checkCollisions = false;
-                            sim::simulateMoves(stock, *op.tool, op.toolpath, base ? from : 0,
-                                               target.move, options);
-                        }
-                    }
-                }
-                result->base = std::make_shared<const sim::Stock>(stock);
-                if (hasOps && target.fraction > 0.0) {
-                    // Part of the next move, so the stock follows the tool between moves.
-                    const auto& op = sim->operations[static_cast<std::size_t>(target.op)];
-                    if (op.tool && target.move < op.toolpath.moves.size() &&
-                        op.toolpath.strategy != "tap") {
-                        toolpath::Toolpath piece;
-                        piece.start = sim::toolPositionAt(op.toolpath, target.move);
-                        if (const auto part = toolpath::partialMove(
-                                piece.start, toolpath::axisBefore(op.toolpath, target.move),
-                                op.toolpath.moves[target.move], target.fraction)) {
-                            piece.moves.push_back(*part);
-                            sim::SimulateOptions options;
-                            options.checkCollisions = false;
-                            sim::simulateMoves(stock, *op.tool, piece, 0, 1, options);
-                        }
-                    }
-                }
-                // The part was rasterised on the stock grid once by the simulation.
-                const sim::PartReference* part =
-                    compare && sim->partReference && sim->partReference->matches(stock.grid(2))
-                        ? sim->partReference.get()
-                        : nullptr;
-                const int cutting = hasOps ? target.op : -1;
-                // The display colours each point by the operation that cut it, from
-                // the stocks before each operation.
-                std::vector<const sim::Stock*> starts;
-                for (int j = 0; hasOps && j <= target.op; ++j) {
-                    starts.push_back(&sim->stockBefore(static_cast<std::size_t>(j)));
-                }
-                if (continuing) {
-                    // Forward from the previous frame: only what was cut since.
-                    display->update(stock, part, cutting, false, nullptr, &starts);
-                } else {
-                    // A new starting point: which operation last cut each ray, from scratch.
-                    std::vector<std::uint8_t> cutBy;
-                    if (hasOps) {
-                        std::shared_ptr<const std::vector<std::uint8_t>> earlier = cutBase;
-                        if (!earlier) {
-                            auto made = std::make_shared<std::vector<std::uint8_t>>();
-                            for (std::size_t j = 0; j < static_cast<std::size_t>(target.op); ++j) {
-                                const auto changed = sim::changedRays(
-                                    sim->stockBefore(j), sim->operations[j].stockAfter, true);
-                                if (made->empty()) {
-                                    made->assign(changed.size(), 0);
-                                }
-                                if (changed.size() == made->size()) {
-                                    for (std::size_t k = 0; k < changed.size(); ++k) {
-                                        if (changed[k]) {
-                                            (*made)[k] = static_cast<std::uint8_t>(
-                                                std::min<std::size_t>(j + 1, 255));
-                                        }
-                                    }
-                                }
-                            }
-                            earlier = made;
-                            result->cutBase = made;
-                        }
-                        const auto changed = sim::changedRays(
-                            sim->stockBefore(static_cast<std::size_t>(target.op)), stock, true);
-                        cutBy = earlier->size() == changed.size()
-                                    ? *earlier
-                                    : std::vector<std::uint8_t>(changed.size(), 0);
-                        for (std::size_t k = 0; k < changed.size(); ++k) {
-                            if (changed[k]) {
-                                cutBy[k] = static_cast<std::uint8_t>(std::min(target.op + 1, 255));
-                            }
-                        }
-                    }
-                    display->update(stock, part, cutting, true, hasOps ? &cutBy : nullptr, &starts);
-                }
-                result->chunks = display->chunks();
-                result->comparison = display->comparison();
-                result->volume = stock.volume();
-                result->initialVolume = sim->initialStock.volume();
+                view::SimFrameRequest request;
+                request.sim = sim;
+                request.target = view::SimPosition{target.op, target.move, target.fraction};
+                request.compare = compare;
+                request.stockColour = stockColour;
+                request.base = base;
+                request.baseLathe = baseLathe;
+                request.from = from;
+                request.fromFraction = fromFraction;
+                request.cutBase = cutBase;
+                request.continuing = continuing;
+                view::SimFrame frame = view::simulationFrame(request, *display);
+                result->cutBase = std::move(frame.cutBase);
+                result->base = std::move(frame.base);
+                result->baseLathe = std::move(frame.baseLathe);
+                result->chunks = std::move(frame.chunks);
+                result->comparison = frame.comparison;
+                result->volume = frame.volume;
+                result->initialVolume = frame.initialVolume;
                 result->done = true;
             } catch (const std::exception& e) {
                 result->error = QString::fromUtf8(e.what());

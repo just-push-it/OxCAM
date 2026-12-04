@@ -57,6 +57,11 @@ public:
 
     ModelInfo info() const;
 
+    /// A copy that shares no topology with this one: drawing it (which may triangulate its faces)
+    /// on another thread leaves this one, perhaps on screen, untouched. Its sub-shapes are numbered
+    /// as this one's. Make it where this model is used (copying reads it all).
+    Model independentCopy() const;
+
     /// A null model (no shape). Most functions require a non-null model.
     Model() = default;
 

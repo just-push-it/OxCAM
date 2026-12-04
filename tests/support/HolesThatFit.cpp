@@ -3,6 +3,8 @@
 
 #include "HolesThatFit.hpp"
 
+#include "DocumentProbe.hpp"
+
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/HoleSelection.hpp>
@@ -94,7 +96,7 @@ void selectHolesThatFit(Document& doc) {
     if (picks.empty()) {
         return;
     }
-    doc.modify("Select the holes that fit", [&](Project& p) {
+    ::ocam::test::edit(doc).modify("Select the holes that fit", [&](Project& p) {
         for (auto& [id, refs] : picks) {
             if (Operation* op = p.findOperation(id)) {
                 op->geometry = refs;

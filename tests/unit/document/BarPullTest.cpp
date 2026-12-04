@@ -6,6 +6,7 @@
 // program on the generic Fanuc-style lathe post is checked against
 // tests/golden/posts/lathe-bar-pull.nc (OCAM_UPDATE_GOLDEN=1 rewrites it).
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 #include "TestProject.hpp"
 
@@ -44,9 +45,9 @@ constexpr double kPull = kLength + kPartOffWidth + 1.0;
 /// bar pulled by `kPull` with T7.
 struct BarJob {
     BarJob() {
-        const Uuid modelId = doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step",
-                                             cancel, progress);
-        setupId = doc.addSetup(modelId);
+        const Uuid modelId = ::ocam::test::edit(doc).importModel(
+            std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step", cancel, progress);
+        setupId = ::ocam::test::edit(doc).addSetup(modelId);
         tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
         turn.name = "Turn";
         turn.insert.noseRadius = 0.4;
@@ -57,7 +58,7 @@ struct BarJob {
         tooling::Tool puller = tooling::makeDefaultTool(tooling::ToolType::BarPuller, 7, 40.0);
         puller.name = "Puller";
         puller.mill.fluteLength = 25.0;
-        doc.modify("lathe setup", [&](Project& p) {
+        ::ocam::test::edit(doc).modify("lathe setup", [&](Project& p) {
             Setup* s = p.findSetup(setupId);
             s->machine = "generic-lathe-turret";
             s->originFrom.reset();
@@ -95,7 +96,8 @@ struct BarJob {
         return generateToolpath(doc, setup(), *doc.project().findOperation(id), cancel, progress);
     }
     void setParam(const char* key, Json value) {
-        doc.modify("param", [&](Project& p) { p.findOperation(pullId)->parameters[key] = value; });
+        ::ocam::test::edit(doc).modify(
+            "param", [&](Project& p) { p.findOperation(pullId)->parameters[key] = value; });
     }
     PostOutput post(const char* postId, const Json& options = Json::object()) {
         return postSetup(doc, setupId, machineFor(doc.project(), setup()),
@@ -199,14 +201,15 @@ TEST_CASE("a bar pull grips the bar where the part-off left it and pulls it out"
         f.setParam("grip", 30.0);
         CHECK_THROWS_WITH(f.generate(f.pullId), ContainsSubstring("jaws of T7 are 25.000 mm"));
         f.setParam("grip", 10.0);
-        f.doc.modify("small", [&](Project& p) { p.tools.tools[2].mill.tipDiameter = 25.0; });
+        ::ocam::test::edit(f.doc).modify(
+            "small", [&](Project& p) { p.tools.tools[2].mill.tipDiameter = 25.0; });
         CHECK_THROWS_WITH(f.generate(f.pullId), ContainsSubstring("takes a bar of at most"));
-        f.doc.modify("feed", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("feed", [&](Project& p) {
             p.tools.tools[2].mill.tipDiameter = 40.0;
             p.tools.tools[2].presets[0].pullFeed = 0.0;
         });
         CHECK_THROWS_WITH(f.generate(f.pullId), ContainsSubstring("pull feed"));
-        f.doc.modify("insert", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("insert", [&](Project& p) {
             Operation* op = p.findOperation(f.pullId);
             op->toolId = p.tools.tools[0].id;
             op->presetId = p.tools.tools[0].presets[0].id;
@@ -214,7 +217,7 @@ TEST_CASE("a bar pull grips the bar where the part-off left it and pulls it out"
         CHECK_THROWS_WITH(f.generate(f.pullId), ContainsSubstring("needs a bar puller"));
     }
     SECTION("a pull at the cycle's start: what follows works on the bar where it stands") {
-        f.doc.modify("first", [&](Project& p) {
+        ::ocam::test::edit(f.doc).modify("first", [&](Project& p) {
             auto& ops = p.findSetup(f.setupId)->operations;
             std::rotate(ops.begin(), ops.end() - 1, ops.end());
             ops.front().parameters["pull_length"] = 10.0;

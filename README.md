@@ -159,6 +159,11 @@ Prebuilt archives are published on
 `oxcam-gui`, `oxcam-cli`, the bundled posts and tool libraries, and the licence. Unpack
 it and run `bin/oxcam-gui`.
 
+On Linux, `oxcam-cli` and the `oxcam` Python module need OpenGL and X11 to load
+(`libGL.so.1` and `libX11.so.6`; on Debian and Ubuntu the `libgl1` and `libx11-6` packages),
+as `oxcam-gui` does, because they can `render` a project. Every subcommand needs them, not only
+`render`. On a server without a display, run `render` under `xvfb-run`.
+
 The same warning in [Status](#status) applies to these binaries.
 
 OxCAM checks GitHub for a newer release at startup, at most once a day, and says when there is

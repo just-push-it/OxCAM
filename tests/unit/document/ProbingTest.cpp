@@ -4,6 +4,7 @@
 // Probing operations in a project (DL-0090): the faces picked on the model give the nominal
 // values, and the cycle sets the work offset the operation names.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 
 #include <ocam/cad/SubShape.hpp>
@@ -36,12 +37,14 @@ struct ProbeProject {
     NullProgress progress;
 
     explicit ProbeProject(const char* step) {
-        modelId = doc.importModel(std::filesystem::path(OCAM_FIXTURE_DIR) / step, cancel, progress);
-        setupId = doc.addSetup(modelId);
+        modelId = ::ocam::test::edit(doc).importModel(
+            std::filesystem::path(OCAM_FIXTURE_DIR) / step, cancel, progress);
+        setupId = ::ocam::test::edit(doc).addSetup(modelId);
         tooling::Tool probe = tooling::makeDefaultTool(tooling::ToolType::Probe, 20, 6.0);
         probe.mill.triggerOffset = 0.02;
         probeId = probe.id;
-        doc.modify("probe", [&](Project& p) { p.tools.tools.push_back(probe); });
+        ::ocam::test::edit(doc).modify("probe",
+                                       [&](Project& p) { p.tools.tools.push_back(probe); });
     }
 
     const Setup& setup() const { return *doc.project().findSetup(setupId); }
@@ -79,7 +82,8 @@ struct ProbeProject {
 
     Uuid add(Operation op) {
         op.parameters = withProbeNominals(doc, setup(), op);
-        doc.modify("op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
+        ::ocam::test::edit(doc).modify(
+            "op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
         return op.id;
     }
 
@@ -213,18 +217,18 @@ TEST_CASE("a probing operation's toolpath and simulation", "[document][probing]"
     CHECK(tp.warnings.empty());
 
     // A value typed over the picked faces' is used, and the difference is said.
-    f.doc.modify("move corner",
-                 [&](Project& p) { p.findOperation(corner)->parameters["x"] = 1.5; });
+    ::ocam::test::edit(f.doc).modify(
+        "move corner", [&](Project& p) { p.findOperation(corner)->parameters["x"] = 1.5; });
     const toolpath::Toolpath moved = f.generate(corner);
     CHECK_THAT(moved.probes[0].nominal.x(), WithinAbs(1.5, 1e-12));
     REQUIRE_FALSE(moved.warnings.empty());
     CHECK_THAT(moved.warnings.front(), ContainsSubstring("pick the faces again"));
 
     // A zero feed is refused by name (ADR-0004).
-    f.doc.modify("feed",
-                 [&](Project& p) { p.findOperation(corner)->parameters["measure_feed"] = 0.0; });
+    ::ocam::test::edit(f.doc).modify(
+        "feed", [&](Project& p) { p.findOperation(corner)->parameters["measure_feed"] = 0.0; });
     CHECK_THROWS_WITH(f.generate(corner), ContainsSubstring("measuring feed is 0"));
-    f.doc.modify("feed", [&](Project& p) {
+    ::ocam::test::edit(f.doc).modify("feed", [&](Project& p) {
         p.findOperation(corner)->parameters["measure_feed"] = 120.0;
         p.findOperation(corner)->parameters["x"] = 1.0;
     });
@@ -244,7 +248,7 @@ TEST_CASE("a probing operation needs a probe", "[document][probing]") {
     using namespace fixtures::block_pocket;
     ProbeProject f("block_pocket.step");
     const tooling::Tool mill = tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0);
-    f.doc.modify("mill", [&](Project& p) { p.tools.tools.push_back(mill); });
+    ::ocam::test::edit(f.doc).modify("mill", [&](Project& p) { p.tools.tools.push_back(mill); });
     Operation op = f.operation("probe_surface", {f.plane(Vec3::UnitZ(), kHeight)});
     op.toolId = mill.id;
     const Uuid id = f.add(op);

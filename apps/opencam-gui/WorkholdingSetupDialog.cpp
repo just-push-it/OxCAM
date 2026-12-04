@@ -7,6 +7,7 @@
 #include "Units.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -370,15 +371,16 @@ void WorkholdingSetupDialog::pickJaws(const std::vector<WorkholdingTemplate>& ea
     // The project's sets (as they were before the chuck changed), then the library's.
     for (const WorkholdingTemplate& t : earlier) {
         if (t.jawSet && !t.jawSet->options.empty() && document::jawSetFits(*chuck, t)) {
-            doc_.modify("Put jaws on the chuck", [&](document::Project& p) {
-                if (!p.findWorkholding(t.id)) {
-                    p.workholdings.push_back(t); // its files stay in the document
-                }
-                SetupWorkholding& h = *p.findSetup(setupId_)->workholding;
-                h.jawSet = t.id;
-                h.jawOption = t.jawSet->options.front().name;
-                h.step.clear();
-            });
+            document::commands::applyChange(
+                doc_, "Put jaws on the chuck", [&](document::Project& p) {
+                    if (!p.findWorkholding(t.id)) {
+                        p.workholdings.push_back(t); // its files stay in the document
+                    }
+                    SetupWorkholding& h = *p.findSetup(setupId_)->workholding;
+                    h.jawSet = t.id;
+                    h.jawOption = t.jawSet->options.front().name;
+                    h.step.clear();
+                });
             return;
         }
     }
@@ -387,10 +389,11 @@ void WorkholdingSetupDialog::pickJaws(const std::vector<WorkholdingTemplate>& ea
         if (t.jawSet && !t.jawSet->options.empty() && document::jawSetFits(*chuck, t)) {
             const WorkholdingPackage chosen = entry.package;
             if (useFromLibrary(chosen)) {
-                doc_.modify("Put jaws on the chuck", [&](document::Project& p) {
-                    p.findSetup(setupId_)->workholding->jawOption =
-                        chosen.workholding.jawSet->options.front().name;
-                });
+                document::commands::applyChange(
+                    doc_, "Put jaws on the chuck", [&](document::Project& p) {
+                        p.findSetup(setupId_)->workholding->jawOption =
+                            chosen.workholding.jawSet->options.front().name;
+                    });
             }
             return;
         }
@@ -452,6 +455,7 @@ void WorkholdingSetupDialog::holdingChosen() {
     if (filling_) {
         return;
     }
+    softDraft_.reset(); // a bore being typed was for the jaws that were on
     const QTreeWidgetItem* item = holdings_->currentItem();
     if (!item) {
         return;
@@ -476,12 +480,12 @@ void WorkholdingSetupDialog::holdingChosen() {
     };
     try {
         if (source == Source::None) {
-            doc_.modify("Remove workholding", [&](document::Project& p) {
+            document::commands::applyChange(doc_, "Remove workholding", [&](document::Project& p) {
                 p.findSetup(setupId_)->workholding.reset();
                 document::removeUnusedWorkholdings(p);
             });
         } else if (source == Source::Project && id) {
-            doc_.modify("Change workholding", [&](document::Project& p) {
+            document::commands::applyChange(doc_, "Change workholding", [&](document::Project& p) {
                 document::Setup& s = *p.findSetup(setupId_);
                 SetupWorkholding w = s.workholding.value_or(SetupWorkholding{});
                 w.templateId = *id;
@@ -492,7 +496,7 @@ void WorkholdingSetupDialog::holdingChosen() {
             if (const WorkholdingPackage* package = inLibrary(*id)) {
                 const WorkholdingPackage chosen = *package;
                 if (useFromLibrary(chosen)) {
-                    doc_.modify("Fit jaws", [&](document::Project& p) {
+                    document::commands::applyChange(doc_, "Fit jaws", [&](document::Project& p) {
                         fitJaws(p);
                         document::removeUnusedWorkholdings(p);
                     });
@@ -501,7 +505,8 @@ void WorkholdingSetupDialog::holdingChosen() {
         }
         // A chuck that takes jaw sets holds nothing without one: the first that fits goes on.
         pickJaws(earlier);
-        doc_.modify("Tidy", [](document::Project& p) { document::removeUnusedWorkholdings(p); });
+        document::commands::applyChange(
+            doc_, "Tidy", [](document::Project& p) { document::removeUnusedWorkholdings(p); });
     } catch (const Error& e) {
         QMessageBox::warning(this, tr("Workholding"), QString::fromUtf8(e.what()));
     }
@@ -512,6 +517,7 @@ void WorkholdingSetupDialog::jawsChosen() {
     if (filling_) {
         return;
     }
+    softDraft_.reset(); // a bore being typed was for the jaws that were on
     const QTreeWidgetItem* item = jaws_->currentItem();
     if (!item || !setup().workholding) {
         return;
@@ -521,7 +527,7 @@ void WorkholdingSetupDialog::jawsChosen() {
     const std::string option = ss(item->data(0, kOptionRole).toString());
     const auto place = [&](const std::string& label,
                            const std::function<void(SetupWorkholding&)>& f) {
-        doc_.modify(label, [&](document::Project& p) {
+        document::commands::applyChange(doc_, label, [&](document::Project& p) {
             f(*p.findSetup(setupId_)->workholding);
             document::removeUnusedWorkholdings(p);
         });
@@ -666,10 +672,11 @@ void WorkholdingSetupDialog::rebuildLater() {
     });
 }
 
-void WorkholdingSetupDialog::place(const std::string& label,
+bool WorkholdingSetupDialog::place(const std::string& label,
                                    const std::function<void(SetupWorkholding&)>& change) {
+    bool placed = true;
     try {
-        doc_.modify(label, [&](document::Project& p) {
+        document::commands::applyChange(doc_, label, [&](document::Project& p) {
             if (document::Setup* s = p.findSetup(setupId_); s && s->workholding) {
                 change(*s->workholding);
             }
@@ -677,8 +684,37 @@ void WorkholdingSetupDialog::place(const std::string& label,
         });
     } catch (const Error& e) {
         QMessageBox::warning(this, tr("Workholding"), QString::fromUtf8(e.what()));
+        placed = false;
     }
     rebuildLater();
+    return placed;
+}
+
+void WorkholdingSetupDialog::placeSoftBore(const std::function<void(document::SoftBore&)>& apply) {
+    const document::Setup* s = doc_.project().findSetup(setupId_);
+    if (!s || !s->workholding) {
+        return;
+    }
+    document::SoftBore b = s->workholding->softBore ? *s->workholding->softBore
+                                                    : softDraft_.value_or(document::SoftBore{});
+    apply(b);
+    // What the project file needs of a bore (project.v2.schema.json, soft_bore): a depth, a
+    // clamping diameter and, when typed, a diameter, each more than 0.
+    const bool complete =
+        b.clampDiameter > 0.0 && b.depth > 0.0 && (!b.diameter || *b.diameter > 0.0);
+    if (complete) {
+        softDraft_ = b; // kept should the change be refused
+        if (place("Change soft jaw bore", [&](SetupWorkholding& h) { h.softBore = b; })) {
+            softDraft_.reset();
+        }
+        return;
+    }
+    softDraft_ = b;
+    if (s->workholding->softBore) {
+        place("Change soft jaw bore", [](SetupWorkholding& h) { h.softBore.reset(); });
+    } else {
+        rebuildLater();
+    }
 }
 
 void WorkholdingSetupDialog::fillPlacement() {
@@ -864,7 +900,8 @@ void WorkholdingSetupDialog::fillPlacement() {
         } catch (const Error&) {
         }
         if (soft) {
-            const document::SoftBore bore = w.softBore.value_or(document::SoftBore{});
+            const document::SoftBore bore =
+                w.softBore ? *w.softBore : softDraft_.value_or(document::SoftBore{});
             auto* fromStock = new QCheckBox(tr("From the held diameter"));
             fromStock->setObjectName(QStringLiteral("setupSoftBoreFromStock"));
             fromStock->setChecked(!bore.diameter);
@@ -873,10 +910,8 @@ void WorkholdingSetupDialog::fillPlacement() {
                                      "typed"));
             const double boredTo = placed && placed->boreDiameter ? *placed->boreDiameter : 0.0;
             connect(fromStock, &QCheckBox::toggled, this, [this, boredTo](bool on) {
-                place("Change soft jaw bore", [&](SetupWorkholding& h) {
-                    document::SoftBore b = h.softBore.value_or(document::SoftBore{});
+                placeSoftBore([&](document::SoftBore& b) {
                     b.diameter = on ? std::nullopt : std::optional<double>(boredTo);
-                    h.softBore = b;
                 });
             });
             form->addRow(tr("Bore"), fromStock);
@@ -887,11 +922,7 @@ void WorkholdingSetupDialog::fillPlacement() {
                 box->setObjectName(QString::fromLatin1(name));
                 box->setToolTip(tip);
                 connect(box, &LengthSpinBox::mmChanged, this, [this, apply](double v) {
-                    place("Change soft jaw bore", [&](SetupWorkholding& h) {
-                        document::SoftBore b = h.softBore.value_or(document::SoftBore{});
-                        apply(b, v);
-                        h.softBore = b;
-                    });
+                    placeSoftBore([&](document::SoftBore& b) { apply(b, v); });
                 });
                 form->addRow(label, box);
             };

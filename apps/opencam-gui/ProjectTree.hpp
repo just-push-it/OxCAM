@@ -32,6 +32,9 @@ class ProjectTree : public QTreeWidget {
 public:
     explicit ProjectTree(QWidget* parent = nullptr);
 
+    /// An item is being dragged in the tree (its drop will move it).
+    bool dragging() const noexcept { return dragging_; }
+
     /// The toolpath state of an operation, shown as an icon in front of its name.
     enum class OperationState { None, Generating, Ready, Warning, Error };
     void setOperationState(std::function<OperationState(const Uuid&)> state);
@@ -64,6 +67,7 @@ signals:
 
 protected:
     void dropEvent(QDropEvent* event) override;
+    void startDrag(Qt::DropActions actions) override;
 
 private:
     QIcon stateIcon(OperationState state) const;
@@ -78,6 +82,7 @@ private:
 
     QTreeWidgetItem* addItem(QTreeWidgetItem* parent, const QString& text, Selection::Kind kind,
                              const Uuid& id, const QString& detail = {});
+    bool dragging_ = false;
 };
 
 } // namespace ocam::gui

@@ -1,0 +1,646 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The project edits of what a project carries besides its setups (ADR-0010 phase 5): tool
+// holders, machines, posts, workholding templates and lathe fittings. Each is added from its file
+// (a library) or from its fields in the file's own form, changed by a merge patch of those fields,
+// and removed when no setup or tool uses it. Their files (STEP bodies, machine meshes) come from
+// the library file, or from the document's caches (Document::keepWorkholdingFiles, ...), which
+// the GUI fills before it runs the command.
+
+#include "DocumentEditor.hpp"
+#include "Edits.hpp"
+#include "Queries.hpp"
+#include "Resolve.hpp"
+#include "ocam/document/Commands.hpp"
+#include "ocam/document/LatheFitting.hpp"
+#include "ocam/document/MachineImport.hpp"
+#include "ocam/document/PostSetup.hpp"
+#include "ocam/document/Workholding.hpp"
+
+#include <ocam/foundation/Cancel.hpp>
+#include <ocam/foundation/Json.hpp>
+#include <ocam/foundation/Progress.hpp>
+#include <ocam/machine/Machine.hpp>
+#include <ocam/machine/Model.hpp>
+#include <ocam/tooling/ToolLibrary.hpp>
+
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+namespace ocam::document::commands::edits {
+
+using detail::refuse;
+
+namespace {
+
+std::filesystem::path pathOf(const Json& value) {
+    const std::string text = value.get<std::string>();
+    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+}
+
+/// One kind of thing a project carries, as its commands see it.
+template <typename T> struct Items {
+    std::string noun;    ///< "machine": the argument naming one, and the commands' prefix.
+    std::string keyName; ///< Its key in the file form: "id" ("file" for a post).
+    bool uuidKey = true; ///< Keys are UUIDs, made when an add gives none.
+    std::function<std::vector<T>&(Project&)> of;
+    std::function<Json(const T&)> toJson;
+    std::function<T(const Json&)> fromJson; ///< Throws ocam::Error for a bad form.
+    std::function<std::string(const T&)> key;
+    std::function<std::string(const T&)> name;
+    /// Loads its files from the document (throws ocam::Error when one is missing) and checks it.
+    std::function<void(const Document&, T&)> prepare;
+    /// What uses it, as a phrase ("setup Op 1"), or empty.
+    std::function<std::string(const Project&, const T&)> usedBy;
+};
+
+template <typename T>
+const T& findItem(const Items<T>& kind, const Project& p, const Json& value,
+                  std::string_view command) {
+    const std::string path = "/" + kind.noun;
+    auto& items = kind.of(const_cast<Project&>(p));
+    const std::string text = value.get<std::string>();
+    for (const T& item : items) {
+        if (kind.key(item) == text) {
+            return item;
+        }
+    }
+    const T* found = nullptr;
+    int count = 0;
+    for (const T& item : items) {
+        if (kind.name(item) == text) {
+            found = &item;
+            ++count;
+        }
+    }
+    if (count > 1) {
+        refuse(command, path,
+               fmt::format("{} {}s are named '{}': give its {}", count, kind.noun, text,
+                           kind.keyName));
+    }
+    if (!found) {
+        refuse(command, path, fmt::format("the project has no {} '{}'", kind.noun, text));
+    }
+    return *found;
+}
+
+template <typename T>
+T itemFromJson(const Items<T>& kind, const Document& doc, const Json& json,
+               std::string_view command, std::string_view path) {
+    try {
+        T item = kind.fromJson(json);
+        kind.prepare(doc, item);
+        return item;
+    } catch (const CommandError&) {
+        throw;
+    } catch (const std::exception& e) {
+        refuse(command, path, e.what());
+    }
+}
+
+template <typename T> Json itemResult(const Items<T>& kind, const T& item) {
+    return Json{{kind.keyName, kind.key(item)}, {"name", kind.name(item)}};
+}
+
+/// Refuses to add an item the project has by its key already (before its files are kept).
+template <typename T>
+void refuseExisting(const Items<T>& kind, const Document& doc, const Json& args, const T& item) {
+    const std::string key = kind.key(item);
+    const std::vector<T>& items = kind.of(const_cast<Project&>(doc.project()));
+    if (std::any_of(items.begin(), items.end(),
+                    [&](const T& other) { return kind.key(other) == key; })) {
+        refuse(kind.noun + ".add", args.contains("fields") ? "/fields/" + kind.keyName : "",
+               fmt::format("the project has {} '{}' already: change it with {}.set", kind.noun, key,
+                           kind.noun));
+    }
+}
+
+/// Refuses fields given with a file to add the item from: they would not be read.
+void refuseFieldsWith(const Json& args, std::string_view command, std::string_view source) {
+    if (args.contains("fields") && args.contains(source)) {
+        refuse(command, "/fields",
+               fmt::format("give fields or {}, not both: an item added from {} is as it is there "
+                           "(change it with the .set command after)",
+                           source, source));
+    }
+}
+
+/// Adds `item` (from a library) or the one `args.fields` describes.
+template <typename T>
+Json addItem(const Items<T>& kind, Document& doc, const Json& args, std::optional<T> item) {
+    const std::string command = kind.noun + ".add";
+    if (item && args.contains("fields")) {
+        refuse(command, "/fields",
+               "give fields or the file to add it from, not both: fields would not be read");
+    }
+    if (!item) {
+        if (!args.contains("fields")) {
+            refuse(command, "", "give fields (or a library to add it from)");
+        }
+        Json fields = args.at("fields");
+        if (kind.uuidKey && !fields.contains(kind.keyName)) {
+            fields[kind.keyName] = Uuid::generate().toString();
+        }
+        item = itemFromJson(kind, doc, fields, command, "/fields");
+    }
+    refuseExisting(kind, doc, args, *item);
+    DocumentEditor::modify(doc, fmt::format("Add {} {}", kind.noun, kind.name(*item)),
+                           [&](Project& p) { kind.of(p).push_back(*item); });
+    return itemResult(kind, *item);
+}
+
+template <typename T> Json setItem(const Items<T>& kind, Document& doc, const Json& args) {
+    const std::string command = kind.noun + ".set";
+    const T& was = findItem(kind, doc.project(), args.at(kind.noun), command);
+    const std::string key = kind.key(was);
+    Json patch = args.value("fields", Json::object());
+    if (args.contains("name")) {
+        patch["name"] = args.at("name");
+    }
+    if (patch.contains(kind.keyName)) {
+        refuse(command, "/fields/" + kind.keyName,
+               fmt::format("{} cannot be changed", kind.keyName));
+    }
+    Json merged = kind.toJson(was);
+    merged.merge_patch(patch);
+    const T next = itemFromJson(kind, doc, merged, command, "/fields");
+    if constexpr (std::is_same_v<T, ProjectPost>) {
+        // Setups name it by its manifest's id: a new id would leave them without their post.
+        const std::string id = projectPostId(was);
+        const std::string nextId = projectPostId(next);
+        if (id != nextId) {
+            if (const std::string user = kind.usedBy(doc.project(), was); !user.empty()) {
+                refuse(command, "/fields/source",
+                       fmt::format("post {} is used by {} by its id '{}', and the new source has "
+                                   "the id '{}': choose another post there first",
+                                   was.file, user, id, nextId));
+            }
+        }
+    }
+    DocumentEditor::modify(doc, fmt::format("Edit {} {}", kind.noun, kind.name(was)),
+                           [&](Project& p) {
+                               for (T& item : kind.of(p)) {
+                                   if (kind.key(item) == key) {
+                                       item = next;
+                                   }
+                               }
+                           });
+    return itemResult(kind, next);
+}
+
+template <typename T> Json removeItem(const Items<T>& kind, Document& doc, const Json& args) {
+    const std::string command = kind.noun + ".remove";
+    const T& item = findItem(kind, doc.project(), args.at(kind.noun), command);
+    const std::string key = kind.key(item);
+    const std::string name = kind.name(item);
+    if (const std::string user = kind.usedBy(doc.project(), item); !user.empty()) {
+        refuse(command, "/" + kind.noun,
+               fmt::format("{} '{}' is used by {}: choose another there first", kind.noun, name,
+                           user));
+    }
+    DocumentEditor::modify(doc, fmt::format("Delete {} {}", kind.noun, name), [&](Project& p) {
+        std::erase_if(kind.of(p), [&](const T& i) { return kind.key(i) == key; });
+    });
+    return Json{{"removed", name}};
+}
+
+/// The setups whose `uses` holds, as "setup A, setup B", or empty.
+std::string setupsUsing(const Project& p, const std::function<bool(const Setup&)>& uses) {
+    std::string out;
+    for (const Setup& s : p.setups) {
+        if (uses(s)) {
+            out += (out.empty() ? "setup " : ", setup ") + s.name;
+        }
+    }
+    return out;
+}
+
+/// The files of a STEP body the document must have: refused when it has not.
+void needBody(const Document& doc, const std::string& sha256, const std::string& what) {
+    if (!doc.modelFile(sha256) || !doc.modelData(sha256)) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("the STEP file of {} ({}) is not in the project: add it from its "
+                                "library file",
+                                what, sha256.substr(0, 12)));
+    }
+}
+
+// -- Holders ------------------------------------------------------------------------------------
+
+const Items<tooling::Holder>& holders() {
+    static const Items<tooling::Holder> kind{
+        "holder",
+        "id",
+        true,
+        [](Project& p) -> std::vector<tooling::Holder>& { return p.tools.holders; },
+        holderJson,
+        [](const Json& json) {
+            tooling::ToolLibrary lib;
+            Json doc = tooling::toJson(lib);
+            doc["holders"] = Json::array({json});
+            return tooling::toolLibraryFromForm(doc, "the holder").holders.at(0);
+        },
+        [](const tooling::Holder& h) { return h.id.toString(); },
+        [](const tooling::Holder& h) { return h.name; },
+        [](const Document&, tooling::Holder& h) {
+            tooling::ToolLibrary lib;
+            lib.holders.push_back(h);
+            if (const auto problems = lib.validate(); !problems.empty()) {
+                throw Error(ErrorCode::InvalidArgument, problems.front());
+            }
+        },
+        [](const Project& p, const tooling::Holder& h) {
+            std::string out;
+            for (const tooling::Tool& t : p.tools.tools) {
+                if (t.holderId == h.id) {
+                    out += fmt::format("{}tool T{} {}", out.empty() ? "" : ", ", t.number, t.name);
+                }
+            }
+            return out;
+        }};
+    return kind;
+}
+
+// -- Machines -----------------------------------------------------------------------------------
+
+const Items<machine::Machine>& machines() {
+    static const Items<machine::Machine> kind{
+        "machine",
+        "id",
+        false,
+        [](Project& p) -> std::vector<machine::Machine>& { return p.machines; },
+        [](const machine::Machine& m) { return machine::toJson(m); },
+        [](const Json& json) { return machine::machineFromJson(json, "the machine"); },
+        [](const machine::Machine& m) { return m.id; },
+        [](const machine::Machine& m) { return m.name; },
+        [](const Document& doc, machine::Machine& m) {
+            machine::attachPartFiles(
+                m, [&](const std::string& file) { return doc.machineFile(file); },
+                fmt::format("machine '{}'", m.name));
+            meshMachineParts(m);
+        },
+        [](const Project& p, const machine::Machine& m) {
+            return setupsUsing(p, [&](const Setup& s) { return s.machine == m.id; });
+        }};
+    return kind;
+}
+
+// -- Posts --------------------------------------------------------------------------------------
+
+const Items<ProjectPost>& posts() {
+    static const Items<ProjectPost> kind{
+        "post",
+        "file",
+        false,
+        [](Project& p) -> std::vector<ProjectPost>& { return p.posts; },
+        [](const ProjectPost& post) { return Json{{"file", post.file}, {"source", post.source}}; },
+        [](const Json& json) {
+            if (!json.is_object() || !json.contains("file") || !json.at("file").is_string() ||
+                !json.contains("source") || !json.at("source").is_string()) {
+                throw Error(ErrorCode::InvalidArgument,
+                            "a post is {\"file\": its file name, \"source\": its JavaScript}");
+            }
+            for (const auto& [key, value] : json.items()) {
+                if (key != "file" && key != "source") {
+                    throw Error(ErrorCode::InvalidArgument,
+                                fmt::format("a post has file and source, not '{}'", key));
+                }
+            }
+            return ProjectPost{json.at("file").get<std::string>(),
+                               json.at("source").get<std::string>()};
+        },
+        [](const ProjectPost& post) { return post.file; },
+        [](const ProjectPost& post) { return post.file; },
+        [](const Document&, ProjectPost& post) {
+            if (post.file.empty() || post.file.find_first_of("/\\") != std::string::npos) {
+                throw Error(ErrorCode::InvalidArgument,
+                            "a post's file is a file name (\"my-vmc.js\"), without a folder");
+            }
+            if (post.source.empty()) {
+                throw Error(ErrorCode::InvalidArgument,
+                            fmt::format("post {} has no source", post.file));
+            }
+            // It loads, as the GUI checks when it copies a post in: one that does not would
+            // stop every setup posting with a project post.
+            Project one;
+            one.posts = {post};
+            (void)projectPosts(one);
+        },
+        [](const Project& p, const ProjectPost& post) {
+            // Setups name a project post by its manifest id, chosen or through their machine.
+            const std::string id = projectPostId(post);
+            if (id.empty()) {
+                return std::string(); // it does not load: nothing can post with it
+            }
+            if (std::any_of(p.posts.begin(), p.posts.end(), [&](const ProjectPost& other) {
+                    return other.file != post.file && projectPostId(other) == id;
+                })) {
+                return std::string(); // they post with the other one of that id
+            }
+            return setupsUsing(p, [&](const Setup& s) {
+                if (s.post) {
+                    return s.post->inProject && s.post->id == id;
+                }
+                const machine::Machine* m = p.findMachine(s.machine);
+                return m && m->post == id;
+            });
+        }};
+    return kind;
+}
+
+// -- Workholding templates ----------------------------------------------------------------------
+
+const Items<WorkholdingTemplate>& workholdings() {
+    static const Items<WorkholdingTemplate> kind{
+        "workholding",
+        "id",
+        true,
+        [](Project& p) -> std::vector<WorkholdingTemplate>& { return p.workholdings; },
+        [](const WorkholdingTemplate& w) { return toJson(w); },
+        [](const Json& json) { return workholdingFromJson(json, "the workholding"); },
+        [](const WorkholdingTemplate& w) { return w.id.toString(); },
+        [](const WorkholdingTemplate& w) { return w.name; },
+        [](const Document& doc, WorkholdingTemplate& w) {
+            if (const auto issues = w.validate(); !issues.empty()) {
+                throw Error(ErrorCode::InvalidArgument,
+                            fmt::format("workholding '{}': {}", w.name, issues.front()));
+            }
+            for (const WorkholdingPart& b : w.parts) {
+                needBody(doc, b.sha256, fmt::format("part '{}'", b.name));
+            }
+        },
+        [](const Project& p, const WorkholdingTemplate& w) {
+            return setupsUsing(p, [&](const Setup& s) {
+                return s.workholding &&
+                       (s.workholding->templateId == w.id || s.workholding->jawSet == w.id);
+            });
+        }};
+    return kind;
+}
+
+/// A workholding library file, its bodies imported and kept by the document.
+WorkholdingTemplate workholdingFromLibrary(Document& doc, const Json& path,
+                                           std::string_view command) {
+    try {
+        const WorkholdingPackage package = loadWorkholdingFile(pathOf(path));
+        // Imported already when the document has every body (an attached window imports them
+        // off its thread before the edit runs).
+        const auto& parts = package.workholding.parts;
+        const bool kept = std::all_of(parts.begin(), parts.end(), [&](const WorkholdingPart& b) {
+            return doc.modelData(b.sha256) != nullptr;
+        });
+        std::map<std::string, cad::Model> models;
+        if (!kept) {
+            CancelToken cancel;
+            NullProgress progress;
+            models = importWorkholdingBodies(package, cancel, progress);
+        }
+        doc.keepWorkholdingFiles(package, std::move(models));
+        return package.workholding;
+    } catch (const CommandError&) {
+        throw;
+    } catch (const Error& e) {
+        throw CommandError(e.code(), std::string(command), "/library", e.what());
+    }
+}
+
+// -- Lathe fittings -----------------------------------------------------------------------------
+
+const Items<LatheFitting>& fittings() {
+    static const Items<LatheFitting> kind{
+        "fitting",
+        "id",
+        true,
+        [](Project& p) -> std::vector<LatheFitting>& { return p.fittings; },
+        [](const LatheFitting& f) { return toJson(f); },
+        [](const Json& json) { return fittingFromJson(json, "the fitting"); },
+        [](const LatheFitting& f) { return f.id.toString(); },
+        [](const LatheFitting& f) { return f.name; },
+        [](const Document& doc, LatheFitting& f) {
+            if (const auto issues = f.validate(); !issues.empty()) {
+                throw Error(ErrorCode::InvalidArgument,
+                            fmt::format("fitting '{}': {}", f.name, issues.front()));
+            }
+            needBody(doc, f.sha256, fmt::format("fitting '{}'", f.name));
+        },
+        [](const Project& p, const LatheFitting& f) {
+            return setupsUsing(p, [&](const Setup& s) {
+                return (s.tailstock && s.tailstock->centre == f.id) ||
+                       std::any_of(s.turretBlocks.begin(), s.turretBlocks.end(),
+                                   [&](const StationBlock& b) { return b.block == f.id; });
+            });
+        }};
+    return kind;
+}
+
+} // namespace
+
+// -- The commands -------------------------------------------------------------------------------
+
+Json holderAdd(Document& doc, const Json& args) {
+    return addItem(holders(), doc, args, std::optional<tooling::Holder>());
+}
+Json holderSet(Document& doc, const Json& args) {
+    return setItem(holders(), doc, args);
+}
+Json holderRemove(Document& doc, const Json& args) {
+    return removeItem(holders(), doc, args);
+}
+
+Json machineAdd(Document& doc, const Json& args) {
+    refuseFieldsWith(args, "machine.add", "library");
+    std::optional<machine::Machine> fromLibrary;
+    if (args.contains("library")) {
+        try {
+            fromLibrary = loadMachineFile(pathOf(args.at("library")));
+        } catch (const Error& e) {
+            throw CommandError(e.code(), "machine.add", "/library", e.what());
+        }
+        refuseExisting(machines(), doc, args, *fromLibrary); // no files kept for a refusal
+        doc.keepMachineFiles(*fromLibrary);
+    }
+    return addItem(machines(), doc, args, std::move(fromLibrary));
+}
+Json machineSet(Document& doc, const Json& args) {
+    return setItem(machines(), doc, args);
+}
+Json machineRemove(Document& doc, const Json& args) {
+    return removeItem(machines(), doc, args);
+}
+
+Json postAdd(Document& doc, const Json& args) {
+    std::optional<ProjectPost> fromFile;
+    if (args.contains("path")) {
+        const std::filesystem::path path = pathOf(args.at("path"));
+        try {
+            const std::u8string name = path.filename().u8string();
+            fromFile = ProjectPost{std::string(name.begin(), name.end()), readFileBytes(path)};
+            posts().prepare(doc, *fromFile);
+        } catch (const Error& e) {
+            throw CommandError(e.code(), "post.add", "/path", e.what());
+        }
+    }
+    return addItem(posts(), doc, args, std::move(fromFile));
+}
+Json postSet(Document& doc, const Json& args) {
+    return setItem(posts(), doc, args);
+}
+Json postRemove(Document& doc, const Json& args) {
+    return removeItem(posts(), doc, args);
+}
+
+Json workholdingAdd(Document& doc, const Json& args) {
+    std::optional<WorkholdingTemplate> fromLibrary;
+    if (args.contains("library")) {
+        fromLibrary = workholdingFromLibrary(doc, args.at("library"), "workholding.add");
+    }
+    return addItem(workholdings(), doc, args, std::move(fromLibrary));
+}
+Json workholdingSet(Document& doc, const Json& args) {
+    return setItem(workholdings(), doc, args);
+}
+Json workholdingRemove(Document& doc, const Json& args) {
+    return removeItem(workholdings(), doc, args);
+}
+
+Json fittingAdd(Document& doc, const Json& args) {
+    constexpr std::string_view command = "fitting.add";
+    refuseFieldsWith(args, command, "source");
+    std::optional<LatheFitting> chosen;
+    if (args.contains("source")) {
+        std::vector<FittingPackage> found;
+        if (args.contains("library")) {
+            std::vector<std::string> problems;
+            found = loadFittings(pathOf(args.at("library")), &problems);
+            if (found.empty() && !problems.empty()) {
+                refuse(command, "/library", problems.front());
+            }
+        } else {
+            found = builtinFittings();
+        }
+        const std::string wanted = args.at("source").get<std::string>();
+        const FittingPackage* package = nullptr;
+        for (const FittingPackage& f : found) {
+            if (f.fitting.id.toString() == wanted || f.fitting.name == wanted) {
+                package = &f;
+                break;
+            }
+        }
+        if (!package) {
+            std::string names;
+            for (const FittingPackage& f : found) {
+                names += (names.empty() ? "" : ", ") + f.fitting.name;
+            }
+            refuse(command, "/source",
+                   fmt::format("no fitting '{}' {}: there are {}", wanted,
+                               args.contains("library") ? "in the library" : "among the examples",
+                               names.empty() ? "none" : names));
+        }
+        refuseExisting(fittings(), doc, args, package->fitting);
+        try {
+            doc.keepFittingFile(*package);
+        } catch (const Error& e) {
+            throw CommandError(e.code(), std::string(command), "/source", e.what());
+        }
+        chosen = package->fitting;
+    } else if (args.contains("library")) {
+        refuse(command, "/library", "give the fitting to take from it (source)");
+    }
+    return addItem(fittings(), doc, args, std::move(chosen));
+}
+Json fittingSet(Document& doc, const Json& args) {
+    return setItem(fittings(), doc, args);
+}
+Json fittingRemove(Document& doc, const Json& args) {
+    return removeItem(fittings(), doc, args);
+}
+
+Json setupWorkholding(Document& doc, const Json& args) {
+    constexpr std::string_view command = "setup.workholding";
+    const Setup& setup = detail::findSetupArg(doc.project(), args.at("setup"), command, "/setup");
+    const Uuid setupId = setup.id;
+    std::optional<WorkholdingTemplate> fromLibrary;
+    if (args.contains("library")) {
+        fromLibrary = workholdingFromLibrary(doc, args.at("library"), command);
+        if (fromLibrary->jawSet && !setup.workholding) {
+            refuse(command, "/library",
+                   fmt::format("jaw set '{}' goes on a chuck: choose the setup's chuck first",
+                               fromLibrary->name));
+        }
+    }
+    const auto templateArg = [&](const char* name) -> std::optional<WorkholdingTemplate> {
+        if (!args.contains(name) || args.at(name).get<std::string>().empty()) {
+            return std::nullopt;
+        }
+        const WorkholdingTemplate& w =
+            findItem(workholdings(), doc.project(), args.at(name), command);
+        return w;
+    };
+    std::optional<WorkholdingTemplate> chosen = templateArg("workholding");
+    std::optional<WorkholdingTemplate> jawSet = templateArg("jaw_set");
+    if (chosen && chosen->jawSet) {
+        refuse(command, "/workholding",
+               fmt::format("'{}' is a jaw set: give it as jaw_set", chosen->name));
+    }
+    if (jawSet && !jawSet->jawSet) {
+        refuse(command, "/jaw_set", fmt::format("'{}' is not a jaw set", jawSet->name));
+    }
+    const bool none = args.contains("workholding") && !chosen;
+    Json fields = args.value("fields", Json::object());
+    DocumentEditor::modify(doc, "Set up workholding", [&](Project& p) {
+        if (fromLibrary) {
+            useWorkholdingTemplate(p, *fromLibrary, setupId);
+        }
+        Setup& s = *p.findSetup(setupId);
+        if (none) {
+            s.workholding.reset();
+        }
+        if (chosen) {
+            useWorkholdingTemplate(p, *chosen, setupId);
+        }
+        if (jawSet) {
+            if (!p.findSetup(setupId)->workholding) {
+                refuse(command, "/jaw_set",
+                       fmt::format("jaw set '{}' goes on a chuck: choose the setup's chuck first",
+                                   jawSet->name));
+            }
+            useWorkholdingTemplate(p, *jawSet, setupId);
+        } else if (args.contains("jaw_set") && p.findSetup(setupId)->workholding) {
+            SetupWorkholding& placement = *p.findSetup(setupId)->workholding;
+            placement.jawSet.reset();
+            placement.jawOption.clear();
+            placement.step.clear();
+        }
+        removeUnusedWorkholdings(p);
+    });
+    if (!fields.empty()) {
+        if (!doc.project().findSetup(setupId)->workholding) {
+            refuse(command, "/fields", "the setup has no workholding to set fields of");
+        }
+        try {
+            (void)setupSet(doc, Json{{"setup", setupId.toString()},
+                                     {"fields", Json{{"workholding", fields}}}});
+        } catch (const CommandError& e) {
+            // Said as this command's: its fields are the setup's workholding.
+            std::string at = e.path();
+            const std::string prefix = "/fields/workholding";
+            if (at.starts_with(prefix)) {
+                at = "/fields" + at.substr(prefix.size());
+            }
+            throw CommandError(e.code(), std::string(command), at, e.what());
+        }
+        DocumentEditor::modify(doc, "Set up workholding",
+                               [&](Project& p) { removeUnusedWorkholdings(p); });
+    }
+    return queries::setupGet(doc, Json{{"setup", setupId.toString()}});
+}
+
+} // namespace ocam::document::commands::edits
