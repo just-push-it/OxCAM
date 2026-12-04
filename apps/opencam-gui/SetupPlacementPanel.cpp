@@ -81,6 +81,7 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
     machine_ = document::machineFor(project, setup_);
     model_ = machine::effectiveModel(machine_);
     placement_ = setup_.placement;
+    shown_ = placement_;
 
     // The machine at machine zero (STEP parts as their exact geometry), then the work in the
     // WCS (the part, fixtures and workholding exact, the stock as its mesh).
@@ -393,7 +394,44 @@ Vec3 SetupPlacementPanel::upOnMachine(const document::SetupPlacement& p) const {
     return document::placementTurn(p) * workUp_;
 }
 
+void SetupPlacementPanel::undo() {
+    if (undo_.empty()) {
+        return;
+    }
+    redo_.push_back(placement_);
+    placement_ = undo_.back();
+    undo_.pop_back();
+    dragStart_.reset();
+    restoring_ = true;
+    refresh();
+    restoring_ = false;
+    emit historyChanged();
+}
+
+void SetupPlacementPanel::redo() {
+    if (redo_.empty()) {
+        return;
+    }
+    undo_.push_back(placement_);
+    placement_ = redo_.back();
+    redo_.pop_back();
+    dragStart_.reset();
+    restoring_ = true;
+    refresh();
+    restoring_ = false;
+    emit historyChanged();
+}
+
 void SetupPlacementPanel::refresh() {
+    // A change since last shown is an undo step; a drag is one step, once let go.
+    if (!restoring_ && !dragStart_ && placement_ != shown_) {
+        undo_.push_back(shown_);
+        redo_.clear();
+        emit historyChanged();
+    }
+    if (!dragStart_) {
+        shown_ = placement_;
+    }
     loading_ = true;
     const document::SetupPlacement p = current();
     for (std::size_t k = 0; k < 3; ++k) {

@@ -878,6 +878,14 @@ std::string SetupPlacementPanelProbe::dragHandleWithMouse(bool turn) {
            ", handle shown: " + (view.handleShown() ? "yes" : "no");
 }
 
+std::string SetupPlacementPanelProbe::turnAndShift() const {
+    const document::SetupPlacement p = p_.current();
+    char text[96];
+    std::snprintf(text, sizeof text, "rotation %.1f deg, offset %.1f mm", p.rotation.z() + 0.0,
+                  p.offset.x() + 0.0);
+    return text;
+}
+
 std::string SetupPlacementPanelProbe::statusText() const {
     const machine::WorkMount mount = document::workMount(p_.placedSetup(), p_.machine_);
     const Vec3 o = mount.wcs.translation();

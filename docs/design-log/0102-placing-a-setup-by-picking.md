@@ -58,6 +58,10 @@ offset (the mounted point moved) and the rotation (the drag's turn taken back th
 so it stays relative to it). A drag's turn snaps to 10 degree steps (1 degree with Shift held)
 about the handle's centre; the values are rounded to whole degrees and 0.1 mm (0.01 in).
 
+**Undo while placing.** The placement is committed as one undo step on Done; until then Edit >
+Undo and Redo (Ctrl+Z, Ctrl+Y) step through the panel's own changes: each click, field, mounting
+point choice or drag (one step, once let go).
+
 **The mounting point.** A list (`SetupPlacement::mountPoint`): the WCS origin; the workholding's
 mount datum (`on_workholding` before, still read); a point picked on the work (`workPoint`); or a
 point of the box, along the WCS axes, of the workholding and fixtures, the stock or the part
@@ -105,6 +109,8 @@ None.
   under the mouse and dragged twice, as a user does: the work turns (or moves) and the handle is
   there again. One handle is kept and only moved: OCCT crashes dragging a manipulator detached
   from its object, which a handle made again under the cursor was.
+- GUI (`gui.setup_placement_undo`): after a drag, Edit > Undo takes it back and Redo does it
+  again.
 - GUI (`gui.setup_placement_box`): the stock box chosen hides the machine and draws 27 points; a
   click on the top front right one chooses it and brings the machine back.
 

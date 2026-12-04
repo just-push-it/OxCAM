@@ -741,6 +741,14 @@ add_test(NAME gui.setup_placement_drag
             --place-on 0,-190,0 --place-drag)
 set_tests_properties(gui.setup_placement_drag PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "drag: handle shown: yes, turned 30[.]0 deg, moved 10[.]0 mm")
+# Edit > Undo while placing takes back the drag (the placement's own step), Redo does it again.
+add_test(NAME gui.setup_placement_undo
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+            --smoke-test ${OCAM_FIXTURE_DIR}/plate32_machine_project.ocam
+            --screenshot-placement ${PROJECT_BINARY_DIR}/setup_placement_undo.png
+            --place-on 0,-190,0 --place-drag --place-undo)
+set_tests_properties(gui.setup_placement_undo PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "undo: dragged rotation 30[.]0 deg, offset 10[.]0 mm; undone [(]enabled[)] rotation 0[.]0 deg, offset 0[.]0 mm; redone [(]enabled[)] rotation 30[.]0 deg, offset 10[.]0 mm")
 # The handle dragged with the mouse, as a user does: a ring turns the work, an arrow moves it,
 # and the handle is there again after.
 foreach(part ring arrow)

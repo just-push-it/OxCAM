@@ -314,6 +314,8 @@ public:
     /// move it 10 mm along machine X, and says whether the handle shows and how the rotation and
     /// offset changed.
     std::string dragHandle();
+    /// The rotation about Z and the offset along X, as "rotation 30.0 deg, offset 10.0 mm".
+    std::string turnAndShift() const;
     /// Drags a ring (`turn`) or an arrow of the handle with the mouse in the view, twice, and
     /// says what changed.
     std::string dragHandleWithMouse(bool turn);
