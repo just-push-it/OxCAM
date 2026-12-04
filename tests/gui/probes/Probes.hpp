@@ -45,7 +45,7 @@ class MainWindow;
 class OcctView;
 class LatheFittingsDialog;
 class PropertyPanel;
-class SetupPlacementDialog;
+class SetupPlacementPanel;
 class SimulationPanel;
 class ToolLibraryDialog;
 class TurretPreview;
@@ -119,7 +119,7 @@ public:
     bool importInBackground(const QString& path);
     /// The dialogs of Place on machine and Set up workholding, shown (not modal); OK commits
     /// what they hold, as it does from the menus. nullptr when the setup cannot have one.
-    SetupPlacementDialog* placeOnMachine(std::optional<Uuid> setupId = std::nullopt);
+    SetupPlacementPanel* placeOnMachine(std::optional<Uuid> setupId = std::nullopt);
     WorkholdingSetupDialog* setUpWorkholding(std::optional<Uuid> setupId = std::nullopt);
     /// Opens the tool library to choose a tool for the operation, as its tool picker's Select
     /// from library does; returns when the window closes.
@@ -292,21 +292,22 @@ private:
     WorkholdingSetupDialog& d_;
 };
 
-class SetupPlacementDialogProbe {
+class SetupPlacementPanelProbe {
 public:
-    explicit SetupPlacementDialogProbe(SetupPlacementDialog& dialog) : d_(dialog) {}
+    explicit SetupPlacementPanelProbe(SetupPlacementPanel& panel) : p_(panel) {}
 
-    /// Clicks where a point shows, with a snap mode, and returns the note shown. A machine point
-    /// is in the model frame at machine zero; a work point in the WCS.
-    std::string clickMachine(const Vec3& pointAtZero, machine::Snap snap);
-    std::string clickWork(const Vec3& pointWcs, machine::Snap snap);
-    /// The text under the view: where the work sits and why it cannot sit there.
+    /// Clicks where a point shows and returns the note shown. A machine point is in the model
+    /// frame at machine zero; a work point in the WCS.
+    std::string clickMachine(const Vec3& pointAtZero);
+    std::string clickWork(const Vec3& pointWcs);
+    /// What the panel shows it is mounted on, the problem line, and where the WCS origin is on
+    /// the machine (machine zero) with the axis carrying it, which the panel does not show.
     std::string statusText() const;
-    /// The dialog with its 3D view drawn in.
+    /// The window with its 3D view drawn in.
     QImage snapshot();
 
 private:
-    SetupPlacementDialog& d_;
+    SetupPlacementPanel& p_;
 };
 
 class MachinePartsImportDialogProbe {

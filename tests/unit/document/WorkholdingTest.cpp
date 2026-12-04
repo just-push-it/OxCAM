@@ -458,7 +458,7 @@ TEST_CASE("setups with a workholding: validation and project round-trip",
     p.setups[0].workholding = placement;
     SetupPlacement onMachine;
     onMachine.target = Vec3(1, 2, 3);
-    onMachine.onWorkholding = true;
+    onMachine.mountPoint = MountPoint::WorkholdingDatum;
     p.setups[0].placement = onMachine;
     CHECK(p.validate().empty());
     CHECK(hasFixtures(p.setups[0]));

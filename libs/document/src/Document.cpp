@@ -740,7 +740,14 @@ Uuid Document::addSetup(const std::optional<Uuid>& modelId) {
     setup.name = fmt::format("Setup {}", project_.setups.size() + 1);
     setup.modelId = modelId;
     setup.workOffset = static_cast<int>(project_.setups.size()) + 1;
-    if (!modelId) {
+    if (!project_.setups.empty()) {
+        // Carries on from the setup before it: on its machine, from what it left.
+        const Setup& before = project_.setups.back();
+        setup.machine = before.machine;
+        setup.stock = Stock{};
+        setup.stock.kind = StockKind::FromSetup;
+        setup.stock.sourceSetup = before.id;
+    } else if (!modelId) {
         setup.stock.kind = StockKind::Box;
         setup.stock.size = StockSize::Fixed;
         setup.stock.boxSize = Vec3(100, 100, 20); // X 0..100, Y 0..100, Z -20..0

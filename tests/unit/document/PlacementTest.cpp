@@ -390,7 +390,7 @@ TEST_CASE("the workholding's mount datum snapped onto the machine", "[document][
         SetupPlacement placement;
         placement.carrier = "C";
         placement.target = plateTop;
-        placement.onWorkholding = true;
+        placement.mountPoint = MountPoint::WorkholdingDatum;
         s.placement = placement;
     });
     auto mountOfVise = [&] {
@@ -428,4 +428,84 @@ TEST_CASE("the workholding's mount datum snapped onto the machine", "[document][
                                    [&](Project& p) { p.findSetup(setupId)->workholding.reset(); });
     CHECK_THROWS_WITH(withPlacedWorkholding(doc, *doc.project().findSetup(setupId)),
                       ContainsSubstring("workholding"));
+}
+
+TEST_CASE("a placement seats the work on the face it is put on", "[document][placement]") {
+    // DL-0102: the work's up turned out of the face, whatever the face; the rotation typed on
+    // top spins it about that up, so the work stays on the face.
+    for (const Vec3& normal : {Vec3(0, 0, 1), Vec3(1, 0, 0), Vec3(0, -1, 0), Vec3(0, 0, -1),
+                               Vec3(1, 1, 1).normalized()}) {
+        SetupPlacement p;
+        p.seat = seatAngles(Vec3::UnitZ(), normal);
+        INFO("normal " << normal.transpose());
+        CHECK(near(placementTurn(p) * Vec3::UnitZ(), normal, 1e-9));
+        p.rotation = Vec3(0, 0, 35);
+        CHECK(near(placementTurn(p) * Vec3::UnitZ(), normal, 1e-9));
+    }
+    CHECK(seatAngles(Vec3::UnitZ(), Vec3::UnitZ()) == Vec3::Zero());
+    CHECK(near(seatAngles(Vec3::UnitZ(), Vec3::UnitX()), Vec3(0, 90, 0), 1e-9));
+}
+
+TEST_CASE("the vise mounted on a 4th axis's faceplate by a point of its box",
+          "[document][placement]") {
+    // DL-0102: the vise of vise_project seated on the faceplate (its face at x = -180, facing
+    // +X) by the bottom centre of the box of the workholding: the vise stands out of the
+    // faceplate along +X, centred on the A axis, nothing behind the face.
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "vise_project.ocam");
+    const machine::Machine m = fourthAxisWithFaceplate();
+    const Uuid setupId = doc.project().setups.front().id;
+    ::ocam::test::edit(doc).modify("machine", [&](Project& p) {
+        p.machines.push_back(m);
+        Setup& s = *p.findSetup(setupId);
+        s.machine = m.id;
+        SetupPlacement placement;
+        placement.carrier = "A";
+        placement.target = Vec3(-180, 0, 0);
+        placement.mountPoint = MountPoint::WorkholdingBox;
+        placement.mountBox = {1, 1, 0};
+        placement.seat = seatAngles(s.wcs.toParent().linear() * Vec3::UnitZ(), Vec3::UnitX());
+        s.placement = placement;
+    });
+    auto boxOnMachine = [&](bool stock) {
+        const Setup& s = *doc.project().findSetup(setupId);
+        const machine::WorkMount mount = workMount(withPlacedWorkholding(doc, s), m);
+        geom3d::Aabb3 box;
+        if (stock) {
+            const auto mesh = stockMeshInWcs(doc, s);
+            REQUIRE(mesh);
+            for (const Vec3& v : mesh->vertices) {
+                box.extend(mount.wcs * v);
+            }
+            return box;
+        }
+        const auto pose = setupWorkholdingPose(doc, s);
+        REQUIRE(pose);
+        for (const PosedPart& part : pose->parts) {
+            const cad::Model* model = posedPartModel(doc, part);
+            REQUIRE(model);
+            const geom3d::Aabb3 local = model->info().bounds;
+            for (int c = 0; c < 8; ++c) {
+                box.extend(mount.wcs * part.toWcs *
+                           Vec3((c & 1) ? local.max.x() : local.min.x(),
+                                (c & 2) ? local.max.y() : local.min.y(),
+                                (c & 4) ? local.max.z() : local.min.z()));
+            }
+        }
+        return box;
+    };
+    const geom3d::Aabb3 vise = boxOnMachine(false);
+    CHECK_THAT(vise.min.x(), WithinAbs(-180.0, 1e-6));
+    CHECK_THAT(0.5 * (vise.min.y() + vise.max.y()), WithinAbs(0.0, 1e-6));
+    CHECK_THAT(0.5 * (vise.min.z() + vise.max.z()), WithinAbs(0.0, 1e-6));
+    CHECK(placementProblem(*doc.project().findSetup(setupId), m).empty());
+    CHECK(workMount(*doc.project().findSetup(setupId), m).carrier == "A");
+
+    // By the stock's box: the stock's bottom centre on the face instead.
+    ::ocam::test::edit(doc).modify("stock box", [&](Project& p) {
+        p.findSetup(setupId)->placement->mountPoint = MountPoint::StockBox;
+    });
+    const geom3d::Aabb3 stock = boxOnMachine(true);
+    CHECK_THAT(stock.min.x(), WithinAbs(-180.0, 1e-6));
+    CHECK_THAT(0.5 * (stock.min.y() + stock.max.y()), WithinAbs(0.0, 1e-6));
+    CHECK_THAT(0.5 * (stock.min.z() + stock.max.z()), WithinAbs(0.0, 1e-6));
 }

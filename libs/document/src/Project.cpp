@@ -114,6 +114,32 @@ OperationHeights effectiveHeights(const Operation& op) {
     return h;
 }
 
+namespace {
+constexpr std::pair<MountPoint, std::string_view> kMountPoints[] = {
+    {MountPoint::WcsOrigin, "wcs_origin"}, {MountPoint::WorkholdingDatum, "workholding_datum"},
+    {MountPoint::Picked, "picked"},        {MountPoint::WorkholdingBox, "workholding_box"},
+    {MountPoint::StockBox, "stock_box"},   {MountPoint::PartBox, "part_box"},
+};
+} // namespace
+
+std::string_view toString(MountPoint point) noexcept {
+    for (const auto& [m, name] : kMountPoints) {
+        if (m == point) {
+            return name;
+        }
+    }
+    return "wcs_origin";
+}
+
+std::optional<MountPoint> parseMountPoint(std::string_view text) noexcept {
+    for (const auto& [m, name] : kMountPoints) {
+        if (name == text) {
+            return m;
+        }
+    }
+    return std::nullopt;
+}
+
 std::string_view toString(HeightRef ref) noexcept {
     for (const auto& [r, name] : kHeightRefs) {
         if (r == ref) {
@@ -634,7 +660,12 @@ void keepLinkedWorkholdings(Project& project, const Project* before) {
         // work whatever this setup's WCS (an unset point is the source's WCS origin).
         s.machine = source->machine;
         s.placement = source->placement;
-        if (s.placement && !s.placement->onWorkholding && !s.placement->workPoint) {
+        if (s.placement && s.placement->mountPoint == MountPoint::WcsOrigin) {
+            s.placement->mountPoint = MountPoint::Picked;
+            s.placement->workPoint = source->wcs.origin;
+            s.placement->workPointOn = fmt::format("the WCS origin of setup '{}'", source->name);
+        } else if (s.placement && s.placement->mountPoint == MountPoint::Picked &&
+                   !s.placement->workPoint) {
             s.placement->workPoint = source->wcs.origin;
         }
     }
