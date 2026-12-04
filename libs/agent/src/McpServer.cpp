@@ -526,19 +526,22 @@ struct McpServer::State : std::enable_shared_from_this<State> {
     }
 
     void answer(const Json& id, const Json& message) {
+        const std::string key = dump(id);
         bool cancelled = false;
         {
             std::lock_guard lock(mutex);
-            const auto it = running.find(dump(id));
-            if (it != running.end()) {
-                cancelled = it->second.cancelled;
-                running.erase(it);
-            }
+            const auto it = running.find(key);
+            cancelled = it != running.end() && it->second.cancelled;
         }
-        idle.notify_all();
         if (!cancelled) {
             send(message);
         }
+        // Done only once answered: waitIdle() must not return before the answer is sent.
+        {
+            std::lock_guard lock(mutex);
+            running.erase(key);
+        }
+        idle.notify_all();
     }
 
     /// The open project the arguments name (or the only one), with its key: its path.
