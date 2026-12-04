@@ -21,7 +21,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <numbers>
+#include <optional>
 #include <string>
 
 using namespace ocam;
@@ -441,8 +443,8 @@ struct Run {
 
 void draw(const Scenario& s, const char* engine, const Run& r, const geom2d::Regions& material);
 
-/// `rapidRate`: the machine's [mm/s], as the document gives it to the strategy; 0: not known.
-Run run(const Scenario& s, double rapidRate = 0.0) {
+/// `maxStayDown`, `fullRetract`: the operation's (its parameters' defaults unless given).
+Run run(const Scenario& s, double maxStayDown = 20.0, bool fullRetract = false) {
     Harness h(tooling::makeFlatEndMill(1, s.toolDiameter, 25.0, 60.0));
     const double r = 0.5 * s.toolDiameter;
     ZLevelRoughParams p;
@@ -453,15 +455,14 @@ Run run(const Scenario& s, double rapidRate = 0.0) {
     p.fineStepDown = 0.0;
     p.stepoverRatio = s.stepoverRatio;
     p.leadRadius = 1.27; // the parameter's default
+    p.maxStayDown = maxStayDown;
+    p.fullRetract = fullRetract;
     const int n = static_cast<int>(std::ceil(std::max(s.x1 - s.x0, s.y1 - s.y0) / 0.2));
     const auto part = heightMesh([&](double x, double y) { return s.inside(x, y) ? 10.0 : 0.0; },
                                  s.x0, s.x1, s.y0, s.y1, n, -1);
     const auto t0 = std::chrono::steady_clock::now();
     Run out;
-    const Context base = h.context();
-    const Context ctx{base.tool,   base.feeds,    base.heights, base.chordTolerance,
-                      base.cancel, base.progress, rapidRate};
-    out.tp = zLevelRough(part, s.stock, 10.0, 0.0, p, ctx);
+    out.tp = zLevelRough(part, s.stock, 10.0, 0.0, p, h.context());
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     // The material at the level (z = 5): the stock less the footprint grown by the mesh's
@@ -585,11 +586,11 @@ TEST_CASE("constant-engagement clearing: never over the limit, nothing left with
     }
 }
 
-TEST_CASE("constant-engagement clearing: the machine's rapid rate weighs a lift against a link",
-          "[strategies][clearing][engagement]") {
-    // A lift is up, across and down at the machine's rapid rate; a way at depth is at the
-    // cutting feed. On a fast machine more of the ways back are lifts, on a slow one fewer, and
-    // the cuts are held to the limit either way.
+TEST_CASE("constant-engagement clearing: the user's stay-down distance and retract type",
+          "[strategies][clearing][engagement][links]") {
+    // A way at depth to the next cut is taken up to the operation's maximum stay-down distance;
+    // a longer one lifts. With a full retract every lift goes over the retract height. The cuts
+    // are held to the limit either way.
     const std::vector<Scenario> all = scenarios();
     const auto it = std::find_if(all.begin(), all.end(), [](const Scenario& s) {
         return s.name.find("star") != std::string::npos;
@@ -597,17 +598,89 @@ TEST_CASE("constant-engagement clearing: the machine's rapid rate weighs a lift 
     REQUIRE(it != all.end());
     const Scenario& s = *it;
     const double limit = engagementAngle(s.stepoverRatio * s.toolDiameter, 0.5 * s.toolDiameter);
-    const Run slow = run(s, 1000.0 / 60.0);
-    const Run fast = run(s, 60000.0 / 60.0);
-    print(s, "slow", slow, limit);
-    print(s, "fast", fast, limit);
-    CHECK(fast.m.lifts > slow.m.lifts);
-    CHECK(fast.m.links < slow.m.links);
-    for (const Run* r : {&slow, &fast}) {
+    const Run shortLinks = run(s, 3.0);
+    const Run longLinks = run(s, 60.0);
+    const Run full = run(s, 3.0, true);
+    print(s, "short", shortLinks, limit);
+    print(s, "long", longLinks, limit);
+    print(s, "full", full, limit);
+    CHECK(shortLinks.m.lifts > longLinks.m.lifts);
+    CHECK(shortLinks.m.links < longLinks.m.links);
+    for (const Run* r : {&shortLinks, &longLinks, &full}) {
         CHECK(r->m.largest <= limit + degToRad(3.0));
         CHECK(r->m.overLength < 1.0);
         CHECK(r->m.reachLeft < 2.0);
     }
+    // Every way at depth from one cut to the next (links after a cut, not the feed over from
+    // where a lifted tool came down beside an entry) is at most the limit long. A link of a step
+    // or two from where a cut ended (0.6 mm with this tool) continues it.
+    const auto longestStayDown = [](const toolpath::Toolpath& tp) {
+        // In XY (the links are at depth), arcs along their sweep.
+        const auto length = [](const Vec3& from, const toolpath::Move& m) {
+            const Vec2 a = from.head<2>();
+            const Vec2 b = m.end.head<2>();
+            if (!m.isArc()) {
+                return (b - a).norm();
+            }
+            const Vec2 c = m.center.head<2>();
+            double sweep =
+                std::atan2((b - c).y(), (b - c).x()) - std::atan2((a - c).y(), (a - c).x());
+            if (m.kind == MoveKind::ArcCCW && sweep < 0.0) {
+                sweep += 2.0 * std::numbers::pi;
+            } else if (m.kind == MoveKind::ArcCW && sweep > 0.0) {
+                sweep -= 2.0 * std::numbers::pi;
+            }
+            return std::abs(sweep) * (a - c).norm();
+        };
+        double longest = 0.0;
+        double run = 0.0;
+        bool afterCut = false;
+        Vec3 from = tp.start;
+        for (const toolpath::Move& m : tp.moves) {
+            if (m.kind != MoveKind::Rapid && m.feedClass == FeedClass::Link) {
+                run += afterCut ? length(from, m) : 0.0;
+            } else {
+                longest = std::max(longest, run);
+                run = 0.0;
+                afterCut = m.kind != MoveKind::Rapid && m.feedClass != FeedClass::Plunge;
+            }
+            from = m.end;
+        }
+        return std::max(longest, run);
+    };
+    CHECK(longestStayDown(shortLinks.tp) <= 3.0 + 1e-6);
+    CHECK(longestStayDown(longLinks.tp) > 3.0);
+    CHECK(longestStayDown(longLinks.tp) <= 60.0 + 1e-6);
+    // The lowest a lift goes: over each run of rapids that leaves a feed and moves across, the
+    // highest point. With a full retract, over the operation's retract height (the top at 10
+    // plus the feed clearance: over the harness's retract height); with the minimum, some lifts
+    // go lower (the bottom level's hops at the approach height, or just off the floor).
+    const auto lowestLift = [](const toolpath::Toolpath& tp) {
+        double lowest = std::numeric_limits<double>::infinity();
+        Vec3 from = tp.start;
+        std::optional<Vec3> runFrom;
+        double top = 0.0;
+        for (const toolpath::Move& m : tp.moves) {
+            if (m.kind == MoveKind::Rapid) {
+                if (!runFrom) {
+                    runFrom = from;
+                    top = from.z();
+                }
+                top = std::max(top, m.end.z());
+            } else {
+                if (runFrom && (m.end - *runFrom).head<2>().norm() > 1e-6) {
+                    lowest = std::min(lowest, top);
+                }
+                runFrom.reset();
+            }
+            from = m.end;
+        }
+        return lowest;
+    };
+    const double retract =
+        10.0 + Harness(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0)).heights.feedClearance;
+    CHECK(lowestLift(full.tp) >= retract - 1e-6);
+    CHECK(lowestLift(shortLinks.tp) < retract - 1e-6);
 }
 
 TEST_CASE("clearing benchmark", "[.benchmark]") {

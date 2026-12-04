@@ -1119,6 +1119,8 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         in.rampAngle = zp.rampAngle;
         in.helixRadius = zp.helixRadius;
         in.leadRadius = zp.leadRadius;
+        in.maxStayDown = zp.maxStayDown;
+        in.fullRetract = zp.fullRetract;
 #if OCAM_DEV_TRACES
         if (std::getenv("OCAM_CLEARING_DEBUG") != nullptr) {
             std::fprintf(

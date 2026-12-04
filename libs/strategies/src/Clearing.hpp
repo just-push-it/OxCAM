@@ -101,6 +101,12 @@ struct LevelClearing {
     std::optional<double> helixRadius; ///< [mm]; unset: kHelixRadiusShare r.
     /// Radius of the arcs into and out of each cut [mm]; 0: none.
     double leadRadius = 0.0;
+    /// The longest way at depth from one cut to the next [mm]; a longer one lifts (0: every
+    /// link lifts). The user's (ZLevelRoughParams::maxStayDown).
+    double maxStayDown = 0.0;
+    /// Every lift goes over the retract height (`LevelLinks` case 4 only), not the lowest
+    /// height that is safe.
+    bool fullRetract = false;
 };
 
 /// The ways a level's clearing moves the tool from where it is to a clear point of the area
@@ -117,7 +123,7 @@ struct LevelClearing {
 ///    walls is fed, never rapid);
 /// 3. else the approach height (the feed clearance over the top of the level's material),
 ///    straight within the area and `travel`, out of `overhead`;
-/// 4. else over the retract height.
+/// 4. else over the retract height; with `in.fullRetract`, any lift does (never 2 or 3).
 /// From 2 to 4, a rapid down to the feed clearance and a plunge feed of the rest; where the tool
 /// at the end point comes within the feed clearance of the level's material to the side (an
 /// entry just off it), which stands from the top of its column, the plunge feed starts at the

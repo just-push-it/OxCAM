@@ -15,6 +15,8 @@
 #include <ocam/foundation/Units.hpp>
 #include <ocam/strategies/Common.hpp>
 #include <ocam/strategies/Strategies.hpp>
+#include <ocam/strategies/Surface.hpp>
+#include <ocam/tooling/Tool.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -408,6 +410,73 @@ TEST_CASE("operation.get: nothing set is no problem, in any strategy", "[documen
                                    [](const Json& p) { return p.at("key") == "peck_depth"; });
     REQUIRE(peck != got.at("parameters").end());
     CHECK_THAT(peck->at("problem").get<std::string>(), ContainsSubstring("peck_depth"));
+}
+
+TEST_CASE("3D roughing's stay-down distance and retract type, through the commands",
+          "[document][commands][clearing][links]") {
+    // The schema an agent reads (describe_command) has both, with their defaults.
+    const cmd::CommandInfo* set = cmd::findCommand("operation.set");
+    REQUIRE(set != nullptr);
+    const Json properties = cmd::describe(*set)
+                                .at("parameters_by_type")
+                                .at("zlevel_rough")
+                                .at("parameters")
+                                .at("properties");
+    // (Each is its schema or null, which unsets it.)
+    const Json& stayDown = properties.at("max_stay_down").at("anyOf").at(0);
+    CHECK(stayDown.at("type") == "number");
+    CHECK(stayDown.at("default") == 20.0);
+    CHECK(stayDown.at("minimum") == 0.0);
+    CHECK_THAT(properties.at("max_stay_down").at("description").get<std::string>(),
+               ContainsSubstring("[mm]"));
+    const Json& retractType = properties.at("retract_type").at("anyOf").at(0);
+    CHECK(retractType.at("enum") == Json::array({"minimum", "full"}));
+    CHECK(retractType.at("default") == "minimum");
+
+    // An operation reports the defaults while it sets nothing, and what operation.set sets.
+    HoleProject f;
+    Operation op;
+    op.name = "Rough";
+    op.type = "zlevel_rough";
+    op.toolId = f.drill.id;
+    op.parameters = Json::object();
+    ::ocam::test::edit(f.doc).modify(
+        "op", [&](Project& p) { p.findSetup(f.setupId)->operations.push_back(op); });
+    const auto value = [&](const char* key) {
+        const Json got = cmd::query(f.doc, "operation.get", Json{{"operation", "Rough"}});
+        for (const Json& param : got.at("parameters")) {
+            if (param.at("key") == key) {
+                return param;
+            }
+        }
+        FAIL("no parameter " << key);
+        return Json();
+    };
+    CHECK(value("max_stay_down").at("value") == 20.0);
+    CHECK(value("max_stay_down").at("set") == false);
+    CHECK(value("retract_type").at("value") == "minimum");
+    (void)cmd::run(f.doc, "operation.set",
+                   Json{{"operation", "Rough"},
+                        {"parameters", {{"max_stay_down", 5.0}, {"retract_type", "full"}}}});
+    CHECK(value("max_stay_down").at("value") == 5.0);
+    CHECK(value("max_stay_down").at("set") == true);
+    CHECK(value("retract_type").at("value") == "full");
+    // And generation reads them so (with an end mill's preset: the step down is its ap).
+    const Operation& stored = f.doc.project().findSetup(f.setupId)->operations.back();
+    tooling::Tool mill = tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0);
+    tooling::CuttingPreset preset = tooling::defaultPreset(mill);
+    preset.axialDepth = 2.0;
+    const strategies::ZLevelRoughParams zp =
+        strategies::zLevelRoughParams(stored.parameters, mill, &preset);
+    CHECK(zp.maxStayDown == 5.0);
+    CHECK(zp.fullRetract);
+    const strategies::ZLevelRoughParams unset =
+        strategies::zLevelRoughParams(Json::object(), mill, &preset);
+    CHECK(unset.maxStayDown == 20.0);
+    CHECK_FALSE(unset.fullRetract);
+    // Out of range, refused.
+    CHECK_THROWS(cmd::run(f.doc, "operation.set",
+                          Json{{"operation", "Rough"}, {"parameters", {{"max_stay_down", -1.0}}}}));
 }
 
 TEST_CASE("operation.get: an unset ramp angle is the preset's, as generation reads it",

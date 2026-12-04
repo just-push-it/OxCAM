@@ -225,11 +225,14 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
     // a corner of material without zigzagging along an edge.
     const double maxTurn = std::min(degToRad(45.0), ds / (0.25 * r));
     const double sense = in.climb ? -1.0 : 1.0; // turning into the material (it is on the right)
-    // Getting from one cut to the next is decided on time: a way at depth cutting nothing (at the
-    // cutting feed, round what stands in the way) against a lift (up, across and down at rapid,
-    // the last of the way down at the plunge feed). The rapid rate is the setup's machine's, or
-    // where that is not known the one the time estimate assumes (toolpath::MachineLimits): it
-    // only chooses between the two, no feed comes from it.
+    // Getting from one cut to the next: a way at depth cutting nothing (at the cutting feed,
+    // round what stands in the way) when it is no longer than the user's limit, else a lift.
+    const double maxStayDown = in.maxStayDown;
+    // Which cut to go to next is weighed on time: the way at depth there (where it may be taken)
+    // against a lift (up, across and down at rapid, the last of the way down at the plunge
+    // feed). The rapid rate is the setup's machine's, or where that is not known the one the
+    // time estimate assumes (toolpath::MachineLimits): it only ranks the starts, no feed comes
+    // from it.
     const double planningRapid =
         ctx.rapidRate > 0.0 ? ctx.rapidRate : toolpath::MachineLimits{}.rapidRate;
     const double liftHeight = std::max(in.retract - z, 0.0);
@@ -237,19 +240,10 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
         return (2.0 * liftHeight + across) / planningRapid +
                (ctx.feeds.plunge > 0.0 ? ctx.heights.feedClearance / ctx.feeds.plunge : 0.0);
     };
-    // The longest way at depth worth taking to a point `across` away: as long as a lift there
-    // takes, and half as long again (the estimate's lift has no acceleration in it, and a lift is
-    // a rapid next to the part). With no cutting feed
-    // set, eight stepovers or two diameters (DL-0018).
-    const auto linkBudget = [&](double across) {
-        return ctx.feeds.cut > 0.0 ? 1.5 * liftTime(across) * ctx.feeds.cut
-                                   : std::max(8.0 * ae, 4.0 * r);
-    };
-    const double maxLink = 400.0; // of `links`: the budget is given per move
     // (Their area is the area itself, not the half cell inside it the traces keep to: the pass
     // along the walls runs on that inner edge, which a grid of it holds only half of, and every
     // move to or from the pass lifted.)
-    const LevelLinks links(in, grid, box, cell, 0.0, maxLink, ctx);
+    const LevelLinks links(in, grid, box, cell, 0.0, maxStayDown, ctx);
     const LevelLinks lifter(in, grid, box, cell, 0.0, 0.0, ctx); // never at depth
 
     // The engagement at `c` facing `d`: the part of the front half of a circle a cell outside the
@@ -595,7 +589,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 cutPaths.push_back(way);
             }
         };
-        // At depth, when a clear way is no longer than a lift is worth: it turns tangent out of
+        // At depth, when a clear way is no longer than the user's limit: it turns tangent out of
         // the tool's heading (the lead-out's end) and into the entry's direction where that is
         // clear (LevelLinks: an arc, a straight and an arc).
         // (Every point of it an allowed position, out of the stock that is another level's:
@@ -619,9 +613,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             return;
         }
         if (atDepth) {
-            const double budget = linkBudget((e - here).norm());
-            if ((e - here).norm() <= budget &&
-                (links.clearLine(here, e) || !links.clearWay(here, e, budget).empty())) {
+            if ((e - here).norm() <= maxStayDown &&
+                (links.clearLine(here, e) || !links.clearWay(here, e, maxStayDown).empty())) {
                 swept(links.moveTo(b, e, heading, into));
                 cutDisk(e);
                 return;
@@ -648,8 +641,7 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             }
             return ok;
         };
-        if (atDepth && (e - here).norm() <= linkBudget((e - here).norm()) &&
-            cutOver(here, e, true)) {
+        if (atDepth && (e - here).norm() <= maxStayDown && cutOver(here, e, true)) {
             b.feed(Vec3(e.x(), e.y(), z), FeedClass::Cut, ctx.feeds.cut);
             cutPaths.push_back({here, e});
             return;
@@ -683,8 +675,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             std::fprintf(stderr,
                          "DBG ce   short lift: line %d, way(budget %.0f) %zu, way(200) %zu, "
                          "here free %d, e free %d, step back free %d, e allowed %d\n",
-                         int(links.clearLine(here, e)), linkBudget((e - here).norm()),
-                         links.clearWay(here, e, linkBudget((e - here).norm())).size(),
+                         int(links.clearLine(here, e)), maxStayDown,
+                         links.clearWay(here, e, maxStayDown).size(),
                          links.clearWay(here, e, 200.0).size(), int(links.clearLine(here, here)),
                          int(links.clearLine(e, e)), int(links.clearLine(back, back)),
                          int(allowed.at(e)));
@@ -902,7 +894,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 const double d = (q - here).norm();
                 const double lift = liftTime(d);
                 const double link = ctx.feeds.cut > 0.0 ? d / ctx.feeds.cut : d;
-                candidates.push_back(Start{q, t, atDepth ? std::min(link, lift) : lift});
+                candidates.push_back(
+                    Start{q, t, atDepth && d <= maxStayDown ? std::min(link, lift) : lift});
                 if (!closed) {
                     break;
                 }
@@ -931,9 +924,8 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
             // (A way at depth that exists, not just a distance one would fit in: without one
             // the tool would be fed down there through the material above.)
             const auto linkable = [&] {
-                const double budget = linkBudget((q - here).norm());
-                return atDepth && (q - here).norm() <= budget &&
-                       (links.clearLine(here, q) || !links.clearWay(here, q, budget).empty());
+                return atDepth && (q - here).norm() <= maxStayDown &&
+                       (links.clearLine(here, q) || !links.clearWay(here, q, maxStayDown).empty());
             };
             if (anyContains(in.overhead, q, tol) && !linkable()) {
                 ++underOverhead;
@@ -1080,9 +1072,9 @@ ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearin
                 }
             }
             // A gap between two stretches is run through along the wall when that takes no
-            // longer than a lift (the tool keeps moving, at the allowance).
+            // longer than the longest way at depth (the tool keeps moving, at the allowance).
             {
-                const std::size_t gapMax = static_cast<std::size_t>(linkBudget(0.0) / ds);
+                const std::size_t gapMax = static_cast<std::size_t>(maxStayDown / ds);
                 std::size_t first = 0;
                 while (first < n && !wide[first]) {
                     ++first;

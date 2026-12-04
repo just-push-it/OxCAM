@@ -582,6 +582,15 @@ std::vector<StrategyInfo> buildStrategies() {
           length("lead_radius", "Lead radius", 1.27, 0.0, 100.0,
                  "Radius of the arcs that bring the tool into each cut and take it out again, "
                  "tangent to the cut; smaller where one this size does not fit; 0 = none"),
+          length("max_stay_down", "Maximum stay-down distance", 20.0, 0.0, 1000.0,
+                 "Longest move at depth, at the cutting feed, from one cut to the next; a "
+                 "longer one lifts. A move that would cut material lifts whatever its length. "
+                 "0 = always lift"),
+          choice("retract_type", "Retract type",
+                 {{"minimum", "Minimum"}, {"full", "Full (retract height)"}}, "minimum",
+                 "How high the tool lifts between cuts. Minimum: the lowest that is safe (just "
+                 "off the floor, the approach height, or over the retract height). Full: always "
+                 "over the retract height"),
           length("fine_step_down", "Fine step down", 1.25, 0.0, 1000.0,
                  "Extra levels this far apart between the step-down levels, cutting only next "
                  "to sloped and rounded walls (fillets, chamfers, drafts), so the stairs left "

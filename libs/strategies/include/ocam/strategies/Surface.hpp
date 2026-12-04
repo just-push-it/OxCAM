@@ -196,6 +196,12 @@ struct ZLevelRoughParams {
     /// band next to sloped and rounded walls that the level under it cannot reach, so the stairs
     /// left there are at most about this tall. (The operation's parameter defaults to 1.25 mm.)
     double fineStepDown = 0.0;
+    /// The longest way at depth (at the cutting feed, cutting nothing) from one cut to the next
+    /// [mm]; a longer one lifts (0: every link lifts). (The operation's parameter defaults to
+    /// 20 mm.)
+    double maxStayDown = 0.0;
+    /// Every lift goes over the retract height, not the lowest height that is safe.
+    bool fullRetract = false;
 };
 
 /// Roughing by levels, leaving stock-to-leave on the part, the cutter's engagement kept within
