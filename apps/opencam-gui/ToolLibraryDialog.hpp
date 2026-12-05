@@ -4,11 +4,12 @@
 // Tool library manager. Edits a copy of a ToolLibrary: either a library file (*.ocamtools), with
 // open/save and "copy to project", or the tool snapshot of the open project. Tools and holders
 // have a tab each; holders are made from dimensions, edited point by point or imported from a
-// STEP model. The tool list filters by type or family, diameter and text (the type and diameter
-// filters are kept per user); a tool's holder is picked among holders of its kind, and its
-// stickout and the assembly's gauge length are edited together. A tool's cutting presets are edited
-// in their own window (CuttingPresetDialog). A library file's name is edited at the top; closing
-// with unsaved changes asks first.
+// STEP model. The tool list shows the tools by number, then name, as a machine's tool table does
+// (a click on a column header sorts by that column; the library keeps its own order). It filters by
+// type or family, diameter and text (the type and diameter filters are kept per user); a tool's
+// holder is picked among holders of its kind, and its stickout and the assembly's gauge length are
+// edited together. A tool's cutting presets are edited in their own window (CuttingPresetDialog). A
+// library file's name is edited at the top; closing with unsaved changes asks first.
 
 #pragma once
 
@@ -110,7 +111,14 @@ protected:
 private:
     void buildUi();
     void rebuildTable();
-    void selectRow(int row);
+    /// Orders `rows_` by the sort column (tool number by default), then number, then name.
+    void sortRows();
+    /// Writes the tool shown on display row `row` into the table.
+    void fillRow(int row);
+    /// The display row of tool `index` in `lib_.tools`; -1 when there is none.
+    int rowOfTool(int index) const;
+    /// Makes tool `index` (in `lib_.tools`) the current one and selects its row; -1 for none.
+    void selectTool(int index);
     void loadEditor();
     void commitEditor();
     void loadPresets();
@@ -126,8 +134,8 @@ private:
     /// Hides the tools the filters leave out. `keepCurrent` keeps the current tool shown;
     /// otherwise a hidden current tool gives way to the first one shown.
     void applyFilter(bool keepCurrent);
-    /// Selected rows the filters show.
-    std::vector<int> selectedToolRows() const;
+    /// The tools (indexes in `lib_.tools`, ascending) of the selected rows the filters show.
+    std::vector<int> selectedToolIndices() const;
     /// Shows the assembly's gauge length (rotating tools only).
     void updateGauge();
     /// The gauge length was edited: the stickout follows.
@@ -164,7 +172,11 @@ private:
 
     tooling::ToolLibrary lib_;
     Mode mode_;
-    int current_ = -1;
+    int current_ = -1; ///< The current tool's index in `lib_.tools`.
+    /// Display order: the index in `lib_.tools` of the tool on each table row.
+    std::vector<int> rows_;
+    int sortColumn_ = 0;
+    Qt::SortOrder sortOrder_ = Qt::AscendingOrder;
     bool loading_ = false;
     std::optional<std::filesystem::path> file_;
     tooling::ToolLibrary saved_; ///< LibraryFile mode: the library as the file holds it.

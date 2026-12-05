@@ -81,8 +81,9 @@ Mat3 placementTurn(const SetupPlacement& placement);
 SetupPlacement movedPlacement(const SetupPlacement& placement, const Transform3& move);
 
 /// The way the setup's work stands up, project frame (unit): out of its workholding (the
-/// template's own up, WorkholdingTemplate::up, as the workholding is posed), else the WCS Z (the
-/// stock's bottom down). What a placement seats on the face the work is put on.
+/// template's own up, WorkholdingTemplate::up, as the workholding is posed), else the stock's Z
+/// (Setup::stockAxes; the stock's bottom down). What a placement seats on the face the work is put
+/// on.
 Vec3 workUp(const Document& doc, const Setup& setup);
 
 /// SetupPlacement::seat for a work whose up is `up` (model frame, the placement's rotation

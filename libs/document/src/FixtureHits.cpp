@@ -1,0 +1,200 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "ocam/document/FixtureHits.hpp"
+
+#include <fmt/format.h>
+#include <fmt/ranges.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <iterator>
+
+namespace ocam::document {
+namespace {
+
+/// The tool part as the user calls it, for the start of a sentence.
+std::string partName(const std::string& part) {
+    if (part == "tool holder") {
+        return "the holder";
+    }
+    if (part == "tool shank") {
+        return "the tool's shank";
+    }
+    return "the tool";
+}
+
+std::string capitalized(std::string s) {
+    if (!s.empty()) {
+        s.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(s.front())));
+    }
+    return s;
+}
+
+/// "a", "a and b", "a, b and c".
+std::string both(const std::vector<std::string>& items) {
+    std::string out;
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        if (i > 0) {
+            out += i + 1 == items.size() ? " and " : ", ";
+        }
+        out += items[i];
+    }
+    return out;
+}
+
+/// Fixes, each of which may hold an "or" of its own: "a", "a; or b", "a; b; or c".
+std::string alternatives(const std::vector<std::string>& items) {
+    std::string out;
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        if (i > 0) {
+            out += i + 1 == items.size() ? "; or " : "; ";
+        }
+        out += items[i];
+    }
+    return out;
+}
+
+std::string angleText(double degrees) {
+    const double d = std::round(degrees);
+    return fmt::format("{:.0f}°", d >= 360.0 ? 0.0 : d);
+}
+
+} // namespace
+
+std::string fixtureHitPlace(const toolpath::FixtureHit& hit, LengthUnit unit) {
+    const auto n = [unit](double mm) {
+        return lengthNumber(mm, unit);
+    };
+    const std::string_view u = toString(unit);
+    if (hit.rotary == "A") {
+        return fmt::format("A {}, X {} {}", angleText(hit.angle), n(hit.tip.x()), u);
+    }
+    if (hit.rotary == "C") {
+        return fmt::format("C {}, Z {} {}", angleText(hit.angle), n(hit.tip.z()), u);
+    }
+    return fmt::format("X {} Y {} Z {} {}", n(hit.tip.x()), n(hit.tip.y()), n(hit.tip.z()), u);
+}
+
+std::string fixtureHitLine(const toolpath::FixtureHit& hit, LengthUnit unit) {
+    const std::string part = capitalized(partName(hit.toolPart).substr(4)); // without "the "
+    if (hit.contact) {
+        return fmt::format("{} into '{}' at {}", part, hit.body, fixtureHitPlace(hit, unit));
+    }
+    return fmt::format("{} {} from '{}' at {}", part, lengthText(hit.distance, unit), hit.body,
+                       fixtureHitPlace(hit, unit));
+}
+
+std::vector<std::string> fixtureHitMessages(const std::vector<toolpath::FixtureHit>& hits,
+                                            LengthUnit unit) {
+    std::vector<std::string> out;
+    // Contacts first: they are what stops the program from being posted.
+    for (const bool contact : {true, false}) {
+        std::vector<const toolpath::FixtureHit*> group;
+        for (const toolpath::FixtureHit& h : hits) {
+            if (h.contact == contact) {
+                group.push_back(&h);
+            }
+        }
+        if (group.empty()) {
+            continue;
+        }
+        // The tool parts (from the tip up) and the bodies, as the user calls them.
+        // After "the tool" its shank and holder are "its": "The tool and its shank".
+        std::vector<std::string> parts;
+        for (const char* part : {"tool", "tool shank", "tool holder"}) {
+            if (std::any_of(group.begin(), group.end(),
+                            [&](const auto* h) { return h->toolPart == part; })) {
+                const std::string name = partName(part);
+                parts.push_back(parts.empty()                ? name
+                                : name == "the tool's shank" ? std::string("its shank")
+                                                             : std::string("its holder"));
+            }
+        }
+        std::vector<std::string> bodies;
+        for (const auto* h : group) {
+            const std::string quoted = fmt::format("'{}'", h->body);
+            if (std::find(bodies.begin(), bodies.end(), quoted) == bodies.end()) {
+                bodies.push_back(quoted);
+            }
+        }
+        // Places: the stretches of moves where any part is too close, overlapping ones as one.
+        std::vector<std::pair<std::size_t, std::size_t>> ranges;
+        for (const auto* h : group) {
+            ranges.emplace_back(h->firstMove, h->lastMove);
+        }
+        std::sort(ranges.begin(), ranges.end());
+        std::size_t places = 0;
+        std::size_t reach = 0;
+        for (const auto& [first, last] : ranges) {
+            if (places == 0 || first > reach + 1) {
+                ++places;
+                reach = last;
+            } else {
+                reach = std::max(reach, last);
+            }
+        }
+        const toolpath::FixtureHit& first =
+            **std::min_element(group.begin(), group.end(), [](const auto* a, const auto* b) {
+                return a->firstMove < b->firstMove;
+            });
+        const toolpath::FixtureHit& closest =
+            **std::min_element(group.begin(), group.end(), [](const auto* a, const auto* b) {
+                return a->distance < b->distance;
+            });
+        const toolpath::FixtureHit& shown = contact ? first : closest;
+        const std::string where =
+            places == 1 ? fmt::format("at {}", fixtureHitPlace(shown, unit))
+                        : fmt::format("in {} places, the {} at {}", places,
+                                      contact ? "first" : "closest", fixtureHitPlace(shown, unit));
+        const bool several = parts.size() > 1;
+        const std::string who = capitalized(both(parts));
+        std::string text =
+            contact
+                ? fmt::format("{} {} into {} {}.", who,
+                              several ? "touch or cut" : "touches or cuts", both(bodies), where)
+                : fmt::format("{} {} within {} of {} (the setup's fixture clearance is {}) {}.",
+                              who, several ? "come" : "comes", lengthText(closest.distance, unit),
+                              both(bodies), lengthText(closest.clearance, unit), where);
+        // Only the fixes that apply: the tool's own reach for its holder and shank, the
+        // operation's extent always, the clearance only where nothing touches.
+        const auto has = [&](const char* part) {
+            return std::any_of(group.begin(), group.end(),
+                               [&](const auto* h) { return h->toolPart == part; });
+        };
+        const std::string them = bodies.size() > 1 ? "them" : "it";
+        std::vector<std::string> fixes;
+        if (has("tool holder")) {
+            fixes.emplace_back("use a longer stick-out or a slimmer holder");
+        }
+        if (has("tool shank")) {
+            fixes.emplace_back("use a tool with longer flutes or a slimmer shank");
+        }
+        fixes.push_back(first.rotary.empty()
+                            ? fmt::format("keep the operation's selection clear of {}", them)
+                            : fmt::format("keep the operation's selection or its range along the "
+                                          "rotary axis clear of {}",
+                                          them));
+        if (!contact) {
+            fixes.emplace_back("lower the setup's fixture clearance");
+        }
+        text += fmt::format(" To fix it: {}.", alternatives(fixes));
+        out.push_back(std::move(text));
+    }
+    return out;
+}
+
+std::string fixtureContactRefusal(const std::string& operationName,
+                                  const std::vector<toolpath::FixtureHit>& hits, LengthUnit unit) {
+    std::vector<toolpath::FixtureHit> contacts;
+    std::copy_if(hits.begin(), hits.end(), std::back_inserter(contacts),
+                 [](const toolpath::FixtureHit& h) { return h.contact; });
+    if (contacts.empty()) {
+        return {};
+    }
+    return fmt::format("'{}' is not posted: it runs into the workholding or fixtures. {}",
+                       operationName, fmt::join(fixtureHitMessages(contacts, unit), " "));
+}
+
+} // namespace ocam::document

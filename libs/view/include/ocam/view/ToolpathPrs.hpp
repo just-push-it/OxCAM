@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// OCCT presentation of a toolpath: polylines coloured by feed class (rapids dashed).
+// OCCT presentation of a toolpath: polylines coloured by feed class (rapids dashed), and the
+// places where it reaches the fixtures or workholding (DL-0106) drawn over it and marked.
 
 #pragma once
 
@@ -32,6 +33,13 @@ protected:
 
 private:
     std::vector<toolpath::PathRun> runs_;
+    /// A fixture hit's moves (project frame) and the tool tip where it starts.
+    struct Hit {
+        bool contact = false;
+        std::vector<Vec3> points;
+        Vec3 tip = Vec3::Zero();
+    };
+    std::vector<Hit> hits_;
     bool emphasized_;
     Colors colors_;
 };

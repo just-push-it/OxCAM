@@ -6,22 +6,69 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
-### UX Improvements
-
-- 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
-  tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
-  the part's silhouette or the part's bounding box, machined inside or outside, with the tool inside, centred on or outside the boundary and an offset. Finishing keeps
-  its selected faces as before
-
 ### Toolpath Changes
 
+- Projects whose operations had an orientation origin of their own open with it dropped: the
+  operation's frame is the setup's WCS turned, at its origin. Heights measured from "WCS zero" on
+  such an operation, and a work offset of its own, move by the old origin, so their toolpaths
+  change. Check those operations' heights
 - Flat area finishing on selected faces enters from the side only within the tool's reach of
   them
 
 ### Fixes
 
+- The Properties pages fit the dock at the default window size, with no horizontal scroll bar
+  (#85): a long check box text (**Workholding: same as source setup**) wraps, number fields shrink
+  to the value they show, and a list showing a name cut short has the whole name in its tooltip
+- The project tree and the tool library window list tools by number, then name, as a machine's
+  tool table does, not in the order they were added. A click on a column header of the tool
+  library's list sorts it by that column (#86)
+- A tapping operation's **Feed** on the Cutting tab shows the feed its cycle posts, with what it
+  comes from, e.g. **477 mm/min (1.5 mm pitch × 318 rpm)**, and follows the spindle speed, the
+  preset and the tool. Without a thread pitch or a spindle speed it says which is missing and
+  where to set it (was the fixed text "Thread pitch × spindle speed", #87)
 - Edges that do not close a loop (a contour's, a chamfer's) are refused naming the gap, from
   where the chain stops to where it began
+
+### UX Improvements
+
+- 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
+  tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
+  the part's silhouette or the part's bounding box, machined inside or outside, with the tool
+  inside, centred on or outside the boundary and an offset. Finishing keeps its selected faces as
+  before
+- A multi-axis or wrapped (4th-axis) toolpath that comes too close to the workholding or fixtures
+  is generated and shown instead of refused. The operation shows a warning where it is only closer
+  than the setup's fixture clearance, and an error where it touches or cuts into them; its page
+  lists the places, each a link that shows the simulation there, and the 3D view marks them on the
+  toolpath. A toolpath that touches the workholding is not posted; one that is only closer than
+  the clearance is posted with a warning. `oxcam-cli generate` and the MCP tools report the places
+  too
+- The messages about the tool near the workholding use the project's unit and say where as the
+  machine does (the A angle and X along the 4th axis, Z and diameter on a lathe), how many places,
+  whether it is closer than the clearance or touches, and only the fixes that apply
+- A machine can say which side its isometric view looks from: **Isometric from** (Front right or
+  Front left) in the Machine Library, under how it stands. **Alt+7**, **Alt+8** (the opposite
+  corner), the view on switching to a setup on that machine, double-clicking a setup and the
+  workholding preview follow it. Machine files are now version 17; older ones look from the front
+  right, as before
+- An operation's **Orientation** tab turns the setup's WCS and never moves it. **Z ⟂ face** turns
+  the tool axis to the face and leaves the origin at the setup's WCS origin (it used to move it to
+  the face's centre). The **Tool axis** list and the **Origin X/Y/Z** fields are gone; in their
+  place are **Tilt** (about the WCS X), **Lean** (about the tilted Y) and **Spin** (about the tool
+  axis) in degrees, which show what a pick gave and can be typed, and **Reset orientation**, which
+  goes back to the setup's WCS
+- A mill setup is a chain, **part in stock, stock in workholding, workholding on the machine**,
+  and each step stays as you set it when you change another. The stock has its own axes on the
+  part (**Stock axes**, under Stock: the part's own, or from picked faces and edges); the stock,
+  the workholding and the mounting points on the machine are laid out along them. The **WCS**
+  follows the stock unless you pick its axes, and turning or flipping it moves nothing else: a
+  flipped X no longer flips the part in its stock or moves the chuck, and the origin stays at the
+  same point. Setups of earlier projects keep everything where it is. The setup page lists Stock,
+  Workholding, then WCS
+- Every height's list offers **Picked face / edge…**, last: choosing it measures the height from
+  the selected face or edge, or waits for one to be picked in the view, as the **Pick** button
+  does. Esc puts the list back as it was (#89)
 
 ## 0.3.0
 

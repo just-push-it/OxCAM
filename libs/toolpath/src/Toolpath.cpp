@@ -344,10 +344,41 @@ Vec3 slerp(const Vec3& a, const Vec3& b, double t) {
     return (std::sin((1.0 - t) * angle) / s * a + std::sin(t * angle) / s * b).normalized();
 }
 
-Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep) {
+namespace {
+
+/// Fixture hits moved with their moves, `firstOf` as expandCycles gives it.
+void remapHits(std::vector<FixtureHit>& hits, const std::vector<std::size_t>& firstOf) {
+    if (firstOf.size() < 2) {
+        hits.clear();
+        return;
+    }
+    const std::size_t moves = firstOf.size() - 1;
+    const std::size_t count = firstOf.back();
+    for (FixtureHit& h : hits) {
+        const std::size_t first = firstOf[std::min(h.firstMove, moves - 1)];
+        const std::size_t end = firstOf[std::min(h.lastMove + 1, moves)];
+        h.firstMove = std::min(first, count > 0 ? count - 1 : 0);
+        h.lastMove = std::max(h.firstMove, end > 0 ? end - 1 : 0);
+    }
+}
+
+} // namespace
+
+std::size_t moveBeforeExpansion(const std::vector<std::size_t>& firstOf, std::size_t expanded) {
+    if (firstOf.size() < 2) {
+        return 0;
+    }
+    const auto it = std::upper_bound(firstOf.begin(), firstOf.end() - 1, expanded);
+    return it == firstOf.begin() ? 0 : static_cast<std::size_t>(it - firstOf.begin()) - 1;
+}
+
+Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep,
+                      std::vector<std::size_t>* firstOf) {
     Toolpath out = path;
     out.moves.clear();
     out.cycles.clear();
+    std::vector<std::size_t> starts;
+    starts.reserve(path.moves.size() + 1);
     std::map<int, int> kept; // cycle index in `path` -> in `out`
     Vec3 pos = path.start;
     Vec3 axis = Vec3::UnitZ();
@@ -367,6 +398,7 @@ Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep) {
         pos = p;
     };
     for (const Move& m : path.moves) {
+        starts.push_back(out.moves.size());
         if (m.kind != MoveKind::Cycle) {
             out.moves.push_back(m);
             if (m.kind != MoveKind::Dwell) {
@@ -493,6 +525,11 @@ Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep) {
         }
         }
     }
+    starts.push_back(out.moves.size());
+    remapHits(out.fixtureHits, starts);
+    if (firstOf) {
+        *firstOf = std::move(starts);
+    }
     return out;
 }
 
@@ -506,7 +543,10 @@ Toolpath transformed(const Toolpath& path, const Transform3& t, double chordTole
     out.start = t * src.start;
     Vec3 pos = src.start;
     Vec3 axis = axisBefore(src, 0);
+    std::vector<std::size_t> starts;
+    starts.reserve(src.moves.size() + 1);
     for (const Move& m : src.moves) {
+        starts.push_back(out.moves.size());
         const bool keepArc = !turns || (keepsZ && m.plane == ArcPlane::XY);
         if (m.isArc() && !keepArc) {
             const std::vector<Vec3> pts = sampleArc(pos, m, chordTolerance);
@@ -533,6 +573,12 @@ Toolpath transformed(const Toolpath& path, const Transform3& t, double chordTole
             pos = m.end;
             axis = m.axis;
         }
+    }
+    starts.push_back(out.moves.size());
+    remapHits(out.fixtureHits, starts);
+    for (FixtureHit& h : out.fixtureHits) {
+        h.position = t * h.position;
+        h.tip = t * h.tip;
     }
     for (ProbeCycle& c : out.probes) {
         c.nominal = t * c.nominal;
@@ -721,6 +767,26 @@ Json toJson(const Toolpath& path) {
     if (!path.probes.empty()) {
         doc["probes"] = std::move(probes);
     }
+    if (!path.fixtureHits.empty()) {
+        Json hits = Json::array();
+        for (const FixtureHit& h : path.fixtureHits) {
+            Json j{{"first_move", h.firstMove},
+                   {"last_move", h.lastMove},
+                   {"tool_part", h.toolPart},
+                   {"body", h.body},
+                   {"distance", round6(h.distance)},
+                   {"clearance", round6(h.clearance)},
+                   {"contact", h.contact},
+                   {"position", vec3(h.position)},
+                   {"tip", vec3(h.tip)}};
+            if (!h.rotary.empty()) {
+                j["rotary"] = h.rotary;
+                j["angle_deg"] = round6(h.angle);
+            }
+            hits.push_back(std::move(j));
+        }
+        doc["fixture_hits"] = std::move(hits);
+    }
     if (path.liveAxes != LiveAxes::None) {
         doc["live_axes"] = path.liveAxes == LiveAxes::Polar  ? "polar"
                            : path.liveAxes == LiveAxes::Wrap ? "wrap"
@@ -860,6 +926,25 @@ Toolpath toolpathFromJson(const Json& doc) {
         }
         for (const Json& w : doc.value("warnings", Json::array())) {
             p.warnings.push_back(w.get<std::string>());
+        }
+        for (const Json& j : doc.value("fixture_hits", Json::array())) {
+            FixtureHit h;
+            h.firstMove = j.at("first_move").get<std::size_t>();
+            h.lastMove = j.at("last_move").get<std::size_t>();
+            h.toolPart = j.value("tool_part", "");
+            h.body = j.value("body", "");
+            h.distance = j.value("distance", 0.0);
+            h.clearance = j.value("clearance", 0.0);
+            h.contact = j.value("contact", false);
+            if (j.contains("position")) {
+                h.position = vec3From(j.at("position"));
+            }
+            if (j.contains("tip")) {
+                h.tip = vec3From(j.at("tip"));
+            }
+            h.rotary = j.value("rotary", "");
+            h.angle = j.value("angle_deg", 0.0);
+            p.fixtureHits.push_back(std::move(h));
         }
         if (const auto it = doc.find("tool"); it != doc.end()) {
             p.toolId = Uuid::parse(it->get<std::string>());
