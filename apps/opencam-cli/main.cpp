@@ -408,7 +408,7 @@ int main(int argc, char** argv) {
     renderCmd->add_option("--setup", renderArgs.setup, "Setup id or name (default: the first)");
     renderCmd->add_option("--view", renderArgs.view,
                           "iso (default), top, bottom, front, back, left or right, as the "
-                          "setup's machine stands");
+                          "setup's machine is oriented");
     renderCmd->add_option("--width", renderArgs.width, "Width in pixels (default 1200)");
     renderCmd->add_option("--height", renderArgs.height, "Height in pixels (default 800)");
     renderCmd->add_option("--toolpaths", renderArgs.toolpaths,

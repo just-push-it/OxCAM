@@ -40,6 +40,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- The Machine Library shows each machine in **mm or inch** (#110): a new **Units** choice, and
+  every length and rate in the machine editor (travels, rates, pivots, part offsets, the spindle
+  gauge point, the mesh tolerance, the turret and lathe sizes, the Motion Preview sliders) is
+  shown and entered in it. Changing it converts what the fields show; the machine stays the same,
+  kept in mm. Machine files save the unit (version 18); older files open as mm. The editor has
+  less text: the long notes are gone, **Machine model** and **Kinematic tree** have short titles,
+  "Jog the axes" is **Motion Preview** and **Machine orientation** has Up, Front and Isometric
+  view on rows of their own
 - 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
   tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
   a sketch, the part's silhouette or the part's bounding box, machined inside or outside, with

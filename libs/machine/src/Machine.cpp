@@ -16,7 +16,7 @@
 #include <map>
 
 namespace ocam::embedded {
-extern const std::string_view machineSchemaV17;
+extern const std::string_view machineSchemaV18;
 extern const std::string_view genericMill3Machine;
 extern const std::string_view genericMill5TableACMachine;
 extern const std::string_view genericLathe2Machine;
@@ -519,6 +519,9 @@ const FormatSpec& machineFormat() {
         // Version 17 added the side the isometric view looks from: without it, front right.
         s.migrations[16] = [](Json&) {
         };
+        // Version 18 added the unit the machine library shows it in: without it, mm.
+        s.migrations[17] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -526,7 +529,7 @@ const FormatSpec& machineFormat() {
 
 const SchemaValidator& machineSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::machineSchemaV17, "machine.v17.schema.json"));
+        parseJson(embedded::machineSchemaV18, "machine.v18.schema.json"));
     return validator;
 }
 
@@ -545,6 +548,7 @@ Json toJson(const Machine& m) {
            {"id", m.id},
            {"name", m.name},
            {"vendor", m.vendor},
+           {"unit", std::string(toString(m.unit))},
            {"kinematics", std::string(toString(m.kinematics))},
            {"axes", std::move(axes)},
            {"spindle",
@@ -608,6 +612,9 @@ Machine machineFromJson(Json doc, std::string_view sourceName) {
         m.name = doc.at("name").get<std::string>();
         m.revision = doc.value("revision", 0);
         m.vendor = doc.value("vendor", "");
+        // The schema allows only "mm" and "in".
+        m.unit =
+            parseLengthUnit(doc.value("unit", std::string("mm"))).value_or(LengthUnit::Millimeter);
         const std::string kin = doc.at("kinematics").get<std::string>();
         m.kinematics = kin == "mill5_table_ac"        ? Kinematics::Mill5TableAC
                        : kin == "mill5_table_bc"      ? Kinematics::Mill5TableBC

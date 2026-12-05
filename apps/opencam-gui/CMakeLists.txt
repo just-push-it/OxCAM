@@ -28,6 +28,7 @@ add_library(oxcam_gui_lib STATIC
     MachineLibrary.hpp
     MachineLibraryDialog.cpp
     MachineLibraryDialog.hpp
+    MachineLengthBox.hpp
     MachinePartsImportDialog.cpp
     MachinePartsImportDialog.hpp
     MainWindow.cpp

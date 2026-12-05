@@ -279,6 +279,12 @@ public:
     /// axes the view cube's triad names along the world's right, back and up.
     void chooseStanding(const QString& up, const QString& front);
     std::string standingReport();
+    /// Chooses the unit ("mm" or "in") as a user would, then the other one and back, and says
+    /// whether the machine edited stayed the same through the switches and what the fields
+    /// show: the X axis's travel, the rapid rate, the gauge point and the mesh tolerance.
+    std::string chooseUnit(const QString& unit);
+    /// The editor's group titles, and the texts issue #110 took out that it still shows.
+    std::string layoutReport() const;
 
 private:
     MachineLibraryDialog& d_;
