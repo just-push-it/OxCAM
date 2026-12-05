@@ -609,7 +609,7 @@ void applyOperationArgs(const Document& doc, Operation& op, const Json& args,
                        "an operation's orientation turns the setup's WCS about its origin: it "
                        "has no origin of its own");
             }
-            // Turns in degrees (DL-0103), those not given kept as they are.
+            // Turns in degrees (DL-0105), those not given kept as they are.
             const bool byAngles =
                 frame.contains("tilt") || frame.contains("lean") || frame.contains("spin");
             if (byAngles) {

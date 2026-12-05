@@ -1,7 +1,7 @@
 # DL-0036: Tool orientation per operation (positional 3+2 within a setup)
 
 - **Status:** implemented; the orientation is a rotation only, typed as Tilt, Lean and Spin, since
-  DL-0103
+  DL-0105
 - **Module:** libs/document (`Operation::orientation`, `operationSetup`, generation in the
   operation's frame, `operationIndex`, `lowerSetup`, rest stock in a frame), libs/machine
   (`indexSolution`, `solveIndexed`), libs/toolpath (`transformed`), libs/sim
@@ -24,7 +24,7 @@ with a clear message when the machine cannot reach it.
 ### Data
 
 - `Operation::orientation` (optional `ToolOrientation`): the setup's WCS **turned about its
-  origin** (DL-0103): its Z axis is the tool axis and its X and Y are the operation's X and Y,
+  origin** (DL-0105): its Z axis is the tool axis and its X and Y are the operation's X and Y,
   plus a work offset (0 = the setup's). It has no origin of its own. Unset, the operation uses
   the setup's WCS as before. The project file writes `tool_orientation: {frame, work_offset}` on
   the operation, the frame's origin zero; an older file's origin is dropped on load.
@@ -81,7 +81,7 @@ with a clear message when the machine cannot reach it.
     posting already requires. For an operation at the setup's own orientation it reduces to the
     DL-0019 positions (T_s(p − o_s) = Rz(ψ) p_wcs).
   - **A work offset of its own** (`work_offset` ≥ 1) is measured at the setup's WCS origin
-    o_s with the machine at index k (DL-0103; it was the frame's origin): the program is
+    o_s with the machine at index k (DL-0105; it was the frame's origin): the program is
     T_k(p − o_s), the DL-0019 rule applied to the operation. It does not depend on where the
     table centre is, at the cost of probing that offset. It may not be the setup's work offset
     number, and two operations sharing a number must measure it at the same index (refused
@@ -114,7 +114,7 @@ with a clear message when the machine cannot reach it.
 
 ### GUI
 
-- The operation panel has an Orientation tab (DL-0103): "Z ⟂ face" (the outward normal) and
+- The operation panel has an Orientation tab (DL-0105): "Z ⟂ face" (the outward normal) and
   "X ∥ edge", which turn the WCS and never move it; the turns Tilt, Lean and Spin, which follow
   picks and can be typed; Reset orientation; the work offset (the setup's or its own); and the
   index the setup's machine will use (or why it cannot).

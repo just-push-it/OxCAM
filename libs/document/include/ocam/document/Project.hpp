@@ -550,7 +550,7 @@ struct PresetOverrides {
     bool operator==(const PresetOverrides&) const = default;
 };
 
-/// An operation's orientation as three turns [rad] of the setup's WCS (DL-0103): Tilt about
+/// An operation's orientation as three turns [rad] of the setup's WCS (DL-0105): Tilt about
 /// the WCS X, then Lean about the tilted Y, then Spin about the new tool axis (R = Rx(tilt)
 /// Ry(lean) Rz(spin)). Read from a rotation, Lean is within [-pi/2, pi/2] and Tilt and Spin
 /// within (-pi, pi]; a tool axis in the WCS's YZ plane (a 4th axis about X) is a Tilt alone.
@@ -563,7 +563,7 @@ struct OrientationAngles {
 };
 
 /// A tool orientation of an operation's own (positional, 3+2 machining within a setup): a
-/// rotation of the setup's WCS about its origin, never a move of it (DL-0103). The operation is
+/// rotation of the setup's WCS about its origin, never a move of it (DL-0105). The operation is
 /// generated in the turned WCS, whose Z axis is the tool axis and whose X and Y are the
 /// operation's X and Y; its heights are measured along it. When posted, the machine's rotary
 /// axes index to it before the operation (docs/design-log/0036).

@@ -472,7 +472,7 @@ add_test(NAME gui.machine_orientation_view
             --orientation-test
             --screenshot-window ${PROJECT_BINARY_DIR}/machine_orientation_view.png)
 set_tests_properties(gui.machine_orientation_view PROPERTIES LABELS gui TIMEOUT 300)
-# An operation's orientation turns the setup's WCS only (#90, DL-0103): a face pick leaves the
+# An operation's orientation turns the setup's WCS only (#90, DL-0105): a face pick leaves the
 # origin, a typed Tilt turns it, Reset orientation clears it.
 add_test(NAME gui.operation_orientation
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows

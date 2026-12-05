@@ -353,7 +353,7 @@ Operation operationFrom(const Json& j) {
     }
     if (j.contains("tool_orientation")) {
         const Json& o = j.at("tool_orientation");
-        // A rotation of the setup's WCS only (DL-0103): the origin of earlier files is dropped.
+        // A rotation of the setup's WCS only (DL-0105): the origin of earlier files is dropped.
         const Frame f = frameFrom(o.at("frame"));
         op.orientation = ToolOrientation{f.xAxis, f.zAxis, o.value("work_offset", 0)};
     }

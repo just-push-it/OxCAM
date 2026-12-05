@@ -1,4 +1,4 @@
-# DL-0103: An operation's orientation is a rotation of the setup's WCS, typed as Tilt, Lean, Spin
+# DL-0105: An operation's orientation is a rotation of the setup's WCS, typed as Tilt, Lean, Spin
 
 - **Status:** implemented
 - **Module:** libs/document (`ToolOrientation`, `OrientationAngles`, `operationFrame`, project

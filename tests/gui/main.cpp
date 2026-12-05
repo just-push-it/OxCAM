@@ -1294,7 +1294,7 @@ int workholdingAxisTestRun(ocam::gui::MainWindow& window, const QString& png) {
     return failed == 0 ? 0 : 6;
 }
 
-/// An operation's orientation is a rotation of the setup's WCS only (#90, DL-0103), on the 3+2
+/// An operation's orientation is a rotation of the setup's WCS only (#90, DL-0105), on the 3+2
 /// plate project: Z ⟂ face on the plate's front face turns the first operation's tool axis to it
 /// and leaves its origin at the WCS origin, the Tilt shows 90°, a typed Tilt turns it, and Reset
 /// orientation clears it. The tab has no origin fields. The exit code of the test.

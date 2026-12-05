@@ -3264,7 +3264,7 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
             }
         });
     };
-    // A rotation of the setup's WCS about its origin, never a move of it (DL-0103): from a
+    // A rotation of the setup's WCS about its origin, never a move of it (DL-0105): from a
     // pick, or typed as turns.
     const std::optional<document::ToolOrientation>& current = op.orientation;
     const Transform3 wcsFromProject = setup.wcs.toParent().inverse();

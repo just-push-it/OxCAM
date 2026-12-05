@@ -110,7 +110,7 @@ positions the program has.
 ### Z-level roughing in a tilted orientation
 
 No new code: Z-level roughing (DL-0018) is generated in the operation's tool orientation
-(DL-0036), whose orientation the user picks ("Z ⟂ face", "X ∥ edge", or typed turns, DL-0103).
+(DL-0036), whose orientation the user picks ("Z ⟂ face", "X ∥ edge", or typed turns, DL-0105).
 With rest machining on, the in-process stock is simulated in that frame and sliced at levels along
 its Z. The swarf fixture checks it with the tool tilted 20° about X after a 3-axis roughing.
 
