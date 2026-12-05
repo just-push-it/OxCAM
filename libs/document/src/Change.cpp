@@ -367,6 +367,8 @@ void applyChange(Document& doc, const std::string& label,
                     s.wcs.origin = doc.project().findSetup(s.id)->wcs.origin;
                 }
             }
+            // A placement by the WCS origin kept on the machine through the change (issue #70).
+            keepPlacementsInPlace(before, expected);
             // And the linked workholdings (DL-0101), from the sources' origins as now kept.
             keepLinkedWorkholdings(expected, &before);
             if (!(doc.project() == expected)) {

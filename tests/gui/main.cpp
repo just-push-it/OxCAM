@@ -115,6 +115,10 @@
 //                                   (sections open, every tab) fits the Properties dock at the
 //                                   default window size, no horizontal scroll bar (#85); with
 //                                   a vise, a second setup keeping it too; setup pages saved
+//   --wcs-turn-test <prefix>        with --smoke-test of the vise project and --select-setup:
+//                                   place the setup by its WCS origin, turn the WCS by an X pick
+//                                   on the part; the vise, the stock and the work on the machine
+//                                   stay (#70); saves <prefix>_before.png and <prefix>_after.png
 //   --fittings-folder <dir>         use <dir> as the turret block and centre library for this run
 //   --height-pick-test              with --smoke-test of the dome project: choose "Picked face /
 //                                   edge…" in its 3D roughing's Bottom height, Esc, choose it
@@ -1293,6 +1297,160 @@ int keepWorkholdingTestRun(ocam::gui::MainWindow& window, const QString& prefix)
         probe.saveAs(std::filesystem::path(prefix.toStdWString() + L".ocam"));
     }
     std::printf("keep workholding test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    return failed == 0 ? 0 : 9;
+}
+
+/// A WCS turned on the vise project (issue #70, DL-0103), with the setup placed on the machine by
+/// its WCS origin: the setup page's WCS axes "X and Z from picks", X picked on the block's top
+/// edge along Y at X 0 in the top view, then another "Origin from". The WCS turns a quarter about
+/// Z and its origin moves; the vise, the stock and the work on the machine stay where they are,
+/// the vise's values as they were, and the placement is now by the point where the origin was.
+/// The window, in the same
+/// isometric view, is saved to `<prefix>_before.png` and `<prefix>_after.png`. The exit code of
+/// the test.
+int wcsTurnTestRun(ocam::gui::MainWindow& window, const QString& prefix) {
+    namespace doc = ocam::document;
+    using ocam::Vec3;
+    MainWindowProbe probe(window);
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "WRONG");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto settle = [] {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 1500) {
+            QApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
+    };
+    // A refused edit shows a message box: say what it says and close it, rather than wait.
+    QTimer refusals;
+    QObject::connect(&refusals, &QTimer::timeout, [&] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            std::printf("message: %s\n", box->text().toUtf8().constData());
+            std::fflush(stdout);
+            failed += 1;
+            box->close();
+        }
+    });
+    refusals.start(200);
+    const doc::Project& project = probe.document()->project();
+    if (project.setups.size() != 1 || !project.setups.front().workholding) {
+        std::fprintf(stderr, "the vise project has one setup with a vise\n");
+        return 3;
+    }
+    const ocam::Uuid id = project.setups.front().id;
+    const auto setup = [&]() -> const doc::Setup& {
+        return *probe.document()->project().findSetup(id);
+    };
+    probe.modify("Place by the WCS origin", [&](doc::Project& p) {
+        doc::SetupPlacement placement;
+        placement.target = Vec3(100, 50, 0);
+        placement.mountPoint = doc::MountPoint::WcsOrigin;
+        p.findSetup(id)->placement = placement;
+    });
+    settle();
+    // The vise's bodies and the stock, where they are in the project; the project on the machine.
+    const auto bodies = [&] {
+        std::vector<std::pair<std::string, ocam::geom3d::Aabb3>> out;
+        for (ocam::sim::FixtureBody body : doc::fixtureBodiesInWcs(*probe.document(), setup())) {
+            body.mesh.transform(setup().wcs.toParent());
+            out.emplace_back(body.name, body.mesh.bounds());
+        }
+        return out;
+    };
+    const auto stock = [&] {
+        const auto shape = probe.document()->stockShape(id);
+        return shape ? shape->bounds() : ocam::geom3d::Aabb3{};
+    };
+    const auto onMachine = [&] {
+        const doc::Setup placed = doc::withPlacedWorkholding(*probe.document(), setup());
+        return doc::projectOnMachine(placed, *placed.placement);
+    };
+    const auto sameBox = [](const ocam::geom3d::Aabb3& a, const ocam::geom3d::Aabb3& b) {
+        return !a.isEmpty() && (a.min - b.min).norm() < 1e-6 && (a.max - b.max).norm() < 1e-6;
+    };
+    ocam::gui::OcctView* view = probe.view();
+    const auto shoot = [&](const QString& suffix) {
+        view->snapView(V3d_XposYnegZpos, true);
+        settle();
+        if (!prefix.isEmpty()) {
+            expect(grabWithView(window, *view).save(prefix + suffix), "the screenshot is written");
+        }
+    };
+    const auto viseBefore = bodies();
+    const ocam::geom3d::Aabb3 stockBefore = stock();
+    const ocam::Transform3 machineBefore = onMachine();
+    const doc::SetupWorkholding holdingBefore = *setup().workholding;
+    const Vec3 originBefore = setup().wcs.origin;
+    shoot(QStringLiteral("_before.png"));
+
+    const QString xz =
+        QCoreApplication::translate("ocam::gui::PropertyPanel", "X and Z from picks");
+    auto* axes = window.findChild<QComboBox*>(QStringLiteral("setupWcsAxes"));
+    expect(axes && axes->findText(xz) >= 0, "the setup page's WCS axes");
+    if (axes) {
+        axes->setCurrentIndex(axes->findText(xz));
+    }
+    settle();
+    if (auto* b = window.findChild<QPushButton*>(QStringLiteral("setupWcsPickFirst"))) {
+        b->click(); // X from
+    }
+    view->snapView(V3d_Zpos, false);
+    const QString picked =
+        OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(Vec3(0, 30, 30)));
+    emit view->selectionChanged(picked);
+    std::printf("picked: %s\n", picked.toUtf8().constData());
+    settle();
+
+    // Then the origin from another box.
+    const QString fixtureBox =
+        QCoreApplication::translate("ocam::gui::PropertyPanel", "Fixture box");
+    QComboBox* from = nullptr;
+    for (QComboBox* combo : window.findChildren<QComboBox*>()) {
+        if (combo->isVisible() && combo->findText(fixtureBox) >= 0) {
+            from = combo;
+        }
+    }
+    expect(from != nullptr, "the setup page's Origin from");
+    if (from) {
+        const QString other = QCoreApplication::translate(
+            "ocam::gui::PropertyPanel",
+            setup().originFrom && setup().originFrom->from == doc::OriginFrom::PartBox
+                ? "Stock box"
+                : "Part box");
+        from->setCurrentIndex(from->findText(other));
+        std::printf("origin from: %s\n", other.toUtf8().constData());
+    }
+    settle();
+
+    const Vec3 x = setup().wcs.normalized().xAxis;
+    const Vec3 origin = setup().wcs.origin;
+    std::printf("WCS X: %.6f %.6f %.6f, origin (%.3f, %.3f, %.3f) -> (%.3f, %.3f, %.3f)\n", x.x(),
+                x.y(), x.z(), originBefore.x(), originBefore.y(), originBefore.z(), origin.x(),
+                origin.y(), origin.z());
+    expect(std::abs(std::abs(x.y()) - 1.0) < 1e-9, "the WCS turned a quarter about Z");
+    expect((origin - originBefore).norm() > 1e-6, "the WCS origin moved");
+    expect(*setup().workholding == holdingBefore, "the vise's values as they were");
+    const auto viseAfter = bodies();
+    bool same = !viseBefore.empty() && viseAfter.size() == viseBefore.size();
+    for (std::size_t k = 0; same && k < viseAfter.size(); ++k) {
+        same = viseAfter[k].first == viseBefore[k].first &&
+               sameBox(viseAfter[k].second, viseBefore[k].second);
+    }
+    expect(same, "the vise where it was");
+    expect(sameBox(stock(), stockBefore), "the stock where it was");
+    expect(onMachine().isApprox(machineBefore, 1e-9), "the work where it was on the machine");
+    const doc::SetupPlacement& placement = *setup().placement;
+    std::printf("placed by: %s\n", placement.workPointOn.c_str());
+    expect(placement.mountPoint == doc::MountPoint::Picked && placement.workPoint &&
+               (*placement.workPoint - originBefore).norm() < 1e-9,
+           "placed by the point where the WCS origin was");
+    shoot(QStringLiteral("_after.png"));
+    std::printf("wcs turn test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
     return failed == 0 ? 0 : 9;
 }
 
@@ -3091,6 +3249,14 @@ int main(int argc, char** argv) {
                        "setup keeping it. Saves the setup pages in <dir>."),
         QStringLiteral("dir"));
     parser.addOption(pageWidthTest);
+    const QCommandLineOption wcsTurnTest(
+        QStringLiteral("wcs-turn-test"),
+        QStringLiteral("With --smoke-test of the vise project and --select-setup: place the setup "
+                       "by its WCS origin, turn the WCS a quarter by an X pick on the part, check "
+                       "the vise, the stock and the work on the machine stay where they are, save "
+                       "<prefix>_before.png and <prefix>_after.png."),
+        QStringLiteral("prefix"));
+    parser.addOption(wcsTurnTest);
     const QCommandLineOption workholdingJawsTest(
         QStringLiteral("workholding-jaws-test"),
         QStringLiteral("With --workholding-folder <dir> holding chuck.ocamhold's copy: write a "
@@ -5382,6 +5548,10 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(toolOrderTestOption)) {
                         QApplication::exit(toolOrderTest(window));
+                        return;
+                    }
+                    if (parser.isSet(wcsTurnTest)) {
+                        QApplication::exit(wcsTurnTestRun(window, parser.value(wcsTurnTest)));
                         return;
                     }
                     if (parser.isSet(keepWorkholdingTest)) {
