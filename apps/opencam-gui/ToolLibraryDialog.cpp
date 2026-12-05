@@ -41,7 +41,9 @@
 #include <QTableWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <set>
 
 namespace ocam::gui {
@@ -284,8 +286,8 @@ std::pair<std::vector<tooling::Tool>, std::vector<tooling::Holder>>
 ToolLibraryDialog::selectedTools() const {
     std::vector<tooling::Tool> tools;
     std::vector<tooling::Holder> holders;
-    for (int r : selectedToolRows()) {
-        const tooling::Tool& t = lib_.tools[static_cast<std::size_t>(r)];
+    for (int i : selectedToolIndices()) {
+        const tooling::Tool& t = lib_.tools[static_cast<std::size_t>(i)];
         tools.push_back(t);
         if (t.holderId) {
             if (const tooling::Holder* h = lib_.findHolder(*t.holderId)) {
@@ -382,11 +384,31 @@ void ToolLibraryDialog::buildUi() {
     table_->verticalHeader()->hide();
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    // Sorted by tool number like a machine's tool table; a header click sorts by its column.
+    table_->horizontalHeader()->setSectionsClickable(true);
+    table_->horizontalHeader()->setSortIndicatorShown(true);
+    table_->horizontalHeader()->setSortIndicator(sortColumn_, sortOrder_);
+    connect(table_->horizontalHeader(), &QHeaderView::sortIndicatorChanged, this,
+            [this](int column, Qt::SortOrder order) {
+                if (column != sortColumn_ && order != Qt::AscendingOrder) {
+                    // Qt starts a new column descending: start it ascending, as a list reads.
+                    table_->horizontalHeader()->setSortIndicator(column, Qt::AscendingOrder);
+                    return;
+                }
+                sortColumn_ = column;
+                sortOrder_ = order;
+                const int current = current_;
+                rebuildTable();
+                selectTool(current);
+            });
     leftLayout->addWidget(table_);
     filterCount_ = new QLabel;
     leftLayout->addWidget(filterCount_);
-    connect(table_, &QTableWidget::currentCellChanged, this,
-            [this](int row, int, int, int) { selectRow(row); });
+    connect(table_, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
+        selectTool(row >= 0 && row < static_cast<int>(rows_.size())
+                       ? rows_[static_cast<std::size_t>(row)]
+                       : -1);
+    });
 
     auto* listButtons = new QHBoxLayout;
     auto* addButton = new QToolButton;
@@ -671,19 +693,74 @@ tooling::Tool* ToolLibraryDialog::currentTool() {
     return &lib_.tools[static_cast<std::size_t>(current_)];
 }
 
+void ToolLibraryDialog::sortRows() {
+    rows_.resize(lib_.tools.size());
+    std::iota(rows_.begin(), rows_.end(), 0);
+    const auto byNumberThenName = [this](int a, int b) {
+        const tooling::Tool& ta = lib_.tools[static_cast<std::size_t>(a)];
+        const tooling::Tool& tb = lib_.tools[static_cast<std::size_t>(b)];
+        if (ta.number != tb.number) {
+            return ta.number < tb.number ? -1 : 1;
+        }
+        return QString::localeAwareCompare(qs(ta.name), qs(tb.name));
+    };
+    const auto byColumn = [this](int a, int b) {
+        const tooling::Tool& ta = lib_.tools[static_cast<std::size_t>(a)];
+        const tooling::Tool& tb = lib_.tools[static_cast<std::size_t>(b)];
+        switch (sortColumn_) {
+        case 1:
+            return QString::localeAwareCompare(qs(ta.name), qs(tb.name));
+        case 2:
+            return QString::localeAwareCompare(trToolType(ta.type), trToolType(tb.type));
+        case 3: {
+            // Turning tools show no diameter: they sort as the smallest.
+            const double da = tooling::isTurningTool(ta.type) ? -1.0 : ta.mill.diameter;
+            const double db = tooling::isTurningTool(tb.type) ? -1.0 : tb.mill.diameter;
+            return da < db ? -1 : (db < da ? 1 : 0);
+        }
+        default:
+            return 0;
+        }
+    };
+    const bool descending = sortOrder_ == Qt::DescendingOrder;
+    std::stable_sort(rows_.begin(), rows_.end(), [&](int a, int b) {
+        int c = byColumn(a, b);
+        if (c == 0) {
+            c = byNumberThenName(a, b);
+        }
+        return descending ? c > 0 : c < 0;
+    });
+}
+
+void ToolLibraryDialog::fillRow(int row) {
+    const tooling::Tool& t =
+        lib_.tools[static_cast<std::size_t>(rows_[static_cast<std::size_t>(row)])];
+    const QString texts[] = {
+        QString::number(t.number), qs(t.name), trToolType(t.type),
+        tooling::isTurningTool(t.type) ? QString() : formatLength(t.mill.diameter, t.unit)};
+    for (int c = 0; c < 4; ++c) {
+        if (QTableWidgetItem* item = table_->item(row, c)) {
+            item->setText(texts[c]);
+        } else {
+            table_->setItem(row, c, new QTableWidgetItem(texts[c]));
+        }
+    }
+}
+
+int ToolLibraryDialog::rowOfTool(int index) const {
+    const auto it = std::find(rows_.begin(), rows_.end(), index);
+    return it == rows_.end() ? -1 : static_cast<int>(it - rows_.begin());
+}
+
 void ToolLibraryDialog::rebuildTable() {
     const QSignalBlocker block(table_);
-    table_->setRowCount(static_cast<int>(lib_.tools.size()));
+    sortRows();
+    table_->setRowCount(static_cast<int>(rows_.size()));
     for (int r = 0; r < table_->rowCount(); ++r) {
-        const tooling::Tool& t = lib_.tools[static_cast<std::size_t>(r)];
-        const QString type = trToolType(t.type);
-        table_->setItem(r, 0, new QTableWidgetItem(QString::number(t.number)));
-        table_->setItem(r, 1, new QTableWidgetItem(qs(t.name)));
-        table_->setItem(r, 2, new QTableWidgetItem(type));
-        table_->setItem(r, 3,
-                        new QTableWidgetItem(tooling::isTurningTool(t.type)
-                                                 ? QString()
-                                                 : formatLength(t.mill.diameter, t.unit)));
+        fillRow(r);
+    }
+    if (const int row = rowOfTool(current_); row >= 0 && table_->currentRow() != row) {
+        table_->selectRow(row);
     }
     applyFilter(true);
     refreshHolderCombo();
@@ -736,31 +813,32 @@ void ToolLibraryDialog::applyFilter(bool keepCurrent) {
     int shown = 0;
     int first = -1;
     for (int r = 0; r < total; ++r) {
-        const bool show = filter.matches(lib_.tools[static_cast<std::size_t>(r)]) ||
-                          (keepCurrent && r == current_);
+        const int index = rows_[static_cast<std::size_t>(r)];
+        const bool show = filter.matches(lib_.tools[static_cast<std::size_t>(index)]) ||
+                          (keepCurrent && index == current_);
         table_->setRowHidden(r, !show);
         if (show) {
             ++shown;
-            first = first < 0 ? r : first;
+            first = first < 0 ? index : first;
         }
     }
     filterCount_->setText(shown == total ? tr("%n tool(s)", nullptr, total)
                                          : tr("%1 of %n tool(s) shown", nullptr, total).arg(shown));
-    if (!keepCurrent && (current_ < 0 || table_->isRowHidden(current_))) {
-        selectRow(first);
+    if (!keepCurrent && (current_ < 0 || table_->isRowHidden(rowOfTool(current_)))) {
+        selectTool(first);
     }
 }
 
-std::vector<int> ToolLibraryDialog::selectedToolRows() const {
-    std::set<int> rows;
+std::vector<int> ToolLibraryDialog::selectedToolIndices() const {
+    std::set<int> indices;
     for (const auto& range : table_->selectedRanges()) {
         for (int r = range.topRow(); r <= range.bottomRow(); ++r) {
             if (!table_->isRowHidden(r)) {
-                rows.insert(r);
+                indices.insert(rows_[static_cast<std::size_t>(r)]);
             }
         }
     }
-    return {rows.begin(), rows.end()};
+    return {indices.begin(), indices.end()};
 }
 
 void ToolLibraryDialog::refreshCurrentRow() {
@@ -769,17 +847,23 @@ void ToolLibraryDialog::refreshCurrentRow() {
         return;
     }
     const QSignalBlocker block(table_);
-    const QString type = trToolType(t->type);
-    table_->item(current_, 0)->setText(QString::number(t->number));
-    table_->item(current_, 1)->setText(qs(t->name));
-    table_->item(current_, 2)->setText(type);
-    table_->item(current_, 3)
-        ->setText(tooling::isTurningTool(t->type) ? QString()
-                                                  : formatLength(t->mill.diameter, t->unit));
+    const std::vector<int> before = rows_;
+    sortRows();
+    if (rows_ == before) {
+        fillRow(rowOfTool(current_));
+        return;
+    }
+    // A new number or name moves the tool in the list: the rows follow, the selection stays.
+    for (int r = 0; r < table_->rowCount(); ++r) {
+        fillRow(r);
+    }
+    table_->selectRow(rowOfTool(current_));
+    applyFilter(true);
 }
 
-void ToolLibraryDialog::selectRow(int row) {
-    current_ = row;
+void ToolLibraryDialog::selectTool(int index) {
+    current_ = index;
+    const int row = rowOfTool(index);
     if (row < 0) {
         const QSignalBlocker block(table_);
         table_->clearSelection();
@@ -1219,7 +1303,7 @@ void ToolLibraryDialog::addTool(ToolType type) {
     lib_.tools.push_back(std::move(tool));
     current_ = static_cast<int>(lib_.tools.size()) - 1;
     rebuildTable();
-    selectRow(current_);
+    selectTool(current_);
 }
 
 void ToolLibraryDialog::addSolidBoringBar() {
@@ -1228,7 +1312,7 @@ void ToolLibraryDialog::addSolidBoringBar() {
     lib_.tools.push_back(std::move(tool));
     current_ = static_cast<int>(lib_.tools.size()) - 1;
     rebuildTable();
-    selectRow(current_);
+    selectTool(current_);
 }
 
 void ToolLibraryDialog::duplicateTool() {
@@ -1244,18 +1328,23 @@ void ToolLibraryDialog::duplicateTool() {
         p.id = Uuid::generate();
     }
     lib_.tools.push_back(copy);
+    current_ = static_cast<int>(lib_.tools.size()) - 1;
     rebuildTable();
-    selectRow(static_cast<int>(lib_.tools.size()) - 1);
+    selectTool(current_);
 }
 
 void ToolLibraryDialog::deleteTools() {
-    const std::vector<int> selected = selectedToolRows();
+    const std::vector<int> selected = selectedToolIndices();
     if (selected.empty()) {
         return;
     }
-    const std::set<int, std::greater<>> rows(selected.begin(), selected.end());
-    for (int r : rows) {
-        lib_.tools.erase(lib_.tools.begin() + r);
+    // The first selected row, where the next tool shown comes after the deletion.
+    int firstRow = table_->rowCount();
+    for (int i : selected) {
+        firstRow = std::min(firstRow, rowOfTool(i));
+    }
+    for (auto it = selected.rbegin(); it != selected.rend(); ++it) {
+        lib_.tools.erase(lib_.tools.begin() + *it);
     }
     current_ = -1;
     rebuildTable();
@@ -1263,13 +1352,13 @@ void ToolLibraryDialog::deleteTools() {
     int next = -1;
     for (int r = 0; r < table_->rowCount(); ++r) {
         if (!table_->isRowHidden(r)) {
-            next = r;
-            if (r >= selected.front()) {
+            next = rows_[static_cast<std::size_t>(r)];
+            if (r >= firstRow) {
                 break;
             }
         }
     }
-    selectRow(next);
+    selectTool(next);
 }
 
 void ToolLibraryDialog::openFile() {

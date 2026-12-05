@@ -78,7 +78,7 @@ that do not fit are reported as the clearing already reports them, never cut out
 **Flat area finishing.** The flats are cut to what the flat bottom reaches from inside the
 boundary, and the complement is forbidden, so the passes and the entries from the side stay in
 it. On selected faces this keeps the side entries within the tool's reach of the faces, which
-they were not before: that changes existing toolpaths, so `kToolpathRevision` is 38.
+they were not before: that changes existing toolpaths, so `kToolpathRevision` is 39.
 
 **Empty.** A boundary that leaves nothing (inside containment on a region narrower than the
 tool, say) gives an empty toolpath with a warning. Selected faces whose plan view is empty (walls

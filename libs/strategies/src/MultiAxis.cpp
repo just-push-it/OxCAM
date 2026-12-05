@@ -679,17 +679,16 @@ toolpath::Toolpath multiAxisFinish(const geom3d::Mesh& part, double floorZ,
         });
     if (fluteHits > 0) {
         tp.warnings.push_back(fmt::format(
-            "the tilted flutes cut into the part at {} points (first at {:.3f}, {:.3f}, {:.3f}); "
-            "reduce the tilt or change the axis rule",
-            fluteHits.load(), firstFlute->second.x(), firstFlute->second.y(),
-            firstFlute->second.z()));
+            "The tilted flutes cut into the part {}. To fix it: reduce the tilt or change the axis "
+            "rule.",
+            detail::placesText(fluteHits.load(), firstFlute->second, ctx.unit)));
     }
     if (shankHits > 0) {
         tp.warnings.push_back(fmt::format(
-            "the tool shank comes within {:.2f} mm of the part at {} points (first at {:.3f}, "
-            "{:.3f}, {:.3f})",
-            p.clearance, shankHits.load(), firstShank->second.x(), firstShank->second.y(),
-            firstShank->second.z()));
+            "The tool's shank comes within the operation's clearance ({}) of the part {}. To fix "
+            "it: reduce the tilt, change the axis rule, or use a tool that reaches further.",
+            lengthText(p.clearance, ctx.unit),
+            detail::placesText(shankHits.load(), firstShank->second, ctx.unit)));
     }
     ctx.progress.report(1.0, "5-axis finishing");
     return tp;

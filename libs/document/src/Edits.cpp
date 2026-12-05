@@ -633,7 +633,50 @@ void applyOperationArgs(const Document& doc, Operation& op, const Json& args,
                 o.workOffset = frame.at("work_offset").get<int>();
                 frame.erase("work_offset");
             }
-            o.frame = frameArg(frame, o.frame, command, "/tool_orientation");
+            if (frame.contains("origin")) {
+                refuse(command, "/tool_orientation/origin",
+                       "an operation's orientation turns the setup's WCS about its origin: it "
+                       "has no origin of its own");
+            }
+            // Turns in degrees (DL-0105), those not given kept as they are.
+            const bool byAngles =
+                frame.contains("tilt") || frame.contains("lean") || frame.contains("spin");
+            if (byAngles) {
+                if (frame.contains("x_axis") || frame.contains("z_axis")) {
+                    refuse(command, "/tool_orientation",
+                           "give the axes (x_axis, z_axis) or the turns (tilt, lean, spin), "
+                           "not both");
+                }
+                OrientationAngles a;
+                try {
+                    a = o.angles();
+                } catch (const Error&) {
+                    a = {};
+                }
+                for (auto [key, angle] : {std::pair{"tilt", &a.tilt}, std::pair{"lean", &a.lean},
+                                          std::pair{"spin", &a.spin}}) {
+                    if (frame.contains(key)) {
+                        const Json& value = frame.at(key);
+                        if (!value.is_number()) {
+                            refuse(command, fmt::format("/tool_orientation/{}", key),
+                                   fmt::format("{} must be a number of degrees", key));
+                        }
+                        *angle = degToRad(value.get<double>());
+                        frame.erase(key);
+                    }
+                }
+                o = ToolOrientation::fromAngles(a, o.workOffset);
+                for (const auto& [key, value] : frame.items()) {
+                    refuse(command, "/tool_orientation/" + key,
+                           fmt::format("a tool orientation has x_axis, z_axis, tilt, lean, spin "
+                                       "and work_offset, not '{}'",
+                                       key));
+                }
+            } else {
+                const Frame f = frameArg(frame, o.frame(), command, "/tool_orientation");
+                o.xAxis = f.xAxis;
+                o.zAxis = f.zAxis;
+            }
             op.orientation = o;
         }
     }

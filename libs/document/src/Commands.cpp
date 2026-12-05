@@ -84,7 +84,9 @@ std::vector<Arg> operationArgs() {
         arg("start_point", ArgType::String, false,
             "A vertex or edge id where the cut starts; \"\" for none."),
         arg("tool_orientation", ArgType::Object, false,
-            "{origin, x_axis, z_axis, work_offset}: a tool axis of its own; {} for the setup's."),
+            "{x_axis, z_axis, work_offset} or {tilt, lean, spin, work_offset}: the setup's WCS "
+            "turned about its origin (degrees: tilt about X, then lean about the tilted Y, then "
+            "spin about the tool axis); {} for the setup's."),
         arg("boundary_sketch", ArgType::String, false,
             "The sketch (id or unique name) whose closed profiles are the machining boundary "
             "while the boundary parameter is \"sketch\"; \"\" for none."),
@@ -178,7 +180,9 @@ void addEdits(std::vector<Entry>& r) {
             "\"offset_side\": 2, \"offset_top\": 1}."),
         arg("fields", ArgType::Object, false,
             "Any other fields of the setup as the project file has them (wcs, orientation, "
-            "origin_from, clearance_height, ...), merged in (RFC 7386: null removes one)."),
+            "stock_axes, origin_from, clearance_height, ...), merged in (RFC 7386: null removes "
+            "one). The stock, the workholding and the placement lie along stock_axes, not the "
+            "WCS: turning the WCS moves none of them."),
     };
     addEdit(r, "setup.add", "Add setup",
             "Adds a setup, on the first model unless another (or \"\") is given, as the GUI's Add "

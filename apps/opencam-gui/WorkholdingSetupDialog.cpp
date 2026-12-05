@@ -643,18 +643,20 @@ void WorkholdingSetupDialog::updatePreview() {
     // As the main view: in the setup's axes, turned as its machine stands (DL-0077).
     Mat3 frame = Mat3::Identity();
     Mat3 standing = Mat3::Identity();
+    machine::IsometricSide isometric = machine::IsometricSide::FrontRight;
     try {
         frame = s.wcs.normalized().toParent().linear();
     } catch (const Error&) {
     }
     if (const machine::Machine* m = document::findMachineFor(p, s)) {
         standing = m->standing().worldAxes();
+        isometric = m->standing().isometric;
     }
-    const bool turned = preview_->setReferenceFrame(frame, standing);
+    const bool turned = preview_->setReferenceFrame(frame, standing, isometric);
     preview_->setModels(models);
     preview_->setStock(doc_.stockShape(setupId_));
     if (turned || !fitted_) {
-        preview_->snapView(V3d_XposYnegZpos, false);
+        preview_->snapView(preview_->isometricView(), false);
         preview_->fitAll();
         fitted_ = true;
     }
@@ -756,25 +758,28 @@ void WorkholdingSetupDialog::fillPlacement() {
     }
     const HoldingKind kind = holding ? holding->kind : HoldingKind::Jaws;
     const bool chuck = kind == HoldingKind::Chuck;
-    // Which way it stands in the WCS (DL-0100): on a mill, up on the table or sideways on a
-    // rotary axis's faceplate. A lathe's stands on its spindle axis.
+    // Which way it stands on the stock (DL-0100, DL-0103): along one of the stock's axes, which
+    // the WCS turns without moving. A lathe's stands on its spindle axis, the WCS Z.
     const machine::Machine* machine = document::findMachineFor(p, s);
     const bool lathe = machine && machine->isLathe();
+    // What the directions are named by: the stock's axes, or the WCS axes where the stock lies
+    // along them (lathes).
+    const QString axesName = s.stockAxes && !lathe ? tr("Stock") : tr("WCS");
     if (!lathe) {
         auto* up = new QComboBox;
         up->setObjectName(QStringLiteral("setupWorkholdingUp"));
-        up->addItem(tr("WCS +Z (on the table)"), 4);
-        up->addItem(tr("WCS +X (on a 4th axis faceplate)"), 0);
-        up->addItem(tr("WCS -X (on a 4th axis faceplate)"), 1);
-        up->addItem(tr("WCS +Y"), 2);
-        up->addItem(tr("WCS -Y"), 3);
-        up->addItem(tr("WCS -Z"), 5);
+        up->addItem(tr("%1 +Z (the stock's top up)").arg(axesName), 4);
+        up->addItem(tr("%1 +X (a bar along X)").arg(axesName), 0);
+        up->addItem(tr("%1 -X (a bar along X)").arg(axesName), 1);
+        up->addItem(tr("%1 +Y").arg(axesName), 2);
+        up->addItem(tr("%1 -Y").arg(axesName), 3);
+        up->addItem(tr("%1 -Z").arg(axesName), 5);
         up->setCurrentIndex(std::max(0, up->findData(document::modelAxisIndex(w.up))));
-        up->setToolTip(tr("The direction out of the %1, towards the stock: +Z when it stands on "
-                          "the table under the spindle; along X when it is bolted to a 4th axis's "
-                          "faceplate, the A axis turning the work about WCS X. Placing the work "
-                          "on the machine by the workholding's mount sets it from the face "
-                          "clicked.")
+        up->setToolTip(tr("The direction out of the %1, towards the stock, along one of the "
+                          "stock's axes (Stock axes, under Stock): +Z holds the stock by its "
+                          "bottom; +X or -X holds a bar lying along X by one of its ends, as on a "
+                          "4th axis's faceplate. It is set on the stock, not in the WCS: turning "
+                          "the WCS does not move it.")
                            .arg(chuck ? tr("chuck") : tr("workholding")));
         connect(up, &QComboBox::currentIndexChanged, this, [this, up] {
             const Vec3 axis = document::modelAxis(up->currentData().toInt());
@@ -845,7 +850,7 @@ void WorkholdingSetupDialog::fillPlacement() {
     }
     auto* along = new QComboBox;
     along->setObjectName(QStringLiteral("setupJawAlong"));
-    // The holding frame's X turned about its up (WCS X, Y, -X, -Y when up is +Z).
+    // The holding frame's X turned about its up (the stock's X, Y, -X, -Y when up is +Z).
     Mat3 frame = Mat3::Identity();
     try {
         frame = document::holdingFrame(lathe ? Vec3(Vec3::UnitZ()) : w.up);
@@ -855,7 +860,9 @@ void WorkholdingSetupDialog::fillPlacement() {
     const Vec3 turns[] = {Vec3::UnitX(), Vec3::UnitY(), -Vec3::UnitX(), -Vec3::UnitY()};
     for (int k = 0; k < 4; ++k) {
         const std::string name = document::modelDirectionText(frame * turns[k]);
-        along->addItem(tr("WCS %1").arg(qs(name.front() == '+' ? name.substr(1) : name)), 90 * k);
+        along->addItem(
+            QStringLiteral("%1 %2").arg(axesName, qs(name.front() == '+' ? name.substr(1) : name)),
+            90 * k);
     }
     along->setCurrentIndex(std::max(0, along->findData(w.rotation)));
     along->setToolTip(kind == HoldingKind::Seat

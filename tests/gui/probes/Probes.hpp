@@ -14,6 +14,7 @@
 #include <ocam/foundation/Math.hpp>
 #include <ocam/foundation/Uuid.hpp>
 #include <ocam/machine/Model.hpp>
+#include <ocam/toolpath/Toolpath.hpp>
 
 #include <QImage>
 #include <QPoint>
@@ -24,11 +25,13 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+class QComboBox;
 class QMessageBox;
 class QWidget;
 
@@ -113,6 +116,10 @@ public:
     const document::Document* document() const;
     /// True while toolpaths are being generated or queued.
     bool toolpathsBusy() const;
+    /// The operation's generated toolpath as the window shows it (setup WCS), or nullptr.
+    std::shared_ptr<const toolpath::Toolpath> toolpath(const Uuid& operationId) const;
+    /// The operation's state in the project tree (ProjectTree::OperationState as an int).
+    int operationState(const Uuid& operationId) const;
     bool simulationBusy() const;
     SimulationPanel* simulationPanel() const;
     /// True in simulation mode: the program locked while the simulation dock shows.
@@ -122,6 +129,11 @@ public:
     void selectFirstSetup();
     void selectLastSetup();
     void selectOperation(int index);
+    /// Selects a setup or an operation (of any setup) by its id in the project tree.
+    void selectSetup(const Uuid& id);
+    void selectOperationById(const Uuid& id);
+    /// The Properties dock's page.
+    PropertyPanel* propertyPanel() const;
     /// Selects a model in the project tree (its page shows).
     void selectModel(const Uuid& id);
     /// Imports a STEP file as the menu does, in the background, and returns when it is done
@@ -194,6 +206,9 @@ public:
     std::optional<QPoint> setupPoint(const Uuid& id);
     /// Whether a setup's line is expanded.
     bool setupExpanded(const Uuid& id) const;
+    /// The lines of the Tools group ("T1  Flat drill"), top to bottom, found from one of its
+    /// tools; empty when the tree has no line for that tool.
+    QStringList toolLines(const Uuid& anyTool) const;
     /// A left click, and a double-click (its press, release, double-click and release), at a
     /// viewport point, as the mouse sends them.
     void click(const QPoint& point);
@@ -477,6 +492,14 @@ public:
     void showHolderTab();
     /// Selects the tool numbered `number` (when the filters show it); false when there is none.
     bool selectToolNumber(int number);
+    /// The tool list's rows the filters show, top to bottom, as "T<number>  <name>".
+    QStringList toolLines() const;
+    /// The current tool's name; empty when there is none.
+    QString currentToolName() const;
+    /// Types `number` in the current tool's Number field.
+    void setCurrentNumber(int number);
+    /// Clicks the tool list's header on `column` (0: T, 1: Name, 2: Type, 3: diameter).
+    void clickHeader(int column);
 
 private:
     ToolLibraryDialog& d_;
@@ -488,6 +511,19 @@ public:
 
     /// The station chosen in the setup's turret table.
     int turretStation() const;
+    /// Opens every folded section of the page and shows each of its tabs in turn; for the page
+    /// and each tab wider than the room it has (it scrolls sideways), says how wide and which
+    /// widgets reach past the right edge. Empty when everything fits. The tab shown before is
+    /// shown again.
+    QStringList widthProblems();
+    /// The "from" list of an operation page's height row (clearance, retract, feed, top,
+    /// bottom); nullptr when the page has none.
+    QComboBox* heightFrom(const QString& row) const;
+    /// The id of the pick that waits for a face or edge in the view ("height4": the fifth
+    /// height row's); empty when none waits.
+    QString pendingPick() const;
+    /// The text of a tapping operation's Feed row on the Cutting tab (none without one).
+    QString tappingFeed() const;
 
 private:
     PropertyPanel& d_;

@@ -195,6 +195,17 @@ void MachineLibraryDialog::buildUi() {
     standFront_->setObjectName(QStringLiteral("machineStandFront"));
     standFront_->setToolTip(tr("The machine axis that points out of its front, towards where the "
                                "operator stands: the Front view looks from there"));
+    // The side the isometric view looks from (DL-0107).
+    standIsometric_ = new QComboBox;
+    standIsometric_->setObjectName(QStringLiteral("machineStandIsometric"));
+    standIsometric_->setToolTip(
+        tr("The side of the machine's front the isometric view (Alt+7) looks from, from above: "
+           "front left where the operator usually sees the machine from its left, or its 4th "
+           "axis or tool changer is on the left. The rear isometric view (Alt+8) is the corner "
+           "opposite"));
+    standIsometric_->addItem(tr("Front right"),
+                             static_cast<int>(machine::IsometricSide::FrontRight));
+    standIsometric_->addItem(tr("Front left"), static_cast<int>(machine::IsometricSide::FrontLeft));
     standUp_->addItem(QString(), -1);
     for (const machine::AxisSense a :
          {machine::AxisSense::PlusX, machine::AxisSense::MinusX, machine::AxisSense::PlusY,
@@ -208,6 +219,7 @@ void MachineLibraryDialog::buildUi() {
     standRow->addWidget(new QLabel(tr("Front")));
     standRow->addWidget(standFront_, 1);
     identityForm->addRow(tr("Stands"), standRow);
+    identityForm->addRow(tr("Isometric from"), standIsometric_);
     post_ = new QComboBox;
     post_->setToolTip(tr("The post processor setups on this machine use unless they choose "
                          "another (Setup > Post Process). A post from your post library is "
@@ -520,7 +532,7 @@ void MachineLibraryDialog::buildUi() {
             schedulePreview();
         }
     });
-    for (QComboBox* c : {standUp_, standFront_}) {
+    for (QComboBox* c : {standUp_, standFront_, standIsometric_}) {
         connect(c, &QComboBox::currentIndexChanged, this, [this] {
             if (!loading_) {
                 updateStanding();
@@ -767,6 +779,8 @@ void MachineLibraryDialog::loadEditor(const Item& item) {
         m.orientation ? std::max(0, standUp_->findData(static_cast<int>(m.orientation->up))) : 0);
     standFront_->setCurrentIndex(
         std::max(0, standFront_->findData(static_cast<int>(m.standing().front))));
+    standIsometric_->setCurrentIndex(
+        std::max(0, standIsometric_->findData(static_cast<int>(m.standing().isometric))));
     updateStanding();
     fillPosts(m.post);
     postOptions_ = m.postOptions.is_object() ? m.postOptions : Json::object();
@@ -868,10 +882,16 @@ machine::Machine MachineLibraryDialog::editedMachine() const {
     m.name = ss(name_->text());
     m.vendor = ss(vendor_->text());
     m.kinematics = static_cast<machine::Kinematics>(kinematics_->currentData().toInt());
+    const auto isometric =
+        static_cast<machine::IsometricSide>(standIsometric_->currentData().toInt());
     if (const int up = standUp_->currentData().toInt(); up >= 0) {
         m.orientation = machine::MachineOrientation{
             static_cast<machine::AxisSense>(up),
-            static_cast<machine::AxisSense>(standFront_->currentData().toInt())};
+            static_cast<machine::AxisSense>(standFront_->currentData().toInt()), isometric};
+    } else if (isometric != machine::IsometricSide::FrontRight) {
+        // The side is written with the standing: the kinematics' up and front, said.
+        m.orientation = machine::defaultOrientation(m.kinematics);
+        m.orientation->isometric = isometric;
     }
     m.post = ss(post_->currentData().toString());
     m.postOptions = postOptions_;
@@ -2370,14 +2390,18 @@ void MachineLibraryDialog::updatePreview() {
         previewNote_->setText(QString::fromUtf8(e.what()));
     }
     // The preview is in the machine's axes, turned as it stands (DL-0077).
-    const bool turned = preview_->setReferenceFrame(Mat3::Identity(), m.standing().worldAxes());
+    const bool turned = preview_->setReferenceFrame(Mat3::Identity(), m.standing().worldAxes(),
+                                                    m.standing().isometric);
     const bool first = !previewShown_;
     preview_->setMachine(scene);
     if ((first || turned) && scene.parts && !scene.parts->empty()) {
         if (m.lathe) {
             preview_->lookFromWorld(Vec3(-0.3, -1.0, 0.45)); // from its door, the spindle left
         } else {
-            preview_->lookFromWorld(Vec3(1.0, -1.0, 1.0).normalized()); // isometric
+            // isometric, from the side the machine says (DL-0107)
+            const double side =
+                m.standing().isometric == machine::IsometricSide::FrontLeft ? -1.0 : 1.0;
+            preview_->lookFromWorld(Vec3(side, -1.0, 1.0).normalized());
         }
         // The parts shown, not the axis lines that reach far beyond them.
         geom3d::Aabb3 box;

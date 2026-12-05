@@ -104,8 +104,10 @@ std::string_view toString(StockSide side) noexcept;
 std::optional<StockSide> parseStockSide(std::string_view text) noexcept;
 
 /// The stock of a setup. Box, cylinder, tube and hex stock is placed on the part's box along the
-/// WCS axes (on the project origin without a model): fixed stock by `position`, stock sized from
-/// the part where its offsets put it. `stockPositionUse` (Stock.hpp) says which positions apply.
+/// setup's stock axes (Setup::stockAxes, DL-0103; what is said of the WCS axes below is of them:
+/// files of earlier versions and lathes have the stock along the WCS), on the project origin
+/// without a model: fixed stock by `position`, stock sized from the part where its offsets put it.
+/// `stockPositionUse` (Stock.hpp) says which positions apply.
 struct Stock {
     StockKind kind = StockKind::Box;
     StockSize size = StockSize::OffsetFromPart;
@@ -404,7 +406,8 @@ struct SoftBore {
 };
 
 /// A workholding template holding a setup's stock (DL-0035). The workholding's up (out of it,
-/// towards the stock) lies along `up` in the WCS (DL-0100); the stock's axes are the holding
+/// towards the stock) lies along `up`, one of the stock's axes (Setup::stockAxes, DL-0103; "WCS"
+/// below reads as them: they were the WCS axes before, DL-0100); the stock's axes are the holding
 /// frame's (holdingFrame, Workholding.hpp) turned by `rotation` about `up` onto the holding's
 /// (jaws: their closing direction); the moving members close on it and the workholding is placed
 /// around it.
@@ -464,7 +467,8 @@ struct SetupPlacement {
     /// placed there, project frame; unset = the WCS origin.
     std::optional<Vec3> workPoint;
     std::string workPointOn; ///< What it was picked on, as shown.
-    /// The box mount points: per WCS axis, the box's min (0), centre (1) or max (2).
+    /// The box mount points: per stock axis (Setup::stockAxes, DL-0103), the box's min (0), centre
+    /// (1) or max (2).
     std::array<int, 3> mountBox{1, 1, 0};
     Vec3 offset = Vec3::Zero(); ///< Moves the work from the target, model frame [mm].
     /// Turns the work about the project's X, then Y, then Z, before it is seated [deg].
@@ -551,18 +555,39 @@ struct PresetOverrides {
     bool operator==(const PresetOverrides&) const = default;
 };
 
-/// A tool orientation of an operation's own (positional, 3+2 machining within a setup): the
-/// operation is generated in `frame`, given in the setup's WCS, whose Z axis is the tool axis
-/// and whose X and Y are the operation's X and Y; its heights are measured along it. When
-/// posted, the machine's rotary axes index to it before the operation (docs/design-log/0036).
+/// An operation's orientation as three turns [rad] of the setup's WCS (DL-0105): Tilt about
+/// the WCS X, then Lean about the tilted Y, then Spin about the new tool axis (R = Rx(tilt)
+/// Ry(lean) Rz(spin)). Read from a rotation, Lean is within [-pi/2, pi/2] and Tilt and Spin
+/// within (-pi, pi]; a tool axis in the WCS's YZ plane (a 4th axis about X) is a Tilt alone.
+struct OrientationAngles {
+    double tilt = 0.0;
+    double lean = 0.0;
+    double spin = 0.0;
+
+    bool operator==(const OrientationAngles&) const = default;
+};
+
+/// A tool orientation of an operation's own (positional, 3+2 machining within a setup): a
+/// rotation of the setup's WCS about its origin, never a move of it (DL-0105). The operation is
+/// generated in the turned WCS, whose Z axis is the tool axis and whose X and Y are the
+/// operation's X and Y; its heights are measured along it. When posted, the machine's rotary
+/// axes index to it before the operation (docs/design-log/0036).
 struct ToolOrientation {
-    Frame frame;
+    Vec3 xAxis = Vec3::UnitX(); ///< The operation's X, in the setup's WCS.
+    Vec3 zAxis = Vec3::UnitZ(); ///< The tool axis, in the setup's WCS.
     /// 0: positions are relative to the setup's work offset, measured at the setup's WCS origin
     /// with the table at the setup's index, through the table centre (where the setup's
-    /// placement puts the work relative to it,
-    /// where the rotary axes meet). 1..: a work offset of its own (as Setup::workOffset),
-    /// measured at the frame's origin with the rotary axes at this orientation.
+    /// placement puts the work relative to it, where the rotary axes meet). 1..: a work offset of
+    /// its own (as Setup::workOffset), measured at the setup's WCS origin with the rotary axes at
+    /// this orientation.
     int workOffset = 0;
+
+    /// The turned WCS as a frame in the setup's WCS: these axes, at the WCS origin.
+    Frame frame() const { return Frame{Vec3::Zero(), xAxis, zAxis}; }
+    /// The orientation of the given turns (and work offset).
+    static ToolOrientation fromAngles(const OrientationAngles& angles, int workOffset = 0);
+    /// Its turns. Throws Error(InvalidArgument) for zero or parallel axes.
+    OrientationAngles angles() const;
 
     bool operator==(const ToolOrientation&) const = default;
 };
@@ -666,6 +691,23 @@ struct WcsOrigin {
     Vec3 offset = Vec3::Zero(); ///< From the reference, along the WCS axes [mm].
 
     bool operator==(const WcsOrigin&) const = default;
+};
+
+/// The axes of a setup's stock in the project frame (DL-0103): what the stock is placed on the
+/// part along (Stock), the workholding around the stock (SetupWorkholding::up) and the box points
+/// of the placement on the machine (SetupPlacement::mountBox). The WCS is not in this chain:
+/// turning it moves none of them.
+struct StockAxes {
+    Vec3 x = Vec3::UnitX(); ///< Unit, square to `z`.
+    Vec3 z = Vec3::UnitZ(); ///< Unit.
+    /// How they were chosen (the setup page's Stock axes): the part's own, or from picks on the
+    /// part or a fixture model. Unset: as set (the WCS axes of a file of an earlier version).
+    std::optional<WcsOrientation> from;
+
+    Vec3 y() const { return z.cross(x); }
+    /// The axes as columns (x, y, z): stock coordinates -> project frame.
+    Mat3 matrix() const;
+    bool operator==(const StockAxes&) const = default;
 };
 
 /// The post processor a setup is posted with (DL-0039): a built-in post or one the project
@@ -795,6 +837,10 @@ struct Setup {
     std::optional<WcsOrigin> originFrom;
     int workOffset = 1; ///< 1 = G54 ... 6 = G59; higher values are extended offsets.
     Stock stock;
+    /// The stock's axes (DL-0103). Unset: the WCS axes, as before them (lathes, whose stock lies
+    /// on the spindle axis, the WCS Z; projects not made through a Document). Document keeps a
+    /// mill setup's set (keepStockAxes, Wcs.hpp).
+    std::optional<StockAxes> stockAxes;
     /// Kept for files of earlier versions; operations now set their own heights.
     double clearanceHeight = 10.0; ///< Above WCS Z0 [mm].
     double retractHeight = 5.0;    ///< Above WCS Z0 [mm].
@@ -885,6 +931,10 @@ const Setup* workholdingSource(const Project& project, const Setup& setup);
 /// placed by the same point of the work, so the clamped unit starts where the source has it; a
 /// setup new since `before` keeps the machine and placement it was given.
 void keepLinkedWorkholdings(Project& project, const Project* before = nullptr);
+
+/// The setup's stock axes as columns (x, y, z) in the project frame: Setup::stockAxes, else the
+/// WCS axes. Throws Error(InvalidArgument) when the frame they come from is degenerate.
+Mat3 stockAxesOf(const Setup& setup);
 
 /// Human-readable work offset, e.g. 1 -> "G54", 7 -> "G54.1 P1".
 std::string workOffsetName(int workOffset);

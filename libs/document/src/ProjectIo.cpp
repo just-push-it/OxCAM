@@ -286,7 +286,7 @@ Json operationJson(const Operation& op) {
         j["start_point"] = shapeRefJson(*op.startPoint);
     }
     if (op.orientation) {
-        j["tool_orientation"] = Json{{"frame", frameJson(op.orientation->frame)},
+        j["tool_orientation"] = Json{{"frame", frameJson(op.orientation->frame())},
                                      {"work_offset", op.orientation->workOffset}};
     }
     if (op.boundarySketch) {
@@ -356,7 +356,9 @@ Operation operationFrom(const Json& j) {
     }
     if (j.contains("tool_orientation")) {
         const Json& o = j.at("tool_orientation");
-        op.orientation = ToolOrientation{frameFrom(o.at("frame")), o.value("work_offset", 0)};
+        // A rotation of the setup's WCS only (DL-0105): the origin of earlier files is dropped.
+        const Frame f = frameFrom(o.at("frame"));
+        op.orientation = ToolOrientation{f.xAxis, f.zAxis, o.value("work_offset", 0)};
     }
     if (j.contains("boundary_sketch")) {
         op.boundarySketch = uuidFrom(j.at("boundary_sketch"));
@@ -411,6 +413,34 @@ constexpr std::pair<OriginFrom, const char*> kOriginFrom[] = {
     {OriginFrom::Point, "point"},
 };
 
+Json orientationJson(const WcsOrientation& o) {
+    Json oj{{"mode", o.mode == OrientationMode::XZ   ? "xz"
+                     : o.mode == OrientationMode::YZ ? "yz"
+                                                     : "part"}};
+    if (o.first) {
+        oj["first"] = axisPickJson(*o.first);
+    }
+    if (o.z) {
+        oj["z"] = axisPickJson(*o.z);
+    }
+    return oj;
+}
+
+WcsOrientation orientationFrom(const Json& oj) {
+    WcsOrientation o;
+    const std::string mode = oj.value("mode", "part");
+    o.mode = mode == "xz"   ? OrientationMode::XZ
+             : mode == "yz" ? OrientationMode::YZ
+                            : OrientationMode::Default;
+    if (oj.contains("first")) {
+        o.first = axisPickFrom(oj.at("first"));
+    }
+    if (oj.contains("z")) {
+        o.z = axisPickFrom(oj.at("z"));
+    }
+    return o;
+}
+
 Json setupJson(const Setup& s) {
     Json ops = Json::array();
     for (const auto& op : s.operations) {
@@ -426,16 +456,14 @@ Json setupJson(const Setup& s) {
            {"machine", s.machine},
            {"operations", std::move(ops)}};
     if (const auto& o = s.orientation) {
-        Json oj{{"mode", o->mode == OrientationMode::XZ   ? "xz"
-                         : o->mode == OrientationMode::YZ ? "yz"
-                                                          : "part"}};
-        if (o->first) {
-            oj["first"] = axisPickJson(*o->first);
+        j["orientation"] = orientationJson(*o);
+    }
+    if (const auto& a = s.stockAxes) {
+        Json aj{{"x", vec(a->x)}, {"z", vec(a->z)}};
+        if (a->from) {
+            aj["from"] = orientationJson(*a->from);
         }
-        if (o->z) {
-            oj["z"] = axisPickJson(*o->z);
-        }
-        j["orientation"] = std::move(oj);
+        j["stock_axes"] = std::move(aj);
     }
     if (const auto& o = s.originFrom) {
         const char* from = "stock_box";
@@ -606,19 +634,17 @@ Setup setupFrom(const Json& j) {
     }
     s.wcs = frameFrom(j.at("wcs"));
     if (j.contains("orientation")) {
-        const Json& oj = j.at("orientation");
-        WcsOrientation o;
-        const std::string mode = oj.value("mode", "part");
-        o.mode = mode == "xz"   ? OrientationMode::XZ
-                 : mode == "yz" ? OrientationMode::YZ
-                                : OrientationMode::Default;
-        if (oj.contains("first")) {
-            o.first = axisPickFrom(oj.at("first"));
+        s.orientation = orientationFrom(j.at("orientation"));
+    }
+    if (j.contains("stock_axes")) {
+        const Json& aj = j.at("stock_axes");
+        StockAxes a;
+        a.x = vecFrom(aj.at("x"));
+        a.z = vecFrom(aj.at("z"));
+        if (aj.contains("from")) {
+            a.from = orientationFrom(aj.at("from"));
         }
-        if (oj.contains("z")) {
-            o.z = axisPickFrom(oj.at("z"));
-        }
-        s.orientation = o;
+        s.stockAxes = a;
     }
     if (j.contains("origin_from")) {
         const Json& oj = j.at("origin_from");

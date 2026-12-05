@@ -12,6 +12,7 @@
 #include <ocam/document/ModelPlacement.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/strategies/Common.hpp>
+#include <ocam/toolpath/Toolpath.hpp>
 
 #include <QPointer>
 #include <QScrollArea>
@@ -74,6 +75,9 @@ public:
     struct ToolpathIssues {
         QString error;
         QStringList warnings;
+        /// Where the toolpath reaches the fixtures or workholding (DL-0106), in the setup's WCS:
+        /// listed with links that take the simulation there (fixtureHitRequested).
+        std::vector<toolpath::FixtureHit> fixtureHits;
     };
     using ToolpathIssuesFn = std::function<ToolpathIssues(const Uuid&)>;
     void setToolpathIssuesProvider(ToolpathIssuesFn fn) { toolpathIssues_ = std::move(fn); }
@@ -121,6 +125,9 @@ signals:
     void placeOnMachineRequested(const ocam::Uuid& setupId);
     /// Choose this setup's post and set its options (PostProcessDialog, without posting).
     void postSettingsRequested(const ocam::Uuid& setupId);
+    /// A fixture hit of the operation's toolpath was clicked in its page's box: show the
+    /// simulation at it (index into the toolpath's fixtureHits).
+    void fixtureHitRequested(const ocam::Uuid& operationId, int index);
     /// Set up this setup's turret in its own window (TurretWindow): its stations' blocks and
     /// tools beside the turret preview, `station` chosen.
     void turretWindowRequested(const ocam::Uuid& setupId, int station);
@@ -134,6 +141,10 @@ public:
     /// The turret window's panel: a setup shows only its turret's table (blocks and tools on the
     /// stations); the setup page shows a summary and a button that opens that window instead.
     void setTurretOnly(bool on) noexcept { turretOnly_ = on; }
+
+protected:
+    /// A combo box of the page showing its entry cut short: its tooltip shows the whole entry.
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     /// Chooses a row of the turret table: marks it and says so (turretStationSelected).
@@ -182,8 +193,9 @@ private:
     PickedShapesFn pickedShapes_;
     ViewPicksFn viewPicks_;
     /// A face, edge or vertex being picked for a setup's WCS (on the part, a fixture model or the
-    /// workholding): an axis of its part orientation or its origin.
-    enum class WcsTarget { FirstAxis, ZAxis, Origin };
+    /// workholding): one of its axes or its origin; or for one of its stock's axes (DL-0103; on
+    /// the part or a fixture model).
+    enum class WcsTarget { FirstAxis, ZAxis, Origin, StockFirstAxis, StockZAxis };
     struct WcsPick {
         Uuid setup;
         WcsTarget target = WcsTarget::Origin;
@@ -254,6 +266,8 @@ private:
     std::optional<document::Stock> fixedStock(const Uuid& setupId, document::StockKind kind) const;
     /// The stock rows of the setup page (DL-0038): shape, size and the fields they use.
     void buildStock(QFormLayout* form, const document::Setup& setup);
+    /// The stock's axes on the part (DL-0103): the part's own or from picks. Mill setups.
+    void buildStockAxes(QFormLayout* form, const document::Setup& setup);
     using StockEdit =
         std::function<void(const std::string& label, std::function<void(document::Stock&)>)>;
     /// The position rows of box, cylinder and tube stock (DL-0038): per WCS axis the position

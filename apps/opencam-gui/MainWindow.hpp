@@ -66,6 +66,10 @@ public:
 
     /// Simulates the current setup and shows the result (Setup > Simulate).
     void simulateCurrentSetup();
+    /// Shows the simulation of the operation's setup at one of its toolpath's fixture hits
+    /// (DL-0106): playback at the end of the hit's first move. Simulates the setup first when it
+    /// has no simulation of its current state.
+    void showFixtureHit(const Uuid& operationId, int index);
 
     /// The start hub (new, open, recent projects, tips); runs the chosen action.
     void showStartHub();

@@ -37,6 +37,7 @@
 #include <ocam/toolpath/Smoothing.hpp>
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
 #include <algorithm>
 #include <cmath>
@@ -52,6 +53,58 @@ using strategies::Context;
 
 Error userError(const std::string& message) {
     return Error(ErrorCode::InvalidArgument, message);
+}
+
+/// Why a turning tool (or a hole tool on a lathe) is refused near the chuck, as the fixture hits
+/// of multi-axis toolpaths say it (DL-0106): `who` ("T3's insert") comes within the setup's
+/// fixture clearance of the bodies `near` names, or touches them (`touches`), in how many places
+/// and where the first is, in the display unit, and only the fixes that apply (`fixes`, then
+/// lowering the clearance where nothing touches; "{them}" in a fix names the bodies as "it" or
+/// "them"). Positions are (radius, 0, z).
+Error latheFixtureError(const std::string& who, const std::vector<sim::FixtureCollision>& near,
+                        bool touches, const Setup& setup, LengthUnit unit,
+                        std::vector<std::string> fixes) {
+    std::vector<std::string> bodies;
+    for (const sim::FixtureCollision& c : near) {
+        const std::string quoted = fmt::format("'{}'", c.body);
+        if (std::find(bodies.begin(), bodies.end(), quoted) == bodies.end()) {
+            bodies.push_back(quoted);
+        }
+    }
+    const std::string what =
+        bodies.size() == 1
+            ? bodies.front()
+            : fmt::format("{} and {}",
+                          fmt::join(std::vector(bodies.begin(), bodies.end() - 1), ", "),
+                          bodies.back());
+    const sim::FixtureCollision& first = near.front();
+    const std::string place =
+        fmt::format("Z {}, Ø {} {}", lengthNumber(first.position.z(), unit),
+                    lengthNumber(2.0 * first.position.x(), unit), toString(unit));
+    const std::string where =
+        near.size() == 1 ? fmt::format("at {}", place)
+                         : fmt::format("in {} places, the first at {}", near.size(), place);
+    if (!touches) {
+        fixes.emplace_back("lower the setup's fixture clearance");
+    }
+    for (std::string& fix : fixes) {
+        if (const auto at = fix.find("{them}"); at != std::string::npos) {
+            fix.replace(at, 6, bodies.size() == 1 ? "it" : "them");
+        }
+    }
+    std::string fixText;
+    for (std::size_t i = 0; i < fixes.size(); ++i) {
+        if (i > 0) {
+            fixText += i + 1 == fixes.size() ? (fixes.size() > 2 ? ", or " : " or ") : ", ";
+        }
+        fixText += fixes[i];
+    }
+    return userError(
+        touches ? fmt::format("{} touches or cuts into {} {}. To fix it: {}.", who, what, where,
+                              fixText)
+                : fmt::format("{} comes within the setup's fixture clearance ({}) of {} {}. To "
+                              "fix it: {}.",
+                              who, lengthText(setup.fixtureClearance, unit), what, where, fixText));
 }
 
 // Convex hull (monotone chain) of points, counter-clockwise.
@@ -1710,15 +1763,18 @@ public:
         if (!hasFixtures(setup_)) {
             return;
         }
+        const toolpath::Toolpath moves = latheMoves(tp, tool_);
+        const geom2d::Polyline outline = tooling::holeToolOutline(tool_);
         const auto hits = sim::checkTurningFixtures(
-            latheMoves(tp, tool_), tooling::holeToolOutline(tool_),
-            latheBodies(doc_, setup_, setup_.fixtureClearance), 1, &cancel_);
+            moves, outline, latheBodies(doc_, setup_, setup_.fixtureClearance), 200, &cancel_);
         if (!hits.empty()) {
-            throw userError(fmt::format(
-                "T{} comes within {:.3f} mm of '{}' at Z{:.3f}: set the operation's depth to stop "
-                "short of the chuck, grip the bar shorter or lower the setup's fixture clearance",
-                tool_.number, setup_.fixtureClearance, hits.front().body,
-                hits.front().position.z()));
+            const bool touches = !sim::checkTurningFixtures(
+                                      moves, outline, latheBodies(doc_, setup_, 0.0), 1, &cancel_)
+                                      .empty();
+            throw latheFixtureError(fmt::format("T{}", tool_.number), hits, touches, setup_,
+                                    doc_.project().displayUnit,
+                                    {"set the operation's Bottom height to stop short of {them}",
+                                     "grip the bar shorter"});
         }
     }
 
@@ -2325,8 +2381,14 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     // applies where the tool comes down into the operation's top (feedFromFeedHeight below).
     // (With the machine's rapid rate, for the strategies that weigh a lift against a way at
     // depth on time; toolpathInputKey has it for those.)
-    const Context ctx{*tool,    strategies::feedsFor(*tool, preset), heights, 0.002, cancel,
-                      progress, machineFor(project, setup).rapidRate};
+    const Context ctx{*tool,
+                      strategies::feedsFor(*tool, preset),
+                      heights,
+                      0.002,
+                      cancel,
+                      progress,
+                      machineFor(project, setup).rapidRate,
+                      project.displayUnit};
     double entryTop = hv.top.value_or(stock.top); // where entries come down into the material
     const bool onLathe = machineFor(project, setup).isLathe();
     const bool liveAround = onLathe && liveGoesAround(op, *tool);
@@ -2556,15 +2618,17 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             }
         }
         if (!bodies.empty() && op.type != "turn_soft_jaws") { // that one cuts the jaws
-            const auto hits =
-                sim::checkTurningFixtures(tp, latheCutter(*tool, tp), bodies, 1, &cancel);
+            const geom2d::Polyline cutter = latheCutter(*tool, tp);
+            const auto hits = sim::checkTurningFixtures(tp, cutter, bodies, 200, &cancel);
             if (!hits.empty()) {
-                const sim::FixtureCollision& hit = hits.front();
-                throw userError(fmt::format(
-                    "the insert comes within {:.3f} mm of '{}' at Z{:.3f} X{:.3f} (diameter): "
-                    "keep the operation clear of the chuck (its back limit or geometry), grip the "
-                    "bar shorter or lower the setup's fixture clearance",
-                    setup.fixtureClearance, hit.body, hit.position.z(), 2.0 * hit.position.x()));
+                const bool touches =
+                    !sim::checkTurningFixtures(tp, cutter, latheBodies(doc, owner, 0.0), 1, &cancel)
+                         .empty();
+                throw latheFixtureError(
+                    fmt::format("T{}'s insert", tool->number), hits, touches, setup,
+                    project.displayUnit,
+                    {"keep the operation clear of {them} (its back limit or geometry)",
+                     "grip the bar shorter"});
             }
         }
         if (tool->solid) {
@@ -3012,8 +3076,9 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             // Kept clear above, as the areas they sweep turning with the spindle.
         } else if (toolpath::isMultiAxis(tp) || isWrapped(op.type)) {
             // They cannot go around it: the tool is checked at every pose, tilted as the rotary
-            // axes turn the work and what holds it (a chuck on a 4th axis, DL-0100), and a
-            // toolpath that reaches it within the clearance is refused.
+            // axes turn the work and what holds it (a chuck on a 4th axis, DL-0100). Where it
+            // comes within the clearance, or touches, the toolpath keeps the places (DL-0106):
+            // the operation shows them and posting refuses a contact.
             const tooling::Holder* holder =
                 tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;
             std::vector<sim::FixtureBody> bodies = fixtureBodiesInWcs(doc, owner);
@@ -3025,22 +3090,40 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             }
             sim::FixtureCheckOptions options;
             options.clearance = setup.fixtureClearance;
-            options.maxCollisions = 1;
-            const std::vector<sim::FixtureCollision> hits =
-                sim::checkFixtures(toolpath::expandCycles(tp), bodies,
-                                   sim::ToolShape::fromTool(*tool, holder), options, &cancel);
-            if (!hits.empty()) {
-                const sim::FixtureCollision& hit = hits.front();
-                const Vec3 at = frame * hit.position;
-                throw userError(fmt::format(
-                    "the {} comes {} '{}' of the {} at ({:.3f}, {:.3f}, {:.3f}) (WCS), move {}: "
-                    "multi-axis toolpaths cannot go around it, so keep the operation clear of it "
-                    "(its selection or its range along the rotary axis), or lower the setup's "
-                    "fixture clearance",
-                    hit.toolPart,
-                    hit.distance > 0.0 ? fmt::format("within {:.3f} mm of", hit.distance)
-                                       : std::string("into"),
-                    hit.body, what, at.x(), at.y(), at.z(), hit.firstMove + 1));
+            std::vector<std::size_t> firstOf;
+            const toolpath::Toolpath expanded = toolpath::expandCycles(tp, {}, &firstOf);
+            for (const sim::FixtureCollision& c : sim::checkFixtures(
+                     expanded, bodies, sim::ToolShape::fromTool(*tool, holder), options, &cancel)) {
+                toolpath::FixtureHit h;
+                h.firstMove = toolpath::moveBeforeExpansion(firstOf, c.firstMove);
+                h.lastMove =
+                    std::max(h.firstMove, toolpath::moveBeforeExpansion(firstOf, c.lastMove));
+                h.toolPart = c.toolPart;
+                h.body = c.body;
+                h.distance = c.distance;
+                h.clearance = setup.fixtureClearance;
+                h.contact = c.contact;
+                h.position = c.position;
+                const toolpath::Move& m =
+                    expanded.moves.at(std::min(c.firstMove, expanded.moves.size() - 1));
+                h.tip = m.end;
+                // The rotary axis's angle there, as the setup's WCS reads it: a 4th axis turns
+                // the work about WCS X to bring the tool axis up (as machine::indexAngles does),
+                // a lathe's C turns it about the spindle to where the tool is.
+                const Vec3 axis = (frame.linear() * m.axis).normalized();
+                const Vec3 at = frame * m.end;
+                const auto degrees = [](double a) {
+                    const double d = std::fmod(radToDeg(a) + 360.0, 360.0);
+                    return d >= 359.9995 ? 0.0 : d;
+                };
+                if (onLathe) {
+                    h.rotary = "C";
+                    h.angle = degrees(std::atan2(at.y(), at.x()));
+                } else if (std::abs(axis.x()) < 1e-6) {
+                    h.rotary = "A";
+                    h.angle = degrees(std::atan2(axis.y(), axis.z()));
+                }
+                tp.fixtureHits.push_back(std::move(h));
             }
         } else {
             const tooling::Holder* holder =
@@ -3123,7 +3206,7 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
         throw userError("turning operations cannot have a tool orientation of their own");
     }
     try {
-        (void)op.orientation->frame.normalized();
+        (void)op.orientation->frame().normalized();
     } catch (const Error&) {
         throw userError("the operation's tool orientation is invalid: its X axis must cross "
                         "its Z axis");
@@ -3524,6 +3607,11 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // no other toolpath depends on it, so no other key changes with it.
     if (plansTravelOnTime(op)) {
         h.update(fmt::format("rapid {:.6f}|", onMachine ? onMachine->rapidRate : 0.0));
+    }
+    // The warnings of 5-axis finishing and swarf give lengths in the display unit (DL-0106).
+    // Fixture hits are kept in mm and said in it when shown, so no other key changes with it.
+    if (op.type == "multiaxis_finish" || op.type == "swarf5x") {
+        h.update(fmt::format("unit {}|", toString(p.displayUnit)));
     }
     h.update(dumpJson(toJson(subset)));
     return Sha256::toHex(h.finish());

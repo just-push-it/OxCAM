@@ -252,13 +252,13 @@
           "$ref": "#/definitions/uuid"
         },
         "tool_orientation": {
-          "description": "Positional (3+2) tool orientation of the operation: its frame in the setup's WCS (Z = tool axis).",
+          "description": "Positional (3+2) tool orientation of the operation: the setup's WCS turned about its origin (Z = tool axis). The frame's origin is written as zero and ignored on load.",
           "type": "object",
           "required": ["frame"],
           "properties": {
             "frame": { "$ref": "#/definitions/frame" },
             "work_offset": {
-              "description": "0 = the setup's work offset (through the table centre, where the setup's placement puts the work); 1.. = an offset of its own at the frame origin.",
+              "description": "0 = the setup's work offset (through the table centre, where the setup's placement puts the work); 1.. = an offset of its own at the setup's WCS origin.",
               "type": "integer",
               "minimum": 0
             }
@@ -387,7 +387,7 @@
       "additionalProperties": false
     },
     "wcsOrientation": {
-      "description": "How the setup's WCS axes (in 'wcs') were chosen: the part's own axes ('part'), or Z from a picked face or edge and X ('xz') or Y ('yz') from another ('first'), made square to Z.",
+      "description": "How the setup's WCS axes (in 'wcs') were chosen: the stock's axes of a setup with 'stock_axes', else the part's own ('part'), or Z from a picked face or edge and X ('xz') or Y ('yz') from another ('first'), made square to Z. As 'from' of 'stock_axes': how the stock's axes were chosen, 'part' the part's own.",
       "type": "object",
       "required": ["mode"],
       "properties": {
@@ -421,6 +421,17 @@
         "wcs": { "$ref": "#/definitions/frame" },
         "orientation": { "$ref": "#/definitions/wcsOrientation" },
         "origin_from": { "$ref": "#/definitions/wcsOrigin" },
+        "stock_axes": {
+          "description": "The stock's axes in the project frame (unit 'x' and 'z', square): the stock is placed on the part along them, the workholding around the stock ('up', 'rotation') and the box points of the placement ('mount_box'). Turning the WCS moves none of them. Absent (lathes, files of earlier versions): the WCS axes. 'from' says how they were chosen; absent = as set.",
+          "type": "object",
+          "required": ["x", "z"],
+          "properties": {
+            "x": { "$ref": "#/definitions/vec3" },
+            "z": { "$ref": "#/definitions/vec3" },
+            "from": { "$ref": "#/definitions/wcsOrientation" }
+          },
+          "additionalProperties": false
+        },
         "work_offset": { "type": "integer", "minimum": 1 },
         "stock": { "$ref": "#/definitions/stock" },
         "clearance_height": { "type": "number" },
