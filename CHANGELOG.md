@@ -10,8 +10,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 - 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
   tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
-  the part's silhouette or the part's bounding box, machined inside or outside, with the tool inside, centred on or outside the boundary and an offset. Finishing keeps
-  its selected faces as before
+  a sketch, the part's silhouette or the part's bounding box, machined inside or outside, with
+  the tool inside, centred on or outside the boundary and an offset. Finishing keeps its selected
+  faces as before
+- **Sketches**: Setup > New Sketch draws a boundary sketch on the flat face picked in the view
+  (it follows the face) or on the setup's XY plane. Lines, rectangles, circles and arcs snap to
+  points and to the model's flat faces; relations (horizontal, vertical, parallel, tangent, ...)
+  and dimensions drive it, solved as you go, with what can still move in blue and conflicts in
+  red. Sketches are in the project tree; agents have the `sketch.*` commands
 
 ### Toolpath Changes
 

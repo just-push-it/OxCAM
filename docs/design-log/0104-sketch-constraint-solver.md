@@ -1,6 +1,6 @@
 # DL-0104: The boundary sketches' 2D constraint solver
 
-- **Status:** implemented (the solver; no sketches use it yet, issue #88)
+- **Status:** implemented (the boundary sketches use it, DL-0105; issue #88)
 - **Module:** libs/sketch (`System`, `SolveResult`)
 - **Patent gate:** low (citation only). Nonlinear least squares by Levenberg–Marquardt, and rank
   and null space by Gram–Schmidt and the SVD, are textbook.
