@@ -550,16 +550,44 @@ TEST_CASE("peck tapping is G84 or G74 with the peck depth, where the post takes 
     const std::string rigid = postJobs({leftHandTap()}, builtinPost("fanuc-generic-mill"), "r", 1);
     CHECK(backplot(rigid).path.cycles.at(0).type == toolpath::CycleType::TapLeft);
     // Plain moves cannot reverse the spindle: a post that does not take it refuses.
-    for (const char* id : {"haas-classic-mill", "fanuc-generic-lathe"}) {
-        CAPTURE(id);
-        const PostScript post = builtinPost(id);
-        CHECK(std::ranges::find(post.manifest().cycles, "tap_peck") ==
-              post.manifest().cycles.end());
-    }
-    CHECK_THROWS_WITH(lower({peckTap(false)}, "peck", 1000,
-                            lowerOptionsFor(builtinPost("haas-classic-mill").manifest())),
+    const PostScript& lathe = builtinPost("fanuc-generic-lathe");
+    CHECK(std::ranges::find(lathe.manifest().cycles, "tap_peck") == lathe.manifest().cycles.end());
+    PostJob onLathe = peckTap(false);
+    CHECK_THROWS_WITH(lower({onLathe}, "peck", 1000, lowerOptionsFor(lathe.manifest())),
                       ContainsSubstring("takes no peck tapping cycle"));
-    CHECK_THROWS_WITH(lower({peckTap(true)}, "peck", 1000,
-                            lowerOptionsFor(builtinPost("haas-classic-mill").manifest())),
+    CHECK_THROWS_WITH(lower({peckTap(true)}, "peck", 1000, lowerOptionsFor(lathe.manifest())),
                       ContainsSubstring("takes no left-hand peck tapping cycle"));
+}
+
+TEST_CASE("Haas peck tapping repeats G84 or G74 a peck deeper, with Setting 133 on",
+          "[post][tap]") {
+    const PostScript& haas = builtinPost("haas-classic-mill");
+    CancelToken cancel;
+    const auto program = [&](bool left) {
+        return lower({peckTap(left)}, "peck", 1000, lowerOptionsFor(haas.manifest()));
+    };
+    // The control taps a hole again only with Setting 133 on, which the option says.
+    CHECK_THROWS_WITH(haas.run(program(false), haas.optionValues({}), cancel),
+                      ContainsSubstring("Setting 133"));
+    const Json on{{"repeatRigidTap", true}};
+    for (const bool left : {false, true}) {
+        CAPTURE(left);
+        const std::string text = haas.run(program(left), haas.optionValues(on), cancel).text;
+        INFO(text);
+        const std::string code = left ? "G74" : "G84";
+        // R5 down to Z-10 in 4 mm pecks from R: Z1, Z-3, Z-7, then the bottom.
+        CHECK_THAT(text, ContainsSubstring("G99 " + code + " X10. Y10. Z1. R5. F"));
+        CHECK_THAT(text, ContainsSubstring("\nX10. Y10. Z-3.\n"));
+        CHECK_THAT(text, ContainsSubstring("\nX10. Y10. Z-7.\n"));
+        CHECK_THAT(text, ContainsSubstring("\nX10. Y10. Z-10.\n"));
+        CHECK_THAT(text, !ContainsSubstring("Q"));
+        // Read back, the taps go where the simulation's pecks go.
+        const toolpath::Toolpath back = backplot(text).path;
+        const std::vector<double> depths{1.0, -3.0, -7.0, -10.0};
+        REQUIRE(back.cycles.size() == depths.size());
+        for (std::size_t k = 0; k < depths.size(); ++k) {
+            CHECK_THAT(back.cycles[k].bottomZ, WithinAbs(depths[k], 1e-9));
+            CHECK_THAT(back.cycles[k].retractZ, WithinAbs(5.0, 1e-9));
+        }
+    }
 }

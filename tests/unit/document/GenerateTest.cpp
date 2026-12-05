@@ -349,8 +349,15 @@ TEST_CASE("peck tapping, where the setup's post takes it", "[document][generate]
     }));
 
     // A post that does not take it: refused when generating, not only when posting.
-    ::ocam::test::edit(f.doc).modify("haas", [&](Project& p) {
-        p.findSetup(f.setupId)->post = PostChoice{"haas-classic-mill", false};
+    ::ocam::test::edit(f.doc).modify("no peck tapping", [&](Project& p) {
+        p.posts.push_back({"rigid-only.js", R"js(
+import { FanucMill } from "oxcam:fanuc";
+export const manifest = { id: "rigid-only", name: "Rigid tapping only", version: "1", engine: 1,
+                          machines: ["mill3"], cycles: ["drill", "tap", "tap_left"] };
+export const options = [];
+export default class extends FanucMill {}
+)js"});
+        p.findSetup(f.setupId)->post = PostChoice{"rigid-only", true};
     });
     CHECK_THROWS_WITH(f.generate(id), ContainsSubstring("takes no peck tapping"));
     // Rigid tapping it takes.

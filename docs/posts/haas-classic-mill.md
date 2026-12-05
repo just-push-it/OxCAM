@@ -17,6 +17,8 @@ The post's syntax comes only from these controller manuals (syntax facts only, p
   format, the G- and M-code references, and the 4th/5th axis programming notes.
 - *Haas Mill Programming*, Productivity Inc / Haas Factory Outlet, revised 05/25 (Next
   Generation Control): work offsets, program structure, G93.
+- *G84 Tapping*, Haas application note AP-602 X1, April 2016: G84's words (no peck depth) and
+  peck tapping by repeating G84 deeper at the same X/Y with Setting 133 on.
 
 ## No tool centre point control
 
@@ -83,7 +85,8 @@ M30
 | Z return before the table turns (3+2) | `G91 G28 Z0.` / `G90` (or `G00 G53 G49 Z0.`); both cancel the tool length offset, so the approach applies `G43 H` again |
 | Arcs | I/J/K, at most 180° per block, XY/ZX/YZ, helical |
 | Dwell | `G4 P` in seconds with a decimal point (`P0.5`) |
-| Canned cycles | G81, G82 (P seconds), G83 and G73 (Q, and P always stated: it carries over), G84, G85; G99 returns |
+| Canned cycles | G81, G82 (P seconds), G83 and G73 (Q, and P always stated: it carries over), G84, G74, G85; G99 returns |
+| Peck tapping | G84 takes no peck depth: `G99 G84 X Y Z<first peck> R F`, then `X Y Z<next>` for each peck down to the bottom, every peck measured from R (G74 left-hand). The control taps a hole again only with Setting 133 (Repeat Rigid Tap) on, so peck tapping is refused unless `repeatRigidTap` is on |
 | Coolant | Flood M08/M09, air M83/M84, through-spindle M88/M89 (before the spindle speed); mist: see the options |
 | Simultaneous 4/5-axis | G93 inverse time, F in every block; no rapids: every move of the toolpath is a G1 move, positioning moves taking the time set |
 | Rotary brakes | Released (M11 4th axis, M13 5th) just before the first G93 move, engaged (M10, M12) after the toolpath |
@@ -103,6 +106,7 @@ Set on the setup page (*Post*) or with `--option name=value`.
 | `mistCoolant` | `refuse` | The control has no mist code: posting a mist operation is refused unless you choose `shower M07` or `flood M08` |
 | `fifthAxisLetter` | `C` | `B`: an A/C trunnion's rotary platter is written as B (as some Haas-style trunnions name it). The back-plot check (`--verify`) reads C, so use it without `--verify` |
 | `rotaryBrakes` | on | Release and engage the brakes around simultaneous toolpaths (off: the control releases and engages them each block, pausing) |
+| `repeatRigidTap` | off | Setting 133 (Repeat Rigid Tap) is on: peck tapping is posted as repeated G84/G74 blocks. Off: peck tapping is refused |
 | `positioningTime` | 1 s | How long each positioning move of a simultaneous toolpath takes (F = 60 / time). The control limits G93 motion to its feed limits |
 
 Per operation (*Post options* on the operation page; not on the hole operations, whose canned

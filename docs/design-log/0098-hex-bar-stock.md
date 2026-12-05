@@ -29,10 +29,10 @@ across it, and takes the same sizes (DL-0038). Its section is a regular hexagon:
   it names the bar's own axis (the axis changed), the axis after it (X, Y, Z, X) is used
   (`hexFlatsAxis`). The other flats are at ±60° about the bar's axis.
 - **Offset from part / No additional stock:** the axis goes through the middle of the part's box,
-  as a round bar's. Half the size across flats is the part's largest distance from the axis
-  along any of the three flat normals: the part's bounds along axes that have that normal
-  (`modelBounds`, the same function a box sized from the part uses), the farther of the two sides
-  from the axis. The side offset is added to it on every flat; *Round up to* rounds the size
+  as a round bar's. Half the size across flats is the part's largest reach from the axis towards
+  any of the six flats: its support function along each flat normal, measured on the part's mesh
+  (`Document::modelReach`, the mesh a round bar's radius is measured on, plus the mesh's 0.01 mm
+  deflection so that it is never short). The side offset is added to it on every flat; *Round up to* rounds the size
   across flats and the length, the extra length going where a round bar's goes.
 
 `resolveStock` gives a `StockShape` of kind Hex: base, unit axis, a flat's unit normal, size
@@ -58,9 +58,12 @@ is given.
 
 ## Deviations from sources
 
-The part's extent along each flat normal is taken from the part's bounding box along axes with
-that normal (`Document::modelBounds`), as everywhere else stock is sized from the part, not from
-its exact support function; with a box the extent is exact for the B-rep's bounds.
+The support function is measured on the part's mesh, not on the B-rep: a chord of a round face
+lies inside it by up to the mesh's deflection (0.01 mm), which is added to the reach so that the
+hex always holds the part. 0.3.0 first took the extent from the part's bounding box along axes
+with each normal (`modelBounds`): exact for box parts, but a Ø30 shaft got a hex 43 across flats
+instead of 30, so it was replaced before release; `resolveStock` still falls back to it when it is
+given no `ModelReachFn`.
 
 ## Correctness and tests
 
@@ -68,7 +71,8 @@ its exact support function; with a box the extent is exact for the B-rep's bound
   X, and the fallback when they face the bar's axis), corners on the circumscribed circle with
   edges one radius long, placement of the bar's end by a side; sized from the part: the size
   across flats for both orientations, every corner of the part's box inside by at least the side
-  offset, rounding, a bar along Y; validation; project file round-trip.
+  offset, rounding, a bar along Y; a round part measured by its reach (the hex just holds the
+  circle); validation; project file round-trip.
 - `tests/unit/document/SimulateTest.cpp`: the stock mesh is closed with the prism's volume,
   extents across flats and across corners, and the simulated initial stock has that volume.
 

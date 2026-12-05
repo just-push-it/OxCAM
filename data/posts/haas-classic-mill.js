@@ -14,6 +14,9 @@
 //   [PM] Haas Mill Programming, Productivity Inc / Haas Factory Outlet, revised 05/25 (Next
 //        Generation Control): work offsets, program structure (a safe-start block after each
 //        tool change, G53 G49 Z0 retract), G93.
+//   [AP] Haas application note AP-602 X1 "G84 Tapping", April 2016: G84's words (F, S, J, L, R,
+//        X, Y, Z; no peck depth) and peck tapping by commanding G84 again at the same X/Y with a
+//        deeper Z, which needs Setting 133 (Repeat Rigid Tap) on.
 // No other post processor was used as a source. "Haas" names the control the output is for
 // (nominative use); OxCAM is not affiliated with Haas Automation. See docs/posts/haas-classic-mill.md.
 //
@@ -35,6 +38,10 @@
 //   - Extended work offsets: G154 P1-P99 (P1-P20 are also G110-G129): offsets 7-105, declared in
 //     the manifest (the Fanuc base writes them).
 //   - Through-spindle coolant: M88 is commanded before the spindle speed.
+//   - G84 takes no peck depth [AP]: a peck tap is G84 (G74 left-hand) written once per peck at the
+//     same X/Y, each a peck deeper from the R plane, as the simulation expands it. The control
+//     taps a hole again only with Setting 133 on, which the post cannot see: peck tapping is
+//     refused unless the "Repeat rigid tap" option says the setting is on.
 
 import { out, word, number, error, warning } from "oxcam:post";
 import { FanucMill } from "oxcam:fanuc";
@@ -47,7 +54,8 @@ export const manifest = {
   machines: ["mill3", "mill4_a", "mill5_table_ac", "mill5_table_bc"],
   extension: "nc",
   arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
-  cycles: ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "bore"],
+  cycles: ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "tap_peck", "tap_left_peck",
+           "bore"],
   multiAxis: "machine",
   verify: "fanuc-mill",
   // G54-G59, then G154 P1-P99 (P1-P20 are also G110-G129); the machine's work offset count
@@ -74,6 +82,9 @@ export const options = [
     default: "C", choices: ["C", "B"] },
   { id: "rotaryBrakes", label: "Release the rotary brakes (M11/M13) for simultaneous toolpaths",
     type: "bool", default: true },
+  { id: "repeatRigidTap",
+    label: "Setting 133 (Repeat Rigid Tap) is on: peck tap by repeating G84/G74 a peck deeper",
+    type: "bool", default: false },
   { id: "positioningTime", label: "Positioning moves of simultaneous toolpaths take (s)",
     type: "number", default: 1, min: 0.05, max: 600 },
   // Not on the hole operations: canned cycles have no contour to smooth.
@@ -89,7 +100,7 @@ const optionOf = (values, id) => values?.[id] ?? DEFAULTS[id];
 
 const CYCLE_CODES = {
   drill: "G81", dwell: "G82", peck: "G83", chip_break: "G73", tap: "G84", tap_left: "G74",
-  bore: "G85",
+  tap_peck: "G84", tap_left_peck: "G74", bore: "G85",
 };
 const SMOOTHNESS = { rough: "P1", medium: "P2", finish: "P3" };
 const COMMENT_LENGTH = 78; // inside the parentheses: 80 characters in all
@@ -382,6 +393,10 @@ export default class HaasClassicMill extends FanucMill {
                        dwell, this.formats.feed.format(this.toUnit(c.feed)), c.pitch].join(" ");
     const hole = { x: i.x, y: i.y };
     const words = this.takePending();
+    if (c.type === "tap_peck" || c.type === "tap_left_peck") {
+      this.peckTap(i, code, words);
+      return;
+    }
     if (signature !== this.activeCycle) {
       this.activeCycle = signature;
       this.motion = code;
@@ -399,6 +414,43 @@ export default class HaasClassicMill extends FanucMill {
     }
     out.block(...words);
     // After the hole the tool sits at the R plane (G99).
+    this.position.z = c.retract;
+    this.axisWords[2].reset();
+    this.axisWords[2].of(this.toUnit(c.retract));
+  }
+
+  /// A peck tap [AP]: G84 (G74) to the first peck's depth, then the same X/Y again for each peck
+  /// down to the bottom, every peck measured from the R plane as the simulation takes it. The
+  /// next hole starts its own cycle block.
+  peckTap(i, code, words) {
+    const c = i.cycle;
+    if (!this.opt("repeatRigidTap")) {
+      error("peck tapping repeats G84/G74 at each hole, which the control does only with Setting " +
+            "133 (Repeat Rigid Tap) on: turn it on, then the post's \"Repeat rigid tap\" " +
+            "option; or choose the rigid tapping cycle for the operation");
+    }
+    const step = c.peck > 0 ? c.peck : c.retract - c.bottom;
+    let reached = c.retract;
+    let first = true;
+    for (let guard = 0; reached > c.bottom + 1e-9 && guard < 100000; ++guard) {
+      const next = Math.max(c.bottom, reached - step);
+      const block = first ? words : [];
+      if (first) {
+        this.motion = code;
+        block.push("G99", code);
+      }
+      this.axes({ x: i.x, y: i.y }, true, block); // X and Y on every peck [AP]
+      block.push("Z" + this.length(next));
+      if (first) {
+        block.push("R" + this.length(c.retract));
+        this.lastFeed = null;
+        block.push(this.feedWord(c.feed));
+      }
+      out.block(...block);
+      reached = next;
+      first = false;
+    }
+    this.activeCycle = null; // the next hole is written in full
     this.position.z = c.retract;
     this.axisWords[2].reset();
     this.axisWords[2].of(this.toUnit(c.retract));

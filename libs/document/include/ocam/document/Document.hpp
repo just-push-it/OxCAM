@@ -192,6 +192,12 @@ public:
     /// nullopt when the model is not loaded.
     std::optional<double> modelRadius(const Uuid& modelId, const Vec3& point,
                                       const Vec3& direction) const;
+    /// How far a model (placement applied) reaches from `point` along the unit `direction`
+    /// (project frame): the largest direction·(v − point) over its mesh, plus the mesh's
+    /// deflection so that it is never short (see ModelReachFn), or nullopt when the model is not
+    /// loaded.
+    std::optional<double> modelReach(const Uuid& modelId, const Vec3& point,
+                                     const Vec3& direction) const;
 
     // -- Setups ---------------------------------------------------------------------------
 
@@ -282,6 +288,9 @@ private:
     std::shared_ptr<ToolpathCache> toolpathCache_;
     struct MeshPoints;
     std::shared_ptr<MeshPoints> meshPoints_; ///< Mesh vertices by sha256 (modelRadius), shared.
+    /// The vertices of a model's mesh in its own frame (made once per file), or null.
+    std::shared_ptr<const std::vector<Vec3>> meshPointsOf(const std::string& sha256,
+                                                          const cad::Model& model) const;
 
     std::map<int, Listener> listeners_;
     int nextListener_ = 1;

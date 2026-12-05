@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -68,6 +69,9 @@ std::map<std::string, cad::Model> importWorkholdingBodies(const WorkholdingPacka
     }
     return out;
 }
+
+/// The chord deflection of the meshes modelRadius and modelReach measure [mm].
+constexpr double kMeshDeflection = 0.01;
 
 /// The vertices of models' meshes in their own frames, made once per file and thread-safe.
 struct Document::MeshPoints {
@@ -781,19 +785,9 @@ std::optional<double> Document::modelRadius(const Uuid& modelId, const Vec3& poi
     if (!entry || !m) {
         return std::nullopt;
     }
-    std::shared_ptr<const std::vector<Vec3>> points;
-    {
-        const std::lock_guard lock(meshPoints_->mutex);
-        points = meshPoints_->bySha[entry->sha256];
-    }
-    if (!points) {
-        // The vertices lie on the surfaces, so a round face's radius is exact.
-        auto made = std::make_shared<std::vector<Vec3>>(cad::tessellate(*m, {0.01, 0.35}).vertices);
-        const std::lock_guard lock(meshPoints_->mutex);
-        meshPoints_->bySha[entry->sha256] = made;
-        points = std::move(made);
-    }
-    if (points->empty()) {
+    // The vertices lie on the surfaces, so a round face's radius is exact.
+    const auto points = meshPointsOf(entry->sha256, *m);
+    if (!points || points->empty()) {
         return std::nullopt;
     }
     // The line in the model's own frame.
@@ -808,6 +802,43 @@ std::optional<double> Document::modelRadius(const Uuid& modelId, const Vec3& poi
     return std::sqrt(r2);
 }
 
+std::optional<double> Document::modelReach(const Uuid& modelId, const Vec3& point,
+                                           const Vec3& direction) const {
+    const ModelEntry* entry = project_.findModel(modelId);
+    const cad::Model* m = model(modelId);
+    if (!entry || !m) {
+        return std::nullopt;
+    }
+    const auto points = meshPointsOf(entry->sha256, *m);
+    if (!points || points->empty()) {
+        return std::nullopt;
+    }
+    const Transform3 toModel = entry->placement.toParent().inverse();
+    const Vec3 p = toModel * point;
+    const Vec3 d = (toModel.linear() * direction).normalized();
+    double reach = -std::numeric_limits<double>::infinity();
+    for (const Vec3& v : *points) {
+        reach = std::max(reach, d.dot(v - p));
+    }
+    // A chord of a round face lies inside it by up to the deflection: never fall short.
+    return reach + kMeshDeflection;
+}
+
+std::shared_ptr<const std::vector<Vec3>> Document::meshPointsOf(const std::string& sha256,
+                                                                const cad::Model& model) const {
+    {
+        const std::lock_guard lock(meshPoints_->mutex);
+        if (const auto found = meshPoints_->bySha.find(sha256); found != meshPoints_->bySha.end()) {
+            return found->second;
+        }
+    }
+    auto made = std::make_shared<const std::vector<Vec3>>(
+        cad::tessellate(model, {kMeshDeflection, 0.35}).vertices);
+    const std::lock_guard lock(meshPoints_->mutex);
+    meshPoints_->bySha[sha256] = made;
+    return made;
+}
+
 std::optional<StockShape> Document::stockShape(const Uuid& setupId) const {
     const Setup* setup = project_.findSetup(setupId);
     if (!setup) {
@@ -818,6 +849,9 @@ std::optional<StockShape> Document::stockShape(const Uuid& setupId) const {
         [this](const Uuid& id, const Mat3& axes) { return modelBounds(id, axes); },
         [this](const Uuid& id, const Vec3& point, const Vec3& direction) {
             return modelRadius(id, point, direction);
+        },
+        [this](const Uuid& id, const Vec3& point, const Vec3& direction) {
+            return modelReach(id, point, direction);
         });
 }
 
