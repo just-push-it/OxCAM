@@ -222,7 +222,7 @@ TEST_CASE("sketch commands", "[document][sketch][commands]") {
                                              {{"id", 13}, {"kind", "fix"}, {"refs", {1}}}})}};
     const Json added = cmd::run(doc, "sketch.add", Json{{"name", "Window"}, {"fields", fields}});
     REQUIRE(doc.project().sketches.size() == 1);
-    const Sketch& s = doc.project().sketches.front();
+    const Sketch s = doc.project().sketches.front(); // a copy: edits replace the project
     CHECK(added.at("id") == s.id.toString());
     // Solved when added, the fixed point where it was drawn.
     CHECK((s.point(1) - Vec2(0.5, 0.0)).norm() < 1e-9);
@@ -274,7 +274,7 @@ TEST_CASE("sketch commands", "[document][sketch][commands]") {
     }
     REQUIRE_FALSE(top.empty());
     (void)cmd::run(doc, "sketch.add", Json{{"face", top}});
-    const Sketch& onFace = doc.project().sketches.front();
+    const Sketch onFace = doc.project().sketches.front();
     CHECK(onFace.name == "Sketch 1");
     CHECK(onFace.faceModel.has_value());
     CHECK(std::abs(onFace.origin.z() - highest) < 1e-6);
