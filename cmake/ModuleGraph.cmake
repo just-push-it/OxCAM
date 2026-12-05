@@ -8,10 +8,12 @@
 # To add an edge, update this file in the same PR and explain why in the PR description.
 
 set(OCAM_MODULES
-    foundation geom2d geom3d cad tooling toolpath strategies machine sim post document view agent)
+    foundation geom2d sketch geom3d cad tooling toolpath strategies machine sim post document view agent)
 
 set(OCAM_ALLOWED_DEPS_foundation "")
 set(OCAM_ALLOWED_DEPS_geom2d     foundation)
+# The boundary sketches' constraint solver (ADR-0011): it knows nothing of documents.
+set(OCAM_ALLOWED_DEPS_sketch     foundation)
 set(OCAM_ALLOWED_DEPS_geom3d     foundation)
 set(OCAM_ALLOWED_DEPS_cad        foundation geom2d geom3d)
 set(OCAM_ALLOWED_DEPS_tooling    foundation geom2d)
