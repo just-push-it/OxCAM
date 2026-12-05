@@ -96,6 +96,10 @@
 //   --keep-workholding-test <prefix>  with --smoke-test of the vise project: a second setup keeps
 //                                   the first's vise, then moves it onto a 4th axis; saves
 //                                   <prefix>_table.png and <prefix>.ocam
+//   --page-width-test <dir>         with --smoke-test: every setup, operation and model page
+//                                   (sections open, every tab) fits the Properties dock at the
+//                                   default window size, no horizontal scroll bar (#85); with
+//                                   a vise, a second setup keeping it too; setup pages saved
 //   --fittings-folder <dir>         use <dir> as the turret block and centre library for this run
 //   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
 //                                   the turret window's station comes round past the last
@@ -1202,6 +1206,88 @@ int keepWorkholdingTestRun(ocam::gui::MainWindow& window, const QString& prefix)
 /// X): the workholding dialog puts the library's chuck on the setup, "Chuck faces" turns it to
 /// face WCS +X, so it grips the bar's end on the A axis and its jaws are named along WCS Y and Z;
 /// OK takes it as one undo step. Saves the dialog to `png` if given. The exit code of the test.
+/// Every page of the project in the Properties dock at the window's default size (#85): each
+/// setup, operation (every tab) and model page, all sections open, fits the dock with no
+/// horizontal scroll bar. When the first setup has workholding, a second setup takes its stock
+/// from it and ticks "Workholding: same as source setup" (a long check box text), and is
+/// checked too. With `dir`, each setup page is saved there as the window (`setup_<n>.png`,
+/// `same_workholding.png`). The exit code of the test.
+int pageWidthTestRun(ocam::gui::MainWindow& window, const QString& dir) {
+    namespace doc = ocam::document;
+    MainWindowProbe probe(window);
+    int failed = 0;
+    // The page is built again a moment after a change or a selection.
+    const auto settle = [] {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 800) {
+            QApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
+    };
+    const auto* dock = window.findChild<QDockWidget*>(QStringLiteral("propertiesDock"));
+    const auto check = [&](const QString& what, const QString& shot) {
+        settle();
+        ocam::gui::PropertyPanel* panel = probe.propertyPanel();
+        const QStringList problems = panel ? PropertyPanelProbe(*panel).widthProblems()
+                                           : QStringList{QStringLiteral("none")};
+        std::printf("%s: %s\n", what.toUtf8().constData(),
+                    problems.isEmpty() ? "fits" : "WIDER THAN THE DOCK");
+        for (const QString& p : problems) {
+            std::printf("  %s\n", p.toUtf8().constData());
+        }
+        failed += problems.isEmpty() ? 0 : 1;
+        if (!dir.isEmpty() && !shot.isEmpty()) {
+            QDir().mkpath(dir);
+            grabWithView(window, *probe.view()).save(QDir(dir).filePath(shot + ".png"));
+        }
+    };
+    std::printf("window %d x %d, Properties dock %d px\n", window.width(), window.height(),
+                dock ? dock->width() : -1);
+    const doc::Project project = probe.document()->project(); // as opened
+    for (std::size_t i = 0; i < project.setups.size(); ++i) {
+        const doc::Setup& setup = project.setups[i];
+        probe.selectSetup(setup.id);
+        check(QStringLiteral("setup '%1'").arg(QString::fromStdString(setup.name)),
+              QStringLiteral("setup_%1").arg(i + 1));
+        for (const doc::Operation& op : setup.operations) {
+            probe.selectOperationById(op.id);
+            check(QStringLiteral("operation '%1'").arg(QString::fromStdString(op.name)), {});
+        }
+    }
+    for (const doc::ModelEntry& model : project.models) {
+        probe.selectModel(model.id);
+        check(QStringLiteral("model '%1'").arg(QString::fromStdString(model.name)), {});
+    }
+    if (!project.setups.empty() && project.setups.front().workholding) {
+        const ocam::Uuid firstId = project.setups.front().id;
+        probe.modify("Second setup", [&](doc::Project& p) {
+            doc::Setup two = *p.findSetup(firstId);
+            two.id = ocam::Uuid::generate();
+            two.name = "Same clamping";
+            two.workholding.reset();
+            two.stock = doc::Stock{};
+            two.stock.kind = doc::StockKind::FromSetup;
+            two.stock.sourceSetup = firstId;
+            two.operations.clear();
+            p.setups.push_back(two);
+        });
+        settle(); // the project tree shows the new setup
+        probe.selectLastSetup();
+        settle();
+        auto* same = window.findChild<QCheckBox*>(QStringLiteral("setupSameWorkholding"));
+        if (same && !same->isChecked()) {
+            same->click(); // as the user does
+        }
+        const bool kept = probe.document()->project().setups.back().stock.workholdingFromSource;
+        std::printf("workholding: same as source setup: %s\n", kept ? "on" : "NOT ON");
+        failed += kept ? 0 : 1;
+        check(QStringLiteral("setup keeping the source's workholding"),
+              QStringLiteral("same_workholding"));
+    }
+    std::printf("page width test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    return failed == 0 ? 0 : 15;
+}
+
 int workholdingAxisTestRun(ocam::gui::MainWindow& window, const QString& png) {
     namespace doc = ocam::document;
     using ocam::Vec3;
@@ -2216,6 +2302,14 @@ int main(int argc, char** argv) {
             "saves <prefix>_table.png and <prefix>.ocam."),
         QStringLiteral("prefix"));
     parser.addOption(keepWorkholdingTest);
+    const QCommandLineOption pageWidthTest(
+        QStringLiteral("page-width-test"),
+        QStringLiteral("With --smoke-test: every page of the project (setups, operations, models; "
+                       "sections open, every tab) fits the Properties dock at the window's "
+                       "default size, with no horizontal scroll bar; with a vise, also a second "
+                       "setup keeping it. Saves the setup pages in <dir>."),
+        QStringLiteral("dir"));
+    parser.addOption(pageWidthTest);
     const QCommandLineOption workholdingJawsTest(
         QStringLiteral("workholding-jaws-test"),
         QStringLiteral("With --workholding-folder <dir> holding chuck.ocamhold's copy: write a "
@@ -4469,6 +4563,10 @@ int main(int argc, char** argv) {
                     if (parser.isSet(keepWorkholdingTest)) {
                         QApplication::exit(
                             keepWorkholdingTestRun(window, parser.value(keepWorkholdingTest)));
+                        return;
+                    }
+                    if (parser.isSet(pageWidthTest)) {
+                        QApplication::exit(pageWidthTestRun(window, parser.value(pageWidthTest)));
                         return;
                     }
                     if (parser.isSet(workholdingAxisTest)) {

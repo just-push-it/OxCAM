@@ -505,6 +505,22 @@ add_test(NAME gui.setup_double_click
             --setup-double-click-test)
 set_tests_properties(gui.setup_double_click PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "setup double-click test: all ok")
+# The Properties dock at the default window size fits every page, with no horizontal scroll bar
+# (#85): a 4th-axis setup with a WCS of an earlier version, and a second setup keeping the vise
+# of the first ("Workholding: same as source setup").
+add_test(NAME gui.page_width_rotary
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-page_width_rotary
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam
+            --page-width-test ${PROJECT_BINARY_DIR}/page-width-rotary)
+set_tests_properties(gui.page_width_rotary PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "page width test: all ok")
+add_test(NAME gui.page_width_vise
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-page_width_vise
+            --workholding-folder ${OCAM_FIXTURE_DIR} --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/vise_project.ocam
+            --page-width-test ${PROJECT_BINARY_DIR}/page-width-vise)
+set_tests_properties(gui.page_width_vise PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "page width test: all ok")
 # A setup keeping its source's vise (DL-0101), then on a 4th axis's faceplate.
 add_test(NAME gui.keep_workholding
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:oxcam-gui-test>

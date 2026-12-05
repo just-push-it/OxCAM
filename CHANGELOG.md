@@ -4,6 +4,14 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
+## Unreleased
+
+### Fixes
+
+- The Properties pages fit the dock at the default window size, with no horizontal scroll bar
+  (#85): a long check box text (**Workholding: same as source setup**) wraps, number fields shrink
+  to the value they show, and a list showing a name cut short has the whole name in its tooltip
+
 ## 0.3.0
 
 ### UX Improvements
