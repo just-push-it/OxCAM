@@ -257,6 +257,7 @@ void Document::modify(const std::string& label, const std::function<void(Project
     keepLinkedWorkholdings(next, &project_);
     keepStockAxes(next, &project_);
     keepWcsOrigins(next);
+    keepPlacementsInPlace(project_, next);
     if (next == project_) {
         return;
     }

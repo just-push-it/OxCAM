@@ -49,6 +49,15 @@ void setStockOrientation(Setup& setup, const WcsOrientation& orientation);
 ///   and its workholding stay as they are on the machine.
 void keepStockAxes(Project& project, const Project* before = nullptr);
 
+/// Keeps the work on the machine through a change of the WCS (issue #70), with `before` the
+/// project as it was and `next` with its WCS origins kept (Document::modify): a mill setup placed
+/// by its WCS origin (MountPoint::WcsOrigin, or Picked without a point), whose placement and stock
+/// axes the change left as they were and whose WCS settings (axes, orientation, Origin from, a
+/// typed origin) it changed, is placed by the point where the origin was (MountPoint::Picked), so
+/// the work does not move. An origin that only followed the stock or the workholding carries the
+/// work with it, as before.
+void keepPlacementsInPlace(const Project& before, Project& next);
+
 /// The direction a face or edge of the part or a fixture model gives an axis, project frame:
 /// a flat face's outward normal, a round face's or a circular edge's axis, a straight edge's
 /// direction. Throws Error(InvalidArgument) for other faces and edges, vertices, or a model

@@ -205,6 +205,36 @@ void keepStockAxes(Project& project, const Project* before) {
     }
 }
 
+void keepPlacementsInPlace(const Project& before, Project& next) {
+    for (Setup& s : next.setups) {
+        const Setup* was = before.findSetup(s.id);
+        if (!was || !s.placement || s.placement != was->placement) {
+            continue; // none, new, or placed by this change
+        }
+        SetupPlacement& p = *s.placement;
+        if (p.workPoint ||
+            (p.mountPoint != MountPoint::WcsOrigin && p.mountPoint != MountPoint::Picked)) {
+            continue; // a point of the work: it does not hang on the WCS
+        }
+        const machine::Machine* machine = findMachineFor(next, s);
+        if (machine && machine->isLathe()) {
+            continue; // the WCS Z is the spindle axis: a new one chucks the part again
+        }
+        if (!stockAxesOf(*was).isApprox(stockAxesOf(s), 1e-12)) {
+            continue; // the stock turned on the part: keepStockAxes keeps it on the machine
+        }
+        const bool wcsSet = (axesOf(was->wcs) - axesOf(s.wcs)).norm() > 1e-12 ||
+                            was->orientation != s.orientation || was->originFrom != s.originFrom ||
+                            (!s.originFrom && (was->wcs.origin - s.wcs.origin).norm() > 1e-12);
+        if (!wcsSet || (was->wcs.origin - s.wcs.origin).norm() <= 1e-9) {
+            continue; // the origin followed the work, or did not move
+        }
+        p.mountPoint = MountPoint::Picked;
+        p.workPoint = was->wcs.origin;
+        p.workPointOn = "where the WCS origin was";
+    }
+}
+
 Vec3 axisOfShape(const Document& doc, const ShapeRef& shape) {
     const auto [model, index] = resolve(doc, shape);
     const ModelEntry* entry = doc.project().findModel(shape.modelId);

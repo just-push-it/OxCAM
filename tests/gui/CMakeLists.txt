@@ -610,6 +610,15 @@ add_test(NAME gui.keep_workholding
             -DSETTINGS=${PROJECT_BINARY_DIR}/test-settings-keep_workholding
             -P ${CMAKE_CURRENT_SOURCE_DIR}/KeepWorkholdingTest.cmake)
 set_tests_properties(gui.keep_workholding PROPERTIES LABELS gui TIMEOUT 300)
+# A WCS turned by a pick on the part leaves the vise, the stock and the work placed on the machine
+# by the WCS origin where they are (#70, DL-0103): the window before and after the turn.
+add_test(NAME gui.wcs_turn_keeps_vise
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-wcs_turn_keeps_vise
+            --workholding-folder ${OCAM_FIXTURE_DIR}
+            --smoke-test ${OCAM_FIXTURE_DIR}/vise_project.ocam --select-setup
+            --wcs-turn-test ${PROJECT_BINARY_DIR}/wcs_turn)
+set_tests_properties(gui.wcs_turn_keeps_vise PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "wcs turn test: all ok")
 add_test(NAME gui.workholding_jaws
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:oxcam-gui-test>
             -DFIXTURES=${OCAM_FIXTURE_DIR} -DOUT=${PROJECT_BINARY_DIR}/workholding-jaws

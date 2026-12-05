@@ -33,6 +33,7 @@ ocam_add_test(document
         SmoothStockBench.cpp
         TransferTest.cpp
         TurningBench.cpp
+        WcsChangeTest.cpp
         WcsTest.cpp
         WorkholdingLinkTest.cpp
         WorkholdingTest.cpp

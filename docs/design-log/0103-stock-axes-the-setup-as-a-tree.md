@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/document (`StockAxes`, `Setup::stockAxes`, `stockAxesOf`, `keepStockAxes`,
-  `setStockOrientation`, `setOrientation`, `workBox`, `workBoxPoint`, `resolveStock`,
+  `setStockOrientation`, `setOrientation`, `keepPlacementsInPlace`, `workBox`, `workBoxPoint`, `resolveStock`,
   `posedAroundStock`, `withPlacedWorkholding`, `workUp`), apps/opencam-gui (setup page: Stock
   axes, WCS axes; workholding dialog; placement panel)
 - **Patent gate:** low (citation only). Composition of rigid frames.
@@ -68,6 +68,17 @@ the stock unless it has picks of its own.
   For new axes `S'` the rotation becomes `R' = R S S'^T`, so `R' S' = R S`: the stock and what
   holds it stay as they are on the machine and the part turns inside them.
 
+**A placement by the WCS origin** (issue #70). `MountPoint::WcsOrigin`, and a picked placement
+without a point, put the WCS origin on the machine, so a new origin would move the work. When a
+change sets the WCS (its axes, orientation, Origin from or a typed origin) and the origin moves,
+while the placement and the stock axes stay as they were, `keepPlacementsInPlace` (run by
+`Document::modify` after the origins are kept) places the setup by the point where the origin was
+(`MountPoint::Picked`, "where the WCS origin was"): the work stays on the machine. An origin that
+only follows the stock or the workholding (a resized stock, a moved vise) still carries the work
+with it, as it was placed by it. The setup page's edits go through the commands
+(`commands::applyChange`, ADR-0010), whose expected result keeps the placement the same way.
+Lathes are left as they are: their WCS Z is the spindle axis.
+
 **Files of earlier versions.** A setup without `stock_axes` had its stock along its WCS. When a
 project is read, and on any change, a mill setup without them gets the WCS axes it has (as they
 were before the change), so nothing moves; its WCS orientation, picks and flips stay as they are,
@@ -113,6 +124,26 @@ of the stock's -X end, the origin on the stock's box with an offset.
   the chuck with it, and the stock's axes and the chuck's orientation on the machine are as
   before; a WCS set by picks stays on the part.
 
+`tests/unit/document/WcsChangeTest.cpp` (tag `[wcs-change]`, issue #70), on block_pocket in the
+test vise (`vise_project.ocam`), checking after each change that every stock corner (a bar's ends
+and diameter), every vise body and the project's place on the machine are where they were, and
+that the stock and workholding values are as they were: a pick turning X onto Y, a flip, Z down, Z
+from a side, a tilt at no square angle, a change of mode and Default again; typed axes; a new
+origin. For box stock sized from the part and fixed with Min, Centre and Max sides; cylinder and
+hex stock, sized and fixed; a vise on a 4th axis (up along X), also with Z along that axis; a
+second setup keeping the first's vise (DL-0101). A placement by the WCS origin, by the origin as
+a picked placement without a point, by a stock box point and by the workholding's mount: through
+every turn, a new Origin from and a typed origin, the work stays on the machine, and a placement
+by the origin is now by the point where it was; a resized stock still carries it. The same turns
+through the commands, as the setup page commits them.
+
+The GUI check `--wcs-turn-test` (`tests/gui`, ctest `gui.wcs_turn_keeps_vise`) places the vise
+project's setup by its WCS origin, chooses the WCS axes "X and Z from picks", picks X on the
+block's top edge along Y in the top view, and checks the WCS turned a quarter and its origin
+moved, the vise's values, bodies and the stock are as they were, the work is where it was on the
+machine and placed by the point where the origin was; it saves the window in the isometric view
+before and after.
+
 `tests/unit/document/WcsTest.cpp`: X of the WCS from an edge of the vise turns the WCS and leaves
 the vise's rotation and its parts as they were; Z along the jaws, refused before, tilts the WCS
 and moves neither the stock nor the vise.
@@ -122,10 +153,10 @@ chuck; a second setup's own vise): they now turn the stock axes with it.
 
 ## Known limitations
 
-- **Mounting by the WCS origin follows the WCS.** A placement whose mounting point is the WCS
-  origin puts that point on the machine, by definition; a turn of the WCS that moves the origin (a
-  box point along axes that are not the old ones permuted) moves the work. The other mounting
-  points do not depend on the WCS.
+- **Mounting by the WCS origin becomes mounting by a point.** A change of the WCS that moves the
+  origin of a setup placed by it changes the placement to the point where the origin was, so the
+  page then shows a picked point, not the WCS origin. A change that turns the stock axes in the
+  same edit is left to `keepStockAxes`.
 - **A default placement is not turned back.** A setup without a placement of its own sits with
   the project axes along the machine's; turning its stock axes turns the stock and workholding on
   the machine. Placing the setup (Place on machine) fixes them there.
