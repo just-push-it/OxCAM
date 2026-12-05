@@ -232,6 +232,46 @@ std::vector<ParamDef> smoothingParams() {
              "smoothing", {"on"})};
 }
 
+/// The machining boundary of a 3D operation (DL-0103), on the Geometry tab: the selected faces
+/// by default where they already contained the tool (finishing), else none.
+std::vector<ParamDef> boundaryParams(std::string defaultKind) {
+    const std::string key(kBoundaryKey);
+    const std::vector<std::string> set{"faces", "silhouette", "box"};
+    return {
+        on(ParamPlace::Geometry,
+           choice(key, "Machining boundary",
+                  {{"none", "None"},
+                   {"faces", "Selected faces"},
+                   {"silhouette", "Part silhouette"},
+                   {"box", "Part bounding box"}},
+                  std::move(defaultKind),
+                  "Where the tool may go, seen along the tool axis. None: everywhere. Selected "
+                  "faces: their outline (none selected: everywhere). Part silhouette: the part's "
+                  "outline. Part bounding box: the rectangle around the part")),
+        on(ParamPlace::Geometry,
+           when(choice(std::string(kBoundarySideKey), "Machine",
+                       {{"inside", "Inside the boundary"}, {"outside", "Outside the boundary"}},
+                       "inside",
+                       "Inside: the tool stays within the boundary. Outside: it keeps out of the "
+                       "boundary, and goes everywhere else"),
+                key, set)),
+        on(ParamPlace::Geometry,
+           when(choice(std::string(kBoundaryToolKey), "Tool containment",
+                       {{"inside", "Tool inside"},
+                        {"center", "Tool centre on the boundary"},
+                        {"outside", "Tool outside"}},
+                       "outside",
+                       "Where the tool stands to the boundary: wholly on the machined side of it, "
+                       "its centre on it, or its edge just past it, so it reaches all of the "
+                       "boundary"),
+                key, set)),
+        on(ParamPlace::Geometry,
+           when(length(std::string(kBoundaryOffsetKey), "Boundary offset", 0.0, -1000.0, 1000.0,
+                       "Moves the boundary out (positive) or in (negative) before the tool "
+                       "containment"),
+                key, set))};
+}
+
 /// Rest machining from the setup's simulated in-process stock.
 std::vector<ParamDef> restParams(std::string what) {
     return {
@@ -1205,9 +1245,13 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
         const auto at = s.params.begin() + (s.id == "bore" ? 1 : 0);
         s.params.insert(s.params.insert(at, std::move(heldC)), std::move(axes));
     }
-    for (const char* id :
-         {"parallel3d", "waterline3d", "contour3d", "flat3d", "pencil3d", "steep_shallow3d"}) {
-        find(id).geometry = GeometryUse::Containment;
+    for (const char* id : {"zlevel_rough", "parallel3d", "waterline3d", "contour3d", "flat3d",
+                           "pencil3d", "steep_shallow3d"}) {
+        StrategyInfo& s = find(id);
+        s.geometry = GeometryUse::Containment;
+        // Finishing contained the tool to the selected faces before it had a boundary.
+        auto boundary = boundaryParams(s.id == "zlevel_rough" ? "none" : "faces");
+        s.params.insert(s.params.end(), boundary.begin(), boundary.end());
     }
     // Rest machining of contour, pencil and steep and shallow finishing (parallel finishing has
     // the same group inline).
@@ -1338,6 +1382,16 @@ const ParamDef* StrategyInfo::find(std::string_view key) const {
         }
     }
     return nullptr;
+}
+
+bool selectsGeometry(const StrategyInfo& info, const Json& values) {
+    if (info.geometry == GeometryUse::None) {
+        return false;
+    }
+    if (info.geometry != GeometryUse::Containment) {
+        return true;
+    }
+    return ParamReader(info, values).choice(kBoundaryKey) == "faces";
 }
 
 bool StrategyInfo::applies(const ParamDef& def, const Json& values) const {

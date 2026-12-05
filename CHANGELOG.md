@@ -20,6 +20,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   operation's frame is the setup's WCS turned, at its origin. Heights measured from "WCS zero" on
   such an operation, and a work offset of its own, move by the old origin, so their toolpaths
   change. Check those operations' heights
+- Flat area finishing on selected faces enters from the side only within the tool's reach of
+  them
 
 ### Fixes
 
@@ -36,6 +38,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
+  tab: the selected faces, the part's silhouette or the part's bounding box, machined inside or
+  outside, with the tool inside, centred on or outside the boundary and an offset. Finishing keeps
+  its selected faces as before
 - A multi-axis or wrapped (4th-axis) toolpath that comes too close to the workholding or fixtures
   is generated and shown instead of refused. The operation shows a warning where it is only closer
   than the setup's fixture clearance, and an error where it touches or cuts into them; its page

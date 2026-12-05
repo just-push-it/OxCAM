@@ -312,6 +312,8 @@ std::string_view placeName(strategies::ParamPlace place) {
         return "cutting";
     case strategies::ParamPlace::Heights:
         return "heights";
+    case strategies::ParamPlace::Geometry:
+        return "geometry";
     }
     return "settings";
 }

@@ -155,8 +155,9 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // hex bar stock sized from the part measures the part's reach towards each flat, not its rotated
 // bounding box (smaller for round and hex parts), and the Haas mill post takes peck tapping; 38:
 // an operation's orientation turns the setup's WCS about its origin, an older file's orientation
-// origin dropped (#90)
-inline constexpr int kToolpathRevision = 38;
+// origin dropped (#90); 39: flat area finishing on selected faces enters from the side only within
+// the tool's reach of them (the machining boundary, DL-0103)
+inline constexpr int kToolpathRevision = 39;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

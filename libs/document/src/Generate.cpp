@@ -239,12 +239,40 @@ cad::FaceOutline selectedFaces(const Document& doc, const Setup& setup, const Op
     return combined;
 }
 
+/// A mesh seen from above: the union of its triangles' projections, hairline gaps closed. Only
+/// the triangles facing up with `upOnly` (all a closed solid needs for its outline).
+geom2d::Regions planView(const geom3d::Mesh& mesh, double tol, bool upOnly) {
+    geom2d::Regions pieces;
+    for (std::size_t t = 0; t < mesh.triangles.size(); ++t) {
+        if (upOnly && mesh.triangleNormal(t).z() <= 1e-9) {
+            continue;
+        }
+        const auto& tri = mesh.triangles[t];
+        std::vector<Vec2> pts{mesh.vertices[tri[0]].head<2>(), mesh.vertices[tri[1]].head<2>(),
+                              mesh.vertices[tri[2]].head<2>()};
+        geom2d::Polyline outline = geom2d::Polyline::fromPoints(pts, true);
+        const double area = outline.signedArea();
+        if (std::abs(area) < 1e-10) {
+            continue;
+        }
+        if (area < 0.0) {
+            outline.reverse();
+        }
+        pieces.push_back({std::move(outline), {}});
+    }
+    const geom2d::ClipOptions clip{tol};
+    const double close = std::max(10.0 * tol, 0.01);
+    return geom2d::offset(geom2d::offset(geom2d::unite(pieces, {}, clip), close, clip), -close,
+                          clip);
+}
+
 /// The selected faces of a 3D finishing operation, in the WCS: their triangles and the plan
 /// view they cover. Empty when nothing is selected.
 struct SelectedSurface {
     geom3d::Mesh mesh;
     geom2d::Regions plan;
 };
+
 SelectedSurface selectedSurface(const Document& doc, const Setup& setup, const Operation& op,
                                 double tol) {
     SelectedSurface out;
@@ -265,28 +293,73 @@ SelectedSurface selectedSurface(const Document& doc, const Setup& setup, const O
         mesh.transform(modelToWcs(*entry, setup));
         out.mesh.append(mesh);
     }
-    // The plan view: the union of the triangles' projections, hairline gaps closed.
-    geom2d::Regions pieces;
-    for (std::size_t t = 0; t < out.mesh.triangles.size(); ++t) {
-        const auto& tri = out.mesh.triangles[t];
-        std::vector<Vec2> pts{out.mesh.vertices[tri[0]].head<2>(),
-                              out.mesh.vertices[tri[1]].head<2>(),
-                              out.mesh.vertices[tri[2]].head<2>()};
-        geom2d::Polyline outline = geom2d::Polyline::fromPoints(pts, true);
-        const double area = outline.signedArea();
-        if (std::abs(area) < 1e-10) {
-            continue;
+    out.plan = planView(out.mesh, tol, false);
+    return out;
+}
+
+/// The machining boundary of a 3D operation (DL-0103), in the operation's frame: where the tool
+/// centre may go. None (`centres` unset) means everywhere.
+struct MachiningBoundary {
+    std::optional<geom2d::Regions> centres;
+    std::string kind; ///< The parameter's value ("none", "faces", ...).
+    /// The selected faces, while the boundary is theirs (their heights bound finishing).
+    SelectedSurface surface;
+};
+
+/// The machining boundary of `op` from its parameters, for a tool of radius `r` over `part` (in
+/// the operation's frame). `extent` is everywhere the strategy goes without a boundary, which
+/// an outside boundary is cut out of.
+MachiningBoundary machiningBoundary(const Document& doc, const Setup& setup, const Operation& op,
+                                    const strategies::ParamReader& reader, const geom3d::Mesh& part,
+                                    double r, const geom2d::Aabb2& extent, double tol) {
+    MachiningBoundary out;
+    out.kind = reader.choice(strategies::kBoundaryKey);
+    geom2d::Regions shape;
+    if (out.kind == "none") {
+        return out;
+    }
+    if (out.kind == "faces") {
+        if (op.geometry.empty()) {
+            return out; // no faces: everywhere, as before boundaries
         }
-        if (area < 0.0) {
-            outline.reverse();
+        out.surface = selectedSurface(doc, setup, op, tol);
+        shape = out.surface.plan;
+    } else if (out.kind == "silhouette") {
+        // The part's outline along the tool axis: the holes through it are inside it.
+        for (geom2d::Region& piece : planView(part, tol, true)) {
+            shape.push_back({std::move(piece.outer), {}});
         }
-        pieces.push_back({std::move(outline), {}});
+        shape = geom2d::unite(shape, {}, {tol});
+    } else {
+        const geom3d::Aabb3 b = part.bounds();
+        shape = {{geom2d::Polyline::rectangle(b.min.head<2>(), b.max.head<2>()), {}}};
+    }
+    // The tool's edge just past the boundary takes a little more than its radius, so all of the
+    // boundary is reached (the selected faces' containment before boundaries had it).
+    const std::string tool = reader.choice(strategies::kBoundaryToolKey);
+    double grow = reader.number(strategies::kBoundaryOffsetKey);
+    if (tool == "inside") {
+        grow -= r;
+    } else if (tool == "outside") {
+        grow += r + std::max(0.05, 0.05 * r);
     }
     const geom2d::ClipOptions clip{tol};
-    const double close = std::max(10.0 * tol, 0.01);
-    out.plan =
-        geom2d::offset(geom2d::offset(geom2d::unite(pieces, {}, clip), close, clip), -close, clip);
+    geom2d::Regions centres = grow == 0.0 ? shape : geom2d::offset(shape, grow, clip);
+    if (reader.choice(strategies::kBoundarySideKey) == "outside") {
+        centres = geom2d::subtract({{geom2d::Polyline::rectangle(extent.min, extent.max), {}}},
+                                   centres, clip);
+    }
+    out.centres = std::move(centres);
     return out;
+}
+
+/// The warning of a 3D operation whose boundary leaves nothing to machine.
+std::string emptyBoundaryWarning(const MachiningBoundary& boundary, bool rest) {
+    if (rest) {
+        return "no remaining stock to finish";
+    }
+    return boundary.kind == "faces" ? "the selected faces leave nothing to finish"
+                                    : "the machining boundary leaves nothing to machine";
 }
 
 /// The feed height: where the tool rapids straight down from above it into the operation's top
@@ -2661,7 +2734,37 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         const Context cutCtx{ctx.tool, ctx.feeds, ctx.heights,  ctx.chordTolerance,
                              cancel,   cutRange,  ctx.rapidRate};
         const double r = tool->mill.diameter / 2.0;
+        const geom2d::ClipOptions clip{ctx.chordTolerance};
+        // Everywhere the strategy goes without a boundary, which an outside boundary is cut out
+        // of: around the stock for roughing, around the part for finishing.
+        geom2d::Aabb2 extent;
+        extent.extend(pb.min.head<2>());
+        extent.extend(pb.max.head<2>());
         if (op.type == "zlevel_rough") {
+            for (const geom2d::Region& piece : stock.outline) {
+                extent.extend(piece.bounds());
+            }
+        }
+        const double around = op.type == "zlevel_rough" ? 4.0 * r + 10.0 : r + 0.1 * r + 1.0;
+        extent.min -= Vec2::Constant(around);
+        extent.max += Vec2::Constant(around);
+        const MachiningBoundary limit =
+            machiningBoundary(doc, setup, op, reader, part, r, extent, ctx.chordTolerance);
+        const bool onFaces = !limit.surface.mesh.isEmpty();
+        // Rest: where the in-process stock stands above the part, reached by the tool.
+        const auto remaining = [&](double reach) {
+            const double minThickness = reader.number("rest_min_thickness");
+            const sim::Comparison cmp = sim::compareToPart(restStock->stock, part, {minThickness});
+            return geom2d::offset(sim::excessRegions(restStock->stock, cmp, minThickness), reach,
+                                  clip);
+        };
+        // (Selected faces whose plan view is empty, walls say, leave each finishing strategy to
+        // its own way, as before boundaries: waterline finishing then goes everywhere.)
+        if (limit.centres && limit.centres->empty() &&
+            (limit.kind != "faces" || op.type == "zlevel_rough")) {
+            tp = strategies::beginToolpath(cutCtx, op.type, pb.center().head<2>());
+            tp.warnings.push_back(emptyBoundaryWarning(limit, false));
+        } else if (op.type == "zlevel_rough") {
             strategies::ZLevelRoughParams zp =
                 strategies::zLevelRoughParams(op.parameters, *tool, preset);
             if (restStock) {
@@ -2675,6 +2778,9 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 // allowance, not rest: traced, it had the small tool run every wall again.
                 zp.materialSlack = st->grid(2).spacing() + 0.225;
             }
+            if (limit.centres) {
+                zp.boundary = *limit.centres;
+            }
             const double bottom = hv.bottom.value_or(std::max(stock.bottom, pb.min.z()));
             tp = strategies::zLevelRough(part, stock.outline, hv.top.value_or(stock.top), bottom,
                                          zp, cutCtx);
@@ -2683,26 +2789,15 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 strategies::parallelParams(op.parameters, *tool, preset);
             if (restStock) {
                 // 3D rest: only where the in-process stock stands above the part.
-                const double minThickness = reader.number("rest_min_thickness");
-                const sim::Comparison cmp =
-                    sim::compareToPart(restStock->stock, part, {minThickness});
-                const geom2d::Regions remaining =
-                    sim::excessRegions(restStock->stock, cmp, minThickness);
-                pp.boundary =
-                    geom2d::offset(remaining, r + std::max(0.1, 0.25 * r), {ctx.chordTolerance});
+                pp.boundary = remaining(r + std::max(0.1, 0.25 * r));
             }
-            if (!op.geometry.empty()) {
-                // Contained to the selected faces: tool centres whose tool reaches them.
-                const SelectedSurface surface = selectedSurface(doc, setup, op, ctx.chordTolerance);
-                const geom2d::Regions reach = geom2d::offset(
-                    surface.plan, r + std::max(0.05, 0.05 * r), {ctx.chordTolerance});
+            if (limit.centres) {
                 pp.boundary =
-                    rest ? geom2d::intersect(pp.boundary, reach, {ctx.chordTolerance}) : reach;
+                    rest ? geom2d::intersect(pp.boundary, *limit.centres, clip) : *limit.centres;
             }
-            if ((rest || !op.geometry.empty()) && pp.boundary.empty()) {
+            if ((rest || limit.centres) && pp.boundary.empty()) {
                 tp = strategies::beginToolpath(cutCtx, "parallel3d", pb.center().head<2>());
-                tp.warnings.push_back(rest ? "no remaining stock to finish"
-                                           : "the selected faces leave nothing to finish");
+                tp.warnings.push_back(emptyBoundaryWarning(limit, rest));
             } else {
                 entryTop = pb.max.z();
                 tp = strategies::parallelFinish(part, pb.min.z(), pp, cutCtx);
@@ -2711,40 +2806,33 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             strategies::FlatFinishParams fp =
                 strategies::flatFinishParams(op.parameters, *tool, preset);
             fp.stockOutline = stock.outline;
-            if (!op.geometry.empty()) {
-                fp.only = selectedSurface(doc, setup, op, ctx.chordTolerance).plan;
+            if (onFaces) {
+                fp.only = limit.surface.plan;
+            }
+            if (limit.centres) {
+                fp.boundary = *limit.centres;
             }
             tp = strategies::flatFinish(part, hv.top.value_or(pb.max.z()),
                                         hv.bottom.value_or(pb.min.z()), fp, cutCtx);
         } else if (op.type == "pencil3d" || op.type == "steep_shallow3d") {
-            // Contained to the selected faces (steep and shallow by default over their heights
-            // only) and, with rest machining, to where the in-process stock stands above the part.
+            // Contained to the machining boundary (steep and shallow by default over the
+            // selected faces' heights only) and, with rest machining, to where the in-process
+            // stock stands above the part.
             double top = pb.max.z();
             double bottom = pb.min.z();
-            std::optional<geom2d::Regions> boundary;
-            const geom2d::ClipOptions clip{ctx.chordTolerance};
-            if (!op.geometry.empty()) {
-                const SelectedSurface surface = selectedSurface(doc, setup, op, ctx.chordTolerance);
-                boundary = geom2d::offset(surface.plan, r + std::max(0.05, 0.05 * r), clip);
-                if (!surface.mesh.isEmpty()) {
-                    top = surface.mesh.bounds().max.z();
-                    bottom = surface.mesh.bounds().min.z();
-                }
+            std::optional<geom2d::Regions> boundary = limit.centres;
+            if (onFaces) {
+                top = limit.surface.mesh.bounds().max.z();
+                bottom = limit.surface.mesh.bounds().min.z();
             }
             if (restStock) {
-                const double minThickness = reader.number("rest_min_thickness");
-                const sim::Comparison cmp =
-                    sim::compareToPart(restStock->stock, part, {minThickness});
-                const geom2d::Regions remaining =
-                    geom2d::offset(sim::excessRegions(restStock->stock, cmp, minThickness),
-                                   r + std::max(0.1, 0.25 * r), clip);
-                boundary = boundary ? geom2d::intersect(*boundary, remaining, clip) : remaining;
+                const geom2d::Regions rest3d = remaining(r + std::max(0.1, 0.25 * r));
+                boundary = boundary ? geom2d::intersect(*boundary, rest3d, clip) : rest3d;
             }
             entryTop = pb.max.z();
             if (boundary && boundary->empty()) {
                 tp = strategies::beginToolpath(cutCtx, op.type, pb.center().head<2>());
-                tp.warnings.push_back(rest ? "no remaining stock to finish"
-                                           : "the selected faces leave nothing to finish");
+                tp.warnings.push_back(emptyBoundaryWarning(limit, rest));
             } else if (op.type == "pencil3d") {
                 strategies::PencilParams pp =
                     strategies::pencilParams(op.parameters, *tool, preset);
@@ -2766,33 +2854,22 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             strategies::ContourFinishParams cp = strategies::contourFinishParams(op.parameters);
             double top = pb.max.z();
             double bottom = pb.min.z();
-            std::optional<geom2d::Regions> boundary;
-            const geom2d::ClipOptions clip{ctx.chordTolerance};
-            if (!op.geometry.empty()) {
+            std::optional<geom2d::Regions> boundary = limit.centres;
+            if (onFaces) {
                 // Contained to the selected faces, and by default over their heights only.
-                const SelectedSurface surface = selectedSurface(doc, setup, op, ctx.chordTolerance);
-                boundary = geom2d::offset(surface.plan, r + std::max(0.05, 0.05 * r), clip);
-                if (!surface.mesh.isEmpty()) {
-                    top = surface.mesh.bounds().max.z();
-                    bottom = surface.mesh.bounds().min.z();
-                }
+                top = limit.surface.mesh.bounds().max.z();
+                bottom = limit.surface.mesh.bounds().min.z();
             }
             if (restStock) {
                 // Rest: only where the in-process stock stands above the part.
-                const double minThickness = reader.number("rest_min_thickness");
-                const sim::Comparison cmp =
-                    sim::compareToPart(restStock->stock, part, {minThickness});
-                const geom2d::Regions remaining =
-                    geom2d::offset(sim::excessRegions(restStock->stock, cmp, minThickness),
-                                   r + std::max(0.1, 0.25 * r), clip);
-                boundary = boundary ? geom2d::intersect(*boundary, remaining, clip) : remaining;
+                const geom2d::Regions rest3d = remaining(r + std::max(0.1, 0.25 * r));
+                boundary = boundary ? geom2d::intersect(*boundary, rest3d, clip) : rest3d;
             }
             cp.topZ = hv.top.value_or(top);
             cp.bottomZ = hv.bottom.value_or(bottom);
             if (boundary && boundary->empty()) {
                 tp = strategies::beginToolpath(cutCtx, "contour3d", pb.center().head<2>());
-                tp.warnings.push_back(rest ? "no remaining stock to finish"
-                                           : "the selected faces leave nothing to finish");
+                tp.warnings.push_back(emptyBoundaryWarning(limit, rest));
             } else {
                 if (boundary) {
                     cp.boundary = *boundary;
@@ -2803,14 +2880,12 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             strategies::WaterlineParams wp = strategies::waterlineParams(op.parameters, preset);
             wp.topZ = hv.top.value_or(pb.max.z());
             wp.bottomZ = hv.bottom.value_or(pb.min.z());
-            if (!op.geometry.empty()) {
-                const SelectedSurface surface = selectedSurface(doc, setup, op, ctx.chordTolerance);
-                wp.boundary = geom2d::offset(surface.plan, r + std::max(0.05, 0.05 * r),
-                                             {ctx.chordTolerance});
-                if (!surface.mesh.isEmpty()) {
-                    wp.topZ = hv.top.value_or(surface.mesh.bounds().max.z());
-                    wp.bottomZ = hv.bottom.value_or(surface.mesh.bounds().min.z());
-                }
+            if (limit.centres) {
+                wp.boundary = *limit.centres;
+            }
+            if (onFaces) {
+                wp.topZ = hv.top.value_or(limit.surface.mesh.bounds().max.z());
+                wp.bottomZ = hv.bottom.value_or(limit.surface.mesh.bounds().min.z());
             }
             tp = strategies::waterline(part, wp, cutCtx);
         }
