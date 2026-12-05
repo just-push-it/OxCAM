@@ -6,6 +6,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Fixes
+
+- A tapping operation's **Feed** on the Cutting tab shows the feed its cycle posts, with what it
+  comes from, e.g. **477 mm/min (1.5 mm pitch × 318 rpm)**, and follows the spindle speed, the
+  preset and the tool. Without a thread pitch or a spindle speed it says which is missing and
+  where to set it (was the fixed text "Thread pitch × spindle speed", #87)
+
 ### UX Improvements
 
 - A mill setup is a chain, **part in stock, stock in workholding, workholding on the machine**,
