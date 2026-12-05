@@ -15,6 +15,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- The Properties pages fit the dock at the default window size, with no horizontal scroll bar
+  (#85): a long check box text (**Workholding: same as source setup**) wraps, number fields shrink
+  to the value they show, and a list showing a name cut short has the whole name in its tooltip
 - The project tree and the tool library window list tools by number, then name, as a machine's
   tool table does, not in the order they were added. A click on a column header of the tool
   library's list sorts it by that column (#86)
@@ -54,6 +57,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   flipped X no longer flips the part in its stock or moves the chuck, and the origin stays at the
   same point. Setups of earlier projects keep everything where it is. The setup page lists Stock,
   Workholding, then WCS
+- Every height's list offers **Picked face / edge…**, last: choosing it measures the height from
+  the selected face or edge, or waits for one to be picked in the view, as the **Pick** button
+  does. Esc puts the list back as it was (#89)
 
 ## 0.3.0
 

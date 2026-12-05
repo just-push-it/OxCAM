@@ -43,16 +43,20 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QStandardItemModel>
+#include <QStyleOptionComboBox>
 #include <QTabWidget>
 #include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <limits>
 #include <memory>
@@ -61,6 +65,57 @@
 
 namespace ocam::gui {
 namespace {
+
+/// The text of a check box too long for one line, beside the box: it wraps (a check box's own
+/// text never does, and its whole width widened the page), and a click on it ticks the box as
+/// a click on the box's own text does. It follows the box's enabled state.
+class CheckBoxText : public QLabel {
+public:
+    CheckBoxText(QCheckBox* box, const QString& text) : QLabel(text), box_(box) {
+        setTextFormat(Qt::PlainText);
+        setWordWrap(true);
+        setToolTip(box->toolTip());
+        setEnabled(box->isEnabled());
+        box->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == box_ && event->type() == QEvent::EnabledChange) {
+            setEnabled(box_->isEnabled());
+        }
+        return QLabel::eventFilter(watched, event);
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        if (event->button() == Qt::LeftButton && box_ && box_->isEnabled() &&
+            rect().contains(event->position().toPoint())) {
+            box_->setFocus(Qt::MouseFocusReason);
+            box_->click();
+            return;
+        }
+        QLabel::mouseReleaseEvent(event);
+    }
+
+private:
+    QPointer<QCheckBox> box_;
+};
+
+/// Whether a combo box shows its current entry cut short (elided): the box is narrower than it.
+bool comboElided(const QComboBox* combo) {
+    QStyleOptionComboBox option;
+    option.initFrom(combo);
+    option.editable = combo->isEditable();
+    option.currentText = combo->currentText();
+    option.currentIcon = combo->itemIcon(combo->currentIndex());
+    option.iconSize = combo->iconSize();
+    const QRect field = combo->style()->subControlRect(QStyle::CC_ComboBox, &option,
+                                                       QStyle::SC_ComboBoxEditField, combo);
+    int needed = combo->fontMetrics().horizontalAdvance(combo->currentText());
+    if (!option.currentIcon.isNull()) {
+        needed += combo->iconSize().width() + 4;
+    }
+    return needed > field.width();
+}
 
 /// Puts a fitting from the library into the project, replacing the project's copy of the same
 /// id: in the same step as choosing it, so one choice is one undo step.
@@ -153,7 +208,11 @@ void PropertyPanel::withPick(const QString& id, std::optional<cad::SubShapeType>
         apply(refs.front());
         return;
     }
-    // Nothing suitable is selected: the next pick in the view finishes the action.
+    // Nothing suitable is selected: the next pick in the view finishes the action. One pick
+    // waits at a time: picking an operation's geometry (which would take the pick first) stops.
+    stopWcsPick();
+    stopAlignPick();
+    stopGeometryPick();
     pending_ = PendingPick{id, type, std::move(apply)};
     emit pickPrompt(prompt + tr(" (Esc cancels)"));
     refreshLater(); // shows the button as waiting
@@ -438,6 +497,23 @@ std::vector<document::ShapeRef> PropertyPanel::picked(cad::SubShapeType type) co
     return refs;
 }
 
+bool PropertyPanel::eventFilter(QObject* watched, QEvent* event) {
+    auto* combo = qobject_cast<QComboBox*>(watched);
+    if (combo && event->type() == QEvent::ToolTip && comboElided(combo)) {
+        const QString name = combo->currentText();
+        const QString tip = combo->toolTip();
+        QString text = name;
+        if (!tip.isEmpty()) {
+            text = Qt::mightBeRichText(tip)
+                       ? QStringLiteral("<p><b>%1</b></p>%2").arg(name.toHtmlEscaped(), tip)
+                       : name + QStringLiteral("\n\n") + tip;
+        }
+        QToolTip::showText(static_cast<QHelpEvent*>(event)->globalPos(), text, combo);
+        return true;
+    }
+    return QScrollArea::eventFilter(watched, event);
+}
+
 void PropertyPanel::compactPage() {
     QWidget* page = widget();
     if (!page) {
@@ -448,8 +524,64 @@ void PropertyPanel::compactPage() {
     for (auto* combo : page->findChildren<QComboBox*>()) {
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         combo->setMinimumContentsLength(6);
-        // Open, the list shows whole names however narrow the box.
+        // Open, the list shows whole names however narrow the box; closed and cut short, its
+        // tooltip shows the whole name (eventFilter).
         showEntriesInFull(combo);
+        combo->installEventFilter(this);
+    }
+    // A spin box asks for the width of the longest value its range allows (−100000.0000 mm),
+    // more than a row beside a list has in the dock: at the least it is as wide as a short value
+    // ("000.00 mm"; a longer one scrolls in its field), and it grows with the dock as before.
+    for (auto* spin : page->findChildren<QAbstractSpinBox*>()) {
+        QString prefix;
+        QString suffix;
+        QStringList range;
+        if (auto* d = qobject_cast<QDoubleSpinBox*>(spin)) {
+            prefix = d->prefix();
+            suffix = d->suffix();
+            range << d->textFromValue(d->minimum()) << d->textFromValue(d->maximum());
+        } else if (auto* i = qobject_cast<QSpinBox*>(spin)) {
+            prefix = i->prefix();
+            suffix = i->suffix();
+            range << spin->locale().toString(i->minimum()) << spin->locale().toString(i->maximum());
+        } else {
+            continue;
+        }
+        const QFontMetrics metrics = spin->fontMetrics();
+        int widest = 0;
+        for (const QString& value : range) {
+            widest = std::max(widest, metrics.horizontalAdvance(prefix + value + suffix));
+        }
+        const int shortValue =
+            metrics.horizontalAdvance(prefix + spin->locale().toString(0.0, 'f', 2) + suffix) +
+            metrics.horizontalAdvance(QStringLiteral("00"));
+        const int hint = spin->minimumSizeHint().width();
+        if (shortValue < widest) {
+            spin->setMinimumWidth(hint - widest + shortValue);
+        }
+    }
+    // A check box's text never wraps: a long one widened the page by all of its width. It goes
+    // to a label beside the box that wraps (and ticks the box when clicked).
+    const int textCap = fontMetrics().averageCharWidth() * 26;
+    for (auto* box : page->findChildren<QCheckBox*>()) {
+        const QString text = box->text();
+        QLayout* layout = box->parentWidget() ? box->parentWidget()->layout() : nullptr;
+        if (text.isEmpty() || !layout || box->fontMetrics().horizontalAdvance(text) <= textCap) {
+            continue;
+        }
+        auto* holder = new QWidget;
+        QLayoutItem* old = layout->replaceWidget(box, holder);
+        if (!old) {
+            delete holder;
+            continue;
+        }
+        delete old; // the item, not the box
+        auto* line = new QHBoxLayout(holder);
+        line->setContentsMargins(0, 0, 0, 0);
+        box->setText(QString());
+        box->setAccessibleName(text);
+        line->addWidget(box, 0, Qt::AlignTop);
+        line->addWidget(new CheckBoxText(box, text), 1);
     }
     for (auto* button : page->findChildren<QPushButton*>()) {
         if (button->property("keepWidth").toBool()) {
@@ -3315,27 +3447,37 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
     int rowIndex = 0;
     for (Row row : rows) {
         const HeightSetting current = effective.*row.field;
-        if (std::find(row.refs.begin(), row.refs.end(), current.from) == row.refs.end()) {
-            row.refs.push_back(current.from); // a picked face, say: shown while used
+        if (std::find(row.refs.begin(), row.refs.end(), current.from) == row.refs.end() &&
+            current.from != R::Picked) {
+            row.refs.push_back(current.from); // one the row no longer offers: shown while used
         }
         if (!geometry && current.from != R::Geometry) {
             std::erase(row.refs, R::Geometry); // the operation selects no geometry
         }
+        // Last in every list: a picked face or edge. Until the row uses one, choosing it starts
+        // the pick, as the Pick button does (#89).
+        row.refs.push_back(R::Picked);
+        const QString pickId = QStringLiteral("height%1").arg(rowIndex++);
+        const bool picking = pending_ && pending_->id == pickId;
         auto* ref = new QComboBox;
         for (const HeightRef r : row.refs) {
-            ref->addItem(label(r), static_cast<int>(r));
+            ref->addItem(r == R::Picked && current.from != R::Picked ? tr("Picked face / edge…")
+                                                                     : label(r),
+                         static_cast<int>(r));
         }
-        ref->setCurrentIndex(std::max(0, ref->findData(static_cast<int>(current.from))));
+        // While its pick waits, the row shows it chosen; cancelled, the page is rebuilt from the
+        // project and shows the reference it kept.
+        ref->setCurrentIndex(
+            std::max(0, ref->findData(static_cast<int>(picking ? R::Picked : current.from))));
         auto* offset = new LengthSpinBox(current.offset, unit_, -100000.0);
         // Sized by the panel, not by its range, so the row fits the dock.
         offset->setSizePolicy(QSizePolicy::Ignored, offset->sizePolicy().verticalPolicy());
         offset->setMinimumWidth(50);
         // Pick: the selected face or edge, or the next one picked in the view.
-        const QString pickId = QStringLiteral("height%1").arg(rowIndex++);
         auto* pick = new QToolButton;
         pick->setText(tr("Pick"));
         pick->setCheckable(true);
-        pick->setChecked(pending_ && pending_->id == pickId);
+        pick->setChecked(picking);
         pick->setToolTip(tr("Measure this height from a face or edge: the selected one, or the "
                             "next one you pick (the Z of its centre)"));
         auto* line = new QHBoxLayout;
@@ -3362,28 +3504,48 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                 }
             });
         };
-        connect(ref, &QComboBox::currentIndexChanged, this, [ref, offset, apply, current] {
-            const auto from = static_cast<HeightRef>(ref->currentData().toInt());
-            apply(
-                {from, offset->mm(),
-                 from == HeightRef::Picked ? current.shape : std::optional<document::ShapeRef>{}});
-        });
-        connect(offset, &LengthSpinBox::mmChanged, this, [ref, apply, current](double v) {
-            const auto from = static_cast<HeightRef>(ref->currentData().toInt());
-            apply(
-                {from, v,
-                 from == HeightRef::Picked ? current.shape : std::optional<document::ShapeRef>{}});
-        });
         const QString heightName = row.name.toLower();
-        connect(pick, &QToolButton::clicked, this, [this, pickId, heightName, offset, apply] {
-            // The page may be rebuilt before the pick: keep the offset, not the widget.
+        // The selected face or edge, or the next one picked in the view, measured with the
+        // offset shown now (the page may be rebuilt before the pick: not the widget).
+        auto startPick = [this, pickId, heightName, offset, apply] {
             const double off = offset->mm();
             withPick(pickId, std::nullopt,
                      tr("Pick a face or edge for the %1 height").arg(heightName),
                      [off, apply](const document::ShapeRef& shape) {
                          apply({HeightRef::Picked, off, shape});
                      });
+        };
+        // The reference the setting keeps: what the list shows, but while a pick waits (the list
+        // showing "Picked face / edge…") the one the row has.
+        auto shownFrom = [ref, current] {
+            const auto from = static_cast<HeightRef>(ref->currentData().toInt());
+            return from == HeightRef::Picked && current.from != HeightRef::Picked ? current.from
+                                                                                  : from;
+        };
+        connect(ref, &QComboBox::currentIndexChanged, this,
+                [this, ref, offset, apply, current, startPick, pickId] {
+                    const auto from = static_cast<HeightRef>(ref->currentData().toInt());
+                    if (from == HeightRef::Picked && current.from != HeightRef::Picked) {
+                        startPick(); // commits now with a face or edge selected, else waits
+                        return;
+                    }
+                    if (pending_ && pending_->id == pickId) {
+                        cancelPick(); // another reference chosen while the pick waited
+                        if (from == current.from) {
+                            return; // the one the row has: nothing changes
+                        }
+                    }
+                    apply({from, offset->mm(),
+                           from == HeightRef::Picked ? current.shape
+                                                     : std::optional<document::ShapeRef>{}});
+                });
+        connect(offset, &LengthSpinBox::mmChanged, this, [shownFrom, apply, current](double v) {
+            const HeightRef from = shownFrom();
+            apply(
+                {from, v,
+                 from == HeightRef::Picked ? current.shape : std::optional<document::ShapeRef>{}});
         });
+        connect(pick, &QToolButton::clicked, this, startPick);
     }
 }
 

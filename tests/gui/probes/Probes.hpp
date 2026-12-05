@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+class QComboBox;
 class QMessageBox;
 class QWidget;
 
@@ -126,6 +127,11 @@ public:
     void selectFirstSetup();
     void selectLastSetup();
     void selectOperation(int index);
+    /// Selects a setup or an operation (of any setup) by its id in the project tree.
+    void selectSetup(const Uuid& id);
+    void selectOperationById(const Uuid& id);
+    /// The Properties dock's page.
+    PropertyPanel* propertyPanel() const;
     /// Selects a model in the project tree (its page shows).
     void selectModel(const Uuid& id);
     /// Imports a STEP file as the menu does, in the background, and returns when it is done
@@ -474,6 +480,17 @@ public:
 
     /// The station chosen in the setup's turret table.
     int turretStation() const;
+    /// Opens every folded section of the page and shows each of its tabs in turn; for the page
+    /// and each tab wider than the room it has (it scrolls sideways), says how wide and which
+    /// widgets reach past the right edge. Empty when everything fits. The tab shown before is
+    /// shown again.
+    QStringList widthProblems();
+    /// The "from" list of an operation page's height row (clearance, retract, feed, top,
+    /// bottom); nullptr when the page has none.
+    QComboBox* heightFrom(const QString& row) const;
+    /// The id of the pick that waits for a face or edge in the view ("height4": the fifth
+    /// height row's); empty when none waits.
+    QString pendingPick() const;
     /// The text of a tapping operation's Feed row on the Cutting tab (none without one).
     QString tappingFeed() const;
 

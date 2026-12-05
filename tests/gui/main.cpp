@@ -109,7 +109,15 @@
 //   --keep-workholding-test <prefix>  with --smoke-test of the vise project: a second setup keeps
 //                                   the first's vise, then moves it onto a 4th axis; saves
 //                                   <prefix>_table.png and <prefix>.ocam
+//   --page-width-test <dir>         with --smoke-test: every setup, operation and model page
+//                                   (sections open, every tab) fits the Properties dock at the
+//                                   default window size, no horizontal scroll bar (#85); with
+//                                   a vise, a second setup keeping it too; setup pages saved
 //   --fittings-folder <dir>         use <dir> as the turret block and centre library for this run
+//   --height-pick-test              with --smoke-test of the dome project: choose "Picked face /
+//                                   edge…" in its 3D roughing's Bottom height, Esc, choose it
+//                                   again and pick a face from the top; then once more with the
+//                                   face selected (#89)
 //   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
 //                                   the turret window's station comes round past the last
 //                                   station and below 1; a number out of range is refused (#47)
@@ -1285,6 +1293,88 @@ int keepWorkholdingTestRun(ocam::gui::MainWindow& window, const QString& prefix)
 /// X): the workholding dialog puts the library's chuck on the setup, "Chuck faces" turns it to
 /// face WCS +X, so it grips the bar's end on the A axis and its jaws are named along WCS Y and Z;
 /// OK takes it as one undo step. Saves the dialog to `png` if given. The exit code of the test.
+/// Every page of the project in the Properties dock at the window's default size (#85): each
+/// setup, operation (every tab) and model page, all sections open, fits the dock with no
+/// horizontal scroll bar. When the first setup has workholding, a second setup takes its stock
+/// from it and ticks "Workholding: same as source setup" (a long check box text), and is
+/// checked too. With `dir`, each setup page is saved there as the window (`setup_<n>.png`,
+/// `same_workholding.png`). The exit code of the test.
+int pageWidthTestRun(ocam::gui::MainWindow& window, const QString& dir) {
+    namespace doc = ocam::document;
+    MainWindowProbe probe(window);
+    int failed = 0;
+    // The page is built again a moment after a change or a selection.
+    const auto settle = [] {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 800) {
+            QApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
+    };
+    const auto* dock = window.findChild<QDockWidget*>(QStringLiteral("propertiesDock"));
+    const auto check = [&](const QString& what, const QString& shot) {
+        settle();
+        ocam::gui::PropertyPanel* panel = probe.propertyPanel();
+        const QStringList problems = panel ? PropertyPanelProbe(*panel).widthProblems()
+                                           : QStringList{QStringLiteral("none")};
+        std::printf("%s: %s\n", what.toUtf8().constData(),
+                    problems.isEmpty() ? "fits" : "WIDER THAN THE DOCK");
+        for (const QString& p : problems) {
+            std::printf("  %s\n", p.toUtf8().constData());
+        }
+        failed += problems.isEmpty() ? 0 : 1;
+        if (!dir.isEmpty() && !shot.isEmpty()) {
+            QDir().mkpath(dir);
+            grabWithView(window, *probe.view()).save(QDir(dir).filePath(shot + ".png"));
+        }
+    };
+    std::printf("window %d x %d, Properties dock %d px\n", window.width(), window.height(),
+                dock ? dock->width() : -1);
+    const doc::Project project = probe.document()->project(); // as opened
+    for (std::size_t i = 0; i < project.setups.size(); ++i) {
+        const doc::Setup& setup = project.setups[i];
+        probe.selectSetup(setup.id);
+        check(QStringLiteral("setup '%1'").arg(QString::fromStdString(setup.name)),
+              QStringLiteral("setup_%1").arg(i + 1));
+        for (const doc::Operation& op : setup.operations) {
+            probe.selectOperationById(op.id);
+            check(QStringLiteral("operation '%1'").arg(QString::fromStdString(op.name)), {});
+        }
+    }
+    for (const doc::ModelEntry& model : project.models) {
+        probe.selectModel(model.id);
+        check(QStringLiteral("model '%1'").arg(QString::fromStdString(model.name)), {});
+    }
+    if (!project.setups.empty() && project.setups.front().workholding) {
+        const ocam::Uuid firstId = project.setups.front().id;
+        probe.modify("Second setup", [&](doc::Project& p) {
+            doc::Setup two = *p.findSetup(firstId);
+            two.id = ocam::Uuid::generate();
+            two.name = "Same clamping";
+            two.workholding.reset();
+            two.stock = doc::Stock{};
+            two.stock.kind = doc::StockKind::FromSetup;
+            two.stock.sourceSetup = firstId;
+            two.operations.clear();
+            p.setups.push_back(two);
+        });
+        settle(); // the project tree shows the new setup
+        probe.selectLastSetup();
+        settle();
+        auto* same = window.findChild<QCheckBox*>(QStringLiteral("setupSameWorkholding"));
+        if (same && !same->isChecked()) {
+            same->click(); // as the user does
+        }
+        const bool kept = probe.document()->project().setups.back().stock.workholdingFromSource;
+        std::printf("workholding: same as source setup: %s\n", kept ? "on" : "NOT ON");
+        failed += kept ? 0 : 1;
+        check(QStringLiteral("setup keeping the source's workholding"),
+              QStringLiteral("same_workholding"));
+    }
+    std::printf("page width test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    return failed == 0 ? 0 : 15;
+}
+
 int workholdingAxisTestRun(ocam::gui::MainWindow& window, const QString& png) {
     namespace doc = ocam::document;
     using ocam::Vec3;
@@ -2019,6 +2109,129 @@ template <typename T> T* namedChild(QWidget& root, const QString& name) {
 
 /// The project's lock file while a window has it open (ADR-0010 section 3; --lock-test). The
 /// exit code of the test: 0 when all hold, 15 otherwise.
+/// A height measured from a picked face (#89), on the dome project's 3D roughing (operation 0,
+/// which selects no geometry): its Bottom list offers "Picked face / edge…" last. Chosen with
+/// nothing selected, it waits for a pick; Esc puts the list back and changes nothing. Chosen
+/// again, a face picked in the view from the top sets the height from it. Then, with that face
+/// still selected, the list back on Bottom of part and the option chosen once more, the
+/// selected face is used at once. The exit code of the test.
+int heightPickTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using doc::HeightRef;
+    MainWindowProbe probe(window);
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const auto op = [&]() -> const doc::Operation& {
+        return probe.document()->project().setups.front().operations.front();
+    };
+    if (!panel || op().type != "zlevel_rough") {
+        std::fprintf(stderr, "the dome project's first operation is a 3D roughing\n");
+        return 2;
+    }
+    probe.selectOperation(0);
+    waitFor(500);
+    const auto bottom = [&] {
+        return PropertyPanelProbe(*panel).heightFrom(QStringLiteral("bottom"));
+    };
+    const auto shown = [&] {
+        QComboBox* list = bottom();
+        return list ? static_cast<HeightRef>(list->currentData().toInt()) : HeightRef::Default;
+    };
+    const QString option =
+        QCoreApplication::translate("ocam::gui::PropertyPanel", "Picked face / edge…");
+    const doc::HeightSetting before = doc::effectiveHeights(op()).bottom;
+    // Every row offers it, last.
+    for (const char* row : {"clearance", "retract", "feed", "top", "bottom"}) {
+        QComboBox* list = PropertyPanelProbe(*panel).heightFrom(QString::fromLatin1(row));
+        const bool last =
+            list && list->count() > 0 &&
+            list->itemData(list->count() - 1).toInt() == static_cast<int>(HeightRef::Picked) &&
+            list->itemText(list->count() - 1) == option;
+        std::printf("%s row offers it last: %s\n", row, last ? "ok" : "FAILED");
+        failed += last ? 0 : 1;
+    }
+    expect(bottom() && bottom()->findData(static_cast<int>(HeightRef::Geometry)) < 0,
+           "no Selected geometry (the operation selects none)");
+    const auto choose = [&] {
+        if (QComboBox* list = bottom()) {
+            list->setCurrentIndex(list->findData(static_cast<int>(HeightRef::Picked)));
+        }
+        waitFor(500);
+    };
+
+    // Nothing selected: it waits; Esc cancels.
+    view->selectShapes({}); // nothing selected
+    waitFor(200);
+    choose();
+    expect(PropertyPanelProbe(*panel).pendingPick() == QStringLiteral("height4"),
+           "choosing it waits for a pick");
+    expect(shown() == HeightRef::Picked, "the list shows it while the pick waits");
+    expect(doc::effectiveHeights(op()).bottom.from == before.from, "nothing changed yet");
+    QAction* escape = nullptr;
+    for (QAction* a : window.actions()) {
+        if (a->shortcut() == QKeySequence(Qt::Key_Escape)) {
+            escape = a;
+        }
+    }
+    expect(escape != nullptr, "Esc cancels a pick");
+    if (escape) {
+        escape->trigger();
+    }
+    waitFor(500);
+    const doc::HeightSetting cancelled = doc::effectiveHeights(op()).bottom;
+    expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(), "cancelled: no pick waits");
+    expect(cancelled.from == before.from && cancelled.offset == before.offset && !cancelled.shape,
+           "cancelled: the height is unchanged");
+    expect(shown() == before.from, "cancelled: the list shows the reference again");
+
+    // Chosen again, then a face picked from the top.
+    choose();
+    view->snapView(V3d_Zpos, false);
+    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    emit view->selectionChanged(picked); // as a click in the view does
+    std::printf("picked: %s\n", picked.toUtf8().constData());
+    waitFor(1000);
+    const doc::HeightSetting set = doc::effectiveHeights(op()).bottom;
+    expect(set.from == HeightRef::Picked && set.shape &&
+               set.shape->type == ocam::cad::SubShapeType::Face && set.offset == before.offset,
+           "picked: the height is measured from the face");
+    expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(), "picked: no pick waits");
+    expect(shown() == HeightRef::Picked && bottom() &&
+               bottom()->currentText() ==
+                   QCoreApplication::translate("ocam::gui::PropertyPanel", "Picked face / edge"),
+           "picked: the list reads Picked face / edge");
+    try {
+        const auto& setup = probe.document()->project().setups.front();
+        const doc::OperationHeightValues hv = doc::operationHeights(*probe.document(), setup, op());
+        std::printf("bottom height: %.3f\n", hv.bottom.value_or(-1.0e9));
+        expect(hv.bottom.has_value(), "picked: the bottom height resolves");
+    } catch (const std::exception& e) {
+        std::printf("bottom height: %s\n", e.what());
+        expect(false, "picked: the bottom height resolves");
+    }
+
+    // The face still selected: back to Bottom of part, then the option uses it at once.
+    if (QComboBox* list = bottom()) {
+        list->setCurrentIndex(list->findData(static_cast<int>(HeightRef::PartBottom)));
+    }
+    waitFor(500);
+    expect(doc::effectiveHeights(op()).bottom.from == HeightRef::PartBottom,
+           "Bottom of part chosen");
+    choose();
+    const doc::HeightSetting again = doc::effectiveHeights(op()).bottom;
+    expect(again.from == HeightRef::Picked && again.shape && set.shape &&
+               again.shape->sameShape(*set.shape),
+           "with a face selected: used at once");
+    expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(),
+           "with a face selected: no pick waits");
+    return failed == 0 ? 0 : 6;
+}
+
 int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
     using namespace ocam;
     MainWindowProbe probe(window);
@@ -2666,6 +2879,12 @@ int main(int argc, char** argv) {
                        "a turned-WCS and a lathe setup, double-click each setup in the project "
                        "tree and check the view is Alt+7's for it; a single click only selects."));
     parser.addOption(setupDoubleClickTestOption);
+    const QCommandLineOption heightPickTestOption(
+        QStringLiteral("height-pick-test"),
+        QStringLiteral("With --smoke-test of the dome project: choose \"Picked face / edge…\" in "
+                       "its 3D roughing's Bottom height, cancel the pick, choose it again and "
+                       "pick a face; then with the face selected (#89)."));
+    parser.addOption(heightPickTestOption);
     const QCommandLineOption toolOrderTestOption(
         QStringLiteral("tool-order-test"),
         QStringLiteral("With --smoke-test of the sample project and --select-setup: add T2 before "
@@ -2715,6 +2934,14 @@ int main(int argc, char** argv) {
             "saves <prefix>_table.png and <prefix>.ocam."),
         QStringLiteral("prefix"));
     parser.addOption(keepWorkholdingTest);
+    const QCommandLineOption pageWidthTest(
+        QStringLiteral("page-width-test"),
+        QStringLiteral("With --smoke-test: every page of the project (setups, operations, models; "
+                       "sections open, every tab) fits the Properties dock at the window's "
+                       "default size, with no horizontal scroll bar; with a vise, also a second "
+                       "setup keeping it. Saves the setup pages in <dir>."),
+        QStringLiteral("dir"));
+    parser.addOption(pageWidthTest);
     const QCommandLineOption workholdingJawsTest(
         QStringLiteral("workholding-jaws-test"),
         QStringLiteral("With --workholding-folder <dir> holding chuck.ocamhold's copy: write a "
@@ -4561,6 +4788,10 @@ int main(int argc, char** argv) {
                     QApplication::exit(code);
                     return;
                 }
+                if (parser.isSet(heightPickTestOption)) {
+                    QApplication::exit(heightPickTest(window));
+                    return;
+                }
                 if (parser.isSet(toolpathDataLong)) {
                     QApplication::exit(
                         toolpathDataLongTest(window, parser.value(toolpathDataLong)));
@@ -5008,6 +5239,10 @@ int main(int argc, char** argv) {
                     if (parser.isSet(fixtureHitsTest)) {
                         QApplication::exit(
                             fixtureHitsTestRun(window, parser.value(screenshotWindow)));
+                        return;
+                    }
+                    if (parser.isSet(pageWidthTest)) {
+                        QApplication::exit(pageWidthTestRun(window, parser.value(pageWidthTest)));
                         return;
                     }
                     if (parser.isSet(workholdingAxisTest)) {
