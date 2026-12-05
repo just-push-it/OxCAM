@@ -683,6 +683,16 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     area.max += Vec2::Constant(r + rim + 3.0 * res);
     const double floor = std::min(bounds.min.z(), bottomZ) - 10.0;
     const HeightField field = computeHeightField(dc, area, res, floor, ctx.cancel);
+    // Outside the machining boundary tool centres are forbidden as over the part: the material
+    // past the tool's reach from the boundary is left standing, and the clearing keeps its
+    // engagement, entries and links in the boundary.
+    Regions outsideBoundary;
+    if (!zp.boundary.empty()) {
+        const Vec2 margin = Vec2::Constant(4.0 * r + 10.0);
+        outsideBoundary = geom2d::subtract(
+            Regions{{Polyline::rectangle(area.min - margin, area.max + margin), {}}}, zp.boundary,
+            clip);
+    }
 
     toolpath::Toolpath tp = beginToolpath(ctx, "zlevel_rough", area.min);
     // Step-down levels: evenly spaced from the top, at most the step down apart, wherever the
@@ -827,6 +837,9 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
                                           std::max(tol, 1e-3));
         if (zp.stockToLeaveXY > 0.0) {
             plan.forbidden = geom2d::offset(plan.forbidden, zp.stockToLeaveXY, clip);
+        }
+        if (!outsideBoundary.empty()) {
+            plan.forbidden = geom2d::unite(plan.forbidden, outsideBoundary, clip);
         }
         // The in-process stock still holds the part: only material outside the part and its
         // allowance (the forbidden area shrunk back by the tool radius) is rest. Without this
@@ -1316,6 +1329,15 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         }
         std::erase_if(levels, [](const FlatLevel& l) { return l.area.empty(); });
     }
+    if (!fp.boundary.empty()) {
+        // The flats the tool reaches from inside the machining boundary.
+        const Regions reach = geom2d::offset(fp.boundary, flatR, geom2d::ClipOptions{tol});
+        for (FlatLevel& l : levels) {
+            l.area = geom2d::intersect(l.area, reach, geom2d::ClipOptions{tol});
+            std::erase_if(l.area, [](const Region& piece) { return piece.area() < 1e-4; });
+        }
+        std::erase_if(levels, [](const FlatLevel& l) { return l.area.empty(); });
+    }
     if (levels.empty()) {
         tp.warnings.push_back("no flat areas between the top and bottom heights");
         return tp;
@@ -1336,6 +1358,15 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
     area.max += Vec2::Constant(r + rim + 3.0 * res);
     const double floor = std::min(bounds.min.z(), bottomZ) - 10.0;
     const HeightField field = computeHeightField(dc, area, res, floor, ctx.cancel);
+    // Outside the machining boundary tool centres are forbidden: no pass, nor entry from the
+    // side, goes there.
+    Regions outsideBoundary;
+    if (!fp.boundary.empty()) {
+        const Vec2 margin = Vec2::Constant(4.0 * r + 10.0);
+        outsideBoundary = geom2d::subtract(
+            Regions{{Polyline::rectangle(area.min - margin, area.max + margin), {}}}, fp.boundary,
+            clip);
+    }
 
     PocketParams pp;
     pp.stepoverRatio = stepover / (2.0 * r); // the cutter measures stepovers in tool diameters
@@ -1427,6 +1458,9 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
                                              floor, std::max(tol, 1e-3));
         if (fp.stockToLeaveXY > 0.0) {
             forbidden = geom2d::offset(forbidden, fp.stockToLeaveXY, clip);
+        }
+        if (!outsideBoundary.empty()) {
+            forbidden = geom2d::unite(forbidden, outsideBoundary, clip);
         }
         // Openings narrow enough are machined over: the passes are planned on the flat with
         // them filled (the tool over a hole stands in air, so nothing there is forbidden); the

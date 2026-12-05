@@ -791,3 +791,41 @@ TEST_CASE("Z-level roughing keeps the engagement within the limit",
         CHECK(rp.leftover < 25.0);
     }
 }
+
+TEST_CASE("Z-level roughing keeps to its machining boundary", "[strategies][clearing][boundary]") {
+    // A round boss in a wide stock, roughed on its left only: tool centres, entries, leads and
+    // links at depth stay in the boundary, and the material out of the tool's reach from it is
+    // left standing.
+    Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    ZLevelRoughParams p;
+    p.stepDown = 5.0;
+    p.stockToLeaveXY = 0.5;
+    p.stockToLeaveZ = 0.0;
+    p.flatAreaLevels = false;
+    p.fineStepDown = 0.0;
+    p.maxStayDown = 20.0;
+    const auto boss =
+        heightMesh([](double x, double y) { return x * x + y * y <= 100.0 ? 10.0 : 0.0; }, -40, 40,
+                   -40, 40, 320, -1);
+    const geom2d::Regions stock = box(-35, -35, 35, 35);
+    p.boundary = box(-30, -25, -2, 25);
+    const auto tp = zLevelRough(boss, stock, 10.0, 0.0, p, h.context());
+    INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
+    double leftmost = 0.0;
+    std::size_t below = 0;
+    for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+        for (const Vec3& q : run.points) {
+            if (q.z() > 10.0 - 1e-6) {
+                continue; // above the stock: rapids over it may go anywhere
+            }
+            ++below;
+            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
+            CHECK(q.x() >= -30.0 - 1e-3);
+            CHECK(q.x() <= -2.0 + 1e-3);
+            CHECK(std::abs(q.y()) <= 25.0 + 1e-3);
+            leftmost = std::min(leftmost, q.x());
+        }
+    }
+    CHECK(below > 100);
+    CHECK(leftmost < -25.0); // it cut out to the boundary
+}

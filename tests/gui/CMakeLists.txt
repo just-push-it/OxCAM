@@ -223,6 +223,27 @@ add_test(NAME gui.contour_tabs_by_spacing
             --expect-params tab_spacing --expect-no-params tab_count)
 set_tests_properties(gui.contour_tabs_off gui.contour_tabs_on gui.contour_tabs_by_spacing
     PROPERTIES LABELS gui TIMEOUT 300)
+# The machining boundary (DL-0103) on the Geometry tab: 3D roughing has none, so nothing else of
+# it shows; the part's silhouette shows its side, tool containment and offset but no faces;
+# finishing keeps its selected faces.
+add_test(NAME gui.boundary_rough_none
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
+            --expect-params boundary@geometry
+            --expect-no-params boundary_side,boundary_tool,boundary_offset,operationGeometryList)
+add_test(NAME gui.boundary_rough_silhouette
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
+            --panel-tab geometry --set-choice boundary=silhouette
+            --expect-params boundary@geometry,boundary_side@geometry,boundary_tool@geometry,boundary_offset@geometry
+            --expect-no-params operationGeometryList)
+add_test(NAME gui.boundary_finish_faces
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
+            --expect-params boundary@geometry,operationGeometryList@geometry,boundary_tool@geometry
+            --screenshot-window ${PROJECT_BINARY_DIR}/boundary_finish_faces.png)
+set_tests_properties(gui.boundary_rough_none gui.boundary_rough_silhouette
+    gui.boundary_finish_faces PROPERTIES LABELS gui TIMEOUT 300)
 # The hole operations (issue #20): the cycle, its peck depth and dwell on the Cutting tab; the
 # Bottom height measured per hole, the drill's depth mode and the breakthrough on Heights; no
 # Settings tab where nothing is left for it (the Haas-style post's smoothing options are not

@@ -202,6 +202,10 @@ struct ZLevelRoughParams {
     double maxStayDown = 0.0;
     /// Every lift goes over the retract height, not the lowest height that is safe.
     bool fullRetract = false;
+    /// Tool-centre containment (the machining boundary, DL-0103): the tool, its entries, leads
+    /// and links stay in it, and the material beyond the tool's reach from it is left standing
+    /// as the part's is; empty = everywhere.
+    geom2d::Regions boundary;
 };
 
 /// Roughing by levels, leaving stock-to-leave on the part, the cutter's engagement kept within
@@ -243,6 +247,9 @@ struct FlatFinishParams {
     /// Only these flats (the selected faces' plan view): the flat areas are cut to it; empty =
     /// every flat in the height range.
     geom2d::Regions only;
+    /// Tool-centre containment (the machining boundary, DL-0103): the passes and the entries
+    /// from the side stay in it; empty = everywhere.
+    geom2d::Regions boundary;
 };
 
 /// Finishes every flat area of the part between bottomZ and topZ: at the height of each one,

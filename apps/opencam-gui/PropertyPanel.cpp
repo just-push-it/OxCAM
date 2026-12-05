@@ -2738,9 +2738,9 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
                   "holes selected are machined: with none, the operation is not generated");
         break;
     case GeometryUse::Containment:
-        title = tr("Contain to");
-        help = tr("Faces to finish: the tool stays where it reaches them, between their heights "
-                  "unless the heights say otherwise; none = the whole part");
+        title = tr("Faces");
+        help = tr("Faces whose outline is the machining boundary (finishing: between their "
+                  "heights unless the heights say otherwise); none = the whole part");
         break;
     case GeometryUse::Walls:
         title = tr("Walls");
@@ -4349,7 +4349,9 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     const machine::Machine* onMachine = document::findMachineFor(p, setup);
     const bool onLathe = onMachine && onMachine->isLathe();
     const bool liveTool = onLathe && document::liveDrive(op);
-    if (info && info->geometry != strategies::GeometryUse::None &&
+    // A machining boundary's faces come under its kind, with the strategy's parameters below.
+    const bool boundary = info && info->geometry == strategies::GeometryUse::Containment;
+    if (info && !boundary && info->geometry != strategies::GeometryUse::None &&
         !(document::isHoleOperation(op.type) && onLathe && !liveTool)) {
         buildGeometry(geometry, op, info->geometry, setup);
     }
@@ -4380,9 +4382,10 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 document::effectiveHeights(op).bottom.from != document::HeightRef::HoleBottom) {
                 continue;
             }
-            QFormLayout* tab = def.place == strategies::ParamPlace::Cutting   ? cutting
-                               : def.place == strategies::ParamPlace::Heights ? heights
-                                                                              : settings;
+            QFormLayout* tab = def.place == strategies::ParamPlace::Cutting    ? cutting
+                               : def.place == strategies::ParamPlace::Heights  ? heights
+                               : def.place == strategies::ParamPlace::Geometry ? geometry
+                                                                               : settings;
             const std::string key = def.key;
             const Json* current = op.parameters.contains(key) ? &op.parameters.at(key) : nullptr;
             QWidget* editor = createParamEditor(
@@ -4393,6 +4396,10 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 selectedTool);
             editor->setObjectName(QStringLiteral("param_") + QString::fromStdString(key));
             tab->addRow(trStrategy(def.label), editor);
+            if (boundary && key == strategies::kBoundaryKey &&
+                strategies::selectsGeometry(*info, op.parameters)) {
+                buildGeometry(geometry, op, info->geometry, setup);
+            }
             if (key == strategies::kMultipleStepDownsKey &&
                 strategies::ParamReader(*info, op.parameters).flag(key)) {
                 buildStepDown(settings, op, selectedTool);

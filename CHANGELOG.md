@@ -4,6 +4,20 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
+## Unreleased
+
+### UX Improvements
+
+- 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
+  tab: the selected faces, the part's silhouette or the part's bounding box, machined inside or
+  outside, with the tool inside, centred on or outside the boundary and an offset. Finishing keeps
+  its selected faces as before
+
+### Toolpath Changes
+
+- Flat area finishing on selected faces enters from the side only within the tool's reach of
+  them
+
 ## 0.3.0
 
 ### UX Improvements

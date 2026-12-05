@@ -723,7 +723,13 @@ TEST_CASE("parameters show only where they do something", "[strategies][params]"
         CHECK(findStrategy(id)->find("smoothing") == nullptr);
     }
     CHECK(findStrategy("facing")->geometry == GeometryUse::None);
-    CHECK(findStrategy("zlevel_rough")->geometry == GeometryUse::None);
+    CHECK(findStrategy("zlevel_rough")->geometry == GeometryUse::Containment);
+    CHECK(findStrategy("zlevel_rough")->find("boundary")->defaultChoice == "none");
+    CHECK(findStrategy("parallel3d")->find("boundary")->defaultChoice == "faces");
+    CHECK(findStrategy("parallel3d")->find("boundary")->place == ParamPlace::Geometry);
+    CHECK(selectsGeometry(*findStrategy("parallel3d"), Json::object()));
+    CHECK_FALSE(selectsGeometry(*findStrategy("zlevel_rough"), Json::object()));
+    CHECK_FALSE(selectsGeometry(*findStrategy("parallel3d"), Json{{"boundary", "silhouette"}}));
     CHECK(findStrategy("contour2d")->geometry == GeometryUse::FacesOrEdges);
     CHECK(findStrategy("chamfer2d")->geometry == GeometryUse::Edges);
     CHECK(findStrategy("rotary_contour")->geometry == GeometryUse::FacesOrEdges);

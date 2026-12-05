@@ -1268,6 +1268,103 @@ TEST_CASE("flat area finishing on selected faces", "[document][generate][flat]")
           std::set<double>{-11.0});
 }
 
+TEST_CASE("3D operations keep to their machining boundary", "[document][generate][boundary]") {
+    using namespace fixtures::block_pocket;
+    const double r = 3.0;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 2.0 * r, 15.0, 50.0));
+    const Vec3 origin = f.setup().wcs.origin; // model = WCS + origin
+    const double stockTop = f.setup().wcs.origin.z();
+    // Every point of the toolpath under the stock's top, in model coordinates.
+    const auto below = [&](const toolpath::Toolpath& tp) {
+        std::vector<Vec3> out;
+        for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+            for (const Vec3& q : run.points) {
+                const Vec3 at = q + origin;
+                if (at.z() < stockTop - 1e-6) {
+                    out.push_back(at);
+                }
+            }
+        }
+        return out;
+    };
+    const auto rough = [&](Json boundary) {
+        Json params{{"fine_step_down", 0.0}, {"flat_levels", false}};
+        params.update(boundary);
+        return f.generate(f.addOperation("zlevel_rough", {}, params, testing::stepDown(12.0)));
+    };
+    SECTION("roughing inside the part's box, shrunk, the tool inside it") {
+        // The box 20 mm in from each side: x 20..80, y 20..40; the tool's centre stays r
+        // further in.
+        const auto tp = rough(
+            Json{{"boundary", "box"}, {"boundary_tool", "inside"}, {"boundary_offset", -20.0}});
+        const auto points = below(tp);
+        REQUIRE(points.size() > 100);
+        double lowest = 1e9;
+        for (const Vec3& q : points) {
+            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
+            CHECK(q.x() >= 20.0 + r - 1e-3);
+            CHECK(q.x() <= 80.0 - r + 1e-3);
+            CHECK(q.y() >= 20.0 + r - 1e-3);
+            CHECK(q.y() <= 40.0 - r + 1e-3);
+            lowest = std::min(lowest, q.z());
+        }
+        CHECK(lowest < kHeight - kPocketDepth + 1.0); // it roughed the pocket
+    }
+    SECTION("roughing outside the boundary keeps the tool out of it") {
+        const auto tp = rough(
+            Json{{"boundary", "box"}, {"boundary_side", "outside"}, {"boundary_offset", -20.0}});
+        const auto points = below(tp);
+        REQUIRE(points.size() > 100);
+        for (const Vec3& q : points) {
+            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
+            // Tool outside: its edge stays out of x 20..80, y 20..40.
+            CHECK((q.x() <= 20.0 - r + 1e-3 || q.x() >= 80.0 + r - 1e-3 ||
+                   q.y() <= 20.0 - r + 1e-3 || q.y() >= 40.0 + r - 1e-3));
+        }
+    }
+    SECTION("the silhouette of a block is its outline") {
+        // Centred on the boundary: the tool's centre never leaves the part's outline.
+        const auto tp = rough(Json{{"boundary", "silhouette"}, {"boundary_tool", "center"}});
+        const auto points = below(tp);
+        REQUIRE(points.size() > 100);
+        for (const Vec3& q : points) {
+            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
+            CHECK(q.x() >= -1e-3);
+            CHECK(q.x() <= kLength + 1e-3);
+            CHECK(q.y() >= -1e-3);
+            CHECK(q.y() <= kWidth + 1e-3);
+        }
+    }
+    SECTION("finishing inside a boundary that leaves nothing warns") {
+        const auto tp = f.generate(f.addOperation(
+            "waterline3d", {},
+            Json{{"boundary", "box"}, {"boundary_tool", "inside"}, {"boundary_offset", -40.0}}));
+        REQUIRE(tp.warnings.size() == 1);
+        CHECK(tp.warnings.front() == "the machining boundary leaves nothing to machine");
+    }
+    SECTION("flat area finishing within a boundary finishes the flats it reaches") {
+        const auto levels = [](const toolpath::Toolpath& tp) {
+            std::set<double> z;
+            for (const auto& m : tp.moves) {
+                if (m.feedClass == toolpath::FeedClass::Cut) {
+                    z.insert(std::round(m.end.z() * 1000.0) / 1000.0);
+                }
+            }
+            return z;
+        };
+        // Outside the pocket and a margin round it: the top face only, the tool out of it.
+        const auto tp = f.generate(f.addOperation(
+            "flat3d", {},
+            Json{{"boundary", "box"}, {"boundary_side", "outside"}, {"boundary_offset", -20.0}}));
+        CHECK(levels(tp) == std::set<double>{-1.0});
+        for (const Vec3& q : below(tp)) {
+            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
+            CHECK((q.x() <= 20.0 - r + 1e-3 || q.x() >= 80.0 + r - 1e-3 ||
+                   q.y() <= 20.0 - r + 1e-3 || q.y() >= 40.0 + r - 1e-3));
+        }
+    }
+}
+
 TEST_CASE("generated toolpaths are cached and saved with the project", "[document][cache]") {
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
     const Uuid facing = f.addOperation("facing");

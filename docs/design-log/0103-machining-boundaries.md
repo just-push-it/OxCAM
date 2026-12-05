@@ -1,0 +1,104 @@
+# DL-0103: Machining boundaries for the 3D strategies
+
+- **Status:** implemented (the input, and the selected faces, part silhouette and part bounding
+  box kinds); selected contours and sketches come next (issue #88)
+- **Module:** libs/strategies (`boundaryParams`, `selectsGeometry`, `ZLevelRoughParams::boundary`,
+  `FlatFinishParams::boundary`), libs/document (`machiningBoundary`, `planView`),
+  apps/opencam-gui (`PropertyPanel`)
+- **Patent gate:** low (citation only). Clipping toolpaths to a region and offsetting it by the
+  tool radius are textbook.
+- **Author(s):** OxCAM contributors
+
+## Problem
+
+The 3D finishing strategies could be contained to selected faces (the tool goes where it reaches
+them), to the rest stock, or nowhere. 3D roughing had no containment at all: there was no way to
+rough one region of a part, or to keep away from one. A machining boundary is a closed region,
+seen along the tool axis, that the tool is kept in (or out of). It changes where the tool goes,
+never a feed or speed (ADR-0004).
+
+## Approach
+
+**Parameters, on the Geometry tab.** 3D roughing (`zlevel_rough`) and the 3D finishing
+strategies (parallel, waterline, contour, flat area, pencil, steep and shallow) take four
+parameters, with their defaults in their `ParamDef`s (`ParamPlace::Geometry`):
+
+- **Machining boundary** (`boundary`): None, Selected faces, Part silhouette, Part bounding box.
+  Finishing defaults to Selected faces, which with no face selected is everywhere: that is what
+  finishing did before boundaries, so old projects open and generate unchanged. Roughing defaults
+  to None.
+- **Machine** (`boundary_side`): inside the boundary, or outside it (everywhere else).
+- **Tool containment** (`boundary_tool`): tool inside, its centre on the boundary, or tool
+  outside. "Tool outside" grows the boundary by the radius plus max(0.05 mm, 5% of it), so the
+  edge of the tool reaches all of the boundary. That is exactly the containment the selected
+  faces had, and it is the default, so containment to faces is computed as before.
+- **Boundary offset** (`boundary_offset`): moves the boundary out (positive) or in before the
+  tool containment.
+
+The three last show only while a boundary is set. The selected faces list shows only while the
+boundary is Selected faces (`selectsGeometry`); the faces stay in the operation while another
+kind is chosen, so switching back keeps them. All these strategies now select their geometry as
+`GeometryUse::Containment`, roughing included.
+
+**The region** (`machiningBoundary`, in the operation's frame, so an operation with a tool
+orientation of its own gets the boundary along its own tool axis):
+
+- Selected faces: the plan view of their triangles (as before).
+- Part silhouette: the plan view of the part mesh's upward-facing triangles (all a closed solid
+  needs), united, hairline gaps closed, and only the outer loops kept. The silhouette is the
+  part's outline, so a hole through the part is inside it.
+- Part bounding box: the rectangle of the part's bounds in the frame.
+
+Then it is offset by the boundary offset and the tool containment. An outside boundary is cut out
+of "everywhere": the strategy's extent without a boundary (around the stock for roughing, grown
+by four tool radii plus 10 mm; around the part, grown by the radius and a margin, for
+finishing). The result is the region of allowed tool-centre positions, the same contract every
+finishing strategy's `boundary` already had. With rest machining it is intersected with the
+rest region.
+
+**Roughing.** Outside the boundary, tool centres are forbidden exactly as over the part: the
+complement of the boundary is united with each level's forbidden region (after the XY allowance).
+Everything the clearing derives from that region follows: the material the level takes ends at
+the tool's reach from the boundary (the rest stays standing, like the part), and the clearing's
+entries, leads, links at depth and travel all keep out of forbidden positions. Ramps and helixes
+that do not fit are reported as the clearing already reports them, never cut outside.
+
+**Flat area finishing.** The flats are cut to what the flat bottom reaches from inside the
+boundary, and the complement is forbidden, so the passes and the entries from the side stay in
+it. On selected faces this keeps the side entries within the tool's reach of the faces, which
+they were not before: that changes existing toolpaths, so `kToolpathRevision` is 38.
+
+**Empty.** A boundary that leaves nothing (inside containment on a region narrower than the
+tool, say) gives an empty toolpath with a warning. Selected faces whose plan view is empty (walls
+seen from above) keep each finishing strategy's old behaviour: waterline then goes everywhere
+between the faces' heights.
+
+## Sources
+
+None beyond textbook region clipping and offsetting (geom2d).
+
+## Deviations from sources
+
+None.
+
+## Correctness and tests
+
+- `[strategies][clearing][boundary]`: 3D roughing of a boss contained to a box on one side; every
+  sampled point under the stock top lies in the box, and the cut reaches out to it.
+- `[document][generate][boundary]`: roughing in the part's box shrunk by 20 mm with the tool
+  inside (every point under the stock top at least the radius inside it, the pocket roughed);
+  outside it with the tool outside (no point within the radius of it); in the silhouette with the
+  tool's centre on it; a finishing boundary that leaves nothing warns; flat area finishing outside
+  the pocket finishes the top face only, the tool out of the boundary.
+- `[strategies][params]`: the catalogue's defaults, places and `selectsGeometry`.
+- GUI (`gui.boundary_*`, on the Debian VM): the Geometry tab shows the boundary, its other
+  parameters only while one is set, and the faces list only for Selected faces.
+
+## Known limitations
+
+- The boundary is not drawn in the 3D view yet.
+- Selected contours (edge chains, face outlines) and sketches are separate kinds, still to come
+  (issue #88).
+- The silhouette tessellates the whole part; large meshes take a moment to unite.
+- Links above the stock (rapids at the retract height) may cross outside the boundary; nothing is
+  cut there.

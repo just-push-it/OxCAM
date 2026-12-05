@@ -91,9 +91,9 @@ struct ParamCondition {
 };
 
 /// Where an operation's editor shows a parameter: with the strategy's own settings, with the
-/// tool, speeds and feeds (a hole cycle, its peck depth and dwell), or with the heights (how far
-/// past a hole's bottom the tool goes).
-enum class ParamPlace { Settings, Cutting, Heights };
+/// tool, speeds and feeds (a hole cycle, its peck depth and dwell), with the heights (how far
+/// past a hole's bottom the tool goes), or with the geometry (the machining boundary).
+enum class ParamPlace { Settings, Cutting, Heights, Geometry };
 
 struct ParamDef {
     std::string key;
@@ -123,8 +123,10 @@ enum class GeometryUse {
     Chains,       ///< Edges chained open or closed, at any slope (traces).
     AnyEdges,     ///< Edges of any shape, one by one (3D edge breaking).
     Holes,        ///< Faces of holes (drilling, tapping, boring).
-    Containment,  ///< Faces whose outline contains the tool (3D finishing): none = everywhere.
-    Walls,        ///< Ruled walls to cut with the side of the tool, and a floor (swarf).
+    /// Faces whose outline contains the tool (3D roughing and finishing), while the machining
+    /// boundary is the selected faces (kBoundaryKey); none = everywhere.
+    Containment,
+    Walls, ///< Ruled walls to cut with the side of the tool, and a floor (swarf).
 };
 
 struct StrategyInfo {
@@ -147,8 +149,20 @@ inline constexpr std::string_view kMultipleStepDownsKey = "multiple_step_downs";
 /// (off).
 inline constexpr std::string_view kLiveToolKey = "live_tool";
 
+/// The machining boundary of the 3D roughing and finishing operations (DL-0103): what it is
+/// ("none", "faces", "silhouette", "box"), which side is machined ("inside", "outside"), where
+/// the tool stands to it ("inside", "center", "outside") and how far it is offset.
+inline constexpr std::string_view kBoundaryKey = "boundary";
+inline constexpr std::string_view kBoundarySideKey = "boundary_side";
+inline constexpr std::string_view kBoundaryToolKey = "boundary_tool";
+inline constexpr std::string_view kBoundaryOffsetKey = "boundary_offset";
+
 const std::vector<StrategyInfo>& strategies();
 const StrategyInfo* findStrategy(std::string_view id);
+
+/// Whether an operation with these parameter values reads its selected geometry: the strategy
+/// selects some, and a boundary strategy only while its boundary is the selected faces.
+bool selectsGeometry(const StrategyInfo& info, const Json& values);
 
 /// Reads typed parameter values from an operation's parameter object, applying defaults and
 /// range checks. Throws Error(InvalidArgument) naming the offending key.
