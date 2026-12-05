@@ -286,7 +286,7 @@ Json operationJson(const Operation& op) {
         j["start_point"] = shapeRefJson(*op.startPoint);
     }
     if (op.orientation) {
-        j["tool_orientation"] = Json{{"frame", frameJson(op.orientation->frame)},
+        j["tool_orientation"] = Json{{"frame", frameJson(op.orientation->frame())},
                                      {"work_offset", op.orientation->workOffset}};
     }
     if (!op.presetOverrides.empty()) {
@@ -353,7 +353,9 @@ Operation operationFrom(const Json& j) {
     }
     if (j.contains("tool_orientation")) {
         const Json& o = j.at("tool_orientation");
-        op.orientation = ToolOrientation{frameFrom(o.at("frame")), o.value("work_offset", 0)};
+        // A rotation of the setup's WCS only (DL-0105): the origin of earlier files is dropped.
+        const Frame f = frameFrom(o.at("frame"));
+        op.orientation = ToolOrientation{f.xAxis, f.zAxis, o.value("work_offset", 0)};
     }
     if (j.contains("preset_overrides")) {
         const Json& o = j.at("preset_overrides");

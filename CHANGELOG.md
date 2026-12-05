@@ -6,6 +6,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Toolpath Changes
+
+- Projects whose operations had an orientation origin of their own open with it dropped: the
+  operation's frame is the setup's WCS turned, at its origin. Heights measured from "WCS zero" on
+  such an operation, and a work offset of its own, move by the old origin, so their toolpaths
+  change. Check those operations' heights
+
 ### Fixes
 
 - The project tree and the tool library window list tools by number, then name, as a machine's
@@ -18,6 +25,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- An operation's **Orientation** tab turns the setup's WCS and never moves it. **Z ⟂ face** turns
+  the tool axis to the face and leaves the origin at the setup's WCS origin (it used to move it to
+  the face's centre). The **Tool axis** list and the **Origin X/Y/Z** fields are gone; in their
+  place are **Tilt** (about the WCS X), **Lean** (about the tilted Y) and **Spin** (about the tool
+  axis) in degrees, which show what a pick gave and can be typed, and **Reset orientation**, which
+  goes back to the setup's WCS
 - A mill setup is a chain, **part in stock, stock in workholding, workholding on the machine**,
   and each step stays as you set it when you change another. The stock has its own axes on the
   part (**Stock axes**, under Stock: the part's own, or from picked faces and edges); the stock,
