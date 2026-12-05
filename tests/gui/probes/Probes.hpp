@@ -467,6 +467,8 @@ public:
     /// widgets reach past the right edge. Empty when everything fits. The tab shown before is
     /// shown again.
     QStringList widthProblems();
+    /// The text of a tapping operation's Feed row on the Cutting tab (none without one).
+    QString tappingFeed() const;
 
 private:
     PropertyPanel& d_;

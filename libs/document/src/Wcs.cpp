@@ -4,6 +4,7 @@
 #include "ocam/document/Wcs.hpp"
 
 #include "ocam/document/Document.hpp"
+#include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Workholding.hpp"
 
 #include <ocam/cad/Datum.hpp>
@@ -41,6 +42,49 @@ Mat3 axesOf(const Setup& setup) {
     Mat3 m;
     m << f.xAxis, f.yAxis(), f.zAxis;
     return m;
+}
+
+Mat3 axesOf(const Frame& frame) {
+    const Frame f = frame.normalized();
+    Mat3 m;
+    m << f.xAxis, f.yAxis(), f.zAxis;
+    return m;
+}
+
+/// Keeps the WCS origin's reference where it is when the WCS axes turn from `before` to `after`
+/// (columns, project frame): a picked point's offset is taken into the new axes; a box point is
+/// named again along them when they are the old ones in another order or reversed (a flip, a
+/// quarter turn), where the boxes are the same boxes. Other turns leave the box point as chosen.
+void keepOriginPoint(Setup& setup, const Mat3& before, const Mat3& after) {
+    if (!setup.originFrom) {
+        return;
+    }
+    WcsOrigin& o = *setup.originFrom;
+    const Mat3 turn = before.transpose() * after; // new axes in the old ones
+    if (turn.isIdentity(1e-12)) {
+        return;
+    }
+    if (o.from == OriginFrom::Point) {
+        o.offset = turn.transpose() * o.offset;
+        return;
+    }
+    std::array<int, 3> from{};
+    std::array<double, 3> sign{};
+    for (int j = 0; j < 3; ++j) {
+        int i = 0;
+        turn.col(j).cwiseAbs().maxCoeff(&i);
+        if (std::abs(std::abs(turn(i, j)) - 1.0) > 1e-9) {
+            return;
+        }
+        from[static_cast<std::size_t>(j)] = i;
+        sign[static_cast<std::size_t>(j)] = turn(i, j) > 0.0 ? 1.0 : -1.0;
+    }
+    const WcsOrigin was = o;
+    for (std::size_t j = 0; j < 3; ++j) {
+        const auto i = static_cast<std::size_t>(from[j]);
+        o.box[j] = sign[j] > 0.0 ? was.box[i] : 2 - was.box[i];
+        o.offset[static_cast<int>(j)] = sign[j] * was.offset[static_cast<int>(i)];
+    }
 }
 
 /// The face, edge or vertex a reference names, found again on its model by its signature.
@@ -87,28 +131,78 @@ Frame orientedAxes(const WcsOrientation& o, const Frame& current) {
     return f.normalized();
 }
 
-void setOrientation(Setup& setup, const WcsOrientation& orientation, bool onWorkholding) {
-    const Frame before = setup.wcs.normalized();
-    const Frame after = orientedAxes(orientation, setup.wcs);
-    // A workholding kept from the source setup (DL-0101) stays where it closed there.
-    if (onWorkholding && setup.workholding && !linksWorkholding(setup)) {
-        if ((after.zAxis - before.zAxis).norm() > 1e-6) {
-            throw userError("the workholding stands on the WCS Z axis: pick Z on the part or a "
-                            "fixture model");
-        }
-        // The turn about Z from the old X to the new one, in quarter turns.
-        const double turn = radToDeg(std::atan2(before.xAxis.cross(after.xAxis).dot(before.zAxis),
-                                                before.xAxis.dot(after.xAxis)));
-        const double quarters = std::round(turn / 90.0);
-        if (std::abs(turn - 90.0 * quarters) > 1e-4) {
-            throw userError("pick an edge or face of the workholding along or across its jaws");
-        }
-        const int rotation = setup.workholding->rotation - static_cast<int>(quarters) * 90;
-        setup.workholding->rotation = ((rotation % 360) + 360) % 360;
+void setOrientation(Setup& setup, const WcsOrientation& orientation) {
+    const Mat3 before = axesOf(setup.wcs);
+    Frame after = orientedAxes(orientation, setup.wcs);
+    if (orientation.mode == OrientationMode::Default && setup.stockAxes) {
+        // The stock's axes (DL-0103), as keepStockAxes keeps them.
+        after.xAxis = setup.stockAxes->matrix().col(0);
+        after.zAxis = setup.stockAxes->matrix().col(2);
     }
     setup.wcs.xAxis = after.xAxis;
     setup.wcs.zAxis = after.zAxis;
     setup.orientation = orientation;
+    keepOriginPoint(setup, before, axesOf(setup.wcs));
+}
+
+void setStockOrientation(Setup& setup, const WcsOrientation& orientation) {
+    for (const auto* pick : {&orientation.first, &orientation.z}) {
+        if (*pick && !(*pick)->shape) {
+            // The workholding stands along the stock's axes: it cannot give them.
+            throw userError("pick the stock's axes on the part or a fixture model");
+        }
+    }
+    Frame current;
+    const Mat3 now = stockAxesOf(setup);
+    current.xAxis = now.col(0);
+    current.zAxis = now.col(2);
+    const Frame after = orientedAxes(orientation, current);
+    setup.stockAxes = StockAxes{after.xAxis, after.zAxis, orientation};
+}
+
+void keepStockAxes(Project& project, const Project* before) {
+    for (Setup& s : project.setups) {
+        const machine::Machine* machine = findMachineFor(project, s);
+        if (machine && machine->isLathe()) {
+            s.stockAxes.reset(); // along the spindle axis, the WCS Z
+            continue;
+        }
+        const Setup* was = before ? before->findSetup(s.id) : nullptr;
+        try {
+            if (!s.stockAxes) {
+                // Where the stock lay: along the WCS as it was before this change.
+                const Frame f = (was ? was->wcs : s.wcs).normalized();
+                StockAxes axes{f.xAxis, f.zAxis, std::nullopt};
+                if (axes.matrix().isIdentity(1e-12)) {
+                    axes.from = WcsOrientation{};
+                }
+                s.stockAxes = axes;
+            }
+            const Mat3 axes = s.stockAxes->matrix();
+            const Mat3 old = was ? stockAxesOf(*was) : axes;
+            if (old.isApprox(axes, 1e-12)) {
+                continue;
+            }
+            // The stock turned on the part. What hangs on it keeps to it, unless this change set
+            // it too.
+            if (s.placement && s.placement == was->placement) {
+                // The placement turns the project frame (the part): turned back by as much, the
+                // stock and what holds it stay as they are on the machine, and the part turns in
+                // them.
+                s.placement->rotation =
+                    turnAngles(turnOf(s.placement->rotation) * old * axes.transpose());
+            }
+            if (s.orientation && s.orientation->mode == OrientationMode::Default &&
+                s.wcs == was->wcs) {
+                // A WCS that follows the stock turns with it (along it, when it lay along it).
+                const Mat3 wcs = axes * old.transpose() * axesOf(s.wcs);
+                s.wcs.xAxis = wcs.col(0);
+                s.wcs.zAxis = wcs.col(2);
+            }
+        } catch (const Error&) {
+            // a degenerate frame: Project::validate says so
+        }
+    }
 }
 
 Vec3 axisOfShape(const Document& doc, const ShapeRef& shape) {
@@ -128,7 +222,10 @@ Vec3 pointOfShape(const Document& doc, const ShapeRef& shape) {
 }
 
 geom3d::Aabb3 originBox(const Document& doc, const Setup& setup, OriginFrom from) {
-    const Mat3 axes = axesOf(setup);
+    return workBox(doc, setup, from, axesOf(setup));
+}
+
+geom3d::Aabb3 workBox(const Document& doc, const Setup& setup, OriginFrom from, const Mat3& axes) {
     geom3d::Aabb3 box;
     auto add = [&](const Vec3& projectPoint) {
         box.extend(axes.transpose() * projectPoint);
@@ -227,12 +324,16 @@ Vec3 originReference(const Document& doc, const Setup& setup, const WcsOrigin& o
         }
         throw userError("pick the point the WCS origin is at");
     }
-    const geom3d::Aabb3 box = originBox(doc, setup, origin.from);
-    const Mat3 axes = axesOf(setup);
+    return workBoxPoint(doc, setup, origin.from, origin.box, axesOf(setup));
+}
+
+Vec3 workBoxPoint(const Document& doc, const Setup& setup, OriginFrom from,
+                  const std::array<int, 3>& at, const Mat3& axes) {
+    const geom3d::Aabb3 box = workBox(doc, setup, from, axes);
     Vec3 along;
     for (int k = 0; k < 3; ++k) {
-        const int at = origin.box[static_cast<std::size_t>(k)];
-        along[k] = at <= 0 ? box.min[k] : at >= 2 ? box.max[k] : 0.5 * (box.min[k] + box.max[k]);
+        const int a = at[static_cast<std::size_t>(k)];
+        along[k] = a <= 0 ? box.min[k] : a >= 2 ? box.max[k] : 0.5 * (box.min[k] + box.max[k]);
     }
     return axes * along;
 }

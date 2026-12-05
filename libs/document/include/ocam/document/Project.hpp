@@ -103,8 +103,10 @@ std::string_view toString(StockSide side) noexcept;
 std::optional<StockSide> parseStockSide(std::string_view text) noexcept;
 
 /// The stock of a setup. Box, cylinder, tube and hex stock is placed on the part's box along the
-/// WCS axes (on the project origin without a model): fixed stock by `position`, stock sized from
-/// the part where its offsets put it. `stockPositionUse` (Stock.hpp) says which positions apply.
+/// setup's stock axes (Setup::stockAxes, DL-0103; what is said of the WCS axes below is of them:
+/// files of earlier versions and lathes have the stock along the WCS), on the project origin
+/// without a model: fixed stock by `position`, stock sized from the part where its offsets put it.
+/// `stockPositionUse` (Stock.hpp) says which positions apply.
 struct Stock {
     StockKind kind = StockKind::Box;
     StockSize size = StockSize::OffsetFromPart;
@@ -403,7 +405,8 @@ struct SoftBore {
 };
 
 /// A workholding template holding a setup's stock (DL-0035). The workholding's up (out of it,
-/// towards the stock) lies along `up` in the WCS (DL-0100); the stock's axes are the holding
+/// towards the stock) lies along `up`, one of the stock's axes (Setup::stockAxes, DL-0103; "WCS"
+/// below reads as them: they were the WCS axes before, DL-0100); the stock's axes are the holding
 /// frame's (holdingFrame, Workholding.hpp) turned by `rotation` about `up` onto the holding's
 /// (jaws: their closing direction); the moving members close on it and the workholding is placed
 /// around it.
@@ -463,7 +466,8 @@ struct SetupPlacement {
     /// placed there, project frame; unset = the WCS origin.
     std::optional<Vec3> workPoint;
     std::string workPointOn; ///< What it was picked on, as shown.
-    /// The box mount points: per WCS axis, the box's min (0), centre (1) or max (2).
+    /// The box mount points: per stock axis (Setup::stockAxes, DL-0103), the box's min (0), centre
+    /// (1) or max (2).
     std::array<int, 3> mountBox{1, 1, 0};
     Vec3 offset = Vec3::Zero(); ///< Moves the work from the target, model frame [mm].
     /// Turns the work about the project's X, then Y, then Z, before it is seated [deg].
@@ -664,6 +668,23 @@ struct WcsOrigin {
     bool operator==(const WcsOrigin&) const = default;
 };
 
+/// The axes of a setup's stock in the project frame (DL-0103): what the stock is placed on the
+/// part along (Stock), the workholding around the stock (SetupWorkholding::up) and the box points
+/// of the placement on the machine (SetupPlacement::mountBox). The WCS is not in this chain:
+/// turning it moves none of them.
+struct StockAxes {
+    Vec3 x = Vec3::UnitX(); ///< Unit, square to `z`.
+    Vec3 z = Vec3::UnitZ(); ///< Unit.
+    /// How they were chosen (the setup page's Stock axes): the part's own, or from picks on the
+    /// part or a fixture model. Unset: as set (the WCS axes of a file of an earlier version).
+    std::optional<WcsOrientation> from;
+
+    Vec3 y() const { return z.cross(x); }
+    /// The axes as columns (x, y, z): stock coordinates -> project frame.
+    Mat3 matrix() const;
+    bool operator==(const StockAxes&) const = default;
+};
+
 /// The post processor a setup is posted with (DL-0039): a built-in post or one the project
 /// carries (Project::posts), by its manifest id.
 struct PostChoice {
@@ -791,6 +812,10 @@ struct Setup {
     std::optional<WcsOrigin> originFrom;
     int workOffset = 1; ///< 1 = G54 ... 6 = G59; higher values are extended offsets.
     Stock stock;
+    /// The stock's axes (DL-0103). Unset: the WCS axes, as before them (lathes, whose stock lies
+    /// on the spindle axis, the WCS Z; projects not made through a Document). Document keeps a
+    /// mill setup's set (keepStockAxes, Wcs.hpp).
+    std::optional<StockAxes> stockAxes;
     /// Kept for files of earlier versions; operations now set their own heights.
     double clearanceHeight = 10.0; ///< Above WCS Z0 [mm].
     double retractHeight = 5.0;    ///< Above WCS Z0 [mm].
@@ -877,6 +902,10 @@ const Setup* workholdingSource(const Project& project, const Setup& setup);
 /// placed by the same point of the work, so the clamped unit starts where the source has it; a
 /// setup new since `before` keeps the machine and placement it was given.
 void keepLinkedWorkholdings(Project& project, const Project* before = nullptr);
+
+/// The setup's stock axes as columns (x, y, z) in the project frame: Setup::stockAxes, else the
+/// WCS axes. Throws Error(InvalidArgument) when the frame they come from is degenerate.
+Mat3 stockAxesOf(const Setup& setup);
 
 /// Human-readable work offset, e.g. 1 -> "G54", 7 -> "G54.1 P1".
 std::string workOffsetName(int workOffset);

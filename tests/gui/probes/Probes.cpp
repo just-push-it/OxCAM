@@ -1273,6 +1273,11 @@ QStringList PropertyPanelProbe::widthProblems() {
     return problems;
 }
 
+QString PropertyPanelProbe::tappingFeed() const {
+    const auto* label = d_.findChild<QLabel*>(QStringLiteral("tappingFeed"));
+    return label ? label->text() : QString();
+}
+
 std::optional<QPoint> ProjectTreeProbe::setupPoint(const Uuid& id) {
     QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id});
     if (!item) {

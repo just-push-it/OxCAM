@@ -69,7 +69,7 @@
 //   --wcs-pick-test                 with --select-setup: origin from a picked point, press Pick,
 //                                   click the view centre from the top, fail unless the origin
 //                                   is then on a face
-//   --wcs-axis-test <x,y,z>         with --select-setup: X and Z from picks, press X's Pick,
+//   --wcs-axis-test <x,y,z>         with --select-setup: WCS X and Z from picks, press X's Pick,
 //                                   click that point (an edge) from the top, print WCS X
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
@@ -143,6 +143,9 @@
 //   --agent-attach-test <oxcam-cli> with --smoke-test of a project of the test's own: drive
 //                                   `oxcam-cli mcp --attach` against the window
 //                                   (AgentAttachCheck)
+//   --tapping-feed-test             with --select-operation (an M10 x 1.5 tap): the Feed row of
+//                                   the Cutting tab is the posted G84's F with its pitch and
+//                                   speed, also at a new spindle speed (exit 18 when not, #87)
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
 //   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
@@ -480,6 +483,73 @@ void settleToolpaths(ocam::gui::MainWindow& window) {
             QThread::msleep(10);
         }
     } while (MainWindowProbe(window).toolpathsBusy());
+}
+
+/// The tapping operation selected (--select-operation): its Cutting tab's Feed row shows the
+/// feed the posted G84 block's F is, with the pitch and the spindle speed it comes from (#87),
+/// and follows a new spindle speed. 0 when it does, 18 when not.
+int tappingFeedTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    const auto* tree = window.findChild<ocam::gui::ProjectTree*>();
+    if (!panel || !tree) {
+        std::fprintf(stderr, "no property panel\n");
+        return 18;
+    }
+    const ocam::Uuid opId = tree->selection().id;
+    // The F of the first tapping cycle the setup's own post writes.
+    auto postedF = [&]() -> QString {
+        const doc::Document& d = *MainWindowProbe(window).document();
+        const doc::Setup* setup = nullptr;
+        if (!d.project().findOperation(opId, &setup)) {
+            return QStringLiteral("no operation");
+        }
+        ocam::CancelToken cancel;
+        ocam::NullProgress progress;
+        const doc::PostOutput out =
+            doc::postSetup(d, setup->id, doc::machineFor(d.project(), *setup), cancel, progress);
+        if (!out.ok()) {
+            return QStringLiteral("not posted: ") + QString::fromStdString(out.errors.front());
+        }
+        static const QRegularExpression g84(QStringLiteral("G84\\b[^\\n]*\\bF([0-9.]+)"));
+        const QRegularExpressionMatch m = g84.match(QString::fromStdString(out.gcode));
+        return m.hasMatch() ? m.captured(1) : QStringLiteral("no G84 with an F");
+    };
+    int failures = 0;
+    // The row's feed (its first number) is the posted F, and it shows the speed.
+    auto check = [&](const char* when, const QString& rpm) {
+        settleToolpaths(window);
+        const QString shown = PropertyPanelProbe(*panel).tappingFeed();
+        const QString posted = postedF();
+        std::printf("%s: shown \"%s\", posted F%s\n", when, qPrintable(shown), qPrintable(posted));
+        std::fflush(stdout);
+        bool numbers = false;
+        const double feed = shown.section(QLatin1Char(' '), 0, 0).toDouble(&numbers);
+        bool postedNumber = false;
+        const double f = posted.toDouble(&postedNumber);
+        if (!numbers || !postedNumber || std::abs(feed - f) > 1e-9 ||
+            !shown.contains(QStringLiteral(" mm/min (1.5 mm pitch × ")) ||
+            (!rpm.isEmpty() &&
+             !shown.contains(QStringLiteral("× ") + rpm + QStringLiteral(" rpm")))) {
+            std::fprintf(stderr, "%s: the Feed row is not the posted F\n", when);
+            ++failures;
+        }
+    };
+    check("as saved", QString());
+    // A new spindle speed: the page is drawn again with the feed at it.
+    QDoubleSpinBox* speed = nullptr;
+    for (QDoubleSpinBox* s : panel->findChildren<QDoubleSpinBox*>()) {
+        if (s->suffix() == QLatin1String(" rpm")) {
+            speed = s;
+        }
+    }
+    if (!speed) {
+        std::fprintf(stderr, "no spindle speed on the page\n");
+        return 18;
+    }
+    speed->setValue(400.0);
+    check("at 400 rpm", QStringLiteral("400"));
+    return failures == 0 ? 0 : 18;
 }
 
 /// Every row of the list against the toolpath: in its order, with its numbers and its feeds.
@@ -1359,8 +1429,9 @@ int workholdingAxisTestRun(ocam::gui::MainWindow& window, const QString& png) {
     }
     std::printf("first jaw along: %s\n",
                 alongItems.join(QStringLiteral(", ")).toUtf8().constData());
-    expect(alongItems == QStringList{QStringLiteral("WCS Y"), QStringLiteral("WCS Z"),
-                                     QStringLiteral("WCS -Y"), QStringLiteral("WCS -Z")},
+    // Named by the stock's axes (DL-0103): what the chuck stands along.
+    expect(alongItems == QStringList{QStringLiteral("Stock Y"), QStringLiteral("Stock Z"),
+                                     QStringLiteral("Stock -Y"), QStringLiteral("Stock -Z")},
            "the jaws are named across the A axis");
     expect(WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(), "no problem");
     if (!png.isEmpty()) {
@@ -2146,6 +2217,12 @@ int main(int argc, char** argv) {
                        "page shows <kind>: none, warning or error."),
         QStringLiteral("kind"));
     parser.addOption(toolpathIssues);
+    const QCommandLineOption tappingFeed(
+        QStringLiteral("tapping-feed-test"),
+        QStringLiteral("With --select-operation of a tapping operation, exit 0 when its Feed row "
+                       "shows the posted G84's F, with the pitch and the spindle speed, also at a "
+                       "new spindle speed; 18 otherwise."));
+    parser.addOption(tappingFeed);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
         QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list (or "
@@ -4111,6 +4188,10 @@ int main(int argc, char** argv) {
                                                         parser.value(toolpathDataExpect)));
                     return;
                 }
+                if (parser.isSet(tappingFeed)) {
+                    QApplication::exit(tappingFeedTest(window));
+                    return;
+                }
                 if (parser.isSet(toolpathIssues)) {
                     settleToolpaths(window);
                     QApplication::processEvents();
@@ -4472,20 +4553,15 @@ int main(int argc, char** argv) {
                         const ocam::Vec3 at(c[0].toDouble(), c[1].toDouble(), c[2].toDouble());
                         const QString xz = QCoreApplication::translate("ocam::gui::PropertyPanel",
                                                                        "X and Z from picks");
-                        for (QComboBox* combo : window.findChildren<QComboBox*>()) {
-                            if (const int i = combo->findText(xz); i >= 0) {
-                                combo->setCurrentIndex(i);
-                                break;
-                            }
+                        // The WCS axes (the stock has axes of its own, DL-0103).
+                        if (auto* combo =
+                                window.findChild<QComboBox*>(QStringLiteral("setupWcsAxes"))) {
+                            combo->setCurrentIndex(combo->findText(xz));
                         }
                         QTimer::singleShot(1000, &app, [&, at] {
-                            const QString pickText =
-                                QCoreApplication::translate("ocam::gui::PropertyPanel", "Pick");
-                            for (QPushButton* b : window.findChildren<QPushButton*>()) {
-                                if (b->text() == pickText && b->isVisible()) {
-                                    b->click(); // the first: X from
-                                    break;
-                                }
+                            if (auto* b = window.findChild<QPushButton*>(
+                                    QStringLiteral("setupWcsPickFirst"))) {
+                                b->click(); // X from
                             }
                             ocam::gui::OcctView* view = MainWindowProbe(window).view();
                             view->snapView(V3d_Zpos, false);
@@ -4498,7 +4574,31 @@ int main(int argc, char** argv) {
                                     MainWindowProbe(window).document()->project().setups.front();
                                 const ocam::Vec3 x = setup.wcs.xAxis.normalized();
                                 std::printf("WCS X: %.6f %.6f %.6f\n", x.x(), x.y(), x.z());
-                                QApplication::exit(0);
+                                // Flip: the WCS X runs the other way, and the stock stays on the
+                                // part as it was (DL-0103).
+                                const ocam::Uuid id = setup.id;
+                                const auto stock =
+                                    MainWindowProbe(window).document()->stockShape(id);
+                                auto* flip = window.findChild<QCheckBox*>(
+                                    QStringLiteral("setupWcsFlipFirst"));
+                                if (!flip || !flip->isEnabled()) {
+                                    std::printf("FLIP MOVED THE STOCK: no Flip to click\n");
+                                    QApplication::exit(9);
+                                    return;
+                                }
+                                flip->click();
+                                QTimer::singleShot(1000, &app, [&, id, x, stock] {
+                                    const auto* doc = MainWindowProbe(window).document();
+                                    const auto* now = doc->project().findSetup(id);
+                                    const bool reversed =
+                                        now && (now->wcs.xAxis.normalized() + x).norm() < 1e-9;
+                                    const bool stays = stock && doc->stockShape(id) == stock;
+                                    std::printf(reversed && stays
+                                                    ? "flipped: WCS X reversed, the stock stays\n"
+                                                    : "FLIP MOVED THE STOCK\n");
+                                    std::fflush(stdout);
+                                    QApplication::exit(reversed && stays ? 0 : 9);
+                                });
                             });
                         });
                         return;

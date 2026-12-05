@@ -674,6 +674,23 @@ void keepLinkedWorkholdings(Project& project, const Project* before) {
     }
 }
 
+Mat3 StockAxes::matrix() const {
+    const Frame f = Frame{Vec3::Zero(), x, z}.normalized();
+    Mat3 m;
+    m << f.xAxis, f.yAxis(), f.zAxis;
+    return m;
+}
+
+Mat3 stockAxesOf(const Setup& setup) {
+    if (setup.stockAxes) {
+        return setup.stockAxes->matrix();
+    }
+    const Frame f = setup.wcs.normalized();
+    Mat3 m;
+    m << f.xAxis, f.yAxis(), f.zAxis;
+    return m;
+}
+
 bool isStockModel(const Project& project, const Uuid& modelId) noexcept {
     return std::any_of(project.setups.begin(), project.setups.end(), [&](const Setup& s) {
         return s.stock.kind == StockKind::Model && s.stock.model == modelId;
