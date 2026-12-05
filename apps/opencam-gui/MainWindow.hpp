@@ -23,6 +23,7 @@
 
 class QAction;
 class QDockWidget;
+class QStackedWidget;
 class QHBoxLayout;
 class QMenu;
 class QLabel;
@@ -34,6 +35,7 @@ class AgentLink;
 class OcctView;
 class PropertyPanel;
 class SetupPlacementPanel;
+class SketchEditor;
 class WorkholdingSetupDialog;
 class SimulationPanel;
 class TurretWindow;
@@ -106,6 +108,15 @@ private:
     void endPlacement(bool apply);
     /// Undo and Redo while placing: the placement panel's own steps.
     void updatePlacementUndo();
+    /// A new boundary sketch (DL-0105), on the planar face picked in the view or else on the
+    /// current setup's XY plane, opened in the sketch mode.
+    void newSketch();
+    /// The sketch mode (SketchEditor) in the view's place, for a sketch of the project.
+    SketchEditor* editSketch(const Uuid& sketchId);
+    /// Ends the sketch mode: `apply` stores the sketch (one undo step).
+    void endSketch(bool apply);
+    /// Undo and Redo while sketching: the editor's own steps.
+    void updateSketchUndo();
     /// The dialog of setUpWorkholding, not yet shown (nullptr when the setup cannot have one): it
     /// deletes itself when closed, and OK commits what it holds.
     WorkholdingSetupDialog* workholdingDialog(std::optional<Uuid> setupId);
@@ -256,6 +267,9 @@ private:
     PropertyPanel* panel_ = nullptr;
     QDockWidget* panelDock_ = nullptr;
     SetupPlacementPanel* placing_ = nullptr; ///< While placing a setup on its machine.
+    QStackedWidget* centre_ = nullptr;       ///< The view, or the sketch mode in its place.
+    SketchEditor* sketching_ = nullptr;      ///< While editing a sketch.
+    Uuid sketchId_;
     SimulationPanel* simPanel_ = nullptr;
     QDockWidget* simDock_ = nullptr;
     /// The current setup's machine and turret, beside the setup page (its turret section's

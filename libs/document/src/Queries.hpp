@@ -15,6 +15,7 @@ namespace ocam::document::commands::queries {
 Json projectGet(const Document& doc, const Json& args);
 Json projectCheck(const Document& doc, const Json& args);
 Json setupGet(const Document& doc, const Json& args);
+Json sketchGet(const Document& doc, const Json& args);
 Json operationGet(const Document& doc, const Json& args);
 Json modelFaces(const Document& doc, const Json& args);
 Json modelEdges(const Document& doc, const Json& args);

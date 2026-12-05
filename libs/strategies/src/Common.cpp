@@ -236,20 +236,22 @@ std::vector<ParamDef> smoothingParams() {
 /// by default where they already contained the tool (finishing), else none.
 std::vector<ParamDef> boundaryParams(std::string defaultKind) {
     const std::string key(kBoundaryKey);
-    const std::vector<std::string> set{"faces", "contours", "silhouette", "box"};
+    const std::vector<std::string> set{"faces", "contours", "sketch", "silhouette", "box"};
     return {
         on(ParamPlace::Geometry,
            choice(key, "Machining boundary",
                   {{"none", "None"},
                    {"faces", "Selected faces"},
                    {"contours", "Selected contours"},
+                   {"sketch", "Sketch"},
                    {"silhouette", "Part silhouette"},
                    {"box", "Part bounding box"}},
                   std::move(defaultKind),
                   "Where the tool may go, seen along the tool axis. None: everywhere. Selected "
                   "faces: their outline (none selected: everywhere). Selected contours: closed "
                   "chains of edges, or faces by their outer outline, on the part or a fixture. "
-                  "Part silhouette: the part's outline. Part bounding box: the rectangle around "
+                  "Sketch: the closed profiles of a boundary sketch. Part silhouette: the part's "
+                  "outline. Part bounding box: the rectangle around "
                   "the part")),
         on(ParamPlace::Geometry,
            when(choice(std::string(kBoundarySideKey), "Machine",

@@ -247,8 +247,20 @@ add_test(NAME gui.boundary_finish_faces
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
             --expect-params boundary@geometry,operationGeometryList@geometry,boundary_tool@geometry
             --screenshot-window ${PROJECT_BINARY_DIR}/boundary_finish_faces.png)
+add_test(NAME gui.boundary_rough_sketch
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
+            --panel-tab geometry --set-choice boundary=sketch
+            --expect-params boundary@geometry,boundary_tool@geometry,boundarySketch@geometry
+            --expect-no-params operationGeometryList)
+# The sketch mode (DL-0105): draw, snap, relations, dimensions, drag, undo, finish.
+add_test(NAME gui.sketch_mode
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam
+            --sketch-test ${PROJECT_BINARY_DIR}/sketch_mode.png)
 set_tests_properties(gui.boundary_rough_none gui.boundary_rough_silhouette
-    gui.boundary_rough_contours gui.boundary_finish_faces PROPERTIES LABELS gui TIMEOUT 300)
+    gui.boundary_rough_contours gui.boundary_finish_faces gui.boundary_rough_sketch
+    gui.sketch_mode PROPERTIES LABELS gui TIMEOUT 300)
 # The hole operations (issue #20): the cycle, its peck depth and dwell on the Cutting tab; the
 # Bottom height measured per hole, the drill's depth mode and the breakthrough on Heights; no
 # Settings tab where nothing is left for it (the Haas-style post's smoothing options are not

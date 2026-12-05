@@ -31,7 +31,12 @@
         "additionalProperties": false
       }
     },
-    "setups": { "type": "array", "items": { "$ref": "#/definitions/setup" } }
+    "setups": { "type": "array", "items": { "$ref": "#/definitions/setup" } },
+    "sketches": {
+      "description": "Boundary sketches (DL-0105): 2D sketches on a plane whose closed profiles are machining boundaries.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/sketch" }
+    }
   },
   "additionalProperties": false,
   "definitions": {
@@ -112,6 +117,88 @@
       },
       "additionalProperties": false
     },
+    "vec2": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "sketch": {
+      "type": "object",
+      "required": ["id", "plane", "entities", "constraints"],
+      "properties": {
+        "id": { "$ref": "#/definitions/uuid" },
+        "name": { "type": "string" },
+        "plane": {
+          "description": "The sketch plane in the project frame: sketch X along x_axis, its normal z_axis.",
+          "$ref": "#/definitions/frame"
+        },
+        "face": {
+          "description": "The planar face the sketch was made on; the plane follows it when the model changes.",
+          "type": "object",
+          "required": ["model", "index", "signature"],
+          "properties": {
+            "model": { "$ref": "#/definitions/uuid" },
+            "index": { "type": "integer", "minimum": 1 },
+            "signature": {
+              "type": "object",
+              "required": ["centroid", "direction", "measure"],
+              "properties": {
+                "centroid": { "$ref": "#/definitions/vec3" },
+                "direction": { "$ref": "#/definitions/vec3" },
+                "measure": { "type": "number" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "shape"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "shape": { "enum": ["point", "line", "circle", "arc"] },
+              "at": { "$ref": "#/definitions/vec2" },
+              "points": {
+                "description": "Point ids: a line's start and end, a circle's centre, an arc's centre, start and end (counter-clockwise).",
+                "type": "array",
+                "items": { "type": "integer", "minimum": 1 },
+                "maxItems": 3
+              },
+              "radius": { "type": "number", "minimum": 0 },
+              "construction": { "type": "boolean" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "kind", "refs"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "kind": {
+                "enum": ["coincident", "midpoint", "point_on_line", "point_on_circle", "horizontal", "vertical", "parallel", "perpendicular", "equal", "tangent", "concentric", "symmetric", "fix", "distance", "horizontal_distance", "vertical_distance", "length", "radius", "diameter", "angle"]
+              },
+              "refs": {
+                "type": "array",
+                "items": { "type": "integer", "minimum": 1 },
+                "minItems": 1,
+                "maxItems": 3
+              },
+              "value": { "description": "A dimension: mm, or radians for an angle.", "type": "number" },
+              "at": { "description": "fix: where the point is held (absent: where it is drawn).", "$ref": "#/definitions/vec2" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "shapeRef": {
       "type": "object",
       "required": ["model", "type", "index", "signature"],
@@ -169,6 +256,10 @@
           "additionalProperties": false
         },
         "start_point": { "$ref": "#/definitions/shapeRef" },
+        "boundary_sketch": {
+          "description": "The sketch whose closed profiles are the machining boundary while the 'boundary' parameter is 'sketch'.",
+          "$ref": "#/definitions/uuid"
+        },
         "tool_orientation": {
           "description": "Positional (3+2) tool orientation of the operation: the setup's WCS turned about its origin (Z = tool axis). The frame's origin is written as zero and ignored on load.",
           "type": "object",

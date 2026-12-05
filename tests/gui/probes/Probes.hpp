@@ -9,6 +9,7 @@
 
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Document.hpp>
+#include <ocam/document/Sketch.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Math.hpp>
 #include <ocam/foundation/Uuid.hpp>
@@ -51,6 +52,7 @@ class ProjectTree;
 class PropertyPanel;
 class SetupPlacementPanel;
 class SimulationPanel;
+class SketchEditor;
 class ToolLibraryDialog;
 class TurretPreview;
 class WorkholdingLibraryDialog;
@@ -161,9 +163,38 @@ public:
     /// Edit > Undo and Edit > Redo.
     void undo();
     void redo();
+    /// Setup > New Sketch: the sketch mode's editor, or nullptr when none opened.
+    SketchEditor* newSketch();
 
 private:
     MainWindow& w_;
+};
+
+/// The sketch mode, driven in sketch coordinates as the canvas passes the mouse on.
+class SketchEditorProbe {
+public:
+    explicit SketchEditorProbe(SketchEditor& editor) : e_(editor) {}
+
+    /// Chooses a tool ("select", "point", "line", "rectangle", "circle", "arc") and clicks
+    /// these points with it; then back to Select.
+    void draw(const std::string& tool, const std::vector<Vec2>& clicks);
+    /// A click with the Select tool (shift adds to the selection).
+    void click(const Vec2& at, bool shift = false);
+    /// Drags with the Select tool from a point to another.
+    void drag(const Vec2& from, const Vec2& to);
+    void relation(sketch::ConstraintKind kind);
+    /// A dimension of the selection, of the kind that fits it (or `kind`), with this value.
+    void dimension(double value, std::optional<sketch::ConstraintKind> kind = std::nullopt);
+    void undo();
+    void redo();
+    const document::Sketch& sketch() const;
+    const document::SketchStatus& status() const;
+    QString statusText() const;
+    /// Finish Sketch (`apply`) or Cancel.
+    void finish(bool apply);
+
+private:
+    SketchEditor& e_;
 };
 
 class ProjectTreeProbe {

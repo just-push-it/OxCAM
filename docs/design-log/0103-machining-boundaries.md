@@ -1,7 +1,7 @@
 # DL-0103: Machining boundaries for the 3D strategies
 
-- **Status:** implemented (the input, and the selected faces, selected contours, part silhouette
-  and part bounding box kinds); sketches come next (issue #88)
+- **Status:** implemented (the input, and the selected faces, selected contours, sketch, part
+  silhouette and part bounding box kinds; issue #88)
 - **Module:** libs/strategies (`boundaryParams`, `selectsGeometry`, `geometryUseOf`,
   `ZLevelRoughParams::boundary`, `FlatFinishParams::boundary`), libs/document
   (`machiningBoundary`, `planView`, `selectedContours`), libs/cad (`edgeLoops`),
@@ -24,8 +24,8 @@ never a feed or speed (ADR-0004).
 strategies (parallel, waterline, contour, flat area, pencil, steep and shallow) take four
 parameters, with their defaults in their `ParamDef`s (`ParamPlace::Geometry`):
 
-- **Machining boundary** (`boundary`): None, Selected faces, Selected contours, Part silhouette,
-  Part bounding box.
+- **Machining boundary** (`boundary`): None, Selected faces, Selected contours, Sketch, Part
+  silhouette, Part bounding box.
   Finishing defaults to Selected faces, which with no face selected is everywhere: that is what
   finishing did before boundaries, so old projects open and generate unchanged. Roughing defaults
   to None.
@@ -54,6 +54,8 @@ orientation of its own gets the boundary along its own tool axis):
   message naming the gap (from where the chain stops to where it began, in the WCS); with
   nothing selected the operation is refused too, since choosing contours and picking none is a
   mistake, where no selected faces always meant everywhere.
+- Sketch: the closed profiles of the operation's boundary sketch (DL-0105), mapped from its
+  plane.
 - Part silhouette: the plan view of the part mesh's upward-facing triangles (all a closed solid
   needs), united, hairline gaps closed, and only the outer loops kept. The silhouette is the
   part's outline, so a hole through the part is inside it.
@@ -110,7 +112,6 @@ None.
 ## Known limitations
 
 - The boundary is not drawn in the 3D view yet.
-- Sketches are a kind still to come (issue #88).
 - The silhouette tessellates the whole part; large meshes take a moment to unite.
 - Links above the stock (rapids at the retract height) may cross outside the boundary; nothing is
   cut there.

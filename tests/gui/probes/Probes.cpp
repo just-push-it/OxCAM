@@ -14,6 +14,7 @@
 #include "PropertyPanel.hpp"
 #include "SetupPlacementPanel.hpp"
 #include "SimulationPanel.hpp"
+#include "SketchEditor.hpp"
 #include "ToolLibraryDialog.hpp"
 #include "TurretPreview.hpp"
 #include "WorkholdingLibraryDialog.hpp"
@@ -465,6 +466,75 @@ void MainWindowProbe::redo() {
 
 void MainWindowProbe::newDocument() {
     w_.setDocument(w_.newDocument());
+}
+
+SketchEditor* MainWindowProbe::newSketch() {
+    w_.newSketch();
+    return w_.sketching_;
+}
+
+void SketchEditorProbe::draw(const std::string& tool, const std::vector<Vec2>& clicks) {
+    using T = SketchEditor::Tool;
+    const T t = tool == "point"       ? T::Point
+                : tool == "line"      ? T::Line
+                : tool == "rectangle" ? T::Rectangle
+                : tool == "circle"    ? T::Circle
+                : tool == "arc"       ? T::Arc
+                                      : T::Select;
+    e_.setTool(t);
+    for (const Vec2& at : clicks) {
+        e_.move(at);
+        e_.press(at, false);
+        e_.release(at);
+    }
+    e_.setTool(T::Select);
+}
+
+void SketchEditorProbe::click(const Vec2& at, bool shift) {
+    e_.move(at);
+    e_.press(at, shift);
+    e_.release(at);
+}
+
+void SketchEditorProbe::drag(const Vec2& from, const Vec2& to) {
+    e_.move(from);
+    e_.press(from, false);
+    for (int i = 1; i <= 5; ++i) {
+        e_.move(from + (to - from) * (i / 5.0));
+    }
+    e_.release(to);
+}
+
+void SketchEditorProbe::relation(sketch::ConstraintKind kind) {
+    e_.addRelation(kind);
+}
+
+void SketchEditorProbe::dimension(double value, std::optional<sketch::ConstraintKind> kind) {
+    e_.addDimension(kind, value);
+}
+
+void SketchEditorProbe::undo() {
+    e_.undo();
+}
+
+void SketchEditorProbe::redo() {
+    e_.redo();
+}
+
+const document::Sketch& SketchEditorProbe::sketch() const {
+    return e_.sketch();
+}
+
+const document::SketchStatus& SketchEditorProbe::status() const {
+    return e_.status();
+}
+
+QString SketchEditorProbe::statusText() const {
+    return e_.statusLine_->text();
+}
+
+void SketchEditorProbe::finish(bool apply) {
+    emit e_.finished(apply);
 }
 
 SetupPlacementPanel* MainWindowProbe::placeOnMachine(std::optional<Uuid> setupId) {

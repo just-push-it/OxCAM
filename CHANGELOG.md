@@ -35,13 +35,21 @@ the GitHub release takes its notes from it, so every release needs its section b
   comes from, e.g. **477 mm/min (1.5 mm pitch × 318 rpm)**, and follows the spindle speed, the
   preset and the tool. Without a thread pitch or a spindle speed it says which is missing and
   where to set it (was the fixed text "Thread pitch × spindle speed", #87)
+- Edges that do not close a loop (a contour's, a chamfer's) are refused naming the gap, from
+  where the chain stops to where it began
 
 ### UX Improvements
 
 - 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
   tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
-  the part's silhouette or the part's bounding box, machined inside or outside, with the tool inside, centred on or outside the boundary and an offset. Finishing keeps
-  its selected faces as before
+  a sketch, the part's silhouette or the part's bounding box, machined inside or outside, with
+  the tool inside, centred on or outside the boundary and an offset. Finishing keeps its selected
+  faces as before
+- **Sketches**: Setup > New Sketch draws a boundary sketch on the flat face picked in the view
+  (it follows the face) or on the setup's XY plane. Lines, rectangles, circles and arcs snap to
+  points and to the model's flat faces; relations (horizontal, vertical, parallel, tangent, ...)
+  and dimensions drive it, solved as you go, with what can still move in blue and conflicts in
+  red. Sketches are in the project tree; agents have the `sketch.*` commands
 - A multi-axis or wrapped (4th-axis) toolpath that comes too close to the workholding or fixtures
   is generated and shown instead of refused. The operation shows a warning where it is only closer
   than the setup's fixture clearance, and an error where it touches or cuts into them; its page
@@ -74,11 +82,6 @@ the GitHub release takes its notes from it, so every release needs its section b
 - Every height's list offers **Picked face / edge…**, last: choosing it measures the height from
   the selected face or edge, or waits for one to be picked in the view, as the **Pick** button
   does. Esc puts the list back as it was (#89)
-
-### Fixes
-
-- Edges that do not close a loop (a contour's, a chamfer's) are refused naming the gap, from
-  where the chain stops to where it began
 
 ## 0.3.0
 

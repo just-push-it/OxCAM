@@ -28,6 +28,7 @@ ocam_add_test(document
         LiveMillTest.cpp
         LatheStockTest.cpp
         SimulateTest.cpp
+        SketchTest.cpp
         SwarfTest.cpp
         SmoothStockBench.cpp
         TransferTest.cpp

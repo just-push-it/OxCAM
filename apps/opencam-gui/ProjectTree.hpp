@@ -21,15 +21,15 @@ class ProjectTreeProbe;
 }
 
 struct Selection {
-    enum class Kind { None, Project, Model, Tool, Setup, Operation };
+    enum class Kind { None, Project, Model, Tool, Setup, Operation, Sketch };
     Kind kind = Kind::None;
     Uuid id;
 
     bool operator==(const Selection&) const = default;
 };
 
-/// Project outline: models, tools, setups and their operations. Rebuilt from the Project value
-/// after every change; selection and expansion survive rebuilds.
+/// Project outline: models, tools, setups and their operations, and sketches. Rebuilt from the
+/// Project value after every change; selection and expansion survive rebuilds.
 class ProjectTree : public QTreeWidget {
     Q_OBJECT
     friend class test::ProjectTreeProbe;
@@ -72,6 +72,8 @@ signals:
     /// A setup's line was double-clicked (not its arrow, which still expands and collapses it).
     /// The setup is current already: the first click selected it.
     void setupDoubleClicked(const ocam::Uuid& setup);
+    /// A sketch's line was double-clicked (it is current already).
+    void sketchDoubleClicked(const ocam::Uuid& sketch);
 
 protected:
     void dropEvent(QDropEvent* event) override;

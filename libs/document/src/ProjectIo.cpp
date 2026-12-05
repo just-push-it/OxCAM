@@ -303,6 +303,9 @@ Json operationJson(const Operation& op) {
         j["tool_orientation"] = Json{{"frame", frameJson(op.orientation->frame())},
                                      {"work_offset", op.orientation->workOffset}};
     }
+    if (op.boundarySketch) {
+        j["boundary_sketch"] = op.boundarySketch->toString();
+    }
     if (!op.presetOverrides.empty()) {
         Json o = Json::object();
         const PresetOverrides& po = op.presetOverrides;
@@ -390,6 +393,9 @@ Operation operationFrom(const Json& j) {
         // A rotation of the setup's WCS only (DL-0105): the origin of earlier files is dropped.
         const Frame f = frameFrom(o.at("frame"));
         op.orientation = ToolOrientation{f.xAxis, f.zAxis, o.value("work_offset", 0)};
+    }
+    if (j.contains("boundary_sketch")) {
+        op.boundarySketch = uuidFrom(j.at("boundary_sketch"));
     }
     if (j.contains("preset_overrides")) {
         const Json& o = j.at("preset_overrides");
@@ -1182,6 +1188,122 @@ Json operationToJson(const Operation& op) {
     return operationJson(op);
 }
 
+Json sketchToJson(const Sketch& sketch) {
+    const auto v2 = [](const Vec2& p) {
+        return Json::array({p.x(), p.y()});
+    };
+    Json entities = Json::array();
+    for (const SketchEntity& e : sketch.entities) {
+        Json j{{"id", e.id}, {"shape", std::string(shapeKey(e.shape))}};
+        switch (e.shape) {
+        case SketchShape::Point:
+            j["at"] = v2(e.at);
+            break;
+        case SketchShape::Line:
+            j["points"] = Json::array({e.points[0], e.points[1]});
+            break;
+        case SketchShape::Circle:
+            j["points"] = Json::array({e.points[0]});
+            j["radius"] = e.radius;
+            break;
+        case SketchShape::Arc:
+            j["points"] = Json::array({e.points[0], e.points[1], e.points[2]});
+            break;
+        }
+        if (e.construction) {
+            j["construction"] = true;
+        }
+        entities.push_back(std::move(j));
+    }
+    Json constraints = Json::array();
+    for (const SketchConstraint& c : sketch.constraints) {
+        Json refs = Json::array();
+        for (const int r : c.refs) {
+            if (r != 0) {
+                refs.push_back(r);
+            }
+        }
+        Json j{{"id", c.id}, {"kind", std::string(constraintKey(c.kind))}, {"refs", refs}};
+        if (isDimension(c.kind)) {
+            j["value"] = c.value;
+        }
+        if (c.kind == sketch::ConstraintKind::Fix) {
+            j["at"] = v2(c.at);
+        }
+        constraints.push_back(std::move(j));
+    }
+    Json j{{"id", sketch.id.toString()},
+           {"name", sketch.name},
+           {"plane", frameJson(Frame{sketch.origin, sketch.xAxis, sketch.normal})},
+           {"entities", std::move(entities)},
+           {"constraints", std::move(constraints)}};
+    if (sketch.faceModel) {
+        j["face"] = {{"model", sketch.faceModel->toString()},
+                     {"index", sketch.faceIndex},
+                     {"signature",
+                      {{"centroid", vec(sketch.faceSignature.centroid)},
+                       {"direction", vec(sketch.faceSignature.direction)},
+                       {"measure", sketch.faceSignature.measure}}}};
+    }
+    return j;
+}
+
+Sketch sketchFromJson(const Json& j) {
+    const auto v2 = [](const Json& a) {
+        return Vec2(a.at(0).get<double>(), a.at(1).get<double>());
+    };
+    Sketch sk;
+    sk.id = uuidFrom(j.at("id"));
+    sk.name = j.value("name", "");
+    const Json& plane = j.at("plane");
+    sk.origin = vecFrom(plane.at("origin"));
+    sk.xAxis = vecFrom(plane.at("x_axis"));
+    sk.normal = vecFrom(plane.at("z_axis"));
+    if (j.contains("face")) {
+        const Json& f = j.at("face");
+        sk.faceModel = uuidFrom(f.at("model"));
+        sk.faceIndex = f.at("index").get<int>();
+        const Json& sig = f.at("signature");
+        sk.faceSignature.centroid = vecFrom(sig.at("centroid"));
+        sk.faceSignature.direction = vecFrom(sig.at("direction"));
+        sk.faceSignature.measure = sig.at("measure").get<double>();
+    }
+    for (const Json& je : j.value("entities", Json::array())) {
+        SketchEntity e;
+        e.id = je.at("id").get<int>();
+        const std::string shape = je.at("shape").get<std::string>();
+        e.shape = shapeFromKey(shape).value();
+        if (je.contains("at")) {
+            e.at = v2(je.at("at"));
+        }
+        const Json points = je.value("points", Json::array());
+        for (std::size_t k = 0; k < points.size() && k < 3; ++k) {
+            e.points[k] = points.at(k).get<int>();
+        }
+        e.radius = je.value("radius", 0.0);
+        e.construction = je.value("construction", false);
+        sk.entities.push_back(e);
+    }
+    for (const Json& jc : j.value("constraints", Json::array())) {
+        SketchConstraint c;
+        c.id = jc.at("id").get<int>();
+        c.kind = constraintFromKey(jc.at("kind").get<std::string>()).value();
+        const Json& refs = jc.at("refs");
+        for (std::size_t k = 0; k < refs.size() && k < 3; ++k) {
+            c.refs[k] = refs.at(k).get<int>();
+        }
+        c.value = jc.value("value", 0.0);
+        if (jc.contains("at")) {
+            c.at = v2(jc.at("at"));
+        } else if (const SketchEntity* p = sk.find(c.refs[0]);
+                   c.kind == sketch::ConstraintKind::Fix && p) {
+            c.at = p->at; // fixed where it is
+        }
+        sk.constraints.push_back(c);
+    }
+    return sk;
+}
+
 Operation operationFromJson(const Json& json) {
     return operationFrom(json);
 }
@@ -1237,6 +1359,13 @@ Json toJson(const Project& project) {
         }
         doc["posts"] = std::move(posts);
     }
+    if (!project.sketches.empty()) {
+        Json sketches = Json::array();
+        for (const Sketch& s : project.sketches) {
+            sketches.push_back(sketchToJson(s));
+        }
+        doc["sketches"] = std::move(sketches);
+    }
     return doc;
 }
 
@@ -1280,6 +1409,9 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
         }
         for (const Json& s : doc.at("setups")) {
             p.setups.push_back(setupFrom(s));
+        }
+        for (const Json& s : doc.value("sketches", Json::array())) {
+            p.sketches.push_back(sketchFromJson(s));
         }
         adoptStepParameters(p);
         adoptStepDowns(p);

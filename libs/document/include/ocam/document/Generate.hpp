@@ -217,6 +217,12 @@ SoftJawBoring softJawBoring(const Document& doc, const Setup& setup);
 /// Transform from model coordinates to the setup WCS.
 Transform3 modelToWcs(const ModelEntry& model, const Setup& setup);
 
+/// A sketch's plane in the project frame (sketch coordinates (x, y, 0) to the project frame,
+/// DL-0105). A sketch made on a planar face follows it: its normal is the face's, its origin and
+/// X are the stored ones projected on to the face's plane. Throws Error(InvalidArgument) when
+/// that face is no longer a planar face of its model.
+Transform3 sketchPlane(const Document& doc, const Sketch& sketch);
+
 /// Turning geometry of a lathe setup in the lathe plane (u = WCS Z = spindle axis, v = radius):
 /// the part's half profile (cad::axialProfile) and the stock: a bar (cylinder stock along the WCS
 /// Z axis, or the part's envelope grown by the stock offsets), or what the earlier lathe setup it

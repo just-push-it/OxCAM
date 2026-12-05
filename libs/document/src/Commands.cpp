@@ -94,6 +94,9 @@ std::vector<Arg> operationArgs() {
             "{x_axis, z_axis, work_offset} or {tilt, lean, spin, work_offset}: the setup's WCS "
             "turned about its origin (degrees: tilt about X, then lean about the tilted Y, then "
             "spin about the tool axis); {} for the setup's."),
+        arg("boundary_sketch", ArgType::String, false,
+            "The sketch (id or unique name) whose closed profiles are the machining boundary "
+            "while the boundary parameter is \"sketch\"; \"\" for none."),
     };
 }
 
@@ -317,6 +320,34 @@ void addEdits(std::vector<Entry>& r) {
                "A fitting (id or name) to add, from library, else from the built-in examples."),
            arg("library", ArgType::String, false, "A folder of lathe fittings.")},
           e::fittingAdd, e::fittingSet, e::fittingRemove);
+    {
+        const std::string what = "the project file's sketches";
+        const Arg face = arg("face", ArgType::String, false,
+                             "A planar face (a face id) to put the sketch's plane on; the plane "
+                             "follows the face when the model changes.");
+        addEdit(r, "sketch.add", "Add sketch",
+                "Adds a boundary sketch (DL-0105): on a planar face, or on the plane in fields "
+                "(the project's XY plane when neither is given), solved. Its fields are {name, "
+                "plane: {origin, x_axis, z_axis}, entities: [{id, shape: point|line|circle|arc, "
+                "at: [x, y] (a point), points: [point ids] (a line's start and end, a circle's "
+                "centre, an arc's centre, start and end counter-clockwise), radius (a circle), "
+                "construction}], constraints: [{id, kind, refs: [entity ids], value (a "
+                "dimension: mm, or radians for an angle)}]} in mm on the plane; ids from 1, "
+                "unique in the sketch.",
+                {arg("name", ArgType::String, false, "Its name."), face,
+                 arg("fields", ArgType::Object, false, "The sketch in " + what + " form.")},
+                e::sketchAdd);
+        addEdit(r, "sketch.set", "Edit sketch",
+                "Sets fields of a sketch (" + what +
+                    " form, merged in, RFC 7386: a list is replaced whole) and solves it.",
+                {arg("sketch", ArgType::String, true, "The sketch (id or unique name)."),
+                 arg("name", ArgType::String, false, "Its name."), face,
+                 arg("fields", ArgType::Object, false, "Fields to merge in.")},
+                e::sketchSet);
+        addEdit(r, "sketch.remove", "Delete sketch", "Deletes a sketch no operation uses.",
+                {arg("sketch", ArgType::String, true, "The sketch (id or unique name).")},
+                e::sketchRemove);
+    }
 
     addEdit(
         r, "operation.add", "Add operation",
@@ -466,6 +497,16 @@ std::vector<Entry> makeRegistry() {
                   {},
                   {}},
                  queries::projectCheck});
+    r.push_back({{"sketch.get",
+                  "Sketch",
+                  "A boundary sketch in its file form (DL-0105), with what solving it finds: "
+                  "degrees of freedom, fully/under/over-constrained, the redundant and "
+                  "conflicting constraints and the entities still free; and its closed profiles "
+                  "(their count and area) and the ends of chains that do not close.",
+                  Kind::Query,
+                  {arg("sketch", ArgType::String, true, "The sketch's id or unique name.")},
+                  {}},
+                 queries::sketchGet});
     r.push_back({{"setup.get",
                   "Setup",
                   "A setup: machine, work offset, WCS, stock, part, fixtures, workholding and "

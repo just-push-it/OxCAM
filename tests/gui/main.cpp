@@ -171,6 +171,10 @@
 //   --expect-interface <look>       exit 0 when the interface shows light or dark, then exit
 //   --project-view-test <png>       with --smoke-test: the tree's run times, the tool picker,
 //                                   the tool library window (saved), F5 at operation 1's start
+//   --sketch-test <png>             with --smoke-test: Setup > New Sketch; draw a rectangle, fix
+//                                   a corner, dimension two sides, a circle in it; drag, undo,
+//                                   redo, a conflicting dimension; save the window, finish, and
+//                                   check the project's sketch and its undo step
 //   --choose-tool-test <png>        with --smoke-test and --tool-library <lib>: choose a tool for
 //                                   operation 1 from <lib> as its picker does: Select, blue, left
 //                                   of Close; the window saved; Select gives the operation tool 1
@@ -199,6 +203,7 @@
 #include "PropertyPanel.hpp"
 #include "SetupPlacementPanel.hpp"
 #include "SimulationPanel.hpp"
+#include "SketchEditor.hpp"
 #include "StartHub.hpp"
 #include "ToolLibraries.hpp"
 #include "ToolLibrariesDialog.hpp"
@@ -2956,6 +2961,12 @@ int main(int argc, char** argv) {
                        "turret stands. With --screenshot-window, also save the preview's view "
                        "beside it (_preview)."));
     parser.addOption(turretPreviewTest);
+    const QCommandLineOption sketchTest(
+        QStringLiteral("sketch-test"),
+        QStringLiteral("With --smoke-test: draw and constrain a boundary sketch in the sketch "
+                       "mode, save the window to <png>, finish it, check the project (DL-0105)."),
+        QStringLiteral("png"));
+    parser.addOption(sketchTest);
     const QCommandLineOption turretStationWrapTest(
         QStringLiteral("turret-station-wrap-test"),
         QStringLiteral("With --smoke-test of the turret project and --select-setup: open the "
@@ -6106,6 +6117,77 @@ int main(int argc, char** argv) {
                             turret->grab().save(file);
                         }
                         QApplication::exit(0);
+                        return;
+                    }
+                    if (parser.isSet(sketchTest)) {
+                        // The sketch mode (DL-0105), driven as the mouse and the tool bar do.
+                        using K = ocam::sketch::ConstraintKind;
+                        int failed = 0;
+                        const auto check = [&](const char* what, bool passed) {
+                            std::printf("%s: %s\n", what, passed ? "ok" : "WRONG");
+                            std::fflush(stdout);
+                            failed += passed ? 0 : 1;
+                        };
+                        MainWindowProbe main(window);
+                        ocam::gui::SketchEditor* editor = main.newSketch();
+                        if (!editor) {
+                            std::fprintf(stderr, "Setup > New Sketch opened no sketch mode\n");
+                            QApplication::exit(1);
+                            return;
+                        }
+                        QApplication::processEvents();
+                        SketchEditorProbe sk(*editor);
+                        sk.draw("rectangle", {{0, 0}, {60, 30}});
+                        check("a rectangle: four lines, level and upright",
+                              sk.sketch().entities.size() == 8 &&
+                                  sk.sketch().constraints.size() == 4 && sk.status().dof == 4);
+                        sk.click({0, 0});
+                        sk.relation(K::Fix);
+                        sk.click({30, 0});
+                        sk.dimension(80.0);
+                        sk.click({80, 15});
+                        sk.dimension(40.0);
+                        const auto at = [&](double x, double y) {
+                            for (const auto& e : sk.sketch().entities) {
+                                if (e.shape == ocam::document::SketchShape::Point &&
+                                    (e.at - ocam::Vec2(x, y)).norm() < 1e-6) {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        };
+                        check("fixed and dimensioned: fully constrained, 80 x 40",
+                              sk.status().dof == 0 && at(80, 40) &&
+                                  sk.statusText().startsWith(QStringLiteral("Fully constrained")));
+                        sk.draw("circle", {{40, 20}, {50, 20}});
+                        const auto profiles = ocam::document::sketchProfiles(sk.sketch(), 1e-3);
+                        check("a circle in it is an island of the profile",
+                              profiles.regions.size() == 1 &&
+                                  profiles.regions.front().holes.size() == 1);
+                        sk.drag({40, 20}, {45, 22});
+                        check("a free point follows the mouse", at(45, 22));
+                        sk.undo();
+                        check("undo puts it back", at(40, 20) && !at(45, 22));
+                        sk.redo();
+                        check("redo moves it again", at(45, 22));
+                        sk.click({40, 0});
+                        sk.dimension(50.0);
+                        check("a conflicting length is named",
+                              !sk.status().conflicting.empty() &&
+                                  sk.statusText().startsWith(QStringLiteral("Over-constrained")));
+                        sk.undo();
+                        window.grab().save(parser.value(sketchTest));
+                        const auto* doc = main.document();
+                        const std::size_t sketches = doc->project().sketches.size();
+                        sk.finish(true);
+                        QApplication::processEvents();
+                        const auto& stored = doc->project().sketches;
+                        check("Finish Sketch stores it as one undo step",
+                              stored.size() == sketches && !stored.empty() &&
+                                  stored.back().entities.size() == 10 &&
+                                  stored.back().constraints.size() == 7 &&
+                                  doc->undoLabel().rfind("Edit sketch", 0) == 0);
+                        QApplication::exit(failed == 0 ? 0 : 1);
                         return;
                     }
                     if (parser.isSet(turretStationWrapTest)) {

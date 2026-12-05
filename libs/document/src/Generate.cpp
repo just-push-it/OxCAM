@@ -346,6 +346,51 @@ geom2d::Regions selectedContours(const Document& doc, const Setup& setup, const 
     return geom2d::unite(out, {}, {tol});
 }
 
+/// The closed profiles of the operation's boundary sketch (DL-0105), in the setup's WCS seen
+/// along its Z: the sketch's arcs discretized within `tol`, mapped from its plane.
+geom2d::Regions sketchBoundary(const Document& doc, const Setup& setup, const Operation& op,
+                               double tol) {
+    if (!op.boundarySketch) {
+        throw userError("choose the sketch whose closed profiles are the machining boundary");
+    }
+    const Sketch* sk = doc.project().findSketch(*op.boundarySketch);
+    if (!sk) {
+        throw userError("the operation's boundary sketch is no longer in the project");
+    }
+    const SketchProfiles profiles = sketchProfiles(*sk, tol);
+    if (!profiles.openEnds.empty()) {
+        const Vec2& a = profiles.openEnds[0];
+        const Vec2& b = profiles.openEnds[1];
+        throw userError(fmt::format("sketch '{}' has a profile that does not close: from X{:.3f} "
+                                    "Y{:.3f} to X{:.3f} Y{:.3f} on the sketch",
+                                    sk->name, a.x(), a.y(), b.x(), b.y()));
+    }
+    if (profiles.regions.empty()) {
+        throw userError(fmt::format("sketch '{}' has no closed profile", sk->name));
+    }
+    const Transform3 toWcs = setup.wcs.toParent().inverse() * sketchPlane(doc, *sk);
+    if (std::abs(toWcs.linear().col(2).z()) < 1e-6) {
+        throw userError(fmt::format("the plane of sketch '{}' is along the tool axis: its profiles "
+                                    "have no area seen from the tool",
+                                    sk->name));
+    }
+    std::vector<geom2d::Polyline> loops;
+    const auto map = [&](const geom2d::Polyline& loop) {
+        std::vector<Vec2> pts;
+        for (const Vec2& p : loop.discretize(tol)) {
+            pts.push_back((toWcs * Vec3(p.x(), p.y(), 0.0)).head<2>());
+        }
+        loops.push_back(geom2d::Polyline::fromPoints(pts, true));
+    };
+    for (const geom2d::Region& region : profiles.regions) {
+        map(region.outer);
+        for (const geom2d::Polyline& hole : region.holes) {
+            map(hole);
+        }
+    }
+    return geom2d::buildRegions(std::move(loops), tol);
+}
+
 /// The machining boundary of a 3D operation (DL-0103), in the operation's frame: where the tool
 /// centre may go. None (`centres` unset) means everywhere.
 struct MachiningBoundary {
@@ -375,6 +420,8 @@ MachiningBoundary machiningBoundary(const Document& doc, const Setup& setup, con
         shape = out.surface.plan;
     } else if (out.kind == "contours") {
         shape = selectedContours(doc, setup, op, tol);
+    } else if (out.kind == "sketch") {
+        shape = sketchBoundary(doc, setup, op, tol);
     } else if (out.kind == "silhouette") {
         // The part's outline along the tool axis: the holes through it are inside it.
         for (geom2d::Region& piece : planView(part, tol, true)) {
@@ -1114,6 +1161,34 @@ std::vector<sim::LatheBody> latheBodies(const Document& doc, const Setup& setup,
 
 Transform3 modelToWcs(const ModelEntry& model, const Setup& setup) {
     return setup.wcs.toParent().inverse() * model.placement.toParent();
+}
+
+Transform3 sketchPlane(const Document& doc, const Sketch& sketch) {
+    if (!sketch.faceModel) {
+        return sketch.toProject();
+    }
+    const ModelEntry* entry = doc.project().findModel(*sketch.faceModel);
+    if (!entry) {
+        throw userError(fmt::format("sketch '{}' was made on a model that is no longer in the "
+                                    "project",
+                                    sketch.name));
+    }
+    const cad::Model& model = requireModel(doc, *sketch.faceModel);
+    const auto index =
+        cad::matchSubShape(model, cad::SubShapeType::Face, sketch.faceSignature, sketch.faceIndex);
+    const auto plane = index ? cad::facePlane(model, *index) : std::nullopt;
+    if (!plane) {
+        throw userError(fmt::format("the face sketch '{}' was made on is no longer a planar face "
+                                    "of its model; place the sketch again",
+                                    sketch.name));
+    }
+    const Transform3 toProject = entry->placement.toParent();
+    const Vec3 n = (toProject.linear() * plane->normal).normalized();
+    const Vec3 at = toProject * plane->origin;
+    Sketch moved = sketch;
+    moved.normal = n;
+    moved.origin = sketch.origin - (sketch.origin - at).dot(n) * n;
+    return moved.toProject();
 }
 
 namespace {
@@ -3654,6 +3729,12 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         subset.setups.front().operations = std::move(ops);
     }
     for (const Operation& o : subset.setups.front().operations) {
+        if (o.boundarySketch) {
+            if (const Sketch* sk = p.findSketch(*o.boundarySketch);
+                sk && !subset.findSketch(sk->id)) {
+                subset.sketches.push_back(*sk);
+            }
+        }
         if (o.toolId) {
             if (const auto* tool = p.tools.findTool(*o.toolId)) {
                 if (!subset.tools.findTool(tool->id)) {
