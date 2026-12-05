@@ -163,6 +163,9 @@ public:
     std::optional<QPoint> setupPoint(const Uuid& id);
     /// Whether a setup's line is expanded.
     bool setupExpanded(const Uuid& id) const;
+    /// The lines of the Tools group ("T1  Flat drill"), top to bottom, found from one of its
+    /// tools; empty when the tree has no line for that tool.
+    QStringList toolLines(const Uuid& anyTool) const;
     /// A left click, and a double-click (its press, release, double-click and release), at a
     /// viewport point, as the mouse sends them.
     void click(const QPoint& point);
@@ -446,6 +449,14 @@ public:
     void showHolderTab();
     /// Selects the tool numbered `number` (when the filters show it); false when there is none.
     bool selectToolNumber(int number);
+    /// The tool list's rows the filters show, top to bottom, as "T<number>  <name>".
+    QStringList toolLines() const;
+    /// The current tool's name; empty when there is none.
+    QString currentToolName() const;
+    /// Types `number` in the current tool's Number field.
+    void setCurrentNumber(int number);
+    /// Clicks the tool list's header on `column` (0: T, 1: Name, 2: Type, 3: diameter).
+    void clickHeader(int column);
 
 private:
     ToolLibraryDialog& d_;

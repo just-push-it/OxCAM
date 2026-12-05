@@ -91,6 +91,10 @@
 //   --setup-double-click-test       with --smoke-test of the rotary project and --select-setup:
 //                                   double-click setups in the project tree (3-axis, turned WCS,
 //                                   lathe, 4th axis), check each view is Alt+7's for it (#79)
+//   --tool-order-test               with --smoke-test of the sample project and --select-setup:
+//                                   add T2 before T1; the project tree and the project tools
+//                                   window list them by number (T1 first), the project keeps its
+//                                   order, a header click and a new number re-sort the list (#86)
 //   --workholding-axis-test         with --smoke-test of the rotary project, --select-setup and
 //                                   --workholding-folder: a chuck facing WCS +X on the 4th axis
 //   --keep-workholding-test <prefix>  with --smoke-test of the vise project: a second setup keeps
@@ -1541,6 +1545,95 @@ int setupDoubleClickTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// Tools listed by number, then name, as on a machine's tool table (#86), on the sample project:
+/// its own tools are renumbered from 10, then a tap numbered 2 is added before a drill numbered 1.
+/// The project tree's Tools group and the project tools window list T1 first and the rest by
+/// number; the project keeps the order the tools were added in. In the window, a click on the T
+/// header lists them the other way round and a second click puts them back, and a new number
+/// moves its tool in the list with it still selected. The exit code of the test.
+int toolOrderTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    namespace tooling = ocam::tooling;
+    using ocam::gui::ToolLibraryDialog;
+    MainWindowProbe probe(window);
+    ocam::gui::ProjectTree* tree = probe.tree();
+    int failed = 0;
+    const auto expect = [&](bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const auto same = [&](const QStringList& got, const QStringList& want, const QString& what) {
+        expect(got == want,
+               QStringLiteral("%1: [%2]%3")
+                   .arg(what, got.join(QStringLiteral(" | ")),
+                        got == want
+                            ? QString()
+                            : QStringLiteral(", want [%1]").arg(want.join(QStringLiteral(" | ")))));
+    };
+    tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 2, 10.0);
+    tap.name = "M10 tap";
+    tooling::Tool drill = tooling::makeDefaultTool(tooling::ToolType::Drill, 1, 10.0);
+    drill.name = "Flat drill 10";
+    // The project's own tools keep their order, renumbered from 10.
+    QStringList own;
+    probe.modify("Tools out of order", [&](doc::Project& p) {
+        int number = 10;
+        for (auto& t : p.tools.tools) {
+            t.number = number++;
+            own << QStringLiteral("T%1  %2").arg(t.number).arg(QString::fromStdString(t.name));
+        }
+        p.tools.tools.push_back(tap);
+        p.tools.tools.push_back(drill);
+    });
+    waitFor(500); // the tree shows them
+    const doc::Project& project = probe.document()->project();
+    const QStringList want =
+        QStringList{QStringLiteral("T1  Flat drill 10"), QStringLiteral("T2  M10 tap")} + own;
+    std::vector<ocam::Uuid> added;
+    for (const auto& t : project.tools.tools) {
+        added.push_back(t.id);
+    }
+    expect(added.size() >= 2 && added[added.size() - 2] == tap.id && added.back() == drill.id,
+           QStringLiteral("the project keeps the tap before the drill"));
+    same(ProjectTreeProbe(*tree).toolLines(drill.id), want, QStringLiteral("project tree"));
+
+    ToolLibraryDialog dialog(project.tools, ToolLibraryDialog::Mode::ProjectTools);
+    dialog.setToolFilter({}); // a filter kept from an earlier run would hide tools
+    dialog.show();
+    waitFor(300);
+    ToolLibraryDialogProbe d(dialog);
+    same(d.toolLines(), want, QStringLiteral("project tools window"));
+    d.clickHeader(0);
+    waitFor(100);
+    QStringList reversed = want;
+    std::reverse(reversed.begin(), reversed.end());
+    same(d.toolLines(), reversed, QStringLiteral("a click on T"));
+    d.clickHeader(0);
+    waitFor(100);
+    same(d.toolLines(), want, QStringLiteral("a second click on T"));
+
+    // The tap renumbered 99 goes last, and stays selected.
+    expect(d.selectToolNumber(2) && d.currentToolName() == QStringLiteral("M10 tap"),
+           QStringLiteral("T2 selected"));
+    d.setCurrentNumber(99);
+    waitFor(100);
+    QStringList renumbered = want;
+    renumbered.removeAt(1);
+    renumbered << QStringLiteral("T99  M10 tap");
+    same(d.toolLines(), renumbered, QStringLiteral("T2 renumbered 99"));
+    expect(d.currentToolName() == QStringLiteral("M10 tap"),
+           QStringLiteral("the tap still current: %1").arg(d.currentToolName()));
+    std::vector<ocam::Uuid> kept;
+    for (const auto& t : dialog.library().tools) {
+        kept.push_back(t.id);
+    }
+    expect(kept == added, QStringLiteral("the window keeps the library's order"));
+    dialog.hide();
+    std::printf("tool order test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 /// A child widget of the window by object name, of the pages shown now (not one being replaced).
 template <typename T> T* namedChild(QWidget& root, const QString& name) {
     for (T* w : root.findChildren<T*>(name)) {
@@ -2188,6 +2281,12 @@ int main(int argc, char** argv) {
                        "a turned-WCS and a lathe setup, double-click each setup in the project "
                        "tree and check the view is Alt+7's for it; a single click only selects."));
     parser.addOption(setupDoubleClickTestOption);
+    const QCommandLineOption toolOrderTestOption(
+        QStringLiteral("tool-order-test"),
+        QStringLiteral("With --smoke-test of the sample project and --select-setup: add T2 before "
+                       "T1, check the project tree and the project tools window list T1 first, "
+                       "and that a header click and a new number re-sort the window's list."));
+    parser.addOption(toolOrderTestOption);
     const QCommandLineOption jawsTest(
         QStringLiteral("jaws-test"),
         QStringLiteral("With --smoke-test of the chuck project and --select-setup: give its chuck "
@@ -4464,6 +4563,10 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(setupDoubleClickTestOption)) {
                         QApplication::exit(setupDoubleClickTest(window));
+                        return;
+                    }
+                    if (parser.isSet(toolOrderTestOption)) {
+                        QApplication::exit(toolOrderTest(window));
                         return;
                     }
                     if (parser.isSet(keepWorkholdingTest)) {

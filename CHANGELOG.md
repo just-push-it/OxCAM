@@ -4,6 +4,14 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
+## Unreleased
+
+### Fixes
+
+- The project tree and the tool library window list tools by number, then name, as a machine's
+  tool table does, not in the order they were added. A click on a column header of the tool
+  library's list sorts it by that column (#86)
+
 ## 0.3.0
 
 ### UX Improvements
