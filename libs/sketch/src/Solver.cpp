@@ -47,13 +47,6 @@ Dual operator-(const Dual& a, const Dual& b) {
     }
     return r;
 }
-Dual operator-(const Dual& a) {
-    Dual r(-a.v);
-    for (int k = 0; k < kLocal; ++k) {
-        r.d[k] = -a.d[k];
-    }
-    return r;
-}
 Dual operator*(const Dual& a, const Dual& b) {
     Dual r(a.v * b.v);
     for (int k = 0; k < kLocal; ++k) {
