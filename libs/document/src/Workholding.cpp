@@ -2177,8 +2177,8 @@ std::string chuckOffItsAxis(const Document& doc, const Setup& setup, const Workh
         placed.placement->workPoint = setup.wcs.toParent() * pose.mount;
         placed.placement->mountPoint = MountPoint::Picked;
     } else if (mountPoint == MountPoint::WorkholdingBox) {
-        // The box of the fixtures and of this pose, along the WCS axes.
-        const Mat3 axes = setup.wcs.toParent().linear();
+        // The box of the fixtures and of this pose, along the stock's axes.
+        const Mat3 axes = stockAxesOf(setup);
         geom3d::Aabb3 box;
         for (const Uuid& id : setup.fixtures) {
             if (const auto b = doc.modelBounds(id, axes); b && !b->isEmpty()) {
@@ -2238,6 +2238,20 @@ std::string chuckOffItsAxis(const Document& doc, const Setup& setup, const Workh
                        w.name, off.norm(), name, name);
 }
 
+/// The stock frame (the setup's stock axes at the WCS origin, DL-0103) in the WCS: what the
+/// workholding is posed in. Exactly the identity when the stock lies along the WCS axes.
+Transform3 stockFrameInWcs(const Setup& setup) {
+    Transform3 t = Transform3::Identity();
+    if (setup.stockAxes) {
+        const Mat3 turn =
+            setup.wcs.normalized().toParent().linear().transpose() * setup.stockAxes->matrix();
+        if (!turn.isIdentity(1e-12)) {
+            t.linear() = turn;
+        }
+    }
+    return t;
+}
+
 /// The setup's workholding placed around its stock, without the check of a chuck on a rotary
 /// axis (posedForSetup).
 std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup& setup) {
@@ -2259,8 +2273,9 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
             // Along the workholding's up, now from this setup's WCS origin.
             const SetupWorkholding sw = source->workholding.value_or(SetupWorkholding{});
             const machine::Machine* machine = findMachineFor(doc.project(), *source);
-            const Vec3 up =
-                machine && machine->isLathe() ? Vec3(Vec3::UnitZ()) : Vec3(sw.up.normalized());
+            const Vec3 up = machine && machine->isLathe()
+                                ? Vec3(Vec3::UnitZ())
+                                : Vec3(stockFrameInWcs(*source).linear() * sw.up.normalized());
             pose->jaws->stopZ += move.translation().dot(move.linear() * up);
         }
         return pose;
@@ -2272,16 +2287,25 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
     if (!w) {
         throw userError("the setup's workholding is no longer in the project");
     }
-    const std::optional<geom3d::Mesh> stock = stockMeshInWcs(doc, setup);
+    std::optional<geom3d::Mesh> stock = stockMeshInWcs(doc, setup);
     if (!stock) {
         throw userError("the workholding needs the setup's stock, which cannot be resolved");
+    }
+    const machine::Machine* machine = findMachineFor(doc.project(), setup);
+    // Posed along the stock's axes (DL-0103), not the WCS's: the WCS turns without moving it. What
+    // is called the WCS below is the stock frame until the pose is taken into the WCS at the end.
+    // A lathe's stock lies along its WCS.
+    const Transform3 stockInWcs =
+        machine && machine->isLathe() ? Transform3::Identity() : stockFrameInWcs(setup);
+    const bool turned = !stockInWcs.linear().isIdentity(0.0);
+    if (turned) {
+        stock->transform(stockInWcs.inverse());
     }
     const StockHolding* held = setup.workholding->holding.empty()
                                    ? (w->holdings.empty() ? nullptr : &w->holdings.front())
                                    : w->findHolding(setup.workholding->holding);
     // A lathe's workholding stands on its spindle axis, WCS Z, whatever the setup says.
     SetupWorkholding sw = *setup.workholding;
-    const machine::Machine* machine = findMachineFor(doc.project(), setup);
     if (machine && machine->isLathe()) {
         sw.up = Vec3::UnitZ();
     }
@@ -2369,7 +2393,15 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
             }
         }
     }
-    return poseWorkholding(*w, sw, bounds, jawSet, inside, true);
+    WorkholdingPose pose = poseWorkholding(*w, sw, bounds, jawSet, inside, true);
+    if (turned) {
+        pose.templateToWcs = stockInWcs * pose.templateToWcs;
+        for (PosedPart& part : pose.parts) {
+            part.toWcs = stockInWcs * part.toWcs;
+        }
+        pose.mount = stockInWcs * pose.mount;
+    }
+    return pose;
 }
 
 std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& setup) {

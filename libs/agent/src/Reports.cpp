@@ -4,6 +4,7 @@
 #include "ocam/agent/Reports.hpp"
 
 #include <ocam/document/Commands.hpp>
+#include <ocam/document/FixtureHits.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/MachineImport.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -303,6 +304,37 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                     tp.toolNumber, stats.moveCount, stats.cutLength, stats.totalTime);
                 for (const auto& w : tp.warnings) {
                     say("      warning: {}\n", w);
+                }
+                // Where it reaches the fixtures or workholding (DL-0106): a contact is an error
+                // (it is not posted), closer than the clearance a warning.
+                const LengthUnit unit = doc.project().displayUnit;
+                const std::vector<std::string> fixtureMessages =
+                    document::fixtureHitMessages(tp.fixtureHits, unit);
+                for (const std::string& m : fixtureMessages) {
+                    say("      {}: {}\n", tp.hasFixtureContact() ? "error" : "warning", m);
+                }
+                if (!tp.fixtureHits.empty()) {
+                    Json hits = Json::array();
+                    for (const toolpath::FixtureHit& h : tp.fixtureHits) {
+                        Json j{{"first_move", h.firstMove},
+                               {"last_move", h.lastMove},
+                               {"tool_part", h.toolPart},
+                               {"body", h.body},
+                               {"distance", h.distance},
+                               {"clearance", h.clearance},
+                               {"contact", h.contact},
+                               {"position", vec(h.position)},
+                               {"tip", vec(h.tip)},
+                               {"place", document::fixtureHitPlace(h, unit)}};
+                        if (!h.rotary.empty()) {
+                            j["rotary"] = h.rotary;
+                            j["angle"] = h.angle;
+                        }
+                        hits.push_back(std::move(j));
+                    }
+                    entry["fixture_hits"] = std::move(hits);
+                    entry["fixture_messages"] = fixtureMessages;
+                    entry["fixture_contact"] = tp.hasFixtureContact();
                 }
                 entry["tool_number"] = tp.toolNumber;
                 entry["moves"] = stats.moveCount;

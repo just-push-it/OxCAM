@@ -16,6 +16,7 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/sim/Dexel.hpp>
+#include <ocam/strategies/Common.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -26,6 +27,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iterator>
+#include <numbers>
 #include <set>
 #include <thread>
 
@@ -675,6 +677,50 @@ TEST_CASE("toolpaths keep clear of the setup's fixtures", "[document][generate][
     CHECK(f.setup().fixtures.empty());
     CHECK(f.doc.project().validate().empty());
     CHECK(f.generate(op).warnings.empty());
+}
+
+TEST_CASE("the tapping feed the editor shows is the posted F", "[document][generate][holes][tap]") {
+    // An M10 x 1.5 tap at 318 rpm: 477 mm/min (#87). The Cutting tab shows
+    // strategies::tappingFeed at feedsFor's spindle speed, rounded to whole mm/min as the posts
+    // write feeds.
+    using namespace fixtures::hole_plate;
+    tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 1, 10.0);
+    tap.mill.threadPitch = 1.5;
+    Fixture f("hole_plate.step", tap);
+    PresetOverrides at318;
+    at318.surfaceSpeed = 318.0 / 60.0 * std::numbers::pi * 10.0; // mm/s at the tap's diameter
+    const Uuid id = f.addOperation("tap", {holeWall(f, kFlatDiameter)}, Json::object(), at318);
+
+    const Operation& op = *f.doc.project().findOperation(id);
+    const tooling::Tool tool = *f.doc.project().tools.findTool(f.toolId);
+    const tooling::CuttingPreset effective = op.presetOverrides.appliedTo(tool.presets.front());
+    const double spindle = strategies::feedsFor(tool, &effective).spindle;
+    const double shown = strategies::tappingFeed(tool, spindle);
+    CHECK_THAT(spindle * 60.0, WithinAbs(318.0, 1e-9));
+    CHECK_THAT(shown * 60.0, WithinAbs(477.0, 1e-9));
+
+    const toolpath::Toolpath tp = f.generate(id);
+    REQUIRE(tp.cycles.size() == 1);
+    CHECK(tp.cycles[0].feedRate == shown); // the same function, the same number
+    for (const char* postId : {"fanuc-generic-mill", "haas-classic-mill"}) {
+        INFO(postId);
+        const PostOutput out = postSetup(f.doc, f.setupId, machine::genericMill3(),
+                                         post::builtinPost(postId), f.cancel, f.progress);
+        INFO((out.errors.empty() ? std::string() : out.errors.front()));
+        REQUIRE(out.ok());
+        const std::string block = fmt::format(" F{:.0f}.", shown * 60.0);
+        const std::size_t g84 = out.gcode.find("G84");
+        REQUIRE(g84 != std::string::npos);
+        const std::string line = out.gcode.substr(g84, out.gcode.find('\n', g84) - g84);
+        INFO(line);
+        CHECK_THAT(line, ContainsSubstring(block));
+    }
+
+    // Without a pitch there is no feed: nothing stands in for it, and generating refuses.
+    tooling::Tool noPitch = tool;
+    noPitch.mill.threadPitch = 0.0;
+    CHECK(strategies::tappingFeed(noPitch, spindle) == 0.0);
+    CHECK(strategies::tappingFeed(tool, 0.0) == 0.0);
 }
 
 TEST_CASE("generate tapping, thread milling, boring and chamfers", "[document][generate]") {
@@ -1465,8 +1511,7 @@ TEST_CASE("operations with tool orientations of their own in one setup",
     });
     auto orient = [&](const Uuid& id, const Vec3& z, const Vec3& x, int workOffset = 0) {
         ::ocam::test::edit(f.doc).modify("orient", [&](Project& p) {
-            p.findOperation(id)->orientation =
-                ToolOrientation{Frame{Vec3::Zero(), x, z}, workOffset};
+            p.findOperation(id)->orientation = ToolOrientation{x, z, workOffset};
         });
     };
     auto post = [&] {
@@ -1540,16 +1585,14 @@ TEST_CASE("operations with tool orientations of their own in one setup",
         }
         CHECK_THAT(lowest, WithinAbs(-31.0, 1e-6));
     }
-    SECTION("a work offset of its own is measured at the orientation's origin") {
-        ::ocam::test::edit(f.doc).modify("own offset", [&](Project& p) {
-            p.findOperation(front)->orientation->workOffset = 2;
-            p.findOperation(front)->orientation->frame.origin = Vec3(51, 0, -16);
-        });
+    SECTION("a work offset of its own is measured at the setup's WCS origin") {
+        ::ocam::test::edit(f.doc).modify(
+            "own offset", [&](Project& p) { p.findOperation(front)->orientation->workOffset = 2; });
         const auto out = post();
         INFO((out.errors.empty() ? std::string() : out.errors.front()));
         REQUIRE(out.ok());
         CHECK_THAT(out.gcode, ContainsSubstring("G55"));
-        // The front face is 1 mm behind the origin (on the stock's front).
+        // The front face is 1 mm behind the WCS origin (on the stock's front corner).
         double lowest = 1e9;
         for (const auto& mv : out.toolpaths[1].moves) {
             lowest = std::min(lowest, mv.end.z());
@@ -1561,6 +1604,42 @@ TEST_CASE("operations with tool orientations of their own in one setup",
         const auto clash = post();
         REQUIRE_FALSE(clash.ok());
         CHECK_THAT(clash.errors.front(), ContainsSubstring("G54"));
+    }
+    SECTION("on a 4th axis, a Tilt of 90 indexes the front face as its axes did") {
+        ::ocam::test::edit(f.doc).modify("4th axis", [&](Project& p) {
+            p.findSetup(f.setupId)->machine = "generic-4axis-vmc";
+            p.findOperation(right)->enabled = false; // X is not reachable about A
+        });
+        const auto post4 = [&] {
+            CancelToken cancel;
+            NullProgress progress;
+            return postSetup(f.doc, f.setupId, machineFor(f.doc.project(), f.setup()), cancel,
+                             progress);
+        };
+        const auto byAxes = post4();
+        INFO((byAxes.errors.empty() ? std::string() : byAxes.errors.front()));
+        REQUIRE(byAxes.ok());
+        CHECK_THAT(byAxes.gcode, ContainsSubstring("A-90."));
+        ::ocam::test::edit(f.doc).modify("tilt", [&](Project& p) {
+            p.findOperation(front)->orientation =
+                ToolOrientation::fromAngles({degToRad(90.0), 0.0, 0.0});
+        });
+        const auto byTilt = post4();
+        REQUIRE(byTilt.ok());
+        CHECK(byTilt.gcode == byAxes.gcode);
+        // An older file's origin is dropped on load: the same program again.
+        Json file = toJson(f.doc.project());
+        for (Json& s : file.at("setups")) {
+            for (Json& o : s.at("operations")) {
+                if (o.contains("tool_orientation")) {
+                    o["tool_orientation"]["frame"]["origin"] = Json::array({51.0, 0.0, -16.0});
+                }
+            }
+        }
+        const Project loaded = projectFromJson(file);
+        ::ocam::test::edit(f.doc).modify("old file", [&](Project& p) { p = loaded; });
+        CHECK(operationFrame(*f.doc.project().findOperation(front)).translation().isZero());
+        CHECK(post4().gcode == byAxes.gcode);
     }
     SECTION("orientations the machine cannot reach are refused, naming why") {
         orient(right, -Vec3::UnitZ(), Vec3::UnitX()); // from below: beyond A +-120
@@ -1611,11 +1690,9 @@ TEST_CASE("rest machining in an operation's own frame", "[document][generate][or
     const Json rest{{"rest_machining", true}, {"rest_resolution", 0.25}};
     const Uuid plain = f.addOperation("pocket2d", {floor}, rest);
     const Uuid turned = f.addOperation("pocket2d", {floor}, rest);
-    // The same tool axis, its X along the WCS Y and its origin elsewhere: the rest stock is
-    // built in this frame.
+    // The same tool axis, its X along the WCS Y: the rest stock is built in this frame.
     ::ocam::test::edit(f.doc).modify("orient", [&](Project& p) {
-        p.findOperation(turned)->orientation =
-            ToolOrientation{Frame{Vec3(7, 3, -2), Vec3::UnitY(), Vec3::UnitZ()}, 0};
+        p.findOperation(turned)->orientation = ToolOrientation{Vec3::UnitY(), Vec3::UnitZ(), 0};
     });
     const Uuid full = f.addOperation("pocket2d", {floor});
     const auto plainPath = f.generate(plain);

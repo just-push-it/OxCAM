@@ -14,6 +14,8 @@
 #include <QPixmap>
 #include <QScopeGuard>
 #include <QSet>
+#include <algorithm>
+#include <vector>
 
 namespace ocam::gui {
 namespace {
@@ -286,9 +288,21 @@ void ProjectTree::rebuild(const document::Project& project) {
     }
 
     auto* tools = group(tr("Tools"), QStringLiteral("tools"), project.tools.tools.size());
+    // By number, then name, as a machine's tool table lists them; the project keeps its order.
+    std::vector<const tooling::Tool*> byNumber;
     for (const auto& t : project.tools.tools) {
-        addItem(tools, QStringLiteral("T%1  %2").arg(t.number).arg(qs(t.name)),
-                Selection::Kind::Tool, t.id, toolDetail(t));
+        byNumber.push_back(&t);
+    }
+    std::stable_sort(byNumber.begin(), byNumber.end(),
+                     [](const tooling::Tool* a, const tooling::Tool* b) {
+                         if (a->number != b->number) {
+                             return a->number < b->number;
+                         }
+                         return QString::localeAwareCompare(qs(a->name), qs(b->name)) < 0;
+                     });
+    for (const tooling::Tool* t : byNumber) {
+        addItem(tools, QStringLiteral("T%1  %2").arg(t->number).arg(qs(t->name)),
+                Selection::Kind::Tool, t->id, toolDetail(*t));
     }
 
     auto* setups = group(tr("Setups"), QStringLiteral("setups"), project.setups.size());
