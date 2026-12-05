@@ -44,6 +44,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   flipped X no longer flips the part in its stock or moves the chuck, and the origin stays at the
   same point. Setups of earlier projects keep everything where it is. The setup page lists Stock,
   Workholding, then WCS
+- Every height's list offers **Picked face / edge…**, last: choosing it measures the height from
+  the selected face or edge, or waits for one to be picked in the view, as the **Pick** button
+  does. Esc puts the list back as it was (#89)
 
 ## 0.3.0
 

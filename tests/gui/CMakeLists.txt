@@ -899,6 +899,12 @@ add_test(NAME gui.wcs_pick
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
             --wcs-pick-test --screenshot-window ${PROJECT_BINARY_DIR}/wcs_pick.png)
 set_tests_properties(gui.wcs_pick PROPERTIES LABELS gui TIMEOUT 120)
+# A height from a picked face, chosen in the 3D roughing's Bottom list (#89): Esc leaves the
+# height as it was; a face picked in the view, or one already selected, sets it.
+add_test(NAME gui.height_pick
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --height-pick-test)
+set_tests_properties(gui.height_pick PROPERTIES LABELS gui TIMEOUT 300)
 # X from a picked edge of the part (its top edge along Y at X 0): X along the edge. Flipped, it
 # runs the other way and the stock stays as it was (DL-0103).
 add_test(NAME gui.wcs_axis_pick
