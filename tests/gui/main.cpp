@@ -69,7 +69,7 @@
 //   --wcs-pick-test                 with --select-setup: origin from a picked point, press Pick,
 //                                   click the view centre from the top, fail unless the origin
 //                                   is then on a face
-//   --wcs-axis-test <x,y,z>         with --select-setup: X and Z from picks, press X's Pick,
+//   --wcs-axis-test <x,y,z>         with --select-setup: WCS X and Z from picks, press X's Pick,
 //                                   click that point (an edge) from the top, print WCS X
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
@@ -1273,8 +1273,9 @@ int workholdingAxisTestRun(ocam::gui::MainWindow& window, const QString& png) {
     }
     std::printf("first jaw along: %s\n",
                 alongItems.join(QStringLiteral(", ")).toUtf8().constData());
-    expect(alongItems == QStringList{QStringLiteral("WCS Y"), QStringLiteral("WCS Z"),
-                                     QStringLiteral("WCS -Y"), QStringLiteral("WCS -Z")},
+    // Named by the stock's axes (DL-0103): what the chuck stands along.
+    expect(alongItems == QStringList{QStringLiteral("Stock Y"), QStringLiteral("Stock Z"),
+                                     QStringLiteral("Stock -Y"), QStringLiteral("Stock -Z")},
            "the jaws are named across the A axis");
     expect(WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(), "no problem");
     if (!png.isEmpty()) {
@@ -4378,20 +4379,15 @@ int main(int argc, char** argv) {
                         const ocam::Vec3 at(c[0].toDouble(), c[1].toDouble(), c[2].toDouble());
                         const QString xz = QCoreApplication::translate("ocam::gui::PropertyPanel",
                                                                        "X and Z from picks");
-                        for (QComboBox* combo : window.findChildren<QComboBox*>()) {
-                            if (const int i = combo->findText(xz); i >= 0) {
-                                combo->setCurrentIndex(i);
-                                break;
-                            }
+                        // The WCS axes (the stock has axes of its own, DL-0103).
+                        if (auto* combo =
+                                window.findChild<QComboBox*>(QStringLiteral("setupWcsAxes"))) {
+                            combo->setCurrentIndex(combo->findText(xz));
                         }
                         QTimer::singleShot(1000, &app, [&, at] {
-                            const QString pickText =
-                                QCoreApplication::translate("ocam::gui::PropertyPanel", "Pick");
-                            for (QPushButton* b : window.findChildren<QPushButton*>()) {
-                                if (b->text() == pickText && b->isVisible()) {
-                                    b->click(); // the first: X from
-                                    break;
-                                }
+                            if (auto* b = window.findChild<QPushButton*>(
+                                    QStringLiteral("setupWcsPickFirst"))) {
+                                b->click(); // X from
                             }
                             ocam::gui::OcctView* view = MainWindowProbe(window).view();
                             view->snapView(V3d_Zpos, false);
@@ -4404,7 +4400,31 @@ int main(int argc, char** argv) {
                                     MainWindowProbe(window).document()->project().setups.front();
                                 const ocam::Vec3 x = setup.wcs.xAxis.normalized();
                                 std::printf("WCS X: %.6f %.6f %.6f\n", x.x(), x.y(), x.z());
-                                QApplication::exit(0);
+                                // Flip: the WCS X runs the other way, and the stock stays on the
+                                // part as it was (DL-0103).
+                                const ocam::Uuid id = setup.id;
+                                const auto stock =
+                                    MainWindowProbe(window).document()->stockShape(id);
+                                auto* flip = window.findChild<QCheckBox*>(
+                                    QStringLiteral("setupWcsFlipFirst"));
+                                if (!flip || !flip->isEnabled()) {
+                                    std::printf("FLIP MOVED THE STOCK: no Flip to click\n");
+                                    QApplication::exit(9);
+                                    return;
+                                }
+                                flip->click();
+                                QTimer::singleShot(1000, &app, [&, id, x, stock] {
+                                    const auto* doc = MainWindowProbe(window).document();
+                                    const auto* now = doc->project().findSetup(id);
+                                    const bool reversed =
+                                        now && (now->wcs.xAxis.normalized() + x).norm() < 1e-9;
+                                    const bool stays = stock && doc->stockShape(id) == stock;
+                                    std::printf(reversed && stays
+                                                    ? "flipped: WCS X reversed, the stock stays\n"
+                                                    : "FLIP MOVED THE STOCK\n");
+                                    std::fflush(stdout);
+                                    QApplication::exit(reversed && stays ? 0 : 9);
+                                });
                             });
                         });
                         return;
