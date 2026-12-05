@@ -27,6 +27,7 @@ ocam_add_library(document
         src/ItemEdits.cpp
         src/Resolve.cpp
         src/Simulate.cpp
+        src/Sketch.cpp
         src/SimulationCache.cpp
         src/StepBodies.cpp
         src/Stock.cpp
@@ -35,6 +36,8 @@ ocam_add_library(document
         src/Workholding.cpp
     PUBLIC_DEPS
         ocam::foundation
+        ocam::geom2d
+        ocam::sketch
         ocam::geom3d
         ocam::cad
         ocam::tooling
@@ -43,7 +46,6 @@ ocam_add_library(document
         ocam::post
         ocam::sim
     PRIVATE_DEPS
-        ocam::geom2d
         ocam::strategies
         miniz::miniz)
 

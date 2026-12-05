@@ -587,6 +587,35 @@ void applyOperationArgs(const Document& doc, Operation& op, const Json& args,
             op.startPoint = shapeRefFromId(doc, v, command, "/start_point", kept);
         }
     }
+    if (args.contains("boundary_sketch")) {
+        const std::string v = args.at("boundary_sketch").get<std::string>();
+        if (v.empty()) {
+            op.boundarySketch.reset();
+        } else {
+            const Sketch* found = nullptr;
+            int named = 0;
+            for (const Sketch& s : p.sketches) {
+                if (s.id.toString() == v) {
+                    found = &s;
+                    named = 1;
+                    break;
+                }
+                if (s.name == v) {
+                    found = &s;
+                    ++named;
+                }
+            }
+            if (named > 1) {
+                refuse(command, "/boundary_sketch",
+                       fmt::format("{} sketches are named '{}': give its id", named, v));
+            }
+            if (!found) {
+                refuse(command, "/boundary_sketch",
+                       fmt::format("the project has no sketch '{}'", v));
+            }
+            op.boundarySketch = found->id;
+        }
+    }
     if (args.contains("tool_orientation")) {
         const Json& v = args.at("tool_orientation");
         if (v.is_null() || v.empty()) {

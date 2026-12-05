@@ -23,14 +23,14 @@ set(OCAM_ALLOWED_DEPS_machine    foundation geom3d toolpath)
 set(OCAM_ALLOWED_DEPS_sim        foundation geom2d geom3d tooling toolpath machine)
 set(OCAM_ALLOWED_DEPS_post       foundation toolpath machine)
 set(OCAM_ALLOWED_DEPS_document
-    foundation geom2d geom3d cad tooling toolpath strategies machine sim post)
+    foundation geom2d sketch geom3d cad tooling toolpath strategies machine sim post)
 # The 3D scene of a project (ADR-0010 section 5): the GUI shows it, `render` draws it offscreen.
 set(OCAM_ALLOWED_DEPS_view
-    foundation geom2d geom3d cad tooling toolpath machine sim document)
+    foundation geom2d sketch geom3d cad tooling toolpath machine sim document)
 # What agents use (ADR-0010): oxcam-cli's reports, the MCP server (oxcam-cli and the GUI serve
 # it) and the endpoints of running GUIs.
 set(OCAM_ALLOWED_DEPS_agent
-    foundation geom2d geom3d cad tooling toolpath machine sim post document view)
+    foundation geom2d sketch geom3d cad tooling toolpath machine sim post document view)
 
 # External libraries that only specific modules may link.
 # OpenCASCADE targets are named TK* (TKernel, TKSTEP, ...).

@@ -13,11 +13,15 @@
 #include "Queries.hpp"
 #include "Resolve.hpp"
 #include "ocam/document/Commands.hpp"
+#include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/MachineImport.hpp"
 #include "ocam/document/PostSetup.hpp"
+#include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/Sketch.hpp"
 #include "ocam/document/Workholding.hpp"
 
+#include <ocam/cad/Features.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Progress.hpp>
@@ -293,6 +297,80 @@ const Items<machine::Machine>& machines() {
     return kind;
 }
 
+// -- Sketches -----------------------------------------------------------------------------------
+
+const Items<Sketch>& sketches() {
+    static const Items<Sketch> kind{
+        "sketch",
+        "id",
+        true,
+        [](Project& p) -> std::vector<Sketch>& { return p.sketches; },
+        sketchToJson,
+        [](const Json& json) {
+            static const SchemaValidator schema(projectSchemaDefinition("sketch"));
+            schema.validate(json, "the sketch");
+            return sketchFromJson(json);
+        },
+        [](const Sketch& s) { return s.id.toString(); },
+        [](const Sketch& s) { return s.name; },
+        [](const Document& doc, Sketch& s) {
+            if (const auto problems = validateSketch(s); !problems.empty()) {
+                throw Error(ErrorCode::InvalidArgument, problems.front());
+            }
+            if (s.faceModel && !doc.project().findModel(*s.faceModel)) {
+                throw Error(
+                    ErrorCode::InvalidArgument,
+                    fmt::format("sketch '{}' is on a model the project does not have", s.name));
+            }
+            // Kept solved: what is stored is what the constraints make of it (DL-0105).
+            (void)solveSketch(s);
+        },
+        [](const Project& p, const Sketch& s) {
+            std::string out;
+            for (const Setup& setup : p.setups) {
+                for (const Operation& op : setup.operations) {
+                    if (op.boundarySketch == s.id) {
+                        out += fmt::format("{}operation '{}'", out.empty() ? "" : ", ", op.name);
+                    }
+                }
+            }
+            return out;
+        }};
+    return kind;
+}
+
+/// Puts a sketch's plane on a planar face (a face id), its X along the project's X as seen on
+/// it (or Y, on a face across X).
+void placeOnFace(const Document& doc, Json& fields, const Json& faceId, std::string_view command) {
+    const ResolvedGeometry g = resolveGeometryId(doc, faceId.get<std::string>(), command, "/face");
+    const cad::Model* model = doc.model(g.model->id);
+    if (g.kind != GeometryKind::Face || !model) {
+        refuse(command, "/face", "a sketch is placed on a planar face (a face id)");
+    }
+    const auto plane = cad::facePlane(*model, g.index);
+    if (!plane) {
+        refuse(command, "/face", "that face is not planar: a sketch is placed on a planar face");
+    }
+    const Transform3 toProject = g.model->placement.toParent();
+    const Vec3 n = (toProject.linear() * plane->normal).normalized();
+    Vec3 x = Vec3::UnitX() - Vec3::UnitX().dot(n) * n;
+    if (x.norm() < 1e-6) {
+        x = Vec3::UnitY() - Vec3::UnitY().dot(n) * n;
+    }
+    const Vec3 origin = toProject * plane->origin;
+    const cad::ShapeSignature sig = cad::signatureOf(*model, cad::SubShapeType::Face, g.index);
+    fields["plane"] = Json{{"origin", {origin.x(), origin.y(), origin.z()}},
+                           {"x_axis", {x.normalized().x(), x.normalized().y(), x.normalized().z()}},
+                           {"z_axis", {n.x(), n.y(), n.z()}}};
+    fields["face"] =
+        Json{{"model", g.model->id.toString()},
+             {"index", g.index},
+             {"signature",
+              {{"centroid", {sig.centroid.x(), sig.centroid.y(), sig.centroid.z()}},
+               {"direction", {sig.direction.x(), sig.direction.y(), sig.direction.z()}},
+               {"measure", sig.measure}}}};
+}
+
 // -- Posts --------------------------------------------------------------------------------------
 
 const Items<ProjectPost>& posts() {
@@ -561,6 +639,51 @@ Json fittingSet(Document& doc, const Json& args) {
 }
 Json fittingRemove(Document& doc, const Json& args) {
     return removeItem(fittings(), doc, args);
+}
+
+Json sketchAdd(Document& doc, const Json& args) {
+    constexpr std::string_view command = "sketch.add";
+    Json fields = args.value("fields", Json::object());
+    if (!fields.is_object()) {
+        refuse(command, "/fields", "a sketch's fields are an object");
+    }
+    if (args.contains("name")) {
+        fields["name"] = args.at("name");
+    }
+    if (args.contains("face")) {
+        if (fields.contains("plane") || fields.contains("face")) {
+            refuse(command, "/face", "give a face or the plane in fields, not both");
+        }
+        placeOnFace(doc, fields, args.at("face"), command);
+    }
+    if (!fields.contains("plane")) {
+        fields["plane"] = Json{
+            {"origin", {0.0, 0.0, 0.0}}, {"x_axis", {1.0, 0.0, 0.0}}, {"z_axis", {0.0, 0.0, 1.0}}};
+    }
+    for (const char* list : {"entities", "constraints"}) {
+        if (!fields.contains(list)) {
+            fields[list] = Json::array();
+        }
+    }
+    if (!fields.contains("name") || fields.at("name").get<std::string>().empty()) {
+        fields["name"] = fmt::format("Sketch {}", doc.project().sketches.size() + 1);
+    }
+    Json given = args;
+    given["fields"] = std::move(fields);
+    return addItem(sketches(), doc, given, std::optional<Sketch>{});
+}
+Json sketchSet(Document& doc, const Json& args) {
+    if (!args.contains("face")) {
+        return setItem(sketches(), doc, args);
+    }
+    Json given = args;
+    Json fields = given.value("fields", Json::object());
+    placeOnFace(doc, fields, args.at("face"), "sketch.set");
+    given["fields"] = std::move(fields);
+    return setItem(sketches(), doc, given);
+}
+Json sketchRemove(Document& doc, const Json& args) {
+    return removeItem(sketches(), doc, args);
 }
 
 Json setupWorkholding(Document& doc, const Json& args) {

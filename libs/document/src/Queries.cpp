@@ -9,6 +9,7 @@
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
 #include "ocam/document/PostSetup.hpp"
+#include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Workholding.hpp"
 
 #include <ocam/cad/Features.hpp>
@@ -641,12 +642,71 @@ Json projectGet(const Document& doc, const Json& /*args*/) {
     Json j{{"id", p.id.toString()},   {"name", p.name}, {"display_unit", toString(p.displayUnit)},
            {"models", models},        {"tools", tools}, {"setups", setups},
            {"problems", p.validate()}};
+    if (!p.sketches.empty()) {
+        Json sketches = Json::array();
+        for (const Sketch& s : p.sketches) {
+            sketches.push_back({{"id", s.id.toString()}, {"name", s.name}});
+        }
+        j["sketches"] = std::move(sketches);
+    }
     if (doc.path()) {
         const std::u8string path = doc.path()->u8string();
         j["path"] = std::string(path.begin(), path.end());
     }
     if (!p.notes.empty()) {
         j["notes"] = p.notes;
+    }
+    return j;
+}
+
+Json sketchGet(const Document& doc, const Json& args) {
+    constexpr std::string_view command = "sketch.get";
+    const std::string text = args.at("sketch").get<std::string>();
+    const Sketch* found = nullptr;
+    int named = 0;
+    for (const Sketch& s : doc.project().sketches) {
+        if (s.id.toString() == text) {
+            found = &s;
+            named = 1;
+            break;
+        }
+        if (s.name == text) {
+            found = &s;
+            ++named;
+        }
+    }
+    if (named > 1) {
+        refuse(command, "/sketch",
+               fmt::format("{} sketches are named '{}': give its id", named, text));
+    }
+    if (!found) {
+        refuse(command, "/sketch", fmt::format("the project has no sketch '{}'", text));
+    }
+    Json j = sketchToJson(*found);
+    Sketch solved = *found;
+    try {
+        const SketchStatus st = solveSketch(solved);
+        j["status"] = Json{{"solved", st.solved},
+                           {"dof", st.dof},
+                           {"freedom", std::string(freedomName(st.freedom))},
+                           {"redundant", st.redundant},
+                           {"conflicting", st.conflicting},
+                           {"free_entities", st.freeEntities}};
+    } catch (const Error& e) {
+        j["status"] = Json{{"problem", e.what()}};
+    }
+    const SketchProfiles profiles = sketchProfiles(*found, 1e-3);
+    Json areas = Json::array();
+    for (const geom2d::Region& region : profiles.regions) {
+        areas.push_back(region.area());
+    }
+    j["profiles"] = Json{{"count", profiles.regions.size()}, {"areas", areas}};
+    if (!profiles.openEnds.empty()) {
+        Json ends = Json::array();
+        for (const Vec2& p : profiles.openEnds) {
+            ends.push_back({p.x(), p.y()});
+        }
+        j["profiles"]["open_ends"] = std::move(ends);
     }
     return j;
 }

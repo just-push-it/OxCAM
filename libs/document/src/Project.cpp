@@ -14,6 +14,7 @@
 #include <array>
 #include <map>
 #include <set>
+#include <utility>
 
 namespace ocam::document {
 
@@ -771,6 +772,16 @@ const LatheFitting* Project::findFitting(const Uuid& wanted) const {
     return it == fittings.end() ? nullptr : &*it;
 }
 
+const Sketch* Project::findSketch(const Uuid& wanted) const {
+    auto it = std::find_if(sketches.begin(), sketches.end(),
+                           [&](const Sketch& s) { return s.id == wanted; });
+    return it == sketches.end() ? nullptr : &*it;
+}
+
+Sketch* Project::findSketch(const Uuid& wanted) {
+    return const_cast<Sketch*>(std::as_const(*this).findSketch(wanted));
+}
+
 std::vector<std::string> Project::validate() const {
     std::vector<std::string> issues;
     std::set<Uuid> ids;
@@ -794,6 +805,16 @@ std::vector<std::string> Project::validate() const {
 
     for (const auto& issue : tools.validate()) {
         issues.push_back("tools: " + issue);
+    }
+
+    for (const Sketch& sk : sketches) {
+        unique(sk.id, "sketch '" + sk.name + "'");
+        if (sk.faceModel && !findModel(*sk.faceModel)) {
+            issues.push_back("sketch '" + sk.name + "': its face references a missing model");
+        }
+        for (std::string& issue : validateSketch(sk)) {
+            issues.push_back(std::move(issue));
+        }
     }
 
     // Setups and machines name a project post by its manifest's id: two with one id are one too
@@ -1052,6 +1073,9 @@ std::vector<std::string> Project::validate() const {
             }
             if (op.presetId && (!tool || !tool->findPreset(*op.presetId))) {
                 issues.push_back(opLabel + ": references a missing cutting preset");
+            }
+            if (op.boundarySketch && !findSketch(*op.boundarySketch)) {
+                issues.push_back(opLabel + ": its boundary references a missing sketch");
             }
             for (const auto& ref : op.geometry) {
                 if (!findModel(ref.modelId)) {

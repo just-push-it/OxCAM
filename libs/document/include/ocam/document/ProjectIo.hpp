@@ -37,6 +37,9 @@ Setup setupFromJson(const Json& json);
 /// even while unset (off); operationFromJson leaves it as written, false included.
 Json operationToJson(const Operation& op);
 Operation operationFromJson(const Json& json);
+/// One boundary sketch as project.json holds it, and back (DL-0105).
+Json sketchToJson(const Sketch& sketch);
+Sketch sketchFromJson(const Json& json);
 /// Migrates, validates (project and embedded tool library schemas) and converts.
 /// Throws ocam::Error (Parse / Unsupported).
 Project projectFromJson(Json doc, std::string_view sourceName = "project.json");

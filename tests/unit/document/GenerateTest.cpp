@@ -1429,6 +1429,106 @@ TEST_CASE("a machining boundary of selected contours", "[document][generate][bou
     }
 }
 
+TEST_CASE("a machining boundary of a sketch", "[document][generate][boundary][sketch]") {
+    using namespace fixtures::block_pocket;
+    const double r = 3.0;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 2.0 * r, 15.0, 50.0));
+    const Vec3 origin = f.setup().wcs.origin; // model = WCS + origin = project
+    // The pocket's outline, drawn on a plane above the block, its X along the project's -X and
+    // its normal down: the sketch's own coordinates are not the WCS's.
+    Sketch s;
+    s.name = "Pocket";
+    s.origin = Vec3(kPocketX + kPocketLength, kPocketY, kHeight + 5.0);
+    s.xAxis = -Vec3::UnitX();
+    s.normal = -Vec3::UnitZ();
+    const auto point = [](int id, double x, double y) {
+        SketchEntity e;
+        e.id = id;
+        e.at = Vec2(x, y);
+        return e;
+    };
+    const auto line = [](int id, int a, int b) {
+        SketchEntity e;
+        e.id = id;
+        e.shape = SketchShape::Line;
+        e.points = {a, b, 0};
+        return e;
+    };
+    // Sketch Y is normal x X = -Z x -X = +Y in the project: the sketch is the plan mirrored.
+    s.entities = {point(1, 0, 0),
+                  point(2, kPocketLength, 0),
+                  point(3, kPocketLength, kPocketWidth),
+                  point(4, 0, kPocketWidth),
+                  line(5, 1, 2),
+                  line(6, 2, 3),
+                  line(7, 3, 4),
+                  line(8, 4, 1)};
+    ::ocam::test::edit(f.doc).modify("sketch", [&](Project& p) { p.sketches.push_back(s); });
+    const Json inside{{"boundary", "sketch"},
+                      {"boundary_tool", "inside"},
+                      {"fine_step_down", 0.0},
+                      {"flat_levels", false}};
+    const Uuid op = f.addOperation("zlevel_rough", {}, inside, testing::stepDown(12.0));
+    SECTION("roughing inside the sketch's profile") {
+        ::ocam::test::edit(f.doc).modify(
+            "boundary", [&](Project& p) { p.findOperation(op)->boundarySketch = s.id; });
+        const auto tp = f.generate(op);
+        std::size_t below = 0;
+        double lowest = 1e9;
+        for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+            for (const Vec3& q : run.points) {
+                const Vec3 at = q + origin;
+                if (at.z() > origin.z() - 1e-6) {
+                    continue;
+                }
+                ++below;
+                lowest = std::min(lowest, at.z());
+                INFO("at " << at.x() << ", " << at.y() << ", " << at.z());
+                CHECK(at.x() >= kPocketX + r - 1e-3);
+                CHECK(at.x() <= kPocketX + kPocketLength - r + 1e-3);
+                CHECK(at.y() >= kPocketY + r - 1e-3);
+                CHECK(at.y() <= kPocketY + kPocketWidth - r + 1e-3);
+            }
+        }
+        CHECK(below > 100);
+        CHECK(lowest < kHeight - kPocketDepth + 1.0);
+        // The sketch is in the toolpath's key: a change to it is generated again.
+        const Setup* owner = nullptr;
+        const Operation* o = f.doc.project().findOperation(op, &owner);
+        const std::string key = toolpathInputKey(f.doc, *owner, *o);
+        ::ocam::test::edit(f.doc).modify(
+            "move", [&](Project& p) { p.sketches.front().entities[0].at.x() = -1.0; });
+        CHECK(toolpathInputKey(f.doc, *owner, *o) != key);
+    }
+    SECTION("no sketch chosen is refused") {
+        CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("choose the sketch"));
+    }
+    SECTION("a profile that does not close is refused, naming its ends") {
+        ::ocam::test::edit(f.doc).modify("open", [&](Project& p) {
+            p.sketches.front().entities.pop_back();
+            p.findOperation(op)->boundarySketch = s.id;
+        });
+        CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("has a profile that does not close"));
+    }
+    SECTION("a sketch on a face follows the face's plane") {
+        ::ocam::test::edit(f.doc).modify("on face", [&](Project& p) {
+            Sketch& onFace = p.sketches.front();
+            const ShapeRef top = f.faceAtHeight(kHeight);
+            onFace.faceModel = top.modelId;
+            onFace.faceIndex = top.index;
+            onFace.faceSignature = top.signature;
+            onFace.normal = Vec3::UnitZ(); // the face's normal is up
+            onFace.xAxis = Vec3::UnitX();
+            onFace.origin = Vec3(kPocketX, kPocketY + kPocketWidth, 0.0);
+            p.findOperation(op)->boundarySketch = s.id;
+        });
+        const Transform3 plane = sketchPlane(f.doc, f.doc.project().sketches.front());
+        CHECK(std::abs(plane.translation().z() - kHeight) < 1e-6);
+        CHECK((plane.linear().col(2) - Vec3::UnitZ()).norm() < 1e-9);
+        CHECK_NOTHROW(f.generate(op));
+    }
+}
+
 TEST_CASE("generated toolpaths are cached and saved with the project", "[document][cache]") {
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
     const Uuid facing = f.addOperation("facing");

@@ -16,6 +16,7 @@
 #pragma once
 
 #include <ocam/cad/SubShape.hpp>
+#include <ocam/document/Sketch.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Math.hpp>
 #include <ocam/foundation/Units.hpp>
@@ -582,6 +583,9 @@ struct Operation {
     std::optional<ShapeRef> startPoint;
     /// Unset: the setup's WCS is the operation's frame (its Z the tool axis), as before.
     std::optional<ToolOrientation> orientation;
+    /// The sketch in Project::sketches whose closed profiles are the machining boundary while the
+    /// boundary parameter is "sketch" (DL-0105).
+    std::optional<Uuid> boundarySketch;
     std::string comment;
 
     bool operator==(const Operation&) const = default;
@@ -835,8 +839,12 @@ struct Project {
     /// Post processors the setups use (copies of the user's post files, DL-0039).
     std::vector<ProjectPost> posts;
     std::vector<Setup> setups;
+    /// Boundary sketches (DL-0105), in the project frame.
+    std::vector<Sketch> sketches;
 
     const ModelEntry* findModel(const Uuid& id) const;
+    const Sketch* findSketch(const Uuid& id) const;
+    Sketch* findSketch(const Uuid& id);
     const Setup* findSetup(const Uuid& id) const;
     /// A project machine by id, or nullptr (built-ins are looked up with machine::builtinMachine).
     const machine::Machine* findMachine(std::string_view machineId) const;

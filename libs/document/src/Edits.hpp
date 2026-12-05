@@ -76,6 +76,9 @@ Json workholdingRemove(Document& doc, const Json& args);
 Json fittingAdd(Document& doc, const Json& args);
 Json fittingSet(Document& doc, const Json& args);
 Json fittingRemove(Document& doc, const Json& args);
+Json sketchAdd(Document& doc, const Json& args);
+Json sketchSet(Document& doc, const Json& args);
+Json sketchRemove(Document& doc, const Json& args);
 
 Json operationAdd(Document& doc, const Json& args);
 Json operationSet(Document& doc, const Json& args);
