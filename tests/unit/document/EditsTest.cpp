@@ -863,3 +863,49 @@ TEST_CASE("CodeRabbit review: renames, kept values and explicit parameters",
         CHECK(unnamed.project().name != "Untitled");
     }
 }
+
+TEST_CASE("an operation's orientation by command turns the WCS, never moves it",
+          "[document][commands][edits][orientation]") {
+    Built f;
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"}, {"type", "facing"}, {"name", "Front"}});
+    const auto op = [&]() -> const Operation& {
+        return f.doc.project().setups.front().operations.front();
+    };
+    // Turns in degrees: a Tilt of 90 is the front face (the A index of a 4th axis).
+    (void)cmd::run(f.doc, "operation.set",
+                   Json{{"operation", "Front"}, {"tool_orientation", {{"tilt", 90.0}}}});
+    REQUIRE(op().orientation);
+    CHECK((op().orientation->zAxis - Vec3(0, -1, 0)).norm() < 1e-12);
+    CHECK((op().orientation->xAxis - Vec3(1, 0, 0)).norm() < 1e-12);
+    CHECK(operationFrame(op()).translation().isZero());
+    // A turn not given stays; the work offset too.
+    (void)cmd::run(
+        f.doc, "operation.set",
+        Json{{"operation", "Front"}, {"tool_orientation", {{"spin", 90.0}, {"work_offset", 2}}}});
+    CHECK(std::abs(radToDeg(op().orientation->angles().tilt) - 90.0) < 1e-9);
+    CHECK(std::abs(radToDeg(op().orientation->angles().spin) - 90.0) < 1e-9);
+    CHECK(op().orientation->workOffset == 2);
+    // No origin of its own, and axes or turns, not both.
+    CHECK(refused(f.doc, "operation.set",
+                  Json{{"operation", "Front"},
+                       {"tool_orientation", {{"origin", Json::array({1.0, 2.0, 3.0})}}}})
+              .path() == "/tool_orientation/origin");
+    CHECK(refused(f.doc, "operation.set",
+                  Json{{"operation", "Front"},
+                       {"tool_orientation",
+                        {{"tilt", 10.0}, {"z_axis", Json::array({0.0, 0.0, 1.0})}}}})
+              .path() == "/tool_orientation");
+    // The axes, as before.
+    (void)cmd::run(f.doc, "operation.set",
+                   Json{{"operation", "Front"},
+                        {"tool_orientation",
+                         {{"z_axis", Json::array({1.0, 0.0, 0.0})},
+                          {"x_axis", Json::array({0.0, 1.0, 0.0})}}}});
+    CHECK((op().orientation->zAxis - Vec3(1, 0, 0)).norm() < 1e-12);
+    CHECK(operationFrame(op()).translation().isZero());
+    // {} resets it: the setup's WCS again.
+    (void)cmd::run(f.doc, "operation.set",
+                   Json{{"operation", "Front"}, {"tool_orientation", Json::object()}});
+    CHECK_FALSE(op().orientation);
+}

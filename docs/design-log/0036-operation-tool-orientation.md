@@ -1,6 +1,7 @@
 # DL-0036: Tool orientation per operation (positional 3+2 within a setup)
 
-- **Status:** implemented
+- **Status:** implemented; the orientation is a rotation only, typed as Tilt, Lean and Spin, since
+  DL-0105
 - **Module:** libs/document (`Operation::orientation`, `operationSetup`, generation in the
   operation's frame, `operationIndex`, `lowerSetup`, rest stock in a frame), libs/machine
   (`indexSolution`, `solveIndexed`), libs/toolpath (`transformed`), libs/sim
@@ -22,10 +23,11 @@ with a clear message when the machine cannot reach it.
 
 ### Data
 
-- `Operation::orientation` (optional `ToolOrientation`): a frame **in the setup's WCS** whose Z
-  axis is the tool axis and whose X and Y are the operation's X and Y, plus a work offset
-  (0 = the setup's). Unset, the operation uses the setup's WCS as before; older files read
-  unchanged. The project file writes `tool_orientation: {frame, work_offset}` on the operation.
+- `Operation::orientation` (optional `ToolOrientation`): the setup's WCS **turned about its
+  origin** (DL-0105): its Z axis is the tool axis and its X and Y are the operation's X and Y,
+  plus a work offset (0 = the setup's). It has no origin of its own. Unset, the operation uses
+  the setup's WCS as before. The project file writes `tool_orientation: {frame, work_offset}` on
+  the operation, the frame's origin zero; an older file's origin is dropped on load.
 - Changing the setup's WCS turns its operations' orientations with it.
 
 ### Generation in the operation's frame
@@ -33,7 +35,7 @@ with a clear message when the machine cannot reach it.
 - `operationSetup(setup, op)` is the setup with its WCS replaced by the operation's frame (WCS ·
   frame, in the project frame). The operation is generated against it unchanged: the part mesh,
   stock outline, selected faces, holes, heights (`operationHeights` measures along the
-  operation's Z; "Origin" is the frame origin) and fixture avoidance are all in that frame. The
+  operation's Z; "Origin" is the WCS origin) and fixture avoidance are all in that frame. The
   strategies see an ordinary 3-axis problem.
 - Fixtures and the workholding (DL-0034, DL-0035) are placed on the setup itself (a vise closes
   on the stock as the setup's WCS has it) and then moved into the operation's frame, so the tool
@@ -78,11 +80,12 @@ with a clear message when the machine cannot reach it.
     where it sits relative to the table centre (where the rotary axes meet), as multi-axis
     posting already requires. For an operation at the setup's own orientation it reduces to the
     DL-0019 positions (T_s(p − o_s) = Rz(ψ) p_wcs).
-  - **A work offset of its own** (`work_offset` ≥ 1) is measured at the frame's origin o_k
-    with the machine at index k: the program is T_k(p − o_k), the DL-0019 rule applied to the
-    operation. It does not depend on where the table centre is, at the cost of probing that
-    offset. It may not be the setup's work offset number, and two operations sharing a number
-    must measure it at the same origin and index (refused otherwise).
+  - **A work offset of its own** (`work_offset` ≥ 1) is measured at the setup's WCS origin
+    o_s with the machine at index k (DL-0105; it was the frame's origin): the program is
+    T_k(p − o_s), the DL-0019 rule applied to the operation. It does not depend on where the
+    table centre is, at the cost of probing that offset. It may not be the setup's work offset
+    number, and two operations sharing a number must measure it at the same index (refused
+    otherwise).
   - With the tool along the machine Z (every table rotation) the frame's XY plane is the
     machine's XY plane, so XY arcs and canned cycles stay; ZX/YZ arcs become lines unless the
     frame is only shifted. With a tilted head arcs become lines and drilling cycles are
@@ -111,9 +114,9 @@ with a clear message when the machine cannot reach it.
 
 ### GUI
 
-- The operation panel has a tool orientation section: the setup's WCS, one of the six WCS
-  directions, or a custom frame from "Z ⟂ face" (outward normal, origin at the face centre) and
-  "X ∥ edge"; the origin in WCS coordinates; the work offset (the setup's or its own); and the
+- The operation panel has an Orientation tab (DL-0105): "Z ⟂ face" (the outward normal) and
+  "X ∥ edge", which turn the WCS and never move it; the turns Tilt, Lean and Spin, which follow
+  picks and can be typed; Reset orientation; the work offset (the setup's or its own); and the
   index the setup's machine will use (or why it cannot).
 - The view's triad shows the selected operation's frame. Toolpaths and the simulated tool are
   drawn from the WCS toolpath, so they show tilted.
@@ -151,11 +154,11 @@ None in the kinematics. The work offset rule for operations at another index tha
   with the tool along −Y, in its frame along +Z with its heights along it; the trunnion post has
   `A0. C0.`, `A-90. C0.` and the right face's index, a Z home before each turn, a back-plot that
   matches through the machine (positions and tool axes), and the front face 31 mm below the
-  setup's offset; a work offset of its own puts the face at its origin and may not reuse the
+  setup's offset; a work offset of its own is measured at the WCS origin and may not reuse the
   setup's; unreachable orientations (−Z on the trunnion; any tilt on a 3-axis machine) are
   refused with their reason; turns about Z post on a 3-axis machine without rotary words; the
-  simulation removes the 1 mm front skin. Rest machining in a frame turned 90° about Z and
-  shifted cuts the same corners as in the setup's WCS.
+  simulation removes the 1 mm front skin. Rest machining in a frame turned 90° about Z cuts the
+  same corners as in the setup's WCS.
 - **CLI:** `cli.project_post_3plus2` posts the hole plate on the trunnion with five faces and a
   front drilling cycle (`G81` at `A-90.`, back face on `G55`) and verifies the back-plot;
   `cli.project_simulate_3plus2` simulates it without gouges;

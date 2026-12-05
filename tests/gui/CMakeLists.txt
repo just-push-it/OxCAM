@@ -479,6 +479,13 @@ add_test(NAME gui.machine_orientation_view
             --orientation-test
             --screenshot-window ${PROJECT_BINARY_DIR}/machine_orientation_view.png)
 set_tests_properties(gui.machine_orientation_view PROPERTIES LABELS gui TIMEOUT 300)
+# An operation's orientation turns the setup's WCS only (#90, DL-0105): a face pick leaves the
+# origin, a typed Tilt turns it, Reset orientation clears it.
+add_test(NAME gui.operation_orientation
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/plate32_project.ocam --operation-orientation-test)
+set_tests_properties(gui.operation_orientation PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "operation orientation test: all ok")
 # Jaw sets on the chuck's master jaws and soft jaws bored to fit (DL-0069).
 add_test(NAME gui.jaws_setup
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
@@ -528,6 +535,13 @@ add_test(NAME gui.page_width_vise
             --page-width-test ${PROJECT_BINARY_DIR}/page-width-vise)
 set_tests_properties(gui.page_width_vise PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "page width test: all ok")
+# Tools are listed by number, then name, in the project tree and the tool library window (#86).
+add_test(NAME gui.tool_order
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool_order
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
+            --tool-order-test)
+set_tests_properties(gui.tool_order PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "tool order test: all ok")
 # A setup keeping its source's vise (DL-0101), then on a 4th axis's faceplate.
 add_test(NAME gui.keep_workholding
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:oxcam-gui-test>

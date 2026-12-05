@@ -2922,7 +2922,7 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
         throw userError("turning operations cannot have a tool orientation of their own");
     }
     try {
-        (void)op.orientation->frame.normalized();
+        (void)op.orientation->frame().normalized();
     } catch (const Error&) {
         throw userError("the operation's tool orientation is invalid: its X axis must cross "
                         "its Z axis");
