@@ -152,7 +152,11 @@ void PropertyPanel::withPick(const QString& id, std::optional<cad::SubShapeType>
         apply(refs.front());
         return;
     }
-    // Nothing suitable is selected: the next pick in the view finishes the action.
+    // Nothing suitable is selected: the next pick in the view finishes the action. One pick
+    // waits at a time: picking an operation's geometry (which would take the pick first) stops.
+    stopWcsPick();
+    stopAlignPick();
+    stopGeometryPick();
     pending_ = PendingPick{id, type, std::move(apply)};
     emit pickPrompt(prompt + tr(" (Esc cancels)"));
     refreshLater(); // shows the button as waiting
