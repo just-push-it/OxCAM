@@ -256,8 +256,8 @@ bool PropertyPanel::applyWcsPick(const ViewPick& pick) {
             auto& slot = want.target == WcsTarget::ZAxis ? o.z : o.first;
             const bool flip = slot && slot->flip;
             slot = document::AxisPick{label.toStdString(), ref, direction, flip};
-            // On the workholding: the WCS turns, the workholding stays where it is.
-            document::setOrientation(*s, o, datum.has_value());
+            // The stock and the workholding stay where they are (Document::modify, DL-0103).
+            document::setOrientation(*s, o);
         });
     } catch (const Error& e) {
         emit pickPrompt(QString::fromUtf8(e.what()));
@@ -2208,7 +2208,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
             document::WcsOrientation o;
             o.mode = static_cast<document::OrientationMode>(m);
             try {
-                document::setOrientation(s, o, false);
+                document::setOrientation(s, o);
             } catch (const Error& e) {
                 emit pickPrompt(QString::fromUtf8(e.what()));
             }
@@ -2246,8 +2246,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
                     }
                     pick->flip = on;
                     try {
-                        // A pick on the workholding (no model face): it stays where it is.
-                        document::setOrientation(s, o, !pick->shape.has_value());
+                        document::setOrientation(s, o);
                     } catch (const Error& e) {
                         emit pickPrompt(QString::fromUtf8(e.what()));
                     }

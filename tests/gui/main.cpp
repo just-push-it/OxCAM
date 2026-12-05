@@ -96,6 +96,9 @@
 //   --keep-workholding-test <prefix>  with --smoke-test of the vise project: a second setup keeps
 //                                   the first's vise, then moves it onto a 4th axis; saves
 //                                   <prefix>_table.png and <prefix>.ocam
+//   --wcs-turn-test <prefix>        with --smoke-test of the vise project and --select-setup: turn
+//                                   the WCS by an X pick on the part; the vise and stock stay
+//                                   (#70); saves <prefix>_before.png and <prefix>_after.png
 //   --fittings-folder <dir>         use <dir> as the turret block and centre library for this run
 //   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
 //                                   the turret window's station comes round past the last
@@ -1198,6 +1201,134 @@ int keepWorkholdingTestRun(ocam::gui::MainWindow& window, const QString& prefix)
     return failed == 0 ? 0 : 9;
 }
 
+/// A WCS turned on the vise project (DL-0103, issue #70): the setup page's "X and Z from picks",
+/// X picked on the block's top edge along Y at X 0 in the top view. The WCS turns a quarter
+/// about Z; the vise and the stock stay where they are in the project, and the vise's rotation
+/// says the jaws now close along WCS X. The window, in the same isometric view, is saved to
+/// `<prefix>_before.png` and `<prefix>_after.png`. The exit code of the test.
+int wcsTurnTestRun(ocam::gui::MainWindow& window, const QString& prefix) {
+    namespace doc = ocam::document;
+    using ocam::Vec3;
+    MainWindowProbe probe(window);
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "WRONG");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto settle = [] {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 1500) {
+            QApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
+    };
+    // A refused edit shows a message box: say what it says and close it, rather than wait.
+    QTimer refusals;
+    QObject::connect(&refusals, &QTimer::timeout, [&] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            std::printf("message: %s\n", box->text().toUtf8().constData());
+            std::fflush(stdout);
+            failed += 1;
+            box->close();
+        }
+    });
+    refusals.start(200);
+    const doc::Project& project = probe.document()->project();
+    if (project.setups.size() != 1 || !project.setups.front().workholding) {
+        std::fprintf(stderr, "the vise project has one setup with a vise\n");
+        return 3;
+    }
+    const ocam::Uuid id = project.setups.front().id;
+    const auto setup = [&]() -> const doc::Setup& {
+        return *probe.document()->project().findSetup(id);
+    };
+    // The vise's bodies and the stock, where they are in the project.
+    const auto bodies = [&] {
+        std::vector<std::pair<std::string, ocam::geom3d::Aabb3>> out;
+        for (ocam::sim::FixtureBody body : doc::fixtureBodiesInWcs(*probe.document(), setup())) {
+            body.mesh.transform(setup().wcs.toParent());
+            out.emplace_back(body.name, body.mesh.bounds());
+        }
+        return out;
+    };
+    const auto stock = [&] {
+        const auto shape = probe.document()->stockShape(id);
+        return shape ? shape->bounds() : ocam::geom3d::Aabb3{};
+    };
+    const auto sameBox = [](const ocam::geom3d::Aabb3& a, const ocam::geom3d::Aabb3& b) {
+        return !a.isEmpty() && (a.min - b.min).norm() < 1e-6 && (a.max - b.max).norm() < 1e-6;
+    };
+    ocam::gui::OcctView* view = probe.view();
+    const auto shoot = [&](const QString& suffix) {
+        view->snapView(V3d_XposYnegZpos, true);
+        settle();
+        if (!prefix.isEmpty()) {
+            expect(grabWithView(window, *view).save(prefix + suffix), "the screenshot is written");
+        }
+    };
+    const auto viseBefore = bodies();
+    const ocam::geom3d::Aabb3 stockBefore = stock();
+    const int rotationBefore = setup().workholding->rotation;
+    // The jaws' closing direction in the WCS: the vise template's Y, along which they open.
+    const auto jaws = [&] {
+        const auto pose = doc::setupWorkholdingPose(*probe.document(), setup());
+        return pose ? Vec3(pose->templateToWcs.linear() * Vec3::UnitY()) : Vec3(Vec3::Zero());
+    };
+    const Vec3 jawsBefore = jaws();
+    shoot(QStringLiteral("_before.png"));
+
+    const QString xz =
+        QCoreApplication::translate("ocam::gui::PropertyPanel", "X and Z from picks");
+    bool chosen = false;
+    for (QComboBox* combo : window.findChildren<QComboBox*>()) {
+        if (const int i = combo->findText(xz); i >= 0) {
+            combo->setCurrentIndex(i);
+            chosen = true;
+            break;
+        }
+    }
+    expect(chosen, "the setup page's part orientation");
+    settle();
+    const QString pickText = QCoreApplication::translate("ocam::gui::PropertyPanel", "Pick");
+    for (QPushButton* b : window.findChildren<QPushButton*>()) {
+        if (b->text() == pickText && b->isVisible()) {
+            b->click(); // the first: X from
+            break;
+        }
+    }
+    view->snapView(V3d_Zpos, false);
+    const QString picked =
+        OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(Vec3(0, 30, 30)));
+    emit view->selectionChanged(picked);
+    std::printf("picked: %s\n", picked.toUtf8().constData());
+    settle();
+
+    const Vec3 x = setup().wcs.normalized().xAxis;
+    std::printf("WCS X: %.6f %.6f %.6f, vise rotation %d -> %d\n", x.x(), x.y(), x.z(),
+                rotationBefore, setup().workholding->rotation);
+    expect(std::abs(std::abs(x.y()) - 1.0) < 1e-9, "the WCS turned a quarter about Z");
+    const Vec3 jawsAfter = jaws();
+    std::printf("jaws close along WCS (%.3f, %.3f, %.3f), then (%.3f, %.3f, %.3f)\n",
+                jawsBefore.x(), jawsBefore.y(), jawsBefore.z(), jawsAfter.x(), jawsAfter.y(),
+                jawsAfter.z());
+    expect(std::abs(std::abs(jawsBefore.y()) - 1.0) < 1e-9 &&
+               std::abs(std::abs(jawsAfter.x()) - 1.0) < 1e-9,
+           "the jaws closed along WCS Y, now along WCS X");
+    const auto viseAfter = bodies();
+    bool same = !viseBefore.empty() && viseAfter.size() == viseBefore.size();
+    for (std::size_t k = 0; same && k < viseAfter.size(); ++k) {
+        same = viseAfter[k].first == viseBefore[k].first &&
+               sameBox(viseAfter[k].second, viseBefore[k].second);
+    }
+    expect(same, "the vise where it was");
+    expect(sameBox(stock(), stockBefore), "the stock where it was");
+    shoot(QStringLiteral("_after.png"));
+    std::printf("wcs turn test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 9;
+}
+
 /// A chuck on a 4th axis (DL-0100), on the rotary project (a 4-axis mill, its Ø40 bar along WCS
 /// X): the workholding dialog puts the library's chuck on the setup, "Chuck faces" turns it to
 /// face WCS +X, so it grips the bar's end on the A axis and its jaws are named along WCS Y and Z;
@@ -2216,6 +2347,13 @@ int main(int argc, char** argv) {
             "saves <prefix>_table.png and <prefix>.ocam."),
         QStringLiteral("prefix"));
     parser.addOption(keepWorkholdingTest);
+    const QCommandLineOption wcsTurnTest(
+        QStringLiteral("wcs-turn-test"),
+        QStringLiteral("With --smoke-test of the vise project and --select-setup: turn the WCS "
+                       "a quarter by an X pick on the part, check the vise and the stock stay "
+                       "where they are, save <prefix>_before.png and <prefix>_after.png."),
+        QStringLiteral("prefix"));
+    parser.addOption(wcsTurnTest);
     const QCommandLineOption workholdingJawsTest(
         QStringLiteral("workholding-jaws-test"),
         QStringLiteral("With --workholding-folder <dir> holding chuck.ocamhold's copy: write a "
@@ -4464,6 +4602,10 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(setupDoubleClickTestOption)) {
                         QApplication::exit(setupDoubleClickTest(window));
+                        return;
+                    }
+                    if (parser.isSet(wcsTurnTest)) {
+                        QApplication::exit(wcsTurnTestRun(window, parser.value(wcsTurnTest)));
                         return;
                     }
                     if (parser.isSet(keepWorkholdingTest)) {

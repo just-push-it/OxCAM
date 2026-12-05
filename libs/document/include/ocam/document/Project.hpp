@@ -105,6 +105,8 @@ std::optional<StockSide> parseStockSide(std::string_view text) noexcept;
 /// The stock of a setup. Box, cylinder, tube and hex stock is placed on the part's box along the
 /// WCS axes (on the project origin without a model): fixed stock by `position`, stock sized from
 /// the part where its offsets put it. `stockPositionUse` (Stock.hpp) says which positions apply.
+/// A change of the WCS axes re-expresses these values in the new axes, so the stock stays where
+/// it is (keepWorkInPlace, DL-0103).
 struct Stock {
     StockKind kind = StockKind::Box;
     StockSize size = StockSize::OffsetFromPart;
@@ -406,7 +408,8 @@ struct SoftBore {
 /// towards the stock) lies along `up` in the WCS (DL-0100); the stock's axes are the holding
 /// frame's (holdingFrame, Workholding.hpp) turned by `rotation` about `up` onto the holding's
 /// (jaws: their closing direction); the moving members close on it and the workholding is placed
-/// around it.
+/// around it. A change of the WCS axes re-expresses `up` and `rotation` in the new axes, so the
+/// workholding stays where it is (keepWorkInPlace, DL-0103).
 struct SetupWorkholding {
     Uuid templateId;     ///< In Project::workholdings.
     std::string holding; ///< A stock holding of the template; empty = its first.
@@ -629,8 +632,9 @@ enum class OrientationMode {
 };
 
 /// How the setup's WCS axes were chosen (the setup page's Part orientation). The axes are in
-/// Setup::wcs; picks are worked out when made (a direction on the workholding depends on how the
-/// WCS turns it, so it is not followed).
+/// Setup::wcs; picks are worked out when made (a direction on the workholding is not followed).
+/// A change of them moves nothing physical: Document::modify re-expresses the stock and the
+/// workholding in the new axes (keepWorkInPlace, DL-0103).
 struct WcsOrientation {
     OrientationMode mode = OrientationMode::Default;
     std::optional<AxisPick> first; ///< X (XZ) or Y (YZ).

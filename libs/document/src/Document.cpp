@@ -251,8 +251,11 @@ bool Document::fileChangedOnDisk() const {
 void Document::modify(const std::string& label, const std::function<void(Project&)>& change) {
     Project next = project_;
     change(next);
+    // A change of the WCS moves nothing physical (DL-0103): before the links and origins follow.
+    keepWorkInPlace(*this, project_, next);
     keepLinkedWorkholdings(next, &project_);
     keepWcsOrigins(next);
+    keepPlacementsInPlace(*this, project_, next);
     if (next == project_) {
         return;
     }

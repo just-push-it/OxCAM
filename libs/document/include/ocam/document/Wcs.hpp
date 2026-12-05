@@ -24,13 +24,28 @@ class Document;
 /// Error(InvalidArgument) with a message for the user when the two picks are parallel.
 Frame orientedAxes(const WcsOrientation& orientation, const Frame& current);
 
-/// Sets the setup's part orientation and its WCS axes (orientedAxes). `onWorkholding`: the pick
-/// that changed is on the workholding, whose directions follow the WCS (it is placed along its
-/// axes): the axes turn about Z by the quarter turns the pick asks, and the workholding turns
-/// back by as much (SetupWorkholding::rotation), so it stays where it is around the part. Throws
-/// Error(InvalidArgument) with a message for the user when such a pick would tilt Z or turn by
-/// other than quarter turns, and like orientedAxes.
-void setOrientation(Setup& setup, const WcsOrientation& orientation, bool onWorkholding);
+/// Sets the setup's part orientation and its WCS axes (orientedAxes). The setup's stock,
+/// workholding and placement are left as they are: Document::modify keeps them where they were
+/// in the project (keepWorkInPlace). Throws like orientedAxes.
+void setOrientation(Setup& setup, const WcsOrientation& orientation);
+
+/// After a change from `before` to `next`, re-expresses in each setup's new WCS axes what is
+/// given along them, so that a change of the WCS never moves anything physical (DL-0103): the
+/// workholding's up and rotation, and the stock's axis, flats, sizes, positions and offsets. A
+/// value the change set itself is taken as given. Stock sized from the part that the new axes
+/// cannot size the same way becomes fixed stock where it was. A WCS not square to the old one
+/// cannot hold a workholding or fixed stock where they are: throws Error(InvalidArgument) with a
+/// message for the user. Stock sized from the part is fitted along such axes. On a lathe, whose
+/// WCS Z is the spindle axis, a new Z re-chucks the part: nothing is re-expressed. `doc` is the
+/// document as it is before the change (its models are `next`'s).
+void keepWorkInPlace(const Document& doc, const Project& before, Project& next);
+
+/// After a change of a setup's WCS (its axes, orientation or origin), keeps its placement on the
+/// machine where it was (DL-0103): a placement by the WCS origin, when the origin moved, becomes
+/// one by the point where the origin was; one by a box point follows the box's sides in the new
+/// axes, or (axes not square to the old ones) becomes one by the point it was at. Run after the
+/// WCS origins are kept (Document::modify). `doc` is the document as it is before the change.
+void keepPlacementsInPlace(const Document& doc, const Project& before, Project& next);
 
 /// The direction a face or edge of the part or a fixture model gives an axis, project frame:
 /// a flat face's outward normal, a round face's or a circular edge's axis, a straight edge's

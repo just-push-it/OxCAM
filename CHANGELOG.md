@@ -4,6 +4,19 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
+## Unreleased
+
+### Bug Fixes
+
+- Changing a setup's WCS no longer moves the vise or the stock around the part (#70). Whether the
+  WCS is turned by a pick on the part, a fixture or the workholding, a flip, a change of mode,
+  going back to the part's own axes or typed axes, the part, stock, workholding and placement on
+  the machine stay where they are; the setup page shows their values in the new WCS (the jaws
+  that closed along WCS Y now close along WCS X). Stock sized from the part that the new axes
+  would size differently becomes fixed stock where it was. A WCS that is not square to the
+  current one is refused while the setup has a workholding or fixed stock, with a message saying
+  why
+
 ## 0.3.0
 
 ### UX Improvements

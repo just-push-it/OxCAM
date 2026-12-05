@@ -8,6 +8,7 @@
 #include "ocam/document/Commands.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
 
 #include <ocam/machine/Machine.hpp>
@@ -230,6 +231,9 @@ void applyChange(Document& doc, const std::string& label,
         doc.keepMachineFiles(m);
     }
     Project expected = after;
+    // A change of a WCS keeps the stock and workholding where they are (DL-0103), measured on the
+    // project as it is now; refused, nothing is changed.
+    keepWorkInPlace(doc, before, expected);
     try {
         doc.transaction(label, [&] {
             const Exec exec = [&](std::string_view name, const Json& args) {
@@ -367,6 +371,14 @@ void applyChange(Document& doc, const std::string& label,
             }
             // And the linked workholdings (DL-0101), from the sources' origins as now kept.
             keepLinkedWorkholdings(expected, &before);
+            // And a placement on the machine kept where it was through a change of the WCS
+            // (DL-0103), from the origins as now kept.
+            for (Setup& s : expected.setups) {
+                const Setup* was = byId(before.setups, s.id);
+                if (was && s.placement == was->placement) {
+                    s.placement = doc.project().findSetup(s.id)->placement;
+                }
+            }
             if (!(doc.project() == expected)) {
                 throw NotTheChange{};
             }

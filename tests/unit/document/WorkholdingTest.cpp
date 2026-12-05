@@ -1913,6 +1913,7 @@ TEST_CASE("a chuck on a mill grips the stock where it is held", "[document][work
     // bottom, in the jaws, and its Ø40 body above (Z -40..0).
     const Uuid stockId =
         ::ocam::test::edit(doc).importModel(kFixtures / "bored.step", cancel, progress);
+    const SetupWorkholding chuck = *doc.project().setups.front().workholding;
     const auto hold = [&](const char* machine, std::optional<double> grip) {
         ::ocam::test::edit(doc).modify("Hold it", [&](Project& p) {
             Setup& s = p.setups.front();
@@ -1923,7 +1924,13 @@ TEST_CASE("a chuck on a mill grips the stock where it is held", "[document][work
             s.stock = Stock{};
             s.stock.kind = StockKind::Model;
             s.stock.model = stockId;
-            s.workholding->gripDepth = grip;
+        });
+        // The chuck set up in the turned WCS (turning the WCS alone keeps it where it was,
+        // DL-0103).
+        ::ocam::test::edit(doc).modify("Chuck", [&](Project& p) {
+            SetupWorkholding& w = *p.setups.front().workholding;
+            w = chuck;
+            w.gripDepth = grip;
         });
         const auto pose = setupWorkholdingPose(doc, doc.project().setups.front());
         REQUIRE(pose);

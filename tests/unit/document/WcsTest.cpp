@@ -343,7 +343,7 @@ TEST_CASE("a circle's centre, and the WCS origin at the bottom centre of the vis
             o.mode = OrientationMode::XZ;
             o.z = AxisPick{"top", std::nullopt, wcs.zAxis, false};
             o.first = AxisPick{"jaw edge", std::nullopt, *across, false};
-            setOrientation(*p.findSetup(id), o, true);
+            setOrientation(*p.findSetup(id), o);
         });
         CHECK(near(setup().wcs.normalized().xAxis, *across));
         CHECK(setup().workholding->rotation != rotation);
@@ -352,12 +352,20 @@ TEST_CASE("a circle's centre, and the WCS origin at the bottom centre of the vis
         for (std::size_t i = 0; i < after.size(); ++i) {
             CHECK(after[i].isApprox(unturned[i], 1e-9));
         }
-        // Z on the vise is refused: it stands on WCS Z.
-        Setup tilted = setup();
-        WcsOrientation o = *tilted.orientation;
-        o.z = AxisPick{"jaw edge", std::nullopt, *across, false};
-        o.first = AxisPick{"top", std::nullopt, wcs.zAxis, false};
-        CHECK_THROWS_WITH(setOrientation(tilted, o, true), ContainsSubstring("stands on"));
+        // Z along a jaw edge: the vise now stands on a WCS axis across Z, where it was
+        // (DL-0103).
+        ::ocam::test::edit(doc).modify("Z along the vise", [&](Project& p) {
+            WcsOrientation o = *p.findSetup(id)->orientation;
+            o.z = AxisPick{"jaw edge", std::nullopt, *across, false};
+            o.first = AxisPick{"top", std::nullopt, wcs.zAxis, false};
+            setOrientation(*p.findSetup(id), o);
+        });
+        CHECK(std::abs(setup().workholding->up.z()) < 1e-9);
+        const std::vector<Transform3> tilted = partsInProject();
+        REQUIRE(tilted.size() == unturned.size());
+        for (std::size_t i = 0; i < tilted.size(); ++i) {
+            CHECK(tilted[i].isApprox(unturned[i], 1e-9));
+        }
     }
 }
 
