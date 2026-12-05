@@ -414,6 +414,23 @@ Json heightSettingJson(const HeightSetting& h) {
     return Json{{"from", toString(h.from)}, {"offset", num(h.offset)}};
 }
 
+Json limitsJson(const Document& doc, const Setup& setup, const Operation& op) {
+    auto setting = [](const LimitSetting& l) {
+        return Json{
+            {"from", toString(l.from)}, {"offset", num(l.offset)}, {"end", toString(l.end)}};
+    };
+    Json j{{"settings", {{"front", setting(op.limits.front)}, {"back", setting(op.limits.back)}}}};
+    try {
+        const AxialLimitValues v = operationLimits(doc, setup, op);
+        j["values"] = Json{{"axis", v.axis.x() != 0.0 ? "x" : "z"},
+                           {"front", num(v.front)},
+                           {"back", num(v.back)}};
+    } catch (const Error& e) {
+        j["error"] = e.what();
+    }
+    return j;
+}
+
 Json heightsJson(const Document& doc, const Setup& setup, const Operation& op) {
     const OperationHeights settings = effectiveHeights(op);
     Json j{{"settings",
@@ -688,6 +705,12 @@ Json projectCheck(const Document& doc, const Json& /*args*/) {
                     check(s, &op, std::string("heights/") + name, *h->shape);
                 }
             }
+            if (op.limits.front.shape) {
+                check(s, &op, "limits/front", *op.limits.front.shape);
+            }
+            if (op.limits.back.shape) {
+                check(s, &op, "limits/back", *op.limits.back.shape);
+            }
         }
     }
     const std::vector<std::string> problems = p.validate();
@@ -812,6 +835,9 @@ Json operationGet(const Document& doc, const Json& args) {
     }
     j["parameters"] = parametersJson(op, tool, preset);
     j["heights"] = heightsJson(doc, *in.setup, op);
+    if (usesAxialLimits(op.type)) {
+        j["limits"] = limitsJson(doc, *in.setup, op);
+    }
     Json geometry = Json::array();
     for (const ShapeRef& ref : op.geometry) {
         geometry.push_back(shapeRefJson(doc, ref));

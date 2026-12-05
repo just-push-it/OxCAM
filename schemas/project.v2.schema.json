@@ -159,6 +159,15 @@
           },
           "additionalProperties": false
         },
+        "limits": {
+          "description": "Front and Back limits along the rotary axis (DL-0108); absent, or one absent: the part's front or back, open.",
+          "type": "object",
+          "properties": {
+            "front": { "$ref": "#/definitions/limit" },
+            "back": { "$ref": "#/definitions/limit" }
+          },
+          "additionalProperties": false
+        },
         "start_point": { "$ref": "#/definitions/shapeRef" },
         "tool_orientation": {
           "description": "Positional (3+2) tool orientation of the operation: the setup's WCS turned about its origin (Z = tool axis). The frame's origin is written as zero and ignored on load.",
@@ -208,6 +217,21 @@
                    "origin", "clearance", "retract", "top", "picked", "hole_top", "hole_bottom"]
         },
         "offset": { "type": "number" },
+        "shape": { "$ref": "#/definitions/shapeRef" }
+      },
+      "additionalProperties": false
+    },
+    "limit": {
+      "description": "A limit along the rotary axis: a reference plus an offset in mm into the range; 'end' open (the tool runs out past it) or stop (the tool's edge stays inside).",
+      "type": "object",
+      "required": ["from"],
+      "properties": {
+        "from": {
+          "enum": ["part_front", "part_back", "stock_front", "stock_back", "workholding", "origin",
+                   "picked"]
+        },
+        "offset": { "type": "number" },
+        "end": { "enum": ["open", "stop"] },
         "shape": { "$ref": "#/definitions/shapeRef" }
       },
       "additionalProperties": false

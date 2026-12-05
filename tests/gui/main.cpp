@@ -88,6 +88,8 @@
 //   --workholding-folder <dir>      use <dir> as the workholding library for this run
 //   --workholding-up-test <png>     a Y-up vise (--workholding-step): the wizard's up, the
 //                                   editor's warning for up +X, up picked on the jaw tops
+//   --limits-test                   with --smoke-test of the rotary project: set the wrapped
+//                                   pocket's Front and Back limits on its Heights tab (DL-0108)
 //   --setup-double-click-test       with --smoke-test of the rotary project and --select-setup:
 //                                   double-click setups in the project tree (3-axis, turned WCS,
 //                                   lathe, 4th axis), check each view is Alt+7's for it (#79)
@@ -1758,6 +1760,136 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
     return failed == 0 ? 0 : 6;
 }
 
+template <typename T> T* namedChild(QWidget& root, const QString& name);
+
+/// The Front and Back limits of a rotary operation (DL-0108) on its Heights tab, on the rotary
+/// project: each row's reference, offset, end and Pick change the operation as shown; the rings
+/// show in the view while the tab is open and go with it. The exit code of the test.
+int limitsTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using ocam::Vec3;
+    MainWindowProbe probe(window);
+    int failed = 0;
+    const auto expect = [&](bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const auto settle = [] {
+        waitFor(300);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        waitFor(100);
+    };
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    std::vector<ocam::view::LimitRing> rings;
+    bool ringsSent = false;
+    if (panel) {
+        QObject::connect(panel, &ocam::gui::PropertyPanel::limitRingsShown, panel,
+                         [&](const std::vector<ocam::view::LimitRing>& shown) {
+                             rings = shown;
+                             ringsSent = true;
+                         });
+    }
+    const doc::Operation& op = probe.document()->project().setups.front().operations.front();
+    if (!panel || op.type != "rotary_pocket") {
+        std::fprintf(stderr, "the rotary project's first operation is a wrapped pocket\n");
+        return 2;
+    }
+    probe.selectOperation(0);
+    settle();
+    expect(showOperationTab(window, QStringLiteral("heights")), QStringLiteral("a Heights tab"));
+    settle();
+    for (const char* key : {"front", "back"}) {
+        const QString k = QString::fromLatin1(key);
+        expect(
+            namedChild<QComboBox>(window, QStringLiteral("limitFrom_") + k) &&
+                namedChild<ocam::gui::LengthSpinBox>(window, QStringLiteral("limitOffset_") + k) &&
+                namedChild<QComboBox>(window, QStringLiteral("limitEnd_") + k) &&
+                namedChild<QToolButton>(window, QStringLiteral("limitPick_") + k),
+            QStringLiteral("the %1 limit's row").arg(k));
+    }
+    expect(ringsSent && rings.size() == 2, QStringLiteral("two rings while the tab is open"));
+
+    // The Back from WCS zero, 30 in, stopping at the tool's edge.
+    if (auto* from = namedChild<QComboBox>(window, QStringLiteral("limitFrom_back"))) {
+        from->setCurrentIndex(from->findData(static_cast<int>(doc::LimitRef::Origin)));
+    }
+    settle();
+    if (auto* offset =
+            namedChild<ocam::gui::LengthSpinBox>(window, QStringLiteral("limitOffset_back"))) {
+        offset->setMm(30.0);
+    }
+    settle();
+    if (auto* end = namedChild<QComboBox>(window, QStringLiteral("limitEnd_back"))) {
+        end->setCurrentIndex(end->findData(static_cast<int>(doc::LimitEnd::Stop)));
+    }
+    settle();
+    const doc::LimitSetting back =
+        probe.document()->project().setups.front().operations.front().limits.back;
+    expect(back.from == doc::LimitRef::Origin && std::abs(back.offset - 30.0) < 1e-9 &&
+               back.end == doc::LimitEnd::Stop,
+           QStringLiteral("the Back is 30 from WCS zero, a stop"));
+    const auto* summary = namedChild<QLabel>(window, QStringLiteral("limitsSummary"));
+    expect(summary && summary->text().contains(QStringLiteral("Back at X30")),
+           QStringLiteral("the page says where the Back is: ") +
+               (summary ? summary->text() : QString()));
+    const auto backRing =
+        std::find_if(rings.begin(), rings.end(), [](const auto& r) { return r.label == "Back"; });
+    expect(backRing != rings.end() && std::abs(backRing->centre.x() - 30.0) < 1e-6 &&
+               backRing->stop,
+           QStringLiteral("the Back's ring moves to X30, drawn as a stop"));
+
+    // The Front from a picked face: the ring groove's floor, selected in the view (the shaft is
+    // 40 across, the groove 2 deep: tests/fixtures/gen/FixtureSpecs.hpp).
+    constexpr double kRingFloor = 18.0;
+    const doc::Setup& setup = probe.document()->project().setups.front();
+    const ocam::cad::Model& model = *probe.document()->model(*setup.modelId);
+    int ringFloor = 0;
+    for (int i = 1; i <= ocam::cad::subShapeCount(model, ocam::cad::SubShapeType::Face); ++i) {
+        const auto g = ocam::cad::subShapeGeometry(model, ocam::cad::SubShapeType::Face, i);
+        if (g.kind == ocam::cad::SubShapeGeometry::Kind::Cylinder &&
+            std::abs(g.radius - kRingFloor) < 1e-6) {
+            ringFloor = i;
+            break;
+        }
+    }
+    expect(ringFloor > 0, QStringLiteral("the ring groove's floor"));
+    probe.view()->selectShapes({{*setup.modelId, ocam::cad::SubShapeType::Face, ringFloor}});
+    settle();
+    if (auto* pick = namedChild<QToolButton>(window, QStringLiteral("limitPick_front"))) {
+        pick->click();
+    }
+    settle();
+    const doc::LimitSetting front =
+        probe.document()->project().setups.front().operations.front().limits.front;
+    expect(front.from == doc::LimitRef::Picked && front.shape && front.shape->index == ringFloor,
+           QStringLiteral("Pick takes the selected face for the Front"));
+    // The Front is now behind the Back: the page says so, and draws no rings.
+    const auto* problem = namedChild<QLabel>(window, QStringLiteral("limitsSummary"));
+    expect(problem && problem->text().contains(QStringLiteral("not in front of the Back")),
+           QStringLiteral("a Front behind the Back is refused on the page"));
+    expect(rings.empty(), QStringLiteral("no rings while the limits are refused"));
+
+    // The Back at WCS zero again: the Front's ring at the face's centre.
+    if (auto* offset =
+            namedChild<ocam::gui::LengthSpinBox>(window, QStringLiteral("limitOffset_back"))) {
+        offset->setMm(0.0);
+    }
+    settle();
+    const auto frontRing =
+        std::find_if(rings.begin(), rings.end(), [](const auto& r) { return r.label == "Front"; });
+    const double ringMiddle = 12.0; // the groove from X 8 to 16
+    expect(frontRing != rings.end() && std::abs(frontRing->centre.x() - ringMiddle) < 1e-3,
+           QStringLiteral("the Front's ring at the face's centre"));
+
+    // Another tab: no rings.
+    showOperationTab(window, QStringLiteral("settings"));
+    settle();
+    expect(rings.empty(), QStringLiteral("no rings on another tab"));
+    std::printf("limits test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 /// A double-click on a setup in the project tree (#79), on the rotary project (a 4-axis mill) with
 /// three setups added: a 3-axis one, one with a turned WCS and one on a horizontal lathe. Each
 /// double-click, on a setup current or not, makes it current and shows what Alt+7 then shows: the
@@ -2867,6 +2999,12 @@ int main(int argc, char** argv) {
                        "click on the cube), make it a vertical lathe and then none; with "
                        "--screenshot-window, save the 3D view as each lathe."));
     parser.addOption(orientationTestOption);
+    const QCommandLineOption limitsTestOption(
+        QStringLiteral("limits-test"),
+        QStringLiteral("With --smoke-test of the rotary project: set the wrapped pocket's Front "
+                       "and Back limits on its Heights tab (reference, offset, end, Pick) and "
+                       "check the operation and the rings in the view."));
+    parser.addOption(limitsTestOption);
     const QCommandLineOption operationOrientationTestOption(
         QStringLiteral("operation-orientation-test"),
         QStringLiteral("With --smoke-test of the 3+2 plate project: Z ⟂ face on the front face "
@@ -5217,6 +5355,10 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(orientationTestOption)) {
                         QApplication::exit(orientationTest(window, parser.value(screenshotWindow)));
+                        return;
+                    }
+                    if (parser.isSet(limitsTestOption)) {
+                        QApplication::exit(limitsTest(window));
                         return;
                     }
                     if (parser.isSet(setupDoubleClickTestOption)) {

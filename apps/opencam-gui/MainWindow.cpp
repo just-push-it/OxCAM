@@ -463,6 +463,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
         // May finish a "pick then apply" action; Shift picks single edges.
         panel_->viewSelectionChanged(view_->lastClickWithShift());
     });
+    connect(panel_, &PropertyPanel::limitRingsShown, this,
+            [this](const std::vector<view::LimitRing>& rings) { view_->setLimitRings(rings); });
     connect(panel_, &PropertyPanel::highlightShapes, this,
             [this](const std::vector<document::ShapeRef>& shapes) {
                 std::vector<OcctView::PickedShape> picked;

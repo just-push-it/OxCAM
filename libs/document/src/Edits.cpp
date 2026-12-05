@@ -469,6 +469,79 @@ void applyHeights(const Document& doc, Operation& op, const Json& given, std::st
     }
 }
 
+void applyLimits(const Document& doc, const Setup& setup, Operation& op, const Json& given,
+                 std::string_view command) {
+    for (const auto& [key, value] : given.items()) {
+        const std::string at = "/limits/" + key;
+        LimitSetting* l = key == "front"  ? &op.limits.front
+                          : key == "back" ? &op.limits.back
+                                          : nullptr;
+        if (!l) {
+            refuse(command, at, fmt::format("no limit '{}' (there are front and back)", key));
+        }
+        if (value.is_null()) {
+            const OperationLimits defaults = newOperationLimits(setup, op.type);
+            *l = key == "front" ? defaults.front : defaults.back; // a new operation's again
+            continue;
+        }
+        if (!value.is_object()) {
+            refuse(command, at, "a limit is an object: {from, offset, end, shape}");
+        }
+        LimitSetting next = *l;
+        if (value.contains("from")) {
+            const auto from = value.at("from").is_string()
+                                  ? parseLimitRef(value.at("from").get<std::string>())
+                                  : std::nullopt;
+            if (!from) {
+                refuse(command, at + "/from",
+                       "from must be one of part_front, part_back, stock_front, stock_back, "
+                       "workholding, origin, picked");
+            }
+            next.from = *from;
+        }
+        if (value.contains("offset")) {
+            if (!value.at("offset").is_number()) {
+                refuse(command, at + "/offset", "offset must be a number [mm]");
+            }
+            next.offset = value.at("offset").get<double>();
+        }
+        if (value.contains("end")) {
+            const auto end = value.at("end").is_string()
+                                 ? parseLimitEnd(value.at("end").get<std::string>())
+                                 : std::nullopt;
+            if (!end) {
+                refuse(command, at + "/end", "end must be open or stop");
+            }
+            next.end = *end;
+        }
+        if (value.contains("shape")) {
+            if (value.at("shape").is_null() ||
+                (value.at("shape").is_string() && value.at("shape").get<std::string>().empty())) {
+                next.shape.reset();
+            } else {
+                std::vector<ShapeRef> kept;
+                if (l->shape) {
+                    kept.push_back(*l->shape);
+                }
+                next.shape = shapeRefFromId(doc, value.at("shape"), command, at + "/shape", kept);
+            }
+        }
+        for (const auto& [k, v] : value.items()) {
+            if (k != "from" && k != "offset" && k != "end" && k != "shape") {
+                refuse(command, at + "/" + k,
+                       fmt::format("a limit has from, offset, end and shape, not '{}'", k));
+            }
+        }
+        if (next.from == LimitRef::Picked && !next.shape) {
+            refuse(command, at + "/shape", "a picked limit needs the face or edge: shape");
+        }
+        if (next.from != LimitRef::Picked) {
+            next.shape.reset();
+        }
+        *l = next;
+    }
+}
+
 Frame frameArg(const Json& j, const Frame& base, std::string_view command,
                const std::string& path) {
     Frame f = base;
@@ -517,7 +590,7 @@ void pruneParameters(Operation& op, const strategies::StrategyInfo& info) {
     }
 }
 
-void applyOperationArgs(const Document& doc, Operation& op, const Json& args,
+void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, const Json& args,
                         std::string_view command) {
     const Project& p = doc.project();
     if (args.contains("name")) {
@@ -574,6 +647,9 @@ void applyOperationArgs(const Document& doc, Operation& op, const Json& args,
     }
     if (args.contains("heights")) {
         applyHeights(doc, op, args.at("heights"), command);
+    }
+    if (args.contains("limits")) {
+        applyLimits(doc, setup, op, args.at("limits"), command);
     }
     if (args.contains("start_point")) {
         const Json& v = args.at("start_point");
@@ -1478,11 +1554,12 @@ Json operationAdd(Document& doc, const Json& args) {
     checkParameters(type, name, parameters, parameters, command, "/parameters");
     // As the GUI's Add operation: the first suitable tool, its first preset, measured heights.
     Operation op = newOperation(p, type, name, parameters);
+    op.limits = newOperationLimits(setup, type);
     Json rest = args;
     for (const char* done : {"setup", "type", "name", "parameters", "geometry"}) {
         rest.erase(done);
     }
-    applyOperationArgs(doc, op, rest, command);
+    applyOperationArgs(doc, setup, op, rest, command);
     // A tool given sets its Live value again: one the parameters give stays.
     if (const std::string live(strategies::kLiveToolKey); parameters.contains(live)) {
         op.parameters[live] = parameters.at(live);
@@ -1522,7 +1599,7 @@ Json operationSet(Document& doc, const Json& args) {
     Json rest = args;
     rest.erase("operation");
     rest.erase("fields");
-    applyOperationArgs(doc, op, rest, command);
+    applyOperationArgs(doc, *in.setup, op, rest, command);
     const Uuid id = op.id;
     DocumentEditor::modify(doc, "Edit " + in.op->name, [&](Project& pr) {
         if (Operation* o = pr.findOperation(id)) {
