@@ -266,8 +266,7 @@ TEST_CASE("an external thread on a stud across the part, C held still",
                         cad::signatureOf(part, cad::SubShapeType::Face, face)}};
     }
     // From outside along +X, onto the stud's end (WCS z 0 is the bar's front).
-    op.orientation = ToolOrientation{
-        Frame{Vec3(kFlatX, 0.0, kStudZ - kLength), Vec3::UnitY(), Vec3::UnitX()}, 0};
+    op.orientation = ToolOrientation{Vec3::UnitY(), Vec3::UnitX(), 0};
     op.heights = defaultHeights(op);
     ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         Setup* s = p.findSetup(setupId);

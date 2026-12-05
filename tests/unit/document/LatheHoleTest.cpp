@@ -846,8 +846,8 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
         const auto tilted = [&](const Vec3& z) {
             ::ocam::test::edit(f.doc).modify("tilt", [&](Project& p) {
                 ToolOrientation o;
-                o.frame.zAxis = z;
-                o.frame.xAxis = Vec3::UnitY();
+                o.zAxis = z;
+                o.xAxis = Vec3::UnitY();
                 p.setups.front().operations[kCross].orientation = o;
             });
         };

@@ -554,18 +554,39 @@ struct PresetOverrides {
     bool operator==(const PresetOverrides&) const = default;
 };
 
-/// A tool orientation of an operation's own (positional, 3+2 machining within a setup): the
-/// operation is generated in `frame`, given in the setup's WCS, whose Z axis is the tool axis
-/// and whose X and Y are the operation's X and Y; its heights are measured along it. When
-/// posted, the machine's rotary axes index to it before the operation (docs/design-log/0036).
+/// An operation's orientation as three turns [rad] of the setup's WCS (DL-0105): Tilt about
+/// the WCS X, then Lean about the tilted Y, then Spin about the new tool axis (R = Rx(tilt)
+/// Ry(lean) Rz(spin)). Read from a rotation, Lean is within [-pi/2, pi/2] and Tilt and Spin
+/// within (-pi, pi]; a tool axis in the WCS's YZ plane (a 4th axis about X) is a Tilt alone.
+struct OrientationAngles {
+    double tilt = 0.0;
+    double lean = 0.0;
+    double spin = 0.0;
+
+    bool operator==(const OrientationAngles&) const = default;
+};
+
+/// A tool orientation of an operation's own (positional, 3+2 machining within a setup): a
+/// rotation of the setup's WCS about its origin, never a move of it (DL-0105). The operation is
+/// generated in the turned WCS, whose Z axis is the tool axis and whose X and Y are the
+/// operation's X and Y; its heights are measured along it. When posted, the machine's rotary
+/// axes index to it before the operation (docs/design-log/0036).
 struct ToolOrientation {
-    Frame frame;
+    Vec3 xAxis = Vec3::UnitX(); ///< The operation's X, in the setup's WCS.
+    Vec3 zAxis = Vec3::UnitZ(); ///< The tool axis, in the setup's WCS.
     /// 0: positions are relative to the setup's work offset, measured at the setup's WCS origin
     /// with the table at the setup's index, through the table centre (where the setup's
-    /// placement puts the work relative to it,
-    /// where the rotary axes meet). 1..: a work offset of its own (as Setup::workOffset),
-    /// measured at the frame's origin with the rotary axes at this orientation.
+    /// placement puts the work relative to it, where the rotary axes meet). 1..: a work offset of
+    /// its own (as Setup::workOffset), measured at the setup's WCS origin with the rotary axes at
+    /// this orientation.
     int workOffset = 0;
+
+    /// The turned WCS as a frame in the setup's WCS: these axes, at the WCS origin.
+    Frame frame() const { return Frame{Vec3::Zero(), xAxis, zAxis}; }
+    /// The orientation of the given turns (and work offset).
+    static ToolOrientation fromAngles(const OrientationAngles& angles, int workOffset = 0);
+    /// Its turns. Throws Error(InvalidArgument) for zero or parallel axes.
+    OrientationAngles angles() const;
 
     bool operator==(const ToolOrientation&) const = default;
 };
