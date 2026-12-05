@@ -9,14 +9,19 @@ the GitHub release takes its notes from it, so every release needs its section b
 ### UX Improvements
 
 - 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
-  tab: the selected faces, the part's silhouette or the part's bounding box, machined inside or
-  outside, with the tool inside, centred on or outside the boundary and an offset. Finishing keeps
+  tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
+  the part's silhouette or the part's bounding box, machined inside or outside, with the tool inside, centred on or outside the boundary and an offset. Finishing keeps
   its selected faces as before
 
 ### Toolpath Changes
 
 - Flat area finishing on selected faces enters from the side only within the tool's reach of
   them
+
+### Fixes
+
+- Edges that do not close a loop (a contour's, a chamfer's) are refused naming the gap, from
+  where the chain stops to where it began
 
 ## 0.3.0
 

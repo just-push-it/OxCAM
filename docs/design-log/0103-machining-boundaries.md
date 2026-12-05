@@ -1,9 +1,10 @@
 # DL-0103: Machining boundaries for the 3D strategies
 
-- **Status:** implemented (the input, and the selected faces, part silhouette and part bounding
-  box kinds); selected contours and sketches come next (issue #88)
-- **Module:** libs/strategies (`boundaryParams`, `selectsGeometry`, `ZLevelRoughParams::boundary`,
-  `FlatFinishParams::boundary`), libs/document (`machiningBoundary`, `planView`),
+- **Status:** implemented (the input, and the selected faces, selected contours, part silhouette
+  and part bounding box kinds); sketches come next (issue #88)
+- **Module:** libs/strategies (`boundaryParams`, `selectsGeometry`, `geometryUseOf`,
+  `ZLevelRoughParams::boundary`, `FlatFinishParams::boundary`), libs/document
+  (`machiningBoundary`, `planView`, `selectedContours`), libs/cad (`edgeLoops`),
   apps/opencam-gui (`PropertyPanel`)
 - **Patent gate:** low (citation only). Clipping toolpaths to a region and offsetting it by the
   tool radius are textbook.
@@ -23,7 +24,8 @@ never a feed or speed (ADR-0004).
 strategies (parallel, waterline, contour, flat area, pencil, steep and shallow) take four
 parameters, with their defaults in their `ParamDef`s (`ParamPlace::Geometry`):
 
-- **Machining boundary** (`boundary`): None, Selected faces, Part silhouette, Part bounding box.
+- **Machining boundary** (`boundary`): None, Selected faces, Selected contours, Part silhouette,
+  Part bounding box.
   Finishing defaults to Selected faces, which with no face selected is everywhere: that is what
   finishing did before boundaries, so old projects open and generate unchanged. Roughing defaults
   to None.
@@ -35,15 +37,23 @@ parameters, with their defaults in their `ParamDef`s (`ParamPlace::Geometry`):
 - **Boundary offset** (`boundary_offset`): moves the boundary out (positive) or in before the
   tool containment.
 
-The three last show only while a boundary is set. The selected faces list shows only while the
-boundary is Selected faces (`selectsGeometry`); the faces stay in the operation while another
-kind is chosen, so switching back keeps them. All these strategies now select their geometry as
-`GeometryUse::Containment`, roughing included.
+The three last show only while a boundary is set. The geometry list shows only while the
+boundary is Selected faces or Selected contours (`selectsGeometry`); the picks stay in the
+operation while another kind is chosen, so switching back keeps them. All these strategies now
+select their geometry as `GeometryUse::Containment`, roughing included; while the boundary is
+Selected contours they select `GeometryUse::Contours` instead (`geometryUseOf`): faces and edges,
+where one click on an edge takes its whole outline (as for 2D contours), with no side to flip.
 
 **The region** (`machiningBoundary`, in the operation's frame, so an operation with a tool
 orientation of its own gets the boundary along its own tool axis):
 
 - Selected faces: the plan view of their triangles (as before).
+- Selected contours: closed chains of edges, chained per model (`cad::edgeLoops`; nested loops
+  make islands), and faces by their outer outline (the outer loops of their plan view, so any
+  face will do, flat or not), on the part or on a fixture, united. An open chain is refused, the
+  message naming the gap (from where the chain stops to where it began, in the WCS); with
+  nothing selected the operation is refused too, since choosing contours and picking none is a
+  mistake, where no selected faces always meant everywhere.
 - Part silhouette: the plan view of the part mesh's upward-facing triangles (all a closed solid
   needs), united, hairline gaps closed, and only the outer loops kept. The silhouette is the
   part's outline, so a hole through the part is inside it.
@@ -91,14 +101,16 @@ None.
   tool's centre on it; a finishing boundary that leaves nothing warns; flat area finishing outside
   the pocket finishes the top face only, the tool out of the boundary.
 - `[strategies][params]`: the catalogue's defaults, places and `selectsGeometry`.
+- `[document][generate][boundary]`, selected contours: the pocket's rim edges, or its floor
+  face by its outer outline, keep roughing with the tool inside to the pocket, which it roughs to
+  the floor; half the rim is refused naming the gap; no contours is refused.
 - GUI (`gui.boundary_*`, on the Debian VM): the Geometry tab shows the boundary, its other
-  parameters only while one is set, and the faces list only for Selected faces.
+  parameters only while one is set, and the geometry list only for Selected faces or contours.
 
 ## Known limitations
 
 - The boundary is not drawn in the 3D view yet.
-- Selected contours (edge chains, face outlines) and sketches are separate kinds, still to come
-  (issue #88).
+- Sketches are a kind still to come (issue #88).
 - The silhouette tessellates the whole part; large meshes take a moment to unite.
 - Links above the stock (rapids at the retract height) may cross outside the boundary; nothing is
   cut there.

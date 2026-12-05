@@ -1365,6 +1365,70 @@ TEST_CASE("3D operations keep to their machining boundary", "[document][generate
     }
 }
 
+TEST_CASE("a machining boundary of selected contours", "[document][generate][boundary]") {
+    using namespace fixtures::block_pocket;
+    const double r = 3.0;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 2.0 * r, 15.0, 50.0));
+    const cad::Model& model = *f.doc.model(f.modelId);
+    const Vec3 origin = f.setup().wcs.origin; // model = WCS + origin
+    // The edges round the pocket's rim, on the block's top.
+    std::vector<ShapeRef> rim;
+    for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Edge); ++i) {
+        const auto sig = cad::signatureOf(model, cad::SubShapeType::Edge, i);
+        const Vec3& c = sig.centroid;
+        if (std::abs(c.z() - kHeight) < 1e-6 && c.x() > kPocketX - 0.1 &&
+            c.x() < kPocketX + kPocketLength + 0.1 && c.y() > kPocketY - 0.1 &&
+            c.y() < kPocketY + kPocketWidth + 0.1) {
+            rim.push_back({f.modelId, cad::SubShapeType::Edge, i, sig});
+        }
+    }
+    REQUIRE(rim.size() == 8); // four sides, four corners
+    const Json inside{{"boundary", "contours"},
+                      {"boundary_tool", "inside"},
+                      {"fine_step_down", 0.0},
+                      {"flat_levels", false}};
+    // Roughing with the tool inside the pocket's outline: it roughs the pocket and nothing else.
+    const auto checkInPocket = [&](const toolpath::Toolpath& tp) {
+        std::size_t below = 0;
+        double lowest = 1e9;
+        for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+            for (const Vec3& q : run.points) {
+                const Vec3 at = q + origin;
+                if (at.z() > origin.z() - 1e-6) {
+                    continue;
+                }
+                ++below;
+                lowest = std::min(lowest, at.z());
+                INFO("at " << at.x() << ", " << at.y() << ", " << at.z());
+                CHECK(at.x() >= kPocketX + r - 1e-3);
+                CHECK(at.x() <= kPocketX + kPocketLength - r + 1e-3);
+                CHECK(at.y() >= kPocketY + r - 1e-3);
+                CHECK(at.y() <= kPocketY + kPocketWidth - r + 1e-3);
+            }
+        }
+        CHECK(below > 100);
+        CHECK(lowest < kHeight - kPocketDepth + 1.0);
+    };
+    SECTION("a closed chain of edges") {
+        checkInPocket(
+            f.generate(f.addOperation("zlevel_rough", rim, inside, testing::stepDown(12.0))));
+    }
+    SECTION("a face, by its outer outline") {
+        checkInPocket(f.generate(f.addOperation("zlevel_rough", {f.faceAtHeight(20.0)}, inside,
+                                                testing::stepDown(12.0))));
+    }
+    SECTION("an open chain is refused, naming the gap") {
+        const std::vector<ShapeRef> half(rim.begin(), rim.begin() + 3);
+        const Uuid op = f.addOperation("zlevel_rough", half, inside, testing::stepDown(12.0));
+        CHECK_THROWS_WITH(f.generate(op),
+                          ContainsSubstring("do not form closed loops: a gap from"));
+    }
+    SECTION("no contours selected is refused") {
+        const Uuid op = f.addOperation("zlevel_rough", {}, inside, testing::stepDown(12.0));
+        CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("select the closed chains of edges"));
+    }
+}
+
 TEST_CASE("generated toolpaths are cached and saved with the project", "[document][cache]") {
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
     const Uuid facing = f.addOperation("facing");
