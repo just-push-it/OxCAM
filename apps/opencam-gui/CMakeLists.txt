@@ -61,6 +61,8 @@ add_library(oxcam_gui_lib STATIC
     SetupPlacementPanel.cpp
     SetupPlacementPanel.hpp
     ShowBuiltins.hpp
+    SketchEditor.cpp
+    SketchEditor.hpp
     SimulationPanel.cpp
     SimulationPanel.hpp
     StartHub.cpp

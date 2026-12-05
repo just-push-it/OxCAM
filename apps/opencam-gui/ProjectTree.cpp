@@ -314,6 +314,23 @@ void ProjectTree::rebuild(const document::Project& project) {
         }
     }
 
+    // Boundary sketches (DL-0105), shown once there is one: New Sketch is in the menus.
+    if (!project.sketches.empty()) {
+        auto* sketches = group(tr("Sketches"), QStringLiteral("sketches"), project.sketches.size());
+        for (const auto& s : project.sketches) {
+            QStringList users;
+            for (const auto& setup : project.setups) {
+                for (const auto& op : setup.operations) {
+                    if (op.boundarySketch == s.id) {
+                        users << qs(op.name);
+                    }
+                }
+            }
+            addItem(sketches, qs(s.name), Selection::Kind::Sketch, s.id,
+                    users.join(QStringLiteral(", ")));
+        }
+    }
+
     for (QTreeWidgetItemIterator it(this); *it; ++it) {
         (*it)->setExpanded(firstBuild || expanded.contains(itemKey(*it)));
     }
@@ -383,6 +400,14 @@ void ProjectTree::mouseDoubleClickEvent(QMouseEvent* event) {
         if (const auto id = Uuid::parse(item->data(0, kIdRole).toString().toStdString())) {
             event->accept();
             emit setupDoubleClicked(*id);
+            return;
+        }
+    }
+    if (item && item->data(0, kGroupRole).toString().isEmpty() &&
+        static_cast<Selection::Kind>(item->data(0, kKindRole).toInt()) == Selection::Kind::Sketch) {
+        if (const auto id = Uuid::parse(item->data(0, kIdRole).toString().toStdString())) {
+            event->accept();
+            emit sketchDoubleClicked(*id);
             return;
         }
     }

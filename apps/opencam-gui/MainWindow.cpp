@@ -15,6 +15,7 @@
 #include "PropertyPanel.hpp"
 #include "SetupPlacementPanel.hpp"
 #include "SimulationPanel.hpp"
+#include "SketchEditor.hpp"
 #include "StartHub.hpp"
 #include "ToolLibraries.hpp"
 #include "ToolLibrariesDialog.hpp"
@@ -29,10 +30,14 @@
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
 
+#include <ocam/cad/Features.hpp>
+#include <ocam/cad/Section.hpp>
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
+#include <ocam/document/GeometryIds.hpp>
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/ToolpathCache.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -59,6 +64,7 @@
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSettings>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QThread>
 #include <QTimer>
@@ -197,6 +203,9 @@ public:
         case Selection::Kind::Operation:
             s.kind = "operation";
             break;
+        case Selection::Kind::Sketch:
+            s.kind = "sketch";
+            break;
         }
         s.id = item.id;
         for (const auto& picked : w_.view_->selectedShapes()) {
@@ -217,6 +226,8 @@ public:
             item.kind = Selection::Kind::Setup;
         } else if (s.kind == "operation") {
             item.kind = Selection::Kind::Operation;
+        } else if (s.kind == "sketch") {
+            item.kind = Selection::Kind::Sketch;
         }
         item.id = s.id;
         if (item.kind != Selection::Kind::None) {
@@ -286,7 +297,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     resize(1400, 860);
 
     view_ = new OcctView(this);
-    setCentralWidget(view_);
+    centre_ = new QStackedWidget(this);
+    centre_->addWidget(view_);
+    setCentralWidget(centre_);
 
     tree_ = new ProjectTree(this);
     auto* treeDock = new QDockWidget(tr("Project"), this);
@@ -393,6 +406,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
         }
     });
     connect(tree_, &ProjectTree::contextMenuRequested, this, &MainWindow::showContextMenu);
+    connect(tree_, &ProjectTree::sketchDoubleClicked, this,
+            [this](const Uuid& id) { (void)editSketch(id); });
     // A double-click on a setup shows its isometric view, as Alt+7 does with it current.
     connect(tree_, &ProjectTree::setupDoubleClicked, this, [this](const Uuid& id) {
         // Selecting it applies its frame to the view at once (refreshView()), so the view below
@@ -443,6 +458,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
         return issues;
     });
     connect(panel_, &PropertyPanel::editProjectToolsRequested, this, &MainWindow::editProjectTools);
+    connect(panel_, &PropertyPanel::editSketchRequested, this,
+            [this](const Uuid& id) { (void)editSketch(id); });
     connect(panel_, &PropertyPanel::libraryToolRequested, this, &MainWindow::chooseLibraryTool);
     connect(panel_, &PropertyPanel::manageMachinesRequested, this, &MainWindow::showMachineLibrary);
     connect(panel_, &PropertyPanel::manageWorkholdingRequested, this,
@@ -579,9 +596,11 @@ void MainWindow::createActions() {
     QMenu* edit = menuBar()->addMenu(tr("&Edit"));
     undo_ = command("edit.undo", editCategory, tr("Undo"),
                     edit->addAction(tr("&Undo"), QKeySequence::Undo, this, [this] {
-                        // Placing a setup: the placement's own steps.
+                        // Placing a setup or sketching: their own steps.
                         if (placing_) {
                             placing_->undo();
+                        } else if (sketching_) {
+                            sketching_->undo();
                         } else {
                             doc_->undo();
                         }
@@ -590,6 +609,8 @@ void MainWindow::createActions() {
                     edit->addAction(tr("&Redo"), QKeySequence::Redo, this, [this] {
                         if (placing_) {
                             placing_->redo();
+                        } else if (sketching_) {
+                            sketching_->redo();
                         } else {
                             doc_->redo();
                         }
@@ -626,6 +647,9 @@ void MainWindow::createActions() {
                                            regenerateToolpaths(*id);
                                        }
                                    })));
+    editActions_.push_back(
+        command("sketch.new", setupCategory, tr("New Sketch"),
+                setup->addAction(tr("New S&ketch"), this, &MainWindow::newSketch)));
     setup->addSeparator();
     createOperationActions();
     QMenu* addOperationMenu = setup->addMenu(tr("Add &Operation"));
@@ -777,6 +801,8 @@ void MainWindow::createActions() {
         {"setup.post", QT_TR_NOOP("Choose the post and its options, then post process the "
                                   "current setup into an NC program for its machine")},
         {"setup.regenerate", QT_TR_NOOP("Generate the toolpaths of the current setup again")},
+        {"sketch.new", QT_TR_NOOP("Draw a boundary sketch: on the flat face picked in the view, "
+                                  "or on the current setup's XY plane")},
         {"tools.toolLibraries", QT_TR_NOOP("Manage your tool libraries and choose the default")},
         {"tools.projectTools", QT_TR_NOOP("Edit the tools this project uses")},
         {"tools.machineLibrary", QT_TR_NOOP("Your machine definitions: kinematics, travel, "
@@ -1071,6 +1097,9 @@ void MainWindow::setDocument(std::unique_ptr<document::Document> doc) {
     if (placing_) {
         endPlacement(false);
     }
+    if (sketching_) {
+        endSketch(false);
+    }
     if (doc_) {
         doc_->removeListener(listener_);
     }
@@ -1149,18 +1178,23 @@ void MainWindow::refresh() {
         endPlacement(false); // the setup it places is gone
         return;
     }
+    if (sketching_ && !doc_->project().findSketch(sketchId_)) {
+        endSketch(false); // the sketch it edits is gone
+        return;
+    }
     updateToolpaths();
     tree_->rebuild(doc_->project());
     panel_->showSelection(tree_->selection());
     turretWindow_->refresh();
     refreshView();
-    undo_->setEnabled(doc_->canUndo() && !simulationMode_ && !placing_);
+    undo_->setEnabled(doc_->canUndo() && !simulationMode_ && !placing_ && !sketching_);
     undo_->setText(doc_->canUndo() ? tr("&Undo %1").arg(QString::fromStdString(doc_->undoLabel()))
                                    : tr("&Undo"));
-    redo_->setEnabled(doc_->canRedo() && !simulationMode_ && !placing_);
+    redo_->setEnabled(doc_->canRedo() && !simulationMode_ && !placing_ && !sketching_);
     redo_->setText(doc_->canRedo() ? tr("&Redo %1").arg(QString::fromStdString(doc_->redoLabel()))
                                    : tr("&Redo"));
     updatePlacementUndo(); // placing: its own steps
+    updateSketchUndo();
     updateTitle();
 }
 
@@ -1790,6 +1824,9 @@ void MainWindow::deleteSelected() {
     case Selection::Kind::Setup:
         runCommand("Delete setup", "setup.remove", Json{{"setup", s.id.toString()}});
         break;
+    case Selection::Kind::Sketch:
+        runCommand("Delete sketch", "sketch.remove", Json{{"sketch", s.id.toString()}});
+        break;
     case Selection::Kind::Tool: {
         const bool used =
             std::any_of(p.setups.begin(), p.setups.end(), [&](const document::Setup& st) {
@@ -2084,6 +2121,8 @@ void MainWindow::showContextMenu(const Selection& selection, const QString& grou
     QMenu menu(this);
     if (group == QStringLiteral("setups")) {
         menu.addAction(tr("Add Setup"), this, &MainWindow::addSetup);
+    } else if (group == QStringLiteral("sketches")) {
+        menu.addAction(tr("New Sketch"), this, &MainWindow::newSketch);
     } else if (group == QStringLiteral("models")) {
         menu.addAction(tr("Import STEP"), this, &MainWindow::importStepDialog);
         menu.addAction(tr("Import Fixture"), this, [this] { importFixtureDialog(); });
@@ -2094,8 +2133,17 @@ void MainWindow::showContextMenu(const Selection& selection, const QString& grou
         switch (selection.kind) {
         case Selection::Kind::Project:
             menu.addAction(tr("Add Setup"), this, &MainWindow::addSetup);
+            menu.addAction(tr("New Sketch"), this, &MainWindow::newSketch);
             menu.addAction(tr("Rename"), this, &MainWindow::renameSelected);
             break;
+        case Selection::Kind::Sketch: {
+            const Uuid id = selection.id;
+            menu.addAction(tr("Edit Sketch"), this, [this, id] { (void)editSketch(id); });
+            menu.addAction(renameAction_);
+            menu.addSeparator();
+            menu.addAction(deleteAction_);
+            break;
+        }
         case Selection::Kind::Model:
             menu.addAction(tr("Add Setup for This Model"), this, &MainWindow::addSetup);
             menu.addAction(tr("Rename"), this, &MainWindow::renameSelected);
@@ -2187,6 +2235,11 @@ void MainWindow::renameSelected() {
             current = QString::fromStdString(op->name);
         }
         break;
+    case Selection::Kind::Sketch:
+        if (const auto* sk = p.findSketch(s.id)) {
+            current = QString::fromStdString(sk->name);
+        }
+        break;
     default:
         return;
     }
@@ -2210,6 +2263,9 @@ void MainWindow::renameSelected() {
         break;
     case Selection::Kind::Operation:
         runCommand("Rename", "operation.set", Json{{"operation", s.id.toString()}, {"name", n}});
+        break;
+    case Selection::Kind::Sketch:
+        runCommand("Rename", "sketch.set", Json{{"sketch", s.id.toString()}, {"name", n}});
         break;
     default:
         break;
@@ -2518,6 +2574,141 @@ void MainWindow::endPlacement(bool apply) {
                 s->placement = placement;
             }
         });
+    } else if (doc_) {
+        refresh();
+    }
+}
+
+void MainWindow::newSketch() {
+    if (!doc_ || placing_ || sketching_) {
+        return;
+    }
+    const document::Project& p = doc_->project();
+    Json args = Json::object();
+    for (const auto& [modelId, face] : view_->selectedFaces()) {
+        const cad::Model* model = doc_->model(modelId);
+        const document::ModelEntry* entry = p.findModel(modelId);
+        if (model && entry && cad::facePlane(*model, face)) {
+            args["face"] = document::geometryId(p, *entry, document::GeometryKind::Face, face);
+            break;
+        }
+    }
+    if (!args.contains("face")) {
+        if (const auto setupId = currentSetupId()) {
+            if (const document::Setup* s = p.findSetup(*setupId)) {
+                const auto v = [](const Vec3& q) {
+                    return Json::array({q.x(), q.y(), q.z()});
+                };
+                args["fields"] = Json{{"plane",
+                                       {{"origin", v(s->wcs.origin)},
+                                        {"x_axis", v(s->wcs.xAxis)},
+                                        {"z_axis", v(s->wcs.zAxis)}}}};
+            }
+        }
+    }
+    const Json added = runCommand("New sketch", "sketch.add", args);
+    if (added.is_object() && added.contains("id")) {
+        if (const auto id = Uuid::parse(added.at("id").get<std::string>())) {
+            tree_->select({Selection::Kind::Sketch, *id});
+            (void)editSketch(*id);
+        }
+    }
+}
+
+SketchEditor* MainWindow::editSketch(const Uuid& sketchId) {
+    if (!doc_) {
+        return nullptr;
+    }
+    const document::Sketch* found = doc_->project().findSketch(sketchId);
+    if (!found) {
+        return nullptr;
+    }
+    if (placing_) {
+        endPlacement(false);
+    }
+    if (sketching_) {
+        endSketch(false);
+    }
+    document::Sketch sketch = *found;
+    // Where its plane is now: on the face it follows.
+    try {
+        const Transform3 plane = document::sketchPlane(*doc_, sketch);
+        sketch.origin = plane.translation();
+        sketch.xAxis = plane.linear().col(0);
+        sketch.normal = plane.linear().col(2);
+    } catch (const Error& e) {
+        statusBar()->showMessage(QString::fromUtf8(e.what()), 8000);
+    }
+    // The models' flat faces seen on the plane: to draw against and snap to.
+    const Transform3 toSketch = sketch.toProject().inverse();
+    std::vector<geom2d::Polyline> reference;
+    for (const document::ModelEntry& entry : doc_->project().models) {
+        const cad::Model* model = doc_->model(entry.id);
+        if (!model) {
+            continue;
+        }
+        const Transform3 toFrame = toSketch * entry.placement.toParent();
+        const Vec3 axis = entry.placement.toParent().linear().transpose() * sketch.normal;
+        try {
+            for (const cad::PlanarFace& face : cad::findPlanarFaces(*model, axis.normalized())) {
+                const cad::FaceOutline outline = cad::faceOutline(*model, face.face, toFrame);
+                for (const geom2d::Region& r : outline.regions) {
+                    reference.push_back(r.outer);
+                    reference.insert(reference.end(), r.holes.begin(), r.holes.end());
+                }
+            }
+        } catch (const Error&) {
+            // A face that cannot be outlined is left out of the reference.
+        }
+    }
+    simDock_->hide();
+    sketchId_ = sketchId;
+    sketching_ = new SketchEditor(std::move(sketch), doc_->project().displayUnit,
+                                  std::move(reference), centre_);
+    centre_->addWidget(sketching_);
+    centre_->setCurrentWidget(sketching_);
+    tree_->setEnabled(false);
+    for (QAction* a : editActions_) {
+        a->setEnabled(false);
+    }
+    connect(sketching_, &SketchEditor::historyChanged, this, &MainWindow::updateSketchUndo);
+    connect(sketching_, &SketchEditor::finished, this, &MainWindow::endSketch,
+            Qt::QueuedConnection);
+    updateSketchUndo();
+    sketching_->setFocus();
+    return sketching_;
+}
+
+void MainWindow::updateSketchUndo() {
+    if (!sketching_) {
+        return;
+    }
+    undo_->setEnabled(sketching_->canUndo());
+    undo_->setText(tr("&Undo sketch change"));
+    redo_->setEnabled(sketching_->canRedo());
+    redo_->setText(tr("&Redo sketch change"));
+}
+
+void MainWindow::endSketch(bool apply) {
+    if (!sketching_) {
+        return;
+    }
+    SketchEditor* editor = sketching_;
+    sketching_ = nullptr;
+    centre_->setCurrentWidget(view_);
+    centre_->removeWidget(editor);
+    editor->hide();
+    editor->deleteLater();
+    tree_->setEnabled(true);
+    for (QAction* a : editActions_) {
+        a->setEnabled(!simulationMode_);
+    }
+    const document::Sketch* stored = doc_ ? doc_->project().findSketch(sketchId_) : nullptr;
+    if (apply && stored && !(editor->sketch() == *stored)) {
+        Json fields = document::sketchToJson(editor->sketch());
+        fields.erase("id");
+        runCommand("Edit sketch " + stored->name, "sketch.set",
+                   Json{{"sketch", sketchId_.toString()}, {"fields", std::move(fields)}});
     } else if (doc_) {
         refresh();
     }

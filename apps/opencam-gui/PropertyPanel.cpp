@@ -722,6 +722,12 @@ void PropertyPanel::showSelection(const Selection& selection) {
         }
         break;
     }
+    case Selection::Kind::Sketch:
+        if (const auto* sk = p.findSketch(selection.id)) {
+            buildSketch(*sk);
+            return;
+        }
+        break;
     default:
         break;
     }
@@ -828,6 +834,53 @@ void PropertyPanel::buildModel(const document::ModelEntry& model) {
     } else {
         form->addRow(QString(), new QLabel(tr("Geometry not loaded.")));
     }
+}
+
+void PropertyPanel::buildSketch(const document::Sketch& sketch) {
+    const Uuid id = sketch.id;
+    QFormLayout* form = newForm(tr("Sketch"));
+    auto* name = new QLineEdit(qs(sketch.name));
+    connect(name, &QLineEdit::editingFinished, this, [this, id, name] {
+        commit("Rename sketch", [&](Project& pr) {
+            if (document::Sketch* s = pr.findSketch(id)) {
+                s->name = ss(name->text());
+            }
+        });
+    });
+    form->addRow(tr("Name"), name);
+    const Project& p = doc_->project();
+    const document::ModelEntry* on = sketch.faceModel ? p.findModel(*sketch.faceModel) : nullptr;
+    form->addRow(tr("Plane"),
+                 new QLabel(on ? tr("On a face of %1 (follows it)").arg(qs(on->name))
+                               : tr("Origin %1, %2, %3; normal %4, %5, %6")
+                                     .arg(formatLength(sketch.origin.x(), unit_, false),
+                                          formatLength(sketch.origin.y(), unit_, false),
+                                          formatLength(sketch.origin.z(), unit_, false))
+                                     .arg(sketch.normal.x(), 0, 'g', 4)
+                                     .arg(sketch.normal.y(), 0, 'g', 4)
+                                     .arg(sketch.normal.z(), 0, 'g', 4)));
+    document::Sketch solved = sketch;
+    QString freedom;
+    try {
+        const document::SketchStatus st = document::solveSketch(solved);
+        freedom = st.freedom == sketch::Freedom::Under   ? tr("%n degree(s) of freedom", "", st.dof)
+                  : st.freedom == sketch::Freedom::Fully ? tr("Fully constrained")
+                                                         : tr("Over-constrained");
+    } catch (const Error& e) {
+        freedom = QString::fromUtf8(e.what());
+    }
+    form->addRow(tr("Constraints"), new QLabel(freedom));
+    const document::SketchProfiles profiles = document::sketchProfiles(sketch, 1e-3);
+    QString shape = tr("%n closed profile(s)", "", static_cast<int>(profiles.regions.size()));
+    if (!profiles.openEnds.empty()) {
+        shape += QStringLiteral("; ") +
+                 tr("%n open chain(s)", "", static_cast<int>(profiles.openEnds.size() / 2));
+    }
+    form->addRow(tr("Profiles"), new QLabel(shape));
+    auto* open = new QPushButton(tr("Edit Sketch"));
+    open->setObjectName(QStringLiteral("editSketch"));
+    connect(open, &QPushButton::clicked, this, [this, id] { emit editSketchRequested(id); });
+    form->addRow(QString(), open);
 }
 
 void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::ModelEntry& model) {
@@ -4414,6 +4467,28 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             if (boundary && key == strategies::kBoundaryKey &&
                 strategies::selectsGeometry(*info, op.parameters)) {
                 buildGeometry(geometry, op, strategies::geometryUseOf(*info, op.parameters), setup);
+            }
+            if (boundary && key == strategies::kBoundaryKey &&
+                strategies::ParamReader(*info, op.parameters).choice(key) == "sketch") {
+                // Which sketch: its closed profiles are the boundary (DL-0105).
+                auto* choose = new QComboBox();
+                choose->setObjectName(QStringLiteral("boundarySketch"));
+                choose->addItem(tr("(choose a sketch)"), QString());
+                for (const document::Sketch& sk : p.sketches) {
+                    choose->addItem(qs(sk.name), QString::fromStdString(sk.id.toString()));
+                    if (op.boundarySketch == sk.id) {
+                        choose->setCurrentIndex(choose->count() - 1);
+                    }
+                }
+                choose->setToolTip(tr("The sketch whose closed profiles are the machining "
+                                      "boundary. New Sketch (in the Setup menu, or the project "
+                                      "tree's menu) draws one, on a face picked in the view."));
+                connect(choose, &QComboBox::activated, this, [edit, choose](int) {
+                    const auto id = Uuid::parse(choose->currentData().toString().toStdString());
+                    edit("Choose boundary sketch",
+                         [&](document::Operation& o) { o.boundarySketch = id; });
+                });
+                geometry->addRow(tr("Sketch"), choose);
             }
             if (key == strategies::kMultipleStepDownsKey &&
                 strategies::ParamReader(*info, op.parameters).flag(key)) {

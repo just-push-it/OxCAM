@@ -101,6 +101,8 @@ signals:
     /// origin, which may be on them).
     void workholdingPickingRequested(bool on);
     void editProjectToolsRequested();
+    /// Open a sketch in the sketch mode (SketchEditor).
+    void editSketchRequested(const ocam::Uuid& sketchId);
     /// The operation's tool picker's "Select from library…": the tool library window opens, its
     /// tool is copied into the project for the operation.
     void libraryToolRequested(const ocam::Uuid& operationId);
@@ -170,6 +172,7 @@ private:
     std::map<QString, int> tabScroll_;     ///< Tab key: its scroll position, to restore.
     void buildProject();
     void buildModel(const document::ModelEntry& model);
+    void buildSketch(const document::Sketch& sketch);
     void buildTool(const tooling::Tool& tool);
     void buildSetup(const document::Setup& setup);
     void buildOperation(const document::Operation& op, const document::Setup& setup);
