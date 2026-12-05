@@ -1,0 +1,134 @@
+# DL-0103: Stock axes: a mill setup as a tree, the WCS a leaf
+
+- **Status:** implemented
+- **Module:** libs/document (`StockAxes`, `Setup::stockAxes`, `stockAxesOf`, `keepStockAxes`,
+  `setStockOrientation`, `setOrientation`, `workBox`, `workBoxPoint`, `resolveStock`,
+  `posedAroundStock`, `withPlacedWorkholding`, `workUp`), apps/opencam-gui (setup page: Stock
+  axes, WCS axes; workholding dialog; placement panel)
+- **Patent gate:** low (citation only). Composition of rigid frames.
+- **Author(s):** OxCAM contributors
+
+## Problem
+
+Everything in a mill setup was laid out along the WCS axes. The stock was sized and placed on the
+part along them (DL-0038: its axis, which end gets the extra length, the side offsets), the
+workholding stood along one of them (DL-0100), and the box points a placement mounts the work by
+were taken along them (DL-0102). The WCS was the root of the setup, so turning it moved things
+that have nothing to do with it: with a bar lined up on the part and a chuck holding the bar on a
+4th axis, flipping WCS X to point the way the machine's X does swapped the bar's long end to the
+part's other end and took the chuck there too. The part "flipped in the stock". Getting one
+relation right undid the others.
+
+A setup is a chain of things each held by the next:
+
+    part <- stock <- workholding <- machine
+
+Each relation should be set once and stay when another is changed, and the WCS is not in the chain
+at all: it is where the program's coordinates are measured from.
+
+## Approach
+
+**Stock axes.** A mill setup has its stock's axes, `Setup::stockAxes`: unit X and Z in the
+project frame (the part's frame), with how they were chosen (the part's own axes, or X or Y and Z
+from picks on the part or a fixture model, as WCS axes are picked, DL-0038). Everything that was
+laid out along the WCS axes is laid out along them:
+
+| relation | set by | along |
+| --- | --- | --- |
+| part in stock | the stock axes; `Stock` (axis, sizes, positions, offsets) | stock axes |
+| stock in workholding | `SetupWorkholding` (`up`, `rotation`, shift, grip) | stock axes |
+| workholding on machine | `SetupPlacement` (`mountBox` points) | stock axes |
+| WCS | `WcsOrientation`, `WcsOrigin` | its own; nothing hangs on it |
+
+`resolveStock` and `stockAroundPart` take `stockAxesOf(setup)` where they took the WCS axes.
+`posedAroundStock` poses the workholding in the stock frame (the stock axes at the WCS origin) and
+takes the pose into the WCS at the end; with the stock along the WCS the frame is exactly the
+identity and nothing is computed differently. The box mount points of a placement
+(`withPlacedWorkholding`, the placement panel's markers) are points of `workBox` along the stock
+axes, and a work without a workholding stands up along the stock's Z (`workUp`).
+
+**The WCS is a leaf.** `setOrientation` turns only the WCS. The hack that turned a workholding
+back when the WCS was turned by a pick on it (`onWorkholding`) is gone, with its refusal to tilt
+Z by such a pick: the workholding no longer stands along the WCS. The origin's reference stays
+the same point where that is exact: a picked point's offset is taken into the new axes, and a box
+point is named again along the new axes when they are the old ones reversed or in another order
+(a flip, a quarter turn), because the box of anything along permuted axes is the same box. So a
+flip of X leaves the origin at the same corner of the stock, now called its other side.
+
+`OrientationMode::Default` on a setup with stock axes means the stock's axes: the WCS lies along
+the stock unless it has picks of its own.
+
+**Children keep to their parent.** When the stock axes turn on the part (`keepStockAxes`, run by
+`Document::modify` like the other keepers):
+
+- the stock and the workholding turn with them, by construction;
+- a WCS that follows the stock, and was not set in the same change, turns with them;
+- a placement left as it was is turned back by as much. The placement turns the project frame
+  (the part) onto the machine, `R`; with stock axes `S` the stock sits on the machine as `R S`.
+  For new axes `S'` the rotation becomes `R' = R S S'^T`, so `R' S' = R S`: the stock and what
+  holds it stay as they are on the machine and the part turns inside them.
+
+**Files of earlier versions.** A setup without `stock_axes` had its stock along its WCS. When a
+project is read, and on any change, a mill setup without them gets the WCS axes it has (as they
+were before the change), so nothing moves; its WCS orientation, picks and flips stay as they are,
+and from then on turn only the WCS. Setups made through a `Document` start with the stock along
+the part's own axes and the WCS along the stock. A `Project` handled without a `Document` (the
+tests' fixtures, an agent's merge of a setup without the field) keeps the old meaning: unset is
+the WCS axes.
+
+**Lathes** have no stock axes: a lathe's stock lies on its spindle axis, which is the WCS Z, and
+turning operations take it there. `keepStockAxes` clears them on a lathe setup.
+
+**The setup page** shows the sections in the order of the chain: Stock, Workholding, WCS. Stock
+has "Part in the stock" with the Stock axes (the part's own, from picks with a Flip each, or "As
+set" for the axes kept from an earlier file). WCS has "WCS axes" (the stock's axes, or picks),
+and its Flip says nothing else moves. Directions in the stock and workholding rows are named
+"stock X" where they said "WCS X" (still "WCS" on a lathe).
+
+No toolpath changes from the same inputs: `kToolpathRevision` stays.
+
+## Sources
+
+- R. M. Murray, Z. Li, S. S. Sastry, *A Mathematical Introduction to Robotic Manipulation*, CRC
+  Press, 1994, chapter 2 (rigid motions and their composition).
+
+## Deviations from sources
+
+None.
+
+## Correctness and tests
+
+`tests/unit/document/WorkholdingTest.cpp`, "the WCS turns without moving the stock, the chuck or
+the placement" (tags `[tree]`, `[wcs]`, `[workholding]`), on `rotary_project.ocam`: a bar along X,
+60 mm longer at its held end only, in a chuck facing +X, mounted on the 4-axis mill by the middle
+of the stock's -X end, the origin on the stock's box with an offset.
+
+- Read from the file, the setup has stock axes equal to its WCS axes.
+- WCS X flipped (as the page's Flip does): X and Y reverse, and the stock shape, every workholding
+  part in the project frame, the project on the machine and the origin's point are unchanged; the
+  origin's box point and offset are named along the new axes.
+- WCS Z along the bar (a quarter turn): unchanged again.
+- The stock axes round-trip in the project file.
+- The stock turned end for end on the part: the bar's base and axis are at the part's other end,
+  the chuck with it, and the stock's axes and the chuck's orientation on the machine are as
+  before; a WCS set by picks stays on the part.
+
+`tests/unit/document/WcsTest.cpp`: X of the WCS from an edge of the vise turns the WCS and leaves
+the vise's rotation and its parts as they were; Z along the jaws, refused before, tilts the WCS
+and moves neither the stock nor the vise.
+
+Two tests turned the WCS to turn the stock or the workholding (a stock model upside down in a
+chuck; a second setup's own vise): they now turn the stock axes with it.
+
+## Known limitations
+
+- **Mounting by the WCS origin follows the WCS.** A placement whose mounting point is the WCS
+  origin puts that point on the machine, by definition; a turn of the WCS that moves the origin (a
+  box point along axes that are not the old ones permuted) moves the work. The other mounting
+  points do not depend on the WCS.
+- **A default placement is not turned back.** A setup without a placement of its own sits with
+  the project axes along the machine's; turning its stock axes turns the stock and workholding on
+  the machine. Placing the setup (Place on machine) fixes them there.
+- **The workholding stands along a stock axis** (DL-0100): six directions. Another angle is set
+  by the stock axes.
+- **Lathes** keep the stock on the WCS Z.

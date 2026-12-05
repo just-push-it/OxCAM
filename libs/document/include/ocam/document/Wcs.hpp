@@ -12,6 +12,7 @@
 
 #include <ocam/geom3d/Bounds.hpp>
 
+#include <array>
 #include <optional>
 
 namespace ocam::document {
@@ -24,13 +25,29 @@ class Document;
 /// Error(InvalidArgument) with a message for the user when the two picks are parallel.
 Frame orientedAxes(const WcsOrientation& orientation, const Frame& current);
 
-/// Sets the setup's part orientation and its WCS axes (orientedAxes). `onWorkholding`: the pick
-/// that changed is on the workholding, whose directions follow the WCS (it is placed along its
-/// axes): the axes turn about Z by the quarter turns the pick asks, and the workholding turns
-/// back by as much (SetupWorkholding::rotation), so it stays where it is around the part. Throws
-/// Error(InvalidArgument) with a message for the user when such a pick would tilt Z or turn by
-/// other than quarter turns, and like orientedAxes.
-void setOrientation(Setup& setup, const WcsOrientation& orientation, bool onWorkholding);
+/// Sets how the setup's WCS axes are chosen and the axes (orientedAxes; the stock's axes for
+/// OrientationMode::Default on a setup that has them, DL-0103). Only the WCS turns: the stock, the
+/// workholding and the placement on the machine do not hang on it. The WCS origin's reference
+/// stays where it is: a picked point's offset is taken into the new axes, and a box point is named
+/// again along them when they are the old ones reversed or in another order (a flip, a quarter
+/// turn). Throws like orientedAxes.
+void setOrientation(Setup& setup, const WcsOrientation& orientation);
+
+/// Sets the setup's stock axes (Setup::stockAxes, DL-0103) from the part's own axes or picks, as
+/// orientedAxes makes WCS axes. The stock is placed on the part along them and the workholding
+/// around the stock: they turn on the part together. Throws like orientedAxes, and
+/// Error(InvalidArgument) for a pick on the workholding (it stands along these axes).
+void setStockOrientation(Setup& setup, const WcsOrientation& orientation);
+
+/// Keeps the stock axes of the project's setups (DL-0103), with `before` the project as it was
+/// (Document::modify) or none (a project just read):
+/// - a mill setup without them gets the WCS axes it had, so the stock stays as it lay; a lathe
+///   setup has none (its stock lies along the WCS Z, the spindle axis);
+/// - when the stock axes turned on the part: a WCS that follows the stock
+///   (OrientationMode::Default) and was not set in the same change turns with them, and a
+///   placement left as it was is turned back by as much (SetupPlacement::rotation), so the stock
+///   and its workholding stay as they are on the machine.
+void keepStockAxes(Project& project, const Project* before = nullptr);
 
 /// The direction a face or edge of the part or a fixture model gives an axis, project frame:
 /// a flat face's outward normal, a round face's or a circular edge's axis, a straight edge's
@@ -50,6 +67,14 @@ Vec3 pointOfShape(const Document& doc, const ShapeRef& shape);
 /// for the user when there is no such box (no model, no fixture, a stock that cannot be
 /// resolved) or `from` is Point.
 geom3d::Aabb3 originBox(const Document& doc, const Setup& setup, OriginFrom from);
+
+/// The same box along `axes` (orthonormal columns, project frame): the stock's axes for the box
+/// points of a placement (SetupPlacement::mountBox).
+geom3d::Aabb3 workBox(const Document& doc, const Setup& setup, OriginFrom from, const Mat3& axes);
+
+/// The point of workBox at `at` (per axis 0 = min, 1 = middle, 2 = max), project frame.
+Vec3 workBoxPoint(const Document& doc, const Setup& setup, OriginFrom from,
+                  const std::array<int, 3>& at, const Mat3& axes);
 
 /// The point an origin is measured from (its offset not added), project frame. Throws like
 /// originBox, pointOfShape and workholdingPoint, or Error(InvalidArgument) when a Point origin has

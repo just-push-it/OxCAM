@@ -222,8 +222,8 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
             b->setText(QString::fromUtf8(arrows[row][col]));
             b->setFixedSize(28, 24);
             b->setCheckable(true);
-            const int ix = col;     // 0 = WCS X min (left)
-            const int iy = 2 - row; // 2 = WCS Y max (back)
+            const int ix = col;     // 0 = stock X min (left)
+            const int iy = 2 - row; // 2 = stock Y max (back)
             const QString where =
                 row == 1 && col == 1
                     ? tr("centre")
@@ -315,7 +315,7 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
     buttons->addWidget(done);
     layout->addLayout(buttons);
 
-    // The work's up: its workholding's, else the WCS Z (the stock's bottom on the face).
+    // The work's up: its workholding's, else the stock's Z (the stock's bottom on the face).
     workUp_ = document::workUp(doc, setup_);
 
     connect(done, &QPushButton::clicked, this, [this] { emit finished(true); });
@@ -587,13 +587,12 @@ std::vector<Vec3> SetupPlacementPanel::boxPoints() const {
     try {
         document::Setup s = setup_;
         s.placement = placement_;
-        const geom3d::Aabb3 box = document::originBox(*doc_, s, from);
+        // Along the stock's axes (DL-0103), as withPlacedWorkholding works the point out.
+        const Mat3 axes = document::stockAxesOf(s);
+        const geom3d::Aabb3 box = document::workBox(*doc_, s, from, axes);
         if (box.isEmpty()) {
             return {};
         }
-        const document::Frame f = setup_.wcs.normalized();
-        Mat3 axes;
-        axes << f.xAxis, f.yAxis(), f.zAxis;
         const Transform3 toWcs = setup_.wcs.toParent().inverse();
         for (int z = 0; z < 3; ++z) {
             for (int y = 0; y < 3; ++y) {
