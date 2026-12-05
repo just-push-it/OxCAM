@@ -16,6 +16,7 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/sim/Dexel.hpp>
+#include <ocam/strategies/Common.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -26,6 +27,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iterator>
+#include <numbers>
 #include <set>
 #include <thread>
 
@@ -675,6 +677,50 @@ TEST_CASE("toolpaths keep clear of the setup's fixtures", "[document][generate][
     CHECK(f.setup().fixtures.empty());
     CHECK(f.doc.project().validate().empty());
     CHECK(f.generate(op).warnings.empty());
+}
+
+TEST_CASE("the tapping feed the editor shows is the posted F", "[document][generate][holes][tap]") {
+    // An M10 x 1.5 tap at 318 rpm: 477 mm/min (#87). The Cutting tab shows
+    // strategies::tappingFeed at feedsFor's spindle speed, rounded to whole mm/min as the posts
+    // write feeds.
+    using namespace fixtures::hole_plate;
+    tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 1, 10.0);
+    tap.mill.threadPitch = 1.5;
+    Fixture f("hole_plate.step", tap);
+    PresetOverrides at318;
+    at318.surfaceSpeed = 318.0 / 60.0 * std::numbers::pi * 10.0; // mm/s at the tap's diameter
+    const Uuid id = f.addOperation("tap", {holeWall(f, kFlatDiameter)}, Json::object(), at318);
+
+    const Operation& op = *f.doc.project().findOperation(id);
+    const tooling::Tool tool = *f.doc.project().tools.findTool(f.toolId);
+    const tooling::CuttingPreset effective = op.presetOverrides.appliedTo(tool.presets.front());
+    const double spindle = strategies::feedsFor(tool, &effective).spindle;
+    const double shown = strategies::tappingFeed(tool, spindle);
+    CHECK_THAT(spindle * 60.0, WithinAbs(318.0, 1e-9));
+    CHECK_THAT(shown * 60.0, WithinAbs(477.0, 1e-9));
+
+    const toolpath::Toolpath tp = f.generate(id);
+    REQUIRE(tp.cycles.size() == 1);
+    CHECK(tp.cycles[0].feedRate == shown); // the same function, the same number
+    for (const char* postId : {"fanuc-generic-mill", "haas-classic-mill"}) {
+        INFO(postId);
+        const PostOutput out = postSetup(f.doc, f.setupId, machine::genericMill3(),
+                                         post::builtinPost(postId), f.cancel, f.progress);
+        INFO((out.errors.empty() ? std::string() : out.errors.front()));
+        REQUIRE(out.ok());
+        const std::string block = fmt::format(" F{:.0f}.", shown * 60.0);
+        const std::size_t g84 = out.gcode.find("G84");
+        REQUIRE(g84 != std::string::npos);
+        const std::string line = out.gcode.substr(g84, out.gcode.find('\n', g84) - g84);
+        INFO(line);
+        CHECK_THAT(line, ContainsSubstring(block));
+    }
+
+    // Without a pitch there is no feed: nothing stands in for it, and generating refuses.
+    tooling::Tool noPitch = tool;
+    noPitch.mill.threadPitch = 0.0;
+    CHECK(strategies::tappingFeed(noPitch, spindle) == 0.0);
+    CHECK(strategies::tappingFeed(tool, 0.0) == 0.0);
 }
 
 TEST_CASE("generate tapping, thread milling, boring and chamfers", "[document][generate]") {

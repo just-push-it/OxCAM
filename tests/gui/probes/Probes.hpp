@@ -468,6 +468,8 @@ public:
 
     /// The station chosen in the setup's turret table.
     int turretStation() const;
+    /// The text of a tapping operation's Feed row on the Cutting tab (none without one).
+    QString tappingFeed() const;
 
 private:
     PropertyPanel& d_;

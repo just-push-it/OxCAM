@@ -175,7 +175,9 @@ void addEdits(std::vector<Entry>& r) {
             "\"offset_side\": 2, \"offset_top\": 1}."),
         arg("fields", ArgType::Object, false,
             "Any other fields of the setup as the project file has them (wcs, orientation, "
-            "origin_from, clearance_height, ...), merged in (RFC 7386: null removes one)."),
+            "stock_axes, origin_from, clearance_height, ...), merged in (RFC 7386: null removes "
+            "one). The stock, the workholding and the placement lie along stock_axes, not the "
+            "WCS: turning the WCS moves none of them."),
     };
     addEdit(r, "setup.add", "Add setup",
             "Adds a setup, on the first model unless another (or \"\") is given, as the GUI's Add "
