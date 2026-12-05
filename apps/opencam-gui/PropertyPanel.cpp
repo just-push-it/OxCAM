@@ -42,16 +42,20 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QStandardItemModel>
+#include <QStyleOptionComboBox>
 #include <QTabWidget>
 #include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <limits>
 #include <memory>
@@ -60,6 +64,57 @@
 
 namespace ocam::gui {
 namespace {
+
+/// The text of a check box too long for one line, beside the box: it wraps (a check box's own
+/// text never does, and its whole width widened the page), and a click on it ticks the box as
+/// a click on the box's own text does. It follows the box's enabled state.
+class CheckBoxText : public QLabel {
+public:
+    CheckBoxText(QCheckBox* box, const QString& text) : QLabel(text), box_(box) {
+        setTextFormat(Qt::PlainText);
+        setWordWrap(true);
+        setToolTip(box->toolTip());
+        setEnabled(box->isEnabled());
+        box->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == box_ && event->type() == QEvent::EnabledChange) {
+            setEnabled(box_->isEnabled());
+        }
+        return QLabel::eventFilter(watched, event);
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        if (event->button() == Qt::LeftButton && box_ && box_->isEnabled() &&
+            rect().contains(event->position().toPoint())) {
+            box_->setFocus(Qt::MouseFocusReason);
+            box_->click();
+            return;
+        }
+        QLabel::mouseReleaseEvent(event);
+    }
+
+private:
+    QPointer<QCheckBox> box_;
+};
+
+/// Whether a combo box shows its current entry cut short (elided): the box is narrower than it.
+bool comboElided(const QComboBox* combo) {
+    QStyleOptionComboBox option;
+    option.initFrom(combo);
+    option.editable = combo->isEditable();
+    option.currentText = combo->currentText();
+    option.currentIcon = combo->itemIcon(combo->currentIndex());
+    option.iconSize = combo->iconSize();
+    const QRect field = combo->style()->subControlRect(QStyle::CC_ComboBox, &option,
+                                                       QStyle::SC_ComboBoxEditField, combo);
+    int needed = combo->fontMetrics().horizontalAdvance(combo->currentText());
+    if (!option.currentIcon.isNull()) {
+        needed += combo->iconSize().width() + 4;
+    }
+    return needed > field.width();
+}
 
 /// Puts a fitting from the library into the project, replacing the project's copy of the same
 /// id: in the same step as choosing it, so one choice is one undo step.
@@ -441,6 +496,23 @@ std::vector<document::ShapeRef> PropertyPanel::picked(cad::SubShapeType type) co
     return refs;
 }
 
+bool PropertyPanel::eventFilter(QObject* watched, QEvent* event) {
+    auto* combo = qobject_cast<QComboBox*>(watched);
+    if (combo && event->type() == QEvent::ToolTip && comboElided(combo)) {
+        const QString name = combo->currentText();
+        const QString tip = combo->toolTip();
+        QString text = name;
+        if (!tip.isEmpty()) {
+            text = Qt::mightBeRichText(tip)
+                       ? QStringLiteral("<p><b>%1</b></p>%2").arg(name.toHtmlEscaped(), tip)
+                       : name + QStringLiteral("\n\n") + tip;
+        }
+        QToolTip::showText(static_cast<QHelpEvent*>(event)->globalPos(), text, combo);
+        return true;
+    }
+    return QScrollArea::eventFilter(watched, event);
+}
+
 void PropertyPanel::compactPage() {
     QWidget* page = widget();
     if (!page) {
@@ -451,8 +523,64 @@ void PropertyPanel::compactPage() {
     for (auto* combo : page->findChildren<QComboBox*>()) {
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         combo->setMinimumContentsLength(6);
-        // Open, the list shows whole names however narrow the box.
+        // Open, the list shows whole names however narrow the box; closed and cut short, its
+        // tooltip shows the whole name (eventFilter).
         showEntriesInFull(combo);
+        combo->installEventFilter(this);
+    }
+    // A spin box asks for the width of the longest value its range allows (−100000.0000 mm),
+    // more than a row beside a list has in the dock: at the least it is as wide as a short value
+    // ("000.00 mm"; a longer one scrolls in its field), and it grows with the dock as before.
+    for (auto* spin : page->findChildren<QAbstractSpinBox*>()) {
+        QString prefix;
+        QString suffix;
+        QStringList range;
+        if (auto* d = qobject_cast<QDoubleSpinBox*>(spin)) {
+            prefix = d->prefix();
+            suffix = d->suffix();
+            range << d->textFromValue(d->minimum()) << d->textFromValue(d->maximum());
+        } else if (auto* i = qobject_cast<QSpinBox*>(spin)) {
+            prefix = i->prefix();
+            suffix = i->suffix();
+            range << spin->locale().toString(i->minimum()) << spin->locale().toString(i->maximum());
+        } else {
+            continue;
+        }
+        const QFontMetrics metrics = spin->fontMetrics();
+        int widest = 0;
+        for (const QString& value : range) {
+            widest = std::max(widest, metrics.horizontalAdvance(prefix + value + suffix));
+        }
+        const int shortValue =
+            metrics.horizontalAdvance(prefix + spin->locale().toString(0.0, 'f', 2) + suffix) +
+            metrics.horizontalAdvance(QStringLiteral("00"));
+        const int hint = spin->minimumSizeHint().width();
+        if (shortValue < widest) {
+            spin->setMinimumWidth(hint - widest + shortValue);
+        }
+    }
+    // A check box's text never wraps: a long one widened the page by all of its width. It goes
+    // to a label beside the box that wraps (and ticks the box when clicked).
+    const int textCap = fontMetrics().averageCharWidth() * 26;
+    for (auto* box : page->findChildren<QCheckBox*>()) {
+        const QString text = box->text();
+        QLayout* layout = box->parentWidget() ? box->parentWidget()->layout() : nullptr;
+        if (text.isEmpty() || !layout || box->fontMetrics().horizontalAdvance(text) <= textCap) {
+            continue;
+        }
+        auto* holder = new QWidget;
+        QLayoutItem* old = layout->replaceWidget(box, holder);
+        if (!old) {
+            delete holder;
+            continue;
+        }
+        delete old; // the item, not the box
+        auto* line = new QHBoxLayout(holder);
+        line->setContentsMargins(0, 0, 0, 0);
+        box->setText(QString());
+        box->setAccessibleName(text);
+        line->addWidget(box, 0, Qt::AlignTop);
+        line->addWidget(new CheckBoxText(box, text), 1);
     }
     for (auto* button : page->findChildren<QPushButton*>()) {
         if (button->property("keepWidth").toBool()) {

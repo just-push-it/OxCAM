@@ -133,6 +133,10 @@ public:
     /// stations); the setup page shows a summary and a button that opens that window instead.
     void setTurretOnly(bool on) noexcept { turretOnly_ = on; }
 
+protected:
+    /// A combo box of the page showing its entry cut short: its tooltip shows the whole entry.
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     /// Chooses a row of the turret table: marks it and says so (turretStationSelected).
     void selectTurretStation(int station);

@@ -57,6 +57,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <numbers>
 #include <type_traits>
@@ -381,6 +382,18 @@ void MainWindowProbe::selectOperation(int index) {
             w_.tree_->select({Selection::Kind::Operation, op.id});
         }
     }
+}
+
+void MainWindowProbe::selectSetup(const Uuid& id) {
+    w_.tree_->select({Selection::Kind::Setup, id});
+}
+
+void MainWindowProbe::selectOperationById(const Uuid& id) {
+    w_.tree_->select({Selection::Kind::Operation, id});
+}
+
+PropertyPanel* MainWindowProbe::propertyPanel() const {
+    return w_.panel_;
 }
 
 void MainWindowProbe::chooseLibraryTool(const Uuid& operationId) {
@@ -1171,6 +1184,116 @@ void ToolLibraryDialogProbe::setCurrentNumber(int number) {
 
 int PropertyPanelProbe::turretStation() const {
     return d_.turretStation_;
+}
+
+namespace {
+
+/// What a widget shows, to name it in a message.
+QString describeWidget(const QWidget* w) {
+    QString text;
+    if (const auto* label = qobject_cast<const QLabel*>(w)) {
+        text = label->text();
+    } else if (const auto* button = qobject_cast<const QAbstractButton*>(w)) {
+        text = button->text();
+    } else if (const auto* combo = qobject_cast<const QComboBox*>(w)) {
+        text = combo->currentText();
+    }
+    QString out = QString::fromLatin1(w->metaObject()->className());
+    if (!w->objectName().isEmpty()) {
+        out += QLatin1Char('#') + w->objectName();
+    }
+    if (!text.isEmpty()) {
+        out += QStringLiteral(" '%1'").arg(text.left(40));
+    }
+    return out;
+}
+
+/// The page of a scroll area wider than its viewport: how wide, and the innermost widgets whose
+/// own minimum width, where they start, reaches past the right edge.
+QString overflowOf(QScrollArea& area, const QString& where) {
+    QWidget* page = area.widget();
+    const int view = area.viewport()->width();
+    if (!page || area.horizontalScrollBar()->maximum() <= 0) {
+        return {};
+    }
+    QStringList past;
+    const std::function<void(QWidget*)> walk = [&](QWidget* parent) {
+        for (QObject* child : parent->children()) {
+            auto* w = qobject_cast<QWidget*>(child);
+            if (!w || !w->isVisible() || w->isWindow()) {
+                continue;
+            }
+            const int left = w->mapTo(page, QPoint(0, 0)).x();
+            const int needs =
+                w->minimumWidth() > 0 ? w->minimumWidth() : w->minimumSizeHint().width();
+            if (left + needs <= view) {
+                continue;
+            }
+            // A box whose children reach past the edge: name those rather than the box.
+            const auto before = past.size();
+            walk(w);
+            if (past.size() == before && past.size() < 10) {
+                past << QStringLiteral("%1 at %2 needs %3")
+                            .arg(describeWidget(w))
+                            .arg(left)
+                            .arg(needs);
+            }
+        }
+    };
+    walk(page);
+    return QStringLiteral("%1: %2 px wide in %3 px; past the edge: %4")
+        .arg(where)
+        .arg(page->width())
+        .arg(view)
+        .arg(past.join(QStringLiteral("; ")));
+}
+
+void settleEvents() {
+    for (int k = 0; k < 6; ++k) {
+        QCoreApplication::processEvents();
+    }
+}
+
+} // namespace
+
+QStringList PropertyPanelProbe::widthProblems() {
+    // Folded sections open (the page is built again with them open).
+    for (int round = 0; round < 3; ++round) {
+        bool opened = false;
+        if (QWidget* page = d_.widget()) {
+            for (auto* head : page->findChildren<QToolButton*>()) {
+                if (head->objectName().startsWith(QStringLiteral("sectionHead_")) &&
+                    head->isCheckable() && !head->isChecked()) {
+                    head->click();
+                    opened = true;
+                }
+            }
+        }
+        settleEvents();
+        if (!opened) {
+            break;
+        }
+    }
+    QStringList problems;
+    if (QString p = overflowOf(d_, QStringLiteral("page")); !p.isEmpty()) {
+        problems << p;
+    }
+    if (QTabWidget* tabs = d_.tabs_) {
+        const int shown = tabs->currentIndex();
+        for (int i = 0; i < tabs->count(); ++i) {
+            tabs->setCurrentIndex(i);
+            settleEvents();
+            if (auto* area = qobject_cast<QScrollArea*>(tabs->widget(i))) {
+                if (QString p = overflowOf(*area, QStringLiteral("tab ") + tabs->tabText(i));
+                    !p.isEmpty()) {
+                    problems << p;
+                }
+            }
+        }
+        tabs->setCurrentIndex(shown);
+        settleEvents();
+    }
+    return problems;
 }
 
 QComboBox* PropertyPanelProbe::heightFrom(const QString& row) const {

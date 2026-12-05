@@ -15,6 +15,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- The Properties pages fit the dock at the default window size, with no horizontal scroll bar
+  (#85): a long check box text (**Workholding: same as source setup**) wraps, number fields shrink
+  to the value they show, and a list showing a name cut short has the whole name in its tooltip
 - The project tree and the tool library window list tools by number, then name, as a machine's
   tool table does, not in the order they were added. A click on a column header of the tool
   library's list sorts it by that column (#86)
