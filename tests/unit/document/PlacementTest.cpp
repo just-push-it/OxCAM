@@ -113,8 +113,7 @@ struct Block {
                 op.toolId = tool.id;
                 op.presetId = tool.presets.front().id;
                 if (front) {
-                    op.orientation =
-                        ToolOrientation{Frame{Vec3::Zero(), Vec3::UnitX(), -Vec3::UnitY()}, 0};
+                    op.orientation = ToolOrientation{Vec3::UnitX(), -Vec3::UnitY(), 0};
                 }
                 s.operations.push_back(op);
             }

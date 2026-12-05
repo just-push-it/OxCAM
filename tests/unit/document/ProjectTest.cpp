@@ -1357,25 +1357,107 @@ TEST_CASE("operation tool orientations: round-trip, older files, validation",
     CHECK_FALSE(projectFromJson(plain).setups.front().operations.front().orientation);
 
     Operation& op = p.setups.front().operations.front();
-    op.orientation = ToolOrientation{Frame{{5, -1, -10}, {1, 0, 0}, {0, -1, 0}}, 3};
+    op.orientation = ToolOrientation{{1, 0, 0}, {0, -1, 0}, 3};
     const Json doc = toJson(p);
     const Json& written = doc.at("setups").at(0).at("operations").at(0).at("tool_orientation");
     CHECK(written.at("work_offset") == 3);
     CHECK(written.at("frame").at("z_axis") == Json::array({0.0, -1.0, 0.0}));
+    CHECK(written.at("frame").at("origin") == Json::array({0.0, 0.0, 0.0}));
     const Project back = projectFromJson(doc);
     CHECK(back == p);
     CHECK(dumpJson(toJson(back)) == dumpJson(doc));
-    // The frame maps operation coordinates into the WCS.
+    // The frame turns operation coordinates into the WCS about its origin.
     const Transform3 t = operationFrame(back.setups.front().operations.front());
-    CHECK((t * Vec3(0, 0, 1) - Vec3(5, -2, -10)).norm() < 1e-12);
-    CHECK((t * Vec3(0, 1, 0) - Vec3(5, -1, -9)).norm() < 1e-12);
+    CHECK((t * Vec3(0, 0, 1) - Vec3(0, -1, 0)).norm() < 1e-12);
+    CHECK((t * Vec3(0, 1, 0) - Vec3(0, 0, 1)).norm() < 1e-12);
+    CHECK(t.translation().isZero());
     CHECK(operationFrame(back.setups.front().operations.back()).isApprox(Transform3::Identity()));
     CHECK(p.validate().empty());
 
     Project bad = p;
-    bad.setups.front().operations.front().orientation->frame.xAxis = Vec3(0, 2, 0); // along Z
+    bad.setups.front().operations.front().orientation->xAxis = Vec3(0, 2, 0); // along Z
     bad.setups.front().operations.front().orientation->workOffset = -1;
     CHECK(bad.validate().size() == 2);
+}
+
+TEST_CASE("an operation's orientation of an older file loads without its origin",
+          "[document][io][orientation]") {
+    Project p = testing::sampleProject();
+    p.setups.front().operations.front().orientation = ToolOrientation{{1, 0, 0}, {0, -1, 0}, 2};
+    Json doc = toJson(p);
+    // Earlier versions kept an origin of the operation's own (DL-0036), here off the WCS origin.
+    doc["setups"][0]["operations"][0]["tool_orientation"]["frame"]["origin"] =
+        Json::array({5.0, -1.0, -10.0});
+    const Project back = projectFromJson(doc);
+    const Operation& op = back.setups.front().operations.front();
+    REQUIRE(op.orientation);
+    CHECK(*op.orientation == ToolOrientation{{1, 0, 0}, {0, -1, 0}, 2});
+    // Only the rotation is left: the operation's frame is the turned WCS, at its origin.
+    const Transform3 t = operationFrame(op);
+    CHECK(t.translation().isZero());
+    CHECK((t.linear() * Vec3::UnitZ() - Vec3(0, -1, 0)).norm() < 1e-12);
+    CHECK(back == p);
+}
+
+TEST_CASE("an operation's orientation as Tilt, Lean and Spin", "[document][orientation]") {
+    const auto deg = [](double d) {
+        return degToRad(d);
+    };
+    const auto axes = [](const ToolOrientation& o, const Vec3& x, const Vec3& z) {
+        return (o.xAxis - x).norm() < 1e-12 && (o.zAxis - z).norm() < 1e-12;
+    };
+    // Each turn alone.
+    CHECK(axes(ToolOrientation::fromAngles({}), Vec3::UnitX(), Vec3::UnitZ()));
+    // Tilt about the WCS X: 90 turns the tool axis to the front (a 4th axis's A index).
+    CHECK(axes(ToolOrientation::fromAngles({deg(90), 0, 0}), Vec3::UnitX(), -Vec3::UnitY()));
+    CHECK(axes(ToolOrientation::fromAngles({deg(-90), 0, 0}), Vec3::UnitX(), Vec3::UnitY()));
+    CHECK(axes(ToolOrientation::fromAngles({deg(180), 0, 0}), Vec3::UnitX(), -Vec3::UnitZ()));
+    // Lean about Y: 90 turns the tool axis to +X.
+    CHECK(axes(ToolOrientation::fromAngles({0, deg(90), 0}), -Vec3::UnitZ(), Vec3::UnitX()));
+    // Spin about the tool axis turns X only.
+    CHECK(axes(ToolOrientation::fromAngles({0, 0, deg(90)}), Vec3::UnitY(), Vec3::UnitZ()));
+    // Lean is about the tilted Y, Spin about the new tool axis.
+    {
+        const ToolOrientation o = ToolOrientation::fromAngles({deg(90), deg(90), 0});
+        CHECK(axes(o, Vec3::UnitY(), Vec3::UnitX()));
+        const ToolOrientation spun = ToolOrientation::fromAngles({deg(90), deg(90), deg(90)});
+        CHECK(axes(spun, Vec3::UnitZ(), Vec3::UnitX()));
+    }
+    // The work offset is kept.
+    CHECK(ToolOrientation::fromAngles({deg(30), 0, 0}, 4).workOffset == 4);
+
+    // Read back as given within their ranges, so typed turns show as typed.
+    const OrientationAngles cases[] = {
+        {deg(90), 0, 0},
+        {deg(180), 0, 0},
+        {deg(-135), deg(20), deg(-70)},
+        {deg(30), deg(-45), deg(180)},
+        {deg(10), deg(89), deg(5)},
+        {0, 0, deg(-90)},
+    };
+    for (const OrientationAngles& a : cases) {
+        const OrientationAngles back = ToolOrientation::fromAngles(a).angles();
+        INFO(radToDeg(a.tilt) << " " << radToDeg(a.lean) << " " << radToDeg(a.spin));
+        CHECK(std::abs(back.tilt - a.tilt) < 1e-9);
+        CHECK(std::abs(back.lean - a.lean) < 1e-9);
+        CHECK(std::abs(back.spin - a.spin) < 1e-9);
+    }
+    // The tool axis along X: Tilt and Spin turn about the same axis; it reads as a Spin.
+    {
+        const ToolOrientation o = ToolOrientation::fromAngles({deg(30), deg(90), deg(20)});
+        const OrientationAngles a = o.angles();
+        CHECK(a.tilt == 0.0);
+        CHECK(std::abs(a.lean - deg(90)) < 1e-9);
+        CHECK(axes(ToolOrientation::fromAngles(a), o.xAxis, o.zAxis));
+    }
+    // Any orientation (a face's normal and an X across it) has turns that give it back.
+    const Vec3 z = Vec3(0.3, -0.8, 0.52).normalized();
+    const Vec3 x = Vec3(0.2, 0.4, 1.0).cross(z).normalized();
+    const ToolOrientation picked{x, z, 0};
+    const ToolOrientation typed = ToolOrientation::fromAngles(picked.angles());
+    CHECK((typed.xAxis - x).norm() < 1e-12);
+    CHECK((typed.zAxis - z).norm() < 1e-12);
+    CHECK_THROWS_AS(ToolOrientation({Vec3::UnitZ(), Vec3::UnitZ(), 0}).angles(), Error);
 }
 
 TEST_CASE("posts, post choices and option values round-trip", "[document][project][io][post]") {

@@ -356,7 +356,7 @@ TEST_CASE("the same clamped vise moved onto a 4th axis",
         front.type = "facing";
         front.toolId = millId;
         front.presetId = presetId;
-        front.orientation = ToolOrientation{Frame{Vec3::Zero(), Vec3::UnitX(), -Vec3::UnitY()}, 0};
+        front.orientation = ToolOrientation{Vec3::UnitX(), -Vec3::UnitY(), 0};
         s.operations = {front};
     });
     const Setup& first = f.setup(f.first);

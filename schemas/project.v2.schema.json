@@ -161,13 +161,13 @@
         },
         "start_point": { "$ref": "#/definitions/shapeRef" },
         "tool_orientation": {
-          "description": "Positional (3+2) tool orientation of the operation: its frame in the setup's WCS (Z = tool axis).",
+          "description": "Positional (3+2) tool orientation of the operation: the setup's WCS turned about its origin (Z = tool axis). The frame's origin is written as zero and ignored on load.",
           "type": "object",
           "required": ["frame"],
           "properties": {
             "frame": { "$ref": "#/definitions/frame" },
             "work_offset": {
-              "description": "0 = the setup's work offset (through the table centre, where the setup's placement puts the work); 1.. = an offset of its own at the frame origin.",
+              "description": "0 = the setup's work offset (through the table centre, where the setup's placement puts the work); 1.. = an offset of its own at the setup's WCS origin.",
               "type": "integer",
               "minimum": 0
             }
