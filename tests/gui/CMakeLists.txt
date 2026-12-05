@@ -498,6 +498,16 @@ add_test(NAME gui.workholding_axis
             --screenshot-window ${PROJECT_BINARY_DIR}/workholding_axis.png)
 set_tests_properties(gui.workholding_axis PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "workholding axis test: all ok")
+# A wrapped pocket into the chuck on the 4th axis (DL-0106): generated with its places on the
+# chuck kept, shown as an error with links, and a link shows the simulation there.
+add_test(NAME gui.fixture_hits
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-fixture_hits
+            --workholding-folder ${OCAM_FIXTURE_DIR}
+            --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --select-setup
+            --fixture-hits-test
+            --screenshot-window ${PROJECT_BINARY_DIR}/fixture_hits.png)
+set_tests_properties(gui.fixture_hits PROPERTIES LABELS gui TIMEOUT 600
+    PASS_REGULAR_EXPRESSION "fixture hits test: all ok")
 # A double-click on a setup shows its isometric view, as Alt+7 does (#79).
 add_test(NAME gui.setup_double_click
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows

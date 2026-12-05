@@ -61,9 +61,12 @@ used to pass with a warning. A chuck on the A axis sits right where these toolpa
 they are now checked like the simulation checks them: `sim::checkFixtures` of the tool and
 holder along the toolpath (cycles expanded) against the setup's fixture and workholding bodies,
 in the operation frame, with the setup's fixture clearance. A toolpath that comes within the
-clearance is refused, naming the body, where and the move, and how to keep clear (the operation's
-selection or its range along the rotary axis, or a smaller clearance). This changes what is
-generated, so `kToolpathRevision` is 33.
+clearance was refused, naming the body, where and the move, and how to keep clear (the operation's
+selection or its range along the rotary axis, or a smaller clearance). This changed what is
+generated, so `kToolpathRevision` is 33. Since DL-0106 it is generated instead, with every place
+kept (the move range, the tool part and body, how close, and whether it only comes within the
+clearance or touches), shown in the operation's page and the 3D view with links into the
+simulation; a contact is not posted, a place within the clearance only is a warning.
 
 ## Sources
 
@@ -86,7 +89,8 @@ None: an axis permutation is the case where the transformed box is exact.
   by the frame, with the +X and -X numbers checked by hand (the jaw front, a jaw's position
   with rotations 0 and 90);
 - on `rotary_project.ocam` with a chuck facing +X: the chuck grips the Ø40 bar at its -X end,
-  a rotary pocket that reaches into the chuck is refused naming the workholding, the same
+  a rotary pocket that reaches into the chuck keeps its places on the jaws (refused until
+  DL-0106) and is not posted, the same
   pocket on a bar 60 mm longer pulled out of the chuck generates and simulates with no fixture
   collisions, a bar 2 mm off the A axis gets the "2.000 mm off the A axis" warning, and the same
   chuck standing on the table (+Z) gets none.

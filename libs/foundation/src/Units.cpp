@@ -3,9 +3,12 @@
 
 #include "ocam/foundation/Units.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 
 namespace ocam {
 namespace {
@@ -35,6 +38,15 @@ std::optional<LengthUnit> parseLengthUnit(std::string_view text) noexcept {
 
 std::string_view toString(LengthUnit unit) noexcept {
     return unit == LengthUnit::Inch ? "in" : "mm";
+}
+
+std::string lengthNumber(double mm, LengthUnit unit) {
+    const double v = fromMm(mm, unit);
+    return fmt::format("{:.3f}", std::abs(v) < 0.0005 ? 0.0 : v);
+}
+
+std::string lengthText(double mm, LengthUnit unit) {
+    return fmt::format("{} {}", lengthNumber(mm, unit), toString(unit));
 }
 
 } // namespace ocam

@@ -3,6 +3,7 @@
 
 #include "ocam/document/PostSetup.hpp"
 
+#include "ocam/document/FixtureHits.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/LatheMachine.hpp"
 #include "ocam/document/Wcs.hpp"
@@ -521,6 +522,21 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                 }
                 for (const auto& w : tp.warnings) {
                     out.warnings.push_back(fmt::format("{}: {}", op.name, w));
+                }
+                // Where it reaches the fixtures or workholding (DL-0106): a contact is not
+                // posted; closer than the clearance is said and posted.
+                if (!tp.fixtureHits.empty()) {
+                    // Said in the setup's WCS (a positional toolpath is still in its own frame).
+                    const std::vector<toolpath::FixtureHit> hits =
+                        positional ? toolpathInWcs(tp, op).fixtureHits : tp.fixtureHits;
+                    if (tp.hasFixtureContact()) {
+                        out.errors.push_back(
+                            fixtureContactRefusal(op.name, hits, project.displayUnit));
+                        continue;
+                    }
+                    for (const std::string& m : fixtureHitMessages(hits, project.displayUnit)) {
+                        out.warnings.push_back(fmt::format("{}: {}", op.name, m));
+                    }
                 }
                 if (tp.transfer) {
                     // The transfer: Z2 and the spindles, no tool (ADR-0007).

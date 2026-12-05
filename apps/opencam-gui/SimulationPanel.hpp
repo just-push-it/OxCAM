@@ -61,10 +61,11 @@ public:
     ~SimulationPanel() override;
 
     /// Simulates a setup of the current document (replacing any shown simulation), or only up to
-    /// and including `lastOperation`. With `startAt`, the simulation shows the start of that
-    /// operation when done (the stock as the operations before it left it), else the end.
+    /// and including `lastOperation`. With `startAt`, the simulation shows that operation after
+    /// `startMove` of its moves when done (0: its start, the stock as the operations before it
+    /// left it), else the end.
     void simulate(const Uuid& setupId, std::optional<Uuid> lastOperation = std::nullopt,
-                  std::optional<Uuid> startAt = std::nullopt);
+                  std::optional<Uuid> startAt = std::nullopt, std::size_t startMove = 0);
     /// Shows the in-process stock after an operation (and everything before it), using a
     /// simulation already computed when it is still valid. The stock shows even with the dock
     /// hidden until stopPreview().
@@ -214,6 +215,7 @@ private:
     std::optional<Uuid> previewOperation_;
     /// The operation whose start the simulation asked for shows when done (simulate()).
     std::optional<Uuid> startAt_;
+    std::size_t startMove_ = 0;            ///< With startAt_: how many of its moves to show done.
     std::optional<Uuid> simLastOperation_; ///< The `lastOperation` sim_ was computed with.
     void updateSceneShown();
     void updatePreviewBusy();

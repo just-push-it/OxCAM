@@ -13,6 +13,7 @@
 #include <ocam/foundation/Math.hpp>
 #include <ocam/foundation/Uuid.hpp>
 #include <ocam/machine/Model.hpp>
+#include <ocam/toolpath/Toolpath.hpp>
 
 #include <QImage>
 #include <QPoint>
@@ -23,6 +24,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -111,6 +113,10 @@ public:
     const document::Document* document() const;
     /// True while toolpaths are being generated or queued.
     bool toolpathsBusy() const;
+    /// The operation's generated toolpath as the window shows it (setup WCS), or nullptr.
+    std::shared_ptr<const toolpath::Toolpath> toolpath(const Uuid& operationId) const;
+    /// The operation's state in the project tree (ProjectTree::OperationState as an int).
+    int operationState(const Uuid& operationId) const;
     bool simulationBusy() const;
     SimulationPanel* simulationPanel() const;
     /// True in simulation mode: the program locked while the simulation dock shows.

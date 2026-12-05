@@ -346,6 +346,15 @@ bool MainWindowProbe::toolpathsBusy() const {
     return w_.jobRunning_ || !w_.jobs_.empty();
 }
 
+std::shared_ptr<const toolpath::Toolpath> MainWindowProbe::toolpath(const Uuid& operationId) const {
+    const auto it = w_.toolpaths_.find(operationId);
+    return it == w_.toolpaths_.end() ? nullptr : it->second.path;
+}
+
+int MainWindowProbe::operationState(const Uuid& operationId) const {
+    return static_cast<int>(w_.toolpathState(operationId));
+}
+
 bool MainWindowProbe::simulationBusy() const {
     return w_.simPanel_->busy();
 }

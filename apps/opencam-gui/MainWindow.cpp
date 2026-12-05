@@ -31,6 +31,7 @@
 
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
+#include <ocam/document/FixtureHits.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ToolpathCache.hpp>
@@ -439,9 +440,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
             for (const auto& w : it->second.path->warnings) {
                 issues.warnings << QString::fromStdString(w);
             }
+            issues.fixtureHits = it->second.path->fixtureHits;
         }
         return issues;
     });
+    connect(panel_, &PropertyPanel::fixtureHitRequested, this, &MainWindow::showFixtureHit);
     connect(panel_, &PropertyPanel::editProjectToolsRequested, this, &MainWindow::editProjectTools);
     connect(panel_, &PropertyPanel::libraryToolRequested, this, &MainWindow::chooseLibraryTool);
     connect(panel_, &PropertyPanel::manageMachinesRequested, this, &MainWindow::showMachineLibrary);
@@ -1339,7 +1342,14 @@ ProjectTree::OperationState MainWindow::toolpathState(const Uuid& operationId) c
     if (!it->second.path) {
         return State::None;
     }
-    return it->second.path->warnings.empty() ? State::Ready : State::Warning;
+    // A contact with the fixtures or workholding is not posted (DL-0106): an error, though the
+    // toolpath shows; closer than the clearance a warning.
+    if (it->second.path->hasFixtureContact()) {
+        return State::Error;
+    }
+    return it->second.path->warnings.empty() && it->second.path->fixtureHits.empty()
+               ? State::Ready
+               : State::Warning;
 }
 
 ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) const {
@@ -1397,6 +1407,19 @@ ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) co
             for (const auto& w : path->warnings) {
                 notes +=
                     QStringLiteral("<li>%1</li>").arg(QString::fromStdString(w).toHtmlEscaped());
+            }
+            notes += QStringLiteral("</ul>");
+        }
+        if (!path->fixtureHits.empty()) {
+            // Where it reaches the workholding (DL-0106): the places are listed in its page.
+            notes += QStringLiteral("<p><b>%1</b></p><ul style='margin-left:-20px'>")
+                         .arg((path->hasFixtureContact() ? tr("Runs into the workholding")
+                                                         : tr("Close to the workholding"))
+                                  .toHtmlEscaped());
+            for (const std::string& m :
+                 document::fixtureHitMessages(path->fixtureHits, p.displayUnit)) {
+                notes +=
+                    QStringLiteral("<li>%1</li>").arg(QString::fromStdString(m).toHtmlEscaped());
             }
             notes += QStringLiteral("</ul>");
         }
@@ -1730,6 +1753,24 @@ void MainWindow::simulateCurrentSetup() {
     simDock_->show();
     simDock_->raise();
     simPanel_->simulate(*setupId, std::nullopt, startAt);
+}
+
+void MainWindow::showFixtureHit(const Uuid& operationId, int index) {
+    const document::Setup* owner = nullptr;
+    if (!doc_->project().findOperation(operationId, &owner) || !owner) {
+        return;
+    }
+    const auto it = toolpaths_.find(operationId);
+    if (it == toolpaths_.end() || !it->second.path || index < 0 ||
+        static_cast<std::size_t>(index) >= it->second.path->fixtureHits.size()) {
+        return;
+    }
+    // The simulation plays the toolpath with its canned cycles expanded: the hit's move there.
+    const toolpath::Toolpath played = toolpath::expandCycles(*it->second.path);
+    const std::size_t move = played.fixtureHits[static_cast<std::size_t>(index)].firstMove;
+    simDock_->show();
+    simDock_->raise();
+    simPanel_->simulate(owner->id, std::nullopt, operationId, move + 1);
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {

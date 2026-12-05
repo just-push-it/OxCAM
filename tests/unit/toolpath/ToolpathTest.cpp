@@ -394,3 +394,79 @@ TEST_CASE("a machine function rides on a dwell, in JSON and comparisons", "[tool
     bad["moves"][1]["fn"] = "launch";
     CHECK_THROWS(toolpathFromJson(bad));
 }
+
+TEST_CASE("fixture hits follow their moves through cycles, frames and JSON",
+          "[toolpath][fixture_hits]") {
+    Toolpath tp;
+    tp.start = Vec3(0, 0, 10);
+    PathBuilder b(tp);
+    b.rapid({10, 0, 2});
+    b.feed({10, 0, -1}, FeedClass::Plunge, 1.0);
+    b.arc({-10, 0, -1}, {0, 0}, false, FeedClass::Cut, 5.0);
+    DrillCycle drill;
+    drill.topZ = 0;
+    drill.bottomZ = -8;
+    drill.retractZ = 2;
+    drill.feedRate = 2.0;
+    b.cycle({5, 5}, drill);
+    b.rapid({5, 5, 20});
+    REQUIRE(tp.moves.size() == 5);
+    FixtureHit arc;
+    arc.firstMove = 2;
+    arc.lastMove = 2;
+    arc.toolPart = "tool holder";
+    arc.body = "Jaw 1";
+    arc.distance = 0.4;
+    arc.clearance = 1.0;
+    arc.position = Vec3(-10, 1, 3);
+    arc.tip = Vec3(-10, 0, -1);
+    arc.rotary = "A";
+    arc.angle = 112.0;
+    FixtureHit hole = arc;
+    hole.firstMove = 3;
+    hole.lastMove = 4;
+    hole.contact = true;
+    hole.distance = 0.0;
+    tp.fixtureHits = {arc, hole};
+    CHECK(tp.hasFixtureContact());
+
+    // The drill cycle (move 3) becomes 4 moves: the hole's hit covers them and the rapid after.
+    std::vector<std::size_t> firstOf;
+    const Toolpath flat = expandCycles(tp, {}, &firstOf);
+    REQUIRE(firstOf.size() == tp.moves.size() + 1);
+    CHECK(firstOf.back() == flat.moves.size());
+    REQUIRE(flat.fixtureHits.size() == 2);
+    CHECK(flat.fixtureHits[0].firstMove == 2);
+    CHECK(flat.fixtureHits[0].lastMove == 2);
+    CHECK(flat.fixtureHits[1].firstMove == 3);
+    CHECK(flat.fixtureHits[1].lastMove == flat.moves.size() - 1);
+    for (std::size_t e = 0; e < flat.moves.size(); ++e) {
+        const std::size_t k = moveBeforeExpansion(firstOf, e);
+        CHECK(firstOf[k] <= e);
+        CHECK(e < firstOf[k + 1]);
+    }
+
+    // A tilt makes lines of the arc: the arc's hit covers them all, and its points move.
+    Transform3 t = Transform3::Identity();
+    t.linear().col(0) = Vec3::UnitX();
+    t.linear().col(1) = Vec3::UnitZ();
+    t.linear().col(2) = -Vec3::UnitY();
+    const Toolpath moved = transformed(tp, t, 1e-3);
+    REQUIRE(moved.fixtureHits.size() == 2);
+    const FixtureHit& m = moved.fixtureHits[0];
+    CHECK(m.firstMove == 2);
+    CHECK(m.lastMove > m.firstMove);
+    CHECK(moved.moves[m.lastMove].end.isApprox(t * Vec3(-10, 0, -1), 1e-9));
+    CHECK(moved.moves[m.lastMove + 1].feedClass != FeedClass::Cut);
+    CHECK(m.tip.isApprox(t * arc.tip, 1e-12));
+    CHECK(m.position.isApprox(t * arc.position, 1e-12));
+    CHECK(m.angle == 112.0); // as the setup reads it
+    CHECK(moved.fixtureHits[1].lastMove == moved.moves.size() - 1);
+
+    // Saved and read back as they were; a toolpath saved without them has none.
+    const Toolpath back = toolpathFromJson(parseJson(dumpJson(toJson(tp)), "tp"));
+    CHECK(back.fixtureHits == tp.fixtureHits);
+    Json old = toJson(tp);
+    old.erase("fixture_hits");
+    CHECK(toolpathFromJson(old).fixtureHits.empty());
+}
