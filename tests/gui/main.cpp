@@ -95,6 +95,9 @@
 //                                   add T2 before T1; the project tree and the project tools
 //                                   window list them by number (T1 first), the project keeps its
 //                                   order, a header click and a new number re-sort the list (#86)
+//   --isometric-side-test           with --smoke-test of the rotary project and --select-setup:
+//                                   Alt+7 and Alt+8, a machine change and a double-click on a
+//                                   front-right and a front-left machine (#80)
 //   --workholding-axis-test         with --smoke-test of the rotary project, --select-setup and
 //                                   --workholding-folder: a chuck facing WCS +X on the 4th axis
 //   --fixture-hits-test             as --workholding-axis-test, then the wrapped pocket into the
@@ -1887,6 +1890,123 @@ int toolOrderTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// The side a machine's isometric view looks from (#80, DL-0107), on the rotary project with two
+/// 3-axis setups added: one on the generic mill (front right) and one on a copy of it in the
+/// project set to front left. On each: Alt+7 looks from top, front and the machine's side, Alt+8
+/// from the opposite corner behind, both with Z up the view; switching to the other machine's
+/// setup turns the view to its isometric view, as does a double-click on the setup (#79). The two
+/// Alt+7 cameras mirror each other across the front view. The exit code of the test.
+int isometricSideTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using ocam::Uuid;
+    using ocam::Vec3;
+    MainWindowProbe probe(window);
+    ocam::gui::OcctView* view = probe.view();
+    ocam::gui::ProjectTree* tree = probe.tree();
+    int failed = 0;
+    const auto expect = [&](bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const auto vec = [](const Vec3& v) {
+        return QStringLiteral("(%1, %2, %3)")
+            .arg(v.x(), 0, 'f', 3)
+            .arg(v.y(), 0, 'f', 3)
+            .arg(v.z(), 0, 'f', 3);
+    };
+    const ocam::gui::Command* isometric = window.commands().find(QStringLiteral("view.isometric"));
+    const ocam::gui::Command* rear = window.commands().find(QStringLiteral("view.rearIsometric"));
+    const doc::Project& project = probe.document()->project();
+    if (!isometric || !rear || project.setups.size() != 1) {
+        std::fprintf(stderr, "the rotary project has one setup, and Alt+7 and Alt+8 commands\n");
+        return 2;
+    }
+    const Uuid rotaryId = project.setups.front().id;
+    const Uuid rightId = Uuid::generate();
+    const Uuid leftId = Uuid::generate();
+    probe.modify("Left and right", [&](doc::Project& p) {
+        ocam::machine::Machine left = *ocam::machine::builtinMachine("generic-3axis-vmc");
+        left.id = "left-mill";
+        left.name = "Mill seen from the left";
+        left.orientation = ocam::machine::defaultOrientation(left.kinematics);
+        left.orientation->isometric = ocam::machine::IsometricSide::FrontLeft;
+        p.machines.push_back(left);
+        const auto add = [&](const Uuid& id, const char* name, const char* machine) {
+            doc::Setup s = *p.findSetup(rotaryId);
+            s.id = id;
+            s.name = name;
+            s.machine = machine;
+            s.wcs = doc::Frame{};
+            s.operations.clear();
+            p.setups.push_back(s);
+        };
+        add(rightId, "Right", "generic-3axis-vmc");
+        add(leftId, "Left", "left-mill");
+    });
+    waitFor(1000); // the tree shows them
+    // Where the camera looks (from the eye towards the work), in the project's (and here the
+    // machine's) axes.
+    const auto looks = [&](const Vec3& eye, const QString& what) {
+        const Vec3 got = OcctViewProbe(*view).viewDirection();
+        const Vec3 up = OcctViewProbe(*view).viewUp();
+        const Vec3 want = -eye.normalized();
+        expect((got - want).norm() < 1e-3 && up.z() > 0.5,
+               QStringLiteral("%1: looks along %2, up %3 (want %4)")
+                   .arg(what, vec(got), vec(up), vec(want)));
+        return got;
+    };
+    const auto click = [&](const Uuid& id, bool twice) {
+        const auto point = ProjectTreeProbe(*tree).setupPoint(id);
+        if (!point) {
+            expect(false, QStringLiteral("the setup's line in the tree"));
+            return;
+        }
+        if (twice) {
+            ProjectTreeProbe(*tree).doubleClick(*point);
+        } else {
+            ProjectTreeProbe(*tree).click(*point);
+        }
+        waitFor(1000);
+    };
+    const auto key = [&](const ocam::gui::Command* command) {
+        view->snapView(V3d_Zneg, false);
+        command->action->trigger();
+        waitFor(1000);
+    };
+
+    // Front right: the generic mill, as before.
+    click(rightId, false);
+    key(isometric);
+    const Vec3 rightIso = looks(Vec3(1.0, -1.0, 1.0), QStringLiteral("front right, Alt+7"));
+    key(rear);
+    looks(Vec3(-1.0, 1.0, 1.0), QStringLiteral("front right, Alt+8"));
+
+    // Front left: a change of machine turns the view to its isometric view.
+    view->snapView(V3d_Zneg, false);
+    click(leftId, false);
+    looks(Vec3(-1.0, -1.0, 1.0), QStringLiteral("front left, on switching to its setup"));
+    key(isometric);
+    const Vec3 leftIso = looks(Vec3(-1.0, -1.0, 1.0), QStringLiteral("front left, Alt+7"));
+    key(rear);
+    looks(Vec3(1.0, 1.0, 1.0), QStringLiteral("front left, Alt+8"));
+    expect(std::abs(leftIso.x() + rightIso.x()) < 1e-3 &&
+               std::abs(leftIso.y() - rightIso.y()) < 1e-3 &&
+               std::abs(leftIso.z() - rightIso.z()) < 1e-3,
+           QStringLiteral("the two Alt+7 cameras mirror each other: %1 and %2")
+               .arg(vec(leftIso), vec(rightIso)));
+
+    // A double-click on a setup shows its machine's isometric view (#79).
+    view->snapView(V3d_Zneg, false);
+    click(rightId, true);
+    looks(Vec3(1.0, -1.0, 1.0), QStringLiteral("front right, double-clicked"));
+    view->snapView(V3d_Zneg, false);
+    click(leftId, true);
+    looks(Vec3(-1.0, -1.0, 1.0), QStringLiteral("front left, double-clicked"));
+    std::printf("isometric side test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 /// A child widget of the window by object name, of the pages shown now (not one being replaced).
 template <typename T> T* namedChild(QWidget& root, const QString& name) {
     for (T* w : root.findChildren<T*>(name)) {
@@ -2552,6 +2672,12 @@ int main(int argc, char** argv) {
                        "T1, check the project tree and the project tools window list T1 first, "
                        "and that a header click and a new number re-sort the window's list."));
     parser.addOption(toolOrderTestOption);
+    const QCommandLineOption isometricSideTestOption(
+        QStringLiteral("isometric-side-test"),
+        QStringLiteral("With --smoke-test of the rotary project and --select-setup: add a setup on "
+                       "a front-right and one on a front-left machine, and check Alt+7, Alt+8, "
+                       "the switch between them and a double-click look from each one's side."));
+    parser.addOption(isometricSideTestOption);
     const QCommandLineOption jawsTest(
         QStringLiteral("jaws-test"),
         QStringLiteral("With --smoke-test of the chuck project and --select-setup: give its chuck "
@@ -4864,6 +4990,10 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(setupDoubleClickTestOption)) {
                         QApplication::exit(setupDoubleClickTest(window));
+                        return;
+                    }
+                    if (parser.isSet(isometricSideTestOption)) {
+                        QApplication::exit(isometricSideTest(window));
                         return;
                     }
                     if (parser.isSet(toolOrderTestOption)) {
