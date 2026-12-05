@@ -39,6 +39,11 @@ struct Feeds {
 /// zero stays zero; without a preset everything is zero.
 Feeds feedsFor(const tooling::Tool& tool, const tooling::CuttingPreset* preset);
 
+/// The feed of a tap [mm/s] at `spindle` [rev/s]: its thread pitch times the spindle speed, the
+/// feed of a synchronized (rigid) tap. Zero when either is zero or missing: nothing replaces
+/// them. Generation and the tapping cycles' F use this, and the editors show it.
+double tappingFeed(const tooling::Tool& tool, double spindle);
+
 /// Absolute WCS heights [mm].
 struct Heights {
     double clearance = 15.0;    ///< Rapid level between regions and operations.
