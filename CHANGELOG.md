@@ -8,6 +8,7 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- An operation's **Tool axis** default reads **Setup WCS** (was "The setup's WCS")
 - Double-clicking a setup in the project tree makes it current and shows its isometric view, as
   **Alt+7** does. A double-click no longer expands or collapses a setup; its arrow still does
 - A setup whose stock comes from an earlier setup can keep that setup's workholding (**Workholding:

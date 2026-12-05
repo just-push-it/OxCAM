@@ -3277,7 +3277,7 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
     };
     const std::optional<document::ToolOrientation>& current = op.orientation;
     auto* axis = new QComboBox;
-    axis->addItem(tr("The setup's WCS"));
+    axis->addItem(tr("Setup WCS"));
     int axisIndex = current ? -1 : 0;
     for (const Direction& d : kDirections) {
         axis->addItem(tr(d.label));
