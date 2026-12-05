@@ -4,6 +4,7 @@
 # Order follows cmake/ModuleGraph.cmake.
 add_subdirectory(foundation)
 add_subdirectory(geom2d)
+add_subdirectory(sketch)
 add_subdirectory(geom3d)
 add_subdirectory(cad)
 add_subdirectory(tooling)
