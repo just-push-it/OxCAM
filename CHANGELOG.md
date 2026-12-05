@@ -4,6 +4,19 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
+## Unreleased
+
+### Toolpath Changes
+
+- Rotary pocketing, rotary contours and 5-axis finishing on a rotary axis have **Front** and
+  **Back** limits along the axis, on the operation's Heights tab: the part's or the stock's end,
+  the workholding's face, WCS zero or a picked face or edge, plus an offset into the range, and
+  Pick. Each is **Open** (the tool runs out past it, as at the part's ends before) or **Stop**
+  (the tool's edge stays inside it; a lead, ramp or link that would cross it is refused). The view
+  draws them as rings while the tab is open. A new rotary operation stops at the setup's fixture
+  clearance from the workholding's face, or at the back of the stock without workholding;
+  operations in existing projects keep the part's ends, open, and cut as before
+
 ## 0.3.0
 
 ### UX Improvements

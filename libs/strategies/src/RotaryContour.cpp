@@ -601,6 +601,70 @@ Group curveGroup(const WrappedCurve& c, const std::string& name, const RotaryCon
     return g;
 }
 
+/// The passes of a followed curve within the limits along the axis (DL-0103): with the tool's
+/// centre a radius inside a stop, so that its edge stays inside, and on an open limit within the
+/// part. Where a pass's tool may go for its leads keeps within them too.
+void limitPasses(Group& g, double r, double partXMin, double partXMax, double tol,
+                 const RotaryContourParams& p) {
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    const bool openLo = !p.stopAtXMin && p.xMin > partXMin + 1e-9;
+    const bool openHi = !p.stopAtXMax && p.xMax < partXMax - 1e-9;
+    const double lo = p.stopAtXMin ? p.xMin + r : openLo ? p.xMin : -kInf;
+    const double hi = p.stopAtXMax ? p.xMax - r : openHi ? p.xMax : kInf;
+    if (!std::isfinite(lo) && !std::isfinite(hi)) {
+        return;
+    }
+    std::vector<Pass> kept;
+    for (Pass& pass : g.passes) {
+        if (pass.allowed) {
+            pass.allowed = [inner = pass.allowed, lo, hi](const Vec2& q) {
+                return q.x() >= lo && q.x() <= hi && inner(q);
+            };
+        }
+        if (std::all_of(pass.pts.begin(), pass.pts.end(),
+                        [&](const Vec2& q) { return q.x() >= lo - 1e-9 && q.x() <= hi + 1e-9; })) {
+            kept.push_back(std::move(pass));
+            continue;
+        }
+        std::vector<Vec2> run = pass.pts;
+        if (pass.closed) {
+            run.push_back(pass.pts.front());
+        }
+        geom2d::Aabb2 box;
+        for (const Vec2& q : run) {
+            box.extend(q);
+        }
+        const Regions window{
+            {Polyline::rectangle({std::max(lo, box.min.x() - 1.0), box.min.y() - 1.0},
+                                 {std::min(hi, box.max.x() + 1.0), box.max.y() + 1.0}),
+             {}}};
+        std::vector<std::vector<Vec2>> pieces = geom2d::clipPaths({run}, window, true, {tol});
+        // A closed pass cut away from where it starts: its last piece goes on into its first.
+        if (pass.closed && pieces.size() > 1 &&
+            (pieces.front().front() - run.front()).norm() < 1e-9 &&
+            (pieces.back().back() - run.back()).norm() < 1e-9) {
+            std::vector<Vec2>& last = pieces.back();
+            last.insert(last.end(), pieces.front().begin() + 1, pieces.front().end());
+            pieces.erase(pieces.begin());
+        }
+        for (std::vector<Vec2>& piece : pieces) {
+            if (piece.size() < 2) {
+                continue;
+            }
+            Pass cut = pass;
+            cut.pts = std::move(piece);
+            cut.closed = false;
+            kept.push_back(std::move(cut));
+        }
+    }
+    g.passes = std::move(kept);
+    g.xMin = std::numeric_limits<double>::infinity();
+    g.xMax = -g.xMin;
+    for (const Pass& pass : g.passes) {
+        extendX(g, pass.pts);
+    }
+}
+
 /// A slot's floor unrolled: each part of it either goes all the way around (periodic: three
 /// periods of it, of which one is cut) or does not (one copy of it).
 struct Floor {
@@ -612,17 +676,76 @@ struct Floor {
 /// where the unrolling starts: each face three times, a period apart, and of what does not go
 /// around one copy, the one in the period from 0. Ends at the part's ends are open: the slot
 /// runs out past them by `runOut`.
+/// The floor within the limits along the axis (DL-0103): cut off at a stop, so that the passes
+/// inside it keep the tool's edge inside, and at an open limit within the part, past which what
+/// reaches it runs out by `runOut`, as at the part's ends.
+Regions limitedFloor(Regions all, double partXMin, double partXMax, double runOut, double tol,
+                     const RotaryContourParams& p) {
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    const double inset = std::max(0.0, -p.stockToLeaveXY);
+    const bool openLo = !p.stopAtXMin && p.xMin > partXMin + 1e-9;
+    const bool openHi = !p.stopAtXMax && p.xMax < partXMax - 1e-9;
+    const double lo = p.stopAtXMin ? p.xMin + inset : openLo ? p.xMin : -kInf;
+    const double hi = p.stopAtXMax ? p.xMax - inset : openHi ? p.xMax : kInf;
+    geom2d::Aabb2 box;
+    for (const Region& r : all) {
+        box.extend(r.bounds());
+    }
+    if (box.isEmpty() || (box.min.x() >= lo - 1e-9 && box.max.x() <= hi + 1e-9)) {
+        return all;
+    }
+    const geom2d::ClipOptions clip{tol};
+    const Regions window{{Polyline::rectangle({std::max(lo, box.min.x() - 1.0), box.min.y() - 1.0},
+                                              {std::min(hi, box.max.x() + 1.0), box.max.y() + 1.0}),
+                          {}}};
+    Regions cut = geom2d::intersect(all, window, clip);
+    // Open: what meets the limit goes on past it, straight along the axis.
+    std::vector<Polyline> runOuts;
+    for (const Region& r : cut) {
+        std::vector<const Polyline*> loops{&r.outer};
+        for (const Polyline& h : r.holes) {
+            loops.push_back(&h);
+        }
+        for (const Polyline* l : loops) {
+            const std::vector<Vec2> pts = l->discretize(tol);
+            for (std::size_t k = 0; k < pts.size(); ++k) {
+                const Vec2& a = pts[k];
+                const Vec2& b = pts[(k + 1) % pts.size()];
+                const double v0 = std::min(a.y(), b.y()), v1 = std::max(a.y(), b.y());
+                if (v1 - v0 < 1e-9) {
+                    continue;
+                }
+                if (openLo && std::abs(a.x() - lo) < 1e-5 && std::abs(b.x() - lo) < 1e-5) {
+                    runOuts.push_back(Polyline::rectangle({lo - runOut, v0}, {lo, v1}));
+                }
+                if (openHi && std::abs(a.x() - hi) < 1e-5 && std::abs(b.x() - hi) < 1e-5) {
+                    runOuts.push_back(Polyline::rectangle({hi, v0}, {hi + runOut, v1}));
+                }
+            }
+        }
+    }
+    for (Polyline& rect : runOuts) {
+        cut = geom2d::unite(cut, Regions{{std::move(rect), {}}}, clip);
+    }
+    return cut;
+}
+
 std::vector<Floor> unrolledFloor(const WrappedSlot& s, double radius, double partXMin,
                                  double partXMax, double runOut, double tol,
-                                 const std::string& name) {
+                                 const std::string& name, const RotaryContourParams& p) {
     const double period = kTwoPi * radius;
     const geom2d::ClipOptions clip{tol};
+    // An open limit beyond a part's end moves the run-out out to it (DL-0103).
+    const double endLo =
+        !p.stopAtXMin && std::isfinite(p.xMin) && p.xMin < partXMin ? p.xMin : partXMin;
+    const double endHi =
+        !p.stopAtXMax && std::isfinite(p.xMax) && p.xMax > partXMax ? p.xMax : partXMax;
     const auto open = [&](std::vector<Vec2> pts) {
         for (Vec2& q : pts) {
             if (q.x() >= partXMax - 1e-3) {
-                q.x() = partXMax + runOut;
+                q.x() = endHi + runOut;
             } else if (q.x() <= partXMin + 1e-3) {
-                q.x() = partXMin - runOut;
+                q.x() = endLo - runOut;
             }
         }
         return pts;
@@ -665,6 +788,10 @@ std::vector<Floor> unrolledFloor(const WrappedSlot& s, double radius, double par
     // Hairline gaps where faces meet are closed.
     constexpr double kGap = 1e-4;
     all = geom2d::offset(geom2d::offset(all, kGap, clip), -kGap, clip);
+    all = limitedFloor(std::move(all), partXMin, partXMax, runOut, tol, p);
+    if (all.empty()) {
+        return {}; // outside the limits
+    }
     std::vector<Floor> out;
     for (Region& region : all) {
         const Vec2 q = geom2d::interiorPoint(region, tol);
@@ -692,7 +819,7 @@ Group slotGroup(const WrappedSlot& s, const std::string& name, const RotaryConto
     g.radius = cutRadius(name, s.floorRadius, p, tol);
     const double period = kTwoPi * g.radius;
     const geom2d::ClipOptions clip{tol};
-    for (const Floor& floor : unrolledFloor(s, g.radius, partXMin, partXMax, d + r, tol, name)) {
+    for (const Floor& floor : unrolledFloor(s, g.radius, partXMin, partXMax, d + r, tol, name, p)) {
         const Regions& slot = floor.area;
         if (floor.periodic && period < 2.0 * (d + r) + 10.0 * tol) {
             throw Error(ErrorCode::InvalidArgument,
@@ -1012,6 +1139,7 @@ toolpath::Toolpath rotaryContour(const std::vector<WrappedCurve>& curves,
     for (std::size_t k = 0; k < curves.size(); ++k) {
         groups.push_back(
             curveGroup(curves[k], fmt::format("curve {}", k + 1), p, d, tol, tp.warnings));
+        limitPasses(groups.back(), r, partXMin, partXMax, tol, p);
     }
     for (std::size_t k = 0; k < slots.size(); ++k) {
         groups.push_back(slotGroup(slots[k], fmt::format("slot {}", k + 1), p, d, r, partXMin,
@@ -1065,6 +1193,7 @@ toolpath::Toolpath rotaryContour(const std::vector<WrappedCurve>& curves,
                 .first;
     }
     tp.strategy = "rotary_contour";
+    detail::checkAxialStops(tp, r, p.xMin, p.xMax, p.stopAtXMin, p.stopAtXMax, 2.0 * tol);
     return tp;
 }
 

@@ -459,3 +459,84 @@ TEST_CASE("wrapped contour: entries and refusals", "[strategies][multiaxis][wrap
         CHECK_THROWS_WITH(f.run({}, {slot}), ContainsSubstring("radial depth (ae)"));
     }
 }
+
+TEST_CASE("wrapped contour between Front and Back limits (DL-0103)",
+          "[strategies][multiaxis][wrap][limits]") {
+    Fixture f;
+    const double t0 = 0.7;
+    const double r = kD / 2.0;
+    const auto edgeInside = [&](const toolpath::Toolpath& tp, double lo, double hi) {
+        REQUIRE_FALSE(tp.moves.empty());
+        for (const toolpath::Move& m : tp.moves) {
+            CHECK(m.end.x() - r >= lo - 0.01);
+            CHECK(m.end.x() + r <= hi + 0.01);
+        }
+    };
+    const auto span = [](const std::vector<Vec3>& cuts) {
+        double lo = 1e9, hi = -1e9;
+        for (const Vec3& q : cuts) {
+            lo = std::min(lo, q.x());
+            hi = std::max(hi, q.x());
+        }
+        return std::pair{lo, hi};
+    };
+    const double floor = kR - 3.0;
+    const double half = (kD / 2.0) / floor;
+    WrappedSlot slot; // the tool's width, from x 10 to 40
+    slot.faces = {{box(10.0, 40.0, t0 - half, t0 + half, floor)}};
+    slot.floorRadius = floor;
+
+    SECTION("a followed line stops with the tool's edge at stops") {
+        f.p.depth = 3.0;
+        f.p.xMin = 15.0;
+        f.p.xMax = 30.0;
+        f.p.stopAtXMin = true;
+        f.p.stopAtXMax = true;
+        const toolpath::Toolpath tp = f.run({lineAlongX(10.0, 40.0, t0, kR)});
+        edgeInside(tp, 15.0, 30.0);
+        const auto [lo, hi] = span(cutsAt(tp, kR - 3.0));
+        CHECK_THAT(lo, WithinAbs(15.0 + r, 1e-3));
+        CHECK_THAT(hi, WithinAbs(30.0 - r, 1e-3));
+    }
+    SECTION("a followed line ends with the tool's centre on an open limit") {
+        f.p.depth = 3.0;
+        f.p.xMax = 30.0;
+        const auto [lo, hi] = span(cutsAt(f.run({lineAlongX(10.0, 40.0, t0, kR)}), kR - 3.0));
+        CHECK_THAT(lo, WithinAbs(10.0, 1e-3));
+        CHECK_THAT(hi, WithinAbs(30.0, 1e-3));
+    }
+    SECTION("a slot is cut off at a stop with the tool's edge on it") {
+        f.p.xMax = 30.0;
+        f.p.stopAtXMax = true;
+        const toolpath::Toolpath tp = f.run({}, {slot});
+        edgeInside(tp, -1e9, 30.0);
+        const auto [lo, hi] = span(cutsAt(tp, floor));
+        CHECK_THAT(lo, WithinAbs(10.0 + r, 0.02));
+        CHECK_THAT(hi, WithinAbs(30.0 - r, 0.02));
+    }
+    SECTION("a slot runs out past an open limit, as at the part's end") {
+        f.p.xMax = 30.0;
+        const auto [lo, hi] = span(cutsAt(f.run({}, {slot}), floor));
+        CHECK_THAT(lo, WithinAbs(10.0 + r, 0.02));
+        CHECK(hi >= 30.0 + r - 0.02); // the whole tool past the limit
+        CHECK(hi <= 30.0 + r + 0.02);
+    }
+    SECTION("leads beside a wall keep to a stop") {
+        f.p.side = WrapSide::Right; // outside the outline
+        f.p.depth = 2.0;
+        f.p.xMax = 30.0;
+        f.p.stopAtXMax = true;
+        const toolpath::Toolpath tp = f.run({box(10.0, 40.0, t0 - 0.3, t0 + 0.3, kR)});
+        edgeInside(tp, -1e9, 30.0);
+    }
+    SECTION("open limits at the part's ends change nothing") {
+        const toolpath::Toolpath plain = f.run({}, {slot});
+        f.p.xMin = 0.0;
+        f.p.xMax = 50.0;
+        const toolpath::Toolpath same = f.run({}, {slot});
+        REQUIRE(plain.moves.size() == same.moves.size());
+        for (std::size_t k = 0; k < plain.moves.size(); ++k) {
+            CHECK(plain.moves[k].end == same.moves[k].end);
+        }
+    }
+}

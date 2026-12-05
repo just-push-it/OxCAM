@@ -13,6 +13,7 @@
 #include "ocam/strategies/Surface.hpp"
 
 #include <functional>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -44,6 +45,11 @@ struct RotaryPocketParams {
     /// Only what is there gets cut, and only within reach of it does the tool go: a neck turned
     /// below the level is no recess to clear.
     std::function<double(double)> stockRadiusAt;
+    /// The tool's edge stays inside `xMin` (`xMax`) (DL-0103). Otherwise the end is open there:
+    /// beyond the part's end everything is free, and within the part it is as the part is at the
+    /// limit, so what reaches the limit runs out past it.
+    bool stopAtXMin = false;
+    bool stopAtXMax = false;
 };
 
 /// The part's radial height map about the WCS X axis: the largest radius of its surface at
@@ -69,8 +75,8 @@ RadialMap radialMap(const geom3d::Mesh& part, double xMin, double xMax, double s
 /// stock radius down to the deepest floor (each flat-bottomed floor gets a level of its own),
 /// the region where the part lies below the level is pocketed in its own unrolled plane (arc
 /// length at the level's radius, so tool offsets are exact at the floor) and wrapped back.
-/// `xMin`, `xMax` limit the machined length. Throws Error(InvalidArgument) for a part that lies
-/// across the axis rather than around it.
+/// `xMin`, `xMax` limit the machined length (open ends, or stops: RotaryPocketParams). Throws
+/// Error(InvalidArgument) for a part that lies across the axis rather than around it.
 toolpath::Toolpath rotaryPocket(const geom3d::Mesh& part, double stockRadius, double xMin,
                                 double xMax, const RotaryPocketParams& params, const Context& ctx);
 
@@ -116,6 +122,14 @@ struct RotaryContourParams {
     CutDirection direction = CutDirection::Climb;
     /// As RotaryPocketParams: the stock's radius at each x on a turned part.
     std::function<double(double)> stockRadiusAt;
+    /// Limits along the axis (DL-0103). With a stop the tool's edge stays inside it. An open one
+    /// within the part cuts what reaches it as if the part ended there (a slot runs out past it, a
+    /// followed curve ends with the tool's centre on it); one at or beyond the part's end moves
+    /// that end's run-out of slots out to it.
+    double xMin = -std::numeric_limits<double>::infinity();
+    double xMax = std::numeric_limits<double>::infinity();
+    bool stopAtXMin = false;
+    bool stopAtXMax = false;
 };
 
 /// Follows curves and slots wrapped around a cylinder about the WCS X axis, the tool axis radial.

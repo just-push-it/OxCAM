@@ -498,6 +498,12 @@ add_test(NAME gui.workholding_axis
             --screenshot-window ${PROJECT_BINARY_DIR}/workholding_axis.png)
 set_tests_properties(gui.workholding_axis PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "workholding axis test: all ok")
+# Front and Back limits of a rotary operation on its Heights tab (DL-0103, #97).
+add_test(NAME gui.rotary_limits
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --limits-test)
+set_tests_properties(gui.rotary_limits PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "limits test: all ok")
 # A double-click on a setup shows its isometric view, as Alt+7 does (#79).
 add_test(NAME gui.setup_double_click
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows

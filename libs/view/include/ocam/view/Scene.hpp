@@ -123,6 +123,18 @@ struct SimulationScene {
     std::map<Uuid, Transform3> modelMoves;
 };
 
+/// A Front or Back limit along the rotary axis while it is edited (DL-0103): a ring about the
+/// axis, labelled.
+struct LimitRing {
+    Vec3 centre = Vec3::Zero(); ///< On the axis, project frame.
+    Vec3 axis = Vec3::UnitX();  ///< Unit, project frame.
+    double radius = 1.0;
+    std::string label;
+    bool stop =
+        false; ///< The tool's edge stops at it (drawn in the rapid colour, else the link's).
+    bool operator==(const LimitRing&) const = default;
+};
+
 /// A viewer with the scene's lights: an ambient light plus a key light from the viewer's upper
 /// left.
 occ::handle<V3d_Viewer> makeViewer(const occ::handle<Graphic3d_GraphicDriver>& driver);
@@ -147,6 +159,8 @@ public:
     void setStock(const std::optional<document::StockShape>& stock);
     /// Work coordinate system triad, or none.
     void setWcs(const std::optional<document::Frame>& wcs);
+    /// The limits along the rotary axis being edited, or none.
+    void setLimitRings(const std::vector<LimitRing>& rings);
     /// Shows exactly these toolpaths (unchanged ones are not re-displayed).
     void setToolpaths(const std::vector<ToolpathView>& paths);
     /// Shows a machine, or none. The machine library's preview uses it alone; the simulation sets
@@ -219,6 +233,8 @@ private:
     std::map<Uuid, ShownToolpath> toolpaths_;
     occ::handle<AIS_InteractiveObject> stock_;
     occ::handle<AIS_InteractiveObject> wcs_;
+    std::vector<LimitRing> limitRings_;
+    std::vector<occ::handle<AIS_InteractiveObject>> limitPrs_;
     bool simActive_ = false;
     bool modelsHidden_ = false;
     bool fixturesHidden_ = false;

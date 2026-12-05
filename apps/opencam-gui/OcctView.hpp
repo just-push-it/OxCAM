@@ -55,6 +55,8 @@ public:
 
     /// Work coordinate system triad, or none.
     void setWcs(const std::optional<document::Frame>& wcs);
+    /// The limits along the rotary axis being edited (DL-0103), or none.
+    void setLimitRings(const std::vector<view::LimitRing>& rings);
 
     using ToolpathView = view::ToolpathView;
     /// Shows exactly these toolpaths (unchanged ones are not re-displayed).

@@ -110,4 +110,34 @@ geom2d::Aabb2 containedArea(const geom2d::Aabb2& area, const geom2d::Regions& bo
 /// Douglas-Peucker simplification of a 3D polyline to `tol` (keeps both ends).
 std::vector<Vec3> simplify3d(const std::vector<Vec3>& pts, double tol);
 
+/// Refuses a toolpath about the X axis whose tool of radius `r` goes past a stop at `xMin` or
+/// `xMax` (DL-0103) by more than `slack`: a lead, ramp or link that needs more room than the
+/// limits leave.
+inline void checkAxialStops(const toolpath::Toolpath& tp, double r, double xMin, double xMax,
+                            bool stopMin, bool stopMax, double slack) {
+    const auto check = [&](const Vec3& p) {
+        if (stopMin && p.x() - r < xMin - slack) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the tool would go {:.3f} mm past the limit at X{:.3f}: its "
+                                    "leads, ramps or links need more room inside the limits",
+                                    xMin - (p.x() - r), xMin));
+        }
+        if (stopMax && p.x() + r > xMax + slack) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the tool would go {:.3f} mm past the limit at X{:.3f}: its "
+                                    "leads, ramps or links need more room inside the limits",
+                                    p.x() + r - xMax, xMax));
+        }
+    };
+    if (!stopMin && !stopMax) {
+        return;
+    }
+    if (!tp.moves.empty()) {
+        check(tp.start);
+    }
+    for (const toolpath::Move& m : tp.moves) {
+        check(m.end);
+    }
+}
+
 } // namespace ocam::strategies::detail

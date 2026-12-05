@@ -276,6 +276,12 @@ void OcctView::setWcs(const std::optional<document::Frame>& wcs) {
     requestRedraw();
 }
 
+void OcctView::setLimitRings(const std::vector<view::LimitRing>& rings) {
+    ensureViewer();
+    scene_->setLimitRings(rings);
+    requestRedraw();
+}
+
 void OcctView::setToolpaths(const std::vector<ToolpathView>& paths) {
     ensureViewer();
     scene_->setToolpaths(paths);

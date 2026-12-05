@@ -282,6 +282,20 @@ Json operationJson(const Operation& op) {
         }
         j["heights"] = std::move(heights);
     }
+    if (!op.limits.isDefault()) {
+        Json limits = Json::object();
+        for (const auto& [key, l] :
+             {std::pair<const char*, const LimitSetting*>{"front", &op.limits.front},
+              {"back", &op.limits.back}}) {
+            limits[key] = Json{{"from", std::string(toString(l->from))},
+                               {"offset", l->offset},
+                               {"end", std::string(toString(l->end))}};
+            if (l->shape) {
+                limits[key]["shape"] = shapeRefJson(*l->shape);
+            }
+        }
+        j["limits"] = std::move(limits);
+    }
     if (op.startPoint) {
         j["start_point"] = shapeRefJson(*op.startPoint);
     }
@@ -345,6 +359,26 @@ Operation operationFrom(const Json& j) {
                 if (v.contains("shape")) {
                     setting->shape = shapeRefFrom(v.at("shape"));
                 }
+            }
+        }
+    }
+    if (j.contains("limits")) {
+        // Files without them, or without one of them, have the part's ends, open (DL-0103).
+        const Json& l = j.at("limits");
+        for (const auto& [key, setting] :
+             {std::pair<const char*, LimitSetting*>{"front", &op.limits.front},
+              {"back", &op.limits.back}}) {
+            if (!l.contains(key)) {
+                continue;
+            }
+            const Json& v = l.at(key);
+            if (const auto from = parseLimitRef(v.value("from", std::string()))) {
+                setting->from = *from;
+            }
+            setting->offset = v.value("offset", 0.0);
+            setting->end = parseLimitEnd(v.value("end", std::string())).value_or(LimitEnd::Open);
+            if (v.contains("shape")) {
+                setting->shape = shapeRefFrom(v.at("shape"));
             }
         }
     }

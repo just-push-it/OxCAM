@@ -69,6 +69,29 @@ struct OperationHeightValues {
 OperationHeightValues operationHeights(const Document& doc, const Setup& setup,
                                        const Operation& op);
 
+/// The Front and Back limits of an operation along the rotary axis (DL-0103), in the setup's
+/// WCS [mm]: along WCS X on a mill (its 4th axis), along the spindle (WCS Z) on a lathe.
+struct AxialLimitValues {
+    Vec3 axis = Vec3::UnitX(); ///< The WCS axis the values are measured along.
+    /// +1: the Front is at the higher coordinate (the workholding, at the Back, below it); -1: the
+    /// other way (a workholding facing down the axis).
+    int frontSign = 1;
+    double front = 0.0;
+    double back = 0.0;
+    bool frontStops = false; ///< LimitEnd::Stop: the tool's edge stays inside.
+    bool backStops = false;
+
+    double lower() const noexcept { return frontSign > 0 ? back : front; }
+    double upper() const noexcept { return frontSign > 0 ? front : back; }
+    bool lowerStops() const noexcept { return frontSign > 0 ? backStops : frontStops; }
+    bool upperStops() const noexcept { return frontSign > 0 ? frontStops : backStops; }
+};
+
+/// Resolves the operation's Front and Back limits (operationSetup's WCS). Throws ocam::Error with
+/// a user-facing message when a reference is not available or the Front is not in front of the
+/// Back.
+AxialLimitValues operationLimits(const Document& doc, const Setup& setup, const Operation& op);
+
 /// Where a chamfer operation is meant to cut the part (DL-0014): within its width of the
 /// selected edges, from their height down by the chamfer's depth. The part comparison does not
 /// count the part material a chamfer removes there as a gouge: chamfers are seldom modelled.

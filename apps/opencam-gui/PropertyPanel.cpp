@@ -56,6 +56,7 @@
 #include <limits>
 #include <memory>
 #include <set>
+#include <tuple>
 #include <utility>
 
 namespace ocam::gui {
@@ -670,6 +671,9 @@ void PropertyPanel::showSelection(const Selection& selection) {
         emit pickPrompt(QString());
     }
     selection_ = selection;
+    // The page being built says which limits it draws (buildLimits); none until it does.
+    limitRings_.clear();
+    QTimer::singleShot(0, this, [this] { showLimitRings(); });
     const auto compact = qScopeGuard([this] { compactPage(); });
     if (!doc_) {
         setWidget(new QWidget);
@@ -3212,6 +3216,217 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
     }
 }
 
+void PropertyPanel::showLimitRings() {
+    const QWidget* tab = tabs_ ? tabs_->currentWidget() : nullptr;
+    const bool onHeights = tab && tab->objectName() == QStringLiteral("tab_heights");
+    emit limitRingsShown(onHeights ? limitRings_ : std::vector<view::LimitRing>{});
+}
+
+void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op,
+                                const Setup& setup) {
+    using document::LimitEnd;
+    using document::LimitRef;
+    using document::LimitSetting;
+    if (!document::usesAxialLimits(op.type)) {
+        return;
+    }
+    const Uuid id = op.id;
+    // Which way the Front is, and the values the settings come to.
+    std::optional<document::AxialLimitValues> values;
+    QString problem;
+    try {
+        values = document::operationLimits(*doc_, setup, op);
+    } catch (const Error& e) {
+        problem = QString::fromUtf8(e.what());
+    }
+    const bool lathe = document::machineFor(doc_->project(), setup).isLathe();
+    const QString axisName = lathe ? QStringLiteral("Z") : QStringLiteral("X");
+    QString frontWay;
+    QString backWay;
+    if (values) {
+        frontWay = (values->frontSign > 0 ? QStringLiteral("+") : QStringLiteral("−")) + axisName;
+        backWay = (values->frontSign > 0 ? QStringLiteral("−") : QStringLiteral("+")) + axisName;
+    }
+
+    auto* title = new QLabel(tr("<b>Limits along the rotary axis</b>"));
+    title->setObjectName(QStringLiteral("limitsTitle"));
+    title->setToolTip(tr("Where along the part the tool may cut. The Back is the end at the "
+                         "workholding (the chuck or faceplate), the Front the free end, towards a "
+                         "tailstock. Offsets go into the range: a positive one moves a limit "
+                         "towards the other, a negative one out past its reference."));
+    form->addRow(title);
+
+    auto label = [this](LimitRef ref) -> QString {
+        switch (ref) {
+        case LimitRef::PartFront:
+            return tr("Front of part");
+        case LimitRef::PartBack:
+            return tr("Back of part");
+        case LimitRef::StockFront:
+            return tr("Front of stock");
+        case LimitRef::StockBack:
+            return tr("Back of stock");
+        case LimitRef::Workholding:
+            return tr("Workholding face");
+        case LimitRef::Origin:
+            return tr("WCS zero");
+        case LimitRef::Picked:
+            return tr("Picked face / edge");
+        }
+        return {};
+    };
+    struct Row {
+        QString name;
+        QString key;
+        LimitSetting document::OperationLimits::*field;
+        std::vector<LimitRef> refs;
+        QString help;
+    };
+    using R = LimitRef;
+    const std::vector<Row> rows = {
+        {frontWay.isEmpty() ? tr("Front") : tr("Front (%1)").arg(frontWay),
+         QStringLiteral("front"),
+         &document::OperationLimits::front,
+         {R::PartFront, R::StockFront, R::PartBack, R::StockBack, R::Origin},
+         tr("The free end of the range, away from the workholding (towards a tailstock)")},
+        {backWay.isEmpty() ? tr("Back") : tr("Back (%1)").arg(backWay),
+         QStringLiteral("back"),
+         &document::OperationLimits::back,
+         {R::Workholding, R::PartBack, R::StockBack, R::PartFront, R::StockFront, R::Origin},
+         tr("The end of the range at the workholding (the chuck or faceplate)")},
+    };
+    for (Row row : rows) {
+        const LimitSetting current = op.limits.*row.field;
+        if (std::find(row.refs.begin(), row.refs.end(), current.from) == row.refs.end()) {
+            row.refs.push_back(current.from); // a picked face, say: shown while used
+        }
+        if (!setup.workholding && current.from != R::Workholding) {
+            std::erase(row.refs, R::Workholding);
+        }
+        auto* ref = new QComboBox;
+        for (const LimitRef r : row.refs) {
+            ref->addItem(label(r), static_cast<int>(r));
+        }
+        ref->setCurrentIndex(std::max(0, ref->findData(static_cast<int>(current.from))));
+        auto* offset = new LengthSpinBox(current.offset, unit_, -100000.0);
+        offset->setSizePolicy(QSizePolicy::Ignored, offset->sizePolicy().verticalPolicy());
+        offset->setMinimumWidth(50);
+        offset->setToolTip(tr("Into the range: positive moves the limit towards the other one, "
+                              "negative out past its reference"));
+        const QString pickId = QStringLiteral("limit_") + row.key;
+        auto* pick = new QToolButton;
+        pick->setText(tr("Pick"));
+        pick->setCheckable(true);
+        pick->setChecked(pending_ && pending_->id == pickId);
+        pick->setToolTip(tr("Measure this limit from a face or edge: the selected one, or the "
+                            "next one you pick (its centre along the axis)"));
+        auto* end = new QComboBox;
+        end->addItem(tr("Open: the tool runs out past it"), static_cast<int>(LimitEnd::Open));
+        end->addItem(tr("Stop: the tool's edge stays inside"), static_cast<int>(LimitEnd::Stop));
+        end->setItemData(0,
+                         tr("What reaches the limit is open there: the tool runs out past it, "
+                            "as at the part's ends"),
+                         Qt::ToolTipRole);
+        end->setItemData(1,
+                         tr("The tool's edge, not its centre, stops at the limit: nothing past "
+                            "it is cut, by leads, ramps or links either"),
+                         Qt::ToolTipRole);
+        end->setCurrentIndex(current.end == LimitEnd::Stop ? 1 : 0);
+        ref->setObjectName(QStringLiteral("limitFrom_") + row.key);
+        offset->setObjectName(QStringLiteral("limitOffset_") + row.key);
+        pick->setObjectName(QStringLiteral("limitPick_") + row.key);
+        end->setObjectName(QStringLiteral("limitEnd_") + row.key);
+        auto* line = new QHBoxLayout;
+        line->addWidget(ref, 3);
+        line->addWidget(offset, 2);
+        line->addWidget(pick);
+        form->addRow(row.name, line);
+        form->addRow(QString(), end);
+        if (QWidget* rowLabel = form->labelForField(line)) {
+            rowLabel->setToolTip(formatToolTip(
+                row.help + tr("\n\nThe offset goes into the range from the reference. Open: the "
+                              "tool runs out past the limit. Stop: the tool's edge stays inside "
+                              "it."),
+                row.name));
+        }
+        const auto field = row.field;
+        auto apply = [this, id, field](LimitSetting setting) {
+            commit("Change operation limits", [&](Project& pr) {
+                if (document::Operation* o = pr.findOperation(id)) {
+                    o->limits.*field = setting;
+                }
+            });
+        };
+        auto settingNow = [ref, offset, end, current] {
+            const auto from = static_cast<LimitRef>(ref->currentData().toInt());
+            return LimitSetting{from, offset->mm(),
+                                from == LimitRef::Picked ? current.shape
+                                                         : std::optional<document::ShapeRef>{},
+                                static_cast<LimitEnd>(end->currentData().toInt())};
+        };
+        connect(ref, &QComboBox::currentIndexChanged, this,
+                [apply, settingNow] { apply(settingNow()); });
+        connect(offset, &LengthSpinBox::mmChanged, this,
+                [apply, settingNow](double) { apply(settingNow()); });
+        connect(end, &QComboBox::currentIndexChanged, this,
+                [apply, settingNow] { apply(settingNow()); });
+        const QString limitName = row.key == QStringLiteral("front") ? tr("Front") : tr("Back");
+        connect(pick, &QToolButton::clicked, this, [this, pickId, limitName, offset, end, apply] {
+            const double off = offset->mm();
+            const auto how = static_cast<LimitEnd>(end->currentData().toInt());
+            withPick(pickId, std::nullopt,
+                     tr("Pick a face or edge for the %1 limit").arg(limitName),
+                     [off, how, apply](const document::ShapeRef& shape) {
+                         apply({LimitRef::Picked, off, shape, how});
+                     });
+        });
+    }
+    auto* summary = new QLabel;
+    summary->setObjectName(QStringLiteral("limitsSummary"));
+    summary->setWordWrap(true);
+    if (values) {
+        summary->setText(tr("Front at %1%2, Back at %1%3")
+                             .arg(axisName, formatLength(values->front, unit_, false),
+                                  formatLength(values->back, unit_, true)));
+    } else {
+        summary->setText(problem);
+        summary->setStyleSheet(QStringLiteral("color: #e64d40;"));
+    }
+    form->addRow(QString(), summary);
+
+    // The rings drawn in the view while the Heights tab is open.
+    limitRings_.clear();
+    if (values) {
+        const Transform3 wcsToProject = document::operationSetup(setup, op).wcs.toParent();
+        const Vec3 axis = (wcsToProject.linear() * values->axis).normalized();
+        double radius = 10.0;
+        if (const auto stock = doc_->stockShape(setup.id)) {
+            const geom3d::Aabb3 b = stock->bounds();
+            for (int i = 0; i < 8; ++i) {
+                const Vec3 c((i & 1) ? b.max.x() : b.min.x(), (i & 2) ? b.max.y() : b.min.y(),
+                             (i & 4) ? b.max.z() : b.min.z());
+                const Vec3 w = wcsToProject.inverse() * c;
+                radius = std::max(radius, (w - w.dot(values->axis) * values->axis).norm());
+            }
+        }
+        radius += 3.0;
+        for (const auto& [at, name, stops] :
+             {std::tuple{values->front, tr("Front"), values->frontStops},
+              std::tuple{values->back, tr("Back"), values->backStops}}) {
+            view::LimitRing ring;
+            ring.centre = wcsToProject * Vec3(at * values->axis);
+            ring.axis = axis;
+            ring.radius = radius;
+            ring.label = name.toStdString();
+            ring.stop = stops;
+            limitRings_.push_back(std::move(ring));
+        }
+    }
+    if (tabs_) {
+        connect(tabs_, &QTabWidget::currentChanged, this, [this] { showLimitRings(); });
+    }
+}
+
 void PropertyPanel::buildHeightProblems(QFormLayout* form, const document::Operation& op,
                                         const Setup& setup) {
     const std::string& type = op.type;
@@ -4400,6 +4615,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
         }
     }
     buildHeightProblems(heights, op, setup);
+    buildLimits(heights, op, setup);
     buildPostOptions(settings, op, setup);
 
     finishTabs();

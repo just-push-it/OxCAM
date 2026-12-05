@@ -429,3 +429,67 @@ TEST_CASE("5-axis finishing reports flutes cutting into the part", "[strategies]
     }
     CHECK(warned);
 }
+
+TEST_CASE("wrapped pocketing between Front and Back limits (DL-0103)",
+          "[strategies][multiaxis][limits]") {
+    const double R = 20.0, depth = 3.0, r = 2.0;
+    // A slot from x 10 to 30, between angles 0.3 and 1.3.
+    const geom3d::Mesh part = slottedShaft(0, 40, R, 10, 30, 0.3, 1.3, depth);
+    Harness h(tooling::makeFlatEndMill(1, 2.0 * r, 10.0, 50.0));
+    h.heights = {R + 5.0, R + 2.0, 1.0};
+    RotaryPocketParams p;
+    p.stepDown = 1.0;
+    // The tool's centre over the moves that cut below the stock.
+    const auto cutRange = [&](const toolpath::Toolpath& tp) {
+        double lo = 1e9, hi = -1e9;
+        for (const toolpath::Move& m : tp.moves) {
+            if (m.kind != MoveKind::Rapid && std::hypot(m.end.y(), m.end.z()) < R - 1e-6) {
+                lo = std::min(lo, m.end.x());
+                hi = std::max(hi, m.end.x());
+            }
+        }
+        return std::pair{lo, hi};
+    };
+
+    SECTION("stops keep the tool's edge inside them, every move") {
+        p.stopAtXMin = true;
+        p.stopAtXMax = true;
+        const toolpath::Toolpath tp = rotaryPocket(part, R, 15.0, 25.0, p, h.context());
+        REQUIRE_FALSE(tp.moves.empty());
+        for (const toolpath::Move& m : tp.moves) {
+            CHECK(m.end.x() - r >= 15.0 - 0.01);
+            CHECK(m.end.x() + r <= 25.0 + 0.01);
+        }
+        const auto [lo, hi] = cutRange(tp);
+        CHECK_THAT(lo, WithinAbs(15.0 + r, 0.05)); // the edge on the limit
+        CHECK_THAT(hi, WithinAbs(25.0 - r, 0.05));
+    }
+    SECTION("an open limit within the part: the slot runs out past it, and only the slot") {
+        const toolpath::Toolpath tp = rotaryPocket(part, R, 0.0, 20.0, p, h.context());
+        REQUIRE_FALSE(tp.moves.empty());
+        const auto [lo, hi] = cutRange(tp);
+        CHECK_THAT(lo, WithinAbs(10.0 + r, 0.05)); // the slot's own end
+        CHECK(hi > 20.0);                          // past the limit
+        CHECK(hi < 20.0 + r + 1.5);                // by its run-out
+        for (const toolpath::Move& m : tp.moves) {
+            const double rho = std::hypot(m.end.y(), m.end.z());
+            if (m.kind != MoveKind::Rapid && rho < R - 1e-6) {
+                // Still the slot's width around: the part past the limit is as it is there.
+                const double t = std::atan2(m.end.y(), m.end.z());
+                CHECK(t >= 0.3 + r / rho - 0.02 / rho);
+                CHECK(t <= 1.3 - r / rho + 0.02 / rho);
+            }
+        }
+    }
+    SECTION("open limits at the part's ends are the part as it was") {
+        const toolpath::Toolpath plain = rotaryPocket(part, R, 0.0, 40.0, p, h.context());
+        RotaryPocketParams limited = p;
+        limited.stopAtXMin = false;
+        limited.stopAtXMax = false;
+        const toolpath::Toolpath same = rotaryPocket(part, R, 0.0, 40.0, limited, h.context());
+        REQUIRE(plain.moves.size() == same.moves.size());
+        for (std::size_t k = 0; k < plain.moves.size(); ++k) {
+            CHECK(plain.moves[k].end == same.moves[k].end);
+        }
+    }
+}
