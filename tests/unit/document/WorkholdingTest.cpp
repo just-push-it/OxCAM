@@ -9,6 +9,7 @@
 #include <ocam/cad/Assembly.hpp>
 #include <ocam/cad/Datum.hpp>
 #include <ocam/cad/Features.hpp>
+#include <ocam/document/FixtureHits.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectIo.hpp>
@@ -1811,7 +1812,7 @@ TEST_CASE("turning keeps clear of the chuck", "[document][workholding][chuck]") 
     CHECK(sim.fixtureCollisionCount() == 0);
 
     // Gripped 27 mm deep the jaws cover the part's back end: roughing and finishing stop in front
-    // of them (and say so), parting off there is refused, naming the jaw.
+    // of them (and say so), parting off there is refused, naming the jaws it cuts into.
     ::ocam::test::edit(doc).modify(
         "Grip it deeper", [](Project& p) { p.setups.front().workholding->gripDepth = 27.0; });
     const Setup& deep = doc.project().setups.front();
@@ -1826,7 +1827,9 @@ TEST_CASE("turning keeps clear of the chuck", "[document][workholding][chuck]") 
             }));
         } else if (op.type == "turn_partoff") {
             CHECK_THROWS_WITH(generateToolpath(doc, deep, op, cancel, progress),
-                              ContainsSubstring("comes within") && ContainsSubstring("Jaw"));
+                              ContainsSubstring("insert touches or cuts into") &&
+                                  ContainsSubstring("'Jaw 1'") &&
+                                  !ContainsSubstring("fixture clearance"));
         }
     }
 }
@@ -2166,12 +2169,50 @@ TEST_CASE("a chuck on a 4th axis turns with A, and wrapped toolpaths keep clear 
     CHECK(near(pose->templateToWcs.linear() * Vec3::UnitZ(), Vec3::UnitX()));
     CHECK(pose->warnings.empty());
 
-    // The jaws cover the ring groove: the wrapped pocket cannot go around them, and is refused.
+    // The jaws cover the ring groove: the wrapped pocket cannot go around them. It is generated
+    // with the places where it runs into them kept (DL-0106), not refused, and is not posted.
     const Operation op = setup.operations.front();
     REQUIRE(op.type == "rotary_pocket");
-    CHECK_THROWS_WITH(generateToolpath(doc, setup, op, cancel, progress),
-                      ContainsSubstring("cannot go around it") &&
-                          ContainsSubstring("of the workholding"));
+    {
+        const toolpath::Toolpath into = generateToolpath(doc, setup, op, cancel, progress);
+        CHECK_FALSE(into.moves.empty());
+        REQUIRE_FALSE(into.fixtureHits.empty());
+        CHECK(into.hasFixtureContact());
+        for (const toolpath::FixtureHit& h : into.fixtureHits) {
+            CHECK(h.firstMove <= h.lastMove);
+            CHECK(h.lastMove < into.moves.size());
+            CHECK(h.clearance == setup.fixtureClearance);
+            CHECK((h.contact ? h.distance == 0.0 : h.distance < h.clearance));
+            // On the 4th axis: the angle A turns to, the tip on the bar's length.
+            CHECK(h.rotary == "A");
+            CHECK(h.angle >= 0.0);
+            CHECK(h.angle < 360.0);
+            CHECK(h.tip.x() > -kGripLength - 30.0);
+            CHECK(h.tip.x() < fixtures::rotary::kLength + 30.0);
+        }
+        // Said in the display unit, by the place on the axis, contacts first, with the fixes for
+        // a contact (not lowering the clearance).
+        const std::vector<std::string> said =
+            fixtureHitMessages(into.fixtureHits, LengthUnit::Inch);
+        REQUIRE_FALSE(said.empty());
+        CHECK_THAT(said.front(), ContainsSubstring("touch") && ContainsSubstring(" into '") &&
+                                     ContainsSubstring(" in") && ContainsSubstring("at A ") &&
+                                     ContainsSubstring("range along the rotary axis"));
+        CHECK_THAT(said.front(), !ContainsSubstring("lower the setup's fixture clearance") &&
+                                     !ContainsSubstring(" mm"));
+        CHECK_THAT(fixtureHitLine(into.fixtureHits.front(), LengthUnit::Millimeter),
+                   ContainsSubstring(" into '") && ContainsSubstring(" mm"));
+        // The cache keeps them: a toolpath read back has the same hits.
+        CHECK(toolpath::toolpathFromJson(toolpath::toJson(into)).fixtureHits.size() ==
+              into.fixtureHits.size());
+        // A contact is not posted: the program is refused, naming the operation.
+        const PostOutput out =
+            postSetup(doc, setupId, machineFor(doc.project(), setup), cancel, progress);
+        REQUIRE_FALSE(out.ok());
+        CHECK_THAT(out.errors.front(), ContainsSubstring("'" + op.name + "' is not posted") &&
+                                           ContainsSubstring("touch") &&
+                                           ContainsSubstring(" into '"));
+    }
 
     // A bar 60 mm longer, held by the extra: the jaw front 45 mm behind the part. The pocket
     // generates, and the simulation finds nothing of the tool on the chuck as A turns.
@@ -2184,10 +2225,39 @@ TEST_CASE("a chuck on a 4th axis turns with A, and wrapped toolpaths keep clear 
     CHECK(near(held->templateToWcs * Vec3(0, 0, kJawFront), Vec3(-60 + kGripLength, 0, 0), kMesh));
     const toolpath::Toolpath tp = generateToolpath(doc, setup, op, cancel, progress);
     CHECK_FALSE(tp.moves.empty());
+    CHECK(tp.fixtureHits.empty());
     SimulationOptions options;
     options.compare = false;
     const SetupSimulation sim = simulateSetup(doc, setupId, options, cancel, progress);
     CHECK_FALSE(sim.hasErrors());
+    {
+        // A fixture clearance wider than the way to the jaws: the same moves, the places closer
+        // than it kept, none of them a contact; it is posted, and the post says so.
+        const double clearance = setup.fixtureClearance;
+        setup = change([](Setup& s) { s.fixtureClearance = 60.0; });
+        const toolpath::Toolpath near = generateToolpath(doc, setup, op, cancel, progress);
+        CHECK(near.moves == tp.moves);
+        REQUIRE_FALSE(near.fixtureHits.empty());
+        CHECK_FALSE(near.hasFixtureContact());
+        for (const toolpath::FixtureHit& h : near.fixtureHits) {
+            CHECK_FALSE(h.contact);
+            CHECK(h.distance > 0.0);
+            CHECK(h.distance < 60.0);
+        }
+        const std::vector<std::string> said =
+            fixtureHitMessages(near.fixtureHits, LengthUnit::Inch);
+        REQUIRE(said.size() == 1);
+        CHECK_THAT(said.front(), ContainsSubstring(" within ") &&
+                                     ContainsSubstring("fixture clearance is 2.362 in") &&
+                                     ContainsSubstring("lower the setup's fixture clearance"));
+        const PostOutput out =
+            postSetup(doc, setupId, machineFor(doc.project(), setup), cancel, progress);
+        REQUIRE(out.ok());
+        CHECK(std::any_of(out.warnings.begin(), out.warnings.end(), [&](const std::string& w) {
+            return w.find(op.name + ": ") == 0 && w.find("fixture clearance") != std::string::npos;
+        }));
+        setup = change([clearance](Setup& s) { s.fixtureClearance = clearance; });
+    }
     CHECK(sim.fixtureCollisionCount() == 0);
 
     // The bar 2 mm off the A axis: the chuck does not turn it about its own axis, and says so.

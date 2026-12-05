@@ -12,6 +12,7 @@
 #include <ocam/document/ModelPlacement.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/strategies/Common.hpp>
+#include <ocam/toolpath/Toolpath.hpp>
 
 #include <QPointer>
 #include <QScrollArea>
@@ -74,6 +75,9 @@ public:
     struct ToolpathIssues {
         QString error;
         QStringList warnings;
+        /// Where the toolpath reaches the fixtures or workholding (DL-0106), in the setup's WCS:
+        /// listed with links that take the simulation there (fixtureHitRequested).
+        std::vector<toolpath::FixtureHit> fixtureHits;
     };
     using ToolpathIssuesFn = std::function<ToolpathIssues(const Uuid&)>;
     void setToolpathIssuesProvider(ToolpathIssuesFn fn) { toolpathIssues_ = std::move(fn); }
@@ -119,6 +123,9 @@ signals:
     void placeOnMachineRequested(const ocam::Uuid& setupId);
     /// Choose this setup's post and set its options (PostProcessDialog, without posting).
     void postSettingsRequested(const ocam::Uuid& setupId);
+    /// A fixture hit of the operation's toolpath was clicked in its page's box: show the
+    /// simulation at it (index into the toolpath's fixtureHits).
+    void fixtureHitRequested(const ocam::Uuid& operationId, int index);
     /// Set up this setup's turret in its own window (TurretWindow): its stations' blocks and
     /// tools beside the turret preview, `station` chosen.
     void turretWindowRequested(const ocam::Uuid& setupId, int station);

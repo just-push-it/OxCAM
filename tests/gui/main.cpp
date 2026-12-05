@@ -100,6 +100,9 @@
 //                                   front-right and a front-left machine (#80)
 //   --workholding-axis-test         with --smoke-test of the rotary project, --select-setup and
 //                                   --workholding-folder: a chuck facing WCS +X on the 4th axis
+//   --fixture-hits-test             as --workholding-axis-test, then the wrapped pocket into the
+//                                   chuck: its toolpath kept with its places (an error in the
+//                                   tree, links in its page), a link shows the simulation there
 //   --operation-orientation-test    with --smoke-test of the 3+2 plate project: Z ⟂ face turns the
 //                                   first operation's tool axis only (its origin stays at the WCS
 //                                   origin), a typed Tilt turns it, Reset orientation clears it
@@ -1462,6 +1465,76 @@ int workholdingAxisTestRun(ocam::gui::MainWindow& window, const QString& png) {
     return failed == 0 ? 0 : 6;
 }
 
+/// A wrapped pocket that runs into the chuck (DL-0106), on the rotary project: the chuck put on
+/// its 4th axis as --workholding-axis-test does, so its jaws cover the ring groove. The pocket's
+/// toolpath is generated and kept, the operation shows as an error in the tree, its page's box
+/// lists the places with links, and a link shows the simulation at its place. Saves the window
+/// to `png` if given. The exit code of the test.
+int fixtureHitsTestRun(ocam::gui::MainWindow& window, const QString& png) {
+    namespace doc = ocam::document;
+    if (workholdingAxisTestRun(window, QString()) != 0) {
+        return 3;
+    }
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "WRONG");
+        failed += ok ? 0 : 1;
+    };
+    MainWindowProbe probe(window);
+    QElapsedTimer timer;
+    timer.start();
+    while ((probe.toolpathsBusy() ||
+            !probe.toolpath(probe.document()->project().setups.front().operations.front().id)) &&
+           timer.elapsed() < 240000) {
+        waitFor(50);
+    }
+    const doc::Operation& op = probe.document()->project().setups.front().operations.front();
+    const auto path = probe.toolpath(op.id);
+    expect(path && !path->moves.empty() && !path->fixtureHits.empty() && path->hasFixtureContact(),
+           "the pocket generated, its contacts with the chuck kept");
+    if (!path || path->fixtureHits.empty()) {
+        return 4;
+    }
+    std::printf("fixture hits: %zu\n", path->fixtureHits.size());
+    expect(probe.operationState(op.id) ==
+               static_cast<int>(ocam::gui::ProjectTree::OperationState::Error),
+           "an error in the project tree");
+    probe.selectOperation(0);
+    waitFor(300);
+    auto* box = window.findChild<QLabel*>(QStringLiteral("toolpathIssues"));
+    const QString text = box ? box->text() : QString();
+    std::printf("issues box: %s\n", text.toUtf8().constData());
+    expect(box && box->isVisible() && box->property("severity").toString() == "error" &&
+               text.contains(QStringLiteral("touch")) && text.contains(QStringLiteral(" into '")) &&
+               text.contains(QStringLiteral("href=\"hit:0\"")),
+           "the page's box lists the places, as an error");
+    if (!box) {
+        return 5;
+    }
+    // The last place listed: the simulation shows the operation at its first move's end.
+    const int index = static_cast<int>(std::min<std::size_t>(path->fixtureHits.size(), 20)) - 1;
+    auto* sim = probe.simulationPanel();
+    SimulationPanelProbe(*sim).setResolutionMm(1.0);
+    emit box->linkActivated(QStringLiteral("hit:%1").arg(index)); // as a click on it does
+    timer.restart();
+    waitFor(200);
+    while ((probe.simulationBusy() || !SimulationPanelProbe(*sim).hasSimulation()) &&
+           timer.elapsed() < 300000) {
+        waitFor(50);
+    }
+    waitFor(300);
+    const std::size_t move =
+        ocam::toolpath::expandCycles(*path).fixtureHits[static_cast<std::size_t>(index)].firstMove;
+    const auto [shownOp, shownMove] = SimulationPanelProbe(*sim).position();
+    std::printf("simulation at %d:%zu, the place at 0:%zu\n", shownOp, shownMove, move + 1);
+    expect(shownOp == 0 && shownMove == move + 1, "the link shows the simulation at the place");
+    if (!png.isEmpty()) {
+        window.grab().save(png);
+    }
+    std::printf("fixture hits test: %s\n", failed == 0 ? "all ok" : "WRONG");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
 /// An operation's orientation is a rotation of the setup's WCS only (#90, DL-0105), on the 3+2
 /// plate project: Z ⟂ face on the plate's front face turns the first operation's tool axis to it
 /// and leaves its origin at the WCS origin, the Tilt shows 90°, a typed Tilt turns it, and Reset
@@ -2844,6 +2917,15 @@ int main(int argc, char** argv) {
                        "face it along WCS +X (a 4th axis's faceplate) and check its pose; with "
                        "--screenshot-window, save the dialog."));
     parser.addOption(workholdingAxisTest);
+    const QCommandLineOption fixtureHitsTest(
+        QStringLiteral("fixture-hits-test"),
+        QStringLiteral("With --smoke-test of the rotary project, --select-setup and "
+                       "--workholding-folder holding chuck.ocamhold: put the chuck on the 4th "
+                       "axis over the pocket, check the pocket's toolpath keeps its places on "
+                       "the chuck (an error in the tree, links in its page) and that a link shows "
+                       "the simulation there (DL-0106); with --screenshot-window, save the "
+                       "window."));
+    parser.addOption(fixtureHitsTest);
     const QCommandLineOption keepWorkholdingTest(
         QStringLiteral("keep-workholding-test"),
         QStringLiteral(
@@ -5152,6 +5234,11 @@ int main(int argc, char** argv) {
                     if (parser.isSet(keepWorkholdingTest)) {
                         QApplication::exit(
                             keepWorkholdingTestRun(window, parser.value(keepWorkholdingTest)));
+                        return;
+                    }
+                    if (parser.isSet(fixtureHitsTest)) {
+                        QApplication::exit(
+                            fixtureHitsTestRun(window, parser.value(screenshotWindow)));
                         return;
                     }
                     if (parser.isSet(pageWidthTest)) {

@@ -17,6 +17,7 @@
 
 #include <ocam/cad/Features.hpp>
 #include <ocam/document/Commands.hpp>
+#include <ocam/document/FixtureHits.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/HoleSelection.hpp>
 #include <ocam/document/LatheMachine.hpp>
@@ -4517,8 +4518,18 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     issuesBox_ = new QLabel;
     issuesBox_->setObjectName(QStringLiteral("toolpathIssues"));
     issuesBox_->setWordWrap(true);
-    issuesBox_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    issuesBox_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse);
     issuesBox_->setTextFormat(Qt::RichText);
+    connect(issuesBox_, &QLabel::linkActivated, this, [this](const QString& link) {
+        // "hit:<index>": a fixture hit, shown in the simulation.
+        if (link.startsWith(QStringLiteral("hit:"))) {
+            bool ok = false;
+            const int index = link.mid(4).toInt(&ok);
+            if (ok) {
+                emit fixtureHitRequested(issuesOperation_, index);
+            }
+        }
+    });
     pageLayout_->insertWidget(1, issuesBox_);
     issuesOperation_ = op.id;
     refreshToolpathIssues();
@@ -4813,7 +4824,9 @@ void PropertyPanel::refreshToolpathIssues() {
     const ToolpathIssues issues =
         toolpathIssues_ ? toolpathIssues_(issuesOperation_) : ToolpathIssues{};
     const bool error = !issues.error.isEmpty();
-    if (!error && issues.warnings.isEmpty()) {
+    const bool contact = std::any_of(issues.fixtureHits.begin(), issues.fixtureHits.end(),
+                                     [](const toolpath::FixtureHit& h) { return h.contact; });
+    if (!error && issues.warnings.isEmpty() && issues.fixtureHits.empty()) {
         issuesBox_->hide();
         return;
     }
@@ -4822,22 +4835,54 @@ void PropertyPanel::refreshToolpathIssues() {
         text = QStringLiteral("<b>%1</b><br>%2")
                    .arg(tr("No toolpath").toHtmlEscaped(), issues.error.toHtmlEscaped());
     } else {
-        text = QStringLiteral("<b>%1</b>")
-                   .arg(tr("%n warning(s)", nullptr, static_cast<int>(issues.warnings.size()))
-                            .toHtmlEscaped());
-        for (const QString& w : issues.warnings) {
-            text += QStringLiteral("<br>• ") + w.toHtmlEscaped();
+        if (!issues.fixtureHits.empty()) {
+            // Where it reaches the fixtures or workholding (DL-0106): what to do about it, then
+            // each place, a link that takes the simulation there.
+            text += QStringLiteral("<b>%1</b>")
+                        .arg((contact ? tr("Runs into the workholding: not posted")
+                                      : tr("Closer to the workholding than its clearance"))
+                                 .toHtmlEscaped());
+            for (const std::string& m : document::fixtureHitMessages(issues.fixtureHits, unit_)) {
+                text += QStringLiteral("<br>") + QString::fromStdString(m).toHtmlEscaped();
+            }
+            constexpr std::size_t kListed = 20;
+            const std::size_t n = issues.fixtureHits.size();
+            for (std::size_t i = 0; i < std::min(n, kListed); ++i) {
+                text += QStringLiteral("<br>• <a href=\"hit:%1\">%2</a>")
+                            .arg(i)
+                            .arg(QString::fromStdString(
+                                     document::fixtureHitLine(issues.fixtureHits[i], unit_))
+                                     .toHtmlEscaped());
+            }
+            if (n > kListed) {
+                text += QStringLiteral("<br>") +
+                        tr("and %n more", nullptr, static_cast<int>(n - kListed)).toHtmlEscaped();
+            }
+            text += QStringLiteral("<br><i>%1</i>")
+                        .arg(tr("Click a place to see it in the simulation.").toHtmlEscaped());
+        }
+        if (!issues.warnings.isEmpty()) {
+            if (!text.isEmpty()) {
+                text += QStringLiteral("<br><br>");
+            }
+            text += QStringLiteral("<b>%1</b>")
+                        .arg(tr("%n warning(s)", nullptr, static_cast<int>(issues.warnings.size()))
+                                 .toHtmlEscaped());
+            for (const QString& w : issues.warnings) {
+                text += QStringLiteral("<br>• ") + w.toHtmlEscaped();
+            }
         }
     }
     issuesBox_->setText(text);
     issuesBox_->setProperty("severity",
-                            error ? QStringLiteral("error") : QStringLiteral("warning"));
+                            error || contact ? QStringLiteral("error") : QStringLiteral("warning"));
     // Light and dark themes alike: a tinted box with a strong border, text in the theme's colour.
     issuesBox_->setStyleSheet(
-        error ? QStringLiteral("QLabel { background: rgba(215, 60, 50, 40); border: 1px solid "
-                               "rgb(215, 60, 50); border-radius: 4px; padding: 6px; }")
-              : QStringLiteral("QLabel { background: rgba(240, 170, 40, 45); border: 1px solid "
-                               "rgb(225, 150, 20); border-radius: 4px; padding: 6px; }"));
+        error || contact
+            ? QStringLiteral("QLabel { background: rgba(215, 60, 50, 40); border: 1px solid "
+                             "rgb(215, 60, 50); border-radius: 4px; padding: 6px; }")
+            : QStringLiteral("QLabel { background: rgba(240, 170, 40, 45); border: 1px solid "
+                             "rgb(225, 150, 20); border-radius: 4px; padding: 6px; }"));
     issuesBox_->show();
 }
 

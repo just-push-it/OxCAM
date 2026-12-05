@@ -28,6 +28,16 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- A multi-axis or wrapped (4th-axis) toolpath that comes too close to the workholding or fixtures
+  is generated and shown instead of refused. The operation shows a warning where it is only closer
+  than the setup's fixture clearance, and an error where it touches or cuts into them; its page
+  lists the places, each a link that shows the simulation there, and the 3D view marks them on the
+  toolpath. A toolpath that touches the workholding is not posted; one that is only closer than
+  the clearance is posted with a warning. `oxcam-cli generate` and the MCP tools report the places
+  too
+- The messages about the tool near the workholding use the project's unit and say where as the
+  machine does (the A angle and X along the 4th axis, Z and diameter on a lathe), how many places,
+  whether it is closer than the clearance or touches, and only the fixes that apply
 - A machine can say which side its isometric view looks from: **Isometric from** (Front right or
   Front left) in the Machine Library, under how it stands. **Alt+7**, **Alt+8** (the opposite
   corner), the view on switching to a setup on that machine, double-clicking a setup and the
