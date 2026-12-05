@@ -14,6 +14,7 @@
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/Simulate.hpp>
+#include <ocam/document/Wcs.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Sha256.hpp>
@@ -1924,6 +1925,8 @@ TEST_CASE("a chuck on a mill grips the stock where it is held", "[document][work
             s.wcs.origin = Vec3::Zero();
             s.wcs.zAxis = -Vec3::UnitZ();
             s.wcs.xAxis = Vec3::UnitX();
+            // A mill's workholding stands along the stock's axes (DL-0103); a lathe has none.
+            s.stockAxes = StockAxes{Vec3::UnitX(), -Vec3::UnitZ(), std::nullopt};
             s.stock = Stock{};
             s.stock.kind = StockKind::Model;
             s.stock.model = stockId;
@@ -2022,6 +2025,122 @@ TEST_CASE("a workholding's up along any WCS axis: the holding frame and the pose
     placement.up = Vec3(1, 1, 0).normalized();
     CHECK_THROWS_WITH(poseWorkholding(w, placement, alongX),
                       ContainsSubstring("must lie along a WCS axis"));
+}
+
+TEST_CASE("the WCS turns without moving the stock, the chuck or the placement",
+          "[document][workholding][chuck][wcs][tree]") {
+    CancelToken cancel;
+    NullProgress progress;
+    // DL-0103. The rotary shaft's bar along X in a chuck facing +X, 60 mm longer at its held end
+    // only, mounted on the machine by the middle of the stock's -X end.
+    Document doc = Document::open(kFixtures / "rotary_project.ocam");
+    const Uuid setupId = doc.project().setups.front().id;
+    const WorkholdingPackage chuck = fixture("chuck.ocamhold");
+    doc.useWorkholding(chuck, importWorkholdingBodies(chuck, cancel, progress), setupId);
+    const auto setup = [&]() -> const Setup& {
+        return *doc.project().findSetup(setupId);
+    };
+    const auto change = [&](const std::function<void(Setup&)>& edit) {
+        ::ocam::test::edit(doc).modify("Change it",
+                                       [&](Project& p) { edit(*p.findSetup(setupId)); });
+    };
+    const machine::Machine& machine = machineFor(doc.project(), setup());
+    change([&](Setup& s) {
+        s.workholding->up = Vec3::UnitX();
+        s.stock.length = fixtures::rotary::kLength + 60.0;
+        s.stock.position[0].offset -= 30.0;
+        SetupPlacement placement = placementOf(s, machine);
+        placement.mountPoint = MountPoint::StockBox;
+        placement.mountBox = {0, 1, 1};
+        placement.rotation = Vec3(0.0, 0.0, 180.0);
+        s.placement = placement;
+        WcsOrigin origin;
+        origin.from = OriginFrom::StockBox;
+        origin.box = {0, 1, 2};
+        origin.offset = Vec3(2.0, 0.0, 0.0);
+        s.originFrom = origin;
+    });
+    // A mill setup read from a file of an earlier version: the stock along the WCS it had.
+    REQUIRE(setup().stockAxes);
+    CHECK(near(setup().stockAxes->x, Vec3::UnitX()));
+    CHECK(near(setup().stockAxes->z, Vec3::UnitZ()));
+
+    struct Work {
+        StockShape stock;
+        std::vector<Transform3> parts; // project frame
+        Transform3 onMachine;          // project -> machine
+        Vec3 origin;
+    };
+    const auto work = [&] {
+        Work out;
+        out.stock = *doc.stockShape(setupId);
+        const WorkholdingPose pose = *setupWorkholdingPose(doc, setup());
+        for (const PosedPart& part : pose.parts) {
+            out.parts.push_back(setup().wcs.toParent() * part.toWcs);
+        }
+        const Setup placed = withPlacedWorkholding(doc, setup());
+        out.onMachine = projectOnMachine(placed, *placed.placement);
+        out.origin = setup().wcs.origin;
+        return out;
+    };
+    const auto same = [](const Work& a, const Work& b) {
+        if (!(a.stock == b.stock) || a.parts.size() != b.parts.size() ||
+            !a.onMachine.isApprox(b.onMachine, 1e-9) || !near(a.origin, b.origin, 1e-9)) {
+            return false;
+        }
+        for (std::size_t i = 0; i < a.parts.size(); ++i) {
+            if (!a.parts[i].isApprox(b.parts[i], 1e-9)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const Work before = work();
+    REQUIRE_FALSE(before.parts.empty());
+
+    // X flipped (the setup page's Flip): the WCS points the other way, and nothing has moved. Its
+    // origin is the same point of the stock, named again along the new axes.
+    const Frame wcs = setup().wcs.normalized();
+    WcsOrientation flipped;
+    flipped.mode = OrientationMode::XZ;
+    flipped.first = AxisPick{"the bar", std::nullopt, wcs.xAxis, true};
+    flipped.z = AxisPick{"up", std::nullopt, wcs.zAxis, false};
+    change([&](Setup& s) { setOrientation(s, flipped); });
+    CHECK(near(setup().wcs.normalized().xAxis, -wcs.xAxis));
+    CHECK(near(setup().wcs.normalized().yAxis(), -wcs.yAxis()));
+    CHECK(near(setup().wcs.normalized().zAxis, wcs.zAxis));
+    CHECK(same(work(), before));
+    CHECK(setup().originFrom->box == std::array<int, 3>{2, 1, 2});
+    CHECK(near(setup().originFrom->offset, Vec3(-2.0, 0.0, 0.0)));
+    CHECK(near(setup().stockAxes->x, Vec3::UnitX()));
+
+    // Z along the bar and X up: a quarter turn, and still nothing has moved.
+    WcsOrientation tilted;
+    tilted.mode = OrientationMode::XZ;
+    tilted.first = AxisPick{"up", std::nullopt, wcs.zAxis, false};
+    tilted.z = AxisPick{"the bar", std::nullopt, wcs.xAxis, false};
+    change([&](Setup& s) { setOrientation(s, tilted); });
+    CHECK(near(setup().wcs.normalized().zAxis, wcs.xAxis));
+    CHECK(same(work(), before));
+
+    // It is saved and read with its stock axes.
+    const Project back = projectFromJson(toJson(doc.project()));
+    CHECK(back.findSetup(setupId)->stockAxes == setup().stockAxes);
+
+    // The stock turned end for end on the part: the chuck goes with it (the extra 60 mm and the
+    // jaws are at the part's other end), and both stay as they were on the machine: the placement
+    // turns the part back in them.
+    const Mat3 stockOnMachine = before.onMachine.linear() * stockAxesOf(setup());
+    change([](Setup& s) { s.stockAxes = StockAxes{-Vec3::UnitX(), Vec3::UnitZ(), std::nullopt}; });
+    const Work turned = work();
+    CHECK_FALSE(turned.stock == before.stock);
+    CHECK_THAT(turned.stock.axis.x(), WithinAbs(-1.0, 1e-12));
+    CHECK_THAT(turned.stock.base.x(), WithinAbs(fixtures::rotary::kLength + 60.0, 1e-9));
+    CHECK((turned.onMachine.linear() * stockAxesOf(setup())).isApprox(stockOnMachine, 1e-9));
+    CHECK((turned.onMachine.linear() * turned.parts.front().linear())
+              .isApprox(before.onMachine.linear() * before.parts.front().linear(), 1e-9));
+    // The WCS was set by picks on the part: it stays on the part.
+    CHECK(near(setup().wcs.normalized().zAxis, wcs.xAxis));
 }
 
 TEST_CASE("a chuck on a 4th axis turns with A, and wrapped toolpaths keep clear of it",

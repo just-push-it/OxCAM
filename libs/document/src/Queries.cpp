@@ -707,6 +707,12 @@ Json setupGet(const Document& doc, const Json& args) {
              {"x_axis", vec(s.wcs.xAxis)},
              {"y_axis", vec(s.wcs.yAxis())},
              {"z_axis", vec(s.wcs.zAxis)}}}};
+    if (s.stockAxes) {
+        // What the stock, the workholding and the placement's box points lie along (DL-0103).
+        j["stock_axes"] = {{"x_axis", vec(s.stockAxes->x)},
+                           {"y_axis", vec(s.stockAxes->y())},
+                           {"z_axis", vec(s.stockAxes->z)}};
+    }
     if (s.modelId) {
         if (const ModelEntry* m = p.findModel(*s.modelId)) {
             j["part"] = modelRefName(p, *m);

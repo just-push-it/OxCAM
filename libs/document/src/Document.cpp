@@ -87,6 +87,7 @@ Document::Document(Project project)
     : project_(std::move(project)), toolpathCache_(std::make_shared<ToolpathCache>()),
       meshPoints_(std::make_shared<MeshPoints>()) {
     keepLinkedWorkholdings(project_);
+    keepStockAxes(project_);
 }
 
 Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
@@ -144,6 +145,8 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
         } catch (const Error&) {
         }
     }
+    // Files of earlier versions: the stock stays along the WCS axes it was saved with (DL-0103).
+    keepStockAxes(doc.project_);
     doc.path_ = path;
     doc.stampFile(bytes);
     progress.report(1.0, "Done");
@@ -252,6 +255,7 @@ void Document::modify(const std::string& label, const std::function<void(Project
     Project next = project_;
     change(next);
     keepLinkedWorkholdings(next, &project_);
+    keepStockAxes(next, &project_);
     keepWcsOrigins(next);
     if (next == project_) {
         return;
@@ -769,7 +773,8 @@ Uuid Document::addSetup(const std::optional<Uuid>& modelId) {
         const geom3d::Aabb3 b = stock->bounds();
         setup.wcs.origin = Vec3(b.min.x(), b.min.y(), b.max.z());
     }
-    // The part's own axes, the origin at the stock box's top front left corner (kept there).
+    // The stock along the part's own axes, the WCS along the stock (DL-0103), its origin at the
+    // stock box's top front left corner (kept there).
     setup.orientation = WcsOrientation{};
     setup.originFrom = WcsOrigin{};
     setup.originFrom->box = {0, 0, 2};

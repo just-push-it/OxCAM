@@ -186,8 +186,9 @@ private:
     PickedShapesFn pickedShapes_;
     ViewPicksFn viewPicks_;
     /// A face, edge or vertex being picked for a setup's WCS (on the part, a fixture model or the
-    /// workholding): an axis of its part orientation or its origin.
-    enum class WcsTarget { FirstAxis, ZAxis, Origin };
+    /// workholding): one of its axes or its origin; or for one of its stock's axes (DL-0103; on
+    /// the part or a fixture model).
+    enum class WcsTarget { FirstAxis, ZAxis, Origin, StockFirstAxis, StockZAxis };
     struct WcsPick {
         Uuid setup;
         WcsTarget target = WcsTarget::Origin;
@@ -258,6 +259,8 @@ private:
     std::optional<document::Stock> fixedStock(const Uuid& setupId, document::StockKind kind) const;
     /// The stock rows of the setup page (DL-0038): shape, size and the fields they use.
     void buildStock(QFormLayout* form, const document::Setup& setup);
+    /// The stock's axes on the part (DL-0103): the part's own or from picks. Mill setups.
+    void buildStockAxes(QFormLayout* form, const document::Setup& setup);
     using StockEdit =
         std::function<void(const std::string& label, std::function<void(document::Stock&)>)>;
     /// The position rows of box, cylinder and tube stock (DL-0038): per WCS axis the position

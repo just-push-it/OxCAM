@@ -180,13 +180,12 @@ Setup withPlacedWorkholding(const Document& doc, const Setup& setup) {
                 fmt::format("the setup sits on the machine by its workholding: {}", e.what()));
         }
     } else {
-        WcsOrigin box;
-        box.from = p.mountPoint == MountPoint::StockBox  ? OriginFrom::StockBox
-                   : p.mountPoint == MountPoint::PartBox ? OriginFrom::PartBox
-                                                         : OriginFrom::FixtureBox;
-        box.box = p.mountBox;
+        const OriginFrom from = p.mountPoint == MountPoint::StockBox  ? OriginFrom::StockBox
+                                : p.mountPoint == MountPoint::PartBox ? OriginFrom::PartBox
+                                                                      : OriginFrom::FixtureBox;
         try {
-            p.workPoint = originReference(doc, setup, box);
+            // Along the stock's axes (DL-0103): the WCS turns without moving the work.
+            p.workPoint = workBoxPoint(doc, setup, from, p.mountBox, stockAxesOf(setup));
         } catch (const Error& e) {
             throw userError(fmt::format("the setup's mounting point on the machine: {}", e.what()));
         }
@@ -235,7 +234,8 @@ SetupPlacement movedPlacement(const SetupPlacement& placement, const Transform3&
 }
 
 Vec3 workUp(const Document& doc, const Setup& setup) {
-    Vec3 up = Vec3::UnitZ();
+    // Without a workholding: the stock's Z (DL-0103).
+    Vec3 up = setup.wcs.toParent().linear().transpose() * stockAxesOf(setup).col(2);
     try {
         const WorkholdingTemplate* t =
             setup.workholding ? doc.project().findWorkholding(setup.workholding->templateId)
@@ -246,7 +246,7 @@ Vec3 workUp(const Document& doc, const Setup& setup) {
             }
         }
     } catch (const Error&) {
-        // The WCS Z.
+        // The stock's Z.
     }
     return (setup.wcs.toParent().linear() * up).normalized();
 }

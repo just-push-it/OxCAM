@@ -1578,8 +1578,8 @@ int main(int argc, char** argv) {
             };
             // Across the part: the tool along the WCS's +X.
             document::ToolOrientation fromX;
-            fromX.frame.zAxis = Vec3::UnitX();
-            fromX.frame.xAxis = Vec3::UnitY();
+            fromX.zAxis = Vec3::UnitX();
+            fromX.xAxis = Vec3::UnitY();
             const Json live{{"live_tool", true}};
             op("Face", "turn_face", turn, Json::object());
             op("Rough", "turn_rough", turn, Json::object(), {}, stepDown(1.5));
@@ -1673,9 +1673,7 @@ int main(int argc, char** argv) {
                 s.operations.push_back(o);
             };
             // The flat: from outside along the WCS's +X, its top the flat (WCS z 0 is the front).
-            const document::ToolOrientation flatPose{
-                document::Frame{Vec3(kFlatX, 0.0, -kLength / 2.0), Vec3::UnitY(), Vec3::UnitX()},
-                0};
+            const document::ToolOrientation flatPose{Vec3::UnitY(), Vec3::UnitX(), 0};
             const Json liveHole{{"live_tool", true}};
             const Json liveDrill{{"live_tool", true}, {"depth_mode", "tip"}};
             op("Face", "turn_face", turn, Json::object());
@@ -2356,10 +2354,8 @@ int main(int argc, char** argv) {
                             {"rest_resolution", 0.5}}, // the automatic one doubled its time
                        stepDown(2.0));
                 const double a = 20.0 * std::numbers::pi / 180.0;
-                tilted.orientation =
-                    document::ToolOrientation{document::Frame{Vec3::Zero(), Vec3::UnitX(),
-                                                              Vec3(0.0, -std::sin(a), std::cos(a))},
-                                              0};
+                tilted.orientation = document::ToolOrientation{
+                    Vec3::UnitX(), Vec3(0.0, -std::sin(a), std::cos(a)), 0};
                 std::vector<document::ShapeRef> taper = cone;
                 taper.push_back(*floor);
                 op("Swarf taper", "swarf5x", side, taper,
@@ -2414,20 +2410,17 @@ int main(int argc, char** argv) {
                 o.orientation = orientation;
                 s.operations.push_back(o);
             };
-            // Frames in the WCS (origin at the plate's top centre): each face's centre.
-            auto at = [](const Vec3& origin, const Vec3& z, const Vec3& x, int workOffset = 0) {
-                return document::ToolOrientation{document::Frame{origin, x, z}, workOffset};
+            // The WCS (at the plate's top centre) turned to each face.
+            auto at = [](const Vec3& z, const Vec3& x, int workOffset = 0) {
+                return document::ToolOrientation{x, z, workOffset};
             };
-            const double mid = -kSize / 2;
-            const auto front = at({0, -kThickness / 2, mid}, -Vec3::UnitY(), Vec3::UnitX());
+            const auto front = at(-Vec3::UnitY(), Vec3::UnitX());
             op("Face top", "facing", mill, std::nullopt);
             op("Face front", "facing", mill, front);
             op("Drill front", "drill", drill, front);
-            op("Face right", "facing", mill, at({kSize / 2, 0, mid}, Vec3::UnitX(), Vec3::UnitY()));
-            op("Face back", "facing", mill,
-               at({0, kThickness / 2, mid}, Vec3::UnitY(), -Vec3::UnitX(), 2));
-            op("Face left", "facing", mill,
-               at({-kSize / 2, 0, mid}, -Vec3::UnitX(), -Vec3::UnitY()));
+            op("Face right", "facing", mill, at(Vec3::UnitX(), Vec3::UnitY()));
+            op("Face back", "facing", mill, at(Vec3::UnitY(), -Vec3::UnitX(), 2));
+            op("Face left", "facing", mill, at(-Vec3::UnitX(), -Vec3::UnitY()));
             p.tools.tools = {mill, drill};
         });
         saveFixture(faces, out / "plate32_project.ocam");

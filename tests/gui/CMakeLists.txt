@@ -256,8 +256,15 @@ add_test(NAME gui.contour_post_smoothing
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 3
             --expect-params postOption_smoothness@settings,postOption_cornerRounding@settings)
+# The tap's feed on its Cutting tab (#87): the value the posted G84's F is, with its pitch and
+# spindle speed, and again at a new spindle speed.
+add_test(NAME gui.hole_tap_feed
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 1
+            --tapping-feed-test)
 set_tests_properties(gui.hole_drill_tabs gui.hole_drill_bottom_from_top gui.hole_tap_peck
-    gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui TIMEOUT 300)
+    gui.hole_tap_feed gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui
+    TIMEOUT 300)
 # An operation's right-click menu > Show Toolpath Data: its moves, one row each, as the
 # toolpath holds them, each with a kind of move it must list: milling arcs, a turning finish,
 # a canned cycle (one row), a live tool's axis, then one that is refused, and a long toolpath.
@@ -472,6 +479,13 @@ add_test(NAME gui.machine_orientation_view
             --orientation-test
             --screenshot-window ${PROJECT_BINARY_DIR}/machine_orientation_view.png)
 set_tests_properties(gui.machine_orientation_view PROPERTIES LABELS gui TIMEOUT 300)
+# An operation's orientation turns the setup's WCS only (#90, DL-0105): a face pick leaves the
+# origin, a typed Tilt turns it, Reset orientation clears it.
+add_test(NAME gui.operation_orientation
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/plate32_project.ocam --operation-orientation-test)
+set_tests_properties(gui.operation_orientation PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "operation orientation test: all ok")
 # Jaw sets on the chuck's master jaws and soft jaws bored to fit (DL-0069).
 add_test(NAME gui.jaws_setup
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
@@ -515,6 +529,13 @@ add_test(NAME gui.setup_double_click
             --setup-double-click-test)
 set_tests_properties(gui.setup_double_click PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "setup double-click test: all ok")
+# Tools are listed by number, then name, in the project tree and the tool library window (#86).
+add_test(NAME gui.tool_order
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool_order
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
+            --tool-order-test)
+set_tests_properties(gui.tool_order PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "tool order test: all ok")
 # A setup keeping its source's vise (DL-0101), then on a 4th axis's faceplate.
 add_test(NAME gui.keep_workholding
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:oxcam-gui-test>
@@ -881,13 +902,15 @@ add_test(NAME gui.wcs_pick
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
             --wcs-pick-test --screenshot-window ${PROJECT_BINARY_DIR}/wcs_pick.png)
 set_tests_properties(gui.wcs_pick PROPERTIES LABELS gui TIMEOUT 120)
-# X from a picked edge of the part (its top edge along Y at X 0): X along the edge.
+# X from a picked edge of the part (its top edge along Y at X 0): X along the edge. Flipped, it
+# runs the other way and the stock stays as it was (DL-0103).
 add_test(NAME gui.wcs_axis_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
             --wcs-axis-test 0,30,30)
 set_tests_properties(gui.wcs_axis_pick PROPERTIES LABELS gui TIMEOUT 120
-    PASS_REGULAR_EXPRESSION "WCS X: [-]?0\\.000000 [-]?1\\.000000 [-]?0\\.000000")
+    PASS_REGULAR_EXPRESSION "WCS X: [-]?0\\.000000 [-]?1\\.000000 [-]?0\\.000000"
+    FAIL_REGULAR_EXPRESSION "FLIP MOVED THE STOCK")
 # Settings of their own: the preferences of whoever runs the tests stay untouched.
 add_test(NAME gui.preferences
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings

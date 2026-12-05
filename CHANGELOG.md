@@ -6,6 +6,23 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Toolpath Changes
+
+- Projects whose operations had an orientation origin of their own open with it dropped: the
+  operation's frame is the setup's WCS turned, at its origin. Heights measured from "WCS zero" on
+  such an operation, and a work offset of its own, move by the old origin, so their toolpaths
+  change. Check those operations' heights
+
+### Fixes
+
+- The project tree and the tool library window list tools by number, then name, as a machine's
+  tool table does, not in the order they were added. A click on a column header of the tool
+  library's list sorts it by that column (#86)
+- A tapping operation's **Feed** on the Cutting tab shows the feed its cycle posts, with what it
+  comes from, e.g. **477 mm/min (1.5 mm pitch × 318 rpm)**, and follows the spindle speed, the
+  preset and the tool. Without a thread pitch or a spindle speed it says which is missing and
+  where to set it (was the fixed text "Thread pitch × spindle speed", #87)
+
 ### UX Improvements
 
 - A multi-axis or wrapped (4th-axis) toolpath that comes too close to the workholding or fixtures
@@ -18,6 +35,20 @@ the GitHub release takes its notes from it, so every release needs its section b
 - The messages about the tool near the workholding use the project's unit and say where as the
   machine does (the A angle and X along the 4th axis, Z and diameter on a lathe), how many places,
   whether it is closer than the clearance or touches, and only the fixes that apply
+- An operation's **Orientation** tab turns the setup's WCS and never moves it. **Z ⟂ face** turns
+  the tool axis to the face and leaves the origin at the setup's WCS origin (it used to move it to
+  the face's centre). The **Tool axis** list and the **Origin X/Y/Z** fields are gone; in their
+  place are **Tilt** (about the WCS X), **Lean** (about the tilted Y) and **Spin** (about the tool
+  axis) in degrees, which show what a pick gave and can be typed, and **Reset orientation**, which
+  goes back to the setup's WCS
+- A mill setup is a chain, **part in stock, stock in workholding, workholding on the machine**,
+  and each step stays as you set it when you change another. The stock has its own axes on the
+  part (**Stock axes**, under Stock: the part's own, or from picked faces and edges); the stock,
+  the workholding and the mounting points on the machine are laid out along them. The **WCS**
+  follows the stock unless you pick its axes, and turning or flipping it moves nothing else: a
+  flipped X no longer flips the part in its stock or moves the chuck, and the origin stays at the
+  same point. Setups of earlier projects keep everything where it is. The setup page lists Stock,
+  Workholding, then WCS
 
 ## 0.3.0
 
