@@ -119,7 +119,7 @@ public:
     /// the operator and up, as columns in those axes (machine::MachineOrientation::worldAxes;
     /// identity for a machine with Z up and its front at -Y). The view cube stands as the machine
     /// does, its triad naming the setup's axes. `isometric` is the side the machine's isometric
-    /// view looks from (DL-0103). True when the standing or that side changed (the caller turns
+    /// view looks from (DL-0107). True when the standing or that side changed (the caller turns
     /// the view to it).
     bool setReferenceFrame(const Mat3& axes, const Mat3& standing = Mat3::Identity(),
                            machine::IsometricSide isometric = machine::IsometricSide::FrontRight);

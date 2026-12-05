@@ -1,4 +1,4 @@
-# DL-0103: The side a machine's isometric view looks from
+# DL-0107: The side a machine's isometric view looks from
 
 - **Status:** implemented
 - **Module:** libs/machine (`IsometricSide`, `MachineOrientation::isometric`, machine file version 17), libs/view

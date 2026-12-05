@@ -119,6 +119,9 @@ struct ViseSetups {
             s.stock.sourceSetup = first;
             s.wcs.origin += Vec3(5.0, 3.0, 0.0);
             s.wcs.xAxis = Vec3::UnitY();
+            // The stock turned with it (DL-0103): a workholding of this setup's own stands
+            // along these.
+            s.stockAxes = StockAxes{Vec3::UnitY(), Vec3::UnitZ(), std::nullopt};
             Operation again = profile;
             again.id = Uuid::generate();
             s.operations = {again};
@@ -239,8 +242,8 @@ TEST_CASE("a setup keeps its source's vise where its jaws closed",
     file["setups"][1]["stock"] = stock;
     CHECK_FALSE(projectFromJson(file).findSetup(f.second)->stock.workholdingFromSource);
 
-    // Turned off, the setup keeps a copy of its own: posed in its own WCS (turned), it no longer
-    // follows the first setup.
+    // Turned off, the setup keeps a copy of its own: posed along its own stock axes (turned), it no
+    // longer follows the first setup.
     f.link(false);
     second = &f.setup(f.second);
     CHECK_FALSE(second->stock.workholdingFromSource);

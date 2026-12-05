@@ -669,7 +669,7 @@ void MainWindow::createActions() {
         Qt::Key key;
         V3d_TypeOfOrientation orientation;
         const char* name;
-        /// The isometric views look from the side the current setup's machine says (DL-0103):
+        /// The isometric views look from the side the current setup's machine says (DL-0107):
         /// 0 its isometric view, 1 its rear one, -1 `orientation`.
         int isometric = -1;
     } views[] = {

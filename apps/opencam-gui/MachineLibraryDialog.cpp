@@ -195,7 +195,7 @@ void MachineLibraryDialog::buildUi() {
     standFront_->setObjectName(QStringLiteral("machineStandFront"));
     standFront_->setToolTip(tr("The machine axis that points out of its front, towards where the "
                                "operator stands: the Front view looks from there"));
-    // The side the isometric view looks from (DL-0103).
+    // The side the isometric view looks from (DL-0107).
     standIsometric_ = new QComboBox;
     standIsometric_->setObjectName(QStringLiteral("machineStandIsometric"));
     standIsometric_->setToolTip(
@@ -2398,7 +2398,7 @@ void MachineLibraryDialog::updatePreview() {
         if (m.lathe) {
             preview_->lookFromWorld(Vec3(-0.3, -1.0, 0.45)); // from its door, the spindle left
         } else {
-            // isometric, from the side the machine says (DL-0103)
+            // isometric, from the side the machine says (DL-0107)
             const double side =
                 m.standing().isometric == machine::IsometricSide::FrontLeft ? -1.0 : 1.0;
             preview_->lookFromWorld(Vec3(side, -1.0, 1.0).normalized());

@@ -263,7 +263,7 @@ std::optional<AxisSense> axisSenseFromString(std::string_view text);
 /// The unit vector along it, in machine axes.
 Vec3 direction(AxisSense a) noexcept;
 
-/// The side of the machine's front the isometric view looks from (DL-0103): front right (the
+/// The side of the machine's front the isometric view looks from (DL-0107): front right (the
 /// default, Alt+7 from top, front and right) or front left.
 enum class IsometricSide { FrontRight, FrontLeft };
 
@@ -275,7 +275,7 @@ std::optional<IsometricSide> isometricSideFromString(std::string_view text);
 /// How a machine stands in the world (DL-0077): the machine axis that points up, and the one that
 /// points out of its front, towards where the operator stands. The views turn to it: Top looks
 /// down on the machine, Front from where the operator stands. `isometric` is the side of the
-/// front the isometric view looks from (DL-0103).
+/// front the isometric view looks from (DL-0107).
 struct MachineOrientation {
     AxisSense up = AxisSense::PlusZ;
     AxisSense front = AxisSense::MinusY;
