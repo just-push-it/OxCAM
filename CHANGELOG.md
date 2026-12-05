@@ -28,6 +28,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- A machine can say which side its isometric view looks from: **Isometric from** (Front right or
+  Front left) in the Machine Library, under how it stands. **Alt+7**, **Alt+8** (the opposite
+  corner), the view on switching to a setup on that machine, double-clicking a setup and the
+  workholding preview follow it. Machine files are now version 17; older ones look from the front
+  right, as before
 - An operation's **Orientation** tab turns the setup's WCS and never moves it. **Z ⟂ face** turns
   the tool axis to the face and leaves the origin at the setup's WCS origin (it used to move it to
   the face's centre). The **Tool axis** list and the **Origin X/Y/Z** fields are gone; in their
@@ -42,6 +47,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   flipped X no longer flips the part in its stock or moves the chuck, and the origin stays at the
   same point. Setups of earlier projects keep everything where it is. The setup page lists Stock,
   Workholding, then WCS
+- Every height's list offers **Picked face / edge…**, last: choosing it measures the height from
+  the selected face or edge, or waits for one to be picked in the view, as the **Pick** button
+  does. Esc puts the list back as it was (#89)
 
 ## 0.3.0
 

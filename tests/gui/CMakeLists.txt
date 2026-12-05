@@ -535,6 +535,13 @@ add_test(NAME gui.page_width_vise
             --page-width-test ${PROJECT_BINARY_DIR}/page-width-vise)
 set_tests_properties(gui.page_width_vise PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "page width test: all ok")
+# The side a machine's isometric view looks from: front right or front left (#80).
+add_test(NAME gui.isometric_side
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --select-setup
+            --isometric-side-test)
+set_tests_properties(gui.isometric_side PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "isometric side test: all ok")
 # Tools are listed by number, then name, in the project tree and the tool library window (#86).
 add_test(NAME gui.tool_order
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool_order
@@ -908,6 +915,12 @@ add_test(NAME gui.wcs_pick
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
             --wcs-pick-test --screenshot-window ${PROJECT_BINARY_DIR}/wcs_pick.png)
 set_tests_properties(gui.wcs_pick PROPERTIES LABELS gui TIMEOUT 120)
+# A height from a picked face, chosen in the 3D roughing's Bottom list (#89): Esc leaves the
+# height as it was; a face picked in the view, or one already selected, sets it.
+add_test(NAME gui.height_pick
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --height-pick-test)
+set_tests_properties(gui.height_pick PROPERTIES LABELS gui TIMEOUT 300)
 # X from a picked edge of the part (its top edge along Y at X 0): X along the edge. Flipped, it
 # runs the other way and the stock stays as it was (DL-0103).
 add_test(NAME gui.wcs_axis_pick

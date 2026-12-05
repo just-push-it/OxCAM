@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+class QComboBox;
 class QMessageBox;
 class QWidget;
 
@@ -478,6 +479,12 @@ public:
     /// widgets reach past the right edge. Empty when everything fits. The tab shown before is
     /// shown again.
     QStringList widthProblems();
+    /// The "from" list of an operation page's height row (clearance, retract, feed, top,
+    /// bottom); nullptr when the page has none.
+    QComboBox* heightFrom(const QString& row) const;
+    /// The id of the pick that waits for a face or edge in the view ("height4": the fifth
+    /// height row's); empty when none waits.
+    QString pendingPick() const;
     /// The text of a tapping operation's Feed row on the Cutting tab (none without one).
     QString tappingFeed() const;
 

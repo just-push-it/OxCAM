@@ -1296,6 +1296,15 @@ QStringList PropertyPanelProbe::widthProblems() {
     return problems;
 }
 
+QComboBox* PropertyPanelProbe::heightFrom(const QString& row) const {
+    QWidget* page = d_.widget();
+    return page ? page->findChild<QComboBox*>(QStringLiteral("heightFrom_") + row) : nullptr;
+}
+
+QString PropertyPanelProbe::pendingPick() const {
+    return d_.pending_ ? d_.pending_->id : QString();
+}
+
 QString PropertyPanelProbe::tappingFeed() const {
     const auto* label = d_.findChild<QLabel*>(QStringLiteral("tappingFeed"));
     return label ? label->text() : QString();

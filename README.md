@@ -2,32 +2,16 @@
 
 OxCAM is a clean-room, open-source computer-aided manufacturing (CAM) application.
 
-Goals:
-
-- Import STEP models (via OpenCASCADE).
-- User-defined, versioned tool libraries.
-- 2.5D and 3D milling, turning, mill-turn and Swiss-type machines.
-- Stock and tool simulation with in-process stock, remaining-stock visualization and
-  rest machining driven by the simulated stock.
-- Machine-independent toolpaths lowered to G-code through post processors written in
-  JavaScript and run by an engine built into OxCAM, with generic Fanuc-style posts and a
-  classic Haas-style mill post built in. Writing a post for your own machine:
-  [docs/posts](docs/posts/README.md).
-
 ![A part held in a vise on a milling machine table, with its toolpaths shown under the spindle and tool](docs/images/readme-image.png)
 
 ## Status
 
-Version 0.2.0, in active development. 2.5D and 3D milling, turning and much of multi-axis
+In active development. 2.5D and 3D milling, turning and much of multi-axis
 milling work end-to-end: STEP import, setups, toolpaths, stock simulation and posting.
 
 > **The G-code has not been validated on a physical controller yet.** Dry-run every program,
 > and help by recording results in
 > [docs/validation/controller-dry-runs.md](docs/validation/controller-dry-runs.md).
->
-> Some features are waiting on patent reviews that must be cleared before a public release
-> (rest machining, [IP-0002](docs/ip/reviews/0002-rest-machining-from-in-process-stock.md),
-> and others in [docs/ip/reviews](docs/ip/reviews)).
 
 Each feature has a design log entry with the algorithm, its references and its limits; the
 links below point to them.
@@ -119,7 +103,6 @@ links below point to them.
   Sub-spindle transfer and live tooling exist; multi-channel output does not yet.
 - Swiss-type machines.
 - Controller validation of the built-in posts on real machines.
-- Clearing the pending patent reviews ([docs/ip](docs/ip/IP-POLICY.md)) before a public release.
 
 ## Building
 
