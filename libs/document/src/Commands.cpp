@@ -84,7 +84,9 @@ std::vector<Arg> operationArgs() {
         arg("start_point", ArgType::String, false,
             "A vertex or edge id where the cut starts; \"\" for none."),
         arg("tool_orientation", ArgType::Object, false,
-            "{origin, x_axis, z_axis, work_offset}: a tool axis of its own; {} for the setup's."),
+            "{x_axis, z_axis, work_offset} or {tilt, lean, spin, work_offset}: the setup's WCS "
+            "turned about its origin (degrees: tilt about X, then lean about the tilted Y, then "
+            "spin about the tool axis); {} for the setup's."),
     };
 }
 

@@ -3472,65 +3472,17 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
             }
         });
     };
-    // The tool axis: the setup's WCS, or a direction of its own in the WCS (3+2).
-    struct Direction {
-        const char* label;
-        Vec3 z;
-        Vec3 x;
-    };
-    static const Direction kDirections[] = {
-        {QT_TR_NOOP("WCS +Z (top)"), Vec3::UnitZ(), Vec3::UnitX()},
-        {QT_TR_NOOP("WCS -Y (front)"), -Vec3::UnitY(), Vec3::UnitX()},
-        {QT_TR_NOOP("WCS +X (right)"), Vec3::UnitX(), Vec3::UnitY()},
-        {QT_TR_NOOP("WCS +Y (back)"), Vec3::UnitY(), -Vec3::UnitX()},
-        {QT_TR_NOOP("WCS -X (left)"), -Vec3::UnitX(), -Vec3::UnitY()},
-        {QT_TR_NOOP("WCS -Z (bottom)"), -Vec3::UnitZ(), Vec3::UnitX()},
-    };
+    // A rotation of the setup's WCS about its origin, never a move of it (DL-0105): from a
+    // pick, or typed as turns.
     const std::optional<document::ToolOrientation>& current = op.orientation;
-    auto* axis = new QComboBox;
-    axis->addItem(tr("Setup WCS"));
-    int axisIndex = current ? -1 : 0;
-    for (const Direction& d : kDirections) {
-        axis->addItem(tr(d.label));
-        if (current && (current->frame.zAxis.normalized() - d.z).norm() < 1e-9 &&
-            (current->frame.xAxis.normalized() - d.x).norm() < 1e-9) {
-            axisIndex = axis->count() - 1;
-        }
-    }
-    if (axisIndex < 0) {
-        axis->addItem(tr("Custom"));
-        axisIndex = axis->count() - 1;
-    }
-    axis->setCurrentIndex(axisIndex);
-    axis->setToolTip(tr("The tool axis this operation cuts along: the setup's WCS Z, or a "
-                        "direction of its own in the setup's WCS. The machine's rotary axes "
-                        "turn the part (or the head) to it before the operation (3+2)"));
-    connect(axis, &QComboBox::currentIndexChanged, this, [edit](int i) {
-        if (i == 0) {
-            edit("Use the setup's tool axis",
-                 [](document::Operation& o) { o.orientation.reset(); });
-            return;
-        }
-        if (i > static_cast<int>(std::size(kDirections))) {
-            return;
-        }
-        const Direction& d = kDirections[i - 1];
-        edit("Change operation tool axis", [&](document::Operation& o) {
-            document::ToolOrientation t = o.orientation.value_or(document::ToolOrientation{});
-            t.frame.zAxis = d.z;
-            t.frame.xAxis = d.x;
-            o.orientation = t;
-        });
-    });
-    form->addRow(tr("Tool axis"), axis);
-
-    // From picked geometry, like the setup's WCS.
     const Transform3 wcsFromProject = setup.wcs.toParent().inverse();
-    const Vec3 xNow = current ? current->frame.xAxis.normalized() : Vec3(Vec3::UnitX());
-    const Vec3 zNow = current ? current->frame.zAxis.normalized() : Vec3(Vec3::UnitZ());
+    const Vec3 xNow = current ? current->xAxis.normalized() : Vec3(Vec3::UnitX());
+    const Vec3 zNow = current ? current->zAxis.normalized() : Vec3(Vec3::UnitZ());
     auto* zFromFace = pickButton(QStringLiteral("opZFace"), tr("Z ⟂ face"));
-    zFromFace->setToolTip(tr("Tool axis along the outward normal of a planar face, origin at its "
-                             "centre: the selected face, or the next one you pick"));
+    zFromFace->setObjectName(QStringLiteral("opZFace"));
+    zFromFace->setToolTip(tr("Turns the tool axis to the outward normal of a planar face: the "
+                             "selected face, or the next one you pick. The origin stays at the "
+                             "setup's WCS origin"));
     connect(zFromFace, &QPushButton::clicked, this, [this, edit, wcsFromProject, xNow] {
         withPick(QStringLiteral("opZFace"), cad::SubShapeType::Face,
                  tr("Pick a planar face for the operation's tool axis"),
@@ -3553,18 +3505,20 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
                              x = fallback - fallback.dot(nz) * nz;
                          }
                      }
-                     const Vec3 origin = toWcs * ref.signature.centroid;
                      edit("Orient operation to face", [&](document::Operation& o) {
                          document::ToolOrientation t =
                              o.orientation.value_or(document::ToolOrientation{});
-                         t.frame = document::Frame{origin, x.normalized(), nz};
+                         t.xAxis = x.normalized();
+                         t.zAxis = nz;
                          o.orientation = t;
                      });
                  });
     });
     auto* xFromEdge = pickButton(QStringLiteral("opXEdge"), tr("X ∥ edge"));
-    xFromEdge->setToolTip(tr("The operation's +X along a straight edge: the selected edge, or "
-                             "the next one you pick; again on the same edge reverses X"));
+    xFromEdge->setObjectName(QStringLiteral("opXEdge"));
+    xFromEdge->setToolTip(tr("Turns the operation's +X about the tool axis along a straight "
+                             "edge: the selected edge, or the next one you pick; again on the "
+                             "same edge reverses X"));
     connect(xFromEdge, &QPushButton::clicked, this, [this, edit, wcsFromProject, xNow, zNow] {
         withPick(QStringLiteral("opXEdge"), cad::SubShapeType::Edge,
                  tr("Pick a straight edge for the operation's X direction"),
@@ -3593,8 +3547,8 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
                      edit("Orient operation X to edge", [&](document::Operation& o) {
                          document::ToolOrientation t =
                              o.orientation.value_or(document::ToolOrientation{});
-                         t.frame.zAxis = zNow;
-                         t.frame.xAxis = x;
+                         t.zAxis = zNow;
+                         t.xAxis = x;
                          o.orientation = t;
                      });
                  });
@@ -3603,31 +3557,76 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
     orientRow->addWidget(zFromFace);
     orientRow->addWidget(xFromEdge);
     form->addRow(tr("Orient from pick"), orientRow);
+
+    // The turns, Tilt about the WCS X, then Lean about the tilted Y, then Spin about the tool
+    // axis: they show the orientation a pick gave, and typing one turns it.
+    document::OrientationAngles angles;
+    try {
+        angles = current ? current->angles() : document::OrientationAngles{};
+    } catch (const Error&) {
+        // degenerate axes: shown as no turn, typing a turn sets them right
+    }
+    struct Turn {
+        const char* name;
+        const char* label;
+        const char* tip;
+        double document::OrientationAngles::*angle;
+    };
+    static const Turn kTurns[] = {
+        {"opTilt", QT_TR_NOOP("Tilt"),
+         QT_TR_NOOP("Turns the setup's WCS about its X axis (on a 4th axis about X, the A "
+                    "index). Applied first"),
+         &document::OrientationAngles::tilt},
+        {"opLean", QT_TR_NOOP("Lean"),
+         QT_TR_NOOP("Turns the tilted WCS about its Y axis, between -90° and 90°. Applied after "
+                    "the tilt"),
+         &document::OrientationAngles::lean},
+        {"opSpin", QT_TR_NOOP("Spin"),
+         QT_TR_NOOP("Turns the operation's X and Y about the tool axis. Applied last"),
+         &document::OrientationAngles::spin},
+    };
+    for (const Turn& turn : kTurns) {
+        auto* spin = new QDoubleSpinBox;
+        spin->setObjectName(QLatin1String(turn.name));
+        spin->setRange(-360.0, 360.0);
+        spin->setDecimals(3);
+        spin->setSuffix(QStringLiteral("°"));
+        spin->setKeyboardTracking(false);
+        spin->setValue(radToDeg(angles.*turn.angle));
+        spin->setToolTip(tr(turn.tip));
+        const auto member = turn.angle;
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [edit, member](double degrees) {
+            edit("Turn operation orientation", [&](document::Operation& o) {
+                document::OrientationAngles now;
+                int workOffset = 0;
+                if (o.orientation) {
+                    workOffset = o.orientation->workOffset;
+                    try {
+                        now = o.orientation->angles();
+                    } catch (const Error&) {
+                    }
+                }
+                now.*member = degToRad(degrees);
+                o.orientation = document::ToolOrientation::fromAngles(now, workOffset);
+            });
+        });
+        form->addRow(tr(turn.label), spin);
+    }
+    auto* reset = new QPushButton(tr("Reset orientation"));
+    reset->setObjectName(QStringLiteral("opResetOrientation"));
+    reset->setEnabled(current.has_value());
+    reset->setToolTip(tr("Clears the orientation: the operation uses the setup's WCS again"));
+    connect(reset, &QPushButton::clicked, this, [edit] {
+        edit("Reset operation orientation", [](document::Operation& o) { o.orientation.reset(); });
+    });
+    form->addRow(QString(), reset);
     if (!current) {
         return;
     }
 
-    // Origin (in the setup's WCS): heights measured from "Origin" and a work offset of its own
-    // are measured there.
-    const char* names[] = {"X", "Y", "Z"};
-    for (int a = 0; a < 3; ++a) {
-        auto* spin = new LengthSpinBox(current->frame.origin[a], unit_);
-        spin->setToolTip(tr("The origin of the operation's frame, in the setup's WCS: heights "
-                            "measured from the origin, and a work offset of its own, are "
-                            "measured there"));
-        connect(spin, &LengthSpinBox::mmChanged, this, [edit, a](double v) {
-            edit("Move operation origin", [&](document::Operation& o) {
-                if (o.orientation) {
-                    o.orientation->frame.origin[a] = v;
-                }
-            });
-        });
-        form->addRow(tr("Origin %1 (WCS)").arg(QLatin1String(names[a])), spin);
-    }
-
     // The setup's: positions are worked out from the setup's work offset through the table
-    // centre. Another: a work offset of its own, measured at this origin with the machine
-    // indexed to this orientation.
+    // centre. Another: a work offset of its own, measured at the setup's WCS origin with the
+    // machine indexed to this orientation.
     addWorkOffsetRows(form, doc_->project(), setup, current->workOffset, true, [edit](int n) {
         edit("Change operation work offset", [&](document::Operation& o) {
             if (o.orientation) {
@@ -3646,7 +3645,7 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
     index->setWordWrap(true);
     if (machine.isLathe()) {
         // A lathe's live tool: C turns the part to the tool (DL-0063).
-        const Vec3 z = op.orientation->frame.zAxis.normalized();
+        const Vec3 z = op.orientation->zAxis.normalized();
         if (std::abs(z.z()) < 1e-6) {
             double c = radToDeg(std::atan2(z.y(), z.x()));
             c = c < 0.0 ? c + 360.0 : c;
