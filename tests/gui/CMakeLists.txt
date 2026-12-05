@@ -878,13 +878,15 @@ add_test(NAME gui.wcs_pick
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
             --wcs-pick-test --screenshot-window ${PROJECT_BINARY_DIR}/wcs_pick.png)
 set_tests_properties(gui.wcs_pick PROPERTIES LABELS gui TIMEOUT 120)
-# X from a picked edge of the part (its top edge along Y at X 0): X along the edge.
+# X from a picked edge of the part (its top edge along Y at X 0): X along the edge. Flipped, it
+# runs the other way and the stock stays as it was (DL-0103).
 add_test(NAME gui.wcs_axis_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
             --wcs-axis-test 0,30,30)
 set_tests_properties(gui.wcs_axis_pick PROPERTIES LABELS gui TIMEOUT 120
-    PASS_REGULAR_EXPRESSION "WCS X: [-]?0\\.000000 [-]?1\\.000000 [-]?0\\.000000")
+    PASS_REGULAR_EXPRESSION "WCS X: [-]?0\\.000000 [-]?1\\.000000 [-]?0\\.000000"
+    FAIL_REGULAR_EXPRESSION "FLIP MOVED THE STOCK")
 # Settings of their own: the preferences of whoever runs the tests stay untouched.
 add_test(NAME gui.preferences
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
