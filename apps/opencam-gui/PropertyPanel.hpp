@@ -115,7 +115,7 @@ signals:
     /// Open the turret blocks and centres library; after the list it is chosen from has returned
     /// from its signal, as for manageMachinesRequested.
     void manageFittingsRequested();
-    /// Place this setup's work on its machine (SetupPlacementDialog).
+    /// Place this setup's work on its machine (SetupPlacementPanel).
     void placeOnMachineRequested(const ocam::Uuid& setupId);
     /// Choose this setup's post and set its options (PostProcessDialog, without posting).
     void postSettingsRequested(const ocam::Uuid& setupId);

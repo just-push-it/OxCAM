@@ -1313,8 +1313,8 @@ void PropertyPanel::buildSetup(const Setup& setup) {
     if (current && !current->isLathe()) {
         // Where the work sits on the machine (DL-0037): solve, the post and the simulation use it.
         auto* place = new QPushButton(tr("Place on machine..."));
-        place->setToolTip(tr("Snap the work to a face of the machine (a zero-point plate, a "
-                             "rotary table, a faceplate) in a view of the machine"));
+        place->setToolTip(tr("Mount the work on a face, edge or point of the machine (a "
+                             "zero-point plate, a rotary table, a faceplate)"));
         connect(place, &QPushButton::clicked, this,
                 [this, id] { emit placeOnMachineRequested(id); });
         form->addRow(tr("Placement"), place);
@@ -1986,10 +1986,10 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
 }
 
 QLabel* PropertyPanel::linkedNote(const Setup& source) {
-    auto* note = new QLabel(
-        tr("The workholding and fixtures of setup '%1', where its jaws closed (Stock: Workholding "
-           "same as source setup). Set up... opens them there; turn that off to edit a copy here.")
-            .arg(qs(source.name)));
+    auto* note = new QLabel(tr("From setup '%1'").arg(qs(source.name)));
+    note->setToolTip(tr("Stock: Workholding same as source setup. Set up... opens them in setup "
+                        "'%1'; turn that off to edit a copy here.")
+                         .arg(qs(source.name)));
     note->setObjectName(QStringLiteral("setupWorkholdingLinked"));
     note->setWordWrap(true);
     return note;

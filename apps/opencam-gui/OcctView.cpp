@@ -698,6 +698,36 @@ void OcctView::handleViewRedraw(const occ::handle<AIS_InteractiveContext>& conte
     }
 }
 
+void OcctView::OnObjectDragged(const occ::handle<AIS_InteractiveContext>& context,
+                               const occ::handle<V3d_View>& view, AIS_DragAction action) {
+    const occ::handle<AIS_InteractiveObject> before = myDragObject;
+    AIS_ViewController::OnObjectDragged(context, view, action);
+    const occ::handle<AIS_InteractiveObject> dragged = before ? before : myDragObject;
+    if (!scene_ || !scene_->isHandle(dragged)) {
+        return;
+    }
+    switch (action) {
+    case AIS_DragAction_Start:
+        // Taken (OCCT holds it as the dragged object): it stays as it is until let go.
+        scene_->setHandleDragging(!myDragObject.IsNull());
+        break;
+    case AIS_DragAction_Confirmed:
+        scene_->setHandleDragging(true);
+        break;
+    case AIS_DragAction_Update:
+        emit machineHandleDragged(scene_->handleMove(), false);
+        break;
+    case AIS_DragAction_Stop:
+    case AIS_DragAction_Abort: {
+        const Transform3 move =
+            action == AIS_DragAction_Stop ? scene_->handleMove() : Transform3::Identity();
+        scene_->setHandleDragging(false);
+        emit machineHandleDragged(move, true);
+        break;
+    }
+    }
+}
+
 bool OcctView::emitMachinePick(const occ::handle<AIS_InteractiveContext>& context) {
     context->InitSelected();
     if (!context->MoreSelected() || !scene_) {

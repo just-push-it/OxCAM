@@ -130,6 +130,14 @@ TEST_CASE("setup placements: round-trip and older files", "[document][project][i
     SetupPlacement typed;
     typed.target = Vec3(10, 20, -30); // on the base, the WCS origin there, nothing snapped
     p.setups[1].placement = typed;
+    // The older file's on_workholding is the workholding's mount datum.
+    Json old = toJson(p);
+    old["setups"][1]["placement"]["on_workholding"] = true;
+    CHECK(projectFromJson(old).setups[1].placement->mountPoint == MountPoint::WorkholdingDatum);
+    typed.mountPoint = MountPoint::StockBox; // seated on a face by a point of the stock's box
+    typed.mountBox = {1, 2, 0};
+    typed.seat = Vec3(0, 90, 0);
+    p.setups[1].placement = typed;
 
     const Json doc = toJson(p);
     projectSchema().validate(doc, "project");
@@ -140,6 +148,11 @@ TEST_CASE("setup placements: round-trip and older files", "[document][project][i
     CHECK_FALSE(second.contains("carrier"));
     CHECK_FALSE(second.contains("work_point"));
     CHECK_FALSE(second.contains("offset"));
+    CHECK_FALSE(first.contains("mount_point"));
+    CHECK_FALSE(first.contains("seat"));
+    CHECK(second.at("mount_point") == "stock_box");
+    CHECK(second.at("mount_box") == Json::array({1, 2, 0}));
+    CHECK(second.at("seat").at(1) == 90.0);
     const Project back = projectFromJson(doc);
     CHECK(back == p);
     REQUIRE(back.setups[0].placement);

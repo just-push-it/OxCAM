@@ -498,6 +498,13 @@ add_test(NAME gui.workholding_axis
             --screenshot-window ${PROJECT_BINARY_DIR}/workholding_axis.png)
 set_tests_properties(gui.workholding_axis PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "workholding axis test: all ok")
+# A double-click on a setup shows its isometric view, as Alt+7 does (#79).
+add_test(NAME gui.setup_double_click
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --select-setup
+            --setup-double-click-test)
+set_tests_properties(gui.setup_double_click PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "setup double-click test: all ok")
 # A setup keeping its source's vise (DL-0101), then on a 4th axis's faceplate.
 add_test(NAME gui.keep_workholding
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:oxcam-gui-test>
@@ -722,15 +729,55 @@ set_tests_properties(gui.machine_library_orientation PROPERTIES LABELS gui TIMEO
     PASS_REGULAR_EXPRESSION "after: stands: \\+Y up, front \\+Z[;] preview up \\(-0\\.41, 0\\.82, -0\\.41\\)[;] cube axes right, back, up: X -Z Y\n")
 set_tests_properties(gui.machine_gauge_pick PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "gauge point \\(0\\.0, 0\\.0, 450\\.0\\)")
-# The plate of the 3+2 project placed by picks: its right face's centre (a point of the
-# work) onto the round table where the C axis meets its top (carried by C).
+# The plate of the 3+2 project placed by picks, in the main window (DL-0102): its right face's
+# centre (a point of the work) onto the round table's top, where the C axis meets it (carried by
+# C), seated on it.
 add_test(NAME gui.setup_placement_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
             --smoke-test ${OCAM_FIXTURE_DIR}/plate32_machine_project.ocam
             --screenshot-placement ${PROJECT_BINARY_DIR}/setup_placement_pick.png
-            --place-snap axis --place-work 40,0,-40 --place-on 0,-190,0)
+            --place-work 40,0,-40 --place-on 0,-190,0)
 set_tests_properties(gui.setup_placement_pick PROPERTIES LABELS gui TIMEOUT 120
-    PASS_REGULAR_EXPRESSION "WCS origin is at \\(-40[.0]*, 0[.0]*, 40[.0]* mm\\), carried by the C axis")
+    PASS_REGULAR_EXPRESSION "WCS origin is at \\(-40[.0]*, 0[.0]*, 40[.0]* mm\\), carried by the C axis[.]\nin the properties' place: yes, done: placed")
+# Mounted on the round table, then dragged with the handle: turned 33 degrees about the work's up
+# (snapped to 30) and moved 10 mm along X, which the rotation and the offset take.
+add_test(NAME gui.setup_placement_drag
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+            --smoke-test ${OCAM_FIXTURE_DIR}/plate32_machine_project.ocam
+            --screenshot-placement ${PROJECT_BINARY_DIR}/setup_placement_drag.png
+            --place-on 0,-190,0 --place-drag)
+set_tests_properties(gui.setup_placement_drag PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "drag: handle shown: yes, turned 30[.]0 deg, moved 10[.]0 mm")
+# Edit > Undo while placing takes back the drag (the placement's own step), Redo does it again.
+add_test(NAME gui.setup_placement_undo
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+            --smoke-test ${OCAM_FIXTURE_DIR}/plate32_machine_project.ocam
+            --screenshot-placement ${PROJECT_BINARY_DIR}/setup_placement_undo.png
+            --place-on 0,-190,0 --place-drag --place-undo)
+set_tests_properties(gui.setup_placement_undo PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "undo: dragged rotation 30[.]0 deg, offset 10[.]0 mm; undone [(]enabled[)] rotation 0[.]0 deg, offset 0[.]0 mm; redone [(]enabled[)] rotation 30[.]0 deg, offset 10[.]0 mm")
+# The handle dragged with the mouse, as a user does: a ring turns the work, an arrow moves it,
+# and the handle is there again after.
+foreach(part ring arrow)
+    add_test(NAME gui.setup_placement_mouse_${part}
+        COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+                --smoke-test ${OCAM_FIXTURE_DIR}/plate32_machine_project.ocam
+                --screenshot-placement ${PROJECT_BINARY_DIR}/setup_placement_mouse_${part}.png
+                --place-on 0,-190,0 --place-mouse-drag ${part})
+endforeach()
+set_tests_properties(gui.setup_placement_mouse_ring PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "mouse drag: dragged, turned, not moved, handle shown: yes")
+set_tests_properties(gui.setup_placement_mouse_arrow PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "mouse drag: dragged, not turned, moved, handle shown: yes")
+# Mounted by a point of the stock's box: the machine hidden, the box's 27 points drawn, the one
+# clicked (the top front right corner) chosen, the machine back to mount it.
+add_test(NAME gui.setup_placement_box
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+            --smoke-test ${OCAM_FIXTURE_DIR}/plate32_machine_project.ocam
+            --screenshot-placement ${PROJECT_BINARY_DIR}/setup_placement_box.png
+            --place-box 20)
+set_tests_properties(gui.setup_placement_box PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "box pick: machine hidden: yes, 27 points drawn, chosen \\(2, 0, 2\\), machine back: yes")
 # On the STEP part's exact geometry: the rim's cylinder, radius exactly the table's.
 set_tests_properties(gui.machine_axis_pick PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "round face of 'rotary table' \\(radius 210\\.00 mm\\): pivot \\(0\\.0, 0\\.0, -25\\.0\\), direction \\(0\\.0, 0\\.0, 1\\.0\\)")

@@ -5,6 +5,7 @@
 
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/LatheMachine.hpp"
+#include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
 
 #include <ocam/foundation/Error.hpp>
@@ -17,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -160,41 +162,107 @@ SetupPlacement placementOf(const Setup& setup, const machine::Machine& machine) 
 }
 
 Setup withPlacedWorkholding(const Document& doc, const Setup& setup) {
-    if (!setup.placement || !setup.placement->onWorkholding) {
+    if (!setup.placement || !setup.placement->resolvedFromWork()) {
         return setup;
     }
     Setup out = setup;
-    try {
-        const auto pose = setupWorkholdingPose(doc, setup);
-        if (!pose) {
-            throw userError("the setup has no workholding");
+    SetupPlacement& p = *out.placement;
+    if (p.mountPoint == MountPoint::WorkholdingDatum) {
+        try {
+            const auto pose = setupWorkholdingPose(doc, setup);
+            if (!pose) {
+                throw userError("the setup has no workholding");
+            }
+            p.workPoint = setup.wcs.toParent() * pose->mount;
+        } catch (const Error& e) {
+            throw userError(
+                fmt::format("the setup sits on the machine by its workholding: {}", e.what()));
         }
-        out.placement->workPoint = setup.wcs.toParent() * pose->mount;
-    } catch (const Error& e) {
-        throw userError(
-            fmt::format("the setup sits on the machine by its workholding: {}", e.what()));
+    } else {
+        WcsOrigin box;
+        box.from = p.mountPoint == MountPoint::StockBox  ? OriginFrom::StockBox
+                   : p.mountPoint == MountPoint::PartBox ? OriginFrom::PartBox
+                                                         : OriginFrom::FixtureBox;
+        box.box = p.mountBox;
+        try {
+            p.workPoint = originReference(doc, setup, box);
+        } catch (const Error& e) {
+            throw userError(fmt::format("the setup's mounting point on the machine: {}", e.what()));
+        }
     }
-    out.placement->onWorkholding = false;
+    p.mountPoint = MountPoint::Picked;
     return out;
 }
 
-Transform3 projectOnMachine(const Setup& setup, const SetupPlacement& placement) {
-    const Vec3 r = placement.rotation;
-    Transform3 turn = Transform3::Identity();
-    turn.linear() = (Eigen::AngleAxisd(degToRad(r.z()), Vec3::UnitZ()) *
-                     Eigen::AngleAxisd(degToRad(r.y()), Vec3::UnitY()) *
-                     Eigen::AngleAxisd(degToRad(r.x()), Vec3::UnitX()))
-                        .toRotationMatrix();
-    const Vec3 workPoint = placement.workPoint.value_or(setup.wcs.origin);
-    return Eigen::Translation3d(placement.target + placement.offset) * turn *
-           Eigen::Translation3d(-workPoint);
+Mat3 turnOf(const Vec3& degrees) {
+    return (Eigen::AngleAxisd(degToRad(degrees.z()), Vec3::UnitZ()) *
+            Eigen::AngleAxisd(degToRad(degrees.y()), Vec3::UnitY()) *
+            Eigen::AngleAxisd(degToRad(degrees.x()), Vec3::UnitX()))
+        .toRotationMatrix();
 }
 
-std::optional<Vec3> workholdingUpOn(const Setup& setup, const SetupPlacement& placement,
-                                    const Vec3& normal) {
-    const Mat3 wcsOnMachine =
-        projectOnMachine(setup, placement).linear() * setup.wcs.toParent().linear();
-    return snappedWcsAxis(wcsOnMachine.transpose() * normal);
+Vec3 turnAngles(const Mat3& r) {
+    // r = Rz(c) * Ry(b) * Rx(a).
+    const double b = std::asin(std::clamp(-r(2, 0), -1.0, 1.0));
+    double a = 0.0;
+    double c = 0.0;
+    if (std::abs(r(2, 0)) < 1.0 - 1e-12) {
+        a = std::atan2(r(2, 1), r(2, 2));
+        c = std::atan2(r(1, 0), r(0, 0));
+    } else {
+        c = std::atan2(-r(0, 1), r(1, 1)); // b = +-90: only a - c or a + c counts
+    }
+    Vec3 out(radToDeg(a), radToDeg(b), radToDeg(c));
+    for (int k = 0; k < 3; ++k) {
+        if (std::abs(out[k]) < 1e-9) {
+            out[k] = 0.0;
+        }
+    }
+    return out;
+}
+
+Mat3 placementTurn(const SetupPlacement& placement) {
+    return turnOf(placement.seat) * turnOf(placement.rotation);
+}
+
+SetupPlacement movedPlacement(const SetupPlacement& placement, const Transform3& move) {
+    SetupPlacement out = placement;
+    out.offset = move * (placement.target + placement.offset) - placement.target;
+    const Mat3 seat = turnOf(placement.seat);
+    out.rotation = turnAngles(seat.transpose() * move.linear() * seat * turnOf(placement.rotation));
+    return out;
+}
+
+Vec3 workUp(const Document& doc, const Setup& setup) {
+    Vec3 up = Vec3::UnitZ();
+    try {
+        const WorkholdingTemplate* t =
+            setup.workholding ? doc.project().findWorkholding(setup.workholding->templateId)
+                              : nullptr;
+        if (t && t->up.norm() > 1e-12) {
+            if (const auto pose = shownWorkholdingPose(doc, setup)) {
+                up = pose->templateToWcs.linear() * t->up.normalized();
+            }
+        }
+    } catch (const Error&) {
+        // The WCS Z.
+    }
+    return (setup.wcs.toParent().linear() * up).normalized();
+}
+
+Vec3 seatAngles(const Vec3& up, const Vec3& normal) {
+    return turnAngles(Eigen::Quaterniond::FromTwoVectors(up.normalized(), normal.normalized())
+                          .toRotationMatrix());
+}
+
+Transform3 projectOnMachine(const Setup& setup, const SetupPlacement& placement) {
+    Transform3 turn = Transform3::Identity();
+    turn.linear() = placementTurn(placement);
+    const Vec3 workPoint = placement.resolvedFromWork()
+                               ? setup.wcs.origin
+                               : placement.workPoint.value_or(setup.wcs.origin);
+    return Eigen::Translation3d(placement.target + placement.offset) * turn *
+           Eigen::Translation3d(-workPoint);
 }
 
 machine::WorkMount workMount(const Setup& setup, const machine::Machine& machine) {

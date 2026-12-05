@@ -16,6 +16,10 @@ namespace ocam::gui {
 /// A run time as the project tree shows it: m:ss, or h:mm:ss from an hour.
 QString formatRunTime(double seconds);
 
+namespace test {
+class ProjectTreeProbe;
+}
+
 struct Selection {
     enum class Kind { None, Project, Model, Tool, Setup, Operation };
     Kind kind = Kind::None;
@@ -28,6 +32,7 @@ struct Selection {
 /// after every change; selection and expansion survive rebuilds.
 class ProjectTree : public QTreeWidget {
     Q_OBJECT
+    friend class test::ProjectTreeProbe;
 
 public:
     explicit ProjectTree(QWidget* parent = nullptr);
@@ -64,12 +69,19 @@ signals:
     /// An operation was dropped in front of position `index` of a setup's operations (counted
     /// before the move; the setup's count appends). The tree itself does not change.
     void operationMoveRequested(const ocam::Uuid& operation, const ocam::Uuid& setup, int index);
+    /// A setup's line was double-clicked (not its arrow, which still expands and collapses it).
+    /// The setup is current already: the first click selected it.
+    void setupDoubleClicked(const ocam::Uuid& setup);
 
 protected:
     void dropEvent(QDropEvent* event) override;
+    /// On a setup's line: setupDoubleClicked() instead of expanding or collapsing it.
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
     void startDrag(Qt::DropActions actions) override;
 
 private:
+    /// The line of a selection, or nullptr.
+    QTreeWidgetItem* findItem(const Selection& selection) const;
     QIcon stateIcon(OperationState state) const;
     /// The icons; with `withInfo` the times and tooltips too (not on every turn of the
     /// "generating" icons).
