@@ -61,6 +61,12 @@ using ModelBoundsFn =
 using ModelRadiusFn = std::function<std::optional<double>(const Uuid& modelId, const Vec3& point,
                                                           const Vec3& direction)>;
 
+/// Returns how far a model reaches from `point` along the unit `direction` (project frame): the
+/// largest direction·(v − point) over the model, never less than the exact value, or nullopt when
+/// the model is not available.
+using ModelReachFn = std::function<std::optional<double>(const Uuid& modelId, const Vec3& point,
+                                                         const Vec3& direction)>;
+
 /// How a stock's `position` along one WCS axis places it (DL-0038).
 enum class StockPositionUse {
     /// Not at all: the stock is placed otherwise (sized from the part, an earlier setup's, a
@@ -92,7 +98,7 @@ StockPosition stockPositionFrom(StockSide side, double lo, double hi, const geom
 /// stock from an earlier setup, or when either cannot be resolved.
 std::optional<std::array<std::array<double, 2>, 3>>
 stockAroundPart(const Project& project, const Setup& setup, const ModelBoundsFn& modelBounds,
-                const ModelRadiusFn& modelRadius = {});
+                const ModelRadiusFn& modelRadius = {}, const ModelReachFn& modelReach = {});
 
 /// The WCS axis a pair of a hex stock's flats faces: `stock.flats`, or the axis after the bar's
 /// own (X, Y, Z, X) when that is the bar's axis (DL-0098).
@@ -102,14 +108,17 @@ int hexFlatsAxis(const Stock& stock) noexcept;
 /// cylinder, tube or hex bar along one of them, placed on the part's box by its position (fixed
 /// stock; across a bar's axis centred) or by the offsets and rounding in WCS directions (stock
 /// sized from the part), and moved by any shift of an earlier file. Stock sized from the part
-/// needs `modelRadius` for a cylinder or tube; a hex bar is sized from the part's extent across
-/// its three pairs of flats (`modelBounds`, DL-0098). Model stock is the model where its placement
+/// needs `modelRadius` for a cylinder or tube; a hex bar is sized from the part's reach towards
+/// each of its six flats (`modelReach`; without it, from the part's bounds along the flats'
+/// normals (`modelBounds`), which are larger than the part unless its own axes line up with them;
+/// DL-0098). Model stock is the model where its placement
 /// puts it (its bounds from `modelBounds` with identity axes). FromSetup resolves the source
 /// setup's initial stock (the simulation carries what that setup cut). Returns nullopt when the
 /// definition cannot be resolved (missing model, invalid reference, a bore not inside the stock,
 /// a stock model that is the setup's part).
 std::optional<StockShape> resolveStock(const Project& project, const Setup& setup,
                                        const ModelBoundsFn& modelBounds,
-                                       const ModelRadiusFn& modelRadius = {});
+                                       const ModelRadiusFn& modelRadius = {},
+                                       const ModelReachFn& modelReach = {});
 
 } // namespace ocam::document

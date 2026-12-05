@@ -1648,6 +1648,9 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
             [this](const Uuid& m, const Mat3& axes) { return doc_->modelBounds(m, axes); },
             [this](const Uuid& m, const Vec3& point, const Vec3& direction) {
                 return doc_->modelRadius(m, point, direction);
+            },
+            [this](const Uuid& m, const Vec3& point, const Vec3& direction) {
+                return doc_->modelReach(m, point, direction);
             });
         for (int a = 0; around && a < 3; ++a) {
             const auto [below, above] = (*around)[static_cast<std::size_t>(a)];

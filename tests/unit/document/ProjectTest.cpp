@@ -912,6 +912,42 @@ TEST_CASE("stock shapes and sizes", "[document][stock]") {
         h = resolveStock(p, setup, bounds, radius);
         CHECK(near(h->base, Vec3(50, 30, 2)));
     }
+    SECTION("hex bar sized from the part measures its reach, not its rotated box") {
+        // A round part, Ø40 along Z about (50, 30), in the box's place: measured, towards every
+        // flat it reaches 20 from the axis; its box would give 10√3 + 10 at ±60°.
+        const ModelReachFn reach = [](const Uuid&, const Vec3& point, const Vec3& direction) {
+            const Vec3 across(direction.x(), direction.y(), 0.0);
+            return std::optional<double>(direction.dot(Vec3(50, 30, 15) - point) +
+                                         20.0 * across.norm() + 15.0 * std::abs(direction.z()));
+        };
+        const auto roundBox = [](const Uuid&, const Mat3& axes) {
+            geom3d::Aabb3 out;
+            for (int i = 0; i < 8; ++i) {
+                out.extend(axes.transpose() *
+                           Vec3((i & 1) ? 70 : 30, (i & 2) ? 50 : 10, (i & 4) ? 30 : 0));
+            }
+            return std::optional<geom3d::Aabb3>(out);
+        };
+        st = Stock{};
+        st.kind = StockKind::Hex;
+        st.size = StockSize::Part;
+        auto h = resolveStock(p, setup, roundBox, {}, reach);
+        REQUIRE(h);
+        CHECK(h->diameter == Catch::Approx(40.0));
+        CHECK(near(h->base, Vec3(50, 30, 0)));
+        st.size = StockSize::OffsetFromPart;
+        st.offsetSide = 1.0;
+        h = resolveStock(p, setup, roundBox, {}, reach);
+        CHECK(h->diameter == Catch::Approx(42.0));
+        // Without a reach, the part's box along the flat normals: larger, but holding it.
+        h = resolveStock(p, setup, roundBox);
+        CHECK(h->diameter == Catch::Approx(2.0 * (10.0 * std::sqrt(3.0) + 10.0 + 1.0)));
+        // The part the reach cannot measure: no stock.
+        const ModelReachFn none = [](const Uuid&, const Vec3&, const Vec3&) {
+            return std::optional<double>();
+        };
+        CHECK_FALSE(resolveStock(p, setup, roundBox, {}, none));
+    }
     SECTION("hex bar offset from the part: the smallest hex about the part, rounded up") {
         st = Stock{};
         st.kind = StockKind::Hex;

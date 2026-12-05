@@ -86,10 +86,12 @@ double roundUp(double size, double step) {
 
 /// Half the size across flats of the smallest hex bar along WCS axis `k` (a pair of flats facing
 /// WCS axis `f`) whose axis runs through `centre` (WCS coordinates) and that holds the part: the
-/// part's largest distance from the axis along each flat's normal, from its bounds along axes
-/// that have that normal (`axes`: the WCS axes in the project frame).
+/// part's largest distance from the axis along each flat's normal, measured on the part
+/// (`modelReach`) or else from its bounds along axes that have that normal (`axes`: the WCS axes
+/// in the project frame), which hold it but are larger than it unless its axes line up with them.
 std::optional<double> hexHalfFlats(const Uuid& model, const Mat3& axes, const Vec3& centre, int k,
-                                   int f, const ModelBoundsFn& modelBounds) {
+                                   int f, const ModelBoundsFn& modelBounds,
+                                   const ModelReachFn& modelReach) {
     const Vec3 a = axes.col(k);
     const Vec3 n0 = axes.col(f);
     const Vec3 m0 = a.cross(n0);
@@ -98,6 +100,15 @@ std::optional<double> hexHalfFlats(const Uuid& model, const Mat3& axes, const Ve
     for (int i = 0; i < 3; ++i) {
         const double t = kPi / 3.0 * i;
         const Vec3 n = std::cos(t) * n0 + std::sin(t) * m0;
+        if (modelReach) {
+            const auto out = modelReach(model, c, n);
+            const auto in = modelReach(model, c, -n);
+            if (!out || !in) {
+                return std::nullopt;
+            }
+            half = std::max({half, *out, *in});
+            continue;
+        }
         Mat3 along;
         along.col(0) = n;
         along.col(1) = a.cross(n);
@@ -167,11 +178,11 @@ StockPosition stockPositionFrom(StockSide side, double lo, double hi, const geom
 
 std::optional<std::array<std::array<double, 2>, 3>>
 stockAroundPart(const Project& project, const Setup& setup, const ModelBoundsFn& modelBounds,
-                const ModelRadiusFn& modelRadius) {
+                const ModelRadiusFn& modelRadius, const ModelReachFn& modelReach) {
     if (!setup.modelId || setup.stock.kind == StockKind::FromSetup) {
         return std::nullopt;
     }
-    const auto shape = resolveStock(project, setup, modelBounds, modelRadius);
+    const auto shape = resolveStock(project, setup, modelBounds, modelRadius, modelReach);
     Frame wcs;
     try {
         wcs = setup.wcs.normalized();
@@ -212,7 +223,8 @@ stockAroundPart(const Project& project, const Setup& setup, const ModelBoundsFn&
 
 std::optional<StockShape> resolveStock(const Project& project, const Setup& setup,
                                        const ModelBoundsFn& modelBounds,
-                                       const ModelRadiusFn& modelRadius) {
+                                       const ModelRadiusFn& modelRadius,
+                                       const ModelReachFn& modelReach) {
     const Stock& s = setup.stock;
     StockShape shape;
     if (s.kind == StockKind::FromSetup) {
@@ -222,7 +234,7 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
                 return std::nullopt;
             }
             if (s.sourceSetup && other.id == *s.sourceSetup) {
-                return resolveStock(project, other, modelBounds, modelRadius);
+                return resolveStock(project, other, modelBounds, modelRadius, modelReach);
             }
         }
         return std::nullopt;
@@ -351,10 +363,11 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
         } else {
             // The axis through the centre of the part's box; the part's largest radius about it,
             // or for a hex the part's largest distance from it towards any flat.
-            const auto radius =
-                hex ? hexHalfFlats(*setup.modelId, axes, centre, k, hexFlatsAxis(s), modelBounds)
-                : modelRadius ? modelRadius(*setup.modelId, axes * centre, axes.col(k))
-                              : std::nullopt;
+            const auto radius = hex ? hexHalfFlats(*setup.modelId, axes, centre, k, hexFlatsAxis(s),
+                                                   modelBounds, modelReach)
+                                : modelRadius
+                                    ? modelRadius(*setup.modelId, axes * centre, axes.col(k))
+                                    : std::nullopt;
             if (!radius) {
                 return std::nullopt;
             }

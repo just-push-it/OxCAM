@@ -4,7 +4,7 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
-## Unreleased
+## 0.3.0
 
 ### UX Improvements
 
@@ -83,11 +83,77 @@ the GitHub release takes its notes from it, so every release needs its section b
 - Milling simulation shows the machine between operations: the tool going up to the tool change
   position, the new tool, the table turning to a new index, and the rapid over the next start and
   down. These moves are checked for collisions with the stock, the fixtures and the machine
+- Fixed size stock is positioned from its centre or a side (left/right, front/back, top/bottom;
+  a cylinder's or tube's ends) by an offset from the same side of the part, instead of Base
+  X/Y/Z, and the setup page shows the stock beyond the part on each side. Projects with Base
+  X/Y/Z open with the stock where it was
+- Hex bar stock: a setup's stock can be a hex bar, sized across flats, with its flats facing a
+  WCS axis (Y by default). It is sized and positioned as a round bar is
+- Drilling, tapping, boring and thread milling have a Bottom height on the Heights tab, measured
+  from each hole's own top or bottom (by default as deep as each hole goes) or from any other
+  reference. It replaces Hole depth, Thread depth and Thread length on Settings; older projects'
+  depths become a depth below each hole's top. The drilling and tapping cycles, peck depth and
+  dwell are on the Cutting tab
+- Tapping can peck: the tap's cycle is Rigid or Peck, with a peck depth (by default the tap's
+  diameter). The Fanuc-style mill posts write G84/G74 with Q; a post that does not peck tap
+  refuses it
+- Drills and spot drills can have a 180° point (flat-bottom and indexable drills)
+- Chucks and collet chucks work on mills too: the workholding wizard sets them up on a table,
+  fixture plate or zero-point receiver. A collet chuck grips a range of diameters ("Diameters
+  gripped"; Collet min Ø and max Ø in the workholding editor) and refuses stock outside it. A
+  chuck's trial stock in the workholding editor is a round bar
+- The setup's Machine list shows the project's machines, then your machine library, then "Manage
+  machine library...". Built-in machines are in the machine library window under Show built-ins
+- The tool library, opened to choose an operation's tool, has a Select button next to Close
+  instead of "Use for the operation"
+- Stepping a turret station past the last goes round to station 1, and down from 1 to the last
+- OxCAM has its own look, the same on Windows, Linux and macOS: flat rounded buttons and fields,
+  an accent colour for focus, checks and the selected tab, and thin scroll bars. "System" theme
+  follows the operating system's light or dark mode as it changes
+- OxCAM has an icon: the ox, on the program, its windows and the taskbar, and in the start hub
+- Simulating 4th-axis (tilted tool) toolpaths is several times faster, with the same results
+- On Linux, `oxcam-cli` and the Python module need `libGL.so.1` and `libX11.so.6`
+- While placing a setup on the machine, Edit > Undo and Redo step through the placement's own
+  changes (clicks, fields, the mounting point; a drag is one step)
+- Simulation: **Stop on collision** pauses playback at each collision found (stock, shank, holder,
+  machine and workholding), shows the move and selects its collisions in the list; play goes on to
+  the next one. Keys: Space plays and pauses, Left and Right step a move, Down and Up go to the
+  next and previous operation's start
+- 3D roughing has **Maximum stay-down distance** (20 mm by default; 0 always lifts), the longest
+  move at depth from one cut to the next, and **Retract type**: Minimum (the lowest safe lift) or
+  Full (always over the retract height)
 
 ### Toolpath Changes
 
+- The Haas-style mill post peck taps: Haas's G84 takes no peck depth, so each peck is G84 (G74
+  left-hand) again at the same hole, a peck deeper. The control does that only with Setting 133
+  (Repeat Rigid Tap) on: turn it on and the post's "Repeat rigid tap" option, or peck tapping is
+  refused
 - Multi-axis and wrapped toolpaths (rotary pocket and contour) that reach the fixtures or the
   workholding are refused, naming what they hit and where, instead of generated with a warning
+- Drilling, tapping, thread milling, boring and back boring now machine only the holes selected
+  in the Geometry tab, and refuse to generate with none selected instead of taking every hole
+  that fits the tool. A live tool on a lathe does the same instead of drilling on the spindle's
+  axis (the spindle itself still drills on its axis). Pick the holes again in older projects that
+  relied on it. Picking can add all holes of the same size, optionally only on the same Z level
+- Hole operations go to their Bottom height at each hole, so holes at different heights each get
+  their own depth. A tap with breakthrough stops at a through hole's bottom unless its Bottom is
+  at or below each hole's bottom
+- The Haas-style mill post's G187 smoothing and corner rounding options no longer apply to hole
+  operations, which get the post's default. A drilling operation that had them set posts
+  differently
+- A chuck or collet, on a mill or a lathe, closes on the stock's width over its grip length
+  instead of the stock's widest point, and toolpaths keep clear of it where it then stands
+- Soft jaws grip lathe stock carried over from an earlier setup over the depth bored, less the
+  jaw face offset, as they grip a setup's own stock
+- 3D roughing leaves each level's wall where the next level's is, so links no longer rapid
+  through thin films the levels above left; a cut that ends against a wall goes on along it and
+  leads out from there, and the film over a pocket's edge is cut at the flat level above it
+- 3D roughing stays down up to the Maximum stay-down distance (20 mm) instead of a hidden limit
+  weighed on the time of a lift, so its links change
+- 3D roughing reads its engagement more cautiously at the edges of earlier cuts and holds the
+  tool 1° under the stepover's angle (was 2°), so it no longer cuts over the engagement limit in
+  narrow channels
 
 ### Fixes
 
@@ -113,10 +179,6 @@ every program.
 - Added a light / dark / system theme preference
 - Added toolbar buttons for toolpath display (all, selected, hidden)
 - F5 with an operation selected opens the simulation at that operation
-- Fixed size stock is positioned from its centre or a side (left/right, front/back, top/bottom;
-  a cylinder's or tube's ends) by an offset from the same side of the part, instead of Base
-  X/Y/Z, and the setup page shows the stock beyond the part on each side. Projects with Base
-  X/Y/Z open with the stock where it was
 
 ### Toolpath Changes
 
@@ -126,11 +188,6 @@ every program.
   reduces cycle time, and generates more consistent results
 - Facing, 2D pocket, 2D contour and 2D trace now cut in a single pass unless "Multiple step
   downs" is turned on (operations in older projects keep stepping down)
-- Drilling, tapping, thread milling, boring and back boring now machine only the holes selected
-  in the Geometry tab, and refuse to generate with none selected instead of taking every hole
-  that fits the tool. A live tool on a lathe does the same instead of drilling on the spindle's
-  axis (the spindle itself still drills on its axis). Pick the holes again in older projects that
-  relied on it. Picking can add all holes of the same size, optionally only on the same Z level
 
 ### Fixes
 
