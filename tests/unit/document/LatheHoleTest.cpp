@@ -563,7 +563,8 @@ TEST_CASE("a through drill stops at the chuck", "[document][lathe][holes]") {
     });
     const Setup& setup = *doc.project().findSetup(setupId);
     CHECK_THROWS_WITH(generateToolpath(doc, setup, setup.operations.back(), cancel, progress),
-                      ContainsSubstring("of the chuck"));
+                      ContainsSubstring("T9 touches or cuts into") && ContainsSubstring("'Body'") &&
+                          ContainsSubstring("stop short of them"));
 }
 
 TEST_CASE("threads inside, left hand, multi-start and tapered", "[document][lathe][thread]") {
@@ -846,8 +847,8 @@ TEST_CASE("holes with a live tool", "[document][lathe][live]") {
         const auto tilted = [&](const Vec3& z) {
             ::ocam::test::edit(f.doc).modify("tilt", [&](Project& p) {
                 ToolOrientation o;
-                o.frame.zAxis = z;
-                o.frame.xAxis = Vec3::UnitY();
+                o.zAxis = z;
+                o.xAxis = Vec3::UnitY();
                 p.setups.front().operations[kCross].orientation = o;
             });
         };

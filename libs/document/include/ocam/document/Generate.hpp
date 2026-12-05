@@ -69,7 +69,7 @@ struct OperationHeightValues {
 OperationHeightValues operationHeights(const Document& doc, const Setup& setup,
                                        const Operation& op);
 
-/// The Front and Back limits of an operation along the rotary axis (DL-0103), in the setup's
+/// The Front and Back limits of an operation along the rotary axis (DL-0108), in the setup's
 /// WCS [mm]: along WCS X on a mill (its 4th axis), along the spindle (WCS Z) on a lathe.
 struct AxialLimitValues {
     Vec3 axis = Vec3::UnitX(); ///< The WCS axis the values are measured along.
@@ -153,8 +153,10 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // retract height with a full retract type (#74); 36: its engagement is read on material that errs
 // toward too much at the edges of earlier cuts, held 1° under the stepover's angle (was 2°); 37:
 // hex bar stock sized from the part measures the part's reach towards each flat, not its rotated
-// bounding box (smaller for round and hex parts), and the Haas mill post takes peck tapping
-inline constexpr int kToolpathRevision = 37;
+// bounding box (smaller for round and hex parts), and the Haas mill post takes peck tapping; 38:
+// an operation's orientation turns the setup's WCS about its origin, an older file's orientation
+// origin dropped (#90)
+inline constexpr int kToolpathRevision = 38;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

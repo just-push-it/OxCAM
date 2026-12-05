@@ -123,7 +123,7 @@ struct SimulationScene {
     std::map<Uuid, Transform3> modelMoves;
 };
 
-/// A Front or Back limit along the rotary axis while it is edited (DL-0103): a ring about the
+/// A Front or Back limit along the rotary axis while it is edited (DL-0108): a ring about the
 /// axis, labelled.
 struct LimitRing {
     Vec3 centre = Vec3::Zero(); ///< On the axis, project frame.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Front and Back limits of rotary operations along the rotary axis (DL-0103): what they come to,
+// Front and Back limits of rotary operations along the rotary axis (DL-0108): what they come to,
 // toolpaths that keep within them at the tool's edge, the defaults and the project file.
 
 #include "DocumentProbe.hpp"
@@ -10,6 +10,8 @@
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/ProjectIo.hpp>
+#include <ocam/document/Wcs.hpp>
+#include <ocam/document/Workholding.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -227,4 +229,47 @@ TEST_CASE("limits: a new operation's", "[document][limits]") {
     const OperationLimits held = newOperationLimits(s, "rotary_contour");
     CHECK(held.back == LimitSetting{LimitRef::Workholding, 1.5, std::nullopt, LimitEnd::Stop});
     CHECK(newOperationLimits(s, "pocket2d").isDefault()); // no limits there
+}
+
+TEST_CASE("limits: from a chuck on the 4th axis", "[document][wrap][workholding][limits]") {
+    using namespace fixtures::rotary;
+    Rotary f;
+    const Uuid setupId = f.setup().id;
+    const WorkholdingPackage chuck =
+        loadWorkholdingFile(std::filesystem::path(OCAM_FIXTURE_DIR) / "chuck.ocamhold");
+    f.doc.useWorkholding(chuck, importWorkholdingBodies(chuck, f.cancel, f.progress), setupId);
+    auto change = [&](const std::function<void(Setup&)>& edit) {
+        ::ocam::test::edit(f.doc).modify("Change it",
+                                         [&](Project& p) { edit(*p.findSetup(setupId)); });
+    };
+    // Out of the faceplate along +X, gripping the bar's end: the jaws' front at X 15.
+    change([](Setup& s) { s.workholding->up = Vec3::UnitX(); });
+    f.set([](Operation& o) {
+        o.limits.back = {LimitRef::Workholding, 1.0, std::nullopt, LimitEnd::Stop};
+    });
+    const AxialLimitValues v = operationLimits(f.doc, f.setup(), f.op());
+    CHECK(v.frontSign == 1);
+    CHECK(v.back == Catch::Approx(fixtures::chuck::kGripLength + 1.0).margin(0.1));
+    const toolpath::Toolpath tp = f.generate();
+    edgeWithin(tp, v.back, 1e9);
+    CHECK_FALSE(tp.hasFixtureContact());
+
+    // The WCS flipped along the bar (the setup page's Flip): nothing moves, but the WCS's X now
+    // points from the part into the chuck. The workholding's up is along the stock's axes
+    // (DL-0103), so the Front is now down the WCS's X, and the limits are where they were.
+    const Frame wcs = f.setup().wcs.normalized();
+    const Transform3 before = f.setup().wcs.toParent();
+    WcsOrientation flipped;
+    flipped.mode = OrientationMode::XZ;
+    flipped.first = AxisPick{"the bar", std::nullopt, wcs.xAxis, true};
+    flipped.z = AxisPick{"up", std::nullopt, wcs.zAxis, false};
+    change([&](Setup& s) { setOrientation(s, flipped); });
+    const Transform3 after = f.setup().wcs.toParent();
+    const AxialLimitValues t = operationLimits(f.doc, f.setup(), f.op());
+    CHECK(t.frontSign == -1);
+    const auto inBefore = [&](double x) {
+        return (before.inverse() * after * Vec3(x, 0, 0)).x();
+    };
+    CHECK(inBefore(t.back) == Catch::Approx(v.back).margin(1e-6));
+    CHECK(inBefore(t.front) == Catch::Approx(v.front).margin(1e-6));
 }

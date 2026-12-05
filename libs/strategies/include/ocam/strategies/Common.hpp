@@ -39,6 +39,11 @@ struct Feeds {
 /// zero stays zero; without a preset everything is zero.
 Feeds feedsFor(const tooling::Tool& tool, const tooling::CuttingPreset* preset);
 
+/// The feed of a tap [mm/s] at `spindle` [rev/s]: its thread pitch times the spindle speed, the
+/// feed of a synchronized (rigid) tap. Zero when either is zero or missing: nothing replaces
+/// them. Generation and the tapping cycles' F use this, and the editors show it.
+double tappingFeed(const tooling::Tool& tool, double spindle);
+
 /// Absolute WCS heights [mm].
 struct Heights {
     double clearance = 15.0;    ///< Rapid level between regions and operations.
@@ -57,6 +62,8 @@ struct Context {
     /// known. Only for weighing one way of getting somewhere against another on time (a lift
     /// against a way at depth): no feed or speed in a toolpath comes from it (ADR-0004).
     double rapidRate = 0.0;
+    /// The project's display unit, for the lengths that warnings give.
+    LengthUnit unit = LengthUnit::Millimeter;
 };
 
 /// Starts a toolpath with the tool, spindle and coolant filled in and the tool at clearance

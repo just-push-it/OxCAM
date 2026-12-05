@@ -460,7 +460,7 @@ TEST_CASE("wrapped contour: entries and refusals", "[strategies][multiaxis][wrap
     }
 }
 
-TEST_CASE("wrapped contour between Front and Back limits (DL-0103)",
+TEST_CASE("wrapped contour between Front and Back limits (DL-0108)",
           "[strategies][multiaxis][wrap][limits]") {
     Fixture f;
     const double t0 = 0.7;

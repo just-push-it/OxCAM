@@ -13,6 +13,7 @@
 
 #include <ocam/cad/Model.hpp>
 #include <ocam/cad/SubShape.hpp>
+#include <ocam/machine/Machine.hpp>
 #include <ocam/view/Scene.hpp>
 
 #include <AIS_InteractiveContext.hxx>
@@ -55,7 +56,7 @@ public:
 
     /// Work coordinate system triad, or none.
     void setWcs(const std::optional<document::Frame>& wcs);
-    /// The limits along the rotary axis being edited (DL-0103), or none.
+    /// The limits along the rotary axis being edited (DL-0108), or none.
     void setLimitRings(const std::vector<view::LimitRing>& rings);
 
     using ToolpathView = view::ToolpathView;
@@ -119,9 +120,14 @@ public:
     /// project frame), and how the machine stands in it (DL-0077): the world's right, away from
     /// the operator and up, as columns in those axes (machine::MachineOrientation::worldAxes;
     /// identity for a machine with Z up and its front at -Y). The view cube stands as the machine
-    /// does, its triad naming the setup's axes. True when the standing changed (the caller turns
+    /// does, its triad naming the setup's axes. `isometric` is the side the machine's isometric
+    /// view looks from (DL-0107). True when the standing or that side changed (the caller turns
     /// the view to it).
-    bool setReferenceFrame(const Mat3& axes, const Mat3& standing = Mat3::Identity());
+    bool setReferenceFrame(const Mat3& axes, const Mat3& standing = Mat3::Identity(),
+                           machine::IsometricSide isometric = machine::IsometricSide::FrontRight);
+    /// The machine's isometric view, or its rear one: what Alt+7 and Alt+8 turn to
+    /// (view::isometricView of setReferenceFrame's side).
+    V3d_TypeOfOrientation isometricView(bool rear = false) const noexcept;
 
     /// Turns the view to a standard orientation as the machine stands (faces, edges and corners of
     /// the view cube; V3d_Zpos is the top view, looking down; V3d_Yneg the front, from where the
@@ -213,6 +219,7 @@ private:
     occ::handle<AIS_InteractiveObject> viewCube_;
     Mat3 reference_ = Mat3::Identity();
     Mat3 standing_ = Mat3::Identity(); ///< setReferenceFrame's standing.
+    machine::IsometricSide isometric_ = machine::IsometricSide::FrontRight; ///< and its side.
     /// Names the cube's triad with the machine's axes as it stands.
     void labelCube();
     /// Turns to a direction in the world (from the target towards the eye) and fits all.

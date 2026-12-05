@@ -156,6 +156,7 @@ private:
     /// the one towards the operator.
     QComboBox* standUp_ = nullptr;
     QComboBox* standFront_ = nullptr;
+    QComboBox* standIsometric_ = nullptr;
     /// Names the kinematics' standing in the first item, and puts its front in while it is chosen.
     void updateStanding();
     QComboBox* post_ = nullptr; ///< Machine::post

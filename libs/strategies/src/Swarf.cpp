@@ -444,15 +444,17 @@ toolpath::Toolpath swarf(const geom3d::Mesh& part, const std::vector<RuledWall>&
             });
         if (fluteHits > 0) {
             tp.warnings.push_back(fmt::format(
-                "the tool cuts into the part at {} positions (first with its end at {}): check the "
-                "floor, the axis offset and the corners in the simulation",
-                fluteHits.load(), at(firstFlute->second)));
+                "The tool cuts into the part {} (where its end is). To fix it: check the floor, "
+                "the axis offset and the corners in the simulation.",
+                detail::placesText(fluteHits.load(), firstFlute->second, ctx.unit)));
         }
         if (shankHits > 0) {
-            tp.warnings.push_back(
-                fmt::format("the tool shank comes within {:.2f} mm of the part at {} positions "
-                            "(first with the tool's end at {})",
-                            p.clearance, shankHits.load(), at(firstShank->second)));
+            tp.warnings.push_back(fmt::format(
+                "The tool's shank comes within the operation's clearance ({}) of the part {} "
+                "(where the tool's end is). To fix it: use a tool with longer flutes, or lower "
+                "the walls' tilt.",
+                lengthText(p.clearance, ctx.unit),
+                detail::placesText(shankHits.load(), firstShank->second, ctx.unit)));
         }
     }
     if (tallerThanFlutes > 0) {

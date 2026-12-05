@@ -8,15 +8,29 @@
 #include "ocam/strategies/Common.hpp"
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Units.hpp>
 #include <ocam/geom2d/Region.hpp>
 #include <ocam/toolpath/PathBuilder.hpp>
 
 #include <fmt/format.h>
 
 #include <cmath>
+#include <string>
 #include <vector>
 
 namespace ocam::strategies::detail {
+
+/// A point as messages give it, in the display unit: "X 1.000 Y 2.000 Z 3.000 in".
+inline std::string placeText(const Vec3& p, LengthUnit unit) {
+    return fmt::format("X {} Y {} Z {} {}", lengthNumber(p.x(), unit), lengthNumber(p.y(), unit),
+                       lengthNumber(p.z(), unit), toString(unit));
+}
+
+/// "in 12 places, the first at X ...", or "at X ..." for one.
+inline std::string placesText(int count, const Vec3& first, LengthUnit unit) {
+    return count == 1 ? fmt::format("at {}", placeText(first, unit))
+                      : fmt::format("in {} places, the first at {}", count, placeText(first, unit));
+}
 
 /// Rotating milling tools only; returns the radius.
 inline double requireMillingTool(const tooling::Tool& tool) {
@@ -111,7 +125,7 @@ geom2d::Aabb2 containedArea(const geom2d::Aabb2& area, const geom2d::Regions& bo
 std::vector<Vec3> simplify3d(const std::vector<Vec3>& pts, double tol);
 
 /// Refuses a toolpath about the X axis whose tool of radius `r` goes past a stop at `xMin` or
-/// `xMax` (DL-0103) by more than `slack`: a lead, ramp or link that needs more room than the
+/// `xMax` (DL-0108) by more than `slack`: a lead, ramp or link that needs more room than the
 /// limits leave.
 inline void checkAxialStops(const toolpath::Toolpath& tp, double r, double xMin, double xMax,
                             bool stopMin, bool stopMax, double slack) {

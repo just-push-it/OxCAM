@@ -223,7 +223,7 @@ void OcctView::ensureViewer() {
     view_ = viewer_->CreateView();
     view_->SetWindow(window_);
     applyViewColors(); // multisampling and the background
-    view_->SetProj(V3d_XposYnegZpos);
+    view_->SetProj(isometricView());
 
     occ::handle<SetupViewCube> cube = new SetupViewCube();
     cube->onClick = [this](V3d_TypeOfOrientation o) {
@@ -567,11 +567,14 @@ void OcctView::fitAll() {
     }
 }
 
-bool OcctView::setReferenceFrame(const Mat3& axes, const Mat3& standing) {
+bool OcctView::setReferenceFrame(const Mat3& axes, const Mat3& standing,
+                                 machine::IsometricSide isometric) {
     ensureViewer();
     const bool turned = !standing.isApprox(standing_);
+    const bool side = isometric != isometric_;
+    isometric_ = isometric;
     if (axes.isApprox(reference_) && !turned) {
-        return false;
+        return side;
     }
     reference_ = axes;
     standing_ = standing;
@@ -585,7 +588,11 @@ bool OcctView::setReferenceFrame(const Mat3& axes, const Mat3& standing) {
     }
     context_->Redisplay(viewCube_, false);
     requestRedraw();
-    return turned;
+    return turned || side;
+}
+
+V3d_TypeOfOrientation OcctView::isometricView(bool rear) const noexcept {
+    return view::isometricView(isometric_, rear);
 }
 
 namespace {

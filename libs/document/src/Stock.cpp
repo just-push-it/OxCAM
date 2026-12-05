@@ -183,16 +183,12 @@ stockAroundPart(const Project& project, const Setup& setup, const ModelBoundsFn&
         return std::nullopt;
     }
     const auto shape = resolveStock(project, setup, modelBounds, modelRadius, modelReach);
-    Frame wcs;
+    Mat3 axes;
     try {
-        wcs = setup.wcs.normalized();
+        axes = stockAxesOf(setup);
     } catch (const Error&) {
         return std::nullopt;
     }
-    Mat3 axes;
-    axes.col(0) = wcs.xAxis;
-    axes.col(1) = wcs.yAxis();
-    axes.col(2) = wcs.zAxis;
     const auto part = modelBounds(*setup.modelId, axes);
     if (!shape || !part || part->isEmpty()) {
         return std::nullopt;
@@ -271,17 +267,14 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
         shape.diameter = s.diameter;
         shape.length = s.length;
     } else {
-        // Along the WCS axes, so sizes, offsets and the shift are in the setup's directions.
-        Frame wcs;
+        // Along the stock's axes (DL-0103; the WCS axes without them), so sizes, offsets and the
+        // shift are in the stock's directions and stay when the WCS turns.
+        Mat3 axes;
         try {
-            wcs = setup.wcs.normalized();
+            axes = stockAxesOf(setup);
         } catch (const Error&) {
             return std::nullopt;
         }
-        Mat3 axes;
-        axes.col(0) = wcs.xAxis;
-        axes.col(1) = wcs.yAxis();
-        axes.col(2) = wcs.zAxis;
         // The part's box in WCS directions; fixed stock without a model is on the origin.
         std::optional<geom3d::Aabb3> part;
         if (setup.modelId) {

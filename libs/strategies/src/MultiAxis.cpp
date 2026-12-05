@@ -155,7 +155,7 @@ toolpath::Toolpath rotaryPocket(const geom3d::Mesh& part, double stockRadius, do
     const double outer = std::max(stockRadius, partRadius) + 1.0;
     const RadialMap map = radialMap(part, xMin - margin, xMax + margin, h, outer, ctx.cancel);
     const double partX0 = std::max(xMin, pb.min.x()), partX1 = std::min(xMax, pb.max.x());
-    // An open limit within the part (DL-0103): beyond it the part is as it is at the limit, so
+    // An open limit within the part (DL-0108): beyond it the part is as it is at the limit, so
     // what reaches the limit runs out past it as at the part's ends. A stop: nothing beyond it is
     // free, so the tool's edge stays inside (also with stock to leave below 0).
     const bool holdX0 = !p.stopAtXMin && xMin > pb.min.x() + 1e-9;
@@ -714,17 +714,16 @@ toolpath::Toolpath multiAxisFinish(const geom3d::Mesh& part, double floorZ,
         });
     if (fluteHits > 0) {
         tp.warnings.push_back(fmt::format(
-            "the tilted flutes cut into the part at {} points (first at {:.3f}, {:.3f}, {:.3f}); "
-            "reduce the tilt or change the axis rule",
-            fluteHits.load(), firstFlute->second.x(), firstFlute->second.y(),
-            firstFlute->second.z()));
+            "The tilted flutes cut into the part {}. To fix it: reduce the tilt or change the axis "
+            "rule.",
+            detail::placesText(fluteHits.load(), firstFlute->second, ctx.unit)));
     }
     if (shankHits > 0) {
         tp.warnings.push_back(fmt::format(
-            "the tool shank comes within {:.2f} mm of the part at {} points (first at {:.3f}, "
-            "{:.3f}, {:.3f})",
-            p.clearance, shankHits.load(), firstShank->second.x(), firstShank->second.y(),
-            firstShank->second.z()));
+            "The tool's shank comes within the operation's clearance ({}) of the part {}. To fix "
+            "it: reduce the tilt, change the axis rule, or use a tool that reaches further.",
+            lengthText(p.clearance, ctx.unit),
+            detail::placesText(shankHits.load(), firstShank->second, ctx.unit)));
     }
     ctx.progress.report(1.0, "5-axis finishing");
     return tp;

@@ -708,9 +708,10 @@ SimulationPanel::~SimulationPanel() {
 }
 
 void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOperation,
-                               std::optional<Uuid> startAt) {
+                               std::optional<Uuid> startAt, std::size_t startMove) {
     lastSetup_ = setupId;
     startAt_ = startAt;
+    startMove_ = startAt ? startMove : 0;
     auto doc = snapshot_();
     if (!doc) {
         return;
@@ -1164,10 +1165,11 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
     rebuildControls();
     showFinal();
     if (startAt_) {
-        // F5 with an operation selected: playback starts where its toolpath does.
+        // F5 with an operation selected: playback starts where its toolpath does; a fixture
+        // hit's link: where the hit is (startMove_).
         for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
             if (sim_->operations[i].operationId == *startAt_) {
-                showPosition(static_cast<int>(i), 0);
+                showPosition(static_cast<int>(i), startMove_);
                 break;
             }
         }

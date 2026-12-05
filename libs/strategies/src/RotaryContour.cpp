@@ -601,7 +601,7 @@ Group curveGroup(const WrappedCurve& c, const std::string& name, const RotaryCon
     return g;
 }
 
-/// The passes of a followed curve within the limits along the axis (DL-0103): with the tool's
+/// The passes of a followed curve within the limits along the axis (DL-0108): with the tool's
 /// centre a radius inside a stop, so that its edge stays inside, and on an open limit within the
 /// part. Where a pass's tool may go for its leads keeps within them too.
 void limitPasses(Group& g, double r, double partXMin, double partXMax, double tol,
@@ -676,7 +676,7 @@ struct Floor {
 /// where the unrolling starts: each face three times, a period apart, and of what does not go
 /// around one copy, the one in the period from 0. Ends at the part's ends are open: the slot
 /// runs out past them by `runOut`.
-/// The floor within the limits along the axis (DL-0103): cut off at a stop, so that the passes
+/// The floor within the limits along the axis (DL-0108): cut off at a stop, so that the passes
 /// inside it keep the tool's edge inside, and at an open limit within the part, past which what
 /// reaches it runs out by `runOut`, as at the part's ends.
 Regions limitedFloor(Regions all, double partXMin, double partXMax, double runOut, double tol,
@@ -735,7 +735,7 @@ std::vector<Floor> unrolledFloor(const WrappedSlot& s, double radius, double par
                                  const std::string& name, const RotaryContourParams& p) {
     const double period = kTwoPi * radius;
     const geom2d::ClipOptions clip{tol};
-    // An open limit beyond a part's end moves the run-out out to it (DL-0103).
+    // An open limit beyond a part's end moves the run-out out to it (DL-0108).
     const double endLo =
         !p.stopAtXMin && std::isfinite(p.xMin) && p.xMin < partXMin ? p.xMin : partXMin;
     const double endHi =

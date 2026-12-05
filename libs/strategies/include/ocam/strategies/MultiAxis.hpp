@@ -45,7 +45,7 @@ struct RotaryPocketParams {
     /// Only what is there gets cut, and only within reach of it does the tool go: a neck turned
     /// below the level is no recess to clear.
     std::function<double(double)> stockRadiusAt;
-    /// The tool's edge stays inside `xMin` (`xMax`) (DL-0103). Otherwise the end is open there:
+    /// The tool's edge stays inside `xMin` (`xMax`) (DL-0108). Otherwise the end is open there:
     /// beyond the part's end everything is free, and within the part it is as the part is at the
     /// limit, so what reaches the limit runs out past it.
     bool stopAtXMin = false;
@@ -122,7 +122,7 @@ struct RotaryContourParams {
     CutDirection direction = CutDirection::Climb;
     /// As RotaryPocketParams: the stock's radius at each x on a turned part.
     std::function<double(double)> stockRadiusAt;
-    /// Limits along the axis (DL-0103). With a stop the tool's edge stays inside it. An open one
+    /// Limits along the axis (DL-0108). With a stop the tool's edge stays inside it. An open one
     /// within the part cuts what reaches it as if the part ended there (a slot runs out past it, a
     /// followed curve ends with the tool's centre on it); one at or beyond the part's end moves
     /// that end's run-out of slots out to it.

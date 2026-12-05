@@ -251,8 +251,10 @@ and finishing stop in front of the bodies behind the part's front (`TurnGeometry
 front plus the insert outline's reach behind its programmed point), with a warning when the part
 reaches behind it. Every turning toolpath is then checked: the insert outline swept along each
 move, as the lathe simulation sweeps it, must not overlap any area
-(`checkTurningFixtures`); a toolpath that does is refused, naming the body and where (Z and
-diameter). The lathe simulation runs the same check without the clearance and lists the
+(`checkTurningFixtures`); a toolpath that does is refused, naming the bodies, whether it only
+comes within the clearance or touches them (checked again without the clearance), in how many
+places and where the first is (Z and diameter, in the display unit), and only the fixes that apply
+(DL-0106's style). The lathe simulation runs the same check without the clearance and lists the
 contacts with the operation. Lathes have no machine model yet (DL-0037), so the chuck is not
 snapped onto a spindle; its axis is the WCS Z the lathe already turns about.
 

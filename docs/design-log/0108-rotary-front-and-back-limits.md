@@ -1,4 +1,4 @@
-# DL-0103: Front and Back limits along the rotary axis
+# DL-0108: Front and Back limits along the rotary axis
 
 - **Status:** implemented
 - **Module:** libs/document (`LimitRef`, `LimitEnd`, `LimitSetting`, `OperationLimits`,
@@ -32,7 +32,8 @@ be "the workholding's face", the side the tool must never reach.
 
 **Which way is the Front.** The axis is WCS X on a mill (the A axis) and WCS Z on a lathe (the
 C axis; the live tool's wrapped frame swaps X and Z, DL-0074). When the setup's workholding
-stands along the axis, its up points from the workholding to the Front; otherwise the Front is
+stands along the axis, its up (given along the stock's axes, DL-0103, and read in the WCS) points
+from the workholding to the Front; otherwise the Front is
 up the axis (+X, +Z) and the Back at the lower end. The rows are labelled with the direction:
 "Front (+X)", "Back (−X)".
 

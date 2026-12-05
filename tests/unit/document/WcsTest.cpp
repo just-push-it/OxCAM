@@ -309,8 +309,8 @@ TEST_CASE("a circle's centre, and the WCS origin at the bottom centre of the vis
         const Project back = projectFromJson(toJson(doc.project()));
         CHECK(back.findSetup(id)->originFrom == setup().originFrom);
 
-        // X from an edge of the vise across the current X: the WCS turns a quarter, the vise
-        // turns back (its rotation), so it stays where it is around the part.
+        // X from an edge of the vise across the current X: only the WCS turns (DL-0103). The vise
+        // stands along the stock's axes, so it stays where it is around the part, as set.
         auto partsInProject = [&] {
             std::vector<Transform3> out;
             const auto held = setupWorkholdingPose(doc, setup());
@@ -343,21 +343,29 @@ TEST_CASE("a circle's centre, and the WCS origin at the bottom centre of the vis
             o.mode = OrientationMode::XZ;
             o.z = AxisPick{"top", std::nullopt, wcs.zAxis, false};
             o.first = AxisPick{"jaw edge", std::nullopt, *across, false};
-            setOrientation(*p.findSetup(id), o, true);
+            setOrientation(*p.findSetup(id), o);
         });
         CHECK(near(setup().wcs.normalized().xAxis, *across));
-        CHECK(setup().workholding->rotation != rotation);
+        CHECK(setup().workholding->rotation == rotation);
         const std::vector<Transform3> after = partsInProject();
         REQUIRE(after.size() == unturned.size());
         for (std::size_t i = 0; i < after.size(); ++i) {
             CHECK(after[i].isApprox(unturned[i], 1e-9));
         }
-        // Z on the vise is refused: it stands on WCS Z.
-        Setup tilted = setup();
-        WcsOrientation o = *tilted.orientation;
-        o.z = AxisPick{"jaw edge", std::nullopt, *across, false};
-        o.first = AxisPick{"top", std::nullopt, wcs.zAxis, false};
-        CHECK_THROWS_WITH(setOrientation(tilted, o, true), ContainsSubstring("stands on"));
+        // Z along the jaws tilts the WCS, and still moves nothing.
+        const StockShape stock = *doc.stockShape(id);
+        ::ocam::test::edit(doc).modify("Z along the vise", [&](Project& p) {
+            WcsOrientation o = *p.findSetup(id)->orientation;
+            o.z = AxisPick{"jaw edge", std::nullopt, *across, false};
+            o.first = AxisPick{"top", std::nullopt, wcs.zAxis, false};
+            setOrientation(*p.findSetup(id), o);
+        });
+        CHECK(near(setup().wcs.normalized().zAxis, *across));
+        CHECK(*doc.stockShape(id) == stock);
+        const std::vector<Transform3> tilted = partsInProject();
+        for (std::size_t i = 0; i < tilted.size(); ++i) {
+            CHECK(tilted[i].isApprox(unturned[i], 1e-9));
+        }
     }
 }
 

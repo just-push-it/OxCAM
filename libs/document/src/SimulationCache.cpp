@@ -473,6 +473,7 @@ SetupSimulation readBody(ByteReader& r, const Document& doc, const Setup& setup)
             c.toolPart = r.str();
             c.position = r.vec3();
             c.distance = r.f64();
+            c.contact = c.distance <= 0.0; // checked without a clearance: every one touches
             c.during = r.str();
         }
         op.rotary.start = r.pod<machine::IndexAngles>();

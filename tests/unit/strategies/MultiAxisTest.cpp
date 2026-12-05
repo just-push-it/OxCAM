@@ -430,7 +430,7 @@ TEST_CASE("5-axis finishing reports flutes cutting into the part", "[strategies]
     CHECK(warned);
 }
 
-TEST_CASE("wrapped pocketing between Front and Back limits (DL-0103)",
+TEST_CASE("wrapped pocketing between Front and Back limits (DL-0108)",
           "[strategies][multiaxis][limits]") {
     const double R = 20.0, depth = 3.0, r = 2.0;
     // A slot from x 10 to 30, between angles 0.3 and 1.3.

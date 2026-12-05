@@ -83,7 +83,7 @@ std::vector<Arg> operationArgs() {
             "picked. null puts a height back to the operation's default."),
         arg("limits", ArgType::Object, false,
             "{front|back: {from, offset, end, shape}}: Front and Back limits along the rotary "
-            "axis of rotary_pocket, rotary_contour and multiaxis_finish (DL-0103); the Back is "
+            "axis of rotary_pocket, rotary_contour and multiaxis_finish (DL-0108); the Back is "
             "the workholding's end. from is part_front, part_back, stock_front, stock_back, "
             "workholding, origin or picked; offset in mm into the range; end open (the tool runs "
             "out past it) or stop (the tool's edge stays inside); shape a geometry id for picked. "
@@ -91,7 +91,9 @@ std::vector<Arg> operationArgs() {
         arg("start_point", ArgType::String, false,
             "A vertex or edge id where the cut starts; \"\" for none."),
         arg("tool_orientation", ArgType::Object, false,
-            "{origin, x_axis, z_axis, work_offset}: a tool axis of its own; {} for the setup's."),
+            "{x_axis, z_axis, work_offset} or {tilt, lean, spin, work_offset}: the setup's WCS "
+            "turned about its origin (degrees: tilt about X, then lean about the tilted Y, then "
+            "spin about the tool axis); {} for the setup's."),
     };
 }
 
@@ -182,7 +184,9 @@ void addEdits(std::vector<Entry>& r) {
             "\"offset_side\": 2, \"offset_top\": 1}."),
         arg("fields", ArgType::Object, false,
             "Any other fields of the setup as the project file has them (wcs, orientation, "
-            "origin_from, clearance_height, ...), merged in (RFC 7386: null removes one)."),
+            "stock_axes, origin_from, clearance_height, ...), merged in (RFC 7386: null removes "
+            "one). The stock, the workholding and the placement lie along stock_axes, not the "
+            "WCS: turning the WCS moves none of them."),
     };
     addEdit(r, "setup.add", "Add setup",
             "Adds a setup, on the first model unless another (or \"\") is given, as the GUI's Add "

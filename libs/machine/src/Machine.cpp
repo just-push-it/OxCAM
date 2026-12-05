@@ -16,7 +16,7 @@
 #include <map>
 
 namespace ocam::embedded {
-extern const std::string_view machineSchemaV16;
+extern const std::string_view machineSchemaV17;
 extern const std::string_view genericMill3Machine;
 extern const std::string_view genericMill5TableACMachine;
 extern const std::string_view genericLathe2Machine;
@@ -516,6 +516,9 @@ const FormatSpec& machineFormat() {
         // not said (ADR-0007).
         s.migrations[15] = [](Json&) {
         };
+        // Version 17 added the side the isometric view looks from: without it, front right.
+        s.migrations[16] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -523,7 +526,7 @@ const FormatSpec& machineFormat() {
 
 const SchemaValidator& machineSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::machineSchemaV16, "machine.v16.schema.json"));
+        parseJson(embedded::machineSchemaV17, "machine.v17.schema.json"));
     return validator;
 }
 
@@ -555,6 +558,9 @@ Json toJson(const Machine& m) {
     if (m.orientation) {
         doc["orientation"] = {{"up", std::string(toString(m.orientation->up))},
                               {"front", std::string(toString(m.orientation->front))}};
+        if (m.orientation->isometric != IsometricSide::FrontRight) {
+            doc["orientation"]["isometric"] = std::string(toString(m.orientation->isometric));
+        }
     }
     if (m.pivotLength > 0.0) {
         doc["pivot_length"] = m.pivotLength;
@@ -614,8 +620,9 @@ Machine machineFromJson(Json doc, std::string_view sourceName) {
             // The schema allows only the six names.
             m.orientation = MachineOrientation{
                 axisSenseFromString(it->at("up").get<std::string>()).value_or(AxisSense::PlusZ),
-                axisSenseFromString(it->at("front").get<std::string>())
-                    .value_or(AxisSense::MinusY)};
+                axisSenseFromString(it->at("front").get<std::string>()).value_or(AxisSense::MinusY),
+                isometricSideFromString(it->value("isometric", std::string("right")))
+                    .value_or(IsometricSide::FrontRight)};
         }
         for (const Json& a : doc.at("axes")) {
             m.axes.push_back({a.at("name").get<std::string>(), a.at("min").get<double>(),
@@ -790,6 +797,20 @@ std::string_view toString(AxisSense a) noexcept {
         return "-Z";
     }
     return "+Z";
+}
+
+std::string_view toString(IsometricSide s) noexcept {
+    return s == IsometricSide::FrontLeft ? "left" : "right";
+}
+
+std::optional<IsometricSide> isometricSideFromString(std::string_view text) {
+    if (text == "right") {
+        return IsometricSide::FrontRight;
+    }
+    if (text == "left") {
+        return IsometricSide::FrontLeft;
+    }
+    return std::nullopt;
 }
 
 std::optional<AxisSense> axisSenseFromString(std::string_view text) {

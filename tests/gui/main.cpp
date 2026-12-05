@@ -69,7 +69,7 @@
 //   --wcs-pick-test                 with --select-setup: origin from a picked point, press Pick,
 //                                   click the view centre from the top, fail unless the origin
 //                                   is then on a face
-//   --wcs-axis-test <x,y,z>         with --select-setup: X and Z from picks, press X's Pick,
+//   --wcs-axis-test <x,y,z>         with --select-setup: WCS X and Z from picks, press X's Pick,
 //                                   click that point (an edge) from the top, print WCS X
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
@@ -89,16 +89,37 @@
 //   --workholding-up-test <png>     a Y-up vise (--workholding-step): the wizard's up, the
 //                                   editor's warning for up +X, up picked on the jaw tops
 //   --limits-test                   with --smoke-test of the rotary project: set the wrapped
-//                                   pocket's Front and Back limits on its Heights tab (DL-0103)
+//                                   pocket's Front and Back limits on its Heights tab (DL-0108)
 //   --setup-double-click-test       with --smoke-test of the rotary project and --select-setup:
 //                                   double-click setups in the project tree (3-axis, turned WCS,
 //                                   lathe, 4th axis), check each view is Alt+7's for it (#79)
+//   --tool-order-test               with --smoke-test of the sample project and --select-setup:
+//                                   add T2 before T1; the project tree and the project tools
+//                                   window list them by number (T1 first), the project keeps its
+//                                   order, a header click and a new number re-sort the list (#86)
+//   --isometric-side-test           with --smoke-test of the rotary project and --select-setup:
+//                                   Alt+7 and Alt+8, a machine change and a double-click on a
+//                                   front-right and a front-left machine (#80)
 //   --workholding-axis-test         with --smoke-test of the rotary project, --select-setup and
 //                                   --workholding-folder: a chuck facing WCS +X on the 4th axis
+//   --fixture-hits-test             as --workholding-axis-test, then the wrapped pocket into the
+//                                   chuck: its toolpath kept with its places (an error in the
+//                                   tree, links in its page), a link shows the simulation there
+//   --operation-orientation-test    with --smoke-test of the 3+2 plate project: Z ⟂ face turns the
+//                                   first operation's tool axis only (its origin stays at the WCS
+//                                   origin), a typed Tilt turns it, Reset orientation clears it
 //   --keep-workholding-test <prefix>  with --smoke-test of the vise project: a second setup keeps
 //                                   the first's vise, then moves it onto a 4th axis; saves
 //                                   <prefix>_table.png and <prefix>.ocam
+//   --page-width-test <dir>         with --smoke-test: every setup, operation and model page
+//                                   (sections open, every tab) fits the Properties dock at the
+//                                   default window size, no horizontal scroll bar (#85); with
+//                                   a vise, a second setup keeping it too; setup pages saved
 //   --fittings-folder <dir>         use <dir> as the turret block and centre library for this run
+//   --height-pick-test              with --smoke-test of the dome project: choose "Picked face /
+//                                   edge…" in its 3D roughing's Bottom height, Esc, choose it
+//                                   again and pick a face from the top; then once more with the
+//                                   face selected (#89)
 //   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
 //                                   the turret window's station comes round past the last
 //                                   station and below 1; a number out of range is refused (#47)
@@ -141,6 +162,9 @@
 //   --agent-attach-test <oxcam-cli> with --smoke-test of a project of the test's own: drive
 //                                   `oxcam-cli mcp --attach` against the window
 //                                   (AgentAttachCheck)
+//   --tapping-feed-test             with --select-operation (an M10 x 1.5 tap): the Feed row of
+//                                   the Cutting tab is the posted G84's F with its pitch and
+//                                   speed, also at a new spindle speed (exit 18 when not, #87)
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
 //   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
@@ -194,6 +218,7 @@
 
 #include <ocam/cad/Assembly.hpp>
 #include <ocam/cad/Datum.hpp>
+#include <ocam/cad/Features.hpp>
 #include <ocam/cad/Section.hpp>
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Generate.hpp>
@@ -478,6 +503,73 @@ void settleToolpaths(ocam::gui::MainWindow& window) {
             QThread::msleep(10);
         }
     } while (MainWindowProbe(window).toolpathsBusy());
+}
+
+/// The tapping operation selected (--select-operation): its Cutting tab's Feed row shows the
+/// feed the posted G84 block's F is, with the pitch and the spindle speed it comes from (#87),
+/// and follows a new spindle speed. 0 when it does, 18 when not.
+int tappingFeedTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    const auto* tree = window.findChild<ocam::gui::ProjectTree*>();
+    if (!panel || !tree) {
+        std::fprintf(stderr, "no property panel\n");
+        return 18;
+    }
+    const ocam::Uuid opId = tree->selection().id;
+    // The F of the first tapping cycle the setup's own post writes.
+    auto postedF = [&]() -> QString {
+        const doc::Document& d = *MainWindowProbe(window).document();
+        const doc::Setup* setup = nullptr;
+        if (!d.project().findOperation(opId, &setup)) {
+            return QStringLiteral("no operation");
+        }
+        ocam::CancelToken cancel;
+        ocam::NullProgress progress;
+        const doc::PostOutput out =
+            doc::postSetup(d, setup->id, doc::machineFor(d.project(), *setup), cancel, progress);
+        if (!out.ok()) {
+            return QStringLiteral("not posted: ") + QString::fromStdString(out.errors.front());
+        }
+        static const QRegularExpression g84(QStringLiteral("G84\\b[^\\n]*\\bF([0-9.]+)"));
+        const QRegularExpressionMatch m = g84.match(QString::fromStdString(out.gcode));
+        return m.hasMatch() ? m.captured(1) : QStringLiteral("no G84 with an F");
+    };
+    int failures = 0;
+    // The row's feed (its first number) is the posted F, and it shows the speed.
+    auto check = [&](const char* when, const QString& rpm) {
+        settleToolpaths(window);
+        const QString shown = PropertyPanelProbe(*panel).tappingFeed();
+        const QString posted = postedF();
+        std::printf("%s: shown \"%s\", posted F%s\n", when, qPrintable(shown), qPrintable(posted));
+        std::fflush(stdout);
+        bool numbers = false;
+        const double feed = shown.section(QLatin1Char(' '), 0, 0).toDouble(&numbers);
+        bool postedNumber = false;
+        const double f = posted.toDouble(&postedNumber);
+        if (!numbers || !postedNumber || std::abs(feed - f) > 1e-9 ||
+            !shown.contains(QStringLiteral(" mm/min (1.5 mm pitch × ")) ||
+            (!rpm.isEmpty() &&
+             !shown.contains(QStringLiteral("× ") + rpm + QStringLiteral(" rpm")))) {
+            std::fprintf(stderr, "%s: the Feed row is not the posted F\n", when);
+            ++failures;
+        }
+    };
+    check("as saved", QString());
+    // A new spindle speed: the page is drawn again with the feed at it.
+    QDoubleSpinBox* speed = nullptr;
+    for (QDoubleSpinBox* s : panel->findChildren<QDoubleSpinBox*>()) {
+        if (s->suffix() == QLatin1String(" rpm")) {
+            speed = s;
+        }
+    }
+    if (!speed) {
+        std::fprintf(stderr, "no spindle speed on the page\n");
+        return 18;
+    }
+    speed->setValue(400.0);
+    check("at 400 rpm", QStringLiteral("400"));
+    return failures == 0 ? 0 : 18;
 }
 
 /// Every row of the list against the toolpath: in its order, with its numbers and its feeds.
@@ -1164,8 +1256,7 @@ int keepWorkholdingTestRun(ocam::gui::MainWindow& window, const QString& prefix)
         front.type = "facing";
         front.toolId = millId;
         front.presetId = presetId;
-        front.orientation =
-            doc::ToolOrientation{doc::Frame{Vec3::Zero(), Vec3::UnitX(), -Vec3::UnitY()}, 0};
+        front.orientation = doc::ToolOrientation{Vec3::UnitX(), -Vec3::UnitY(), 0};
         s.operations = {front};
     });
     settle();
@@ -1204,6 +1295,88 @@ int keepWorkholdingTestRun(ocam::gui::MainWindow& window, const QString& prefix)
 /// X): the workholding dialog puts the library's chuck on the setup, "Chuck faces" turns it to
 /// face WCS +X, so it grips the bar's end on the A axis and its jaws are named along WCS Y and Z;
 /// OK takes it as one undo step. Saves the dialog to `png` if given. The exit code of the test.
+/// Every page of the project in the Properties dock at the window's default size (#85): each
+/// setup, operation (every tab) and model page, all sections open, fits the dock with no
+/// horizontal scroll bar. When the first setup has workholding, a second setup takes its stock
+/// from it and ticks "Workholding: same as source setup" (a long check box text), and is
+/// checked too. With `dir`, each setup page is saved there as the window (`setup_<n>.png`,
+/// `same_workholding.png`). The exit code of the test.
+int pageWidthTestRun(ocam::gui::MainWindow& window, const QString& dir) {
+    namespace doc = ocam::document;
+    MainWindowProbe probe(window);
+    int failed = 0;
+    // The page is built again a moment after a change or a selection.
+    const auto settle = [] {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 800) {
+            QApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
+    };
+    const auto* dock = window.findChild<QDockWidget*>(QStringLiteral("propertiesDock"));
+    const auto check = [&](const QString& what, const QString& shot) {
+        settle();
+        ocam::gui::PropertyPanel* panel = probe.propertyPanel();
+        const QStringList problems = panel ? PropertyPanelProbe(*panel).widthProblems()
+                                           : QStringList{QStringLiteral("none")};
+        std::printf("%s: %s\n", what.toUtf8().constData(),
+                    problems.isEmpty() ? "fits" : "WIDER THAN THE DOCK");
+        for (const QString& p : problems) {
+            std::printf("  %s\n", p.toUtf8().constData());
+        }
+        failed += problems.isEmpty() ? 0 : 1;
+        if (!dir.isEmpty() && !shot.isEmpty()) {
+            QDir().mkpath(dir);
+            grabWithView(window, *probe.view()).save(QDir(dir).filePath(shot + ".png"));
+        }
+    };
+    std::printf("window %d x %d, Properties dock %d px\n", window.width(), window.height(),
+                dock ? dock->width() : -1);
+    const doc::Project project = probe.document()->project(); // as opened
+    for (std::size_t i = 0; i < project.setups.size(); ++i) {
+        const doc::Setup& setup = project.setups[i];
+        probe.selectSetup(setup.id);
+        check(QStringLiteral("setup '%1'").arg(QString::fromStdString(setup.name)),
+              QStringLiteral("setup_%1").arg(i + 1));
+        for (const doc::Operation& op : setup.operations) {
+            probe.selectOperationById(op.id);
+            check(QStringLiteral("operation '%1'").arg(QString::fromStdString(op.name)), {});
+        }
+    }
+    for (const doc::ModelEntry& model : project.models) {
+        probe.selectModel(model.id);
+        check(QStringLiteral("model '%1'").arg(QString::fromStdString(model.name)), {});
+    }
+    if (!project.setups.empty() && project.setups.front().workholding) {
+        const ocam::Uuid firstId = project.setups.front().id;
+        probe.modify("Second setup", [&](doc::Project& p) {
+            doc::Setup two = *p.findSetup(firstId);
+            two.id = ocam::Uuid::generate();
+            two.name = "Same clamping";
+            two.workholding.reset();
+            two.stock = doc::Stock{};
+            two.stock.kind = doc::StockKind::FromSetup;
+            two.stock.sourceSetup = firstId;
+            two.operations.clear();
+            p.setups.push_back(two);
+        });
+        settle(); // the project tree shows the new setup
+        probe.selectLastSetup();
+        settle();
+        auto* same = window.findChild<QCheckBox*>(QStringLiteral("setupSameWorkholding"));
+        if (same && !same->isChecked()) {
+            same->click(); // as the user does
+        }
+        const bool kept = probe.document()->project().setups.back().stock.workholdingFromSource;
+        std::printf("workholding: same as source setup: %s\n", kept ? "on" : "NOT ON");
+        failed += kept ? 0 : 1;
+        check(QStringLiteral("setup keeping the source's workholding"),
+              QStringLiteral("same_workholding"));
+    }
+    std::printf("page width test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    return failed == 0 ? 0 : 15;
+}
+
 int workholdingAxisTestRun(ocam::gui::MainWindow& window, const QString& png) {
     namespace doc = ocam::document;
     using ocam::Vec3;
@@ -1275,8 +1448,9 @@ int workholdingAxisTestRun(ocam::gui::MainWindow& window, const QString& png) {
     }
     std::printf("first jaw along: %s\n",
                 alongItems.join(QStringLiteral(", ")).toUtf8().constData());
-    expect(alongItems == QStringList{QStringLiteral("WCS Y"), QStringLiteral("WCS Z"),
-                                     QStringLiteral("WCS -Y"), QStringLiteral("WCS -Z")},
+    // Named by the stock's axes (DL-0103): what the chuck stands along.
+    expect(alongItems == QStringList{QStringLiteral("Stock Y"), QStringLiteral("Stock Z"),
+                                     QStringLiteral("Stock -Y"), QStringLiteral("Stock -Z")},
            "the jaws are named across the A axis");
     expect(WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty(), "no problem");
     if (!png.isEmpty()) {
@@ -1291,6 +1465,182 @@ int workholdingAxisTestRun(ocam::gui::MainWindow& window, const QString& png) {
     std::printf("workholding axis test: %s\n", failed == 0 ? "all ok" : "WRONG");
     std::fflush(stdout);
     return failed == 0 ? 0 : 6;
+}
+
+/// A wrapped pocket that runs into the chuck (DL-0106), on the rotary project: the chuck put on
+/// its 4th axis as --workholding-axis-test does, so its jaws cover the ring groove. The pocket's
+/// toolpath is generated and kept, the operation shows as an error in the tree, its page's box
+/// lists the places with links, and a link shows the simulation at its place. Saves the window
+/// to `png` if given. The exit code of the test.
+int fixtureHitsTestRun(ocam::gui::MainWindow& window, const QString& png) {
+    namespace doc = ocam::document;
+    if (workholdingAxisTestRun(window, QString()) != 0) {
+        return 3;
+    }
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "WRONG");
+        failed += ok ? 0 : 1;
+    };
+    MainWindowProbe probe(window);
+    QElapsedTimer timer;
+    timer.start();
+    while ((probe.toolpathsBusy() ||
+            !probe.toolpath(probe.document()->project().setups.front().operations.front().id)) &&
+           timer.elapsed() < 240000) {
+        waitFor(50);
+    }
+    const doc::Operation& op = probe.document()->project().setups.front().operations.front();
+    const auto path = probe.toolpath(op.id);
+    expect(path && !path->moves.empty() && !path->fixtureHits.empty() && path->hasFixtureContact(),
+           "the pocket generated, its contacts with the chuck kept");
+    if (!path || path->fixtureHits.empty()) {
+        return 4;
+    }
+    std::printf("fixture hits: %zu\n", path->fixtureHits.size());
+    expect(probe.operationState(op.id) ==
+               static_cast<int>(ocam::gui::ProjectTree::OperationState::Error),
+           "an error in the project tree");
+    probe.selectOperation(0);
+    waitFor(300);
+    auto* box = window.findChild<QLabel*>(QStringLiteral("toolpathIssues"));
+    const QString text = box ? box->text() : QString();
+    std::printf("issues box: %s\n", text.toUtf8().constData());
+    expect(box && box->isVisible() && box->property("severity").toString() == "error" &&
+               text.contains(QStringLiteral("touch")) && text.contains(QStringLiteral(" into '")) &&
+               text.contains(QStringLiteral("href=\"hit:0\"")),
+           "the page's box lists the places, as an error");
+    if (!box) {
+        return 5;
+    }
+    // The last place listed: the simulation shows the operation at its first move's end.
+    const int index = static_cast<int>(std::min<std::size_t>(path->fixtureHits.size(), 20)) - 1;
+    auto* sim = probe.simulationPanel();
+    SimulationPanelProbe(*sim).setResolutionMm(1.0);
+    emit box->linkActivated(QStringLiteral("hit:%1").arg(index)); // as a click on it does
+    timer.restart();
+    waitFor(200);
+    while ((probe.simulationBusy() || !SimulationPanelProbe(*sim).hasSimulation()) &&
+           timer.elapsed() < 300000) {
+        waitFor(50);
+    }
+    waitFor(300);
+    const std::size_t move =
+        ocam::toolpath::expandCycles(*path).fixtureHits[static_cast<std::size_t>(index)].firstMove;
+    const auto [shownOp, shownMove] = SimulationPanelProbe(*sim).position();
+    std::printf("simulation at %d:%zu, the place at 0:%zu\n", shownOp, shownMove, move + 1);
+    expect(shownOp == 0 && shownMove == move + 1, "the link shows the simulation at the place");
+    if (!png.isEmpty()) {
+        window.grab().save(png);
+    }
+    std::printf("fixture hits test: %s\n", failed == 0 ? "all ok" : "WRONG");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+/// An operation's orientation is a rotation of the setup's WCS only (#90, DL-0105), on the 3+2
+/// plate project: Z ⟂ face on the plate's front face turns the first operation's tool axis to it
+/// and leaves its origin at the WCS origin, the Tilt shows 90°, a typed Tilt turns it, and Reset
+/// orientation clears it. The tab has no origin fields. The exit code of the test.
+int operationOrientationTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using ocam::Vec3;
+    MainWindowProbe probe(window);
+    int failed = 0;
+    const auto expect = [&](bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "WRONG");
+        failed += ok ? 0 : 1;
+    };
+    const auto settle = [] {
+        waitFor(1500);
+    };
+    const doc::Document& document = *probe.document();
+    if (document.project().setups.empty() || document.project().setups.front().operations.empty() ||
+        document.project().models.empty()) {
+        std::fprintf(stderr, "operation orientation test: needs the plate project\n");
+        return 2;
+    }
+    const doc::Setup& setup = document.project().setups.front();
+    const ocam::Uuid opId = setup.operations.front().id;
+    const auto op = [&]() -> const doc::Operation& {
+        return *probe.document()->project().findOperation(opId);
+    };
+    // The face the WCS's -Y points out of, its centre away from the WCS origin.
+    const doc::ModelEntry& entry = document.project().models.front();
+    const ocam::cad::Model* model = document.model(entry.id);
+    const ocam::Transform3 toWcs = setup.wcs.toParent().inverse() * entry.placement.toParent();
+    std::optional<doc::ShapeRef> front;
+    for (int i = 1; model && i <= ocam::cad::subShapeCount(*model, ocam::cad::SubShapeType::Face);
+         ++i) {
+        const auto plane = ocam::cad::facePlane(*model, i);
+        if (plane && (toWcs.linear() * plane->normal).isApprox(-Vec3::UnitY(), 1e-9)) {
+            front = doc::ShapeRef{entry.id, ocam::cad::SubShapeType::Face, i,
+                                  ocam::cad::signatureOf(*model, ocam::cad::SubShapeType::Face, i)};
+            break;
+        }
+    }
+    if (!front || (toWcs * front->signature.centroid).norm() < 1.0) {
+        std::fprintf(stderr, "operation orientation test: no front face off the WCS origin\n");
+        return 2;
+    }
+    probe.selectOperation(0);
+    settle();
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    if (!panel) {
+        std::fprintf(stderr, "operation orientation test: no property panel\n");
+        return 2;
+    }
+    bool hasOriginRow = false;
+    for (const QLabel* label : panel->findChildren<QLabel*>()) {
+        hasOriginRow = hasOriginRow || label->text().startsWith(QStringLiteral("Origin "));
+    }
+    expect(!hasOriginRow, QStringLiteral("no Origin fields"));
+    expect(!op().orientation, QStringLiteral("starts on the setup's WCS"));
+
+    // The front face selected, then Z ⟂ face.
+    panel->setPickedShapesProvider([face = *front] { return std::vector<doc::ShapeRef>{face}; });
+    auto* zFace = panel->findChild<QPushButton*>(QStringLiteral("opZFace"));
+    if (!zFace) {
+        std::fprintf(stderr, "operation orientation test: no Z ⟂ face button\n");
+        return 2;
+    }
+    zFace->click();
+    settle();
+    expect(op().orientation && op().orientation->zAxis.isApprox(-Vec3::UnitY(), 1e-9),
+           QStringLiteral("Z ⟂ face turns the tool axis to the face's normal"));
+    const ocam::Transform3 frame = doc::operationFrame(op());
+    expect(frame.translation().isZero(),
+           QStringLiteral("the origin stays at the WCS origin: (%1, %2, %3)")
+               .arg(frame.translation().x())
+               .arg(frame.translation().y())
+               .arg(frame.translation().z()));
+    const auto turn = [&](const char* name) -> QDoubleSpinBox* {
+        return panel->findChild<QDoubleSpinBox*>(QLatin1String(name));
+    };
+    QDoubleSpinBox* tilt = turn("opTilt");
+    expect(tilt && std::abs(tilt->value() - 90.0) < 1e-6 && turn("opLean") &&
+               std::abs(turn("opLean")->value()) < 1e-6 && turn("opSpin") &&
+               std::abs(turn("opSpin")->value()) < 1e-6,
+           QStringLiteral("the turns show Tilt 90, Lean 0, Spin 0"));
+
+    // A typed Tilt turns it about the WCS X.
+    if (tilt) {
+        tilt->setValue(45.0);
+        settle();
+    }
+    const double s = std::sqrt(0.5);
+    expect(op().orientation && op().orientation->zAxis.isApprox(Vec3(0.0, -s, s), 1e-9) &&
+               doc::operationFrame(op()).translation().isZero(),
+           QStringLiteral("a typed Tilt of 45 turns the tool axis about X"));
+
+    auto* reset = panel->findChild<QPushButton*>(QStringLiteral("opResetOrientation"));
+    if (reset) {
+        reset->click();
+        settle();
+    }
+    expect(reset && !op().orientation, QStringLiteral("Reset orientation clears it"));
+    std::printf("operation orientation test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 7;
 }
 
 /// How the view follows the setup's machine as it stands (DL-0077), on the turret project (a
@@ -1412,7 +1762,7 @@ int orientationTest(ocam::gui::MainWindow& window, const QString& png) {
 
 template <typename T> T* namedChild(QWidget& root, const QString& name);
 
-/// The Front and Back limits of a rotary operation (DL-0103) on its Heights tab, on the rotary
+/// The Front and Back limits of a rotary operation (DL-0108) on its Heights tab, on the rotary
 /// project: each row's reference, offset, end and Pick change the operation as shown; the rings
 /// show in the view while the tab is open and go with it. The exit code of the test.
 int limitsTest(ocam::gui::MainWindow& window) {
@@ -1673,6 +2023,212 @@ int setupDoubleClickTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// Tools listed by number, then name, as on a machine's tool table (#86), on the sample project:
+/// its own tools are renumbered from 10, then a tap numbered 2 is added before a drill numbered 1.
+/// The project tree's Tools group and the project tools window list T1 first and the rest by
+/// number; the project keeps the order the tools were added in. In the window, a click on the T
+/// header lists them the other way round and a second click puts them back, and a new number
+/// moves its tool in the list with it still selected. The exit code of the test.
+int toolOrderTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    namespace tooling = ocam::tooling;
+    using ocam::gui::ToolLibraryDialog;
+    MainWindowProbe probe(window);
+    ocam::gui::ProjectTree* tree = probe.tree();
+    int failed = 0;
+    const auto expect = [&](bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const auto same = [&](const QStringList& got, const QStringList& want, const QString& what) {
+        expect(got == want,
+               QStringLiteral("%1: [%2]%3")
+                   .arg(what, got.join(QStringLiteral(" | ")),
+                        got == want
+                            ? QString()
+                            : QStringLiteral(", want [%1]").arg(want.join(QStringLiteral(" | ")))));
+    };
+    tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 2, 10.0);
+    tap.name = "M10 tap";
+    tooling::Tool drill = tooling::makeDefaultTool(tooling::ToolType::Drill, 1, 10.0);
+    drill.name = "Flat drill 10";
+    // The project's own tools keep their order, renumbered from 10.
+    QStringList own;
+    probe.modify("Tools out of order", [&](doc::Project& p) {
+        int number = 10;
+        for (auto& t : p.tools.tools) {
+            t.number = number++;
+            own << QStringLiteral("T%1  %2").arg(t.number).arg(QString::fromStdString(t.name));
+        }
+        p.tools.tools.push_back(tap);
+        p.tools.tools.push_back(drill);
+    });
+    waitFor(500); // the tree shows them
+    const doc::Project& project = probe.document()->project();
+    const QStringList want =
+        QStringList{QStringLiteral("T1  Flat drill 10"), QStringLiteral("T2  M10 tap")} + own;
+    std::vector<ocam::Uuid> added;
+    for (const auto& t : project.tools.tools) {
+        added.push_back(t.id);
+    }
+    expect(added.size() >= 2 && added[added.size() - 2] == tap.id && added.back() == drill.id,
+           QStringLiteral("the project keeps the tap before the drill"));
+    same(ProjectTreeProbe(*tree).toolLines(drill.id), want, QStringLiteral("project tree"));
+
+    ToolLibraryDialog dialog(project.tools, ToolLibraryDialog::Mode::ProjectTools);
+    dialog.setToolFilter({}); // a filter kept from an earlier run would hide tools
+    dialog.show();
+    waitFor(300);
+    ToolLibraryDialogProbe d(dialog);
+    same(d.toolLines(), want, QStringLiteral("project tools window"));
+    d.clickHeader(0);
+    waitFor(100);
+    QStringList reversed = want;
+    std::reverse(reversed.begin(), reversed.end());
+    same(d.toolLines(), reversed, QStringLiteral("a click on T"));
+    d.clickHeader(0);
+    waitFor(100);
+    same(d.toolLines(), want, QStringLiteral("a second click on T"));
+
+    // The tap renumbered 99 goes last, and stays selected.
+    expect(d.selectToolNumber(2) && d.currentToolName() == QStringLiteral("M10 tap"),
+           QStringLiteral("T2 selected"));
+    d.setCurrentNumber(99);
+    waitFor(100);
+    QStringList renumbered = want;
+    renumbered.removeAt(1);
+    renumbered << QStringLiteral("T99  M10 tap");
+    same(d.toolLines(), renumbered, QStringLiteral("T2 renumbered 99"));
+    expect(d.currentToolName() == QStringLiteral("M10 tap"),
+           QStringLiteral("the tap still current: %1").arg(d.currentToolName()));
+    std::vector<ocam::Uuid> kept;
+    for (const auto& t : dialog.library().tools) {
+        kept.push_back(t.id);
+    }
+    expect(kept == added, QStringLiteral("the window keeps the library's order"));
+    dialog.hide();
+    std::printf("tool order test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
+/// The side a machine's isometric view looks from (#80, DL-0107), on the rotary project with two
+/// 3-axis setups added: one on the generic mill (front right) and one on a copy of it in the
+/// project set to front left. On each: Alt+7 looks from top, front and the machine's side, Alt+8
+/// from the opposite corner behind, both with Z up the view; switching to the other machine's
+/// setup turns the view to its isometric view, as does a double-click on the setup (#79). The two
+/// Alt+7 cameras mirror each other across the front view. The exit code of the test.
+int isometricSideTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using ocam::Uuid;
+    using ocam::Vec3;
+    MainWindowProbe probe(window);
+    ocam::gui::OcctView* view = probe.view();
+    ocam::gui::ProjectTree* tree = probe.tree();
+    int failed = 0;
+    const auto expect = [&](bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const auto vec = [](const Vec3& v) {
+        return QStringLiteral("(%1, %2, %3)")
+            .arg(v.x(), 0, 'f', 3)
+            .arg(v.y(), 0, 'f', 3)
+            .arg(v.z(), 0, 'f', 3);
+    };
+    const ocam::gui::Command* isometric = window.commands().find(QStringLiteral("view.isometric"));
+    const ocam::gui::Command* rear = window.commands().find(QStringLiteral("view.rearIsometric"));
+    const doc::Project& project = probe.document()->project();
+    if (!isometric || !rear || project.setups.size() != 1) {
+        std::fprintf(stderr, "the rotary project has one setup, and Alt+7 and Alt+8 commands\n");
+        return 2;
+    }
+    const Uuid rotaryId = project.setups.front().id;
+    const Uuid rightId = Uuid::generate();
+    const Uuid leftId = Uuid::generate();
+    probe.modify("Left and right", [&](doc::Project& p) {
+        ocam::machine::Machine left = *ocam::machine::builtinMachine("generic-3axis-vmc");
+        left.id = "left-mill";
+        left.name = "Mill seen from the left";
+        left.orientation = ocam::machine::defaultOrientation(left.kinematics);
+        left.orientation->isometric = ocam::machine::IsometricSide::FrontLeft;
+        p.machines.push_back(left);
+        const auto add = [&](const Uuid& id, const char* name, const char* machine) {
+            doc::Setup s = *p.findSetup(rotaryId);
+            s.id = id;
+            s.name = name;
+            s.machine = machine;
+            s.wcs = doc::Frame{};
+            s.operations.clear();
+            p.setups.push_back(s);
+        };
+        add(rightId, "Right", "generic-3axis-vmc");
+        add(leftId, "Left", "left-mill");
+    });
+    waitFor(1000); // the tree shows them
+    // Where the camera looks (from the eye towards the work), in the project's (and here the
+    // machine's) axes.
+    const auto looks = [&](const Vec3& eye, const QString& what) {
+        const Vec3 got = OcctViewProbe(*view).viewDirection();
+        const Vec3 up = OcctViewProbe(*view).viewUp();
+        const Vec3 want = -eye.normalized();
+        expect((got - want).norm() < 1e-3 && up.z() > 0.5,
+               QStringLiteral("%1: looks along %2, up %3 (want %4)")
+                   .arg(what, vec(got), vec(up), vec(want)));
+        return got;
+    };
+    const auto click = [&](const Uuid& id, bool twice) {
+        const auto point = ProjectTreeProbe(*tree).setupPoint(id);
+        if (!point) {
+            expect(false, QStringLiteral("the setup's line in the tree"));
+            return;
+        }
+        if (twice) {
+            ProjectTreeProbe(*tree).doubleClick(*point);
+        } else {
+            ProjectTreeProbe(*tree).click(*point);
+        }
+        waitFor(1000);
+    };
+    const auto key = [&](const ocam::gui::Command* command) {
+        view->snapView(V3d_Zneg, false);
+        command->action->trigger();
+        waitFor(1000);
+    };
+
+    // Front right: the generic mill, as before.
+    click(rightId, false);
+    key(isometric);
+    const Vec3 rightIso = looks(Vec3(1.0, -1.0, 1.0), QStringLiteral("front right, Alt+7"));
+    key(rear);
+    looks(Vec3(-1.0, 1.0, 1.0), QStringLiteral("front right, Alt+8"));
+
+    // Front left: a change of machine turns the view to its isometric view.
+    view->snapView(V3d_Zneg, false);
+    click(leftId, false);
+    looks(Vec3(-1.0, -1.0, 1.0), QStringLiteral("front left, on switching to its setup"));
+    key(isometric);
+    const Vec3 leftIso = looks(Vec3(-1.0, -1.0, 1.0), QStringLiteral("front left, Alt+7"));
+    key(rear);
+    looks(Vec3(1.0, 1.0, 1.0), QStringLiteral("front left, Alt+8"));
+    expect(std::abs(leftIso.x() + rightIso.x()) < 1e-3 &&
+               std::abs(leftIso.y() - rightIso.y()) < 1e-3 &&
+               std::abs(leftIso.z() - rightIso.z()) < 1e-3,
+           QStringLiteral("the two Alt+7 cameras mirror each other: %1 and %2")
+               .arg(vec(leftIso), vec(rightIso)));
+
+    // A double-click on a setup shows its machine's isometric view (#79).
+    view->snapView(V3d_Zneg, false);
+    click(rightId, true);
+    looks(Vec3(1.0, -1.0, 1.0), QStringLiteral("front right, double-clicked"));
+    view->snapView(V3d_Zneg, false);
+    click(leftId, true);
+    looks(Vec3(-1.0, -1.0, 1.0), QStringLiteral("front left, double-clicked"));
+    std::printf("isometric side test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 /// A child widget of the window by object name, of the pages shown now (not one being replaced).
 template <typename T> T* namedChild(QWidget& root, const QString& name) {
     for (T* w : root.findChildren<T*>(name)) {
@@ -1685,6 +2241,129 @@ template <typename T> T* namedChild(QWidget& root, const QString& name) {
 
 /// The project's lock file while a window has it open (ADR-0010 section 3; --lock-test). The
 /// exit code of the test: 0 when all hold, 15 otherwise.
+/// A height measured from a picked face (#89), on the dome project's 3D roughing (operation 0,
+/// which selects no geometry): its Bottom list offers "Picked face / edge…" last. Chosen with
+/// nothing selected, it waits for a pick; Esc puts the list back and changes nothing. Chosen
+/// again, a face picked in the view from the top sets the height from it. Then, with that face
+/// still selected, the list back on Bottom of part and the option chosen once more, the
+/// selected face is used at once. The exit code of the test.
+int heightPickTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using doc::HeightRef;
+    MainWindowProbe probe(window);
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const auto op = [&]() -> const doc::Operation& {
+        return probe.document()->project().setups.front().operations.front();
+    };
+    if (!panel || op().type != "zlevel_rough") {
+        std::fprintf(stderr, "the dome project's first operation is a 3D roughing\n");
+        return 2;
+    }
+    probe.selectOperation(0);
+    waitFor(500);
+    const auto bottom = [&] {
+        return PropertyPanelProbe(*panel).heightFrom(QStringLiteral("bottom"));
+    };
+    const auto shown = [&] {
+        QComboBox* list = bottom();
+        return list ? static_cast<HeightRef>(list->currentData().toInt()) : HeightRef::Default;
+    };
+    const QString option =
+        QCoreApplication::translate("ocam::gui::PropertyPanel", "Picked face / edge…");
+    const doc::HeightSetting before = doc::effectiveHeights(op()).bottom;
+    // Every row offers it, last.
+    for (const char* row : {"clearance", "retract", "feed", "top", "bottom"}) {
+        QComboBox* list = PropertyPanelProbe(*panel).heightFrom(QString::fromLatin1(row));
+        const bool last =
+            list && list->count() > 0 &&
+            list->itemData(list->count() - 1).toInt() == static_cast<int>(HeightRef::Picked) &&
+            list->itemText(list->count() - 1) == option;
+        std::printf("%s row offers it last: %s\n", row, last ? "ok" : "FAILED");
+        failed += last ? 0 : 1;
+    }
+    expect(bottom() && bottom()->findData(static_cast<int>(HeightRef::Geometry)) < 0,
+           "no Selected geometry (the operation selects none)");
+    const auto choose = [&] {
+        if (QComboBox* list = bottom()) {
+            list->setCurrentIndex(list->findData(static_cast<int>(HeightRef::Picked)));
+        }
+        waitFor(500);
+    };
+
+    // Nothing selected: it waits; Esc cancels.
+    view->selectShapes({}); // nothing selected
+    waitFor(200);
+    choose();
+    expect(PropertyPanelProbe(*panel).pendingPick() == QStringLiteral("height4"),
+           "choosing it waits for a pick");
+    expect(shown() == HeightRef::Picked, "the list shows it while the pick waits");
+    expect(doc::effectiveHeights(op()).bottom.from == before.from, "nothing changed yet");
+    QAction* escape = nullptr;
+    for (QAction* a : window.actions()) {
+        if (a->shortcut() == QKeySequence(Qt::Key_Escape)) {
+            escape = a;
+        }
+    }
+    expect(escape != nullptr, "Esc cancels a pick");
+    if (escape) {
+        escape->trigger();
+    }
+    waitFor(500);
+    const doc::HeightSetting cancelled = doc::effectiveHeights(op()).bottom;
+    expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(), "cancelled: no pick waits");
+    expect(cancelled.from == before.from && cancelled.offset == before.offset && !cancelled.shape,
+           "cancelled: the height is unchanged");
+    expect(shown() == before.from, "cancelled: the list shows the reference again");
+
+    // Chosen again, then a face picked from the top.
+    choose();
+    view->snapView(V3d_Zpos, false);
+    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    emit view->selectionChanged(picked); // as a click in the view does
+    std::printf("picked: %s\n", picked.toUtf8().constData());
+    waitFor(1000);
+    const doc::HeightSetting set = doc::effectiveHeights(op()).bottom;
+    expect(set.from == HeightRef::Picked && set.shape &&
+               set.shape->type == ocam::cad::SubShapeType::Face && set.offset == before.offset,
+           "picked: the height is measured from the face");
+    expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(), "picked: no pick waits");
+    expect(shown() == HeightRef::Picked && bottom() &&
+               bottom()->currentText() ==
+                   QCoreApplication::translate("ocam::gui::PropertyPanel", "Picked face / edge"),
+           "picked: the list reads Picked face / edge");
+    try {
+        const auto& setup = probe.document()->project().setups.front();
+        const doc::OperationHeightValues hv = doc::operationHeights(*probe.document(), setup, op());
+        std::printf("bottom height: %.3f\n", hv.bottom.value_or(-1.0e9));
+        expect(hv.bottom.has_value(), "picked: the bottom height resolves");
+    } catch (const std::exception& e) {
+        std::printf("bottom height: %s\n", e.what());
+        expect(false, "picked: the bottom height resolves");
+    }
+
+    // The face still selected: back to Bottom of part, then the option uses it at once.
+    if (QComboBox* list = bottom()) {
+        list->setCurrentIndex(list->findData(static_cast<int>(HeightRef::PartBottom)));
+    }
+    waitFor(500);
+    expect(doc::effectiveHeights(op()).bottom.from == HeightRef::PartBottom,
+           "Bottom of part chosen");
+    choose();
+    const doc::HeightSetting again = doc::effectiveHeights(op()).bottom;
+    expect(again.from == HeightRef::Picked && again.shape && set.shape &&
+               again.shape->sameShape(*set.shape),
+           "with a face selected: used at once");
+    expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(),
+           "with a face selected: no pick waits");
+    return failed == 0 ? 0 : 6;
+}
+
 int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
     using namespace ocam;
     MainWindowProbe probe(window);
@@ -2192,6 +2871,12 @@ int main(int argc, char** argv) {
                        "page shows <kind>: none, warning or error."),
         QStringLiteral("kind"));
     parser.addOption(toolpathIssues);
+    const QCommandLineOption tappingFeed(
+        QStringLiteral("tapping-feed-test"),
+        QStringLiteral("With --select-operation of a tapping operation, exit 0 when its Feed row "
+                       "shows the posted G84's F, with the pitch and the spindle speed, also at a "
+                       "new spindle speed; 18 otherwise."));
+    parser.addOption(tappingFeed);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
         QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list (or "
@@ -2320,12 +3005,36 @@ int main(int argc, char** argv) {
                        "and Back limits on its Heights tab (reference, offset, end, Pick) and "
                        "check the operation and the rings in the view."));
     parser.addOption(limitsTestOption);
+    const QCommandLineOption operationOrientationTestOption(
+        QStringLiteral("operation-orientation-test"),
+        QStringLiteral("With --smoke-test of the 3+2 plate project: Z ⟂ face on the front face "
+                       "turns the first operation's tool axis and leaves its origin at the WCS "
+                       "origin; a typed Tilt turns it; Reset orientation clears it (#90)."));
+    parser.addOption(operationOrientationTestOption);
     const QCommandLineOption setupDoubleClickTestOption(
         QStringLiteral("setup-double-click-test"),
         QStringLiteral("With --smoke-test of the rotary project and --select-setup: add a 3-axis, "
                        "a turned-WCS and a lathe setup, double-click each setup in the project "
                        "tree and check the view is Alt+7's for it; a single click only selects."));
     parser.addOption(setupDoubleClickTestOption);
+    const QCommandLineOption heightPickTestOption(
+        QStringLiteral("height-pick-test"),
+        QStringLiteral("With --smoke-test of the dome project: choose \"Picked face / edge…\" in "
+                       "its 3D roughing's Bottom height, cancel the pick, choose it again and "
+                       "pick a face; then with the face selected (#89)."));
+    parser.addOption(heightPickTestOption);
+    const QCommandLineOption toolOrderTestOption(
+        QStringLiteral("tool-order-test"),
+        QStringLiteral("With --smoke-test of the sample project and --select-setup: add T2 before "
+                       "T1, check the project tree and the project tools window list T1 first, "
+                       "and that a header click and a new number re-sort the window's list."));
+    parser.addOption(toolOrderTestOption);
+    const QCommandLineOption isometricSideTestOption(
+        QStringLiteral("isometric-side-test"),
+        QStringLiteral("With --smoke-test of the rotary project and --select-setup: add a setup on "
+                       "a front-right and one on a front-left machine, and check Alt+7, Alt+8, "
+                       "the switch between them and a double-click look from each one's side."));
+    parser.addOption(isometricSideTestOption);
     const QCommandLineOption jawsTest(
         QStringLiteral("jaws-test"),
         QStringLiteral("With --smoke-test of the chuck project and --select-setup: give its chuck "
@@ -2346,6 +3055,15 @@ int main(int argc, char** argv) {
                        "face it along WCS +X (a 4th axis's faceplate) and check its pose; with "
                        "--screenshot-window, save the dialog."));
     parser.addOption(workholdingAxisTest);
+    const QCommandLineOption fixtureHitsTest(
+        QStringLiteral("fixture-hits-test"),
+        QStringLiteral("With --smoke-test of the rotary project, --select-setup and "
+                       "--workholding-folder holding chuck.ocamhold: put the chuck on the 4th "
+                       "axis over the pocket, check the pocket's toolpath keeps its places on "
+                       "the chuck (an error in the tree, links in its page) and that a link shows "
+                       "the simulation there (DL-0106); with --screenshot-window, save the "
+                       "window."));
+    parser.addOption(fixtureHitsTest);
     const QCommandLineOption keepWorkholdingTest(
         QStringLiteral("keep-workholding-test"),
         QStringLiteral(
@@ -2354,6 +3072,14 @@ int main(int argc, char** argv) {
             "saves <prefix>_table.png and <prefix>.ocam."),
         QStringLiteral("prefix"));
     parser.addOption(keepWorkholdingTest);
+    const QCommandLineOption pageWidthTest(
+        QStringLiteral("page-width-test"),
+        QStringLiteral("With --smoke-test: every page of the project (setups, operations, models; "
+                       "sections open, every tab) fits the Properties dock at the window's "
+                       "default size, with no horizontal scroll bar; with a vise, also a second "
+                       "setup keeping it. Saves the setup pages in <dir>."),
+        QStringLiteral("dir"));
+    parser.addOption(pageWidthTest);
     const QCommandLineOption workholdingJawsTest(
         QStringLiteral("workholding-jaws-test"),
         QStringLiteral("With --workholding-folder <dir> holding chuck.ocamhold's copy: write a "
@@ -4155,6 +4881,10 @@ int main(int argc, char** argv) {
                                                         parser.value(toolpathDataExpect)));
                     return;
                 }
+                if (parser.isSet(tappingFeed)) {
+                    QApplication::exit(tappingFeedTest(window));
+                    return;
+                }
                 if (parser.isSet(toolpathIssues)) {
                     settleToolpaths(window);
                     QApplication::processEvents();
@@ -4194,6 +4924,10 @@ int main(int argc, char** argv) {
                         window.grab().save(parser.value(screenshotWindow));
                     }
                     QApplication::exit(code);
+                    return;
+                }
+                if (parser.isSet(heightPickTestOption)) {
+                    QApplication::exit(heightPickTest(window));
                     return;
                 }
                 if (parser.isSet(toolpathDataLong)) {
@@ -4516,20 +5250,15 @@ int main(int argc, char** argv) {
                         const ocam::Vec3 at(c[0].toDouble(), c[1].toDouble(), c[2].toDouble());
                         const QString xz = QCoreApplication::translate("ocam::gui::PropertyPanel",
                                                                        "X and Z from picks");
-                        for (QComboBox* combo : window.findChildren<QComboBox*>()) {
-                            if (const int i = combo->findText(xz); i >= 0) {
-                                combo->setCurrentIndex(i);
-                                break;
-                            }
+                        // The WCS axes (the stock has axes of its own, DL-0103).
+                        if (auto* combo =
+                                window.findChild<QComboBox*>(QStringLiteral("setupWcsAxes"))) {
+                            combo->setCurrentIndex(combo->findText(xz));
                         }
                         QTimer::singleShot(1000, &app, [&, at] {
-                            const QString pickText =
-                                QCoreApplication::translate("ocam::gui::PropertyPanel", "Pick");
-                            for (QPushButton* b : window.findChildren<QPushButton*>()) {
-                                if (b->text() == pickText && b->isVisible()) {
-                                    b->click(); // the first: X from
-                                    break;
-                                }
+                            if (auto* b = window.findChild<QPushButton*>(
+                                    QStringLiteral("setupWcsPickFirst"))) {
+                                b->click(); // X from
                             }
                             ocam::gui::OcctView* view = MainWindowProbe(window).view();
                             view->snapView(V3d_Zpos, false);
@@ -4542,7 +5271,31 @@ int main(int argc, char** argv) {
                                     MainWindowProbe(window).document()->project().setups.front();
                                 const ocam::Vec3 x = setup.wcs.xAxis.normalized();
                                 std::printf("WCS X: %.6f %.6f %.6f\n", x.x(), x.y(), x.z());
-                                QApplication::exit(0);
+                                // Flip: the WCS X runs the other way, and the stock stays on the
+                                // part as it was (DL-0103).
+                                const ocam::Uuid id = setup.id;
+                                const auto stock =
+                                    MainWindowProbe(window).document()->stockShape(id);
+                                auto* flip = window.findChild<QCheckBox*>(
+                                    QStringLiteral("setupWcsFlipFirst"));
+                                if (!flip || !flip->isEnabled()) {
+                                    std::printf("FLIP MOVED THE STOCK: no Flip to click\n");
+                                    QApplication::exit(9);
+                                    return;
+                                }
+                                flip->click();
+                                QTimer::singleShot(1000, &app, [&, id, x, stock] {
+                                    const auto* doc = MainWindowProbe(window).document();
+                                    const auto* now = doc->project().findSetup(id);
+                                    const bool reversed =
+                                        now && (now->wcs.xAxis.normalized() + x).norm() < 1e-9;
+                                    const bool stays = stock && doc->stockShape(id) == stock;
+                                    std::printf(reversed && stays
+                                                    ? "flipped: WCS X reversed, the stock stays\n"
+                                                    : "FLIP MOVED THE STOCK\n");
+                                    std::fflush(stdout);
+                                    QApplication::exit(reversed && stays ? 0 : 9);
+                                });
                             });
                         });
                         return;
@@ -4596,6 +5349,10 @@ int main(int argc, char** argv) {
                         });
                         return;
                     }
+                    if (parser.isSet(operationOrientationTestOption)) {
+                        QApplication::exit(operationOrientationTest(window));
+                        return;
+                    }
                     if (parser.isSet(orientationTestOption)) {
                         QApplication::exit(orientationTest(window, parser.value(screenshotWindow)));
                         return;
@@ -4608,9 +5365,26 @@ int main(int argc, char** argv) {
                         QApplication::exit(setupDoubleClickTest(window));
                         return;
                     }
+                    if (parser.isSet(isometricSideTestOption)) {
+                        QApplication::exit(isometricSideTest(window));
+                        return;
+                    }
+                    if (parser.isSet(toolOrderTestOption)) {
+                        QApplication::exit(toolOrderTest(window));
+                        return;
+                    }
                     if (parser.isSet(keepWorkholdingTest)) {
                         QApplication::exit(
                             keepWorkholdingTestRun(window, parser.value(keepWorkholdingTest)));
+                        return;
+                    }
+                    if (parser.isSet(fixtureHitsTest)) {
+                        QApplication::exit(
+                            fixtureHitsTestRun(window, parser.value(screenshotWindow)));
+                        return;
+                    }
+                    if (parser.isSet(pageWidthTest)) {
+                        QApplication::exit(pageWidthTestRun(window, parser.value(pageWidthTest)));
                         return;
                     }
                     if (parser.isSet(workholdingAxisTest)) {
