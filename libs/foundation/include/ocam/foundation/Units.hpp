@@ -9,6 +9,7 @@
 #include "ocam/foundation/Math.hpp"
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace ocam {
@@ -50,5 +51,11 @@ std::optional<LengthUnit> parseLengthUnit(std::string_view text) noexcept;
 
 /// Canonical short name: "mm" or "in".
 std::string_view toString(LengthUnit unit) noexcept;
+
+/// A length [mm] as messages give it, in `unit` with its name: "0.648 mm", "0.026 in" (three
+/// decimals, no "-0.000").
+std::string lengthText(double mm, LengthUnit unit);
+/// The number alone, as lengthText gives it ("0.026").
+std::string lengthNumber(double mm, LengthUnit unit);
 
 } // namespace ocam

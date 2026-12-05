@@ -55,6 +55,8 @@ TEST_CASE("the tool assembly against fixtures", "[sim][fixtures]") {
         const auto near = checkFixtures(pass(4.5, -5.0), jaw, tool, options);
         REQUIRE(has(near, "fixed jaw", "tool"));
         CHECK_THAT(near.front().distance, Catch::Matchers::WithinAbs(0.5, 0.05));
+        // Closer than the clearance, not touching (DL-0106).
+        CHECK_FALSE(near.front().contact);
     }
     SECTION("a pass into the jaw") {
         const auto cs = checkFixtures(pass(8.0, -5.0), jaw, tool);
@@ -64,6 +66,14 @@ TEST_CASE("the tool assembly against fixtures", "[sim][fixtures]") {
                             [](const FixtureCollision& c) { return c.toolPart == "tool"; }) == 1);
         CHECK(cs.front().firstMove == 2);
         CHECK(cs.front().distance == 0.0);
+        CHECK(cs.front().contact);
+        // With a clearance the same run is one hit, still a contact where it cuts in.
+        FixtureCheckOptions options;
+        options.clearance = 1.0;
+        const auto within = checkFixtures(pass(8.0, -5.0), jaw, tool, options);
+        REQUIRE(has(within, "fixed jaw", "tool"));
+        CHECK(within.front().contact);
+        CHECK(within.front().distance == 0.0);
     }
     SECTION("the holder reaches down beside the jaw") {
         // The tool's side is 5 mm off the jaw; the holder face, 30 mm above the tip, is below the

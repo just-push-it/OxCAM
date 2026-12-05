@@ -34,11 +34,18 @@ Feeds feedsFor(const tooling::Tool& tool, const tooling::CuttingPreset* preset) 
     f.ramp = preset->rampFeed;
     f.plunge = preset->plungeFeed;
     f.pull = preset->pullFeed;
-    if (tool.type == tooling::ToolType::Tap && tool.mill.threadPitch > 0.0 && n > 0.0) {
-        f.plunge = tool.mill.threadPitch * n; // synchronized tapping
+    if (tool.type == tooling::ToolType::Tap && tappingFeed(tool, n) > 0.0) {
+        f.plunge = tappingFeed(tool, n); // synchronized tapping
     }
     f.coolant = preset->coolant;
     return f;
+}
+
+double tappingFeed(const tooling::Tool& tool, double spindle) {
+    if (tool.mill.threadPitch <= 0.0 || spindle <= 0.0) {
+        return 0.0;
+    }
+    return tool.mill.threadPitch * spindle;
 }
 
 toolpath::Toolpath beginToolpath(const Context& ctx, std::string_view strategy,

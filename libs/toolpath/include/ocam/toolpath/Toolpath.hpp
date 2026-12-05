@@ -18,6 +18,7 @@
 #include <ocam/geom3d/Bounds.hpp>
 #include <ocam/tooling/Tool.hpp>
 
+#include <algorithm>
 #include <optional>
 #include <span>
 #include <string>
@@ -228,6 +229,29 @@ struct SpindleTransfer {
     bool operator==(const SpindleTransfer&) const = default;
 };
 
+/// A place where the tool, its shank or its holder reaches the fixtures or the workholding
+/// (DL-0106): within the setup's fixture clearance, or touching or cutting into them. Multi-axis
+/// and wrapped toolpaths cannot go around them, so they keep these instead of being refused: the
+/// operation shows them, the simulation goes to them, and posting refuses a contact.
+struct FixtureHit {
+    std::size_t firstMove = 0; ///< Index into Toolpath::moves.
+    std::size_t lastMove = 0;
+    std::string toolPart;   ///< "tool" (its flutes), "tool shank" or "tool holder".
+    std::string body;       ///< The fixture or workholding part, by the name the user gave it.
+    double distance = 0.0;  ///< Closest the part comes [mm]; 0 when it touches or cuts in.
+    double clearance = 0.0; ///< The setup's fixture clearance it was checked with [mm].
+    bool contact = false;   ///< Touches or cuts into it (else only within the clearance).
+    Vec3 position = Vec3::Zero(); ///< A point of it on the body (the toolpath's frame).
+    Vec3 tip = Vec3::Zero();      ///< The tool tip at the end of firstMove (the toolpath's frame).
+    /// Where it is as the machine turns: the rotary axis ("A" about the WCS X axis on a 4th
+    /// axis, "C" about a lathe's spindle) and its angle there [deg]; empty without one. The
+    /// angle is the setup WCS's, not changed by transformed().
+    std::string rotary;
+    double angle = 0.0;
+
+    bool operator==(const FixtureHit&) const = default;
+};
+
 struct Toolpath {
     Uuid operationId;
     std::string strategy;
@@ -244,6 +268,8 @@ struct Toolpath {
     std::vector<DrillCycle> cycles;
     std::vector<ProbeCycle> probes; ///< Probing cycles (MoveKind::Probe moves index them).
     std::vector<std::string> warnings;
+    /// Where it reaches the fixtures or workholding (multi-axis and wrapped toolpaths, DL-0106).
+    std::vector<FixtureHit> fixtureHits;
 
     // Turning (phase 8). Coordinates are then (x = radius, y = 0, z = axial position) in the
     // WCS, whose Z axis is the spindle axis; see docs/design-log/0020.
@@ -266,6 +292,11 @@ struct Toolpath {
     bool isTurning() const noexcept { return tipQuadrant != 0; }
     /// A spindle probe's toolpath: it has probing cycles.
     bool isProbing() const noexcept { return !probes.empty(); }
+    /// A fixture hit touches or cuts into the fixtures or workholding: it is not posted.
+    bool hasFixtureContact() const noexcept {
+        return std::any_of(fixtureHits.begin(), fixtureHits.end(),
+                           [](const FixtureHit& h) { return h.contact; });
+    }
     bool operator==(const Toolpath&) const = default;
 };
 
@@ -307,14 +338,20 @@ Vec3 axisBefore(const Toolpath& path, std::size_t moveIndex);
 Vec3 slerp(const Vec3& a, const Vec3& b, double t);
 
 /// Replaces Cycle moves by explicit rapid/feed/dwell moves (G99 behaviour: return to the R
-/// plane after each hole), except cycles of the types in `keep`.
-Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep = {});
+/// plane after each hole), except cycles of the types in `keep`. Fixture hits move with their
+/// moves. With `firstOf`, its entry k is the index in the result of the first move that move k
+/// became (one more entry at the end: the result's move count).
+Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep = {},
+                      std::vector<std::size_t>* firstOf = nullptr);
+
+/// The move of `path` that move `expanded` of expandCycles(path) comes from, given its `firstOf`.
+std::size_t moveBeforeExpansion(const std::vector<std::size_t>& firstOf, std::size_t expanded);
 
 /// The toolpath in another frame: positions, arc centres and tool axes mapped by the rigid
 /// transform `t` (old frame -> new frame). Feeds are unchanged (lengths are). Arcs stay arcs
 /// where their plane is still an arc plane (any arc under a translation, XY arcs under a turn
 /// about Z), else they become lines within `chordTolerance`; canned cycles stay cycles where
-/// Z still maps to Z, else they are expanded (expandCycles).
+/// Z still maps to Z, else they are expanded (expandCycles). Fixture hits move with their moves.
 Toolpath transformed(const Toolpath& path, const Transform3& t, double chordTolerance = 1e-3);
 
 /// Points along the path for display and checks, grouped into runs of the same feed class.

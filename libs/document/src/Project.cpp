@@ -674,6 +674,23 @@ void keepLinkedWorkholdings(Project& project, const Project* before) {
     }
 }
 
+Mat3 StockAxes::matrix() const {
+    const Frame f = Frame{Vec3::Zero(), x, z}.normalized();
+    Mat3 m;
+    m << f.xAxis, f.yAxis(), f.zAxis;
+    return m;
+}
+
+Mat3 stockAxesOf(const Setup& setup) {
+    if (setup.stockAxes) {
+        return setup.stockAxes->matrix();
+    }
+    const Frame f = setup.wcs.normalized();
+    Mat3 m;
+    m << f.xAxis, f.yAxis(), f.zAxis;
+    return m;
+}
+
 bool isStockModel(const Project& project, const Uuid& modelId) noexcept {
     return std::any_of(project.setups.begin(), project.setups.end(), [&](const Setup& s) {
         return s.stock.kind == StockKind::Model && s.stock.model == modelId;
@@ -1063,7 +1080,7 @@ std::vector<std::string> Project::validate() const {
             }
             if (op.orientation) {
                 try {
-                    (void)op.orientation->frame.normalized();
+                    (void)op.orientation->frame().normalized();
                 } catch (const Error&) {
                     issues.push_back(opLabel + ": invalid tool orientation frame");
                 }
@@ -1077,7 +1094,42 @@ std::vector<std::string> Project::validate() const {
 }
 
 Transform3 operationFrame(const Operation& op) {
-    return op.orientation ? op.orientation->frame.toParent() : Transform3::Identity();
+    return op.orientation ? op.orientation->frame().toParent() : Transform3::Identity();
+}
+
+ToolOrientation ToolOrientation::fromAngles(const OrientationAngles& angles, int workOffset) {
+    const Mat3 r = (Eigen::AngleAxisd(angles.tilt, Vec3::UnitX()) *
+                    Eigen::AngleAxisd(angles.lean, Vec3::UnitY()) *
+                    Eigen::AngleAxisd(angles.spin, Vec3::UnitZ()))
+                       .toRotationMatrix();
+    return ToolOrientation{r.col(0), r.col(2), workOffset};
+}
+
+OrientationAngles ToolOrientation::angles() const {
+    const Frame f = frame().normalized();
+    Mat3 r;
+    r << f.xAxis, f.yAxis(), f.zAxis;
+    // R = Rx(t) Ry(l) Rz(s): its Z column is (sin l, -sin t cos l, cos t cos l) and its first
+    // row (cos l cos s, -cos l sin s, sin l).
+    const double sl = std::clamp(r(0, 2), -1.0, 1.0);
+    OrientationAngles a;
+    a.lean = std::asin(sl);
+    if (std::abs(sl) > 1.0 - 1e-12) {
+        // The tool axis along the WCS X: only Tilt + Spin (or Spin - Tilt) is known; Tilt = 0.
+        a.spin = std::atan2(r(1, 0), r(1, 1));
+    } else {
+        a.tilt = std::atan2(-r(1, 2), r(2, 2));
+        a.spin = std::atan2(-r(0, 1), r(0, 0));
+    }
+    // Read a half turn as +180 and a turn of rounding as none, so typed angles read back alike.
+    for (double* v : {&a.tilt, &a.lean, &a.spin}) {
+        if (std::abs(*v) < 1e-12) {
+            *v = 0.0;
+        } else if (*v < -kPi + 1e-12) {
+            *v = kPi;
+        }
+    }
+    return a;
 }
 
 std::string workOffsetName(int workOffset) {

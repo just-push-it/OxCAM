@@ -34,6 +34,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QGroupBox>
+#include <QHeaderView>
 #include <QLabel>
 #include <QListWidget>
 #include <QLocalServer>
@@ -47,6 +48,7 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
@@ -55,6 +57,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <numbers>
 #include <type_traits>
@@ -346,6 +349,15 @@ bool MainWindowProbe::toolpathsBusy() const {
     return w_.jobRunning_ || !w_.jobs_.empty();
 }
 
+std::shared_ptr<const toolpath::Toolpath> MainWindowProbe::toolpath(const Uuid& operationId) const {
+    const auto it = w_.toolpaths_.find(operationId);
+    return it == w_.toolpaths_.end() ? nullptr : it->second.path;
+}
+
+int MainWindowProbe::operationState(const Uuid& operationId) const {
+    return static_cast<int>(w_.toolpathState(operationId));
+}
+
 bool MainWindowProbe::simulationBusy() const {
     return w_.simPanel_->busy();
 }
@@ -379,6 +391,18 @@ void MainWindowProbe::selectOperation(int index) {
             w_.tree_->select({Selection::Kind::Operation, op.id});
         }
     }
+}
+
+void MainWindowProbe::selectSetup(const Uuid& id) {
+    w_.tree_->select({Selection::Kind::Setup, id});
+}
+
+void MainWindowProbe::selectOperationById(const Uuid& id) {
+    w_.tree_->select({Selection::Kind::Operation, id});
+}
+
+PropertyPanel* MainWindowProbe::propertyPanel() const {
+    return w_.panel_;
 }
 
 void MainWindowProbe::chooseLibraryTool(const Uuid& operationId) {
@@ -1134,20 +1158,165 @@ void ToolLibraryDialogProbe::showHolderTab() {
 }
 
 bool ToolLibraryDialogProbe::selectToolNumber(int number) {
-    for (int r = 0; r < static_cast<int>(d_.lib_.tools.size()); ++r) {
-        if (d_.lib_.tools[static_cast<std::size_t>(r)].number == number &&
-            !d_.table_->isRowHidden(r)) {
-            d_.selectRow(r);
+    for (int i = 0; i < static_cast<int>(d_.lib_.tools.size()); ++i) {
+        const int row = d_.rowOfTool(i);
+        if (d_.lib_.tools[static_cast<std::size_t>(i)].number == number && row >= 0 &&
+            !d_.table_->isRowHidden(row)) {
+            d_.selectTool(i);
             return true;
         }
     }
     return false;
 }
 
+QStringList ToolLibraryDialogProbe::toolLines() const {
+    QStringList lines;
+    for (int r = 0; r < d_.table_->rowCount(); ++r) {
+        if (!d_.table_->isRowHidden(r)) {
+            lines << QStringLiteral("T%1  %2").arg(d_.table_->item(r, 0)->text(),
+                                                   d_.table_->item(r, 1)->text());
+        }
+    }
+    return lines;
+}
+
+QString ToolLibraryDialogProbe::currentToolName() const {
+    const tooling::Tool* t = d_.currentTool();
+    return t ? QString::fromStdString(t->name) : QString();
+}
+
+void ToolLibraryDialogProbe::setCurrentNumber(int number) {
+    d_.number_->setValue(number);
+}
+
 // -- PropertyPanel ----------------------------------------------------------------------------
 
 int PropertyPanelProbe::turretStation() const {
     return d_.turretStation_;
+}
+
+namespace {
+
+/// What a widget shows, to name it in a message.
+QString describeWidget(const QWidget* w) {
+    QString text;
+    if (const auto* label = qobject_cast<const QLabel*>(w)) {
+        text = label->text();
+    } else if (const auto* button = qobject_cast<const QAbstractButton*>(w)) {
+        text = button->text();
+    } else if (const auto* combo = qobject_cast<const QComboBox*>(w)) {
+        text = combo->currentText();
+    }
+    QString out = QString::fromLatin1(w->metaObject()->className());
+    if (!w->objectName().isEmpty()) {
+        out += QLatin1Char('#') + w->objectName();
+    }
+    if (!text.isEmpty()) {
+        out += QStringLiteral(" '%1'").arg(text.left(40));
+    }
+    return out;
+}
+
+/// The page of a scroll area wider than its viewport: how wide, and the innermost widgets whose
+/// own minimum width, where they start, reaches past the right edge.
+QString overflowOf(QScrollArea& area, const QString& where) {
+    QWidget* page = area.widget();
+    const int view = area.viewport()->width();
+    if (!page || area.horizontalScrollBar()->maximum() <= 0) {
+        return {};
+    }
+    QStringList past;
+    const std::function<void(QWidget*)> walk = [&](QWidget* parent) {
+        for (QObject* child : parent->children()) {
+            auto* w = qobject_cast<QWidget*>(child);
+            if (!w || !w->isVisible() || w->isWindow()) {
+                continue;
+            }
+            const int left = w->mapTo(page, QPoint(0, 0)).x();
+            const int needs =
+                w->minimumWidth() > 0 ? w->minimumWidth() : w->minimumSizeHint().width();
+            if (left + needs <= view) {
+                continue;
+            }
+            // A box whose children reach past the edge: name those rather than the box.
+            const auto before = past.size();
+            walk(w);
+            if (past.size() == before && past.size() < 10) {
+                past << QStringLiteral("%1 at %2 needs %3")
+                            .arg(describeWidget(w))
+                            .arg(left)
+                            .arg(needs);
+            }
+        }
+    };
+    walk(page);
+    return QStringLiteral("%1: %2 px wide in %3 px; past the edge: %4")
+        .arg(where)
+        .arg(page->width())
+        .arg(view)
+        .arg(past.join(QStringLiteral("; ")));
+}
+
+void settleEvents() {
+    for (int k = 0; k < 6; ++k) {
+        QCoreApplication::processEvents();
+    }
+}
+
+} // namespace
+
+QStringList PropertyPanelProbe::widthProblems() {
+    // Folded sections open (the page is built again with them open).
+    for (int round = 0; round < 3; ++round) {
+        bool opened = false;
+        if (QWidget* page = d_.widget()) {
+            for (auto* head : page->findChildren<QToolButton*>()) {
+                if (head->objectName().startsWith(QStringLiteral("sectionHead_")) &&
+                    head->isCheckable() && !head->isChecked()) {
+                    head->click();
+                    opened = true;
+                }
+            }
+        }
+        settleEvents();
+        if (!opened) {
+            break;
+        }
+    }
+    QStringList problems;
+    if (QString p = overflowOf(d_, QStringLiteral("page")); !p.isEmpty()) {
+        problems << p;
+    }
+    if (QTabWidget* tabs = d_.tabs_) {
+        const int shown = tabs->currentIndex();
+        for (int i = 0; i < tabs->count(); ++i) {
+            tabs->setCurrentIndex(i);
+            settleEvents();
+            if (auto* area = qobject_cast<QScrollArea*>(tabs->widget(i))) {
+                if (QString p = overflowOf(*area, QStringLiteral("tab ") + tabs->tabText(i));
+                    !p.isEmpty()) {
+                    problems << p;
+                }
+            }
+        }
+        tabs->setCurrentIndex(shown);
+        settleEvents();
+    }
+    return problems;
+}
+
+QComboBox* PropertyPanelProbe::heightFrom(const QString& row) const {
+    QWidget* page = d_.widget();
+    return page ? page->findChild<QComboBox*>(QStringLiteral("heightFrom_") + row) : nullptr;
+}
+
+QString PropertyPanelProbe::pendingPick() const {
+    return d_.pending_ ? d_.pending_->id : QString();
+}
+
+QString PropertyPanelProbe::tappingFeed() const {
+    const auto* label = d_.findChild<QLabel*>(QStringLiteral("tappingFeed"));
+    return label ? label->text() : QString();
 }
 
 std::optional<QPoint> ProjectTreeProbe::setupPoint(const Uuid& id) {
@@ -1180,6 +1349,25 @@ void ProjectTreeProbe::click(const QPoint& point) {
     QWidget* viewport = t_.viewport();
     sendMouse(viewport, QEvent::MouseButtonPress, point, Qt::LeftButton);
     sendMouse(viewport, QEvent::MouseButtonRelease, point, Qt::NoButton);
+}
+
+QStringList ProjectTreeProbe::toolLines(const Uuid& anyTool) const {
+    QStringList lines;
+    const QTreeWidgetItem* tool = t_.findItem({Selection::Kind::Tool, anyTool});
+    if (const QTreeWidgetItem* group = tool ? tool->parent() : nullptr) {
+        for (int i = 0; i < group->childCount(); ++i) {
+            lines << group->child(i)->text(0);
+        }
+    }
+    return lines;
+}
+
+void ToolLibraryDialogProbe::clickHeader(int column) {
+    QHeaderView* header = d_.table_->horizontalHeader();
+    const QPoint point(header->sectionViewportPosition(column) + header->sectionSize(column) / 2,
+                       header->height() / 2);
+    sendMouse(header->viewport(), QEvent::MouseButtonPress, point, Qt::LeftButton);
+    sendMouse(header->viewport(), QEvent::MouseButtonRelease, point, Qt::NoButton);
 }
 
 void ProjectTreeProbe::doubleClick(const QPoint& point) {

@@ -3,6 +3,7 @@
 
 #include "ocam/document/PostSetup.hpp"
 
+#include "ocam/document/FixtureHits.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/LatheMachine.hpp"
 #include "ocam/document/Wcs.hpp"
@@ -179,13 +180,12 @@ Setup withPlacedWorkholding(const Document& doc, const Setup& setup) {
                 fmt::format("the setup sits on the machine by its workholding: {}", e.what()));
         }
     } else {
-        WcsOrigin box;
-        box.from = p.mountPoint == MountPoint::StockBox  ? OriginFrom::StockBox
-                   : p.mountPoint == MountPoint::PartBox ? OriginFrom::PartBox
-                                                         : OriginFrom::FixtureBox;
-        box.box = p.mountBox;
+        const OriginFrom from = p.mountPoint == MountPoint::StockBox  ? OriginFrom::StockBox
+                                : p.mountPoint == MountPoint::PartBox ? OriginFrom::PartBox
+                                                                      : OriginFrom::FixtureBox;
         try {
-            p.workPoint = originReference(doc, setup, box);
+            // Along the stock's axes (DL-0103): the WCS turns without moving the work.
+            p.workPoint = workBoxPoint(doc, setup, from, p.mountBox, stockAxesOf(setup));
         } catch (const Error& e) {
             throw userError(fmt::format("the setup's mounting point on the machine: {}", e.what()));
         }
@@ -234,7 +234,8 @@ SetupPlacement movedPlacement(const SetupPlacement& placement, const Transform3&
 }
 
 Vec3 workUp(const Document& doc, const Setup& setup) {
-    Vec3 up = Vec3::UnitZ();
+    // Without a workholding: the stock's Z (DL-0103).
+    Vec3 up = setup.wcs.toParent().linear().transpose() * stockAxesOf(setup).col(2);
     try {
         const WorkholdingTemplate* t =
             setup.workholding ? doc.project().findWorkholding(setup.workholding->templateId)
@@ -245,7 +246,7 @@ Vec3 workUp(const Document& doc, const Setup& setup) {
             }
         }
     } catch (const Error&) {
-        // The WCS Z.
+        // The stock's Z.
     }
     return (setup.wcs.toParent().linear() * up).normalized();
 }
@@ -521,6 +522,21 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                 }
                 for (const auto& w : tp.warnings) {
                     out.warnings.push_back(fmt::format("{}: {}", op.name, w));
+                }
+                // Where it reaches the fixtures or workholding (DL-0106): a contact is not
+                // posted; closer than the clearance is said and posted.
+                if (!tp.fixtureHits.empty()) {
+                    // Said in the setup's WCS (a positional toolpath is still in its own frame).
+                    const std::vector<toolpath::FixtureHit> hits =
+                        positional ? toolpathInWcs(tp, op).fixtureHits : tp.fixtureHits;
+                    if (tp.hasFixtureContact()) {
+                        out.errors.push_back(
+                            fixtureContactRefusal(op.name, hits, project.displayUnit));
+                        continue;
+                    }
+                    for (const std::string& m : fixtureHitMessages(hits, project.displayUnit)) {
+                        out.warnings.push_back(fmt::format("{}: {}", op.name, m));
+                    }
                 }
                 if (tp.transfer) {
                     // The transfer: Z2 and the spindles, no tool (ADR-0007).

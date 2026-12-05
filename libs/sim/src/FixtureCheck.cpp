@@ -118,15 +118,22 @@ checkFixtures(const toolpath::Toolpath& path, const std::vector<FixtureBody>& bo
 
     auto record = [&](std::size_t move, const std::string& body, const std::string& part,
                       const geom3d::ConvexDistance& d) {
+        const bool contact = d.intersecting || d.distance <= 0.0;
         for (auto it = out.rbegin(); it != out.rend() && it->lastMove + 1 >= move; ++it) {
             if (it->body == body && it->toolPart == part) {
                 it->lastMove = std::max(it->lastMove, move);
+                if (d.distance < it->distance || (contact && !it->contact)) {
+                    it->position = d.pointA; // the closest point found
+                }
                 it->distance = std::min(it->distance, d.distance);
+                it->contact = it->contact || contact;
                 return;
             }
         }
         if (out.size() < options.maxCollisions) {
-            out.push_back({move, move, body, part, d.pointA, d.distance});
+            FixtureCollision c{move, move, body, part, d.pointA, d.distance};
+            c.contact = contact;
+            out.push_back(std::move(c));
         }
     };
 
