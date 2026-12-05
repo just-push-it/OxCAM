@@ -39,8 +39,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 ### UX Improvements
 
 - 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
-  tab: the selected faces, the part's silhouette or the part's bounding box, machined inside or
-  outside, with the tool inside, centred on or outside the boundary and an offset. Finishing keeps
+  tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
+  the part's silhouette or the part's bounding box, machined inside or outside, with the tool inside, centred on or outside the boundary and an offset. Finishing keeps
   its selected faces as before
 - A multi-axis or wrapped (4th-axis) toolpath that comes too close to the workholding or fixtures
   is generated and shown instead of refused. The operation shows a warning where it is only closer
@@ -74,6 +74,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 - Every height's list offers **Picked face / edge…**, last: choosing it measures the height from
   the selected face or edge, or waits for one to be picked in the view, as the **Pick** button
   does. Esc puts the list back as it was (#89)
+
+### Fixes
+
+- Edges that do not close a loop (a contour's, a chamfer's) are refused naming the gap, from
+  where the chain stops to where it began
 
 ## 0.3.0
 

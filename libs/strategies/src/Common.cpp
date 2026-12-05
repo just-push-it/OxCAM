@@ -236,18 +236,21 @@ std::vector<ParamDef> smoothingParams() {
 /// by default where they already contained the tool (finishing), else none.
 std::vector<ParamDef> boundaryParams(std::string defaultKind) {
     const std::string key(kBoundaryKey);
-    const std::vector<std::string> set{"faces", "silhouette", "box"};
+    const std::vector<std::string> set{"faces", "contours", "silhouette", "box"};
     return {
         on(ParamPlace::Geometry,
            choice(key, "Machining boundary",
                   {{"none", "None"},
                    {"faces", "Selected faces"},
+                   {"contours", "Selected contours"},
                    {"silhouette", "Part silhouette"},
                    {"box", "Part bounding box"}},
                   std::move(defaultKind),
                   "Where the tool may go, seen along the tool axis. None: everywhere. Selected "
-                  "faces: their outline (none selected: everywhere). Part silhouette: the part's "
-                  "outline. Part bounding box: the rectangle around the part")),
+                  "faces: their outline (none selected: everywhere). Selected contours: closed "
+                  "chains of edges, or faces by their outer outline, on the part or a fixture. "
+                  "Part silhouette: the part's outline. Part bounding box: the rectangle around "
+                  "the part")),
         on(ParamPlace::Geometry,
            when(choice(std::string(kBoundarySideKey), "Machine",
                        {{"inside", "Inside the boundary"}, {"outside", "Outside the boundary"}},
@@ -1391,7 +1394,16 @@ bool selectsGeometry(const StrategyInfo& info, const Json& values) {
     if (info.geometry != GeometryUse::Containment) {
         return true;
     }
-    return ParamReader(info, values).choice(kBoundaryKey) == "faces";
+    const std::string kind = ParamReader(info, values).choice(kBoundaryKey);
+    return kind == "faces" || kind == "contours";
+}
+
+GeometryUse geometryUseOf(const StrategyInfo& info, const Json& values) {
+    if (info.geometry == GeometryUse::Containment &&
+        ParamReader(info, values).choice(kBoundaryKey) == "contours") {
+        return GeometryUse::Contours;
+    }
+    return info.geometry;
 }
 
 bool StrategyInfo::applies(const ParamDef& def, const Json& values) const {

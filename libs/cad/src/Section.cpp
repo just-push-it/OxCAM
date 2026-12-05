@@ -8,6 +8,8 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/geom2d/Clip.hpp>
 
+#include <fmt/format.h>
+
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Section.hxx>
@@ -309,8 +311,11 @@ FaceOutline edgeLoops(const Model& model, const std::vector<int>& edgeIndices,
                 }
             }
             if (!found) {
+                // Name the gap: from where the chain stops to where it began.
                 throw Error(ErrorCode::InvalidArgument,
-                            "the selected edges do not form closed loops");
+                            fmt::format("the selected edges do not form closed loops: a gap "
+                                        "from X{:.3f} Y{:.3f} to X{:.3f} Y{:.3f}",
+                                        end.X(), end.Y(), loopStart.X(), loopStart.Y()));
             }
         }
         if (vertices.size() >= 2) {

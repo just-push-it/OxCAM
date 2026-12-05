@@ -42,7 +42,8 @@ FaceOutline faceOutline(const Model& model, int faceIndex, const Transform3& toF
 
 /// Closed loops chained from edges (1-based indices, any order and direction) in another frame,
 /// flattened onto the frame's XY plane; `z` is their lowest point. Throws
-/// Error(InvalidArgument) when the edges do not chain into closed loops.
+/// Error(InvalidArgument) when the edges do not chain into closed loops, naming the gap (in the
+/// frame's coordinates).
 FaceOutline edgeLoops(const Model& model, const std::vector<int>& edgeIndices,
                       const Transform3& toFrame, double curveTolerance = 1e-3);
 
