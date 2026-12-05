@@ -815,6 +815,162 @@ double rotaryStockRadius(const Document& doc, const Setup& setup, const geom3d::
     return r + (st.size == StockSize::Part ? 0.0 : st.offsetSide);
 }
 
+/// The setup's stock along the WCS direction `axis` (unit): its lowest and highest coordinate.
+std::pair<double, double> stockAlong(const Document& doc, const Setup& setup, const Vec3& axis) {
+    const auto shape = doc.stockShape(setup.id);
+    if (!shape) {
+        throw userError("the setup's stock cannot be resolved");
+    }
+    const Transform3 toWcs = setup.wcs.toParent().inverse();
+    double lo = std::numeric_limits<double>::infinity();
+    double hi = -lo;
+    auto add = [&](double v) {
+        lo = std::min(lo, v);
+        hi = std::max(hi, v);
+    };
+    switch (shape->kind) {
+    case StockShape::Kind::Box:
+        for (const Vec3& c : shape->corners()) {
+            add((toWcs * c).dot(axis));
+        }
+        break;
+    case StockShape::Kind::Cylinder:
+    case StockShape::Kind::Hex: {
+        const Vec3 u = (toWcs.linear() * shape->axis).normalized();
+        const double across =
+            shape->outerRadius() * std::sqrt(std::max(0.0, 1.0 - u.dot(axis) * u.dot(axis)));
+        for (const Vec3& end :
+             {Vec3(shape->base), Vec3(shape->base + shape->axis * shape->length)}) {
+            const double v = (toWcs * end).dot(axis);
+            add(v - across);
+            add(v + across);
+        }
+        break;
+    }
+    case StockShape::Kind::Model: {
+        const std::optional<geom3d::Mesh> mesh = stockMeshInWcs(doc, setup);
+        if (!mesh) {
+            throw userError("the setup's stock cannot be resolved");
+        }
+        for (const Vec3& v : mesh->vertices) {
+            add(v.dot(axis));
+        }
+        break;
+    }
+    }
+    return {lo, hi};
+}
+
+/// The setup's workholding's up in the WCS: it is given along the stock's axes (DL-0103).
+Vec3 workholdingUpInWcs(const Setup& setup) {
+    return (setup.wcs.toParent().linear().transpose() * stockAxesOf(setup) *
+            setup.workholding->up.normalized())
+        .normalized();
+}
+
+/// The coordinate along `axis` of the setup's workholding's face towards the part: as far as it
+/// reaches along its up, jaws included.
+double workholdingFace(const Document& doc, const Setup& setup, const Vec3& axis) {
+    const auto pose = setup.workholding ? setupWorkholdingPose(doc, setup) : std::nullopt;
+    if (!pose) {
+        throw userError("the setup has no workholding to measure a limit from: choose one on the "
+                        "setup's page, or measure the limit from the stock or the part");
+    }
+    const Vec3 up = workholdingUpInWcs(setup);
+    if (std::abs(up.dot(axis)) < 0.99) {
+        throw userError("the setup's workholding does not stand along the rotary axis: measure "
+                        "the limit from the stock or the part");
+    }
+    const cad::TessellationOptions coarse{0.05, 0.35};
+    double reach = -std::numeric_limits<double>::infinity();
+    for (const PosedPart& part : pose->parts) {
+        if (!part.collides) {
+            continue;
+        }
+        const cad::Model* model = posedPartModel(doc, part);
+        if (!model) {
+            throw userError("a part of the setup's workholding is not loaded");
+        }
+        geom3d::Mesh mesh = cad::tessellate(*model, coarse);
+        mesh.transform(part.toWcs);
+        for (const Vec3& v : mesh.vertices) {
+            reach = std::max(reach, v.dot(up));
+        }
+    }
+    if (!std::isfinite(reach)) {
+        throw userError("the setup's workholding has no parts to measure a limit from");
+    }
+    return reach * up.dot(axis);
+}
+
+/// The axis limits are measured along on this setup's machine, and which way the Front is
+/// (DL-0108): from the workholding along its up when it stands along the axis, else up the axis.
+std::pair<Vec3, int> limitAxis(const Project& project, const Setup& setup) {
+    const Vec3 axis = machineFor(project, setup).isLathe() ? Vec3::UnitZ() : Vec3::UnitX();
+    int sign = 1;
+    if (setup.workholding) {
+        const double along = workholdingUpInWcs(setup).dot(axis);
+        if (std::abs(along) > 0.99) {
+            sign = along > 0.0 ? 1 : -1;
+        }
+    }
+    return {axis, sign};
+}
+
+/// The operation's limits (DL-0108) with the part from `partLo` to `partHi` along the axis (the
+/// strategy's own part mesh, so that the part's ends are exactly where it has them).
+AxialLimitValues limitsIn(const Document& doc, const Setup& setup, const Operation& op,
+                          double partLo, double partHi) {
+    const Project& project = doc.project();
+    AxialLimitValues out;
+    std::tie(out.axis, out.frontSign) = limitAxis(project, setup);
+    const int s = out.frontSign;
+    auto value = [&](const LimitSetting& l, bool front) -> double {
+        const char* name = front ? "Front" : "Back";
+        double base = 0.0;
+        switch (l.from) {
+        case LimitRef::PartFront:
+            base = s > 0 ? partHi : partLo;
+            break;
+        case LimitRef::PartBack:
+            base = s > 0 ? partLo : partHi;
+            break;
+        case LimitRef::StockFront:
+        case LimitRef::StockBack: {
+            const auto [lo, hi] = stockAlong(doc, setup, out.axis);
+            base = (l.from == LimitRef::StockFront) == (s > 0) ? hi : lo;
+            break;
+        }
+        case LimitRef::Workholding:
+            base = workholdingFace(doc, setup, out.axis);
+            break;
+        case LimitRef::Origin:
+            base = 0.0;
+            break;
+        case LimitRef::Picked: {
+            const ModelEntry* entry = l.shape ? project.findModel(l.shape->modelId) : nullptr;
+            if (!entry) {
+                throw userError(fmt::format("pick a face or edge for the {} limit", name));
+            }
+            base = (modelToWcs(*entry, setup) * l.shape->signature.centroid).dot(out.axis);
+            break;
+        }
+        }
+        // Offsets go into the range: the Front's towards the Back, the Back's towards the Front.
+        return base + (front ? -s : s) * l.offset;
+    };
+    out.front = value(op.limits.front, true);
+    out.back = value(op.limits.back, false);
+    out.frontStops = op.limits.front.end == LimitEnd::Stop;
+    out.backStops = op.limits.back.end == LimitEnd::Stop;
+    if (s * (out.front - out.back) <= 0.0) {
+        throw userError(fmt::format("the Front limit ({:.3f}) is not in front of the Back limit "
+                                    "({:.3f}): change the limits on the operation's Heights tab",
+                                    out.front, out.back));
+    }
+    return out;
+}
+
 /// Whether the operation's strategy weighs lifts against ways at depth on time, with the
 /// machine's rapid rate: 3D roughing's constant-engagement clearing (DL-0093).
 bool plansTravelOnTime(const Operation& op) {
@@ -1999,10 +2155,13 @@ toolpath::Toolpath wrappedOnLathe(const Document& doc, const Setup& setup, const
         throw userError("the stock does not reach the part: nothing to wrap a pocket into");
     }
     params.stockRadiusAt = lw.radiusAt;
+    const AxialLimitValues lim = limitsIn(doc, setup, op, pb.min.x(), pb.max.x());
+    params.stopAtXMin = lim.lowerStops();
+    params.stopAtXMax = lim.upperStops();
     const strategies::Context radial{ctx.tool,   ctx.feeds,    lw.heights,   ctx.chordTolerance,
                                      ctx.cancel, ctx.progress, ctx.rapidRate};
     toolpath::Toolpath tp =
-        strategies::rotaryPocket(part, stockRadius, pb.min.x(), pb.max.x(), params, radial);
+        strategies::rotaryPocket(part, stockRadius, lim.lower(), lim.upper(), params, radial);
     tp = toolpath::transformed(tp, swapped);
     tp.warnings.insert(tp.warnings.begin(), lw.warnings.begin(), lw.warnings.end());
     return tp;
@@ -2097,6 +2256,11 @@ toolpath::Toolpath wrappedContour(const Document& doc, const Setup& setup, const
     } else {
         stockRadius = rotaryStockRadius(doc, setup, part);
     }
+    const AxialLimitValues lim = limitsIn(doc, setup, op, pb.min.x(), pb.max.x());
+    params.xMin = lim.lower();
+    params.xMax = lim.upper();
+    params.stopAtXMin = lim.lowerStops();
+    params.stopAtXMax = lim.upperStops();
     const strategies::Context radial{ctx.tool,   ctx.feeds,    heights,      ctx.chordTolerance,
                                      ctx.cancel, ctx.progress, ctx.rapidRate};
     toolpath::Toolpath tp = strategies::rotaryContour(curves, slots, stockRadius, pb.min.x(),
@@ -3020,18 +3184,36 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     } else if (op.type == "rotary_pocket") {
         const geom3d::Mesh part = partMeshInWcs(doc, setup, 0.005);
         const geom3d::Aabb3 pb = part.bounds();
-        tp = strategies::rotaryPocket(
-            part, rotaryStockRadius(doc, setup, part), pb.min.x(), pb.max.x(),
-            strategies::rotaryPocketParams(op.parameters, *tool, preset), ctx);
+        const AxialLimitValues lim = limitsIn(doc, setup, op, pb.min.x(), pb.max.x());
+        strategies::RotaryPocketParams params =
+            strategies::rotaryPocketParams(op.parameters, *tool, preset);
+        params.stopAtXMin = lim.lowerStops();
+        params.stopAtXMax = lim.upperStops();
+        tp = strategies::rotaryPocket(part, rotaryStockRadius(doc, setup, part), lim.lower(),
+                                      lim.upper(), params, ctx);
     } else if (op.type == "rotary_contour") {
         tp = wrappedContour(doc, setup, op, stock, hv, onLathe,
                             strategies::rotaryContourParams(op.parameters, *tool, preset), ctx,
                             cancel);
     } else if (op.type == "multiaxis_finish") {
         const geom3d::Mesh part = partMeshInWcs(doc, setup, 0.005);
-        tp = strategies::multiAxisFinish(
-            part, part.bounds().min.z(),
-            strategies::multiAxisFinishParams(op.parameters, *tool, preset), ctx);
+        const geom3d::Aabb3 pb = part.bounds();
+        strategies::MultiAxisFinishParams params =
+            strategies::multiAxisFinishParams(op.parameters, *tool, preset);
+        // The ball's centre within the part's length (as without limits) and the limits: on an
+        // open one, a radius inside a stop (DL-0108).
+        const AxialLimitValues lim = limitsIn(doc, setup, op, pb.min.x(), pb.max.x());
+        const double r = tool->mill.diameter / 2.0;
+        const double lo = lim.lowerStops() ? lim.lower() + r : std::max(lim.lower(), pb.min.x());
+        const double hi = lim.upperStops() ? lim.upper() - r : std::min(lim.upper(), pb.max.x());
+        if (lo >= hi) {
+            throw userError("the Front and Back limits leave no room for the tool");
+        }
+        if (lo != pb.min.x() || hi != pb.max.x()) {
+            params.pattern.boundary = {
+                {geom2d::Polyline::rectangle({lo, pb.min.y()}, {hi, pb.max.y()}), {}}};
+        }
+        tp = strategies::multiAxisFinish(part, pb.min.z(), params, ctx);
     } else if (op.type == "swarf5x") {
         const strategies::SwarfParams sp = strategies::swarfParams(op.parameters);
         const auto [walls, floor] = swarfGeometry(doc, setup, op, sp, *tool, ctx.chordTolerance);
@@ -3245,6 +3427,21 @@ toolpath::Toolpath generateToolpath(const Document& doc, const Setup& setup, con
 OperationHeightValues operationHeights(const Document& doc, const Setup& setup,
                                        const Operation& op) {
     return heightsIn(doc, operationSetup(setup, op), op);
+}
+
+AxialLimitValues operationLimits(const Document& doc, const Setup& setup, const Operation& op) {
+    const Setup inFrame = operationSetup(setup, op);
+    const Vec3 axis = limitAxis(doc.project(), inFrame).first;
+    double lo = std::numeric_limits<double>::infinity();
+    double hi = -lo;
+    for (const Vec3& v : partMeshInWcs(doc, inFrame, 0.005).vertices) {
+        lo = std::min(lo, v.dot(axis));
+        hi = std::max(hi, v.dot(axis));
+    }
+    if (lo > hi) {
+        throw userError("the setup has no part to measure the limits from");
+    }
+    return limitsIn(doc, inFrame, op, lo, hi);
 }
 
 std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,

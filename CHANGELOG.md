@@ -8,6 +8,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- Rotary pocketing, rotary contours and 5-axis finishing on a rotary axis have **Front** and
+  **Back** limits along the axis, on the operation's Heights tab: the part's or the stock's end,
+  the workholding's face, WCS zero or a picked face or edge, plus an offset into the range, and
+  Pick. Each is **Open** (the tool runs out past it, as at the part's ends before) or **Stop**
+  (the tool's edge stays inside it; a lead, ramp or link that would cross it is refused). The view
+  draws them as rings while the tab is open. A new rotary operation stops at the setup's fixture
+  clearance from the workholding's face, or at the back of the stock without workholding;
+  operations in existing projects keep the part's ends, open, and cut as before
 - Projects whose operations had an orientation origin of their own open with it dropped: the
   operation's frame is the setup's WCS turned, at its origin. Heights measured from "WCS zero" on
   such an operation, and a work offset of its own, move by the old origin, so their toolpaths

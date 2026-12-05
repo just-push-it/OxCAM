@@ -223,6 +223,60 @@ void Scene::setWcs(const std::optional<document::Frame>& wcs) {
     }
 }
 
+void Scene::setLimitRings(const std::vector<LimitRing>& rings) {
+    if (rings == limitRings_) {
+        return;
+    }
+    limitRings_ = rings;
+    for (const auto& prs : limitPrs_) {
+        context_->Remove(prs, false);
+    }
+    limitPrs_.clear();
+    for (const LimitRing& ring : rings) {
+        const Vec3 axis = ring.axis.normalized();
+        const Vec3 u = axis.unitOrthogonal();
+        const Vec3 v = axis.cross(u);
+        const int n = 96;
+        std::vector<std::pair<Vec3, Vec3>> segments;
+        auto at = [&](double r, int k) {
+            const double a = 2.0 * kPi * k / n;
+            return Vec3(ring.centre + r * (std::cos(a) * u + std::sin(a) * v));
+        };
+        for (int k = 0; k < n; ++k) {
+            segments.emplace_back(at(ring.radius, k), at(ring.radius, k + 1));
+        }
+        // Spokes into the axis: the plane of the limit reads at a glance.
+        for (int k = 0; k < n; k += n / 8) {
+            segments.emplace_back(ring.centre, at(ring.radius, k));
+        }
+        const std::uint32_t colour = ring.stop ? colors_.rapid : colors_.link;
+        occ::handle<AIS_InteractiveObject> lines =
+            new LinesPrs(std::move(segments), colour, ring.stop ? 3.0 : 2.0);
+        lines->SetZLayer(Graphic3d_ZLayerId_Topmost);
+        context_->Display(lines, 0, -1, false);
+        context_->Deactivate(lines);
+        context_->SetLocation(lines, TopLoc_Location(toTrsf(viewFromProject_)));
+        limitPrs_.push_back(lines);
+        if (!ring.label.empty()) {
+            occ::handle<AIS_TextLabel> label = new AIS_TextLabel();
+            const Vec3 p = at(ring.radius * 1.08, 0);
+            label->SetPosition(gp_Pnt(p.x(), p.y(), p.z()));
+            label->SetHJustification(Graphic3d_HTA_LEFT);
+            label->SetVJustification(Graphic3d_VTA_BOTTOM);
+            label->SetHeight(14.0);
+            label->SetColor(quantity(colour));
+            label->SetDisplayType(Aspect_TODT_SHADOW);
+            label->SetColorSubTitle(Quantity_Color(0.0, 0.0, 0.0, Quantity_TOC_sRGB));
+            label->SetZLayer(Graphic3d_ZLayerId_Topmost);
+            label->SetText(TCollection_ExtendedString(ring.label.c_str(), true));
+            context_->Display(label, 0, -1, false);
+            context_->Deactivate(label);
+            context_->SetLocation(label, TopLoc_Location(toTrsf(viewFromProject_)));
+            limitPrs_.push_back(label);
+        }
+    }
+}
+
 void Scene::setToolpaths(const std::vector<ToolpathView>& paths) {
     for (auto it = toolpaths_.begin(); it != toolpaths_.end();) {
         const auto found = std::find_if(paths.begin(), paths.end(), [&](const ToolpathView& v) {
@@ -416,6 +470,9 @@ void Scene::setViewFromProject(const Transform3& xf) {
     place(simMarkersPrs_, xf);
     place(simTrailPrs_, xf);
     place(wcs_, xf);
+    for (const auto& prs : limitPrs_) {
+        place(prs, xf);
+    }
 }
 
 void Scene::setMachine(const std::optional<MachineScene>& scene) {

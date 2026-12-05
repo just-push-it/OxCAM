@@ -81,6 +81,13 @@ std::vector<Arg> operationArgs() {
             "stock_bottom, part_top, part_bottom, geometry, origin, clearance, retract, "
             "top_height, picked, hole_top or hole_bottom; offset in mm; shape a geometry id for "
             "picked. null puts a height back to the operation's default."),
+        arg("limits", ArgType::Object, false,
+            "{front|back: {from, offset, end, shape}}: Front and Back limits along the rotary "
+            "axis of rotary_pocket, rotary_contour and multiaxis_finish (DL-0108); the Back is "
+            "the workholding's end. from is part_front, part_back, stock_front, stock_back, "
+            "workholding, origin or picked; offset in mm into the range; end open (the tool runs "
+            "out past it) or stop (the tool's edge stays inside); shape a geometry id for picked. "
+            "null puts a limit back to a new operation's."),
         arg("start_point", ArgType::String, false,
             "A vertex or edge id where the cut starts; \"\" for none."),
         arg("tool_orientation", ArgType::Object, false,

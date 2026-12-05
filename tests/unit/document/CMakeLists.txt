@@ -3,6 +3,7 @@
 
 ocam_add_test(document
     SOURCES
+        AxialLimitsTest.cpp
         BackEdgeDocTest.cpp
         BarPullTest.cpp
         CommandsTest.cpp

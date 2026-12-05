@@ -13,6 +13,7 @@
 #include <ocam/document/Workholding.hpp>
 #include <ocam/strategies/Common.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
+#include <ocam/view/Scene.hpp>
 
 #include <QPointer>
 #include <QScrollArea>
@@ -133,6 +134,9 @@ signals:
     void turretWindowRequested(const ocam::Uuid& setupId, int station);
     /// A row of the setup's turret table was chosen: its station number, or a list on its row.
     void turretStationSelected(int station);
+    /// The Front and Back limits along the rotary axis to draw in the view (DL-0108): while an
+    /// operation that has them shows its Heights tab; empty otherwise.
+    void limitRingsShown(const std::vector<ocam::view::LimitRing>& rings);
 
 public:
     /// The station chosen in the setup's turret table (its row marked), as the turret preview
@@ -247,6 +251,13 @@ private:
     /// them, if anything.
     void buildHeightProblems(QFormLayout* form, const document::Operation& op,
                              const document::Setup& setup);
+    /// A rotary operation's Front and Back limits along the axis (DL-0108): reference, offset and
+    /// Pick as the heights have them, and whether the tool runs out past each or stops at it.
+    void buildLimits(QFormLayout* form, const document::Operation& op,
+                     const document::Setup& setup);
+    /// Shows the limits' rings while the Heights tab is the one open, none otherwise.
+    void showLimitRings();
+    std::vector<view::LimitRing> limitRings_; ///< Of the operation shown (buildLimits).
     /// Work coordinate system rows of the setup page.
     void buildWcs(QFormLayout* form, const document::Setup& setup);
     /// The setup's post processor (DL-0039): the machine's, a built-in, one the project carries,

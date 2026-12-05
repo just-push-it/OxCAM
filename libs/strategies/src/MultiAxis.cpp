@@ -155,12 +155,32 @@ toolpath::Toolpath rotaryPocket(const geom3d::Mesh& part, double stockRadius, do
     const double outer = std::max(stockRadius, partRadius) + 1.0;
     const RadialMap map = radialMap(part, xMin - margin, xMax + margin, h, outer, ctx.cancel);
     const double partX0 = std::max(xMin, pb.min.x()), partX1 = std::min(xMax, pb.max.x());
+    // An open limit within the part (DL-0108): beyond it the part is as it is at the limit, so
+    // what reaches the limit runs out past it as at the part's ends. A stop: nothing beyond it is
+    // free, so the tool's edge stays inside (also with stock to leave below 0).
+    const bool holdX0 = !p.stopAtXMin && xMin > pb.min.x() + 1e-9;
+    const bool holdX1 = !p.stopAtXMax && xMax < pb.max.x() - 1e-9;
+    const double inset = std::max(0.0, -p.stockToLeaveXY);
+    const double stopX0 = p.stopAtXMin ? xMin + inset : -std::numeric_limits<double>::infinity();
+    const double stopX1 = p.stopAtXMax ? xMax - inset : std::numeric_limits<double>::infinity();
+    const int holdI0 =
+        std::clamp(static_cast<int>(std::ceil((partX0 - map.x0) / map.dx - 1e-9)), 0, map.nx - 1);
+    const int holdI1 =
+        std::clamp(static_cast<int>(std::floor((partX1 - map.x0) / map.dx + 1e-9)), 0, map.nx - 1);
     const geom3d::TriangleBvh bvh(part);
     // The part's radius at (x, angle) by ray cast; nullopt where the ray misses inside the part's
     // length (holes), 0 beyond its ends.
     auto exactPart = [&](double x, double t) -> std::optional<double> {
-        if (x < partX0 - 1e-9 || x > partX1 + 1e-9) {
-            return 0.0;
+        if (x < partX0 - 1e-9) {
+            if (!holdX0) {
+                return 0.0;
+            }
+            x = partX0;
+        } else if (x > partX1 + 1e-9) {
+            if (!holdX1) {
+                return 0.0;
+            }
+            x = partX1;
         }
         const Vec3 dir(0.0, std::sin(t), std::cos(t));
         if (const auto hit = bvh.raycast(Vec3(x, 0.0, 0.0) + outer * dir, -dir, outer)) {
@@ -177,8 +197,16 @@ toolpath::Toolpath rotaryPocket(const geom3d::Mesh& part, double stockRadius, do
     // within them, rays that miss are through holes and are left alone).
     auto partAt = [&](int i, int j) -> std::optional<double> {
         const double x = map.x0 + i * map.dx;
-        if (x < partX0 - 1e-9 || x > partX1 + 1e-9) {
-            return 0.0;
+        if (x < partX0 - 1e-9) {
+            if (!holdX0) {
+                return 0.0;
+            }
+            i = holdI0;
+        } else if (x > partX1 + 1e-9) {
+            if (!holdX1) {
+                return 0.0;
+            }
+            i = holdI1;
         }
         const double v = map.at(i, j);
         if (v <= 0.0) {
@@ -332,6 +360,9 @@ toolpath::Toolpath rotaryPocket(const geom3d::Mesh& part, double stockRadius, do
             if (!reach.empty() && reach[cell(i, j)] == 0) {
                 return -1.0;
             }
+            if (const double x = map.x0 + i * map.dx; x < stopX0 || x > stopX1) {
+                return -1.0;
+            }
             const auto v = partAt(i, j);
             return v ? cut - *v : -1.0;
         };
@@ -370,6 +401,9 @@ toolpath::Toolpath rotaryPocket(const geom3d::Mesh& part, double stockRadius, do
             continue;
         }
         auto exactFree = [&](const Vec2& q) {
+            if (q.x() < stopX0 || q.x() > stopX1) {
+                return false;
+            }
             if (!reach.empty()) {
                 // Out of reach is a boundary in the air: where the grid put it does for that.
                 const int i = std::clamp(static_cast<int>(std::lround((q.x() - map.x0) / map.dx)),
@@ -434,6 +468,7 @@ toolpath::Toolpath rotaryPocket(const geom3d::Mesh& part, double stockRadius, do
             wrapPoint(Vec3(0.5 * (xMin + xMax), 0.0, clearR - stockRadius), stockRadius).first;
     }
     tp.strategy = "rotary_pocket";
+    detail::checkAxialStops(tp, r, xMin, xMax, p.stopAtXMin, p.stopAtXMax, 2.0 * tol);
     return tp;
 }
 

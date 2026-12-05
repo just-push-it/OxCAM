@@ -435,6 +435,13 @@ void Document::removeModel(const Uuid& modelId) {
                         *h = HeightSetting{};
                     }
                 }
+                for (auto [l, plain] :
+                     {std::pair{&op.limits.front, LimitSetting{LimitRef::PartFront}},
+                      std::pair{&op.limits.back, LimitSetting{LimitRef::PartBack}}}) {
+                    if (onModel(l->shape)) {
+                        *l = plain;
+                    }
+                }
             }
         }
     });
@@ -467,6 +474,8 @@ void forEachShapeRef(Project& project, const std::function<void(ShapeRef&)>& vis
                                      &op.heights.top, &op.heights.bottom}) {
                 optional(h->shape);
             }
+            optional(op.limits.front.shape);
+            optional(op.limits.back.shape);
         }
     }
 }

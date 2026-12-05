@@ -159,6 +159,63 @@ std::optional<HeightRef> parseHeightRef(std::string_view text) noexcept {
     return std::nullopt;
 }
 
+namespace {
+constexpr std::pair<LimitRef, std::string_view> kLimitRefs[] = {
+    {LimitRef::PartFront, "part_front"},    {LimitRef::PartBack, "part_back"},
+    {LimitRef::StockFront, "stock_front"},  {LimitRef::StockBack, "stock_back"},
+    {LimitRef::Workholding, "workholding"}, {LimitRef::Origin, "origin"},
+    {LimitRef::Picked, "picked"},
+};
+} // namespace
+
+std::string_view toString(LimitRef ref) noexcept {
+    for (const auto& [r, name] : kLimitRefs) {
+        if (r == ref) {
+            return name;
+        }
+    }
+    return "part_front";
+}
+
+std::optional<LimitRef> parseLimitRef(std::string_view text) noexcept {
+    for (const auto& [r, name] : kLimitRefs) {
+        if (name == text) {
+            return r;
+        }
+    }
+    return std::nullopt;
+}
+
+std::string_view toString(LimitEnd end) noexcept {
+    return end == LimitEnd::Stop ? "stop" : "open";
+}
+
+std::optional<LimitEnd> parseLimitEnd(std::string_view text) noexcept {
+    if (text == "open") {
+        return LimitEnd::Open;
+    }
+    if (text == "stop") {
+        return LimitEnd::Stop;
+    }
+    return std::nullopt;
+}
+
+bool usesAxialLimits(std::string_view type) noexcept {
+    return type == "rotary_pocket" || type == "rotary_contour" || type == "multiaxis_finish";
+}
+
+OperationLimits newOperationLimits(const Setup& setup, std::string_view type) {
+    OperationLimits limits;
+    if (!usesAxialLimits(type)) {
+        return limits;
+    }
+    limits.back = setup.workholding
+                      ? LimitSetting{LimitRef::Workholding, setup.fixtureClearance, std::nullopt,
+                                     LimitEnd::Stop}
+                      : LimitSetting{LimitRef::StockBack, 0.0, std::nullopt, LimitEnd::Stop};
+    return limits;
+}
+
 tooling::CuttingPreset PresetOverrides::appliedTo(const tooling::CuttingPreset& preset) const {
     tooling::CuttingPreset p = preset;
     p.surfaceSpeed = surfaceSpeed.value_or(p.surfaceSpeed);

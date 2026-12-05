@@ -532,6 +532,51 @@ struct OperationHeights {
     bool operator==(const OperationHeights&) const = default;
 };
 
+/// Where a limit along the rotary axis is measured from (DL-0108). The Back is the end at the
+/// workholding (a 4th axis's chuck or faceplate, a lathe's chuck), the Front the free end, towards
+/// a tailstock (axialDirection).
+enum class LimitRef {
+    PartFront,
+    PartBack,
+    StockFront,
+    StockBack,
+    Workholding, ///< The setup's workholding: its face towards the part (jaws included).
+    Origin,      ///< WCS zero along the axis.
+    Picked,      ///< A face or edge picked for this limit: its centre along the axis.
+};
+std::string_view toString(LimitRef ref) noexcept;
+std::optional<LimitRef> parseLimitRef(std::string_view text) noexcept;
+
+/// What the tool does at a limit along the rotary axis (DL-0108).
+enum class LimitEnd {
+    Open, ///< What reaches the limit is open there: the tool runs out past it.
+    Stop, ///< The tool's edge stays inside the limit.
+};
+std::string_view toString(LimitEnd end) noexcept;
+std::optional<LimitEnd> parseLimitEnd(std::string_view text) noexcept;
+
+/// A limit along the rotary axis: a reference plus an offset [mm], positive into the range
+/// (towards the other limit), negative out past the reference.
+struct LimitSetting {
+    LimitRef from = LimitRef::PartFront;
+    double offset = 0.0;
+    std::optional<ShapeRef> shape; ///< With LimitRef::Picked.
+    LimitEnd end = LimitEnd::Open;
+
+    bool operator==(const LimitSetting&) const = default;
+};
+
+/// Front and Back limits of an operation along the rotary axis (DL-0108; usesAxialLimits). A
+/// default-constructed one is the part's ends, open: the whole part, as operations of files
+/// without limits had it. New operations start with newOperationLimits().
+struct OperationLimits {
+    LimitSetting front{LimitRef::PartFront};
+    LimitSetting back{LimitRef::PartBack};
+
+    bool isDefault() const noexcept { return *this == OperationLimits{}; }
+    bool operator==(const OperationLimits&) const = default;
+};
+
 /// Values of the operation's cutting preset changed for this operation only (unset = the
 /// preset's value). The preset stays the source of everything else.
 struct PresetOverrides {
@@ -602,6 +647,7 @@ struct Operation {
     std::vector<ShapeRef> geometry;
     Json parameters = Json::object(); ///< Strategy parameters; schema owned by the strategy.
     OperationHeights heights;
+    OperationLimits limits; ///< Along the rotary axis (usesAxialLimits types).
     PresetOverrides presetOverrides;
     /// Where the toolpath should start (2D contour: the lead-in goes in at the loop point
     /// nearest to this vertex or vertical edge, seen from above).
@@ -631,6 +677,9 @@ bool isHoleOperation(std::string_view type) noexcept;
 /// Whether a hole operation type goes down to a Bottom height measured per hole, from each
 /// hole's top or bottom or at one height for all (drilling, tapping, boring, thread milling).
 bool usesHoleBottom(std::string_view type) noexcept;
+/// Whether an operation type cuts between Front and Back limits along the rotary axis
+/// (OperationLimits): the wrapped pocket and contour, and multi-axis finishing.
+bool usesAxialLimits(std::string_view type) noexcept;
 
 /// The heights an operation of `op.type` starts with: clearance 0.2" above the retract height,
 /// retract 0.2" above the stock top, feed at the retract height (hole operations: 2 mm above
@@ -640,6 +689,12 @@ bool usesHoleBottom(std::string_view type) noexcept;
 OperationHeights defaultHeights(const Operation& op);
 /// The operation's heights with every Default setting replaced by its defaultHeights() value.
 OperationHeights effectiveHeights(const Operation& op);
+
+struct Setup;
+/// The limits a new operation of `type` starts with (DL-0108): the Front at the front of the part,
+/// open; the Back the setup's fixture clearance in from its workholding's face, else at the back
+/// of the stock, stopping at the tool's edge. Default limits for types without them.
+OperationLimits newOperationLimits(const Setup& setup, std::string_view type);
 
 /// A face or edge picked to give a WCS axis (WcsOrientation).
 struct AxisPick {
