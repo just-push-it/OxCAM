@@ -297,6 +297,55 @@ SelectedSurface selectedSurface(const Document& doc, const Setup& setup, const O
     return out;
 }
 
+/// The selected contours of a machining boundary (DL-0103), in the setup's WCS seen along its Z:
+/// closed chains of edges (several, on any model: the part or a fixture), and faces by their
+/// outer outline (any face: its plan view).
+geom2d::Regions selectedContours(const Document& doc, const Setup& setup, const Operation& op,
+                                 double tol) {
+    if (op.geometry.empty()) {
+        throw userError("select the closed chains of edges, or the faces, whose outline is the "
+                        "machining boundary");
+    }
+    geom2d::Regions out;
+    std::map<Uuid, std::vector<int>> edges; // by model, chained into loops
+    for (const ShapeRef& ref : op.geometry) {
+        const ModelEntry* entry = doc.project().findModel(ref.modelId);
+        if (!entry) {
+            throw userError("the operation refers to a model that is no longer in the project");
+        }
+        const cad::Model& model = requireModel(doc, ref.modelId);
+        if (ref.type != cad::SubShapeType::Face && ref.type != cad::SubShapeType::Edge) {
+            throw userError("the machining boundary's contours are edges and faces");
+        }
+        const auto index = cad::matchSubShape(model, ref.type, ref.signature, ref.index);
+        if (!index) {
+            throw userError(ref.type == cad::SubShapeType::Face
+                                ? "a selected face no longer exists in the model; select it again"
+                                : "a selected edge no longer exists in the model; select it again");
+        }
+        if (ref.type == cad::SubShapeType::Edge) {
+            edges[ref.modelId].push_back(*index);
+            continue;
+        }
+        geom3d::Mesh mesh = cad::tessellateFaces(model, {*index}, {0.005, 0.2});
+        mesh.transform(modelToWcs(*entry, setup));
+        for (geom2d::Region& piece : planView(mesh, tol, false)) {
+            out.push_back({std::move(piece.outer), {}});
+        }
+    }
+    for (const auto& [modelId, indices] : edges) {
+        const ModelEntry* entry = doc.project().findModel(modelId);
+        try {
+            const cad::FaceOutline loops =
+                cad::edgeLoops(requireModel(doc, modelId), indices, modelToWcs(*entry, setup), tol);
+            out.insert(out.end(), loops.regions.begin(), loops.regions.end());
+        } catch (const Error& e) {
+            throw userError(e.what());
+        }
+    }
+    return geom2d::unite(out, {}, {tol});
+}
+
 /// The machining boundary of a 3D operation (DL-0103), in the operation's frame: where the tool
 /// centre may go. None (`centres` unset) means everywhere.
 struct MachiningBoundary {
@@ -324,6 +373,8 @@ MachiningBoundary machiningBoundary(const Document& doc, const Setup& setup, con
         }
         out.surface = selectedSurface(doc, setup, op, tol);
         shape = out.surface.plan;
+    } else if (out.kind == "contours") {
+        shape = selectedContours(doc, setup, op, tol);
     } else if (out.kind == "silhouette") {
         // The part's outline along the tool axis: the holes through it are inside it.
         for (geom2d::Region& piece : planView(part, tol, true)) {

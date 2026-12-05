@@ -133,6 +133,9 @@ enum class GeometryUse {
     /// Faces whose outline contains the tool (3D roughing and finishing), while the machining
     /// boundary is the selected faces (kBoundaryKey); none = everywhere.
     Containment,
+    /// Closed chains of edges, or faces by their outer outline: a machining boundary of selected
+    /// contours (geometryUseOf).
+    Contours,
     Walls, ///< Ruled walls to cut with the side of the tool, and a floor (swarf).
 };
 
@@ -157,8 +160,9 @@ inline constexpr std::string_view kMultipleStepDownsKey = "multiple_step_downs";
 inline constexpr std::string_view kLiveToolKey = "live_tool";
 
 /// The machining boundary of the 3D roughing and finishing operations (DL-0103): what it is
-/// ("none", "faces", "silhouette", "box"), which side is machined ("inside", "outside"), where
-/// the tool stands to it ("inside", "center", "outside") and how far it is offset.
+/// ("none", "faces", "contours", "silhouette", "box"), which side is machined ("inside",
+/// "outside"), where the tool stands to it ("inside", "center", "outside") and how far it is
+/// offset.
 inline constexpr std::string_view kBoundaryKey = "boundary";
 inline constexpr std::string_view kBoundarySideKey = "boundary_side";
 inline constexpr std::string_view kBoundaryToolKey = "boundary_tool";
@@ -168,8 +172,11 @@ const std::vector<StrategyInfo>& strategies();
 const StrategyInfo* findStrategy(std::string_view id);
 
 /// Whether an operation with these parameter values reads its selected geometry: the strategy
-/// selects some, and a boundary strategy only while its boundary is the selected faces.
+/// selects some, and a boundary strategy only while its boundary is selected faces or contours.
 bool selectsGeometry(const StrategyInfo& info, const Json& values);
+/// What an operation with these parameter values selects: the strategy's own use, but Contours
+/// for a boundary strategy while its boundary is selected contours.
+GeometryUse geometryUseOf(const StrategyInfo& info, const Json& values);
 
 /// Reads typed parameter values from an operation's parameter object, applying defaults and
 /// range checks. Throws Error(InvalidArgument) naming the offending key.

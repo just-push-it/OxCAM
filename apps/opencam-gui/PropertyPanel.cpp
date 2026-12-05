@@ -134,11 +134,16 @@ void putFitting(document::Project& p, const std::optional<document::LatheFitting
     }
 }
 
-/// Operations that follow closed loops of edges (contours, chamfers).
-bool takesEdges(const std::string& type) {
-    const strategies::StrategyInfo* info = strategies::findStrategy(type);
-    return info && (info->geometry == strategies::GeometryUse::FacesOrEdges ||
-                    info->geometry == strategies::GeometryUse::Edges);
+/// Operations that follow closed loops of edges (contours, chamfers, a machining boundary's
+/// contours).
+bool takesEdges(const document::Operation& op) {
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    if (!info) {
+        return false;
+    }
+    const strategies::GeometryUse use = strategies::geometryUseOf(*info, op.parameters);
+    return use == strategies::GeometryUse::FacesOrEdges || use == strategies::GeometryUse::Edges ||
+           use == strategies::GeometryUse::Contours;
 }
 
 using document::Project;
@@ -399,7 +404,7 @@ void PropertyPanel::viewSelectionChanged(bool individual) {
         }
         std::vector<document::ShapeRef> refs =
             pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{};
-        const bool contour = takesEdges(op->type);
+        const bool contour = takesEdges(*op);
         std::erase_if(refs, [&](const document::ShapeRef& r) { return !accepts(*op, *owner, r); });
         if (contour && !individual) {
             // One click on an edge takes (or drops) its whole outline; Shift picks single edges.
@@ -2917,11 +2922,13 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
                                   strategies::GeometryUse use, const Setup& setup) {
     using strategies::GeometryUse;
     const Uuid id = op.id;
-    // Contours follow faces or closed loops of edges, chamfers loops of edges; the others use
-    // faces.
-    const bool edges = use == GeometryUse::FacesOrEdges || use == GeometryUse::Edges;
-    // A wrapped contour's side is the operation's, for open and closed curves alike: no Flip.
-    const bool flips = edges && op.type != "rotary_contour";
+    // Contours follow faces or closed loops of edges, chamfers loops of edges, a boundary's
+    // contours either; the others use faces.
+    const bool edges = use == GeometryUse::FacesOrEdges || use == GeometryUse::Edges ||
+                       use == GeometryUse::Contours;
+    // A wrapped contour's side is the operation's, for open and closed curves alike, and a
+    // boundary's contours have none: no Flip.
+    const bool flips = edges && op.type != "rotary_contour" && use != GeometryUse::Contours;
     auto* list = new QListWidget;
     list->setObjectName(QStringLiteral("operationGeometryList"));
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -3052,6 +3059,12 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         title = tr("Faces");
         help = tr("Faces whose outline is the machining boundary (finishing: between their "
                   "heights unless the heights say otherwise); none = the whole part");
+        break;
+    case GeometryUse::Contours:
+        title = tr("Contours");
+        help = tr("Closed chains of edges, or faces by their outer outline, on the part or a "
+                  "fixture: together they are the machining boundary, seen along the tool axis. "
+                  "One click on an edge takes its whole outline");
         break;
     case GeometryUse::Walls:
         title = tr("Walls");
@@ -3249,14 +3262,16 @@ bool PropertyPanel::accepts(const document::Operation& op, const Setup& setup,
         return false;
     }
     const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
-    const strategies::GeometryUse use = info ? info->geometry : strategies::GeometryUse::Faces;
+    const strategies::GeometryUse use =
+        info ? strategies::geometryUseOf(*info, op.parameters) : strategies::GeometryUse::Faces;
     switch (ref.type) {
     case cad::SubShapeType::Face:
         return use != strategies::GeometryUse::Edges && use != strategies::GeometryUse::Chains &&
                use != strategies::GeometryUse::AnyEdges;
     case cad::SubShapeType::Edge: {
         if (use == strategies::GeometryUse::FacesOrEdges ||
-            use == strategies::GeometryUse::Chains || use == strategies::GeometryUse::AnyEdges) {
+            use == strategies::GeometryUse::Chains || use == strategies::GeometryUse::AnyEdges ||
+            use == strategies::GeometryUse::Contours) {
             return true; // traces and edge breaks: any edge
         }
         if (use != strategies::GeometryUse::Edges) {
@@ -3313,7 +3328,7 @@ bool PropertyPanel::pickingOutlines() const {
         return false;
     }
     const document::Operation* op = doc_->project().findOperation(*geometryPick_);
-    return op && takesEdges(op->type);
+    return op && takesEdges(*op);
 }
 
 std::vector<int> PropertyPanel::outlineOf(const Uuid& model, int edgeIndex) const {
@@ -4959,7 +4974,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             tab->addRow(trStrategy(def.label), editor);
             if (boundary && key == strategies::kBoundaryKey &&
                 strategies::selectsGeometry(*info, op.parameters)) {
-                buildGeometry(geometry, op, info->geometry, setup);
+                buildGeometry(geometry, op, strategies::geometryUseOf(*info, op.parameters), setup);
             }
             if (key == strategies::kMultipleStepDownsKey &&
                 strategies::ParamReader(*info, op.parameters).flag(key)) {

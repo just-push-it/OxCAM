@@ -730,6 +730,11 @@ TEST_CASE("parameters show only where they do something", "[strategies][params]"
     CHECK(selectsGeometry(*findStrategy("parallel3d"), Json::object()));
     CHECK_FALSE(selectsGeometry(*findStrategy("zlevel_rough"), Json::object()));
     CHECK_FALSE(selectsGeometry(*findStrategy("parallel3d"), Json{{"boundary", "silhouette"}}));
+    CHECK(selectsGeometry(*findStrategy("zlevel_rough"), Json{{"boundary", "contours"}}));
+    CHECK(geometryUseOf(*findStrategy("zlevel_rough"), Json{{"boundary", "contours"}}) ==
+          GeometryUse::Contours);
+    CHECK(geometryUseOf(*findStrategy("parallel3d"), Json::object()) == GeometryUse::Containment);
+    CHECK(geometryUseOf(*findStrategy("contour2d"), Json::object()) == GeometryUse::FacesOrEdges);
     CHECK(findStrategy("contour2d")->geometry == GeometryUse::FacesOrEdges);
     CHECK(findStrategy("chamfer2d")->geometry == GeometryUse::Edges);
     CHECK(findStrategy("rotary_contour")->geometry == GeometryUse::FacesOrEdges);
