@@ -8,6 +8,7 @@
 #include "ocam/document/Commands.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
 
 #include <ocam/machine/Machine.hpp>
@@ -358,8 +359,9 @@ void applyChange(Document& doc, const std::string& label,
             for (const auto& [name, args] : removes) {
                 exec(name, args);
             }
-            // Exactly the change, but for what the document keeps itself: a WCS origin where its
-            // Origin from puts it.
+            // Exactly the change, but for what the document keeps itself: the stock axes and
+            // what follows them (DL-0103), a WCS origin where its Origin from puts it.
+            keepStockAxes(expected, &before);
             for (Setup& s : expected.setups) {
                 if (s.originFrom) {
                     s.wcs.origin = doc.project().findSetup(s.id)->wcs.origin;

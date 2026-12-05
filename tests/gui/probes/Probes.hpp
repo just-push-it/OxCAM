@@ -464,6 +464,8 @@ public:
     /// The id of the pick that waits for a face or edge in the view ("height4": the fifth
     /// height row's); empty when none waits.
     QString pendingPick() const;
+    /// The text of a tapping operation's Feed row on the Cutting tab (none without one).
+    QString tappingFeed() const;
 
 private:
     PropertyPanel& d_;

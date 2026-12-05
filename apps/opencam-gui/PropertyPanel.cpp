@@ -171,9 +171,13 @@ void PropertyPanel::startWcsPick(const Uuid& setupId, WcsTarget target) {
     wcsPick_ = WcsPick{setupId, target};
     emit workholdingPickingRequested(true);
     emit vertexPickingRequested(target == WcsTarget::Origin);
+    const bool stockAxis = target == WcsTarget::StockFirstAxis || target == WcsTarget::StockZAxis;
     emit pickPrompt(target == WcsTarget::Origin
                         ? tr("Click a circular edge, a face or a corner of the part or a fixture "
                              "for the WCS origin (Esc cancels)")
+                    : stockAxis
+                        ? tr("Click a face or edge of the part or a fixture model for the stock's "
+                             "axis (Esc cancels)")
                         : tr("Click a face or edge of the part or a fixture for the WCS axis "
                              "(Esc cancels)"));
     refreshLater(); // shows the button as waiting
@@ -208,6 +212,14 @@ bool PropertyPanel::applyWcsPick(const ViewPick& pick) {
     }
     if (!model) {
         return false;
+    }
+    const bool stockAxis =
+        want.target == WcsTarget::StockFirstAxis || want.target == WcsTarget::StockZAxis;
+    if (stockAxis && part) {
+        // The workholding stands along the stock's axes: it cannot give them.
+        emit pickPrompt(tr("Pick the stock's axis on the part or a fixture model, not on the "
+                           "workholding (Esc cancels)"));
+        return true; // still waiting
     }
     const cad::SubShapeGeometry g = cad::subShapeGeometry(*model, pick.type, pick.index);
     using Kind = cad::SubShapeGeometry::Kind;
@@ -251,6 +263,20 @@ bool PropertyPanel::applyWcsPick(const ViewPick& pick) {
                         "pick a flat or round face, or a straight or circular edge");
         }
         stopWcsPick();
+        if (stockAxis) {
+            commit("Pick stock axis", [&](Project& p) {
+                Setup* s = p.findSetup(want.setup);
+                if (!s || !s->stockAxes || !s->stockAxes->from) {
+                    return;
+                }
+                document::WcsOrientation o = *s->stockAxes->from;
+                auto& slot = want.target == WcsTarget::StockZAxis ? o.z : o.first;
+                const bool flip = slot && slot->flip;
+                slot = document::AxisPick{label.toStdString(), ref, direction, flip};
+                document::setStockOrientation(*s, o);
+            });
+            return true;
+        }
         commit("Pick WCS axis", [&](Project& p) {
             Setup* s = p.findSetup(want.setup);
             if (!s || !s->orientation) {
@@ -260,8 +286,8 @@ bool PropertyPanel::applyWcsPick(const ViewPick& pick) {
             auto& slot = want.target == WcsTarget::ZAxis ? o.z : o.first;
             const bool flip = slot && slot->flip;
             slot = document::AxisPick{label.toStdString(), ref, direction, flip};
-            // On the workholding: the WCS turns, the workholding stays where it is.
-            document::setOrientation(*s, o, datum.has_value());
+            // Only the WCS turns (DL-0103): the workholding stands along the stock's axes.
+            document::setOrientation(*s, o);
         });
     } catch (const Error& e) {
         emit pickPrompt(QString::fromUtf8(e.what()));
@@ -1330,11 +1356,12 @@ void PropertyPanel::buildSetup(const Setup& setup) {
             form->addRow(QString(), warn);
         }
     }
-    // The usual things first, open: where the work is, what it is cut from, what holds it. The
+    // The usual things first, open, in the order they hang on each other (DL-0103): the part in
+    // its stock, the stock in what holds it, and the WCS, which turns without moving either. The
     // rest folds away.
-    buildWcs(addSection(QStringLiteral("wcs"), tr("WCS"), true), setup);
     buildStock(addSection(QStringLiteral("stock"), tr("Stock"), true), setup);
     buildWorkholding(addSection(QStringLiteral("workholding"), tr("Workholding"), true), setup);
+    buildWcs(addSection(QStringLiteral("wcs"), tr("WCS"), true), setup);
     if (current && current->isLathe()) {
         buildLatheSupports(
             addSection(QStringLiteral("supports"), tr("Tailstock and supports"), false), setup);
@@ -1391,7 +1418,7 @@ void PropertyPanel::buildSetup(const Setup& setup) {
 
 namespace {
 
-/// The sides of the stock along WCS X, Y and Z: at −axis, at +axis.
+/// The sides of the stock along its X, Y and Z axes: at −axis, at +axis.
 constexpr const char* kStockSides[3][2] = {
     {QT_TRANSLATE_NOOP("PropertyPanel", "left"), QT_TRANSLATE_NOOP("PropertyPanel", "right")},
     {QT_TRANSLATE_NOOP("PropertyPanel", "front"), QT_TRANSLATE_NOOP("PropertyPanel", "back")},
@@ -1448,6 +1475,10 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
         });
     };
 
+    buildStockAxes(form, setup);
+    // What the stock's directions are named by: its own axes, or the WCS axes where it lies along
+    // them (lathes).
+    const QString axesName = setup.stockAxes ? tr("stock") : tr("WCS");
     form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Stock settings"))));
     auto* shape = new QComboBox;
     shape->setObjectName(QStringLiteral("setupStockShape"));
@@ -1544,7 +1575,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
         if (round) {
             auto* axis = new QComboBox;
             for (int a = 0; a < 3; ++a) {
-                axis->addItem(tr("Along WCS %1").arg(QLatin1String(names[a])), a);
+                axis->addItem(tr("Along %1 %2").arg(axesName, QLatin1String(names[a])), a);
             }
             axis->setCurrentIndex(std::clamp(shown.axis, 0, 2));
             connect(axis, &QComboBox::currentIndexChanged, this, [edit, axis] {
@@ -1554,18 +1585,19 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
             form->addRow(tr("Axis"), axis);
         }
         if (stock.kind == StockKind::Hex) {
-            // A pair of flats faces one of the two WCS axes across the bar.
+            // A pair of flats faces one of the two axes across the bar.
             const int along = std::clamp(shown.axis, 0, 2);
             auto* flats = new QComboBox;
             flats->setObjectName(QStringLiteral("setupStockFlats"));
             for (int a = 0; a < 3; ++a) {
                 if (a != along) {
-                    flats->addItem(tr("Facing WCS %1").arg(QLatin1String(names[a])), a);
+                    flats->addItem(tr("Facing %1 %2").arg(axesName, QLatin1String(names[a])), a);
                 }
             }
             flats->setCurrentIndex(flats->findData(document::hexFlatsAxis(shown)));
-            flats->setToolTip(tr("The WCS axis a pair of the bar's flats faces (for example the "
-                                 "direction a vise closes in)"));
+            flats->setToolTip(tr("The %1 axis a pair of the bar's flats faces (for example the "
+                                 "direction a vise closes in)")
+                                  .arg(axesName));
             connect(flats, &QComboBox::currentIndexChanged, this, [edit, flats] {
                 const int a = flats->currentData().toInt();
                 edit("Change stock flats", [&](document::Stock& st) { st.flats = a; });
@@ -1587,7 +1619,8 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
             for (int a = 0; a < 3; ++a) {
                 stockLength(tr(sizeNames[a]), shown.boxSize[a], 0.0,
                             [a](document::Stock& st, double v) { st.boxSize[a] = v; })
-                    ->setToolTip(tr("The stock's size along WCS %1").arg(QLatin1String(names[a])));
+                    ->setToolTip(
+                        tr("The stock's size along %1 %2").arg(axesName, QLatin1String(names[a])));
             }
         } else if (stock.size == StockSize::Fixed) {
             const bool hex = stock.kind == StockKind::Hex;
@@ -1606,24 +1639,25 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                 ->setToolTip(tr("The diameter of the tube's bore"));
         }
         if (stock.size == StockSize::OffsetFromPart) {
-            // Across the stock, then at its ends: along WCS Z (and for a box) top and bottom.
+            // Across the stock, then at its ends: along Z (and for a box) top and bottom.
             const int along = round ? std::clamp(shown.axis, 0, 2) : 2;
             const QString axisName = QLatin1String(names[along]);
             stockLength(tr("Side offset"), stock.offsetSide, 0.0,
                         [](document::Stock& st, double v) { st.offsetSide = v; })
-                ->setToolTip(stock.kind == StockKind::Hex
-                                 ? tr("Added to the part's extent from the stock's axis towards "
-                                      "each flat")
-                             : round ? tr("Added to the part's radius about the stock's axis")
-                                     : tr("Added to the part in WCS X and Y on every side"));
+                ->setToolTip(
+                    stock.kind == StockKind::Hex
+                        ? tr("Added to the part's extent from the stock's axis towards "
+                             "each flat")
+                    : round ? tr("Added to the part's radius about the stock's axis")
+                            : tr("Added to the part in %1 X and Y on every side").arg(axesName));
             stockLength(along == 2 ? tr("Top offset") : tr("End offset +%1").arg(axisName),
                         stock.offsetTop, 0.0,
                         [](document::Stock& st, double v) { st.offsetTop = v; })
-                ->setToolTip(tr("Added to the part at its WCS +%1 end").arg(axisName));
+                ->setToolTip(tr("Added to the part at its %2 +%1 end").arg(axisName, axesName));
             stockLength(along == 2 ? tr("Bottom offset") : tr("End offset −%1").arg(axisName),
                         stock.offsetBottom, 0.0,
                         [](document::Stock& st, double v) { st.offsetBottom = v; })
-                ->setToolTip(tr("Added to the part at its WCS −%1 end").arg(axisName));
+                ->setToolTip(tr("Added to the part at its %2 −%1 end").arg(axisName, axesName));
             stockLength(tr("Round up to"), stock.roundTo, 0.0,
                         [](document::Stock& st, double v) { st.roundTo = v; })
                 ->setToolTip(stock.kind == StockKind::Hex
@@ -1662,9 +1696,9 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                                          .arg(formatLength(below, unit_), tr(kStockSides[a][0]),
                                               formatLength(above, unit_), tr(kStockSides[a][1])));
             label->setObjectName(QStringLiteral("setupStockAround") + QLatin1String(names[a]));
-            label->setToolTip(tr("The stock beyond the part's box along WCS %1, at each side "
+            label->setToolTip(tr("The stock beyond the part's box along %2 %1, at each side "
                                  "(negative: the part sticks out)")
-                                  .arg(QLatin1String(names[a])));
+                                  .arg(QLatin1String(names[a]), axesName));
             form->addRow(tr("Beyond part %1").arg(QLatin1String(names[a])), label);
         }
     } else {
@@ -1687,6 +1721,7 @@ void PropertyPanel::buildStockPosition(QFormLayout* form, const Setup& setup,
     using document::StockSide;
     const Uuid id = setup.id;
     const char* names[] = {"X", "Y", "Z"};
+    const QString axesName = setup.stockAxes ? tr("stock") : tr("WCS");
     for (int a = 0; a < 3; ++a) {
         const auto use = document::stockPositionUse(shown, a);
         if (use == StockPositionUse::None) {
@@ -1703,9 +1738,9 @@ void PropertyPanel::buildStockPosition(QFormLayout* form, const Setup& setup,
         if (use == StockPositionUse::Shift) {
             // Moved from where it is placed, by a file of an earlier version ("Base X"): shown
             // until it is 0, so nothing moves the stock unseen.
-            offset->setToolTip(tr("Moves the stock along WCS %1 from where it is placed (from "
+            offset->setToolTip(tr("Moves the stock along %2 %1 from where it is placed (from "
                                   "an earlier version's Base %1). Set it to 0 to remove it")
-                                   .arg(axis));
+                                   .arg(axis, axesName));
             form->addRow(tr("Moved along %1").arg(axis), offset);
             continue;
         }
@@ -1717,9 +1752,9 @@ void PropertyPanel::buildStockPosition(QFormLayout* form, const Setup& setup,
         from->addItem(tr("From %1 (−%2)").arg(low, axis), static_cast<int>(StockSide::Min));
         from->addItem(tr("From %1 (+%2)").arg(high, axis), static_cast<int>(StockSide::Max));
         from->setCurrentIndex(from->findData(static_cast<int>(at.side)));
-        from->setToolTip(tr("What the stock is placed from along WCS %1: its middle on the "
+        from->setToolTip(tr("What the stock is placed from along %4 %1: its middle on the "
                             "part's, or its %2 or %3 side from the part's")
-                             .arg(axis, low, high));
+                             .arg(axis, low, high, axesName));
         // Another reference keeps the stock where it is: the offset is measured again.
         connect(from, &QComboBox::currentIndexChanged, this, [this, edit, from, id, a] {
             const auto side = static_cast<StockSide>(from->currentData().toInt());
@@ -1733,9 +1768,9 @@ void PropertyPanel::buildStockPosition(QFormLayout* form, const Setup& setup,
         });
         switch (at.side) {
         case StockSide::Centre:
-            offset->setToolTip(tr("Moves the stock's middle along WCS +%1 from the part's "
+            offset->setToolTip(tr("Moves the stock's middle along %2 +%1 from the part's "
                                   "middle (0 = centred)")
-                                   .arg(axis));
+                                   .arg(axis, axesName));
             break;
         case StockSide::Min:
         case StockSide::Max: {
@@ -1775,13 +1810,11 @@ std::optional<document::Stock> PropertyPanel::fixedStock(const Uuid& setupId,
     if (!round) {
         out.boxSize = size;
     } else {
-        const document::Frame f = s->wcs.normalized();
-        Mat3 axes;
-        axes << f.xAxis, f.yAxis(), f.zAxis;
+        const Mat3 axes = document::stockAxesOf(*s);
         if (shape->kind == document::StockShape::Kind::Cylinder ||
             shape->kind == document::StockShape::Kind::Hex) {
-            // The same bar on the nearest WCS axis, of the same nominal size (a hex's across
-            // flats is a round bar's diameter and the other way round).
+            // The same bar on the nearest of the stock's axes, of the same nominal size (a hex's
+            // across flats is a round bar's diameter and the other way round).
             (axes.transpose() * shape->axis).cwiseAbs().maxCoeff(&out.axis);
             out.diameter = shape->diameter;
             out.length = shape->length;
@@ -2134,13 +2167,13 @@ PropertyPanel::sizedBox(const Uuid& setupId) const {
         return std::nullopt;
     }
     try {
-        const geom3d::Aabb3 box = document::originBox(*doc_, *s, document::OriginFrom::StockBox);
+        // Along the stock's axes (DL-0103), as resolveStock places it.
+        const Mat3 axes = document::stockAxesOf(*s);
+        const geom3d::Aabb3 box =
+            document::workBox(*doc_, *s, document::OriginFrom::StockBox, axes);
         geom3d::Aabb3 part; // the project origin without a model
         part.extend(Vec3::Zero());
         if (s->modelId) {
-            const document::Frame f = s->wcs.normalized();
-            Mat3 axes;
-            axes << f.xAxis, f.yAxis(), f.zAxis;
             const auto bounds = doc_->modelBounds(*s->modelId, axes);
             if (!bounds || bounds->isEmpty()) {
                 return std::nullopt;
@@ -2150,6 +2183,98 @@ PropertyPanel::sizedBox(const Uuid& setupId) const {
         return std::pair{box, part};
     } catch (const Error&) {
         return std::nullopt;
+    }
+}
+
+void PropertyPanel::buildStockAxes(QFormLayout* form, const Setup& setup) {
+    if (!setup.stockAxes) {
+        return; // a lathe's stock lies along its WCS, the spindle axis
+    }
+    const Uuid id = setup.id;
+    auto edit = [this, id](const std::string& label, const document::WcsOrientation& o) {
+        commit(label, [&](Project& pr) {
+            if (Setup* s = pr.findSetup(id)) {
+                try {
+                    document::setStockOrientation(*s, o);
+                } catch (const Error& e) {
+                    emit pickPrompt(QString::fromUtf8(e.what()));
+                }
+            }
+        });
+    };
+    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Part in the stock"))));
+    const std::optional<document::WcsOrientation>& from = setup.stockAxes->from;
+    auto* mode = new QComboBox;
+    mode->setObjectName(QStringLiteral("setupStockAxes"));
+    mode->addItem(tr("The part's own axes"), static_cast<int>(document::OrientationMode::Default));
+    mode->addItem(tr("X and Z from picks"), static_cast<int>(document::OrientationMode::XZ));
+    mode->addItem(tr("Y and Z from picks"), static_cast<int>(document::OrientationMode::YZ));
+    if (!from) {
+        // The WCS axes of a file of an earlier version, where the stock lay along the WCS.
+        mode->addItem(tr("As set"), -1);
+        mode->setCurrentIndex(mode->count() - 1);
+    } else {
+        mode->setCurrentIndex(mode->findData(static_cast<int>(from->mode)));
+    }
+    mode->setToolTip(tr("How the part lies in the stock. The stock's X, Y and Z are the part's "
+                        "as modelled, or Z from a picked face or edge of the part and X (or Y) "
+                        "from another. The stock is sized and placed on the part along them, the "
+                        "workholding holds the stock along them, and the WCS points along them "
+                        "unless it has picks of its own. Changing them turns the stock and its "
+                        "workholding on the part together; they stay as they are on the machine."));
+    connect(mode, &QComboBox::currentIndexChanged, this, [edit, mode] {
+        const int m = mode->currentData().toInt();
+        if (m < 0) {
+            return;
+        }
+        document::WcsOrientation o;
+        o.mode = static_cast<document::OrientationMode>(m);
+        edit("Change stock axes", o);
+    });
+    form->addRow(tr("Stock axes"), mode);
+    if (!from || from->mode == document::OrientationMode::Default) {
+        return;
+    }
+    const bool alongY = from->mode == document::OrientationMode::YZ;
+    const struct {
+        const std::optional<document::AxisPick>& pick;
+        WcsTarget target;
+        QString label;
+    } axes[] = {{from->first, WcsTarget::StockFirstAxis, alongY ? tr("Y from") : tr("X from")},
+                {from->z, WcsTarget::StockZAxis, tr("Z from")}};
+    for (const auto& a : axes) {
+        const QString tip = tr("Click a flat or round face, or a straight or circular edge, of "
+                               "the part or a fixture model: a face gives its normal (a round "
+                               "one its axis), an edge its direction");
+        auto* row = new QHBoxLayout;
+        auto* pick = new QPushButton(tr("Pick"));
+        pick->setObjectName(a.target == WcsTarget::StockZAxis
+                                ? QStringLiteral("setupStockAxisPickZ")
+                                : QStringLiteral("setupStockAxisPickFirst"));
+        pick->setCheckable(true);
+        pick->setChecked(wcsPick_ && wcsPick_->setup == id && wcsPick_->target == a.target);
+        pick->setToolTip(a.pick ? tr("Picked: %1\n%2").arg(qs(a.pick->label), tip) : tip);
+        const WcsTarget target = a.target;
+        connect(pick, &QPushButton::clicked, this,
+                [this, id, target] { startWcsPick(id, target); });
+        auto* flip = new QCheckBox(tr("Flip"));
+        flip->setChecked(a.pick && a.pick->flip);
+        flip->setEnabled(a.pick.has_value());
+        flip->setToolTip(tr("The stock's axis runs the other way: the stock and its workholding "
+                            "turn round on the part"));
+        connect(flip, &QCheckBox::toggled, this, [edit, target, o = *from](bool on) mutable {
+            auto& slot = target == WcsTarget::StockZAxis ? o.z : o.first;
+            if (!slot) {
+                return;
+            }
+            slot->flip = on;
+            edit("Flip stock axis", o);
+        });
+        // A share of the row: the page's buttons take the width they are given (compactPage).
+        row->addWidget(pick, 2);
+        row->addWidget(flip);
+        row->addStretch(3);
+        form->addRow(a.label, row);
     }
 }
 
@@ -2173,6 +2298,9 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
                                     const QString& tip) {
         auto* row = new QHBoxLayout;
         auto* pick = new QPushButton(tr("Pick"));
+        pick->setObjectName(target == WcsTarget::FirstAxis ? QStringLiteral("setupWcsPickFirst")
+                            : target == WcsTarget::ZAxis   ? QStringLiteral("setupWcsPickZ")
+                                                           : QStringLiteral("setupWcsPickOrigin"));
         pick->setCheckable(true);
         pick->setChecked(wcsPick_ && wcsPick_->setup == id && wcsPick_->target == target);
         pick->setToolTip(picked.isEmpty() ? tip : tr("Picked: %1\n%2").arg(picked, tip));
@@ -2185,14 +2313,17 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
         return row;
     };
 
-    // -- Part orientation: the part's own axes, or Z and X (or Y) from picked faces and edges.
-    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Part orientation"))));
+    // -- The WCS axes: the stock's (the part's own on a lathe), or Z and X (or Y) from picked
+    // faces and edges. Only the WCS turns (DL-0103).
+    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("WCS axes"))));
     const bool ownAxes = (setup.wcs.zAxis.normalized() - Vec3::UnitZ()).norm() < 1e-9 &&
                          (setup.wcs.xAxis.normalized() - Vec3::UnitX()).norm() < 1e-9;
     const document::WcsOrientation orientation =
         setup.orientation.value_or(document::WcsOrientation{});
     auto* mode = new QComboBox;
-    mode->addItem(tr("The part's own axes"), static_cast<int>(document::OrientationMode::Default));
+    mode->setObjectName(QStringLiteral("setupWcsAxes"));
+    mode->addItem(setup.stockAxes ? tr("The stock's axes") : tr("The part's own axes"),
+                  static_cast<int>(document::OrientationMode::Default));
     mode->addItem(tr("X and Z from picks"), static_cast<int>(document::OrientationMode::XZ));
     mode->addItem(tr("Y and Z from picks"), static_cast<int>(document::OrientationMode::YZ));
     if (!setup.orientation && !ownAxes) {
@@ -2201,8 +2332,14 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
     } else {
         mode->setCurrentIndex(mode->findData(static_cast<int>(orientation.mode)));
     }
-    mode->setToolTip(tr("The WCS axes: the part's as modelled, or Z from a picked face or edge "
-                        "and X (or Y) from another, square to Z. Pick on the part or a fixture."));
+    mode->setToolTip(
+        setup.stockAxes
+            ? tr("Where the WCS axes point: along the stock's axes (Stock axes, under Stock), or "
+                 "Z from a picked face or edge and X (or Y) from another, square to Z. Only the "
+                 "WCS turns: the part, the stock, the workholding and their place on the machine "
+                 "stay as they are.")
+            : tr("The WCS axes: the part's as modelled, or Z from a picked face or edge and X (or "
+                 "Y) from another, square to Z. Pick on the part or a fixture."));
     connect(mode, &QComboBox::currentIndexChanged, this, [this, edit, mode] {
         const int m = mode->currentData().toInt();
         if (m < 0) {
@@ -2212,7 +2349,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
             document::WcsOrientation o;
             o.mode = static_cast<document::OrientationMode>(m);
             try {
-                document::setOrientation(s, o, false);
+                document::setOrientation(s, o);
             } catch (const Error& e) {
                 emit pickPrompt(QString::fromUtf8(e.what()));
             }
@@ -2234,9 +2371,11 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
                            "part or a fixture: a face gives its normal (a round one its axis), an "
                            "edge its direction"));
             auto* flip = new QCheckBox(tr("Flip"));
+            flip->setObjectName(a.target == WcsTarget::ZAxis ? QStringLiteral("setupWcsFlipZ")
+                                                             : QStringLiteral("setupWcsFlipFirst"));
             flip->setChecked(a.pick && a.pick->flip);
             flip->setEnabled(a.pick.has_value());
-            flip->setToolTip(tr("The axis runs the other way"));
+            flip->setToolTip(tr("The WCS axis runs the other way. Nothing else moves."));
             const WcsTarget target = a.target;
             connect(flip, &QCheckBox::toggled, this, [this, edit, target](bool on) {
                 edit("Flip WCS axis", [&](Setup& s) {
@@ -2250,8 +2389,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
                     }
                     pick->flip = on;
                     try {
-                        // A pick on the workholding (no model face): it stays where it is.
-                        document::setOrientation(s, o, !pick->shape.has_value());
+                        document::setOrientation(s, o);
                     } catch (const Error& e) {
                         emit pickPrompt(QString::fromUtf8(e.what()));
                     }
@@ -2493,7 +2631,43 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     const double factor = inch ? 60.0 / 25.4 : 60.0; // mm/s -> in/min or mm/min
     const QString rateSuffix = inch ? tr(" in/min") : tr(" mm/min");
     if (tapping) {
-        form->addRow(tr("Feed"), new QLabel(tr("Thread pitch × spindle speed")));
+        // The feed the cycle's F is: the tap's pitch times the spindle speed, computed as
+        // generation computes it (ADR-0004). Nothing stands in for a missing pitch or speed.
+        const strategies::Feeds f = strategies::feedsFor(tool, &effective);
+        const double feed = strategies::tappingFeed(tool, f.spindle);
+        const double pitch = tool.mill.threadPitch;
+        QString text;
+        if (pitch <= 0.0) {
+            text = tr("None: the tap has no thread pitch. Set its Thread pitch in the tool "
+                      "library.");
+        } else if (d <= 0.0) {
+            text = tr("None: the tap has no diameter, so no spindle speed. Set its Diameter in "
+                      "the tool library.");
+        } else if (feed <= 0.0) {
+            text = tr("None: no spindle speed. Set the Cutting speed here or in the preset.");
+        } else {
+            // The pitch as set, without trailing zeros; the feed rounded as the spin boxes and
+            // the posts show feeds (whole mm/min, hundredths of in/min).
+            QString pitchText =
+                QString::number(pitch / (inch ? 25.4 : 1.0), 'f', lengthDecimals(unit_));
+            while (pitchText.contains(QLatin1Char('.')) && pitchText.endsWith(QLatin1Char('0'))) {
+                pitchText.chop(1);
+            }
+            if (pitchText.endsWith(QLatin1Char('.'))) {
+                pitchText.chop(1);
+            }
+            text =
+                tr("%1%2 (%3%4 pitch × %5 rpm)")
+                    .arg(QString::number(feed * factor, 'f', inch ? 2 : 0), rateSuffix, pitchText,
+                         lengthSuffix(unit_), QString::number(f.spindle * 60.0, 'f', 0));
+        }
+        auto* feedLabel = new QLabel(text);
+        feedLabel->setObjectName(QStringLiteral("tappingFeed"));
+        feedLabel->setWordWrap(true);
+        feedLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        feedLabel->setToolTip(tr("The tapping feed: the tap's thread pitch × the spindle speed. "
+                                 "The pitch is the tap's, in the tool library."));
+        form->addRow(tr("Feed"), feedLabel);
     } else if (drilling && d > 0.0) {
         // Feed per revolution (fz z) and the plunge feed rate it gives at this spindle speed.
         auto* fr = new LengthSpinBox(effective.feedPerTooth * flutes, unit_, 0.0);

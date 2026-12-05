@@ -6,8 +6,23 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ## Unreleased
 
+### Fixes
+
+- A tapping operation's **Feed** on the Cutting tab shows the feed its cycle posts, with what it
+  comes from, e.g. **477 mm/min (1.5 mm pitch × 318 rpm)**, and follows the spindle speed, the
+  preset and the tool. Without a thread pitch or a spindle speed it says which is missing and
+  where to set it (was the fixed text "Thread pitch × spindle speed", #87)
+
 ### UX Improvements
 
+- A mill setup is a chain, **part in stock, stock in workholding, workholding on the machine**,
+  and each step stays as you set it when you change another. The stock has its own axes on the
+  part (**Stock axes**, under Stock: the part's own, or from picked faces and edges); the stock,
+  the workholding and the mounting points on the machine are laid out along them. The **WCS**
+  follows the stock unless you pick its axes, and turning or flipping it moves nothing else: a
+  flipped X no longer flips the part in its stock or moves the chuck, and the origin stays at the
+  same point. Setups of earlier projects keep everything where it is. The setup page lists Stock,
+  Workholding, then WCS
 - Every height's list offers **Picked face / edge…**, last: choosing it measures the height from
   the selected face or edge, or waits for one to be picked in the view, as the **Pick** button
   does. Esc puts the list back as it was (#89)

@@ -1159,6 +1159,11 @@ QString PropertyPanelProbe::pendingPick() const {
     return d_.pending_ ? d_.pending_->id : QString();
 }
 
+QString PropertyPanelProbe::tappingFeed() const {
+    const auto* label = d_.findChild<QLabel*>(QStringLiteral("tappingFeed"));
+    return label ? label->text() : QString();
+}
+
 std::optional<QPoint> ProjectTreeProbe::setupPoint(const Uuid& id) {
     QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id});
     if (!item) {
