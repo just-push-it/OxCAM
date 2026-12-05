@@ -643,18 +643,20 @@ void WorkholdingSetupDialog::updatePreview() {
     // As the main view: in the setup's axes, turned as its machine stands (DL-0077).
     Mat3 frame = Mat3::Identity();
     Mat3 standing = Mat3::Identity();
+    machine::IsometricSide isometric = machine::IsometricSide::FrontRight;
     try {
         frame = s.wcs.normalized().toParent().linear();
     } catch (const Error&) {
     }
     if (const machine::Machine* m = document::findMachineFor(p, s)) {
         standing = m->standing().worldAxes();
+        isometric = m->standing().isometric;
     }
-    const bool turned = preview_->setReferenceFrame(frame, standing);
+    const bool turned = preview_->setReferenceFrame(frame, standing, isometric);
     preview_->setModels(models);
     preview_->setStock(doc_.stockShape(setupId_));
     if (turned || !fitted_) {
-        preview_->snapView(V3d_XposYnegZpos, false);
+        preview_->snapView(preview_->isometricView(), false);
         preview_->fitAll();
         fitted_ = true;
     }

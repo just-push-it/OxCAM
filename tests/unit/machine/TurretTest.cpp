@@ -400,3 +400,40 @@ TEST_CASE("how a machine stands", "[machine][orientation]") {
     CHECK(axisSenseFromString("Z") == AxisSense::PlusZ);
     CHECK_FALSE(axisSenseFromString("+W"));
 }
+
+TEST_CASE("the side a machine's isometric view looks from", "[machine][orientation]") {
+    // Front right unless the file says: a machine without it writes none, as before.
+    const Machine mill = genericMill3();
+    CHECK(mill.standing().isometric == IsometricSide::FrontRight);
+    CHECK_FALSE(toJson(genericLatheTurret()).at("orientation").contains("isometric"));
+
+    // Front left is written under "orientation" and read back.
+    Machine left = mill;
+    left.orientation =
+        MachineOrientation{AxisSense::PlusZ, AxisSense::MinusY, IsometricSide::FrontLeft};
+    const Json doc = toJson(left);
+    CHECK(doc.at("orientation") == Json{{"up", "+Z"}, {"front", "-Y"}, {"isometric", "left"}});
+    const Machine read = machineFromJson(doc);
+    CHECK(read == left);
+    CHECK(read.standing().isometric == IsometricSide::FrontLeft);
+    // It turns no view axis: Top, Front and Right are as before.
+    CHECK(read.standing().worldAxes().isApprox(mill.standing().worldAxes()));
+
+    // A lathe keeps its standing with it, and "right" in a file reads as the default.
+    Machine lathe = genericLatheTurret();
+    lathe.orientation->isometric = IsometricSide::FrontLeft;
+    CHECK(machineFromJson(toJson(lathe)) == lathe);
+    Json right = toJson(lathe);
+    right["orientation"]["isometric"] = "right";
+    CHECK(machineFromJson(right) == genericLatheTurret());
+
+    // A version 16 file (without the field) reads as front right; another name is refused.
+    Json old = toJson(genericLatheTurret());
+    old["version"] = 16;
+    CHECK(machineFromJson(old).standing().isometric == IsometricSide::FrontRight);
+    Json bad = doc;
+    bad["orientation"]["isometric"] = "back";
+    CHECK_THROWS_AS(machineFromJson(bad), Error);
+    CHECK(isometricSideFromString("left") == IsometricSide::FrontLeft);
+    CHECK_FALSE(isometricSideFromString("Left"));
+}
