@@ -7069,6 +7069,10 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Picked face / edge…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Each hole&apos;s top</source>
         <translation type="unfinished"></translation>
     </message>

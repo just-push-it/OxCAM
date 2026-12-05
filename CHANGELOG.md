@@ -4,6 +4,14 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
+## Unreleased
+
+### UX Improvements
+
+- Every height's list offers **Picked face / edge…**, last: choosing it measures the height from
+  the selected face or edge, or waits for one to be picked in the view, as the **Pick** button
+  does. Esc puts the list back as it was (#89)
+
 ## 0.3.0
 
 ### UX Improvements

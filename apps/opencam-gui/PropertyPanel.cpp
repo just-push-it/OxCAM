@@ -3140,27 +3140,37 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
     int rowIndex = 0;
     for (Row row : rows) {
         const HeightSetting current = effective.*row.field;
-        if (std::find(row.refs.begin(), row.refs.end(), current.from) == row.refs.end()) {
-            row.refs.push_back(current.from); // a picked face, say: shown while used
+        if (std::find(row.refs.begin(), row.refs.end(), current.from) == row.refs.end() &&
+            current.from != R::Picked) {
+            row.refs.push_back(current.from); // one the row no longer offers: shown while used
         }
         if (!geometry && current.from != R::Geometry) {
             std::erase(row.refs, R::Geometry); // the operation selects no geometry
         }
+        // Last in every list: a picked face or edge. Until the row uses one, choosing it starts
+        // the pick, as the Pick button does (#89).
+        row.refs.push_back(R::Picked);
+        const QString pickId = QStringLiteral("height%1").arg(rowIndex++);
+        const bool picking = pending_ && pending_->id == pickId;
         auto* ref = new QComboBox;
         for (const HeightRef r : row.refs) {
-            ref->addItem(label(r), static_cast<int>(r));
+            ref->addItem(r == R::Picked && current.from != R::Picked ? tr("Picked face / edge…")
+                                                                     : label(r),
+                         static_cast<int>(r));
         }
-        ref->setCurrentIndex(std::max(0, ref->findData(static_cast<int>(current.from))));
+        // While its pick waits, the row shows it chosen; cancelled, the page is rebuilt from the
+        // project and shows the reference it kept.
+        ref->setCurrentIndex(
+            std::max(0, ref->findData(static_cast<int>(picking ? R::Picked : current.from))));
         auto* offset = new LengthSpinBox(current.offset, unit_, -100000.0);
         // Sized by the panel, not by its range, so the row fits the dock.
         offset->setSizePolicy(QSizePolicy::Ignored, offset->sizePolicy().verticalPolicy());
         offset->setMinimumWidth(50);
         // Pick: the selected face or edge, or the next one picked in the view.
-        const QString pickId = QStringLiteral("height%1").arg(rowIndex++);
         auto* pick = new QToolButton;
         pick->setText(tr("Pick"));
         pick->setCheckable(true);
-        pick->setChecked(pending_ && pending_->id == pickId);
+        pick->setChecked(picking);
         pick->setToolTip(tr("Measure this height from a face or edge: the selected one, or the "
                             "next one you pick (the Z of its centre)"));
         auto* line = new QHBoxLayout;
@@ -3187,28 +3197,48 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                 }
             });
         };
-        connect(ref, &QComboBox::currentIndexChanged, this, [ref, offset, apply, current] {
-            const auto from = static_cast<HeightRef>(ref->currentData().toInt());
-            apply(
-                {from, offset->mm(),
-                 from == HeightRef::Picked ? current.shape : std::optional<document::ShapeRef>{}});
-        });
-        connect(offset, &LengthSpinBox::mmChanged, this, [ref, apply, current](double v) {
-            const auto from = static_cast<HeightRef>(ref->currentData().toInt());
-            apply(
-                {from, v,
-                 from == HeightRef::Picked ? current.shape : std::optional<document::ShapeRef>{}});
-        });
         const QString heightName = row.name.toLower();
-        connect(pick, &QToolButton::clicked, this, [this, pickId, heightName, offset, apply] {
-            // The page may be rebuilt before the pick: keep the offset, not the widget.
+        // The selected face or edge, or the next one picked in the view, measured with the
+        // offset shown now (the page may be rebuilt before the pick: not the widget).
+        auto startPick = [this, pickId, heightName, offset, apply] {
             const double off = offset->mm();
             withPick(pickId, std::nullopt,
                      tr("Pick a face or edge for the %1 height").arg(heightName),
                      [off, apply](const document::ShapeRef& shape) {
                          apply({HeightRef::Picked, off, shape});
                      });
+        };
+        // The reference the setting keeps: what the list shows, but while a pick waits (the list
+        // showing "Picked face / edge…") the one the row has.
+        auto shownFrom = [ref, current] {
+            const auto from = static_cast<HeightRef>(ref->currentData().toInt());
+            return from == HeightRef::Picked && current.from != HeightRef::Picked ? current.from
+                                                                                  : from;
+        };
+        connect(ref, &QComboBox::currentIndexChanged, this,
+                [this, ref, offset, apply, current, startPick, pickId] {
+                    const auto from = static_cast<HeightRef>(ref->currentData().toInt());
+                    if (from == HeightRef::Picked && current.from != HeightRef::Picked) {
+                        startPick(); // commits now with a face or edge selected, else waits
+                        return;
+                    }
+                    if (pending_ && pending_->id == pickId) {
+                        cancelPick(); // another reference chosen while the pick waited
+                        if (from == current.from) {
+                            return; // the one the row has: nothing changes
+                        }
+                    }
+                    apply({from, offset->mm(),
+                           from == HeightRef::Picked ? current.shape
+                                                     : std::optional<document::ShapeRef>{}});
+                });
+        connect(offset, &LengthSpinBox::mmChanged, this, [shownFrom, apply, current](double v) {
+            const HeightRef from = shownFrom();
+            apply(
+                {from, v,
+                 from == HeightRef::Picked ? current.shape : std::optional<document::ShapeRef>{}});
         });
+        connect(pick, &QToolButton::clicked, this, startPick);
     }
 }
 

@@ -1150,6 +1150,15 @@ int PropertyPanelProbe::turretStation() const {
     return d_.turretStation_;
 }
 
+QComboBox* PropertyPanelProbe::heightFrom(const QString& row) const {
+    QWidget* page = d_.widget();
+    return page ? page->findChild<QComboBox*>(QStringLiteral("heightFrom_") + row) : nullptr;
+}
+
+QString PropertyPanelProbe::pendingPick() const {
+    return d_.pending_ ? d_.pending_->id : QString();
+}
+
 std::optional<QPoint> ProjectTreeProbe::setupPoint(const Uuid& id) {
     QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id});
     if (!item) {
