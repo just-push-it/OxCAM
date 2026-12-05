@@ -53,7 +53,7 @@ toolpath::Toolpath drill(const std::vector<HoleTarget>& holes, const DrillParams
         if (ctx.tool.mill.threadPitch <= 0.0) {
             throw Error(ErrorCode::InvalidArgument, "tapping needs the tap's thread pitch");
         }
-        feed = ctx.tool.mill.threadPitch * ctx.feeds.spindle;
+        feed = tappingFeed(ctx.tool, ctx.feeds.spindle);
     }
 
     toolpath::PathBuilder b(tp);

@@ -256,8 +256,15 @@ add_test(NAME gui.contour_post_smoothing
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 3
             --expect-params postOption_smoothness@settings,postOption_cornerRounding@settings)
+# The tap's feed on its Cutting tab (#87): the value the posted G84's F is, with its pitch and
+# spindle speed, and again at a new spindle speed.
+add_test(NAME gui.hole_tap_feed
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 1
+            --tapping-feed-test)
 set_tests_properties(gui.hole_drill_tabs gui.hole_drill_bottom_from_top gui.hole_tap_peck
-    gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui TIMEOUT 300)
+    gui.hole_tap_feed gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui
+    TIMEOUT 300)
 # An operation's right-click menu > Show Toolpath Data: its moves, one row each, as the
 # toolpath holds them, each with a kind of move it must list: milling arcs, a turning finish,
 # a canned cycle (one row), a live tool's axis, then one that is refused, and a long toolpath.

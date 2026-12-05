@@ -2489,7 +2489,43 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     const double factor = inch ? 60.0 / 25.4 : 60.0; // mm/s -> in/min or mm/min
     const QString rateSuffix = inch ? tr(" in/min") : tr(" mm/min");
     if (tapping) {
-        form->addRow(tr("Feed"), new QLabel(tr("Thread pitch × spindle speed")));
+        // The feed the cycle's F is: the tap's pitch times the spindle speed, computed as
+        // generation computes it (ADR-0004). Nothing stands in for a missing pitch or speed.
+        const strategies::Feeds f = strategies::feedsFor(tool, &effective);
+        const double feed = strategies::tappingFeed(tool, f.spindle);
+        const double pitch = tool.mill.threadPitch;
+        QString text;
+        if (pitch <= 0.0) {
+            text = tr("None: the tap has no thread pitch. Set its Thread pitch in the tool "
+                      "library.");
+        } else if (d <= 0.0) {
+            text = tr("None: the tap has no diameter, so no spindle speed. Set its Diameter in "
+                      "the tool library.");
+        } else if (feed <= 0.0) {
+            text = tr("None: no spindle speed. Set the Cutting speed here or in the preset.");
+        } else {
+            // The pitch as set, without trailing zeros; the feed rounded as the spin boxes and
+            // the posts show feeds (whole mm/min, hundredths of in/min).
+            QString pitchText =
+                QString::number(pitch / (inch ? 25.4 : 1.0), 'f', lengthDecimals(unit_));
+            while (pitchText.contains(QLatin1Char('.')) && pitchText.endsWith(QLatin1Char('0'))) {
+                pitchText.chop(1);
+            }
+            if (pitchText.endsWith(QLatin1Char('.'))) {
+                pitchText.chop(1);
+            }
+            text =
+                tr("%1%2 (%3%4 pitch × %5 rpm)")
+                    .arg(QString::number(feed * factor, 'f', inch ? 2 : 0), rateSuffix, pitchText,
+                         lengthSuffix(unit_), QString::number(f.spindle * 60.0, 'f', 0));
+        }
+        auto* feedLabel = new QLabel(text);
+        feedLabel->setObjectName(QStringLiteral("tappingFeed"));
+        feedLabel->setWordWrap(true);
+        feedLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        feedLabel->setToolTip(tr("The tapping feed: the tap's thread pitch × the spindle speed. "
+                                 "The pitch is the tap's, in the tool library."));
+        form->addRow(tr("Feed"), feedLabel);
     } else if (drilling && d > 0.0) {
         // Feed per revolution (fz z) and the plunge feed rate it gives at this spindle speed.
         auto* fr = new LengthSpinBox(effective.feedPerTooth * flutes, unit_, 0.0);
