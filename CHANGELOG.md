@@ -4,6 +4,16 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
+## Unreleased
+
+### UX Improvements
+
+- A machine can say which side its isometric view looks from: **Isometric from** (Front right or
+  Front left) in the Machine Library, under how it stands. **Alt+7**, **Alt+8** (the opposite
+  corner), the view on switching to a setup on that machine, double-clicking a setup and the
+  workholding preview follow it. Machine files are now version 17; older ones look from the front
+  right, as before
+
 ## 0.3.0
 
 ### UX Improvements

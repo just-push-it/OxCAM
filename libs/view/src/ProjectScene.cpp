@@ -105,6 +105,7 @@ ProjectScene projectScene(const document::Document& doc, const ProjectSceneOptio
         }
         if (const machine::Machine* m = document::findMachineFor(project, *setup)) {
             scene.standing = m->standing().worldAxes();
+            scene.isometric = m->standing().isometric;
         }
     }
     return scene;
@@ -118,6 +119,13 @@ void lookFromWorld(Graphic3d_Camera& camera, const Mat3& world, const Vec3& worl
     up = (up - up.dot(eye) * eye).normalized();
     camera.SetDirection(gp_Dir(-eye.x(), -eye.y(), -eye.z()));
     camera.SetUp(gp_Dir(up.x(), up.y(), up.z()));
+}
+
+V3d_TypeOfOrientation isometricView(machine::IsometricSide side, bool rear) noexcept {
+    if (side == machine::IsometricSide::FrontLeft) {
+        return rear ? V3d_XposYposZpos : V3d_XnegYnegZpos;
+    }
+    return rear ? V3d_XnegYposZpos : V3d_XposYnegZpos;
 }
 
 } // namespace ocam::view

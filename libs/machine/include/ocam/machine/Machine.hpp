@@ -263,12 +263,23 @@ std::optional<AxisSense> axisSenseFromString(std::string_view text);
 /// The unit vector along it, in machine axes.
 Vec3 direction(AxisSense a) noexcept;
 
+/// The side of the machine's front the isometric view looks from (DL-0103): front right (the
+/// default, Alt+7 from top, front and right) or front left.
+enum class IsometricSide { FrontRight, FrontLeft };
+
+/// "right", "left".
+std::string_view toString(IsometricSide s) noexcept;
+/// Reads "right" or "left"; nullopt for anything else.
+std::optional<IsometricSide> isometricSideFromString(std::string_view text);
+
 /// How a machine stands in the world (DL-0077): the machine axis that points up, and the one that
 /// points out of its front, towards where the operator stands. The views turn to it: Top looks
-/// down on the machine, Front from where the operator stands.
+/// down on the machine, Front from where the operator stands. `isometric` is the side of the
+/// front the isometric view looks from (DL-0103).
 struct MachineOrientation {
     AxisSense up = AxisSense::PlusZ;
     AxisSense front = AxisSense::MinusY;
+    IsometricSide isometric = IsometricSide::FrontRight;
 
     /// The world's axes in machine axes, as columns: right (as the operator sees it), away from the
     /// operator, up. Identity for a machine with Z up and its front at -Y.
@@ -367,11 +378,12 @@ struct Machine {
 /// Version 15 added how far the tailstock's quill goes out (`quill_travel`).
 /// Version 16 added the sub-spindle's speed range (`min_rpm`, `max_rpm`) and Z2 as an axis
 /// (ADR-0007).
+/// Version 17 added the side the isometric view looks from (`orientation`'s `isometric`).
 /// Whether two names of a mount or an interface are the same: ignoring case and spacing, so
 /// "VDI 40", "vdi40" and "VDI  40" are one.
 bool sameMountName(std::string_view a, std::string_view b);
 
-inline constexpr int kMachineVersion = 16;
+inline constexpr int kMachineVersion = 17;
 const FormatSpec& machineFormat();
 const SchemaValidator& machineSchema();
 

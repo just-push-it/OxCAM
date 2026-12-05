@@ -669,6 +669,9 @@ void MainWindow::createActions() {
         Qt::Key key;
         V3d_TypeOfOrientation orientation;
         const char* name;
+        /// The isometric views look from the side the current setup's machine says (DL-0103):
+        /// 0 its isometric view, 1 its rear one, -1 `orientation`.
+        int isometric = -1;
     } views[] = {
         {"view.top", Qt::Key_1, V3d_Zpos, QT_TR_NOOP("Top")},
         {"view.front", Qt::Key_2, V3d_Yneg, QT_TR_NOOP("Front")},
@@ -676,14 +679,15 @@ void MainWindow::createActions() {
         {"view.bottom", Qt::Key_4, V3d_Zneg, QT_TR_NOOP("Bottom")},
         {"view.back", Qt::Key_5, V3d_Ypos, QT_TR_NOOP("Back")},
         {"view.left", Qt::Key_6, V3d_Xneg, QT_TR_NOOP("Left")},
-        {"view.isometric", Qt::Key_7, V3d_XposYnegZpos, QT_TR_NOOP("Isometric")},
-        {"view.rearIsometric", Qt::Key_8, V3d_XnegYposZpos, QT_TR_NOOP("Rear isometric")},
+        {"view.isometric", Qt::Key_7, V3d_XposYnegZpos, QT_TR_NOOP("Isometric"), 0},
+        {"view.rearIsometric", Qt::Key_8, V3d_XnegYposZpos, QT_TR_NOOP("Rear isometric"), 1},
     };
     for (const auto& v : views) {
         const V3d_TypeOfOrientation o = v.orientation;
+        const int isometric = v.isometric;
         const QString name = tr(v.name);
-        QAction* a = standardViews->addAction(name, this, [this, o, name] {
-            view_->snapView(o);
+        QAction* a = standardViews->addAction(name, this, [this, o, isometric, name] {
+            view_->snapView(isometric < 0 ? o : view_->isometricView(isometric == 1));
             statusBar()->showMessage(tr("%1 view").arg(name), 2000);
         });
         a->setShortcuts(
@@ -1187,8 +1191,8 @@ void MainWindow::refreshView() {
     view_->setWcs(scene.wcs);
     // Standard views and the view cube follow the current setup's WCS, and how its machine stands
     // (DL-0077). Another machine's standing turns the view to it.
-    if (view_->setReferenceFrame(scene.frame, scene.standing)) {
-        view_->snapView(V3d_XposYnegZpos);
+    if (view_->setReferenceFrame(scene.frame, scene.standing, scene.isometric)) {
+        view_->snapView(view_->isometricView());
     }
     view_->setDisplayUnit(doc_->project().displayUnit);
     simPanel_->setDisplayUnit(doc_->project().displayUnit);
@@ -2463,7 +2467,8 @@ SetupPlacementPanel* MainWindow::startPlacement(std::optional<Uuid> setupId) {
     view_->setWcs(std::nullopt);
     view_->setToolpaths({});
     if (const machine::Machine* m = document::findMachineFor(doc_->project(), *setup)) {
-        view_->setReferenceFrame(Mat3::Identity(), m->standing().worldAxes());
+        view_->setReferenceFrame(Mat3::Identity(), m->standing().worldAxes(),
+                                 m->standing().isometric);
     }
     placing_ = new SetupPlacementPanel(*doc_, setup->id, doc_->project().displayUnit, view_);
     panel_->hide();

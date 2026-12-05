@@ -10,7 +10,9 @@
 #include "ocam/view/Scene.hpp"
 
 #include <ocam/document/Document.hpp>
+#include <ocam/machine/Machine.hpp>
 
+#include <V3d_TypeOfOrientation.hxx>
 #include <optional>
 #include <vector>
 
@@ -34,6 +36,8 @@ struct ProjectScene {
     /// in it (DL-0077).
     Mat3 frame = Mat3::Identity();
     Mat3 standing = Mat3::Identity();
+    /// The side its isometric view looks from (DL-0103).
+    machine::IsometricSide isometric = machine::IsometricSide::FrontRight;
 };
 
 ProjectScene projectScene(const document::Document& doc, const ProjectSceneOptions& options);
@@ -42,5 +46,12 @@ ProjectScene projectScene(const document::Document& doc, const ProjectSceneOptio
 /// right, y away from the operator, z up; `world` = frame * standing), with up up the view:
 /// looking down or up, away from the operator is up.
 void lookFromWorld(Graphic3d_Camera& camera, const Mat3& world, const Vec3& worldEye);
+
+/// The isometric view of a machine that looks from `side` (DL-0103), as the machine stands: from
+/// top, front and right (V3d_XposYnegZpos) or top, front and left (V3d_XnegYnegZpos). `rear` gives
+/// the opposite corner behind it (V3d_XnegYposZpos or V3d_XposYposZpos). The one place the
+/// isometric views are chosen: Alt+7 and Alt+8, the view on a change of machine, the workholding
+/// preview.
+V3d_TypeOfOrientation isometricView(machine::IsometricSide side, bool rear = false) noexcept;
 
 } // namespace ocam::view
