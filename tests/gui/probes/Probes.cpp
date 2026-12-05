@@ -34,6 +34,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QGroupBox>
+#include <QHeaderView>
 #include <QLabel>
 #include <QListWidget>
 #include <QLocalServer>
@@ -47,6 +48,7 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
@@ -1134,14 +1136,35 @@ void ToolLibraryDialogProbe::showHolderTab() {
 }
 
 bool ToolLibraryDialogProbe::selectToolNumber(int number) {
-    for (int r = 0; r < static_cast<int>(d_.lib_.tools.size()); ++r) {
-        if (d_.lib_.tools[static_cast<std::size_t>(r)].number == number &&
-            !d_.table_->isRowHidden(r)) {
-            d_.selectRow(r);
+    for (int i = 0; i < static_cast<int>(d_.lib_.tools.size()); ++i) {
+        const int row = d_.rowOfTool(i);
+        if (d_.lib_.tools[static_cast<std::size_t>(i)].number == number && row >= 0 &&
+            !d_.table_->isRowHidden(row)) {
+            d_.selectTool(i);
             return true;
         }
     }
     return false;
+}
+
+QStringList ToolLibraryDialogProbe::toolLines() const {
+    QStringList lines;
+    for (int r = 0; r < d_.table_->rowCount(); ++r) {
+        if (!d_.table_->isRowHidden(r)) {
+            lines << QStringLiteral("T%1  %2").arg(d_.table_->item(r, 0)->text(),
+                                                   d_.table_->item(r, 1)->text());
+        }
+    }
+    return lines;
+}
+
+QString ToolLibraryDialogProbe::currentToolName() const {
+    const tooling::Tool* t = d_.currentTool();
+    return t ? QString::fromStdString(t->name) : QString();
+}
+
+void ToolLibraryDialogProbe::setCurrentNumber(int number) {
+    d_.number_->setValue(number);
 }
 
 // -- PropertyPanel ----------------------------------------------------------------------------
@@ -1185,6 +1208,25 @@ void ProjectTreeProbe::click(const QPoint& point) {
     QWidget* viewport = t_.viewport();
     sendMouse(viewport, QEvent::MouseButtonPress, point, Qt::LeftButton);
     sendMouse(viewport, QEvent::MouseButtonRelease, point, Qt::NoButton);
+}
+
+QStringList ProjectTreeProbe::toolLines(const Uuid& anyTool) const {
+    QStringList lines;
+    const QTreeWidgetItem* tool = t_.findItem({Selection::Kind::Tool, anyTool});
+    if (const QTreeWidgetItem* group = tool ? tool->parent() : nullptr) {
+        for (int i = 0; i < group->childCount(); ++i) {
+            lines << group->child(i)->text(0);
+        }
+    }
+    return lines;
+}
+
+void ToolLibraryDialogProbe::clickHeader(int column) {
+    QHeaderView* header = d_.table_->horizontalHeader();
+    const QPoint point(header->sectionViewportPosition(column) + header->sectionSize(column) / 2,
+                       header->height() / 2);
+    sendMouse(header->viewport(), QEvent::MouseButtonPress, point, Qt::LeftButton);
+    sendMouse(header->viewport(), QEvent::MouseButtonRelease, point, Qt::NoButton);
 }
 
 void ProjectTreeProbe::doubleClick(const QPoint& point) {

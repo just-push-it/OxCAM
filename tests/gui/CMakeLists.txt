@@ -512,6 +512,13 @@ add_test(NAME gui.setup_double_click
             --setup-double-click-test)
 set_tests_properties(gui.setup_double_click PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "setup double-click test: all ok")
+# Tools are listed by number, then name, in the project tree and the tool library window (#86).
+add_test(NAME gui.tool_order
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool_order
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
+            --tool-order-test)
+set_tests_properties(gui.tool_order PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "tool order test: all ok")
 # A setup keeping its source's vise (DL-0101), then on a 4th axis's faceplate.
 add_test(NAME gui.keep_workholding
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:oxcam-gui-test>

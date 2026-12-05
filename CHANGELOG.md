@@ -8,6 +8,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- The project tree and the tool library window list tools by number, then name, as a machine's
+  tool table does, not in the order they were added. A click on a column header of the tool
+  library's list sorts it by that column (#86)
 - A tapping operation's **Feed** on the Cutting tab shows the feed its cycle posts, with what it
   comes from, e.g. **477 mm/min (1.5 mm pitch × 318 rpm)**, and follows the spindle speed, the
   preset and the tool. Without a thread pitch or a spindle speed it says which is missing and
