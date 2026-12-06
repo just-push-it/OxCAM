@@ -4,6 +4,9 @@
 // Simulation dock: runs the stock simulation of a setup in the background and plays it back
 // (operation checkpoints plus a move slider), with the part comparison colour map, the tool,
 // statistics, the list of collisions and the machine moving with its axes (DL-0037).
+//
+// The playback controls stay at the top; what is shown, the machine, the stock's figures and the
+// collisions are sections below them that fold away and scroll.
 
 #pragma once
 
@@ -39,6 +42,7 @@ class QToolButton;
 namespace ocam::gui {
 
 class InFlightSimulations;
+class SimulationSection;
 struct StockSourceContext;
 
 namespace test {
@@ -122,6 +126,8 @@ protected:
     /// Playback keys while the simulation shows (Space, the arrow keys), unless the focus is
     /// somewhere that takes them (text, lists, the slider, menus).
     bool eventFilter(QObject* watched, QEvent* event) override;
+    /// A change of theme: the drawn pictures and coloured texts follow it.
+    void changeEvent(QEvent* event) override;
 
 private:
     /// A playback position: `move` moves of operation `op` done, and `fraction` of the next.
@@ -199,6 +205,22 @@ private:
     void syncPlayTime();
     void updateMoveLabel();
     void updateStatus();
+    /// A status that is one plain text (updateStatus writes the simulation's).
+    void setStatus(const QString& text);
+    /// The play button shows play or pause.
+    void setPlaying(bool playing);
+    /// Draws the buttons' pictures and the coloured texts in the current theme's colours.
+    void applyTheme();
+    /// The collisions section shows with their number, or not at all when there are none.
+    void updateCollisionsSection();
+    /// A line of the stock's figures: what it is and its value (`alert`: drawn as a problem).
+    struct StatRow {
+        QString label;
+        QString value;
+        bool alert = false;
+    };
+    std::vector<StatRow> statRows_;
+    void showStats();
 
     /// The machine's parts from this index on are the tools in a lathe's turret (toggled with the
     /// Tool box, not listed with the machine's parts).
@@ -323,7 +345,11 @@ private:
     QComboBox* opCombo_ = nullptr;
     QSlider* slider_ = nullptr;
     QLabel* moveLabel_ = nullptr;
-    QToolButton* playButton_ = nullptr;
+    QToolButton* previousOperation_ = nullptr;
+    QToolButton* nextOperation_ = nullptr;
+    QToolButton* stepBack_ = nullptr;
+    QToolButton* stepForward_ = nullptr;
+    QPushButton* playButton_ = nullptr;
     QComboBox* speedCombo_ = nullptr;
     QCheckBox* stopOnCollision_ = nullptr;
     QLabel* stopLabel_ = nullptr; ///< The collision playback stopped at.
@@ -363,6 +389,8 @@ private:
     QLabel* legend_ = nullptr;
     QLabel* stats_ = nullptr;
     QListWidget* collisions_ = nullptr;
+    SimulationSection* collisionsSection_ = nullptr;
+    SimulationSection* machineSection_ = nullptr;
     QTimer* playTimer_ = nullptr;
     QTimer* progressTimer_ = nullptr;
     std::optional<Uuid> lastSetup_;

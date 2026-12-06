@@ -27,6 +27,8 @@
 //                                   (exit 14 when one does not)
 //   --machine-part <name>=<0|1>     with --screenshot-sim: hide or show a machine part (repeat)
 //   --screenshot-closed-sim <png>   with --screenshot-sim: close the simulation, save the 3D view
+//   --screenshot-sim-panel <png>    with --screenshot-sim: save the simulation panel, its dock
+//                                   floated at the height of a panel docked alone
 //   --new-tool <type>               with --screenshot-tools: add a tool of this type first
 //   --show-holders                  with --screenshot-tools: show the holders tab
 //   --new-turning-holder <shank|boring|plain>  with --screenshot-tools: add a turning holder first
@@ -3208,6 +3210,12 @@ int main(int argc, char** argv) {
                        "<file>."),
         QStringLiteral("file"));
     parser.addOption(screenshotClosedSim);
+    const QCommandLineOption screenshotSimPanel(
+        QStringLiteral("screenshot-sim-panel"),
+        QStringLiteral("With --screenshot-sim, save the simulation panel to <file>, its dock "
+                       "floated at the height of a panel docked alone."),
+        QStringLiteral("file"));
+    parser.addOption(screenshotSimPanel);
     const QCommandLineOption simPaths(
         QStringLiteral("sim-paths"),
         QStringLiteral("With --screenshot-sim, show the toolpaths over the stock: none, all or "
@@ -7973,6 +7981,31 @@ int main(int argc, char** argv) {
                         std::printf("%d widths with layout problems\n", problems);
                         QApplication::exit(problems == 0 ? 0 : 7);
                         return;
+                    }
+                    if (parser.isSet(screenshotSim) && parser.isSet(screenshotSimPanel)) {
+                        // The panel as it is with the room of a dock on its own: beside the
+                        // other docks in the small test window most of it is scrolled away.
+                        auto* dock =
+                            window.findChild<QDockWidget*>(QStringLiteral("simulationDock"));
+                        // With --quiet-windows the floated dock, a window of its own, stays
+                        // off the screen and out of the focus as the main window does.
+                        const bool quiet = parser.isSet(quietWindows);
+                        if (quiet) {
+                            dock->setAttribute(Qt::WA_ShowWithoutActivating);
+                        }
+                        dock->setFloating(true);
+                        if (quiet) {
+                            dock->move(-20000, -20000);
+                        }
+                        dock->resize(360, 980);
+                        QApplication::processEvents();
+                        if (!MainWindowProbe(window).simulationPanel()->grab().save(
+                                parser.value(screenshotSimPanel))) {
+                            std::fprintf(stderr, "failed to save the simulation panel\n");
+                            QApplication::exit(4);
+                            return;
+                        }
+                        dock->setFloating(false);
                     }
                     if (parser.isSet(screenshotWindow) &&
                         !window.grab().save(parser.value(screenshotWindow))) {
