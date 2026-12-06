@@ -1226,7 +1226,8 @@ void MainWindow::refreshView() {
         return; // the view shows the machine
     }
     // The scene render() draws too (libs/view): a model's page shows every model, to place it
-    // against any other (DL-0096), and the triad shows the selected operation's tool axis.
+    // against any other (DL-0096), and the selected operation's own tool axis shows beside the
+    // setup's WCS triad.
     view::ProjectSceneOptions options;
     options.setup = currentSetupId();
     const Selection selected = tree_->selection();
@@ -1242,6 +1243,7 @@ void MainWindow::refreshView() {
     simPanel_->setCurrentSetup(setup ? std::optional(setup->id) : std::nullopt);
     view_->setStock(scene.stock);
     view_->setWcs(scene.wcs);
+    view_->setToolAxis(scene.toolAxis, tr("Tool axis"));
     // Standard views and the view cube follow the current setup's WCS, and how its machine stands
     // (DL-0077). Another machine's standing turns the view to it.
     if (view_->setReferenceFrame(scene.frame, scene.standing, scene.isometric)) {
@@ -2578,6 +2580,7 @@ SetupPlacementPanel* MainWindow::startPlacement(std::optional<Uuid> setupId) {
     view_->setModels({});
     view_->setStock(std::nullopt);
     view_->setWcs(std::nullopt);
+    view_->setToolAxis(std::nullopt);
     view_->setToolpaths({});
     if (const machine::Machine* m = document::findMachineFor(doc_->project(), *setup)) {
         view_->setReferenceFrame(Mat3::Identity(), m->standing().worldAxes(),

@@ -1424,9 +1424,6 @@ std::optional<SimulationPanel::MachineAt> SimulationPanel::latheMachineAt(const 
         }
         *axes = parts.join(QStringLiteral(" &nbsp; "));
     }
-    if (!machineParts_ || !showMachine_->isChecked()) {
-        return std::nullopt;
-    }
     machine::AxisPosition workAt = position;
     if (workHeld) {
         workAt.z2 = workZ2;
@@ -1434,10 +1431,17 @@ std::optional<SimulationPanel::MachineAt> SimulationPanel::latheMachineAt(const 
     const Transform3 machineFromProject =
         machine::poseAt(machineModel_, workAt).carried(machineModel_, op.mount->carrier) *
         op.mount->wcs * wcsToProject_.inverse();
-    const bool fixed = machineFixed_->isChecked();
+    const bool shown = machineParts_ && showMachine_->isChecked();
+    const bool fixed = shown && machineFixed_->isChecked();
     const Transform3 viewFromMachine =
         fixed ? Transform3::Identity() : Transform3(machineFromProject.inverse());
     MachineAt out;
+    out.viewFromProject = fixed ? machineFromProject : Transform3::Identity();
+    out.viewFromMachine = viewFromMachine;
+    if (!shown) {
+        return out; // the machine's frame alone, for the standard views
+    }
+    out.shown = true;
     out.scene.parts = machineParts_;
     for (std::size_t i = 0; i < machineParts_->size(); ++i) {
         const machine::ModelPart& p = (*machineParts_)[i];
@@ -1445,8 +1449,6 @@ std::optional<SimulationPanel::MachineAt> SimulationPanel::latheMachineAt(const 
                                        p.placement());
         out.scene.hidden.push_back(i < toolPartsFrom_ ? !partShown(p) : !showTool_->isChecked());
     }
-    out.viewFromProject = fixed ? machineFromProject : Transform3::Identity();
-    out.viewFromMachine = viewFromMachine;
     if (std::abs(position.w - motion.held.w) > 1e-9) {
         // The setup's quill is a model of the setup, standing where W has it to cut.
         Transform3 move = Transform3::Identity();
@@ -1513,24 +1515,26 @@ std::optional<SimulationPanel::MachineAt> SimulationPanel::machineAt(const Posit
         }
         *axes = parts.join(QStringLiteral(" &nbsp; "));
     }
-    if (!machineParts_ || !showMachine_->isChecked()) {
-        return std::nullopt;
-    }
     // The work moves with the axis its placement puts it on (the WCS squared by mountedWcs).
     const Transform3 machineFromProject =
         pose.carried(machineModel_, op.mount->carrier) * op.mount->wcs * wcsToProject_.inverse();
-    const bool fixed = machineFixed_->isChecked();
+    const bool shown = machineParts_ && showMachine_->isChecked();
+    const bool fixed = shown && machineFixed_->isChecked();
     const Transform3 viewFromMachine =
         fixed ? Transform3::Identity() : Transform3(machineFromProject.inverse());
     MachineAt out;
+    out.viewFromProject = fixed ? machineFromProject : Transform3::Identity();
+    out.viewFromMachine = viewFromMachine;
+    if (!shown) {
+        return out; // the machine's frame alone, for the standard views
+    }
+    out.shown = true;
     out.scene.parts = machineParts_;
     for (const machine::ModelPart& p : *machineParts_) {
         out.scene.placements.push_back(viewFromMachine * pose.carried(machineModel_, p.carrier) *
                                        p.placement());
         out.scene.hidden.push_back(!partShown(p));
     }
-    out.viewFromProject = fixed ? machineFromProject : Transform3::Identity();
-    out.viewFromMachine = viewFromMachine;
     return out;
 }
 
@@ -2084,15 +2088,19 @@ void SimulationPanel::startFrame(Position target) {
                 QString axesText;
                 Transform3 viewFromMachine = Transform3::Identity();
                 if (const auto m = machineAt(target, &axesText); m && dockShown_) {
-                    scene.machine = m->scene;
-                    scene.viewFromProject = m->viewFromProject;
                     viewFromMachine = m->viewFromMachine;
-                    scene.modelMoves = m->modelMoves;
-                    if (sim->machine && sim->machine->lathe) {
-                        // Every tool is on the turret, the one cutting too.
-                        scene.tool.reset();
-                        scene.insert.reset();
-                        scene.toolParts.reset();
+                    // Standard views as the machine stands, the work turned on it (#118).
+                    scene.machineAxes = viewFromMachine.linear();
+                    if (m->shown) {
+                        scene.machine = m->scene;
+                        scene.viewFromProject = m->viewFromProject;
+                        scene.modelMoves = m->modelMoves;
+                        if (sim->machine && sim->machine->lathe) {
+                            // Every tool is on the turret, the one cutting too.
+                            scene.tool.reset();
+                            scene.insert.reset();
+                            scene.toolParts.reset();
+                        }
                     }
                 }
                 axes_->setText(axesText);

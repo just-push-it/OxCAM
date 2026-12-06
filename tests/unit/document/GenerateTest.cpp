@@ -1980,6 +1980,76 @@ TEST_CASE("operations with tool orientations of their own in one setup",
     }
 }
 
+TEST_CASE("a turned-over operation on a 4th axis posts the work turned by A, on the setup's "
+          "work offset",
+          "[document][generate][orientation][post]") {
+    // #118: the A index turns the work, not the WCS. The program cuts the turned work where it
+    // is in machine space, relative to the setup's work offset as measured at A0.
+    using namespace fixtures::block_pocket;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    ::ocam::test::edit(f.doc).modify("4th axis on G55", [&](Project& p) {
+        Setup* s = p.findSetup(f.setupId);
+        s->machine = "generic-4axis-vmc";
+        s->workOffset = 2;
+    });
+    // A 2D contour turned over: from under the part, around its top face's outline.
+    const Uuid under = f.addOperation("contour2d", {f.faceAtHeight(kHeight)}, Json::object(),
+                                      testing::stepDown(10.0));
+    ::ocam::test::edit(f.doc).modify("turn over", [&](Project& p) {
+        p.findOperation(under)->orientation =
+            ToolOrientation::fromAngles({degToRad(180.0), 0.0, 0.0});
+    });
+    const Operation& op = *f.doc.project().findOperation(under);
+    const machine::Machine& m = machineFor(f.doc.project(), f.setup());
+    // A turn of the WCS about its origin: no origin of its own.
+    const Transform3 frame = operationFrame(op);
+    CHECK(frame.translation().isZero());
+    const auto inFrame = generateToolpathInFrame(f.doc, f.setup(), op, f.cancel, f.progress);
+    REQUIRE_FALSE(inFrame.moves.empty());
+
+    // By hand: the table frame's origin is where A turns (Component::Attach::Table). A point of
+    // the part at WCS p (A0) is on the table at q = W p; after A 180 it is at R q, R the half
+    // turn about X. G55 is measured at the WCS origin with A at 0: W 0. So the program has it at
+    // R W p - W 0, whichever way A turns.
+    const Transform3 wcsOnTable = wcsInTable(f.setup(), m);
+    const Mat3 halfTurn = Eigen::AngleAxisd(std::numbers::pi, Vec3::UnitX()).toRotationMatrix();
+    const Vec3 g55 = wcsOnTable.translation();
+    for (const char* postId : {"fanuc-generic-mill-4axis", "haas-classic-mill"}) {
+        CAPTURE(postId);
+        CancelToken cancel;
+        NullProgress progress;
+        const auto out =
+            postSetup(f.doc, f.setupId, m, post::builtinPost(postId), cancel, progress);
+        INFO((out.errors.empty() ? std::string() : out.errors.front()));
+        REQUIRE(out.ok());
+        // One work offset, the setup's, and the table indexed half a turn.
+        CHECK_THAT(out.gcode, ContainsSubstring("G55"));
+        for (const char* other : {"G54", "G56", "G57", "G58", "G59", "G10", "G154"}) {
+            CAPTURE(other);
+            CHECK(out.gcode.find(other) == std::string::npos);
+        }
+        CHECK((out.gcode.find("A-180.") != std::string::npos ||
+               out.gcode.find("A180.") != std::string::npos));
+        REQUIRE(out.toolpaths.size() == 1);
+        const toolpath::Toolpath& posted = out.toolpaths.front();
+        REQUIRE(posted.moves.size() == inFrame.moves.size());
+        for (std::size_t k = 0; k < posted.moves.size(); ++k) {
+            const Vec3 p = frame * inFrame.moves[k].end; // the setup's WCS
+            const Vec3 expected = halfTurn * (wcsOnTable * p) - g55;
+            const Vec3& at = posted.moves[k].end;
+            INFO(fmt::format(
+                "move {}: WCS ({}, {}, {}), expected ({}, {}, {}), posted ({}, {}, {})", k, p.x(),
+                p.y(), p.z(), expected.x(), expected.y(), expected.z(), at.x(), at.y(), at.z()));
+            CHECK((posted.moves[k].end - expected).norm() < 1e-6);
+        }
+        // The program back-plotted through the machine: positions and tool axes match.
+        post::BackplotOptions options;
+        options.machine = &m;
+        const auto plotted = post::backplot(out.gcode, options);
+        CHECK(post::compareBackplot(out.toolpaths, plotted.path, 2e-3).value_or("") == "");
+    }
+}
+
 TEST_CASE("rest machining in an operation's own frame", "[document][generate][orientation]") {
     using namespace fixtures::block_pocket;
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));

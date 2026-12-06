@@ -56,6 +56,8 @@ public:
 
     /// Work coordinate system triad, or none.
     void setWcs(const std::optional<document::Frame>& wcs);
+    /// An operation's own tool axis, labelled `label` (view::Scene::setToolAxis), or none.
+    void setToolAxis(const std::optional<document::Frame>& frame, const QString& label = {});
     /// The limits along the rotary axis being edited (DL-0108), or none.
     void setLimitRings(const std::vector<view::LimitRing>& rings);
 
@@ -123,7 +125,8 @@ public:
     /// identity for a machine with Z up and its front at -Y). The view cube stands as the machine
     /// does, its triad naming the setup's axes. `isometric` is the side the machine's isometric
     /// view looks from (DL-0107). True when the standing or that side changed (the caller turns
-    /// the view to it).
+    /// the view to it). While a simulation that follows the machine is shown, its machine's axes
+    /// take the place of `axes` (SimulationScene::machineAxes).
     bool setReferenceFrame(const Mat3& axes, const Mat3& standing = Mat3::Identity(),
                            machine::IsometricSide isometric = machine::IsometricSide::FrontRight);
     /// The machine's isometric view, or its rear one: what Alt+7 and Alt+8 turn to
@@ -219,10 +222,16 @@ private:
     bool emitMachinePick(const occ::handle<AIS_InteractiveContext>& context);
     occ::handle<AIS_InteractiveObject> viewCube_;
     Mat3 reference_ = Mat3::Identity();
+    /// The simulated machine's axes in the view, in place of reference_ while it is shown.
+    std::optional<Mat3> machineAxes_;
     Mat3 standing_ = Mat3::Identity(); ///< setReferenceFrame's standing.
     machine::IsometricSide isometric_ = machine::IsometricSide::FrontRight; ///< and its side.
     /// Names the cube's triad with the machine's axes as it stands.
     void labelCube();
+    /// The axes standard views are taken in: the simulated machine's, else reference_.
+    Mat3 referenceAxes() const { return machineAxes_.value_or(reference_); }
+    /// Stands the view cube in referenceAxes() and standing_.
+    void placeCube();
     /// Turns to a direction in the world (from the target towards the eye) and fits all.
     void snapWorld(const Vec3& worldEye, bool animate);
     LengthUnit unit_ = LengthUnit::Millimeter;

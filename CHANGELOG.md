@@ -25,6 +25,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- While simulating an operation indexed on a rotary axis (for example a 2D contour turned over,
+  A at 180°), Alt+7, the other standard views and the view cube follow the machine as it stands,
+  with the work turned on it, not the setup's WCS turned with the work: the machine no longer
+  shows upside down, with **Machine fixed** on or off (#118)
+- Selecting an operation with an orientation of its own keeps the setup's WCS triad where it is
+  and draws the operation's tool axis beside it, an arrow labelled **Tool axis**, instead of
+  showing the WCS triad turned (#118). The posted program was already right: an operation turned
+  over on a 4th axis posts the work turned by A, in machine X, Y and Z, on the setup's work
+  offset as measured at A0, with no origin or work offset of its own; a test now checks it
 - **Select** on an operation's Geometry tab adds what is selected in the view to the list once
   and deselects it; it no longer replaces the list, and later clicks in the view no longer add it
   again. While picking, each click adds an item or takes one out and leaves nothing selected, and

@@ -119,6 +119,10 @@ struct SimulationScene {
     /// Project frame -> view for the models, stock, toolpaths, tool and markers: identity keeps
     /// the part still (the machine moves around it); the table's motion keeps the machine still.
     Transform3 viewFromProject = Transform3::Identity();
+    /// The machine's axes in the view as it stands at this position (rotary axes included): the
+    /// standard views and the view cube follow them while simulating (DL-0077), not the setup's
+    /// WCS turned with the work. None: no machine to follow.
+    std::optional<Mat3> machineAxes;
     /// Models that move on their own, in the view: a lathe's tailstock coming in.
     std::map<Uuid, Transform3> modelMoves;
 };
@@ -167,6 +171,10 @@ public:
     void setStock(const std::optional<document::StockShape>& stock);
     /// Work coordinate system triad, or none.
     void setWcs(const std::optional<document::Frame>& wcs);
+    /// An operation's own tool axis (#118): an arrow from `frame`'s origin along its Z, with
+    /// `label` at its tip, beside the WCS triad, or none. Its X and Y are no axes of the work.
+    void setToolAxis(const std::optional<document::Frame>& frame,
+                     const std::string& label = "Tool axis");
     /// The limits along the rotary axis being edited, or none.
     void setLimitRings(const std::vector<LimitRing>& rings);
     /// Shows exactly these toolpaths (unchanged ones are not re-displayed).
@@ -250,6 +258,7 @@ private:
     std::map<Uuid, ShownToolpath> toolpaths_;
     occ::handle<AIS_InteractiveObject> stock_;
     occ::handle<AIS_InteractiveObject> wcs_;
+    std::vector<occ::handle<AIS_InteractiveObject>> toolAxisPrs_; ///< Its arrow and label.
     std::vector<LimitRing> limitRings_;
     std::vector<occ::handle<AIS_InteractiveObject>> limitPrs_;
     bool simActive_ = false;

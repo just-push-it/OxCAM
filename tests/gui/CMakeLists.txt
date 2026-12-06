@@ -596,6 +596,14 @@ add_test(NAME gui.isometric_side
             --isometric-side-test)
 set_tests_properties(gui.isometric_side PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "isometric side test: all ok")
+# Alt+7 while simulating an operation turned over on a 4th axis (A at 180°) keeps the machine
+# upright, with the work turned on it (#118).
+add_test(NAME gui.turned_over_sim
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-turned_over_sim
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --select-setup
+            --turned-over-sim-test ${PROJECT_BINARY_DIR}/turned_over_sim.png)
+set_tests_properties(gui.turned_over_sim PROPERTIES LABELS gui TIMEOUT 600
+    PASS_REGULAR_EXPRESSION "turned over simulation test: all ok")
 # Tools are listed by number, then name, in the project tree and the tool library window (#86).
 add_test(NAME gui.tool_order
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool_order

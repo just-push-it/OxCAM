@@ -79,6 +79,8 @@ public:
     Vec3 viewDirection() const;
     Vec3 viewUp() const;
     QString cubeAxes() const;
+    /// How the view cube stands in the view frame: its right, back and top as columns.
+    Mat3 cubeAxesInView() const;
     /// Renders the current view into an image file (PNG on Windows; PPM everywhere).
     bool dumpImage(const QString& path);
     /// Whether the view draws into the window it has now: false once Qt gave the widget another
@@ -466,6 +468,9 @@ public:
     bool hasSimulation() const;
     /// Shows or hides a part of the simulated machine, as its check box in the list does.
     void setMachinePartShown(const std::string& name, bool shown);
+    /// Machine fixed (the part turns with the table) or not (the machine turns around the part),
+    /// as its check box sets it, not saved in the settings.
+    void setMachineFixed(bool fixed);
     /// Shows the operation chosen `seconds` into the machine's moves before its first one
     /// (DL-0099), as playback passes it, and says what is there: the time those moves take, the
     /// tool tip (WCS), whether the tool is the operation before it's and the machine's axes.

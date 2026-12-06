@@ -229,6 +229,17 @@ QString OcctViewProbe::cubeAxes() const {
     return names.join(QLatin1Char(' '));
 }
 
+Mat3 OcctViewProbe::cubeAxesInView() const {
+    const gp_Trsf t = v_.viewCube_->LocalTransformation();
+    Mat3 m;
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            m(r, c) = t.Value(r + 1, c + 1);
+        }
+    }
+    return m;
+}
+
 bool OcctViewProbe::dumpImage(const QString& path) {
     v_.ensureViewer();
     v_.view_->Redraw();
@@ -1243,6 +1254,14 @@ void SimulationPanelProbe::setResolutionMm(double mm) {
 
 double SimulationPanelProbe::simulationProgress() const {
     return d_.simRunning_ && d_.simProgress_ ? d_.simProgress_->load() : 0.0;
+}
+
+void SimulationPanelProbe::setMachineFixed(bool fixed) {
+    {
+        const QSignalBlocker block(d_.machineFixed_);
+        d_.machineFixed_->setChecked(fixed);
+    }
+    d_.requestFrame();
 }
 
 void SimulationPanelProbe::setStopOnCollision(bool on) {
