@@ -1,0 +1,82 @@
+# DL-0109: Open contours
+
+- **Status:** implemented (document and strategies; the pick bar follows in the GUI)
+- **Module:** libs/document (`ShapeRef::contour`, `ShapeRef::reverse`, `GeometrySide::Left` and
+  `Right`, `contourChain`, `automaticContourSide`, project file version 3), libs/strategies
+  (`OpenContour`, `openContour`, `chamferOpen`)
+- **Patent gate:** low. Cutting beside an open chain of edges, on one side of it, with leads at
+  its ends, is common CAM practice; nothing here follows a particular product's design.
+- **Author(s):** OxCAM contributors
+
+## Problem
+
+A 2D contour and a chamfer took only closed outlines: a loop of edges or a face (DL-0008,
+DL-0014). Many cuts follow part of an outline: one wall of a pocket open at one side, the edge of
+a step, a chamfer along one side of a plate. The edges picked for such a cut were joined into
+closed loops with the others, or refused. And an operation's geometry was a flat list of faces
+and edges: nothing said which edges belonged together, so two separate runs of edges could not
+be told apart from one (#112).
+
+## Approach
+
+**A contour's edges are numbered together.** `ShapeRef::contour` gives each picked edge the
+number of the contour it belongs to: edges with the same number make one contour, open or closed,
+in the order they were picked. Faces, and edges from earlier files, have 0 and are chained into
+closed loops with the other unnumbered edges, as before. The geometry stays a flat list, so the
+places that read it unchanged keep working, and an operation without numbered contours cuts
+exactly as it did (no `kToolpathRevision` bump).
+
+**Chaining.** The edges of one numbered contour are chained in the setup's WCS seen along its Z
+(`cad::edgeChains`). They must make exactly one chain; if not (edges that do not meet end to end,
+or one along the tool axis), generating stops with "the edges of a contour do not join end to
+end into one contour (or run along the tool axis): pick it again". A chain that closes is a
+closed contour like a loop. An open one is put in a fixed direction, from its end with the lower
+X (then the lower Y), so a side named in the file does not depend on the order the edges were
+picked.
+
+**The side of an open contour.** Left or right of the chain, looking along it in that fixed
+direction (`GeometrySide::Left`, `Right`). Left unset, it is the side with no material:
+`automaticContourSide` looks a little way off the chain's middle on either side, at the same
+height, and takes the side outside the part, as the automatic side of a closed contour does.
+**Flip** sets the other side; **Reverse** (`ShapeRef::reverse`) runs the cut from the other end.
+
+**The cut** (`strategies::openContour`). Each pass is the chain offset to its side by the tool's
+radius, the stock to leave and the pass's distance (`traceOffset`), arc-fitted. The direction of
+travel comes from climb or conventional and the side: climb keeps the material on the tool's
+right, so with the tool on the chain's left it runs along the chain, and against it on the right.
+Reverse turns that round. Passes, step-downs, the spring pass and compensation in the control
+(G41/G42, path on the chain) work as on a closed contour. Holding tabs are for closed outlines: an
+open contour with tabs set warns and cuts without them.
+
+**Leads at its ends.** A closed contour enters and leaves at one point; an open one enters at
+its start and leaves at its end. The lead-in and lead-out are fitted there with the operation's
+lead settings and feeds (ADR-0004: their own values), and must stay at least the pass's distance
+from the chain (they turn off into the air side); a lead that does not fit is refused as on a
+closed contour. Between passes the tool retracts and goes back to the start.
+
+**A chamfer along an open contour** (`chamferOpen`) is the same cut with the chamfer's tool
+position, at the edge's height. Its simulation zone is a band the chamfer's width either side
+of the chain.
+
+**The machining boundary stays closed.** A boundary encloses an area: with selected contours
+(`GeometryUse::Contours`, DL-0103) an open numbered contour is refused with "an open contour does
+not enclose an area: the machining boundary takes closed contours and faces; remove the open
+one".
+
+**Rotary contours** group a wrapped selection by contour number too, so separate runs on the
+cylinder stay separate.
+
+**Project file version 3.** A geometry entry may carry `"contour": n` (n ≥ 1), `"reverse": true`
+and the sides `"left"` and `"right"`. Version 2 files open unchanged: their edges have no
+contour number and make closed loops with the others, as they did; a version 2 build refuses a
+version 3 file rather than lose the numbers.
+
+## Rejected
+
+- **A list of contours in the operation instead of numbers on the edges.** Cleaner, but every
+  reader of `Operation::geometry` (picking, holes, heights, the queries, the agents' commands)
+  would change. The number keeps one list and old files as they are.
+- **Inferring open runs from the edges.** Two runs that happen to touch would merge, and an edge
+  picked alone next to a loop would join it: the user's grouping is the only reliable one.
+- **Open contours as machining boundaries, closed by a straight line.** That would cut an area
+  the user did not draw; refusing says what is wrong where it is set.

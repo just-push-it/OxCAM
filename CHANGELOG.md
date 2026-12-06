@@ -40,6 +40,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- 2D contours, chamfers and rotary contours cut along **open contours**: a run of edges that
+  does not close, kept together as one contour in the operation's geometry. The tool runs
+  left or right of it (the side away from the part unless flipped), from either end, with the
+  operation's leads at both ends. A machining boundary still takes closed contours and faces
+  only and says so when given an open one. Projects are saved as version 3; older projects
+  open with each closed loop or face as one contour, as before
 - 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
   tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
   a sketch, the part's silhouette or the part's bounding box, machined inside or outside, with

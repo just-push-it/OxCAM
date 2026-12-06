@@ -143,6 +143,10 @@ std::string_view sideName(GeometrySide side) {
         return "outside";
     case GeometrySide::Inside:
         return "inside";
+    case GeometrySide::Left:
+        return "left";
+    case GeometrySide::Right:
+        return "right";
     }
     return "default";
 }
@@ -156,6 +160,12 @@ Json shapeRefJson(const Document& doc, const ShapeRef& ref) {
     }
     const GeometryKind kind = geometryKind(ref.type);
     Json j{{"side", sideName(ref.side)}};
+    if (ref.contour > 0) {
+        j["contour"] = ref.contour; // its edges make one contour (DL-0109)
+    }
+    if (ref.reverse) {
+        j["reverse"] = true;
+    }
     const cad::Model* model = doc.model(entry->id);
     const std::optional<int> index =
         model ? cad::matchSubShape(*model, ref.type, ref.signature, ref.index) : std::nullopt;

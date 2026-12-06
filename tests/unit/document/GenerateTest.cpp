@@ -1475,6 +1475,150 @@ TEST_CASE("a machining boundary of selected contours", "[document][generate][bou
     }
 }
 
+TEST_CASE("a contour and a chamfer along one edge and an open run of edges (DL-0109)",
+          "[document][generate][open]") {
+    using namespace fixtures::block_pocket;
+    const double r = 3.0;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 2.0 * r, 15.0, 50.0));
+    const cad::Model& model = *f.doc.model(f.modelId);
+    const Vec3 origin = f.setup().wcs.origin; // model = WCS + origin
+    // The block's bottom edges along its front (y = 0) and up its right side (x = kLength), each
+    // picked as (part of) contour 1: the contour cuts down to them.
+    const auto bottomEdge = [&](const auto& test) {
+        for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Edge); ++i) {
+            const auto sig = cad::signatureOf(model, cad::SubShapeType::Edge, i);
+            if (std::abs(sig.direction.z()) < 1e-9 && std::abs(sig.centroid.z()) < 1e-6 &&
+                test(sig.centroid)) {
+                ShapeRef ref{f.modelId, cad::SubShapeType::Edge, i, sig};
+                ref.contour = 1;
+                return ref;
+            }
+        }
+        FAIL("no such edge");
+        return ShapeRef{};
+    };
+    const ShapeRef front = bottomEdge([](const Vec3& c) { return std::abs(c.y()) < 1e-6; });
+    const ShapeRef right =
+        bottomEdge([](const Vec3& c) { return std::abs(c.x() - kLength) < 1e-6; });
+    // The ends of the cut moves and of the leads, in model coordinates.
+    const auto ends = [&](const toolpath::Toolpath& tp, toolpath::FeedClass feedClass) {
+        std::vector<Vec3> out;
+        for (const auto& m : tp.moves) {
+            if (m.kind != toolpath::MoveKind::Rapid && m.feedClass == feedClass) {
+                out.push_back(m.end + origin);
+            }
+        }
+        return out;
+    };
+    const auto cutStart = [&](const toolpath::Toolpath& tp) {
+        for (std::size_t i = 0; i + 1 < tp.moves.size(); ++i) {
+            if (tp.moves[i].feedClass == toolpath::FeedClass::LeadIn &&
+                tp.moves[i + 1].feedClass == toolpath::FeedClass::Cut) {
+                return Vec3(tp.moves[i].end + origin);
+            }
+        }
+        FAIL("no lead-in on to a cut");
+        return Vec3(Vec3::Zero());
+    };
+
+    SECTION("a contour along one edge runs on the side away from the block") {
+        CHECK(automaticContourSide(f.doc, f.setup(), {front}) == GeometrySide::Right);
+        const auto tp = f.generate(
+            f.addOperation("contour2d", {front}, Json::object(), testing::stepDown(40.0)));
+        const auto cuts = ends(tp, toolpath::FeedClass::Cut);
+        REQUIRE_FALSE(cuts.empty());
+        for (const Vec3& q : cuts) {
+            CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
+            CHECK(q.x() > -1e-3);
+            CHECK(q.x() < kLength + 1e-3);
+        }
+        CHECK_FALSE(ends(tp, toolpath::FeedClass::LeadIn).empty());
+        CHECK_FALSE(ends(tp, toolpath::FeedClass::LeadOut).empty());
+        for (const Vec3& q : ends(tp, toolpath::FeedClass::LeadOut)) {
+            CHECK(q.y() < -r + 1e-3);
+        }
+        // Climb with the block on the edge's left: against the edge's direction (-X).
+        CHECK_THAT(cutStart(tp).x(), WithinAbs(kLength, 1e-3));
+    }
+    SECTION("flipped, and reversed") {
+        ShapeRef flipped = front;
+        flipped.side = GeometrySide::Left;
+        const auto tp = f.generate(
+            f.addOperation("contour2d", {flipped}, Json::object(), testing::stepDown(40.0)));
+        for (const Vec3& q : ends(tp, toolpath::FeedClass::Cut)) {
+            CHECK_THAT(q.y(), WithinAbs(r, 1e-3));
+        }
+        ShapeRef reversed = front;
+        reversed.reverse = true;
+        const auto back = f.generate(
+            f.addOperation("contour2d", {reversed}, Json::object(), testing::stepDown(40.0)));
+        CHECK_THAT(cutStart(back).x(), WithinAbs(0.0, 1e-3));
+        for (const Vec3& q : ends(back, toolpath::FeedClass::Cut)) {
+            CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
+        }
+    }
+    SECTION("an open run of edges round the block's corner") {
+        const auto tp = f.generate(
+            f.addOperation("contour2d", {front, right}, Json::object(), testing::stepDown(40.0)));
+        const auto cuts = ends(tp, toolpath::FeedClass::Cut);
+        REQUIRE_FALSE(cuts.empty());
+        double minX = 1e9;
+        for (const Vec3& q : cuts) {
+            // Outside the block, the tool's radius from it.
+            const double dx = std::max({0.0, -q.x(), q.x() - kLength});
+            const double dy = std::max({0.0, -q.y(), q.y() - kWidth});
+            CHECK_THAT(std::hypot(dx, dy), WithinAbs(r, 1e-3));
+            minX = std::min(minX, q.x());
+        }
+        CHECK_THAT(minX, WithinAbs(0.0, 1e-3));
+        // Climb, outside: from the far end of the right side, round the corner, along the front.
+        const Vec3 start = cutStart(tp);
+        CHECK_THAT(start.x(), WithinAbs(kLength + r, 1e-3));
+        CHECK_THAT(start.y(), WithinAbs(kWidth, 1e-3));
+    }
+    SECTION("edges that do not join end to end are refused") {
+        ShapeRef back = bottomEdge([](const Vec3& c) { return std::abs(c.y() - kWidth) < 1e-6; });
+        const Uuid op =
+            f.addOperation("contour2d", {front, back}, Json::object(), testing::stepDown(40.0));
+        CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("do not join end to end"));
+    }
+    SECTION("a machining boundary refuses an open contour") {
+        const Json inside{{"boundary", "contours"}, {"boundary_tool", "inside"}};
+        const Uuid op =
+            f.addOperation("zlevel_rough", {front, right}, inside, testing::stepDown(12.0));
+        CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("an open contour does not enclose"));
+    }
+    SECTION("a chamfer along one edge, off the block's side") {
+        Fixture c("block_pocket.step",
+                  tooling::makeChamferMill(1, 12.0, 0.0, degToRad(90.0), 60.0));
+        const cad::Model& m = *c.doc.model(c.modelId);
+        ShapeRef edge;
+        for (int i = 1; i <= cad::subShapeCount(m, cad::SubShapeType::Edge); ++i) {
+            const auto sig = cad::signatureOf(m, cad::SubShapeType::Edge, i);
+            if (std::abs(sig.direction.z()) < 1e-9 && std::abs(sig.centroid.z() - kHeight) < 1e-6 &&
+                std::abs(sig.centroid.y()) < 1e-6) {
+                edge = {c.modelId, cad::SubShapeType::Edge, i, sig};
+                edge.contour = 1;
+            }
+        }
+        REQUIRE(edge.index > 0);
+        const Vec3 at = c.setup().wcs.origin;
+        const auto tp = c.generate(c.addOperation(
+            "chamfer2d", {edge}, Json{{"width", 1.0}, {"tip_offset", 0.5}}, PresetOverrides{}));
+        std::size_t cut = 0;
+        for (const auto& mv : tp.moves) {
+            if (mv.feedClass != toolpath::FeedClass::Cut) {
+                continue;
+            }
+            ++cut;
+            const Vec3 q = mv.end + at;
+            CHECK_THAT(q.y(), WithinAbs(-0.5, 1e-3));
+            CHECK_THAT(q.z(), WithinAbs(kHeight - 1.5, 1e-3));
+        }
+        CHECK(cut > 0);
+    }
+}
+
 TEST_CASE("a machining boundary of a sketch", "[document][generate][boundary][sketch]") {
     using namespace fixtures::block_pocket;
     const double r = 3.0;
