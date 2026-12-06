@@ -1921,10 +1921,10 @@ void MachineLibraryDialog::buildModelUi(QVBoxLayout* editorLayout) {
         carrier = carrierCombo({}, {});
         grid->addWidget(carrier, row, 2);
         for (int k = 0; k < 3; ++k) {
-            MachineLengthBox* box = lengthBox(-1e5, 1e5);
-            box->setMinimumWidth(80);
-            box->setMaximumWidth(120);
-            point[static_cast<std::size_t>(k)] = box;
+            MachineLengthBox* field = lengthBox(-1e5, 1e5);
+            field->setMinimumWidth(80);
+            field->setMaximumWidth(120);
+            point[static_cast<std::size_t>(k)] = field;
             grid->addWidget(new QLabel(QStringLiteral("XYZ").mid(k, 1)), row, 3 + 2 * k,
                             Qt::AlignRight);
             grid->addWidget(point[static_cast<std::size_t>(k)], row, 4 + 2 * k);
