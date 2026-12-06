@@ -490,8 +490,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
                 }
                 view_->selectShapes(picked);
             });
-    connect(panel_, &PropertyPanel::toggleSelectionRequested, this, [this](bool on) {
-        view_->setToggleSelection(on);
+    connect(panel_, &PropertyPanel::markShapes, this,
+            [this](const std::vector<document::ShapeRef>& shapes) {
+                std::vector<OcctView::PickedShape> marked;
+                for (const auto& s : shapes) {
+                    marked.push_back({s.modelId, s.type, s.index});
+                }
+                view_->markShapes(marked);
+            });
+    connect(panel_, &PropertyPanel::geometryPickingRequested, this, [this](bool on) {
         // Contours: hovering an edge shows its whole outline.
         view_->setOutlineHover(on && panel_->pickingOutlines()
                                    ? OcctView::OutlineFn([this](const Uuid& model, int edge) {

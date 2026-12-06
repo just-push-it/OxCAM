@@ -25,6 +25,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- **Select** on an operation's Geometry tab adds what is selected in the view to the list once
+  and deselects it; it no longer replaces the list, and later clicks in the view no longer add it
+  again. While picking, each click adds an item or takes one out and leaves nothing selected, and
+  the view draws the operation's geometry in a colour of its own (Edit > Preferences > Colors,
+  **An operation's geometry**), apart from the selection (#112)
 - The Properties pages fit the dock at the default window size, with no horizontal scroll bar
   (#85): a long check box text (**Workholding: same as source setup**) wraps, number fields shrink
   to the value they show, and a list showing a name cut short has the whole name in its tooltip

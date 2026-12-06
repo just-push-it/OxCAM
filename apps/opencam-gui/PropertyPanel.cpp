@@ -146,6 +146,26 @@ bool takesEdges(const document::Operation& op) {
            use == strategies::GeometryUse::Contours;
 }
 
+/// Whether `list` holds the face or edge `r` (whatever its side).
+bool holds(const std::vector<document::ShapeRef>& list, const document::ShapeRef& r) {
+    return std::any_of(list.begin(), list.end(),
+                       [&](const document::ShapeRef& x) { return x.sameShape(r); });
+}
+
+/// One click on an item of an operation's geometry: takes it out of `geometry` when any of its
+/// faces or edges is there, else adds it. True when it was added.
+bool toggleItem(std::vector<document::ShapeRef>& geometry,
+                const std::vector<document::ShapeRef>& item) {
+    const bool there = std::any_of(item.begin(), item.end(),
+                                   [&](const document::ShapeRef& r) { return holds(geometry, r); });
+    if (there) {
+        std::erase_if(geometry, [&](const document::ShapeRef& r) { return holds(item, r); });
+        return false;
+    }
+    geometry.insert(geometry.end(), item.begin(), item.end());
+    return true;
+}
+
 using document::Project;
 using document::Setup;
 using document::StockKind;
@@ -402,78 +422,32 @@ void PropertyPanel::viewSelectionChanged(bool individual) {
             stopGeometryPick();
             return;
         }
-        std::vector<document::ShapeRef> refs =
+        // The list is what the operation holds: each click adds an item to it or takes one out,
+        // and leaves nothing selected in the view (which shows the list in its own colour).
+        std::vector<document::ShapeRef> clicked =
             pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{};
-        const bool contour = takesEdges(*op);
-        std::erase_if(refs, [&](const document::ShapeRef& r) { return !accepts(*op, *owner, r); });
-        if (contour && !individual) {
-            // One click on an edge takes (or drops) its whole outline; Shift picks single edges.
-            auto same = [](const document::ShapeRef& a, const document::ShapeRef& b) {
-                return a.modelId == b.modelId && a.type == b.type && a.index == b.index;
-            };
-            auto has = [&](const std::vector<document::ShapeRef>& list,
-                           const document::ShapeRef& r) {
-                return std::any_of(list.begin(), list.end(),
-                                   [&](const document::ShapeRef& x) { return same(x, r); });
-            };
-            auto loopOf = [&](const document::ShapeRef& r) {
-                std::vector<document::ShapeRef> loop;
-                const cad::Model* model = doc_->model(r.modelId);
-                const document::ModelEntry* entry = doc_->project().findModel(r.modelId);
-                if (!model || !entry) {
-                    return std::vector<document::ShapeRef>{r};
-                }
-                // The tool axis in the model's own coordinates.
-                const Vec3 axis = entry->placement.toParent().linear().transpose() *
-                                  owner->wcs.zAxis.normalized();
-                for (const int index : cad::edgeLoopOf(*model, r.index, axis)) {
-                    loop.push_back({r.modelId, cad::SubShapeType::Edge, index,
-                                    cad::signatureOf(*model, cad::SubShapeType::Edge, index)});
-                }
-                return loop;
-            };
-            std::vector<document::ShapeRef> result = refs;
-            for (const auto& r : refs) {
-                if (r.type == cad::SubShapeType::Edge && !has(op->geometry, r)) {
-                    for (const auto& e : loopOf(r)) {
-                        if (!has(result, e)) {
-                            result.push_back(e);
-                        }
-                    }
-                }
-            }
-            for (const auto& r : op->geometry) {
-                if (r.type == cad::SubShapeType::Edge && !has(refs, r)) {
-                    for (const auto& e : loopOf(r)) {
-                        std::erase_if(result,
-                                      [&](const document::ShapeRef& x) { return same(x, e); });
-                    }
-                }
-            }
-            if (result.size() != refs.size()) {
-                emit highlightShapes(result); // show the whole outlines selected
-            }
-            refs = std::move(result);
+        if (!clicked.empty()) {
+            emit highlightShapes({});
         }
-        if (sameSizeHoles_) {
-            const std::size_t picked = refs.size();
-            refs = withSameSizeHoles(*op, *owner, std::move(refs), op->geometry);
-            if (refs.size() != picked) {
-                emit highlightShapes(refs); // show the holes added selected
+        std::erase_if(clicked,
+                      [&](const document::ShapeRef& r) { return !accepts(*op, *owner, r); });
+        std::vector<document::ShapeRef> geometry = op->geometry;
+        std::vector<document::ShapeRef> added;
+        for (const document::ShapeRef& r : clicked) {
+            const std::vector<document::ShapeRef> item = clickedItem(*op, *owner, r, individual);
+            if (toggleItem(geometry, item)) {
+                added.insert(added.end(), item.begin(), item.end());
             }
         }
-        // Faces and edges already there keep their side (flipped or not).
-        for (document::ShapeRef& r : refs) {
-            for (const document::ShapeRef& old : op->geometry) {
-                if (old.sameShape(r)) {
-                    r.side = old.side;
-                }
+        for (const document::ShapeRef& hole : withSameSizeHoles(*op, *owner, added, op->geometry)) {
+            if (!holds(geometry, hole)) {
+                geometry.push_back(hole);
             }
         }
-        if (refs != op->geometry) {
+        if (geometry != op->geometry) {
             commit("Pick operation geometry", [&](Project& pr) {
                 if (document::Operation* o = pr.findOperation(id)) {
-                    o->geometry = refs;
+                    o->geometry = geometry;
                     fillProbeNominals(*doc_, pr, id);
                 }
             });
@@ -831,10 +805,11 @@ void PropertyPanel::showSelection(const Selection& selection) {
     if (geometryPick_ &&
         !(selection.kind == Selection::Kind::Operation && selection.id == *geometryPick_)) {
         geometryPick_.reset();
-        emit toggleSelectionRequested(false);
+        emit geometryPickingRequested(false);
         emit pickPrompt(QString());
     }
     selection_ = selection;
+    showGeometryMarks();
     // The page being built says which limits it draws (buildLimits); none until it does.
     limitRings_.clear();
     QTimer::singleShot(0, this, [this] { showLimitRings(); });
@@ -3188,24 +3163,38 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         }
         cancelPick();
         geometryPick_ = id;
-        // Faces (and edges) already selected in the view become the geometry; otherwise the
-        // view shows the current geometry selected, to add to or remove from.
+        // Faces and edges already selected in the view are added to the list (each once) and no
+        // longer selected: from here on each click adds an item or takes one out.
         std::vector<document::ShapeRef> already =
             pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{};
-        std::erase_if(already, [&](const document::ShapeRef& r) { return !accepts(op, setup, r); });
         if (!already.empty()) {
-            already = withSameSizeHoles(op, setup, std::move(already), op.geometry);
+            emit highlightShapes({});
+        }
+        std::erase_if(already, [&](const document::ShapeRef& r) { return !accepts(op, setup, r); });
+        std::vector<document::ShapeRef> geometry = op.geometry;
+        std::vector<document::ShapeRef> added;
+        for (const document::ShapeRef& r : already) {
+            for (const document::ShapeRef& e : clickedItem(op, setup, r, false)) {
+                if (!holds(geometry, e)) {
+                    geometry.push_back(e);
+                    added.push_back(e);
+                }
+            }
+        }
+        for (const document::ShapeRef& hole : withSameSizeHoles(op, setup, added, op.geometry)) {
+            if (!holds(geometry, hole)) {
+                geometry.push_back(hole);
+            }
+        }
+        if (geometry != op.geometry) {
             commit("Pick operation geometry", [&](Project& pr) {
                 if (document::Operation* o = pr.findOperation(id)) {
-                    o->geometry = already;
+                    o->geometry = geometry;
                     fillProbeNominals(*doc_, pr, id);
                 }
             });
-            emit highlightShapes(already);
-        } else {
-            emit highlightShapes(op.geometry);
         }
-        emit toggleSelectionRequested(true);
+        emit geometryPickingRequested(true);
         emit pickPrompt(tr("Click to add or remove geometry; Done or Esc finishes"));
         refreshLater();
     });
@@ -3399,10 +3388,48 @@ std::vector<int> PropertyPanel::outlineOf(const Uuid& model, int edgeIndex) cons
     return cad::edgeLoopOf(*m, edgeIndex, axis);
 }
 
+std::vector<document::ShapeRef> PropertyPanel::clickedItem(const document::Operation& op,
+                                                           const Setup& setup,
+                                                           const document::ShapeRef& ref,
+                                                           bool individual) const {
+    if (individual || ref.type != cad::SubShapeType::Edge || !takesEdges(op)) {
+        return {ref};
+    }
+    const cad::Model* model = doc_->model(ref.modelId);
+    const document::ModelEntry* entry = doc_->project().findModel(ref.modelId);
+    if (!model || !entry) {
+        return {ref};
+    }
+    // The tool axis (the operation's Z) in the model's own coordinates.
+    const Vec3 axis = entry->placement.toParent().linear().transpose() *
+                      document::operationSetup(setup, op).wcs.zAxis.normalized();
+    std::vector<document::ShapeRef> loop;
+    for (const int index : cad::edgeLoopOf(*model, ref.index, axis)) {
+        loop.push_back({ref.modelId, cad::SubShapeType::Edge, index,
+                        cad::signatureOf(*model, cad::SubShapeType::Edge, index)});
+    }
+    if (loop.empty()) {
+        loop.push_back(ref);
+    }
+    return loop;
+}
+
+void PropertyPanel::showGeometryMarks() {
+    std::vector<document::ShapeRef> marks;
+    if (doc_ && !turretOnly_ && selection_.kind == Selection::Kind::Operation) {
+        const document::Operation* op = doc_->project().findOperation(selection_.id);
+        const strategies::StrategyInfo* info = op ? strategies::findStrategy(op->type) : nullptr;
+        if (info && strategies::selectsGeometry(*info, op->parameters)) {
+            marks = op->geometry;
+        }
+    }
+    emit markShapes(marks);
+}
+
 void PropertyPanel::stopGeometryPick() {
     if (geometryPick_) {
         geometryPick_.reset();
-        emit toggleSelectionRequested(false);
+        emit geometryPickingRequested(false);
         emit pickPrompt(QString());
         refreshLater();
     }
