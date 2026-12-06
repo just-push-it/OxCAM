@@ -331,15 +331,20 @@ private:
     std::shared_ptr<std::atomic<double>> value_;
 };
 
-/// A legend entry: the colour and what it stands for, kept on one line together.
+/// A legend entry: the colour and what it stands for. The colour stays with the first word; a
+/// long name breaks at its spaces rather than widen the panel.
 QString legendEntry(const sim::Rgb& c, const QString& name) {
     return QStringLiteral(
                "<span style='background-color:rgb(%1,%2,%3)'>&nbsp;&nbsp;&nbsp;</span>&nbsp;%4")
         .arg(c[0])
         .arg(c[1])
         .arg(c[2])
-        .arg(name.toHtmlEscaped().replace(QLatin1Char(' '), QStringLiteral("&nbsp;")));
+        .arg(name.toHtmlEscaped());
 }
+
+/// On an item of the collision list: true when it is an operation that was not simulated (its
+/// error), not a collision.
+constexpr int kNotSimulatedRole = Qt::UserRole + 2;
 
 /// The colour of a problem (a collision, a gouge) in text, readable on the theme's background.
 QColor problemColour() {
@@ -843,6 +848,10 @@ bool SimulationPanel::eventFilter(QObject* watched, QEvent* event) {
         return QWidget::eventFilter(watched, event);
     }
     const bool inPanel = isAncestorOf(target) || target == this;
+    if (inPanel && dynamic_cast<SimulationSection*>(target->parentWidget()) &&
+        qobject_cast<QToolButton*>(target)) {
+        return QWidget::eventFilter(watched, event); // a section's title: Space folds it
+    }
     for (QWidget* w = target; w; w = w->parentWidget()) {
         if (qobject_cast<QLineEdit*>(w) || qobject_cast<QAbstractSpinBox*>(w) ||
             qobject_cast<QTextEdit*>(w) || qobject_cast<QPlainTextEdit*>(w) ||
@@ -1348,6 +1357,7 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
                 collisions_);
             item->setData(Qt::UserRole, static_cast<int>(i));
             item->setData(Qt::UserRole + 1, 0);
+            item->setData(kNotSimulatedRole, true);
         }
     }
     std::sort(stops_.begin(), stops_.end(), [](const CollisionStop& a, const CollisionStop& b) {
@@ -1882,7 +1892,9 @@ void SimulationPanel::applyTheme() {
     setPlaying(playTimer_ && playTimer_->isActive());
     stopLabel_->setStyleSheet(QStringLiteral("color: %1;").arg(problemColour().name()));
     showStats();
-    if (sim_ && !simRunning_) {
+    // Only the simulation's summary has colours (it is the one rich text): a failure or a
+    // cancellation shown over an earlier simulation stays.
+    if (sim_ && !simRunning_ && status_->textFormat() == Qt::RichText) {
         updateStatus();
     }
 }
@@ -1896,7 +1908,13 @@ void SimulationPanel::changeEvent(QEvent* event) {
 
 void SimulationPanel::updateCollisionsSection() {
     const int count = collisions_->count();
-    collisionsSection_->setTitle(tr("Collisions (%1)").arg(count));
+    bool notSimulated = false;
+    for (int i = 0; i < count && !notSimulated; ++i) {
+        notSimulated = collisions_->item(i)->data(kNotSimulatedRole).toBool();
+    }
+    // The list also names the operations that could not be simulated: those are not collisions.
+    collisionsSection_->setTitle(
+        (notSimulated ? tr("Problems (%1)") : tr("Collisions (%1)")).arg(count));
     collisionsSection_->setVisible(count > 0);
 }
 
@@ -2430,7 +2448,7 @@ void SimulationPanel::updateLegend() {
     parts << legendEntry(sim::comparisonColour(0, 0, 0.02, 2), tr("at size"))
           << legendEntry(sim::comparisonColour(0, 1, 0.02, 2), tr("gouge"))
           << legendEntry(stockColour_, tr("uncut stock"));
-    // Each colour stays with its name; the line breaks between entries.
+    // Each colour stays with its name's first word; the line breaks between entries and words.
     legend_->setText(parts.join(QStringLiteral("&nbsp;&nbsp; ")));
 }
 
@@ -2460,14 +2478,25 @@ void SimulationPanel::updateStatus() {
         hits << counted(sim_->fixtureCollisionCount(), tr("1 workholding collision"),
                         tr("%1 workholding collisions"));
     }
-    // The collisions stand out; the rest is plain.
+    const auto notSimulated =
+        static_cast<std::size_t>(std::count_if(sim_->operations.begin(), sim_->operations.end(),
+                                               [](const auto& op) { return !op.error.empty(); }));
+    const bool collisionFree = hits.isEmpty();
+    if (notSimulated > 0) {
+        hits << counted(notSimulated, tr("1 operation not simulated"),
+                        tr("%1 operations not simulated"));
+    }
+    // The collisions and the operations left out stand out; the rest is plain.
     QString text =
         counted(sim_->operations.size(), tr("1 operation"), tr("%1 operations")).toHtmlEscaped() +
         QStringLiteral(", ") +
         (hits.isEmpty()
              ? tr("no collisions").toHtmlEscaped()
-             : QStringLiteral("<span style='color:%1; font-weight:600'>%2</span>")
-                   .arg(problemColour().name(), hits.join(QStringLiteral(", ")).toHtmlEscaped()));
+             : (collisionFree ? tr("no collisions").toHtmlEscaped() + QStringLiteral(", ")
+                              : QString()) +
+                   QStringLiteral("<span style='color:%1; font-weight:600'>%2</span>")
+                       .arg(problemColour().name(),
+                            hits.join(QStringLiteral(", ")).toHtmlEscaped()));
     for (const auto& w : sim_->warnings) {
         text += QStringLiteral("<br>") + QString::fromStdString(w).toHtmlEscaped();
     }

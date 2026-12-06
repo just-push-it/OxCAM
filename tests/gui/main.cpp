@@ -7987,7 +7987,16 @@ int main(int argc, char** argv) {
                         // other docks in the small test window most of it is scrolled away.
                         auto* dock =
                             window.findChild<QDockWidget*>(QStringLiteral("simulationDock"));
+                        // With --quiet-windows the floated dock, a window of its own, stays
+                        // off the screen and out of the focus as the main window does.
+                        const bool quiet = parser.isSet(quietWindows);
+                        if (quiet) {
+                            dock->setAttribute(Qt::WA_ShowWithoutActivating);
+                        }
                         dock->setFloating(true);
+                        if (quiet) {
+                            dock->move(-20000, -20000);
+                        }
                         dock->resize(360, 980);
                         QApplication::processEvents();
                         if (!MainWindowProbe(window).simulationPanel()->grab().save(
