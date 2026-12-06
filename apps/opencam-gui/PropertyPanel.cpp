@@ -3091,13 +3091,12 @@ void PropertyPanel::openContourSettings(const Uuid& id, const std::vector<int>& 
     connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     connect(dialog, &QDialog::accepted, this,
-            [this, id, members, other, side, start, end, reverse] {
+            [this, id, members, other, open, side, start, end, reverse] {
                 const document::GeometrySide stored =
                     side->isChecked() ? other : document::GeometrySide::Default;
                 const double extendStart = start ? start->mm() : 0.0;
                 const double extendEnd = end ? end->mm() : 0.0;
                 const bool keepReverse = reverse && reverse->isChecked();
-                const bool open = start != nullptr;
                 commit("Contour settings", [&](Project& pr) {
                     if (document::Operation* o = pr.findOperation(id)) {
                         for (const int m : members) {
