@@ -15,6 +15,21 @@
 
 namespace ocam::tooling {
 
+/// What a tool list asks of its tool numbers. A project's tools each have their own number, 1 or
+/// more: the program calls them by it. A library file's tools may have none (0) or share one:
+/// they get theirs in the project that uses them (DL-0110).
+enum class ToolNumbers { Required, Optional };
+
+/// A folder path as libraries keep it: its names trimmed and joined by '/', empty names dropped.
+/// "" is the library's top level.
+std::string normalizedFolder(std::string_view path);
+/// The folder `path` is in: "Drills" for "Drills/Carbide", "" for "Drills".
+std::string parentFolder(std::string_view path);
+/// The last name of `path`: "Carbide" for "Drills/Carbide".
+std::string folderName(std::string_view path);
+/// True when `path` is `folder` or a folder below it. Every path is in "".
+bool isInFolder(std::string_view path, std::string_view folder);
+
 /// A named collection of tools and holders: either a user library file (*.ocamtools) or the
 /// snapshot of tools embedded in a project.
 struct ToolLibrary {
@@ -22,6 +37,22 @@ struct ToolLibrary {
     std::string name;
     std::vector<Tool> tools;
     std::vector<Holder> holders;
+    /// The folders its tools are organized in (Tool::folder), empty ones too: normalized paths,
+    /// sorted, each one's parents before it.
+    std::vector<std::string> folders;
+
+    /// Adds the folder `path` and its parents, when they are not there. Returns its normalized
+    /// path.
+    std::string addFolder(std::string_view path);
+    /// Moves the folder `from`, its folders and their tools to `to` (a rename, or a move into
+    /// another folder). Throws Error(InvalidArgument) when `from` is not a folder, `to` is empty,
+    /// inside `from` or a folder already.
+    void moveFolder(std::string_view from, std::string_view to);
+    /// Removes the folder `path` and the folders in it. Their tools stay, in the folder `path`
+    /// was in.
+    void removeFolder(std::string_view path);
+    /// Adds the folders that tools are in and `folders` lacks, and puts `folders` in order.
+    void normalizeFolders();
 
     const Tool* findTool(const Uuid& toolId) const;
     Tool* findTool(const Uuid& toolId);
@@ -31,9 +62,10 @@ struct ToolLibrary {
     /// Smallest positive tool number not yet used.
     int nextFreeNumber() const;
 
-    /// Library-level problems: invalid tools or holders, duplicate ids or tool numbers,
-    /// references to missing holders. Empty = valid.
-    std::vector<std::string> validate() const;
+    /// Library-level problems: invalid tools or holders, duplicate ids, references to missing
+    /// holders and, with ToolNumbers::Required, tools without a number of their own. Empty =
+    /// valid.
+    std::vector<std::string> validate(ToolNumbers numbers = ToolNumbers::Required) const;
 
     bool operator==(const ToolLibrary&) const = default;
 };
@@ -47,6 +79,8 @@ struct ToolFilter {
     std::optional<ToolType> type;
     double minDiameter = 0.0; ///< [mm]; 0 = no lower limit.
     double maxDiameter = 0.0; ///< [mm]; 0 = no upper limit.
+    /// The tools of this folder and of the folders in it; not set = every folder's.
+    std::optional<std::string> folder;
 
     /// True when no field narrows the list.
     bool empty() const noexcept;

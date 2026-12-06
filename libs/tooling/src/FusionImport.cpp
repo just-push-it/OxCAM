@@ -1,0 +1,497 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// See DL-0110 for the mapping and for where each name below was read from.
+
+#include "ocam/tooling/FusionImport.hpp"
+
+#include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Math.hpp>
+#include <ocam/foundation/Units.hpp>
+
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <set>
+
+namespace ocam::tooling {
+namespace {
+
+constexpr double kMmPerFoot = 304.8;
+/// Lengths closer than this are the same [mm].
+constexpr double kSame = 1e-6;
+/// How far the file's own spindle speed or feed rate may be from the one its cutting speed or
+/// feed per tooth gives before a note says so.
+constexpr double kRateTolerance = 1e-3;
+
+std::optional<double> number(const Json& obj, const char* key) {
+    if (!obj.is_object()) {
+        return std::nullopt;
+    }
+    const auto it = obj.find(key);
+    if (it == obj.end() || !it->is_number()) {
+        return std::nullopt;
+    }
+    return it->get<double>();
+}
+
+std::string text(const Json& obj, const char* key) {
+    if (!obj.is_object()) {
+        return {};
+    }
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
+bool flag(const Json& obj, const char* key) {
+    if (!obj.is_object()) {
+        return false;
+    }
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_boolean() && it->get<bool>();
+}
+
+const Json* object(const Json& obj, const char* key) {
+    if (!obj.is_object()) {
+        return nullptr;
+    }
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_object() ? &*it : nullptr;
+}
+
+std::optional<LengthUnit> unitOf(const Json& entry) {
+    const std::string unit = text(entry, "unit");
+    if (unit == "millimeters") {
+        return LengthUnit::Millimeter;
+    }
+    if (unit == "inches") {
+        return LengthUnit::Inch;
+    }
+    return std::nullopt;
+}
+
+/// The id a "guid" gives (some are written in braces); a new one when it is not a UUID.
+Uuid idFrom(std::string guid) {
+    if (guid.size() >= 2 && guid.front() == '{' && guid.back() == '}') {
+        guid = guid.substr(1, guid.size() - 2);
+    }
+    const auto id = Uuid::parse(guid);
+    return id && !id->isNil() ? *id : Uuid::generate();
+}
+
+bool sameOutline(const Holder& a, const Holder& b) {
+    const auto& va = a.profile.vertices();
+    const auto& vb = b.profile.vertices();
+    return va.size() == vb.size() &&
+           std::equal(va.begin(), va.end(), vb.begin(),
+                      [](const geom2d::Vertex& p, const geom2d::Vertex& q) {
+                          return (p.p - q.p).norm() < kSame && std::abs(p.bulge - q.bulge) < kSame;
+                      });
+}
+
+/// A holder from its "segments": cones stacked from the face the tool comes out of up to the
+/// gauge line, each with a height and the diameters at its lower and upper end.
+std::optional<Holder> holderFrom(const Json& j) {
+    const auto unit = unitOf(j);
+    const auto segments = j.find("segments");
+    if (!unit || segments == j.end() || !segments->is_array() || segments->empty()) {
+        return std::nullopt;
+    }
+    std::vector<geom2d::Vertex> v;
+    const auto add = [&](double radius, double height) {
+        if (v.empty() || (v.back().p - Vec2(radius, height)).norm() > kSame) {
+            v.push_back({{radius, height}, 0.0});
+        }
+    };
+    double height = 0.0;
+    add(0.0, 0.0);
+    for (const Json& segment : *segments) {
+        const auto lower = number(segment, "lower-diameter");
+        const auto upper = number(segment, "upper-diameter");
+        const auto tall = number(segment, "height");
+        if (!lower || !upper || !tall || *lower < 0.0 || *upper < 0.0 || *tall < 0.0) {
+            return std::nullopt;
+        }
+        add(toMm(*lower, *unit) / 2.0, height);
+        height += toMm(*tall, *unit);
+        add(toMm(*upper, *unit) / 2.0, height);
+    }
+    add(0.0, height);
+    Holder h;
+    h.id = idFrom(text(j, "guid"));
+    h.kind = HolderKind::Milling;
+    h.name = text(j, "description");
+    h.vendor = text(j, "vendor");
+    h.partNumber = text(j, "product-id");
+    h.profile = geom2d::Polyline(std::move(v), false);
+    return h;
+}
+
+/// The id of `h` among `holders`, adding it when it is not there. The file repeats a holder with
+/// every tool that uses it: one of the same id and outline is the same holder. A holder with an
+/// id the list has and another outline is another holder, with an id of its own.
+Uuid intern(Holder h, std::vector<Holder>& holders) {
+    for (const Holder& have : holders) {
+        if (sameOutline(have, h) && (have.id == h.id || have.name == h.name)) {
+            return have.id;
+        }
+    }
+    if (std::any_of(holders.begin(), holders.end(),
+                    [&](const Holder& have) { return have.id == h.id; })) {
+        h.id = Uuid::generate();
+    }
+    holders.push_back(std::move(h));
+    return holders.back().id;
+}
+
+struct Reader {
+    std::vector<std::string>& notes;
+    int feedPerRevDrills = 0; ///< Drill presets whose feed the file gives per revolution.
+    int plungeFeedDrills = 0; ///< Drill presets whose feed the file gives as a plunge feed.
+
+    template <typename... Args>
+    void note(const std::string& name, fmt::format_string<Args...> format, Args&&... args) {
+        notes.push_back(
+            fmt::format("'{}': {}", name, fmt::format(format, std::forward<Args>(args)...)));
+    }
+
+    CuttingPreset preset(const Json& j, const Tool& tool) {
+        const LengthUnit unit = tool.unit;
+        const std::string label = fmt::format("{}' preset '{}", tool.name, text(j, "name"));
+        const double diameter = tool.mill.diameter;
+        const int flutes = tool.mill.flutes;
+        CuttingPreset p;
+        p.id = idFrom(text(j, "guid"));
+        p.name = text(j, "name");
+        p.rampAngle = 0.0;
+        p.coolant = Coolant::Off;
+
+        // The cutting speed is in m/min or ft/min, the spindle speed in rev/min.
+        const auto n = number(j, "n");
+        if (const auto vc = number(j, "v_c")) {
+            p.surfaceSpeed =
+                *vc * (unit == LengthUnit::Inch ? kMmPerFoot : 1000.0) / kSecondsPerMinute;
+            const double shown = p.spindleSpeed(diameter) * kSecondsPerMinute;
+            if (n && std::abs(shown - *n) > kRateTolerance * std::max(1.0, *n)) {
+                note(label,
+                     "the file's spindle speed ({:g} rpm) is not the one its cutting speed "
+                     "gives ({:g} rpm): the cutting speed was imported",
+                     *n, shown);
+            }
+        } else if (n) {
+            p.surfaceSpeed = *n * kPi * diameter / kSecondsPerMinute; // the same speed, as vc
+        }
+
+        // Feed per tooth. A drill's feed is given per revolution or as its plunge feed rate:
+        // the same feed, per tooth (ADR-0004: the feed rate shown is the one the file states).
+        const auto perMinute = [&](const char* key) -> std::optional<double> {
+            const auto value = number(j, key);
+            return value ? std::optional(toMm(*value, unit)) : std::nullopt; // [mm/min]
+        };
+        const double teethPerMinute = n ? *n * std::max(flutes, 0) : 0.0;
+        if (const auto fz = number(j, "f_z")) {
+            p.feedPerTooth = toMm(*fz, unit);
+            const auto vf = perMinute("v_f");
+            const double shown = p.feedRate(diameter, flutes) * kSecondsPerMinute;
+            if (vf && std::abs(shown - *vf) > kRateTolerance * std::max(1.0, *vf)) {
+                note(label,
+                     "the file's feed rate ({:g} mm/min) is not the one its feed per tooth "
+                     "gives ({:g} mm/min): the feed per tooth was imported",
+                     *vf, shown);
+            }
+        } else if (const auto vf = perMinute("v_f"); vf && teethPerMinute > 0.0) {
+            p.feedPerTooth = *vf / teethPerMinute;
+        } else if (tool.type == ToolType::Drill && flutes > 0) {
+            if (const auto fn = number(j, "f_n")) {
+                p.feedPerTooth = toMm(*fn, unit) / flutes;
+                ++feedPerRevDrills;
+            } else if (const auto plunge = perMinute("v_f_plunge");
+                       plunge && teethPerMinute > 0.0) {
+                p.feedPerTooth = *plunge / teethPerMinute;
+                ++plungeFeedDrills;
+            }
+        }
+
+        if (flag(j, "use-stepdown")) {
+            p.axialDepth = toMm(number(j, "stepdown").value_or(0.0), unit);
+        }
+        if (flag(j, "use-stepover")) {
+            p.radialDepth = toMm(number(j, "stepover").value_or(0.0), unit);
+        }
+        p.rampAngle = degToRad(number(j, "ramp-angle").value_or(0.0));
+        const auto feed = [&](const char* key) {
+            return feedPerMinToMmPerSec(number(j, key).value_or(0.0), unit);
+        };
+        p.plungeFeed = feed("v_f_plunge");
+        p.rampFeed = feed("v_f_ramp");
+        p.leadFeed = feed("v_f_leadIn");
+        if (const auto out = number(j, "v_f_leadOut");
+            out && std::abs(feedPerMinToMmPerSec(*out, unit) - p.leadFeed) > kSame) {
+            note(label,
+                 "its lead-out feed ({:g}) is not its lead-in feed ({:g}); leads have one "
+                 "feed here: the lead-in feed was imported",
+                 *out, number(j, "v_f_leadIn").value_or(0.0));
+        }
+
+        const std::string coolant = text(j, "tool-coolant");
+        if (coolant == "flood") {
+            p.coolant = Coolant::Flood;
+        } else if (coolant == "air") {
+            p.coolant = Coolant::Air;
+        } else if (coolant == "tool") {
+            p.coolant = Coolant::ThroughTool;
+        } else if (!coolant.empty()) {
+            note(label, "its coolant '{}' is not one this import knows: set to off", coolant);
+        }
+        return p;
+    }
+
+    /// The tool of one entry of the file; none (with a note) for a type OxCAM does not have.
+    std::optional<Tool> tool(const Json& j, LengthUnit unit) {
+        const std::string type = text(j, "type");
+        Tool t;
+        t.id = idFrom(text(j, "guid"));
+        t.name = text(j, "description");
+        t.unit = unit;
+        t.material = text(j, "BMC");
+        t.vendor = text(j, "vendor");
+        t.partNumber = text(j, "product-id");
+        t.productUrl = text(j, "product-link");
+        if (const Json* post = object(j, "post-process")) {
+            t.comment = text(*post, "comment");
+            t.number = std::max(0, static_cast<int>(number(*post, "number").value_or(0.0)));
+        } else {
+            t.number = 0;
+        }
+        const Json* geometry = object(j, "geometry");
+        if (!geometry) {
+            note(t.name, "the file gives it no geometry: left out");
+            return std::nullopt;
+        }
+        const Json& g = *geometry;
+        const auto length = [&](const char* key) {
+            return toMm(number(g, key).value_or(0.0), unit);
+        };
+        MillGeometry& m = t.mill;
+        m.diameter = length("DC");
+        m.fluteLength = length("LCF");
+        m.overallLength = length("OAL");
+        m.shankDiameter = length("SFDM");
+        m.flutes = static_cast<int>(number(g, "NOF").value_or(0.0));
+        t.stickout = length("LB"); // the length below the holder
+        const double cornerRadius = length("RE");
+        const double taper = number(g, "TA").value_or(0.0);  // from the axis [deg]
+        const double point = number(g, "SIG").value_or(0.0); // included [deg]
+        bool pitchAsked = false; // a note asks for the thread pitch already
+
+        if (type == "flat end mill") {
+            t.type = ToolType::FlatEndMill;
+        } else if (type == "ball end mill") {
+            t.type = ToolType::BallEndMill;
+        } else if (type == "bull nose end mill") {
+            t.type = cornerRadius > 0.0 ? ToolType::BullNoseEndMill : ToolType::FlatEndMill;
+            m.cornerRadius = cornerRadius;
+            if (cornerRadius <= 0.0) {
+                note(t.name, "a bull nose end mill with no corner radius: imported as a flat "
+                             "end mill");
+            }
+        } else if (type == "face mill") {
+            if (taper > 0.0) {
+                note(t.name, "a face mill whose edge leans {:g}° has no tool type here: left out",
+                     taper);
+                return std::nullopt;
+            }
+            t.type = cornerRadius > 0.0 ? ToolType::BullNoseEndMill : ToolType::FlatEndMill;
+            m.cornerRadius = cornerRadius;
+            note(t.name, "a face mill with a square shoulder: imported as a {}",
+                 cornerRadius > 0.0 ? "bull nose end mill" : "flat end mill");
+        } else if (type == "drill") {
+            t.type = ToolType::Drill;
+            m.tipAngle = degToRad(point);
+        } else if (type == "counter sink") {
+            t.type = ToolType::Chamfer;
+            m.tipAngle = degToRad(point);
+            m.tipDiameter = length("tip-diameter");
+            note(t.name, "a countersink: imported as a chamfer mill of its angle");
+        } else if (type == "chamfer mill") {
+            t.type = ToolType::Chamfer;
+            m.tipAngle = degToRad(2.0 * taper);
+            m.tipDiameter = length("tip-diameter");
+        } else if (type == "tap right hand") {
+            t.type = ToolType::Tap;
+            m.threadPitch = length("TP");
+        } else if (type == "thread mill") {
+            t.type = ToolType::ThreadMill;
+            m.threadPitch = length("TP");
+            if (m.threadPitch <= 0.0 && (number(g, "TPN") || number(g, "TPX"))) {
+                pitchAsked = true;
+                note(t.name,
+                     "the file gives the pitches it can cut ({} to {}), not one pitch: set its "
+                     "thread pitch",
+                     lengthText(length("TPN"), unit), lengthText(length("TPX"), unit));
+            }
+        } else if (type == "slot mill") {
+            t.type = ToolType::SlotCutter;
+        } else if (type == "lollipop mill") {
+            t.type = ToolType::Lollipop;
+        } else if (type == "probe") {
+            note(t.name, "the file gives a probe's ball but not its stylus: left out, make it "
+                         "here");
+            return std::nullopt;
+        } else {
+            note(t.name, "a '{}' has no tool type here: left out", type);
+            return std::nullopt;
+        }
+
+        // The neck: the file's shoulder, where it is narrower than the cutter.
+        const double shoulder = length("shoulder-diameter");
+        const double shoulderLength = length("shoulder-length");
+        if (t.type == ToolType::SlotCutter || t.type == ToolType::Lollipop) {
+            // These always have a neck here. Where the file's shoulder ends with the head, what
+            // is above the head is the shank: the same shape as a neck of the shank's diameter
+            // over the whole tool.
+            const double head = t.type == ToolType::Lollipop ? m.diameter : m.fluteLength;
+            m.neckDiameter = shoulder;
+            m.neckLength =
+                shoulderLength <= head + kSame && std::abs(shoulder - m.shankDiameter) < kSame
+                    ? m.overallLength
+                    : shoulderLength;
+        } else if (shoulder > 0.0 && shoulder < m.diameter - kSame &&
+                   shoulderLength > m.fluteLength + kSame) {
+            m.neckDiameter = shoulder;
+            m.neckLength = shoulderLength;
+        }
+
+        if (const Json* start = object(j, "start-values")) {
+            const auto presets = start->find("presets");
+            if (presets != start->end() && presets->is_array()) {
+                std::set<Uuid> ids;
+                for (const Json& pj : *presets) {
+                    if (!pj.is_object()) {
+                        continue;
+                    }
+                    CuttingPreset p = preset(pj, t);
+                    if (!ids.insert(p.id).second) {
+                        p.id = Uuid::generate();
+                        ids.insert(p.id);
+                    }
+                    t.presets.push_back(std::move(p));
+                }
+            }
+        }
+        for (const std::string& issue : t.validate()) {
+            if (!pitchAsked || issue.find("thread pitch") == std::string::npos) {
+                note(t.name, "{}", issue);
+            }
+        }
+        return t;
+    }
+};
+
+} // namespace
+
+ImportedTools importFusionTools(const Json& doc, std::string_view sourceName) {
+    const auto data = doc.is_object() ? doc.find("data") : doc.end();
+    if (!doc.is_object() || data == doc.end() || !data->is_array()) {
+        throw Error(ErrorCode::Parse,
+                    fmt::format("{}: not a tool library exported as JSON (it has no list of "
+                                "tools, \"data\")",
+                                sourceName));
+    }
+    ImportedTools out;
+    Reader reader{out.notes};
+    std::set<Uuid> ids;
+    try {
+        for (const Json& entry : *data) {
+            if (!entry.is_object()) {
+                continue;
+            }
+            const std::string name = text(entry, "description");
+            const auto unit = unitOf(entry);
+            if (!unit) {
+                reader.note(name, "its unit '{}' is not millimeters or inches: left out",
+                            text(entry, "unit"));
+                continue;
+            }
+            if (text(entry, "type") == "holder") {
+                if (auto holder = holderFrom(entry)) {
+                    intern(std::move(*holder), out.holders);
+                } else {
+                    reader.note(name, "the holder's outline could not be read: left out");
+                }
+                continue;
+            }
+            std::optional<Tool> tool = reader.tool(entry, *unit);
+            if (!tool) {
+                continue;
+            }
+            if (!ids.insert(tool->id).second) {
+                tool->id = Uuid::generate(); // the file has the id twice
+                ids.insert(tool->id);
+            }
+            if (const Json* in = object(entry, "holder")) {
+                if (auto holder = holderFrom(*in)) {
+                    tool->holderId = intern(std::move(*holder), out.holders);
+                } else {
+                    reader.note(name, "its holder's outline could not be read: imported without "
+                                      "a holder");
+                }
+            }
+            out.tools.push_back(std::move(*tool));
+        }
+    } catch (const Json::exception& e) {
+        throw Error(ErrorCode::Parse, fmt::format("{}: {}", sourceName, e.what()));
+    }
+    if (reader.feedPerRevDrills > 0) {
+        out.notes.push_back(fmt::format(
+            "{} drill preset(s) give the feed per revolution: imported as that feed per tooth "
+            "(divided by the flutes), the same feed rate",
+            reader.feedPerRevDrills));
+    }
+    if (reader.plungeFeedDrills > 0) {
+        out.notes.push_back(fmt::format(
+            "{} drill preset(s) give the feed as a plunge feed rate: imported as the feed per "
+            "tooth that gives that feed rate",
+            reader.plungeFeedDrills));
+    }
+    return out;
+}
+
+ImportedTools importFusionTools(const std::filesystem::path& path) {
+    const std::u8string u8 = path.filename().u8string();
+    const std::string name(u8.begin(), u8.end());
+    return importFusionTools(parseJson(readFileBytes(path), name), name);
+}
+
+ImportCounts addImported(ToolLibrary& library, ImportedTools imported, std::string_view folder) {
+    ImportCounts counts;
+    // Holders first: a tool's holder may get another id here.
+    for (Holder& holder : imported.holders) {
+        const Uuid was = holder.id;
+        const std::size_t before = library.holders.size();
+        const Uuid now = intern(std::move(holder), library.holders);
+        counts.holders += static_cast<int>(library.holders.size() - before);
+        if (now != was) {
+            for (Tool& tool : imported.tools) {
+                if (tool.holderId == was) {
+                    tool.holderId = now;
+                }
+            }
+        }
+    }
+    const std::string target = imported.tools.empty() ? std::string() : library.addFolder(folder);
+    for (Tool& tool : imported.tools) {
+        if (library.findTool(tool.id)) {
+            ++counts.present;
+            continue;
+        }
+        tool.folder = target;
+        library.tools.push_back(std::move(tool));
+        ++counts.tools;
+    }
+    return counts;
+}
+
+} // namespace ocam::tooling

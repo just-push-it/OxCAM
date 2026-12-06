@@ -11,6 +11,11 @@
     "units": { "enum": ["mm", "in"] },
     "id": { "$ref": "#/definitions/uuid" },
     "name": { "type": "string" },
+    "folders": {
+      "description": "The folders the tools are organized in, empty ones too: names joined by '/'.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
     "tools": { "type": "array", "items": { "$ref": "#/definitions/tool" } },
     "holders": { "type": "array", "items": { "$ref": "#/definitions/holder" } }
   },
@@ -26,9 +31,17 @@
       "required": ["id", "number", "type"],
       "properties": {
         "id": { "$ref": "#/definitions/uuid" },
-        "number": { "type": "integer", "minimum": 1 },
+        "number": {
+          "description": "The pocket / T number. 0 = none yet: a library's tools may have none, or share one; a project's tools each have their own, 1 or more.",
+          "type": "integer",
+          "minimum": 0
+        },
         "name": { "type": "string" },
         "comment": { "type": "string" },
+        "folder": {
+          "description": "The folder of the library the tool is in: names joined by '/'. Absent: the library's top level.",
+          "type": "string"
+        },
         "type": {
           "enum": [
             "flat_end_mill", "ball_end_mill", "bull_nose_end_mill", "chamfer_mill", "engraver",

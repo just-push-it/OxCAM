@@ -201,9 +201,14 @@ struct SolidBar {
 
 struct Tool {
     Uuid id = Uuid::generate();
-    int number = 1; ///< Pocket / T number.
+    /// Pocket / T number. 0 = none yet: a library's tools may have none, or share one, and get
+    /// theirs in the project that uses them (ToolLibrary::validate, DL-0110).
+    int number = 1;
     std::string name;
     std::string comment;
+    /// The folder of its library it is in: names joined by '/' ("Drills/Carbide"); empty = the
+    /// library's top level (ToolLibrary::folders).
+    std::string folder;
     ToolType type = ToolType::FlatEndMill;
     std::string material = "carbide";
     std::string coating;

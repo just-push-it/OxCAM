@@ -39,6 +39,9 @@
 //   --tool-diameter <min>:<max>     with --screenshot-tools: filter by diameter [mm], 0 = any
 //   --check-holder-editor <dir>     drive the tool library's holder widgets, check the library,
 //                                   save a screenshot of each step, then exit (HolderEditorCheck)
+//   --check-tool-folders <dir> [<json>...]  drive the tool library window's Import and folders,
+//                                   check the lists and the library, then exit (ToolFoldersCheck);
+//                                   with files, import those and save screenshots instead
 //   --screenshot-presets <png>      with --screenshot-tools: also save the cutting preset
 //                                   editor of the first tool
 //   --screenshot-holder-import <png> <step>  save the holder import dialog for <step>, then exit
@@ -225,6 +228,7 @@
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
 #include "StartHub.hpp"
+#include "ToolFoldersCheck.hpp"
 #include "ToolLibraries.hpp"
 #include "ToolLibrariesDialog.hpp"
 #include "ToolLibraryDialog.hpp"
@@ -3883,6 +3887,12 @@ int main(int argc, char** argv) {
         QStringLiteral("Drive the holder editor's widgets, check the result, then exit"),
         QStringLiteral("dir"));
     parser.addOption(checkHolderEditor);
+    const QCommandLineOption checkToolFolders(
+        QStringLiteral("check-tool-folders"),
+        QStringLiteral("Drive the tool library window's Import and folders, check the result, "
+                       "then exit. With files, import those and save screenshots instead."),
+        QStringLiteral("dir"));
+    parser.addOption(checkToolFolders);
     parser.addPositionalArgument(QStringLiteral("file"),
                                  QStringLiteral("Project (.ocam) or STEP file."));
     parser.process(app);
@@ -3908,6 +3918,9 @@ int main(int argc, char** argv) {
 
     if (parser.isSet(checkHolderEditor)) {
         return ocam::gui::checkHolderEditor(parser.value(checkHolderEditor));
+    }
+    if (parser.isSet(checkToolFolders)) {
+        return ocam::gui::checkToolFolders(parser.value(checkToolFolders), files);
     }
     if (parser.isSet(screenshotTools)) {
         if (files.isEmpty()) {

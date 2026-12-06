@@ -218,7 +218,6 @@ std::vector<std::string> Tool::validate() const {
         }
     };
 
-    require(number >= 1, fmt::format("tool number must be at least 1 (is {})", number));
     require(stickout >= 0.0, "stickout must not be negative");
     if (solid) {
         require(type == ToolType::TurningInsert || type == ToolType::GroovingInsert ||

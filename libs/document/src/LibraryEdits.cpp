@@ -113,8 +113,8 @@ Json toollibAdd(tooling::ToolLibrary& lib, const Json& args) {
     int number = lib.nextFreeNumber();
     if (args.contains("number")) {
         number = args.at("number").get<int>();
-        if (number < 1) {
-            refuse(command, "/number", "a tool number is 1 or more");
+        if (number < 0) {
+            refuse(command, "/number", "a tool number is 1 or more, or 0 for none yet");
         }
     }
     tooling::Tool tool =
@@ -136,6 +136,7 @@ Json toollibAdd(tooling::ToolLibrary& lib, const Json& args) {
         }
         tool = patchTool(tool, fields, command, "/fields");
     }
+    tool.folder = lib.addFolder(tool.folder); // a folder the library does not have yet is made
     lib.tools.push_back(tool);
     return toolJson(tool);
 }
@@ -148,6 +149,9 @@ Json toollibSet(tooling::ToolLibrary& lib, const Json& args) {
     if (args.contains("holder")) {
         if (args.contains("number")) {
             refuse(command, "/number", "a holder has no number");
+        }
+        if (args.contains("folders")) {
+            refuse(command, "/folders", "folders are the library's: give them without a holder");
         }
         const tooling::Holder& was = findHolder(lib, args.at("holder"), command);
         Json patch = args.value("fields", Json::object());
@@ -169,6 +173,10 @@ Json toollibSet(tooling::ToolLibrary& lib, const Json& args) {
         return holderJson(next);
     }
     if (args.contains("tool")) {
+        if (args.contains("folders")) {
+            refuse(command, "/folders",
+                   "folders are the library's: a tool's folder is fields.folder");
+        }
         const tooling::Tool& was = findTool(lib, args.at("tool"), command);
         Json patch = args.value("fields", Json::object());
         if (args.contains("name")) {
@@ -177,9 +185,10 @@ Json toollibSet(tooling::ToolLibrary& lib, const Json& args) {
         if (args.contains("number")) {
             patch["number"] = args.at("number");
         }
-        // A number another tool has is a problem of the library (validate), refused by
-        // runLibrary for agents and shown by the tool library window, as in a project.
-        const tooling::Tool next = patchTool(was, patch, command, "/fields");
+        // A library's tools may share a number, or have none (0): they get theirs in the project
+        // that uses them (DL-0110).
+        tooling::Tool next = patchTool(was, patch, command, "/fields");
+        next.folder = lib.addFolder(next.folder); // a folder the library does not have yet is made
         const Uuid id = was.id;
         for (tooling::Tool& t : lib.tools) {
             if (t.id == id) {
@@ -188,18 +197,26 @@ Json toollibSet(tooling::ToolLibrary& lib, const Json& args) {
         }
         return toolJson(next);
     }
-    // The library itself: its name.
+    // The library itself: its name and its folders.
     for (const char* other : {"number", "fields"}) {
         if (args.contains(other)) {
             refuse(command, fmt::format("/{}", other),
                    fmt::format("{} is of a tool or holder: give tool or holder", other));
         }
     }
-    if (!args.contains("name")) {
-        refuse(command, "", "give tool or holder, or the library's new name");
+    if (!args.contains("name") && !args.contains("folders")) {
+        refuse(command, "", "give tool or holder, or the library's new name or folders");
     }
-    lib.name = checkedName(args.at("name"), command, "/name");
-    return Json{{"name", lib.name}};
+    if (args.contains("name")) {
+        lib.name = checkedName(args.at("name"), command, "/name");
+    }
+    if (args.contains("folders")) {
+        // The list as given, and every folder a tool is in: a folder taken off the list while
+        // tools are in it stays.
+        lib.folders = args.at("folders").get<std::vector<std::string>>();
+        lib.normalizeFolders();
+    }
+    return Json{{"name", lib.name}, {"folders", lib.folders}};
 }
 
 Json toollibRemove(tooling::ToolLibrary& lib, const Json& args) {
