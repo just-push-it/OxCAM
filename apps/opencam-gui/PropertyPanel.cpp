@@ -3875,7 +3875,8 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                       "Never above a hole's top")});
     }
     const strategies::StrategyInfo* info = strategies::findStrategy(type);
-    const bool geometry = info && info->geometry != strategies::GeometryUse::None;
+    // 3D roughing and finishing select geometry only while their boundary is faces or contours.
+    const bool geometry = info && strategies::selectsGeometry(*info, op.parameters);
     int rowIndex = 0;
     for (Row row : rows) {
         const HeightSetting current = effective.*row.field;
