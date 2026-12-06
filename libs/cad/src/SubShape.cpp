@@ -14,6 +14,7 @@
 #include <BRepGProp.hxx>
 #include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
 #include <NCollection_IndexedDataMap.hxx>
@@ -22,6 +23,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Vertex.hxx>
@@ -226,6 +228,27 @@ int subShapeIndex(const Model& model, const TopoDS_Shape& subShape) {
         }
     }
     return 0;
+}
+
+TopoDS_Shape subShapesCompound(const Model& model,
+                               std::span<const std::pair<SubShapeType, int>> subShapes) {
+    ShapeIndexMap faces;
+    ShapeIndexMap edges;
+    TopExp::MapShapes(model.impl().shape, TopAbs_FACE, faces);
+    TopExp::MapShapes(model.impl().shape, TopAbs_EDGE, edges);
+    TopoDS_Compound compound;
+    BRep_Builder builder;
+    builder.MakeCompound(compound);
+    bool any = false;
+    for (const auto& [type, index] : subShapes) {
+        const ShapeIndexMap& map = type == SubShapeType::Face ? faces : edges;
+        if (type == SubShapeType::Vertex || index < 1 || index > map.Extent()) {
+            continue;
+        }
+        builder.Add(compound, map(index));
+        any = true;
+    }
+    return any ? TopoDS_Shape(compound) : TopoDS_Shape();
 }
 
 int subShapeCount(const Model& model, SubShapeType type) {
