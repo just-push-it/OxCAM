@@ -51,6 +51,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   operation's leads at both ends. A machining boundary still takes closed contours and faces
   only and says so when given an open one. Projects are saved as version 3; older projects
   open with each closed loop or face as one contour, as before
+- While picking an operation's geometry, a **pick bar** says what a click takes: Closed contour,
+  Open contour (edges clicked one after another, each joining the last; Enter or Finish ends it),
+  Single edge or Face, as the operation accepts. Each open contour is one row of the list, with
+  Flip and Reverse
 - 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
   tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
   a sketch, the part's silhouette or the part's bounding box, machined inside or outside, with

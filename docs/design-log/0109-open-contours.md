@@ -1,9 +1,9 @@
 # DL-0109: Open contours
 
-- **Status:** implemented (document and strategies; the pick bar follows in the GUI)
+- **Status:** implemented
 - **Module:** libs/document (`ShapeRef::contour`, `ShapeRef::reverse`, `GeometrySide::Left` and
   `Right`, `contourChain`, `automaticContourSide`, project file version 3), libs/strategies
-  (`OpenContour`, `openContour`, `chamferOpen`)
+  (`OpenContour`, `openContour`, `chamferOpen`), apps/opencam-gui (`PropertyPanel` pick bar)
 - **Patent gate:** low. Cutting beside an open chain of edges, on one side of it, with leads at
   its ends, is common CAM practice; nothing here follows a particular product's design.
 - **Author(s):** OxCAM contributors
@@ -65,6 +65,19 @@ one".
 
 **Rotary contours** group a wrapped selection by contour number too, so separate runs on the
 cylinder stay separate.
+
+**Picking: the pick bar.** While an operation's geometry is being picked, a bar under its list
+says what a click takes, as the operation accepts: **Closed contour** (an edge's whole outline,
+or a face), **Open contour**, **Single edge** (that edge alone, an open contour of its own) and
+**Face**. A machining boundary offers Closed contour and Face only. With Open contour, edges
+clicked one after another make one contour: each must join an end of the last (a click that does
+not is refused, with the reason in the status bar), a click on an end takes it off again, and
+Enter or **Finish** makes it one item of the list (Done finishes it too; Esc drops it). An edge
+that closes the chain finishes it as a closed contour. The edges being picked are drawn in the
+geometry's colour. A click on an edge already in the list takes its whole item out, in every
+mode. The list shows each numbered contour as one row, "Open contour n" with **Flip** and
+**Reverse**; on a machining boundary an open one is shown in red with the reason.
+"Extend to tangent edges" is left for later.
 
 **Project file version 3.** A geometry entry may carry `"contour": n` (n ≥ 1), `"reverse": true`
 and the sides `"left"` and `"right"`. Version 2 files open unchanged: their edges have no

@@ -153,17 +153,43 @@ bool holds(const std::vector<document::ShapeRef>& list, const document::ShapeRef
 }
 
 /// One click on an item of an operation's geometry: takes it out of `geometry` when any of its
-/// faces or edges is there, else adds it. True when it was added.
+/// faces or edges is there (with the rest of a contour it is numbered in), else adds it. True
+/// when it was added.
 bool toggleItem(std::vector<document::ShapeRef>& geometry,
                 const std::vector<document::ShapeRef>& item) {
-    const bool there = std::any_of(item.begin(), item.end(),
-                                   [&](const document::ShapeRef& r) { return holds(geometry, r); });
+    std::vector<int> contours; // the numbered contours of the edges clicked
+    bool there = false;
+    for (const document::ShapeRef& r : item) {
+        for (const document::ShapeRef& g : geometry) {
+            if (g.sameShape(r)) {
+                there = true;
+                if (g.contour > 0) {
+                    contours.push_back(g.contour);
+                }
+            }
+        }
+    }
     if (there) {
-        std::erase_if(geometry, [&](const document::ShapeRef& r) { return holds(item, r); });
+        std::erase_if(geometry, [&](const document::ShapeRef& r) {
+            return holds(item, r) || (r.contour > 0 && std::find(contours.begin(), contours.end(),
+                                                                 r.contour) != contours.end());
+        });
         return false;
     }
     geometry.insert(geometry.end(), item.begin(), item.end());
     return true;
+}
+
+/// How near edge ends must be to join into a contour, as generating chains them (mm).
+constexpr double kChainTolerance = 1e-3;
+
+/// A number for a new contour in `geometry` (ShapeRef::contour): one past the highest.
+int nextContour(const std::vector<document::ShapeRef>& geometry) {
+    int highest = 0;
+    for (const document::ShapeRef& r : geometry) {
+        highest = std::max(highest, r.contour);
+    }
+    return highest + 1;
 }
 
 using document::Project;
@@ -380,6 +406,7 @@ bool PropertyPanel::applyWcsPick(const ViewPick& pick) {
 void PropertyPanel::cancelPick() {
     stopWcsPick();
     stopAlignPick();
+    setOpenChain({}); // Esc drops an open contour being picked
     stopGeometryPick();
     emit vertexPickingRequested(false);
     if (pending_) {
@@ -431,10 +458,29 @@ void PropertyPanel::viewSelectionChanged(bool individual) {
         }
         std::erase_if(clicked,
                       [&](const document::ShapeRef& r) { return !accepts(*op, *owner, r); });
+        const std::vector<PickMode> modes = pickModes(*op);
+        const PickMode mode = modes.empty() ? PickMode::ClosedContour : pickMode_;
+        if (mode == PickMode::OpenContour) {
+            if (!clicked.empty()) {
+                openContourClick(*op, *owner, clicked.front()); // one click, one edge
+            }
+            return;
+        }
         std::vector<document::ShapeRef> geometry = op->geometry;
         std::vector<document::ShapeRef> added;
         for (const document::ShapeRef& r : clicked) {
-            const std::vector<document::ShapeRef> item = clickedItem(*op, *owner, r, individual);
+            if ((mode == PickMode::Face && r.type != cad::SubShapeType::Face) ||
+                (mode == PickMode::SingleEdge && r.type != cad::SubShapeType::Edge)) {
+                continue; // not what the pick bar takes
+            }
+            std::vector<document::ShapeRef> item;
+            if (mode == PickMode::SingleEdge) {
+                document::ShapeRef edge = r; // an open contour of its own (DL-0109)
+                edge.contour = nextContour(geometry);
+                item = {edge};
+            } else {
+                item = clickedItem(*op, *owner, r, individual);
+            }
             if (toggleItem(geometry, item)) {
                 added.insert(added.end(), item.begin(), item.end());
             }
@@ -804,6 +850,8 @@ void PropertyPanel::showSelection(const Selection& selection) {
     }
     if (geometryPick_ &&
         !(selection.kind == Selection::Kind::Operation && selection.id == *geometryPick_)) {
+        openChain_.clear();
+        emit openContourPicking(false);
         geometryPick_.reset();
         emit geometryPickingRequested(false);
         emit pickPrompt(QString());
@@ -2971,6 +3019,7 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     // Edges that make up a whole outline are one row ("Contour"); each row keeps the
     // indices of its geometry items.
     std::vector<bool> grouped(op.geometry.size(), false);
+    const Setup frame = document::operationSetup(setup, op); // the operation's WCS
     int contours = 0;
     int faces = 0;
     int singleEdges = 0;
@@ -2981,14 +3030,32 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         }
         QVariantList rows{static_cast<int>(k)};
         QString text;
-        if (ref.type == cad::SubShapeType::Edge && edges) {
+        bool open = false; // an open contour (DL-0109)
+        std::vector<document::ShapeRef> contourEdges;
+        if (ref.type == cad::SubShapeType::Edge && ref.contour > 0) {
+            // The edges numbered as one contour are one row, open or closed.
+            rows.clear();
+            for (std::size_t j = 0; j < op.geometry.size(); ++j) {
+                const auto& other = op.geometry[j];
+                if (other.type == cad::SubShapeType::Edge && other.contour == ref.contour) {
+                    rows.push_back(static_cast<int>(j));
+                    contourEdges.push_back(other);
+                    grouped[j] = true;
+                }
+            }
+            const auto chain = document::contourChain(*doc_, frame, contourEdges, kChainTolerance);
+            open = chain && !chain->path.isClosed();
+            text = !chain ? tr("Contour %1 (its edges do not join up)").arg(++contours)
+                   : open ? tr("Open contour %1").arg(++contours)
+                          : tr("Contour %1").arg(++contours);
+        } else if (ref.type == cad::SubShapeType::Edge && edges) {
             const std::vector<int> outline = outlineOf(ref.modelId, ref.index);
             std::vector<int> members;
             for (const int index : outline) {
                 for (std::size_t j = 0; j < op.geometry.size(); ++j) {
                     const auto& other = op.geometry[j];
-                    if (other.type == cad::SubShapeType::Edge && other.modelId == ref.modelId &&
-                        other.index == index) {
+                    if (other.type == cad::SubShapeType::Edge && other.contour == 0 &&
+                        other.modelId == ref.modelId && other.index == index) {
                         members.push_back(static_cast<int>(j));
                     }
                 }
@@ -3010,6 +3077,13 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         }
         auto* item = new QListWidgetItem(flips ? QString() : text, list);
         item->setData(Qt::UserRole, rows);
+        if (open && use == GeometryUse::Contours) {
+            // A boundary encloses an area: generating refuses this one (DL-0109).
+            item->setText(tr("%1: open, not a boundary").arg(text));
+            item->setForeground(QColor(200, 40, 40));
+            item->setToolTip(tr("An open contour does not enclose an area: the machining "
+                                "boundary takes closed contours and faces. Remove it"));
+        }
         if (!flips) {
             continue;
         }
@@ -3023,24 +3097,32 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         name->setProperty("singleLine", true); // one line per row (see compactPage)
         layout->addWidget(name, 1);
         // Each outline runs on the side it opens to (away from the part); Flip runs it on the
-        // other side.
+        // other side. An open contour runs on its left or right, the side away from the part
+        // unless flipped.
         const document::GeometrySide natural = [&] {
-            const auto automatic =
-                document::automaticSide(*doc_, document::operationSetup(setup, op), ref);
+            if (open) {
+                return document::automaticContourSide(*doc_, frame, contourEdges);
+            }
+            const auto automatic = document::automaticSide(*doc_, frame, ref);
             return automatic == document::GeometrySide::Default ? document::GeometrySide::Outside
                                                                 : automatic;
         }();
         auto* side = new QCheckBox(tr("Flip"));
+        side->setObjectName(QStringLiteral("geometryFlip"));
         side->setChecked(ref.side != document::GeometrySide::Default && ref.side != natural);
-        side->setToolTip(tr("Run on the other side of this outline (normally the side it opens "
-                            "to, away from the part)"));
+        side->setToolTip(open ? tr("Run on the other side of this open contour (normally the "
+                                   "side away from the part)")
+                              : tr("Run on the other side of this outline (normally the side it "
+                                   "opens to, away from the part)"));
         std::vector<int> members;
         for (const QVariant& r : rows) {
             members.push_back(r.toInt());
         }
-        const document::GeometrySide flipped = natural == document::GeometrySide::Outside
-                                                   ? document::GeometrySide::Inside
-                                                   : document::GeometrySide::Outside;
+        const document::GeometrySide flipped =
+            open ? (natural == document::GeometrySide::Left ? document::GeometrySide::Right
+                                                            : document::GeometrySide::Left)
+            : natural == document::GeometrySide::Outside ? document::GeometrySide::Inside
+                                                         : document::GeometrySide::Outside;
         connect(side, &QCheckBox::toggled, this, [this, id, members, flipped](bool on) {
             commit(on ? "Flip outline" : "Unflip outline", [&](Project& pr) {
                 if (document::Operation* o = pr.findOperation(id)) {
@@ -3054,6 +3136,25 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             });
         });
         layout->addWidget(side);
+        if (open) {
+            // From its other end, on the same side.
+            auto* reverse = new QCheckBox(tr("Reverse"));
+            reverse->setObjectName(QStringLiteral("geometryReverse"));
+            reverse->setChecked(ref.reverse);
+            reverse->setToolTip(tr("Run this open contour from its other end"));
+            connect(reverse, &QCheckBox::toggled, this, [this, id, members](bool on) {
+                commit(on ? "Reverse open contour" : "Unreverse open contour", [&](Project& pr) {
+                    if (document::Operation* o = pr.findOperation(id)) {
+                        for (const int m : members) {
+                            if (m < static_cast<int>(o->geometry.size())) {
+                                o->geometry[static_cast<std::size_t>(m)].reverse = on;
+                            }
+                        }
+                    }
+                });
+            });
+            layout->addWidget(reverse);
+        }
         item->setSizeHint(QSize(0, row->sizeHint().height()));
         list->setItemWidget(item, row);
     }
@@ -3171,10 +3272,33 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             emit highlightShapes({});
         }
         std::erase_if(already, [&](const document::ShapeRef& r) { return !accepts(op, setup, r); });
+        const std::vector<PickMode> modes = pickModes(op);
+        if (!modes.empty() && std::find(modes.begin(), modes.end(), pickMode_) == modes.end()) {
+            pickMode_ = modes.front();
+        }
+        const PickMode mode = modes.empty() ? PickMode::ClosedContour : pickMode_;
         std::vector<document::ShapeRef> geometry = op.geometry;
         std::vector<document::ShapeRef> added;
+        std::vector<document::ShapeRef> chain; // Open contour: the edges selected start it
         for (const document::ShapeRef& r : already) {
-            for (const document::ShapeRef& e : clickedItem(op, setup, r, false)) {
+            if ((mode == PickMode::Face && r.type != cad::SubShapeType::Face) ||
+                (mode != PickMode::Face && mode != PickMode::ClosedContour &&
+                 r.type != cad::SubShapeType::Edge)) {
+                continue; // not what the pick bar takes
+            }
+            if (mode == PickMode::OpenContour) {
+                if (!holds(geometry, r)) {
+                    chain.push_back(r);
+                }
+                continue;
+            }
+            std::vector<document::ShapeRef> item = clickedItem(op, setup, r, false);
+            if (mode == PickMode::SingleEdge) {
+                document::ShapeRef edge = r;
+                edge.contour = nextContour(geometry);
+                item = {edge};
+            }
+            for (const document::ShapeRef& e : item) {
                 if (!holds(geometry, e)) {
                     geometry.push_back(e);
                     added.push_back(e);
@@ -3195,7 +3319,16 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             });
         }
         emit geometryPickingRequested(true);
-        emit pickPrompt(tr("Click to add or remove geometry; Done or Esc finishes"));
+        emit pickPrompt(modes.empty() ? tr("Click to add or remove geometry; Done or Esc finishes")
+                                      : pickPromptFor(mode));
+        if (!chain.empty()) {
+            if (const Setup* owner = nullptr;
+                const document::Operation* now = doc_->project().findOperation(id, &owner)) {
+                for (const document::ShapeRef& r : chain) {
+                    openContourClick(*now, *owner, r);
+                }
+            }
+        }
         refreshLater();
     });
     connect(remove, &QPushButton::clicked, this, [list, edit] {
@@ -3223,6 +3356,70 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     buttons->addWidget(remove);
     buttons->addWidget(clear);
     form->addRow(QString(), buttons);
+    // While picking: what a click takes (#112).
+    if (const std::vector<PickMode> modes = pickModes(op); picking && !modes.empty()) {
+        if (std::find(modes.begin(), modes.end(), pickMode_) == modes.end()) {
+            pickMode_ = modes.front();
+        }
+        auto* bar = new QGridLayout; // two to a row: the dock is narrow
+        int place = 0;
+        auto* group = new QButtonGroup(list);
+        for (const PickMode mode : modes) {
+            auto* b = new QToolButton;
+            b->setCheckable(true);
+            b->setChecked(mode == pickMode_);
+            b->setAutoRaise(false);
+            b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            switch (mode) {
+            case PickMode::ClosedContour:
+                b->setText(tr("Closed contour"));
+                b->setObjectName(QStringLiteral("geometryPickClosed"));
+                b->setToolTip(tr("A click on an edge takes its whole outline"));
+                break;
+            case PickMode::OpenContour:
+                b->setText(tr("Open contour"));
+                b->setObjectName(QStringLiteral("geometryPickOpen"));
+                b->setToolTip(tr("Click edges one after another, each joining an end of the "
+                                 "last; Enter or Finish makes them one contour"));
+                break;
+            case PickMode::SingleEdge:
+                b->setText(tr("Single edge"));
+                b->setObjectName(QStringLiteral("geometryPickEdge"));
+                b->setToolTip(tr("A click on an edge takes that edge alone, as an open contour"));
+                break;
+            case PickMode::Face:
+                b->setText(tr("Face"));
+                b->setObjectName(QStringLiteral("geometryPickFace"));
+                b->setToolTip(tr("A click on a face takes its outline"));
+                break;
+            }
+            group->addButton(b);
+            bar->addWidget(b, place / 2, place % 2);
+            ++place;
+            connect(b, &QToolButton::clicked, this, [this, mode] {
+                if (pickMode_ == mode) {
+                    return;
+                }
+                finishOpenContour();
+                pickMode_ = mode;
+                emit geometryPickingRequested(true); // the outline hover follows the mode
+                emit pickPrompt(pickPromptFor(mode));
+                refreshLater();
+            });
+        }
+        if (std::find(modes.begin(), modes.end(), PickMode::OpenContour) != modes.end()) {
+            auto* finish =
+                new QPushButton(openChain_.empty() ? tr("Finish")
+                                                   : tr("Finish (%n edge(s))", "",
+                                                        static_cast<int>(openChain_.size())));
+            finish->setObjectName(QStringLiteral("geometryFinishContour"));
+            finish->setEnabled(pickMode_ == PickMode::OpenContour && !openChain_.empty());
+            finish->setToolTip(tr("Make the edges clicked one open contour (Enter)"));
+            connect(finish, &QPushButton::clicked, this, [this] { finishOpenContour(); });
+            bar->addWidget(finish, (place + 1) / 2, 0, 1, 2);
+        }
+        form->addRow(tr("Pick"), bar);
+    }
     if (use == GeometryUse::Holes) {
         // How picking works, not part of the operation: the holes they add are listed, each to
         // keep or remove.
@@ -3370,7 +3567,8 @@ bool PropertyPanel::pickingOutlines() const {
         return false;
     }
     const document::Operation* op = doc_->project().findOperation(*geometryPick_);
-    return op && takesEdges(*op);
+    return op && takesEdges(*op) &&
+           (pickModes(*op).empty() || pickMode_ == PickMode::ClosedContour);
 }
 
 std::vector<int> PropertyPanel::outlineOf(const Uuid& model, int edgeIndex) const {
@@ -3421,13 +3619,148 @@ void PropertyPanel::showGeometryMarks() {
         const strategies::StrategyInfo* info = op ? strategies::findStrategy(op->type) : nullptr;
         if (info && strategies::selectsGeometry(*info, op->parameters)) {
             marks = op->geometry;
+            if (geometryPick_ == op->id) {
+                marks.insert(marks.end(), openChain_.begin(), openChain_.end());
+            }
         }
     }
     emit markShapes(marks);
 }
 
+std::vector<PropertyPanel::PickMode> PropertyPanel::pickModes(const document::Operation& op) {
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    if (!info) {
+        return {};
+    }
+    switch (strategies::geometryUseOf(*info, op.parameters)) {
+    case strategies::GeometryUse::FacesOrEdges: // 2D and rotary contours
+        return {PickMode::ClosedContour, PickMode::OpenContour, PickMode::SingleEdge,
+                PickMode::Face};
+    case strategies::GeometryUse::Edges: // chamfers
+        return {PickMode::ClosedContour, PickMode::OpenContour, PickMode::SingleEdge};
+    case strategies::GeometryUse::Contours: // a machining boundary encloses an area
+        return {PickMode::ClosedContour, PickMode::Face};
+    default:
+        return {};
+    }
+}
+
+QString PropertyPanel::pickPromptFor(PickMode mode) const {
+    switch (mode) {
+    case PickMode::ClosedContour:
+        return tr("Click an edge to add or remove its whole outline, or a face; Done or Esc "
+                  "finishes");
+    case PickMode::OpenContour:
+        return openChain_.empty()
+                   ? tr("Click the edges of an open contour one after another; Enter or Finish "
+                        "ends it, Esc drops it")
+                   : tr("Open contour: %n edge(s). Click the next edge at one of its ends (an "
+                        "end again takes it off); Enter or Finish ends it, Esc drops it",
+                        "", static_cast<int>(openChain_.size()));
+    case PickMode::SingleEdge:
+        return tr("Click edges to add or remove them, each on its own; Done or Esc finishes");
+    case PickMode::Face:
+        return tr("Click faces to add or remove them; Done or Esc finishes");
+    }
+    return {};
+}
+
+void PropertyPanel::setOpenChain(std::vector<document::ShapeRef> chain) {
+    const bool was = !openChain_.empty();
+    openChain_ = std::move(chain);
+    if (was || !openChain_.empty()) {
+        emit openContourPicking(!openChain_.empty());
+        showGeometryMarks();
+        refreshLater(); // the Finish button
+    }
+}
+
+void PropertyPanel::openContourClick(const document::Operation& op, const Setup& setup,
+                                     const document::ShapeRef& ref) {
+    if (ref.type != cad::SubShapeType::Edge) {
+        emit pickPrompt(tr("An open contour is made of edges: click an edge"));
+        return;
+    }
+    // An end clicked again: taken off.
+    if (!openChain_.empty() &&
+        (openChain_.back().sameShape(ref) || openChain_.front().sameShape(ref))) {
+        std::vector<document::ShapeRef> chain = openChain_;
+        std::erase_if(chain, [&](const document::ShapeRef& r) { return r.sameShape(ref); });
+        setOpenChain(std::move(chain));
+        emit pickPrompt(pickPromptFor(PickMode::OpenContour));
+        return;
+    }
+    if (holds(openChain_, ref)) {
+        emit pickPrompt(tr("Only an end of the open contour can be taken off: click its first "
+                           "or last edge"));
+        return;
+    }
+    // An edge of the list: its item is taken out, as in the other modes.
+    if (holds(op.geometry, ref)) {
+        std::vector<document::ShapeRef> geometry = op.geometry;
+        toggleItem(geometry, {ref});
+        const Uuid id = op.id;
+        commit("Pick operation geometry", [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                o->geometry = geometry;
+            }
+        });
+        return;
+    }
+    std::vector<document::ShapeRef> chain = openChain_;
+    chain.push_back(ref);
+    const bool sameModel = chain.front().modelId == ref.modelId;
+    const auto joined = sameModel
+                            ? document::contourChain(*doc_, document::operationSetup(setup, op),
+                                                     chain, kChainTolerance)
+                            : std::nullopt;
+    if (!joined) {
+        emit pickPrompt(openChain_.empty()
+                            ? tr("That edge cannot make a contour (it runs along the tool axis): "
+                                 "click another")
+                            : tr("That edge does not join an end of the open contour: click one "
+                                 "that does, or Finish (Enter)"));
+        return;
+    }
+    setOpenChain(std::move(chain));
+    if (joined->path.isClosed()) {
+        finishOpenContour(); // it closed: one closed contour
+        return;
+    }
+    emit pickPrompt(pickPromptFor(PickMode::OpenContour));
+}
+
+void PropertyPanel::finishOpenContour() {
+    if (openChain_.empty()) {
+        return;
+    }
+    std::vector<document::ShapeRef> chain = std::move(openChain_);
+    setOpenChain({});
+    if (!geometryPick_ || !doc_) {
+        return;
+    }
+    const Uuid id = *geometryPick_;
+    commit("Add open contour", [&](Project& pr) {
+        if (document::Operation* o = pr.findOperation(id)) {
+            const int number = nextContour(o->geometry);
+            for (document::ShapeRef r : chain) {
+                if (!holds(o->geometry, r)) {
+                    r.contour = number;
+                    r.side = document::GeometrySide::Default;
+                    r.reverse = false;
+                    o->geometry.push_back(r);
+                }
+            }
+        }
+    });
+    if (pickMode_ == PickMode::OpenContour && geometryPick_) {
+        emit pickPrompt(pickPromptFor(PickMode::OpenContour));
+    }
+}
+
 void PropertyPanel::stopGeometryPick() {
     if (geometryPick_) {
+        finishOpenContour(); // Done ends an open contour being picked
         geometryPick_.reset();
         emit geometryPickingRequested(false);
         emit pickPrompt(QString());
