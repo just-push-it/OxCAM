@@ -14,13 +14,18 @@
 #include <AIS_Point.hxx>
 #include <AIS_TextLabel.hxx>
 #include <AIS_Trihedron.hxx>
+#include <BRep_Builder.hxx>
 #include <Geom_Axis2Placement.hxx>
 #include <Geom_CartesianPoint.hxx>
 #include <Graphic3d_TransformPers.hxx>
+#include <NCollection_IndexedMap.hxx>
 #include <Prs3d_Drawer.hxx>
 #include <Prs3d_LineAspect.hxx>
 #include <Prs3d_PointAspect.hxx>
 #include <Prs3d_ShadingAspect.hxx>
+#include <TopExp.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Compound.hxx>
 #include <V3d_AmbientLight.hxx>
 #include <V3d_DirectionalLight.hxx>
 #include <algorithm>
@@ -150,6 +155,9 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
                                    false);
             }
         }
+    }
+    if (!marked_.empty() || !markPrs_.empty()) {
+        showMarks(); // on the models as they are now
     }
     return wasEmpty && !shown_.empty();
 }
@@ -437,15 +445,98 @@ void Scene::setSimulation(const std::optional<SimulationScene>& scene) {
     setMachine(scene ? scene->machine : std::nullopt);
 }
 
+Transform3 Scene::modelInView(const Uuid& id, const ShownModel& shown) const {
+    const auto move = modelMoves_.find(id);
+    const Transform3 at = viewFromProject_ * shown.placement;
+    return move == modelMoves_.end() ? at : move->second * at;
+}
+
 void Scene::placeModels() {
     for (auto& [id, shown] : shown_) {
         if (shown.ais) {
-            const auto move = modelMoves_.find(id);
-            const Transform3 at = viewFromProject_ * shown.placement;
-            context_->SetLocation(
-                shown.ais,
-                TopLoc_Location(toTrsf(move == modelMoves_.end() ? at : move->second * at)));
+            context_->SetLocation(shown.ais, TopLoc_Location(toTrsf(modelInView(id, shown))));
         }
+        if (const auto mark = markPrs_.find(id); mark != markPrs_.end()) {
+            context_->SetLocation(mark->second.first,
+                                  TopLoc_Location(toTrsf(modelInView(id, shown))));
+        }
+    }
+}
+
+void Scene::setMarkedShapes(const std::vector<MarkedShape>& shapes) {
+    if (shapes == marked_) {
+        return;
+    }
+    marked_ = shapes;
+    showMarks();
+}
+
+std::size_t Scene::markedShapesShown() const {
+    std::size_t n = 0;
+    for (const auto& [id, mark] : markPrs_) {
+        n += mark.second;
+    }
+    return n;
+}
+
+void Scene::showMarks() {
+    for (auto& [id, mark] : markPrs_) {
+        context_->Remove(mark.first, false);
+    }
+    markPrs_.clear();
+    if (simActive_) {
+        return; // the simulated stock shows what is cut
+    }
+    std::map<Uuid, std::vector<const MarkedShape*>> byModel;
+    for (const MarkedShape& m : marked_) {
+        byModel[m.model].push_back(&m);
+    }
+    const Quantity_Color colour = quantity(colors_.geometry);
+    for (const auto& [id, marks] : byModel) {
+        const auto it = shown_.find(id);
+        if (it == shown_.end() || !context_->IsDisplayed(it->second.ais)) {
+            continue;
+        }
+        const TopoDS_Shape& whole = cad::occtShape(it->second.model);
+        NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
+        NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
+        TopExp::MapShapes(whole, TopAbs_FACE, faces);
+        TopExp::MapShapes(whole, TopAbs_EDGE, edges);
+        TopoDS_Compound compound;
+        BRep_Builder builder;
+        builder.MakeCompound(compound);
+        std::size_t count = 0;
+        for (const MarkedShape* m : marks) {
+            const auto& map = m->type == cad::SubShapeType::Face ? faces : edges;
+            if (m->type == cad::SubShapeType::Vertex || m->index < 1 || m->index > map.Extent()) {
+                continue;
+            }
+            builder.Add(compound, map(m->index));
+            ++count;
+        }
+        if (count == 0) {
+            continue;
+        }
+        occ::handle<AIS_Shape> prs = new AIS_Shape(compound);
+        const occ::handle<Prs3d_Drawer>& drawer = prs->Attributes();
+        occ::handle<Prs3d_ShadingAspect> shading = new Prs3d_ShadingAspect();
+        shading->SetColor(colour);
+        // Unlit, as the selection: the same colour whichever way a face points.
+        shading->Aspect()->SetShadingModel(Graphic3d_TypeOfShadingModel_Unlit);
+        drawer->SetShadingAspect(shading);
+        for (const auto& line : {drawer->WireAspect(), drawer->FreeBoundaryAspect(),
+                                 drawer->UnFreeBoundaryAspect(), drawer->LineAspect()}) {
+            if (line) {
+                line->SetColor(colour);
+                line->SetWidth(3.0);
+            }
+        }
+        drawer->SetFaceBoundaryDraw(false);
+        prs->SetZLayer(Graphic3d_ZLayerId_Top); // over the model, as the selection is
+        context_->Display(prs, AIS_Shaded, -1, false);
+        context_->Deactivate(prs);
+        context_->SetLocation(prs, TopLoc_Location(toTrsf(modelInView(id, it->second))));
+        markPrs_.emplace(id, std::make_pair(prs, count));
     }
 }
 
@@ -687,6 +778,10 @@ Transform3 Scene::handleMove() const {
 }
 
 void Scene::applyModelVisibility() {
+    if (marksHidden_ != simActive_) {
+        marksHidden_ = simActive_;
+        showMarks(); // none while simulating
+    }
     // The scene's Part box decides whether the part shows. Over an opaque stock the part would be
     // hidden inside it, so it is drawn see-through on top of the stock instead.
     const bool hideModels = simActive_ && !sceneShowsModels_;
@@ -776,6 +871,9 @@ void Scene::setColors(const Colors& colors) {
     colors_ = colors;
     applyHighlightColours();
     applyModelColor();
+    if (!marked_.empty()) {
+        showMarks();
+    }
     for (auto& [id, shown] : shown_) {
         if (shown.stock) {
             context_->SetColor(shown.ais, quantity(colors_.stockBox), false);

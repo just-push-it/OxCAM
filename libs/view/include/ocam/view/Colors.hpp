@@ -30,6 +30,8 @@ struct Colors {
     std::uint32_t probe = 0x00D2D2; ///< A spindle probe's moves.
     std::uint32_t selected = 0xFF7300;
     std::uint32_t hover = 0x59CCFF;
+    /// The faces and edges an operation holds (its geometry list), apart from the selection.
+    std::uint32_t geometry = 0x2BC46A;
     std::uint32_t backgroundTop = 0x4D5461;
     std::uint32_t backgroundBottom = 0x14171C;
 

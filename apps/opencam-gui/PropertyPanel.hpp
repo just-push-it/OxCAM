@@ -96,10 +96,14 @@ public:
 signals:
     /// A prompt while an action waits for a pick in the view; empty when it no longer waits.
     void pickPrompt(const QString& prompt);
-    /// Show these faces and edges selected in the view.
+    /// Show these faces and edges selected in the view (none: nothing selected).
     void highlightShapes(const std::vector<document::ShapeRef>& shapes);
-    /// Clicks in the view toggle faces and edges (while picking an operation's geometry).
-    void toggleSelectionRequested(bool on);
+    /// Show these faces and edges in the view as what the operation shown holds (its geometry
+    /// list), in their own colour, apart from the selection.
+    void markShapes(const std::vector<document::ShapeRef>& shapes);
+    /// Picking an operation's geometry starts or stops: each click in the view adds an item to
+    /// its list or takes one out.
+    void geometryPickingRequested(bool on);
     /// Vertices can be picked in the view (while picking a start point).
     void vertexPickingRequested(bool on);
     /// The setup's workholding parts can be picked in the view (while picking a WCS axis or
@@ -304,8 +308,17 @@ private:
         std::function<void(const document::ShapeRef&)> apply;
     };
     std::optional<PendingPick> pending_;
-    /// The operation whose geometry follows the view's selection while picking.
+    /// The operation whose geometry is being picked: each click in the view adds an item to its
+    /// list or takes one out, and leaves nothing selected.
     std::optional<Uuid> geometryPick_;
+    /// Shows the geometry of the operation shown in the view (markShapes); none for anything else.
+    void showGeometryMarks();
+    /// What one click on `ref` takes for `op`: a contour's or chamfer's edge its whole outline
+    /// across the tool axis (unless `individual`, Shift), anything else itself.
+    std::vector<document::ShapeRef> clickedItem(const document::Operation& op,
+                                                const document::Setup& setup,
+                                                const document::ShapeRef& ref,
+                                                bool individual) const;
     /// The geometry list of the operation page (rows select the faces in the view).
     void buildGeometry(QFormLayout* form, const document::Operation& op,
                        strategies::GeometryUse use, const document::Setup& setup);

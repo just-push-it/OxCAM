@@ -31,6 +31,7 @@ struct ViewColors {
     QColor probe{0, 210, 210}; ///< A spindle probe's moves.
     QColor selected{255, 115, 0};
     QColor hover{89, 204, 255};
+    QColor geometry{43, 196, 106}; ///< The faces and edges an operation holds.
     QColor backgroundTop{77, 84, 97};
     QColor backgroundBottom{20, 23, 28};
 
