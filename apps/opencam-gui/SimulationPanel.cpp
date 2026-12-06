@@ -1396,7 +1396,9 @@ void SimulationPanel::rebuildControls() {
     }
     trailLength_->setEnabled(has && !simRunning_ && pathsShown() == PathsShown::Trail);
     trailLength_->setVisible(pathsShown() == PathsShown::Trail);
-    machineSection_->setVisible(has && machineParts_);
+    // A machine with axes but nothing to draw still has its axis positions to show; the drawing
+    // controls below are disabled then.
+    machineSection_->setVisible(has && (machineParts_ || !machineModel_.empty()));
     compare_->setEnabled(has && !simRunning_ && !sim_->part.isEmpty());
     showMachine_->setEnabled(has && !simRunning_ && machineParts_);
     partList_->setVisible(has && machineParts_ && showMachine_->isChecked());
