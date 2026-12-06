@@ -14,7 +14,7 @@
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view toolLibrarySchemaV2;
+extern const std::string_view toolLibrarySchemaV3;
 }
 
 namespace ocam::tooling {
@@ -163,6 +163,9 @@ struct Writer {
         }
         if (!h.partNumber.empty()) {
             j["part_number"] = h.partNumber;
+        }
+        if (h.unit == LengthUnit::Inch) {
+            j["units"] = "in";
         }
         if (h.stick) {
             j["stick"] = {{"bar", h.stick->bar},
@@ -330,6 +333,7 @@ struct Reader {
         h.comment = j.value("comment", "");
         h.vendor = j.value("vendor", "");
         h.partNumber = j.value("part_number", "");
+        h.unit = parseLengthUnit(j.value("units", "mm")).value_or(LengthUnit::Millimeter);
         std::vector<geom2d::Vertex> v;
         for (const Json& p : j.at("profile")) {
             v.push_back({{toMm(p.at(0).get<double>(), unit), toMm(p.at(1).get<double>(), unit)},
@@ -504,6 +508,10 @@ const FormatSpec& toolLibraryFormat() {
         FormatSpec s{"oxcam.toollib", kToolLibraryVersion, {}, {"opencam.toollib"}};
         s.migrations[1] = [](Json&) {
         };
+        // Version 3 gives a holder the unit it is shown in ("units"). Version 2 holders have
+        // none: they are in mm, as before.
+        s.migrations[2] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -511,7 +519,7 @@ const FormatSpec& toolLibraryFormat() {
 
 const SchemaValidator& toolLibrarySchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::toolLibrarySchemaV2, "toollib.v2.schema.json"));
+        parseJson(embedded::toolLibrarySchemaV3, "toollib.v3.schema.json"));
     return validator;
 }
 

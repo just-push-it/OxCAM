@@ -14,9 +14,11 @@
 #include <QComboBox>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QTableWidget>
+#include <cmath>
 #include <cstdio>
 
 namespace ocam::gui {
@@ -279,6 +281,73 @@ void checkDimensionF(Check& c) {
     c.shot(QStringLiteral("13_f_plain_bar"));
 }
 
+/// A holder in inches: the outline, the summary and the list show inches with the unit's
+/// decimals, an edit is read in inches, the values nobody typed stay exact, and the unit is saved.
+void checkUnits(Check& c, ToolLibraryDialog& dialog) {
+    const auto holder = [&]() -> const tooling::Holder& {
+        return dialog.library().holders[5];
+    };
+    auto* table = c.widget<QTableWidget>("holderTable");
+    auto* points = c.widget<QTableWidget>("holderPoints");
+    auto* info = c.widget<QLabel>("holderInfo");
+    if (!table || !points || !info) {
+        return;
+    }
+    table->setCurrentCell(5, 0); // the milling holder: Ø40 mm, 50 mm long
+    QApplication::processEvents();
+    const geom2d::Polyline before = holder().profile;
+    const auto cell = [&](int row, int column) {
+        const QTableWidgetItem* item = points->item(row, column);
+        return item ? item->text() : QString();
+    };
+    const auto header = [&](int column) {
+        const QTableWidgetItem* item = points->horizontalHeaderItem(column);
+        return item ? item->text() : QString();
+    };
+    c.that(holder().unit == LengthUnit::Millimeter, "the holder starts in mm");
+    c.that(header(0).endsWith(QStringLiteral(" mm")), "the outline is in mm");
+    c.that(cell(1, 0) == QStringLiteral("20.000"), "mm values have 3 decimals");
+
+    c.choose("holderUnit", QStringLiteral("Inches"));
+    c.that(holder().unit == LengthUnit::Inch, "the holder is in inches");
+    c.that(holder().profile == before, "the unit does not change the outline");
+    c.that(header(0).endsWith(QStringLiteral(" in")) && header(1).endsWith(QStringLiteral(" in")),
+           "the outline's headers say inches");
+    c.that(cell(1, 0) == QStringLiteral("0.7874"), "inch values have 4 decimals");
+    c.that(cell(2, 1) == QStringLiteral("1.9685"), "the height is in inches");
+    c.that(info->text().contains(QStringLiteral("1.5748 in")) &&
+               info->text().contains(QStringLiteral("1.9685 in")),
+           "the summary is in inches");
+    const QTableWidgetItem* diameter = table->item(5, 2);
+    const QTableWidgetItem* length = table->item(5, 3);
+    c.that(diameter && diameter->text() == QStringLiteral("1.5748 in"), "the list's Ø in inches");
+    c.that(length && length->text() == QStringLiteral("1.9685 in"), "the list's length in inches");
+    c.that(table->item(4, 3) && table->item(4, 3)->text().endsWith(QStringLiteral(" mm")),
+           "the other holders stay in mm");
+
+    // Typed in inches, with more decimals than shown; the other values stay exact.
+    if (QTableWidgetItem* item = points->item(2, 1)) {
+        item->setText(QStringLiteral("2.50001"));
+    }
+    QApplication::processEvents();
+    const auto& v = holder().profile.vertices();
+    c.that(v.size() == 4 && std::abs(v[2].p.y() - 2.50001 * 25.4) < 1e-9,
+           "a typed value is read in inches, all its decimals");
+    c.that(v.size() == 4 && v[1].p.x() == 20.0 && v[2].p.x() == 20.0 && v[1].p.y() == 0.0,
+           "the values nobody typed stay exact");
+    c.shot(QStringLiteral("14_inch_holder"));
+
+    // Files keep the unit; the lengths stay in the file's unit.
+    const tooling::ToolLibrary back =
+        tooling::toolLibraryFromJson(tooling::toJson(dialog.library()));
+    c.that(back.holders[5].unit == LengthUnit::Inch, "a file keeps the holder's unit");
+    c.that(back.holders[4].unit == LengthUnit::Millimeter, "and the others' mm");
+
+    c.choose("holderUnit", QStringLiteral("Millimetres"));
+    c.that(holder().unit == LengthUnit::Millimeter, "back in mm");
+    c.that(cell(2, 1) == QStringLiteral("63.500"), "the outline shows mm again");
+}
+
 } // namespace
 
 int checkHolderEditor(const QString& directory) {
@@ -304,6 +373,7 @@ int checkHolderEditor(const QString& directory) {
     checkFilter(check, dialog);
     checkCustom(check, dialog);
     checkDimensionF(check);
+    checkUnits(check, dialog);
     std::fprintf(stderr, "holder editor: %d check(s) failed\n", check.failures());
     return check.failures();
 }

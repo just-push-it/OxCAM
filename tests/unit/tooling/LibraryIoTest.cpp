@@ -449,6 +449,45 @@ TEST_CASE("holder kinds: written for turning holders, migrated in older files",
     CHECK(loadError(badKind) == ErrorCode::Parse);
 }
 
+TEST_CASE("a holder's unit in tool library files", "[tooling][library][holder_unit]") {
+    ToolLibrary lib = sampleLibrary();
+    lib.holders[0].unit = LengthUnit::Inch;
+    Holder metric = makeHolder("Metric holder", {});
+    lib.holders.push_back(metric);
+    const Json doc = toJson(lib);
+    CHECK(doc.at("version") == 3);
+    CHECK(doc.at("holders").at(0).at("units") == "in");
+    CHECK_FALSE(doc.at("holders").at(1).contains("units")); // mm: as before
+    // The unit is how the holder is shown: its lengths stay in the file's unit.
+    CHECK(doc.at("holders").at(0).at("profile") ==
+          toJson(sampleLibrary()).at("holders").at(0).at("profile"));
+    const ToolLibrary back = toolLibraryFromJson(doc);
+    CHECK(back == lib);
+    CHECK(back.holders[0].unit == LengthUnit::Inch);
+    CHECK(back.holders[1].unit == LengthUnit::Millimeter);
+    // Inch files too.
+    CHECK(toolLibraryFromJson(toJson(lib, LengthUnit::Inch)).holders[0].unit == LengthUnit::Inch);
+
+    // Version 2 files have no holder units: their holders are in mm, unchanged.
+    const Json v2 = Json::parse(R"({
+        "format": "oxcam.toollib", "version": 2, "units": "in", "tools": [],
+        "holders": [
+            {"id": "00000000-0000-4000-8000-0000000000a1", "name": "CT40 ER32",
+             "profile": [[0,0],[1,0],[1,2.5],[0,2.5]]}
+        ]
+    })");
+    const ToolLibrary old = toolLibraryFromJson(v2);
+    REQUIRE(old.holders.size() == 1);
+    CHECK(old.holders[0].unit == LengthUnit::Millimeter);
+    CHECK_THAT(old.holders[0].maxRadius(), WithinAbs(25.4, 1e-9));
+    CHECK_THAT(old.holders[0].length(), WithinAbs(63.5, 1e-9));
+    CHECK(toJson(old).at("version") == kToolLibraryVersion);
+
+    Json badUnit = doc;
+    badUnit["holders"][0]["units"] = "ft";
+    CHECK(loadError(badUnit) == ErrorCode::Parse);
+}
+
 TEST_CASE("tool list filters", "[tooling][library]") {
     const ToolLibrary lib = sampleLibrary();
     auto shown = [&](const ToolFilter& f) {

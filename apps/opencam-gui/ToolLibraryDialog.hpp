@@ -232,6 +232,7 @@ private:
     QWidget* holderEditor_ = nullptr;
     QLineEdit* holderName_ = nullptr;
     QComboBox* holderKind_ = nullptr;
+    QComboBox* holderUnit_ = nullptr;
     QLineEdit* holderVendor_ = nullptr;
     QLineEdit* holderPartNumber_ = nullptr;
     QLineEdit* holderComment_ = nullptr;
