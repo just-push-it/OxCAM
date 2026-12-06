@@ -12,6 +12,7 @@
 #include <ocam/cad/Model.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/tooling/FusionImport.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 
 #include <QApplication>
@@ -25,6 +26,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -40,9 +42,12 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QToolButton>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numeric>
 #include <set>
 
@@ -187,7 +192,7 @@ const QString kFilterMaxKey = QStringLiteral("toolLibrary/maxDiameter");
 ToolLibraryDialog::ToolLibraryDialog(tooling::ToolLibrary library, Mode mode, QWidget* parent)
     : QDialog(parent), lib_(std::move(library)), mode_(mode) {
     saved_ = lib_;
-    resize(1100, 700);
+    resize(mode == Mode::LibraryFile ? 1320 : 1100, 700); // a library has its folders too
     buildUi();
     rebuildTable();
     applyFilter(false);
@@ -374,7 +379,10 @@ void ToolLibraryDialog::buildUi() {
     connect(filterType_, &QComboBox::currentIndexChanged, this, saveFilter);
     connect(filterMin_, &LengthSpinBox::mmChanged, this, saveFilter);
     connect(filterMax_, &LengthSpinBox::mmChanged, this, saveFilter);
-    connect(clearFilter, &QToolButton::clicked, this, [this] { setToolFilter({}); });
+    connect(clearFilter, &QToolButton::clicked, this, [this] {
+        setCurrentFolder(QString());
+        setToolFilter({});
+    });
 
     table_ = new QTableWidget(0, 4);
     table_->setHorizontalHeaderLabels({tr("T"), tr("Name"), tr("Type"), tr("Ø")});
@@ -400,7 +408,28 @@ void ToolLibraryDialog::buildUi() {
                 rebuildTable();
                 selectTool(current);
             });
-    leftLayout->addWidget(table_);
+    if (mode_ == Mode::LibraryFile) {
+        // The library's folders beside its tools: a click shows a folder's tools and those of
+        // the folders in it.
+        folders_ = new QTreeWidget;
+        folders_->setObjectName(QStringLiteral("toolFolders"));
+        folders_->setHeaderHidden(true);
+        folders_->setContextMenuPolicy(Qt::CustomContextMenu);
+        auto* listSplitter = new QSplitter(Qt::Horizontal);
+        listSplitter->addWidget(folders_);
+        listSplitter->addWidget(table_);
+        listSplitter->setStretchFactor(1, 1);
+        listSplitter->setSizes({250, 390});
+        leftLayout->addWidget(listSplitter, 1);
+        connect(folders_, &QTreeWidget::currentItemChanged, this, [this] { applyFilter(false); });
+        connect(folders_, &QWidget::customContextMenuRequested, this, [this](const QPoint& at) {
+            QMenu menu(this);
+            fillFolderMenu(&menu);
+            menu.exec(folders_->viewport()->mapToGlobal(at));
+        });
+    } else {
+        leftLayout->addWidget(table_);
+    }
     filterCount_ = new QLabel;
     leftLayout->addWidget(filterCount_);
     connect(table_, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
@@ -428,6 +457,20 @@ void ToolLibraryDialog::buildUi() {
     auto* remove = new QPushButton(tr("Delete"));
     connect(remove, &QPushButton::clicked, this, &ToolLibraryDialog::deleteTools);
     listButtons->addWidget(remove);
+    if (mode_ == Mode::LibraryFile) {
+        auto* folderButton = new QToolButton;
+        folderButton->setText(tr("Folder"));
+        folderButton->setToolTip(tr("Folders organize the library's tools: make, rename and "
+                                    "delete them, and move the selected tools into one"));
+        folderButton->setPopupMode(QToolButton::InstantPopup);
+        auto* folderMenu = new QMenu(folderButton);
+        connect(folderMenu, &QMenu::aboutToShow, this, [this, folderMenu] {
+            folderMenu->clear();
+            fillFolderMenu(folderMenu);
+        });
+        folderButton->setMenu(folderMenu);
+        listButtons->addWidget(folderButton);
+    }
     leftLayout->addLayout(listButtons);
     lists_ = new QTabWidget;
     lists_->addTab(left, tr("Tools"));
@@ -439,7 +482,16 @@ void ToolLibraryDialog::buildUi() {
     auto* editor = new QWidget;
     form_ = new QFormLayout(editor);
     number_ = new QSpinBox;
-    number_->setRange(1, 99999);
+    if (mode_ == Mode::LibraryFile) {
+        // A library's tool may have no number: it gets one in the project that uses it.
+        number_->setRange(0, 99999);
+        number_->setSpecialValueText(tr("None"));
+        number_->setToolTip(tr("The tool's number on the machine. None, or a number another "
+                               "tool has, is fine in a library: the tool gets its number in "
+                               "the project that uses it"));
+    } else {
+        number_->setRange(1, 99999);
+    }
     name_ = new QLineEdit;
     name_->setObjectName(QStringLiteral("toolName"));
     type_ = new QComboBox;
@@ -612,7 +664,8 @@ void ToolLibraryDialog::buildUi() {
     presetsLayout->addLayout(presetButtons);
     rightLayout->addWidget(presetsBox_, 1);
     splitter->addWidget(right);
-    splitter->setSizes({400, 340, 360});
+    splitter->setSizes(mode_ == Mode::LibraryFile ? QList<int>{640, 330, 350}
+                                                  : QList<int>{400, 340, 360});
 
     connect(editPresets_, &QPushButton::clicked, this,
             [this] { editPresets(std::max(0, presets_->currentRow())); });
@@ -634,9 +687,15 @@ void ToolLibraryDialog::buildUi() {
         connect(open, &QPushButton::clicked, this, &ToolLibraryDialog::openFile);
         connect(save, &QPushButton::clicked, this, [this] { saveFile(false); });
         connect(saveAs, &QPushButton::clicked, this, [this] { saveFile(true); });
+        auto* importTools = new QPushButton(tr("Import..."));
+        importTools->setObjectName(QStringLiteral("importTools"));
+        importTools->setToolTip(tr("Adds the tools of tool libraries exported from Autodesk "
+                                   "Fusion as JSON, each file's in a folder of the file's name"));
+        connect(importTools, &QPushButton::clicked, this, &ToolLibraryDialog::importFromFiles);
         bottom->addWidget(open);
         bottom->addWidget(save);
         bottom->addWidget(saveAs);
+        bottom->addWidget(importTools);
         copyToProject_ = new QPushButton(tr("Copy selected to project"));
         copyToProject_->setVisible(false);
         connect(copyToProject_, &QPushButton::clicked, this, [this] {
@@ -653,7 +712,7 @@ void ToolLibraryDialog::buildUi() {
                                              : QDialogButtonBox::Close);
     buttonBox_ = buttons;
     connect(buttons, &QDialogButtonBox::accepted, this, [this] {
-        if (!lib_.validate().empty() &&
+        if (!issues().empty() &&
             QMessageBox::question(this, windowTitle(),
                                   tr("The tool list has problems (see the bottom of the dialog). "
                                      "Apply anyway?")) != QMessageBox::Yes) {
@@ -735,7 +794,7 @@ void ToolLibraryDialog::fillRow(int row) {
     const tooling::Tool& t =
         lib_.tools[static_cast<std::size_t>(rows_[static_cast<std::size_t>(row)])];
     const QString texts[] = {
-        QString::number(t.number), qs(t.name), trToolType(t.type),
+        t.number > 0 ? QString::number(t.number) : QString(), qs(t.name), trToolType(t.type),
         tooling::isTurningTool(t.type) ? QString() : formatLength(t.mill.diameter, t.unit)};
     for (int c = 0; c < 4; ++c) {
         if (QTableWidgetItem* item = table_->item(row, c)) {
@@ -761,6 +820,7 @@ void ToolLibraryDialog::rebuildTable() {
     if (const int row = rowOfTool(current_); row >= 0 && table_->currentRow() != row) {
         table_->selectRow(row);
     }
+    rebuildFolders();
     applyFilter(true);
     refreshHolderCombo();
     updateIssues();
@@ -782,6 +842,9 @@ tooling::ToolFilter ToolLibraryDialog::toolFilter() const {
     }
     filter.minDiameter = filterMin_->mm();
     filter.maxDiameter = filterMax_->mm();
+    if (const QString folder = currentFolder(); !folder.isEmpty()) {
+        filter.folder = ss(folder);
+    }
     return filter;
 }
 
@@ -866,7 +929,10 @@ void ToolLibraryDialog::selectTool(int index) {
     if (row < 0) {
         const QSignalBlocker block(table_);
         table_->clearSelection();
-    } else if (table_->currentRow() != row) {
+    } else if (table_->currentRow() != row || !table_->item(row, 0) ||
+               !table_->item(row, 0)->isSelected()) {
+        // Also when it is the current row but no longer selected (after a list that showed
+        // nothing): the tool in the editor is the one highlighted.
         const QSignalBlocker block(table_);
         table_->selectRow(row);
     }
@@ -1267,9 +1333,14 @@ bool ToolLibraryDialog::editPresets(int index) {
     return true;
 }
 
+std::vector<std::string> ToolLibraryDialog::issues() const {
+    return lib_.validate(mode_ == Mode::LibraryFile ? tooling::ToolNumbers::Optional
+                                                    : tooling::ToolNumbers::Required);
+}
+
 void ToolLibraryDialog::updateIssues() {
     updateTitle();
-    const auto issues = lib_.validate();
+    const auto issues = this->issues();
     if (issues.empty()) {
         issues_->setText(
             tr("%n tool(s), ", nullptr, static_cast<int>(lib_.tools.size())) +
@@ -1294,6 +1365,7 @@ void ToolLibraryDialog::addTool(ToolType type) {
     const bool inch = unit == LengthUnit::Inch;
     tooling::Tool tool = tooling::makeDefaultTool(type, lib_.nextFreeNumber(), inch ? 12.7 : 10.0);
     tool.unit = unit;
+    tool.folder = ss(currentFolder()); // where the list shows it
     if (inch && !tooling::isTurningTool(type)) {
         tool.name = ss(QStringLiteral("%1 Ø%2\"")
                            .arg(trToolType(type))
@@ -1308,6 +1380,7 @@ void ToolLibraryDialog::addTool(ToolType type) {
 void ToolLibraryDialog::addSolidBoringBar() {
     tooling::Tool tool = tooling::makeSolidBoringBar(lib_.nextFreeNumber());
     tool.unit = preferredUnit();
+    tool.folder = ss(currentFolder());
     lib_.tools.push_back(std::move(tool));
     current_ = static_cast<int>(lib_.tools.size()) - 1;
     rebuildTable();
@@ -1358,6 +1431,225 @@ void ToolLibraryDialog::deleteTools() {
         }
     }
     selectTool(next);
+}
+
+QString ToolLibraryDialog::currentFolder() const {
+    const QTreeWidgetItem* item = folders_ ? folders_->currentItem() : nullptr;
+    return item ? item->data(0, Qt::UserRole).toString() : QString();
+}
+
+void ToolLibraryDialog::setCurrentFolder(const QString& path) {
+    if (!folders_) {
+        return;
+    }
+    for (QTreeWidgetItemIterator it(folders_); *it; ++it) {
+        if ((*it)->data(0, Qt::UserRole).toString() == path) {
+            folders_->setCurrentItem(*it); // the list follows (currentItemChanged)
+            return;
+        }
+    }
+}
+
+void ToolLibraryDialog::rebuildFolders() {
+    if (!folders_) {
+        return;
+    }
+    const QString shown = currentFolder();
+    const QSignalBlocker block(folders_);
+    folders_->clear();
+    const auto countIn = [this](const std::string& folder) {
+        return static_cast<int>(
+            std::count_if(lib_.tools.begin(), lib_.tools.end(), [&](const tooling::Tool& t) {
+                return tooling::isInFolder(t.folder, folder);
+            }));
+    };
+    auto* all = new QTreeWidgetItem(folders_, {tr("All tools (%1)").arg(countIn({}))});
+    all->setData(0, Qt::UserRole, QString());
+    QTreeWidgetItem* current = all;
+    std::map<std::string, QTreeWidgetItem*> items;
+    for (const std::string& path : lib_.folders) { // a folder's parents come before it
+        const QString label =
+            QStringLiteral("%1 (%2)").arg(qs(tooling::folderName(path))).arg(countIn(path));
+        const auto parent = items.find(tooling::parentFolder(path));
+        auto* item = parent == items.end() ? new QTreeWidgetItem(folders_, {label})
+                                           : new QTreeWidgetItem(parent->second, {label});
+        item->setData(0, Qt::UserRole, qs(path));
+        item->setToolTip(0, qs(path));
+        items[path] = item;
+        if (qs(path) == shown) {
+            current = item;
+        }
+    }
+    folders_->expandAll();
+    folders_->setCurrentItem(current);
+    folders_->setVisible(!lib_.folders.empty());
+}
+
+void ToolLibraryDialog::fillFolderMenu(QMenu* menu) {
+    const bool inFolder = !currentFolder().isEmpty();
+    menu->addAction(tr("New folder..."), this, &ToolLibraryDialog::newFolder);
+    menu->addAction(tr("Rename folder..."), this, &ToolLibraryDialog::renameFolder)
+        ->setEnabled(inFolder);
+    menu->addAction(tr("Delete folder"), this, &ToolLibraryDialog::deleteFolder)
+        ->setEnabled(inFolder);
+    menu->addSeparator();
+    QMenu* move = menu->addMenu(tr("Move selected tools to"));
+    move->setEnabled(!selectedToolIndices().empty() && !lib_.folders.empty());
+    move->addAction(tr("No folder"), this, [this] { moveSelectedTo(QString()); });
+    for (const std::string& path : lib_.folders) {
+        QString text = qs(path);
+        text.replace(QLatin1Char('&'), QStringLiteral("&&")); // no shortcut letter
+        move->addAction(text, this, [this, path] { moveSelectedTo(qs(path)); });
+    }
+}
+
+void ToolLibraryDialog::addFolder(const QString& path) {
+    const std::string added = lib_.addFolder(ss(path));
+    if (added.empty()) {
+        return;
+    }
+    rebuildTable();
+    setCurrentFolder(qs(added));
+}
+
+void ToolLibraryDialog::newFolder() {
+    const QString parent = currentFolder();
+    bool ok = false;
+    const QString name =
+        QInputDialog::getText(this, tr("New folder"),
+                              parent.isEmpty() ? tr("Folder name")
+                                               : tr("Name of the folder in %1").arg(parent),
+                              QLineEdit::Normal, QString(), &ok)
+            .trimmed();
+    if (ok && !name.isEmpty()) {
+        addFolder(parent.isEmpty() ? name : parent + QLatin1Char('/') + name);
+    }
+}
+
+void ToolLibraryDialog::renameFolder() {
+    const std::string folder = ss(currentFolder());
+    if (folder.empty()) {
+        return;
+    }
+    bool ok = false;
+    QString name = QInputDialog::getText(this, tr("Rename folder"), tr("Folder name"),
+                                         QLineEdit::Normal, qs(tooling::folderName(folder)), &ok)
+                       .trimmed();
+    name.remove(QLatin1Char('/')); // a name, not a path
+    if (!ok || name.isEmpty()) {
+        return;
+    }
+    const std::string parent = tooling::parentFolder(folder);
+    const std::string target = parent.empty() ? ss(name) : parent + "/" + ss(name);
+    try {
+        lib_.moveFolder(folder, target);
+    } catch (const Error& e) {
+        QMessageBox::warning(this, tr("Rename folder"), QString::fromUtf8(e.what()));
+        return;
+    }
+    rebuildTable();
+    setCurrentFolder(qs(tooling::normalizedFolder(target)));
+}
+
+void ToolLibraryDialog::deleteFolder() {
+    const std::string folder = ss(currentFolder());
+    if (folder.empty()) {
+        return;
+    }
+    const int tools = static_cast<int>(
+        std::count_if(lib_.tools.begin(), lib_.tools.end(), [&](const tooling::Tool& t) {
+            return tooling::isInFolder(t.folder, folder);
+        }));
+    const std::string parent = tooling::parentFolder(folder);
+    if (tools > 0 &&
+        QMessageBox::question(
+            this, tr("Delete folder"),
+            tr("Delete the folder %1? Its %n tool(s) stay in the library, in %2.", nullptr, tools)
+                .arg(qs(folder), parent.empty() ? tr("no folder") : qs(parent))) !=
+            QMessageBox::Yes) {
+        return;
+    }
+    lib_.removeFolder(folder);
+    rebuildTable();
+    setCurrentFolder(qs(parent));
+    applyFilter(false);
+}
+
+void ToolLibraryDialog::moveSelectedTo(const QString& path) {
+    const std::string folder = lib_.addFolder(ss(path));
+    for (int i : selectedToolIndices()) {
+        lib_.tools[static_cast<std::size_t>(i)].folder = folder;
+    }
+    rebuildTable();
+    applyFilter(false); // the moved tools may have left the folder shown
+}
+
+ToolLibraryDialog::ImportSummary ToolLibraryDialog::importTools(const QStringList& paths) {
+    ImportSummary summary;
+    QString lastFolder;
+    for (const QString& path : paths) {
+        const QString name = QFileInfo(path).completeBaseName();
+        try {
+            tooling::ImportedTools imported =
+                tooling::importFusionTools(std::filesystem::path(path.toStdU16String()));
+            for (const std::string& note : imported.notes) {
+                summary.notes << QStringLiteral("%1: %2").arg(name, qs(note));
+            }
+            const bool tools = !imported.tools.empty();
+            const tooling::ImportCounts counts =
+                tooling::addImported(lib_, std::move(imported), ss(name));
+            summary.tools += counts.tools;
+            summary.holders += counts.holders;
+            summary.present += counts.present;
+            if (tools) {
+                lastFolder = qs(tooling::normalizedFolder(ss(name)));
+            }
+        } catch (const Error& e) {
+            summary.failed << QStringLiteral("%1: %2").arg(name, QString::fromUtf8(e.what()));
+        }
+    }
+    rebuildTable();
+    if (!lastFolder.isEmpty()) {
+        setCurrentFolder(lastFolder);
+    }
+    applyFilter(false);
+    if (currentHolder_ < 0 && !lib_.holders.empty()) {
+        currentHolder_ = 0;
+    }
+    rebuildHolderTable();
+    selectHolder(currentHolder_);
+    return summary;
+}
+
+void ToolLibraryDialog::importFromFiles() {
+    const QStringList paths =
+        QFileDialog::getOpenFileNames(this, tr("Import tools"), QString(),
+                                      tr("Tool libraries exported from Autodesk Fusion (*.json)"));
+    if (paths.isEmpty()) {
+        return;
+    }
+    const ImportSummary summary = importTools(paths);
+    QStringList more;
+    if (summary.present > 0) {
+        more << tr("%n tool(s) were in the library already: they stay as they are.", nullptr,
+                   summary.present);
+    }
+    for (const QString& failed : summary.failed) {
+        more << tr("Could not import %1").arg(failed);
+    }
+    if (!summary.notes.isEmpty()) {
+        more << tr("%n note(s) say what was left out or changed and what the tools still "
+                   "need: see the details.",
+                   nullptr, static_cast<int>(summary.notes.size()));
+    }
+    QMessageBox box(summary.failed.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
+                    tr("Import tools"),
+                    tr("%n tool(s) imported, ", nullptr, summary.tools) +
+                        tr("%n holder(s).", nullptr, summary.holders),
+                    QMessageBox::Ok, this);
+    box.setInformativeText(more.join(QStringLiteral("\n\n")));
+    box.setDetailedText(summary.notes.join(QLatin1Char('\n')));
+    box.exec();
 }
 
 void ToolLibraryDialog::openFile() {
