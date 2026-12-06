@@ -2,25 +2,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The tool library window: the libraries on the left (the open project's tools first, then the
-// user's tool libraries, see ToolLibraries), the tools and holders of the one selected on the
-// right (ToolLibraryDialog, embedded). Libraries are created, added from a file, renamed, taken
-// off the list and made the default here. Changes to the project's tools apply when another
-// library is selected or the window closes (one undo step); a library file with unsaved changes
-// asks to save them first.
+// user's tool libraries, see ToolLibraries, each with its folders under it), the tools and holders
+// of the one selected on the right (ToolLibraryDialog, embedded). A click on a folder shows its
+// tools; a right click on a library or a folder makes, renames and deletes folders. Libraries are
+// created, added from a file, renamed, taken off the list and made the default here. Import
+// takes a file by its type: a library file is added to the list, the tools of a library exported
+// from Autodesk Fusion go into the library shown. Changes to the
+// project's tools apply when another library is selected or the window closes (one undo step); a
+// library file with unsaved changes asks to save them first.
 
 #pragma once
 
 #include <ocam/tooling/ToolLibrary.hpp>
 
 #include <QDialog>
+#include <QSet>
+#include <QString>
 #include <filesystem>
 #include <functional>
 #include <optional>
 #include <vector>
 
+class QHBoxLayout;
 class QLabel;
-class QListWidget;
+class QPoint;
 class QPushButton;
+class QTreeWidget;
+class QTreeWidgetItem;
 class QVBoxLayout;
 
 namespace ocam::gui {
@@ -57,8 +65,16 @@ public slots:
     void reject() override;
 
 private:
-    /// The list's entries: the project (key "project"), then each library by file.
+    /// The list's entries: the project (key "project"), then each library by file, with its
+    /// folders under it.
     void reload();
+    /// The row of the entry `key`; null when it is not listed.
+    QTreeWidgetItem* entryItem(const QString& key) const;
+    /// Brings the shown library's folder rows up to date with its editor (the folders as they are
+    /// being edited, the one whose tools are shown selected).
+    void syncFolders();
+    /// The menu of the row at `at`: a library's or a folder's, or the list's own.
+    void showMenu(const QPoint& at);
     QString currentKey() const;
     void selectKey(const QString& key);
     /// Shows the entry `key` on the right, replacing the editor shown.
@@ -69,11 +85,15 @@ private:
     void updateButtons();
 
     ProjectHooks project_;
-    QListWidget* list_ = nullptr;
+    QTreeWidget* list_ = nullptr;
+    QSet<QString> folded_; ///< The libraries whose folders are folded away.
+    QPushButton* createButton_ = nullptr;
+    QPushButton* addFileButton_ = nullptr;
     QPushButton* renameButton_ = nullptr;
     QPushButton* removeButton_ = nullptr;
     QPushButton* defaultButton_ = nullptr;
     QPushButton* selectButton_ = nullptr; ///< Shown when choosing a tool (ProjectHooks::choose).
+    QHBoxLayout* footer_ = nullptr;       ///< The row of Select and Close.
     QVBoxLayout* editorArea_ = nullptr;
     QLabel* placeholder_ = nullptr;
     ToolLibraryDialog* editor_ = nullptr;

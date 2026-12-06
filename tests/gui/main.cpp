@@ -29,6 +29,13 @@
 //   --screenshot-closed-sim <png>   with --screenshot-sim: close the simulation, save the 3D view
 //   --screenshot-sim-panel <png>    with --screenshot-sim: save the simulation panel, its dock
 //                                   floated at the height of a panel docked alone
+//   --screenshot-tool-libraries <png> <lib>...  save the Tool Library window (the libraries
+//                                   beside the editor) listing <lib>..., the first one shown;
+//                                   takes --select-tool, --new-tool and --show-holders too. Give
+//                                   it a --settings-dir of its own: it lists the libraries there
+//   --select-folder <path>          with --screenshot-tool-libraries: select the row of this
+//                                   folder under the library shown; exit 5 when the editor does
+//                                   not show the folder's tools then
 //   --new-tool <type>               with --screenshot-tools: add a tool of this type first
 //   --show-holders                  with --screenshot-tools: show the holders tab
 //   --new-turning-holder <shank|boring|plain>  with --screenshot-tools: add a turning holder first
@@ -1121,11 +1128,12 @@ void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
     QTimer::singleShot(300, &window, [&] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         const auto* list =
-            dialog ? dialog->findChild<QListWidget*>(QStringLiteral("toolLibraryList")) : nullptr;
+            dialog ? dialog->findChild<QTreeWidget*>(QStringLiteral("toolLibraryList")) : nullptr;
         opened = list != nullptr;
-        if (!list || list->count() < 1 ||
-            list->item(0)->data(Qt::UserRole).toString() != QStringLiteral("project") ||
-            list->currentRow() != 0 || !dialog->findChild<ocam::gui::ToolLibraryDialog*>()) {
+        if (!list || list->topLevelItemCount() < 1 ||
+            list->topLevelItem(0)->data(0, Qt::UserRole).toString() != QStringLiteral("project") ||
+            list->currentItem() != list->topLevelItem(0) ||
+            !dialog->findChild<ocam::gui::ToolLibraryDialog*>()) {
             fail(QStringLiteral("the tool library window does not show the project's tools"));
         }
         if (dialog) {
@@ -3146,6 +3154,17 @@ int main(int argc, char** argv) {
         QStringLiteral("screenshot-tools"),
         QStringLiteral("Save the tool library dialog for the given library to <file> and exit."),
         QStringLiteral("file"));
+    const QCommandLineOption screenshotToolLibraries(
+        QStringLiteral("screenshot-tool-libraries"),
+        QStringLiteral("Save the Tool Library window listing the given libraries, the first one "
+                       "shown, to <file> and exit."),
+        QStringLiteral("file"));
+    parser.addOption(screenshotToolLibraries);
+    const QCommandLineOption selectFolder(
+        QStringLiteral("select-folder"),
+        QStringLiteral("With --screenshot-tool-libraries, select the row of the folder <path>."),
+        QStringLiteral("path"));
+    parser.addOption(selectFolder);
     parser.addOption(smokeTest);
     parser.addOption(screenshot);
     parser.addOption(screenshotWindow);
@@ -4016,6 +4035,98 @@ int main(int argc, char** argv) {
                     }
                 }
                 QApplication::exit(dialog.grab().save(parser.value(screenshotTools)) ? 0 : 4);
+            });
+            return QApplication::exec();
+        } catch (const ocam::Error& e) {
+            std::fprintf(stderr, "%s\n", e.what());
+            return 3;
+        }
+    }
+
+    if (parser.isSet(screenshotToolLibraries)) {
+        if (files.isEmpty()) {
+            std::fprintf(stderr, "--screenshot-tool-libraries requires a tool library file\n");
+            return 2;
+        }
+        try {
+            std::vector<std::filesystem::path> paths;
+            for (const QString& file : files) {
+                paths.emplace_back(file.toStdU16String());
+                ocam::gui::ToolLibraries::add(paths.back());
+            }
+            ocam::gui::ToolLibraries::setDefaultFile(paths.front());
+            // The open project's tools: the first three of the library shown.
+            ocam::tooling::ToolLibrary project = ocam::tooling::loadToolLibrary(paths.front());
+            if (project.tools.size() > 3) {
+                project.tools.resize(3);
+            }
+            ocam::gui::ToolLibrariesDialog::ProjectHooks hooks;
+            hooks.tools = [&project] {
+                return project;
+            };
+            hooks.apply = [&project](const ocam::tooling::ToolLibrary& edited) {
+                project = edited;
+                return true;
+            };
+            hooks.copy = [](const std::vector<ocam::tooling::Tool>&,
+                            const std::vector<ocam::tooling::Holder>&) {
+            };
+            ocam::gui::ToolLibrariesDialog dialog(hooks);
+            dialog.selectLibrary(paths.front());
+            auto* editor = dialog.findChild<ocam::gui::ToolLibraryDialog*>();
+            if (!editor) {
+                std::fprintf(stderr, "the window shows no library\n");
+                return 3;
+            }
+            if (parser.value(newTool) == QStringLiteral("solid_boring_bar")) {
+                editor->addSolidBoringBar();
+            } else if (parser.isSet(newTool)) {
+                const auto type = ocam::tooling::parseToolType(parser.value(newTool).toStdString());
+                if (!type) {
+                    std::fprintf(stderr, "unknown tool type\n");
+                    return 2;
+                }
+                editor->addTool(*type);
+            }
+            if (parser.isSet(selectTool) && !ToolLibraryDialogProbe(*editor).selectToolNumber(
+                                                parser.value(selectTool).toInt())) {
+                std::fprintf(stderr, "no tool %s shown\n", qPrintable(parser.value(selectTool)));
+                return 2;
+            }
+            if (parser.isSet(showHolders)) {
+                ToolLibraryDialogProbe(*editor).showHolderTab();
+            }
+            dialog.show();
+            if (parser.isSet(selectFolder)) {
+                // As a click on the folder's row in the list of libraries does.
+                auto* list = dialog.findChild<QTreeWidget*>(QStringLiteral("toolLibraryList"));
+                QTreeWidgetItem* row = nullptr;
+                for (QTreeWidgetItemIterator it(list); list && *it; ++it) {
+                    if ((*it)->parent() &&
+                        (*it)->data(0, Qt::UserRole + 1).toString() == parser.value(selectFolder)) {
+                        row = *it;
+                        break;
+                    }
+                }
+                if (!row) {
+                    std::fprintf(stderr, "no row for the folder\n");
+                    return 2;
+                }
+                list->setCurrentItem(row);
+            }
+            QTimer::singleShot(500, &app, [&] {
+                auto* list = dialog.findChild<QTreeWidget*>(QStringLiteral("toolLibraryList"));
+                if (parser.isSet(selectFolder) &&
+                    (editor->currentFolder() != parser.value(selectFolder) ||
+                     !list->currentItem() ||
+                     list->currentItem()->data(0, Qt::UserRole + 1).toString() !=
+                         parser.value(selectFolder))) {
+                    std::fprintf(stderr, "the folder's tools are not shown\n");
+                    QApplication::exit(5);
+                    return;
+                }
+                QApplication::exit(dialog.grab().save(parser.value(screenshotToolLibraries)) ? 0
+                                                                                             : 4);
             });
             return QApplication::exec();
         } catch (const ocam::Error& e) {

@@ -5,6 +5,7 @@
 
 #include "AppStyle.hpp"
 #include "Appearance.hpp"
+#include "FoldSection.hpp"
 #include "OcctView.hpp"
 #include "Units.hpp"
 
@@ -412,73 +413,7 @@ QString axisReadout(QStringList axes) {
     return axes.join(QStringLiteral("&nbsp;&nbsp; "));
 }
 
-/// A line across the panel in the theme's border colour.
-class Rule final : public QWidget {
-public:
-    explicit Rule(QWidget* parent) : QWidget(parent) { setFixedHeight(1); }
-
-protected:
-    void paintEvent(QPaintEvent* /*event*/) override {
-        QPainter(this).fillRect(rect(), currentTheme().border);
-    }
-};
-
-/// A caption beside a field, in the muted text colour.
-QLabel* caption(const QString& text, QWidget* parent) {
-    auto* label = new QLabel(text, parent);
-    label->setForegroundRole(QPalette::PlaceholderText);
-    return label;
-}
-
 } // namespace
-
-/// A part of the panel under a title: a click on the title folds it away or opens it again, and
-/// it stays that way for the next session.
-class SimulationSection final : public QWidget {
-public:
-    SimulationSection(const QString& key, const QString& title, QWidget* parent)
-        : QWidget(parent), key_(QStringLiteral("simulationSection/") + key) {
-        auto* layout = new QVBoxLayout(this);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(2);
-        layout->addWidget(new Rule(this));
-        header_ = new QToolButton(this);
-        header_->setText(title);
-        header_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        header_->setAutoRaise(true);
-        header_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        QFont bold = header_->font();
-        bold.setBold(true);
-        header_->setFont(bold);
-        layout->addWidget(header_);
-        body_ = new QWidget(this);
-        bodyLayout_ = new QVBoxLayout(body_);
-        bodyLayout_->setContentsMargins(6, 2, 0, 8);
-        layout->addWidget(body_);
-        setOpen(QSettings().value(key_, true).toBool());
-        connect(header_, &QToolButton::clicked, this, [this] {
-            setOpen(!open_);
-            QSettings().setValue(key_, open_);
-        });
-    }
-
-    /// Where the section's widgets go.
-    QVBoxLayout* body() const { return bodyLayout_; }
-    void setTitle(const QString& title) { header_->setText(title); }
-
-private:
-    void setOpen(bool open) {
-        open_ = open;
-        header_->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
-        body_->setVisible(open);
-    }
-
-    QString key_;
-    bool open_ = true;
-    QToolButton* header_ = nullptr;
-    QWidget* body_ = nullptr;
-    QVBoxLayout* bodyLayout_ = nullptr;
-};
 
 template <typename Work, typename Done>
 void SimulationPanel::runInBackground(Work work, Done done) {
@@ -542,7 +477,7 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     slider_ = new QSlider(Qt::Horizontal, this);
     slider_->setToolTip(tr("The moves of the operation done"));
     layout->addWidget(slider_);
-    moveLabel_ = caption(QString(), this);
+    moveLabel_ = mutedCaption(QString(), this);
     layout->addWidget(moveLabel_);
 
     auto* playRow = new QHBoxLayout;
@@ -582,7 +517,7 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     playRow->addWidget(playButton_);
     playRow->addWidget(stepForward_);
     playRow->addStretch(1);
-    playRow->addWidget(caption(tr("Speed"), this));
+    playRow->addWidget(mutedCaption(tr("Speed"), this));
     playRow->addWidget(speedCombo_);
     layout->addLayout(playRow);
     // Pausing at each collision, so finding one needs no scrubbing (kept between sessions).
@@ -614,7 +549,7 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
 
     // The collisions found, first: there only when there are some.
     collisionsSection_ =
-        new SimulationSection(QStringLiteral("collisions"), tr("Collisions"), this);
+        new FoldSection(QStringLiteral("simulationSection/collisions"), tr("Collisions"), this);
     collisions_ = new QListWidget(this);
     collisions_->setToolTip(tr("Double-click a collision to show the simulation there"));
     collisions_->setWordWrap(true);
@@ -626,7 +561,7 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     sections->addWidget(collisionsSection_);
 
     // What shows in the view with the stock.
-    auto* showSection = new SimulationSection(QStringLiteral("show"), tr("Show"), this);
+    auto* showSection = new FoldSection(QStringLiteral("simulationSection/show"), tr("Show"), this);
     showTool_ = new QCheckBox(tr("Tool"), this);
     showTool_->setChecked(true);
     showPart_ = new QCheckBox(tr("Part"), this);
@@ -649,7 +584,7 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     // The toolpaths over the stock: none, all, or only the trail behind the tool (then with the
     // trail's length beside it).
     auto* pathsRow = new QHBoxLayout;
-    pathsRow->addWidget(caption(tr("Paths"), this));
+    pathsRow->addWidget(mutedCaption(tr("Paths"), this));
     pathsCombo_ = new QComboBox(this);
     pathsCombo_->setObjectName(QStringLiteral("simulationPaths"));
     pathsCombo_->addItem(tr("None"), static_cast<int>(PathsShown::None));
@@ -686,7 +621,8 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     });
 
     // The machine moving with its axes: there when the setup has a machine with a model.
-    machineSection_ = new SimulationSection(QStringLiteral("machine"), tr("Machine"), this);
+    machineSection_ =
+        new FoldSection(QStringLiteral("simulationSection/machine"), tr("Machine"), this);
     showMachine_ = new QCheckBox(tr("Machine"), this);
     showMachine_->setToolTip(tr("Show the machine moving with its axes"));
     showMachine_->setChecked(QSettings().value(QStringLiteral("simulationMachine"), true).toBool());
@@ -733,7 +669,8 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
 
     // The stock: its colours, its figures at the position shown, and its ray spacing (kept
     // between sessions).
-    auto* stockSection = new SimulationSection(QStringLiteral("stock"), tr("Stock"), this);
+    auto* stockSection =
+        new FoldSection(QStringLiteral("simulationSection/stock"), tr("Stock"), this);
     legend_ = new QLabel(this);
     legend_->setTextFormat(Qt::RichText);
     legend_->setWordWrap(true);
@@ -743,7 +680,7 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     stats_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     stockSection->body()->addWidget(stats_);
     auto* resolutionRow = new QHBoxLayout;
-    resolutionRow->addWidget(caption(tr("Resolution"), this));
+    resolutionRow->addWidget(mutedCaption(tr("Resolution"), this));
     resolution_ = new QDoubleSpinBox(this);
     resolution_->setObjectName(QStringLiteral("simResolution"));
     resolution_->setSpecialValueText(tr("Auto"));
@@ -848,7 +785,7 @@ bool SimulationPanel::eventFilter(QObject* watched, QEvent* event) {
         return QWidget::eventFilter(watched, event);
     }
     const bool inPanel = isAncestorOf(target) || target == this;
-    if (inPanel && dynamic_cast<SimulationSection*>(target->parentWidget()) &&
+    if (inPanel && dynamic_cast<FoldSection*>(target->parentWidget()) &&
         qobject_cast<QToolButton*>(target)) {
         return QWidget::eventFilter(watched, event); // a section's title: Space folds it
     }
