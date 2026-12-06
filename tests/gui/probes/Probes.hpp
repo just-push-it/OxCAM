@@ -143,6 +143,8 @@ public:
     void selectOperation(int index);
     /// Selects a setup or an operation (of any setup) by its id in the project tree.
     void selectSetup(const Uuid& id);
+    /// Regenerates the setup's toolpaths, as its right-click menu does.
+    void regenerateToolpaths(const Uuid& setupId);
     void selectOperationById(const Uuid& id);
     /// The Properties dock's page.
     PropertyPanel* propertyPanel() const;

@@ -141,6 +141,11 @@ public:
     /// the view cube; V3d_Zpos is the top view, looking down; V3d_Yneg the front, from where the
     /// operator stands) and fits all.
     void snapView(V3d_TypeOfOrientation orientation, bool animate = true);
+    /// Turns the view to the machine's isometric view (isometricView()) taken in `axes` (columns,
+    /// project frame) instead of the reference frame, as the machine stands in them, and fits all:
+    /// an operation's own axes put its tool axis up the view (#129). The reference frame, the
+    /// standard views and the view cube do not change.
+    void snapIsometric(const Mat3& axes, bool animate = true);
     /// Looks from `eye`, a direction in the world as the machine stands (x right, y away from the
     /// operator, z up), with up up the view. Does not fit.
     void lookFromWorld(const Vec3& eye);
@@ -241,6 +246,8 @@ private:
     void placeCube();
     /// Turns to a direction in the world (from the target towards the eye) and fits all.
     void snapWorld(const Vec3& worldEye, bool animate);
+    /// Looks from `worldEye` in `world` (as view::lookFromWorld), fits all, animated or not.
+    void snapCamera(const Mat3& world, const Vec3& worldEye, bool animate);
     LengthUnit unit_ = LengthUnit::Millimeter;
 };
 

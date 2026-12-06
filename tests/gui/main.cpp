@@ -121,6 +121,10 @@
 //   --turned-over-sim-test <png>    with --smoke-test of the rotary project and --select-setup:
 //                                   simulate a facing turned over (A 180°), Alt+7 keeps the
 //                                   machine upright and the view cube's top its top (#118)
+//   --toolpath-orient-test <prefix>  with --smoke-test of the rotary project and --select-setup:
+//                                   selecting a facing turned over (Tilt 180°) looks with its tool
+//                                   axis up with Orient the view to the selected toolpath on, and
+//                                   never moves the view with it off (#129)
 //   --workholding-axis-test         with --smoke-test of the rotary project, --select-setup and
 //                                   --workholding-folder: a chuck facing WCS +X on the 4th axis
 //   --fixture-hits-test             as --workholding-axis-test, then the wrapped pocket into the
@@ -317,6 +321,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QWheelEvent>
+#include <V3d.hxx>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -2644,6 +2649,159 @@ int turnedOverSimTest(ocam::gui::MainWindow& window, const QString& png) {
     return failed == 0 ? 0 : 6;
 }
 
+/// Selecting an operation orients the view to its tool axis (#129), on the rotary project with
+/// --select-setup: its operations become a facing ("Top") and the same facing turned over (Tilt
+/// 180°, "Under"). With "Orient the view to the selected toolpath" on, selecting Under looks from
+/// the machine's isometric side in its own axes, its tool axis up the view; editing it leaves the
+/// view, turning it turns the view again, and selecting Top gives Alt+7's view. With the
+/// preference off, selecting either never moves the view. Saves the window with Under selected to
+/// `<prefix>_on.png` and `<prefix>_off.png`. The exit code of the test.
+int toolpathOrientTest(ocam::gui::MainWindow& window, const QString& prefix) {
+    namespace doc = ocam::document;
+    using ocam::Mat3;
+    using ocam::Uuid;
+    using ocam::Vec3;
+    MainWindowProbe probe(window);
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const auto vec = [](const Vec3& v) {
+        return QStringLiteral("(%1, %2, %3)")
+            .arg(v.x(), 0, 'f', 3)
+            .arg(v.y(), 0, 'f', 3)
+            .arg(v.z(), 0, 'f', 3);
+    };
+    const ocam::gui::Command* isometric = window.commands().find(QStringLiteral("view.isometric"));
+    const doc::Project& project = probe.document()->project();
+    if (!isometric || project.setups.size() != 1 || project.setups.front().operations.empty() ||
+        project.tools.tools.empty()) {
+        std::fprintf(stderr, "the rotary project has one setup with an operation\n");
+        return 2;
+    }
+    const Uuid setupId = project.setups.front().id;
+    const Uuid topId = Uuid::generate();
+    const Uuid underId = Uuid::generate();
+    probe.modify("Top and under", [&](doc::Project& p) {
+        doc::Setup& s = *p.findSetup(setupId);
+        const ocam::tooling::Tool& mill = p.tools.tools.front();
+        doc::Operation o;
+        o.type = "facing";
+        o.toolId = mill.id;
+        o.presetId = mill.presets.front().id;
+        o.presetOverrides = s.operations.front().presetOverrides;
+        o.id = topId;
+        o.name = "Top";
+        doc::Operation under = o;
+        under.id = underId;
+        under.name = "Under";
+        under.orientation = doc::ToolOrientation::fromAngles({ocam::kPi, 0.0, 0.0});
+        s.operations = {o, under};
+    });
+    waitFor(200);
+    // Where the view should look from and what is up, as OcctView::snapIsometric turns it: the
+    // machine's isometric view in the operation's axes (the setup's without an orientation).
+    const auto expected = [&](const Uuid& opId) {
+        ocam::view::ProjectSceneOptions options;
+        options.setup = setupId;
+        options.operation = opId;
+        const ocam::view::ProjectScene scene = ocam::view::projectScene(*probe.document(), options);
+        const Mat3 axes =
+            scene.toolAxis ? Mat3(scene.toolAxis->normalized().toParent().linear()) : scene.frame;
+        const Mat3 world = axes * scene.standing;
+        const gp_Dir proj = V3d::GetProjAxis(ocam::view::isometricView(scene.isometric));
+        return std::pair{Vec3(-(world * Vec3(proj.X(), proj.Y(), proj.Z())).normalized()),
+                         Vec3(world.col(2))};
+    };
+    const auto looks = [&](const std::pair<Vec3, Vec3>& want) {
+        const Vec3 got = OcctViewProbe(*view).viewDirection();
+        const Vec3 up = OcctViewProbe(*view).viewUp();
+        return (got - want.first).norm() < 1e-3 && up.dot(want.second) > 0.5;
+    };
+    const auto where = [&] {
+        return QStringLiteral("looks along %1, up %2")
+            .arg(vec(OcctViewProbe(*view).viewDirection()), vec(OcctViewProbe(*view).viewUp()));
+    };
+    const auto select = [&](const Uuid& id) {
+        probe.selectOperationById(id);
+        waitFor(1000); // the turn is animated
+    };
+    const auto snapBottom = [&] {
+        view->snapView(V3d_Zneg, false);
+        waitFor(200);
+        return OcctViewProbe(*view).viewDirection();
+    };
+    const Vec3 setupZ = project.setups.front().wcs.zAxis.normalized();
+
+    // On (the default).
+    ocam::gui::setOrientViewToToolpath(true);
+    expect(ocam::gui::orientViewToToolpath(), QStringLiteral("the preference is on"));
+    probe.selectSetup(setupId);
+    waitFor(200);
+    snapBottom();
+    select(underId);
+    expect(looks(expected(underId)) && OcctViewProbe(*view).viewUp().dot(setupZ) < -0.5,
+           QStringLiteral("on, Under selected: its tool axis up the view, the setup's Z down (%1)")
+               .arg(where()));
+    if (!prefix.isEmpty()) {
+        expect(grabWithView(window, *view).save(prefix + QStringLiteral("_on.png")),
+               QStringLiteral("saved %1_on.png").arg(prefix));
+    }
+    // Editing or regenerating the selected operation leaves the view where the user put it.
+    const Vec3 bottom = snapBottom();
+    probe.modify("Rename", [&](doc::Project& p) { p.findOperation(underId)->name = "Under 2"; });
+    probe.regenerateToolpaths(setupId);
+    waitFor(1000);
+    expect((OcctViewProbe(*view).viewDirection() - bottom).norm() < 1e-6,
+           QStringLiteral("on, Under edited and regenerated: the view stays (%1)").arg(where()));
+    // Turning the selected operation turns the view to its new tool axis.
+    probe.modify("Turn", [&](doc::Project& p) {
+        p.findOperation(underId)->orientation =
+            doc::ToolOrientation::fromAngles({ocam::kPi / 2.0, 0.0, 0.0});
+    });
+    waitFor(1000);
+    expect(looks(expected(underId)),
+           QStringLiteral("on, Under turned to Tilt 90°: the view turns to it (%1)").arg(where()));
+    probe.modify("Turn over", [&](doc::Project& p) {
+        p.findOperation(underId)->orientation =
+            doc::ToolOrientation::fromAngles({ocam::kPi, 0.0, 0.0});
+    });
+    waitFor(1000);
+    // An operation without an orientation: the view as Alt+7 shows it.
+    snapBottom();
+    select(topId);
+    const Vec3 topDirection = OcctViewProbe(*view).viewDirection();
+    const Vec3 topUp = OcctViewProbe(*view).viewUp();
+    isometric->action->trigger();
+    waitFor(1000);
+    expect(looks(expected(topId)) &&
+               (topDirection - OcctViewProbe(*view).viewDirection()).norm() < 1e-3 &&
+               topUp.dot(setupZ) > 0.5,
+           QStringLiteral("on, Top selected: Alt+7's view, the setup's Z up (looks along %1, "
+                          "up %2)")
+               .arg(vec(topDirection), vec(topUp)));
+
+    // Off: selecting operations never moves the view.
+    ocam::gui::setOrientViewToToolpath(false);
+    for (const Uuid& id : {underId, topId, underId}) {
+        const Vec3 before = snapBottom();
+        select(id);
+        expect((OcctViewProbe(*view).viewDirection() - before).norm() < 1e-6,
+               QStringLiteral("off, %1 selected: the view stays (%2)")
+                   .arg(id == underId ? QStringLiteral("Under") : QStringLiteral("Top"), where()));
+    }
+    if (!prefix.isEmpty()) {
+        expect(grabWithView(window, *view).save(prefix + QStringLiteral("_off.png")),
+               QStringLiteral("saved %1_off.png").arg(prefix));
+    }
+    ocam::gui::setOrientViewToToolpath(true);
+    std::printf("toolpath orient test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 /// The side a machine's isometric view looks from (#80, DL-0107), on the rotary project with two
 /// 3-axis setups added: one on the generic mill (front right) and one on a copy of it in the
 /// project set to front left. On each: Alt+7 looks from top, front and the machine's side, Alt+8
@@ -3587,6 +3745,15 @@ int main(int argc, char** argv) {
                        "is its top (#118); save the window to <png>."),
         QStringLiteral("png"));
     parser.addOption(turnedOverSimTestOption);
+    const QCommandLineOption toolpathOrientTestOption(
+        QStringLiteral("toolpath-orient-test"),
+        QStringLiteral("With --smoke-test of the rotary project and --select-setup: a facing and "
+                       "the same turned over (Tilt 180°); with Orient the view to the selected "
+                       "toolpath on, selecting each looks with its tool axis up, editing leaves "
+                       "the view; off, selecting never moves it (#129); save the window to "
+                       "<prefix>_on.png and <prefix>_off.png."),
+        QStringLiteral("prefix"));
+    parser.addOption(toolpathOrientTestOption);
     const QCommandLineOption jawsTest(
         QStringLiteral("jaws-test"),
         QStringLiteral("With --smoke-test of the chuck project and --select-setup: give its chuck "
@@ -6032,6 +6199,11 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(isometricSideTestOption)) {
                         QApplication::exit(isometricSideTest(window));
+                        return;
+                    }
+                    if (parser.isSet(toolpathOrientTestOption)) {
+                        QApplication::exit(
+                            toolpathOrientTest(window, parser.value(toolpathOrientTestOption)));
                         return;
                     }
                     if (parser.isSet(turnedOverSimTestOption)) {

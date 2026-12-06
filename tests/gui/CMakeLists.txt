@@ -606,6 +606,14 @@ add_test(NAME gui.turned_over_sim
             --turned-over-sim-test ${PROJECT_BINARY_DIR}/turned_over_sim.png)
 set_tests_properties(gui.turned_over_sim PROPERTIES LABELS gui TIMEOUT 600
     PASS_REGULAR_EXPRESSION "turned over simulation test: all ok")
+# Selecting an operation orients the view to its tool axis, as a preference (#129): on, a facing
+# turned over is seen from the tool's side; off, selecting never moves the view.
+add_test(NAME gui.toolpath_orient
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-toolpath_orient
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --select-setup
+            --toolpath-orient-test ${PROJECT_BINARY_DIR}/toolpath_orient)
+set_tests_properties(gui.toolpath_orient PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "toolpath orient test: all ok")
 # Tools are listed by number, then name, in the project tree and the tool library window (#86).
 add_test(NAME gui.tool_order
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool_order
