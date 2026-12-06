@@ -438,7 +438,9 @@ TEST_CASE("open contour: beside a line on its side, leads at its ends (DL-0109)"
     SECTION("on its right, the other way") {
         line.left = false;
         const auto right = openContour(line, 0.0, -4.0, p, h.context());
-        for (const Vec2& q : cutPassesAt(right, -4.0).front()) {
+        const auto rightCuts = cutPassesAt(right, -4.0);
+        REQUIRE_FALSE(rightCuts.empty());
+        for (const Vec2& q : rightCuts.front()) {
             CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
         }
         CHECK_THAT(cutStart(right).x(), WithinAbs(40.0, 1e-3));
@@ -446,7 +448,9 @@ TEST_CASE("open contour: beside a line on its side, leads at its ends (DL-0109)"
     SECTION("reversed: from its other end, on the same side") {
         line.reverse = true;
         const auto back = openContour(line, 0.0, -4.0, p, h.context());
-        for (const Vec2& q : cutPassesAt(back, -4.0).front()) {
+        const auto backCuts = cutPassesAt(back, -4.0);
+        REQUIRE_FALSE(backCuts.empty());
+        for (const Vec2& q : backCuts.front()) {
             CHECK_THAT(q.y(), WithinAbs(r, 1e-3));
         }
         CHECK_THAT(cutStart(back).x(), WithinAbs(40.0, 1e-3));
@@ -475,7 +479,9 @@ TEST_CASE("open contour: beside a line on its side, leads at its ends (DL-0109)"
         p.compensation = CompensationMode::Control;
         const auto ctrl = openContour(line, 0.0, -4.0, p, h.context());
         CHECK(ctrl.compensation == toolpath::Compensation::Left);
-        for (const Vec2& q : cutPassesAt(ctrl, -4.0).front()) {
+        const auto ctrlCuts = cutPassesAt(ctrl, -4.0);
+        REQUIRE_FALSE(ctrlCuts.empty());
+        for (const Vec2& q : ctrlCuts.front()) {
             CHECK_THAT(q.y(), WithinAbs(0.0, 1e-3));
         }
     }
