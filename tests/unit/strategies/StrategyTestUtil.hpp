@@ -38,6 +38,10 @@ struct Harness {
 std::vector<std::vector<Vec2>> cutPathsAt(const toolpath::Toolpath& tp, double z,
                                           double tol = 0.002);
 
+/// Like cutPathsAt, of the cutting moves only (FeedClass::Cut): the passes without their leads.
+std::vector<std::vector<Vec2>> cutPassesAt(const toolpath::Toolpath& tp, double z,
+                                           double tol = 0.002);
+
 /// Every sampled tool-tip position of feed moves (cycles expanded).
 std::vector<Vec3> feedPoints(const toolpath::Toolpath& tp, double tol = 0.002);
 

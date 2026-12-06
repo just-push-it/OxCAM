@@ -135,6 +135,14 @@ struct LimitRing {
     bool operator==(const LimitRing&) const = default;
 };
 
+/// A face or edge of a shown model drawn in the geometry colour: what an operation holds.
+struct MarkedShape {
+    Uuid model;
+    cad::SubShapeType type = cad::SubShapeType::Face;
+    int index = 0; ///< 1-based, in the order of cad::subShapeCount.
+    bool operator==(const MarkedShape&) const = default;
+};
+
 /// A viewer with the scene's lights: an ambient light plus a key light from the viewer's upper
 /// left.
 occ::handle<V3d_Viewer> makeViewer(const occ::handle<Graphic3d_GraphicDriver>& driver);
@@ -180,6 +188,11 @@ public:
     /// A note in the top-left corner of the view (e.g. stock still being computed); empty removes
     /// it.
     void setBusyText(const std::string& text);
+    /// Draws these faces and edges in the geometry colour over their models, apart from the
+    /// selection (an operation's geometry); they take no picks. Hidden while simulating.
+    void setMarkedShapes(const std::vector<MarkedShape>& shapes);
+    /// How many faces and edges setMarkedShapes draws now.
+    std::size_t markedShapesShown() const;
 
     /// A model as shown.
     struct ShownModel {
@@ -218,6 +231,10 @@ private:
     void ghostModel(const occ::handle<AIS_InteractiveObject>& ais);
     void activateSelection(const occ::handle<AIS_Shape>& shape);
     void placeModels();
+    /// Draws marked_ again (models, their visibility or the colours changed).
+    void showMarks();
+    /// Where a shown model is in the view.
+    Transform3 modelInView(const Uuid& id, const ShownModel& shown) const;
     void setViewFromProject(const Transform3& xf);
 
     occ::handle<AIS_InteractiveContext> context_;
@@ -278,6 +295,10 @@ private:
     /// the project frame.
     Transform3 viewFromProject_ = Transform3::Identity();
     std::map<Uuid, Transform3> modelMoves_;
+    std::vector<MarkedShape> marked_;
+    bool marksHidden_ = false; ///< Hidden while simulating.
+    /// Per model: its marked faces and edges, and how many.
+    std::map<Uuid, std::pair<occ::handle<AIS_Shape>, std::size_t>> markPrs_;
 };
 
 } // namespace ocam::view

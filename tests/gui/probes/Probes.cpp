@@ -261,6 +261,10 @@ int OcctViewProbe::hoverAt(const QPoint& position) {
     return static_cast<int>(v_.hoverOwners_.size());
 }
 
+std::size_t OcctViewProbe::markedShapes() const {
+    return v_.scene_ ? v_.scene_->markedShapesShown() : 0;
+}
+
 bool OcctViewProbe::handleShown() const {
     return v_.scene_ && v_.scene_->hasHandle();
 }
@@ -1382,6 +1386,10 @@ QComboBox* PropertyPanelProbe::heightFrom(const QString& row) const {
 
 QString PropertyPanelProbe::pendingPick() const {
     return d_.pending_ ? d_.pending_->id : QString();
+}
+
+std::optional<Uuid> PropertyPanelProbe::geometryPicking() const {
+    return d_.geometryPick_;
 }
 
 QString PropertyPanelProbe::tappingFeed() const {

@@ -87,14 +87,15 @@ public:
         int index = 0;
     };
     std::vector<PickedShape> selectedShapes() const;
-    /// Selects exactly these faces and edges in the view (to show an operation's geometry).
+    /// Selects exactly these faces and edges in the view (rows of an operation's geometry list);
+    /// none clears the selection.
     void selectShapes(const std::vector<PickedShape>& shapes);
+    /// Draws these faces and edges in the geometry colour, apart from the selection: what the
+    /// operation shown holds.
+    void markShapes(const std::vector<PickedShape>& shapes);
     /// The view as it shows now, drawn again offscreen at its size (an AI agent's screenshot).
     /// Null when OpenGL cannot draw it.
     QImage picture();
-    /// While on, a plain click adds or removes the face or edge under the cursor instead of
-    /// replacing the selection (picking an operation's geometry).
-    void setToggleSelection(bool on);
     /// Vertices become pickable too (picking a start point).
     void setVertexPicking(bool on);
     /// While set, hovering an edge (without Shift) also highlights the other edges `outline`

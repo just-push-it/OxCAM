@@ -25,6 +25,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- **Select** on an operation's Geometry tab adds what is selected in the view to the list once
+  and deselects it; it no longer replaces the list, and later clicks in the view no longer add it
+  again. While picking, each click adds an item or takes one out and leaves nothing selected, and
+  the view draws the operation's geometry in a colour of its own (Edit > Preferences > Colors,
+  **An operation's geometry**), apart from the selection (#112)
 - The Properties pages fit the dock at the default window size, with no horizontal scroll bar
   (#85): a long check box text (**Workholding: same as source setup**) wraps, number fields shrink
   to the value they show, and a list showing a name cut short has the whole name in its tooltip
@@ -40,6 +45,16 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- 2D contours, chamfers and rotary contours cut along **open contours**: a run of edges that
+  does not close, kept together as one contour in the operation's geometry. The tool runs
+  left or right of it (the side away from the part unless flipped), from either end, with the
+  operation's leads at both ends. A machining boundary still takes closed contours and faces
+  only and says so when given an open one. Projects are saved as version 3; older projects
+  open with each closed loop or face as one contour, as before
+- While picking an operation's geometry, a **pick bar** says what a click takes: Closed contour,
+  Open contour (edges clicked one after another, each joining the last; Enter or Finish ends it),
+  Single edge or Face, as the operation accepts. Each open contour is one row of the list, with
+  Flip and Reverse
 - 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
   tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
   a sketch, the part's silhouette or the part's bounding box, machined inside or outside, with

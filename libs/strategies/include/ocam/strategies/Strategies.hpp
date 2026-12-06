@@ -144,6 +144,22 @@ struct ContourParams {
 toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bottomZ,
                            const ContourParams& params, const Context& ctx);
 
+/// A contour that does not close (a line, or a run of edges), flattened onto XY (DL-0109).
+struct OpenContour {
+    geom2d::Polyline path; ///< Open.
+    bool left = true;      ///< The tool runs on its left, looking along `path`; else on its right.
+    /// Run it from its other end: the other way from the one the cut direction gives.
+    bool reverse = false;
+};
+
+/// Profiles beside an open contour on its side, from `topZ` down to `bottomZ`: each pass runs from
+/// one end to the other, on at its start and off at its end by the leads, from and back to the
+/// clearance height. Stock to leave, passes, levels, leads, direction and compensation are as
+/// `contour`'s (`side` is the open contour's own); holding tabs hold closed outlines only and are
+/// left out (with a warning while on).
+toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bottomZ,
+                               const ContourParams& params, const Context& ctx);
+
 // -- Drilling -------------------------------------------------------------------------------
 
 /// A hole to make, down to where the operation's Bottom height puts it.
@@ -196,6 +212,10 @@ ChamferGeometry chamferGeometry(const tooling::Tool& tool, double width, double 
 /// Chamfers the boundary of `shape` (outside or inside edges) lying at height `edgeZ`.
 toolpath::Toolpath chamfer(const geom2d::Regions& shape, double edgeZ, const ChamferParams& params,
                            const Context& ctx);
+/// Chamfers an open contour's edge lying at height `edgeZ`, on its side (DL-0109): as `chamfer`,
+/// from one end to the other (`params.side` does not apply).
+toolpath::Toolpath chamferOpen(const OpenContour& open, double edgeZ, const ChamferParams& params,
+                               const Context& ctx);
 
 // -- Trace ----------------------------------------------------------------------------------
 

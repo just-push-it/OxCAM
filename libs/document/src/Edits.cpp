@@ -219,6 +219,8 @@ std::optional<GeometrySide> sideArg(const Json& args) {
     const std::string side = args.at("side").get<std::string>();
     return side == "outside"  ? GeometrySide::Outside
            : side == "inside" ? GeometrySide::Inside
+           : side == "left"   ? GeometrySide::Left
+           : side == "right"  ? GeometrySide::Right
                               : GeometrySide::Default;
 }
 

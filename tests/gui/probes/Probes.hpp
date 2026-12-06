@@ -85,9 +85,11 @@ public:
     /// native window (its top-level window closed and shown again), which it never follows.
     bool drawsIntoItsWindow() const;
     /// Picks at a widget position as a click would and returns what was selected (empty when
-    /// nothing). `toggle`: as a click while picking an operation's geometry, adding to the
-    /// selection or taking out of it.
+    /// nothing). `toggle`: adds to the selection or takes out of it instead of replacing it.
     QString pickAt(const QPoint& position, bool toggle = false);
+    /// How many faces and edges the view draws as the shown operation's geometry (in their own
+    /// colour, apart from the selection).
+    std::size_t markedShapes() const;
     /// Moves the cursor to `position` (widget pixels) and returns how many edges the outline
     /// hover highlights besides the one under the cursor.
     int hoverAt(const QPoint& position);
@@ -524,6 +526,8 @@ public:
     QString pendingPick() const;
     /// The text of a tapping operation's Feed row on the Cutting tab (none without one).
     QString tappingFeed() const;
+    /// The operation whose geometry is being picked (Select is down); none when none is.
+    std::optional<Uuid> geometryPicking() const;
 
 private:
     PropertyPanel& d_;

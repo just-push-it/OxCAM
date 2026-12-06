@@ -19,7 +19,7 @@
 #include <regex>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV2;
+extern const std::string_view projectSchemaV3;
 }
 
 namespace ocam::document {
@@ -208,7 +208,16 @@ Json shapeRefJson(const ShapeRef& r) {
              {"direction", vec(r.signature.direction)},
              {"measure", r.signature.measure}}}};
     if (r.side != GeometrySide::Default) {
-        j["side"] = r.side == GeometrySide::Outside ? "outside" : "inside";
+        j["side"] = r.side == GeometrySide::Outside  ? "outside"
+                    : r.side == GeometrySide::Inside ? "inside"
+                    : r.side == GeometrySide::Left   ? "left"
+                                                     : "right";
+    }
+    if (r.contour > 0) {
+        j["contour"] = r.contour;
+    }
+    if (r.reverse) {
+        j["reverse"] = true;
     }
     return j;
 }
@@ -228,7 +237,11 @@ ShapeRef shapeRefFrom(const Json& j) {
     const std::string side = j.value("side", "");
     r.side = side == "outside"  ? GeometrySide::Outside
              : side == "inside" ? GeometrySide::Inside
+             : side == "left"   ? GeometrySide::Left
+             : side == "right"  ? GeometrySide::Right
                                 : GeometrySide::Default;
+    r.contour = j.value("contour", 0);
+    r.reverse = j.value("reverse", false);
     return r;
 }
 
@@ -1156,6 +1169,10 @@ const FormatSpec& projectFormat() {
             migrateHoleDepths(doc);
             migrateStockPositions(doc);
         };
+        // Version 3 keeps a contour's edges together (ShapeRef::contour, DL-0109). Version 2
+        // edges have no contour of their own: they make closed loops with the others, as before.
+        s.migrations[2] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -1163,12 +1180,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV2, "project.v2.schema.json"));
+        parseJson(embedded::projectSchemaV3, "project.v3.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV2, "project.v2.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV3, "project.v3.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));
