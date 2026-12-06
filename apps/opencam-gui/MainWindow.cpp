@@ -478,7 +478,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     connect(view_, &OcctView::selectionChanged, this, [this](const QString& text) {
         statusBar()->showMessage(text);
         // May finish a "pick then apply" action; Shift picks single edges.
-        panel_->viewSelectionChanged(view_->lastClickWithShift());
+        panel_->viewSelectionChanged(view_->lastClickWithShift(), view_->lastClickWasDouble());
     });
     connect(panel_, &PropertyPanel::limitRingsShown, this,
             [this](const std::vector<view::LimitRing>& rings) { view_->setLimitRings(rings); });
@@ -498,6 +498,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
                 }
                 view_->markShapes(marked);
             });
+    connect(panel_, &PropertyPanel::contourRunsShown, view_, &OcctView::setContourRuns);
     connect(panel_, &PropertyPanel::geometryPickingRequested, this, [this](bool on) {
         // Contours: hovering an edge shows its whole outline.
         view_->setOutlineHover(on && panel_->pickingOutlines()

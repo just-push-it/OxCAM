@@ -526,6 +526,101 @@ TEST_CASE("open contour: a run of edges, round its outside corner", "[strategies
     CHECK(rounded);
 }
 
+TEST_CASE("open contour: runs past its ends by its extensions (#117)",
+          "[strategies][contour][open]") {
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const double r = 5.0;
+    OpenContour line{geom2d::Polyline::fromPoints({{0, 0}, {40, 0}}, false), true, false};
+    line.extendStart = 3.0;
+    line.extendEnd = 7.0;
+    ContourParams p;
+    p.verticalLeadIn = 0.0;
+    p.verticalLeadOut = 0.0;
+    p.leadRadius = 0.0;
+    const auto cutX = [&](const toolpath::Toolpath& tp) {
+        const auto cuts = cutPassesAt(tp, -4.0);
+        REQUIRE(cuts.size() == 1);
+        return std::pair{cuts.front().front().x(), cuts.front().back().x()};
+    };
+    // Climb on its left: along +X, so it starts 3 mm before x = 0 and stops 7 mm past x = 40.
+    const auto [from, to] = cutX(openContour(line, 0.0, -4.0, p, h.context()));
+    CHECK_THAT(from, WithinAbs(-3.0, 1e-3));
+    CHECK_THAT(to, WithinAbs(47.0, 1e-3));
+    for (const Vec2& q : cutPassesAt(openContour(line, 0.0, -4.0, p, h.context()), -4.0).front()) {
+        CHECK_THAT(q.y(), WithinAbs(r, 1e-3)); // along the tangent: on the same line
+    }
+    SECTION("the start is where the tool starts, whichever end that is") {
+        p.direction = CutDirection::Conventional; // from x = 40 back to x = 0
+        const auto [back, off] = cutX(openContour(line, 0.0, -4.0, p, h.context()));
+        CHECK_THAT(back, WithinAbs(43.0, 1e-3));
+        CHECK_THAT(off, WithinAbs(-7.0, 1e-3));
+    }
+    SECTION("the preview runs the same way, as far") {
+        const auto preview = openContourPreview(line, p, r, 1e-3);
+        REQUIRE(preview.size() == 1);
+        CHECK((preview.front().vertices().front().p - Vec2(-3.0, r)).norm() < 1e-3);
+        CHECK((preview.front().vertices().back().p - Vec2(47.0, r)).norm() < 1e-3);
+        line.left = false; // the other side: from the other end, on the right
+        const auto right = openContourPreview(line, p, r, 1e-3);
+        REQUIRE(right.size() == 1);
+        CHECK((right.front().vertices().front().p - Vec2(43.0, -r)).norm() < 1e-3);
+    }
+    SECTION("an arc's end runs on along its tangent") {
+        // A quarter circle from (10, 0) round to (0, 10) about the origin, counter-clockwise.
+        OpenContour arc{
+            geom2d::Polyline({{{10, 0}, geom2d::bulgeFromSweep(kPi / 2)}, {{0, 10}, 0}}, false),
+            true, false};
+        arc.extendEnd = 5.0;
+        const geom2d::Polyline path = extendedPath(arc, CutDirection::Climb);
+        CHECK((path.vertices().back().p - Vec2(-5.0, 10.0)).norm() < 1e-9);
+        CHECK((path.vertices().front().p - Vec2(10.0, 0.0)).norm() < 1e-9);
+    }
+}
+
+TEST_CASE("contour: a top at or below the floor cuts one level at the floor (#117)",
+          "[strategies][contour]") {
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const geom2d::Regions square{{geom2d::Polyline::rectangle({0, 0}, {40, 30}), {}}};
+    ContourParams p;
+    p.stepDown = 1.0;
+    for (const double top : {-4.0, -6.0}) {
+        CAPTURE(top);
+        const auto closed = contour(square, top, -4.0, p, h.context());
+        CHECK(closed.warnings.empty());
+        CHECK(cutPassesAt(closed, -4.0).size() == 1);
+        for (const Vec3& q : feedPoints(closed)) {
+            CHECK(q.z() >= -4.0 - 1e-9); // never below the floor
+        }
+        const OpenContour line{geom2d::Polyline::fromPoints({{0, 0}, {40, 0}}, false), true, false};
+        const auto open = openContour(line, top, -4.0, p, h.context());
+        CHECK(open.warnings.empty());
+        CHECK(cutPassesAt(open, -4.0).size() == 1);
+    }
+    SECTION("stock to leave and the bottom offset move that level") {
+        p.stockToLeaveZ = 0.5;
+        p.bottomOffset = 0.2;
+        CHECK(cutPassesAt(contour(square, -4.0, -4.0, p, h.context()), -3.7).size() == 1);
+    }
+}
+
+TEST_CASE("contour: the preview runs as the cut does", "[strategies][contour]") {
+    const geom2d::Regions square{{geom2d::Polyline::rectangle({0, 0}, {40, 30}), {}}};
+    ContourParams p;
+    p.side = ContourSide::Outside;
+    const auto outside = contourPreview(square, p, 5.0, 1e-3);
+    REQUIRE(outside.size() == 1);
+    // Climb outside: clockwise (the material on the right), 5 mm out.
+    CHECK(outside.front().signedArea() < 0.0);
+    CHECK(outside.front().bounds().max.x() > 44.99);
+    p.side = ContourSide::Inside;
+    const auto inside = contourPreview(square, p, 5.0, 1e-3);
+    REQUIRE(inside.size() == 1);
+    CHECK(inside.front().signedArea() > 0.0);
+    CHECK(inside.front().bounds().max.x() < 35.01);
+    p.direction = CutDirection::Conventional;
+    CHECK(contourPreview(square, p, 5.0, 1e-3).front().signedArea() < 0.0);
+}
+
 TEST_CASE("contour tabs: evenly spaced, off corners and the start", "[strategies][contour][tabs]") {
     ContourTabs tabs;
     tabs.enabled = true;

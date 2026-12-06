@@ -267,6 +267,19 @@ std::size_t OcctViewProbe::markedShapes() const {
     return v_.scene_ ? v_.scene_->markedShapesShown() : 0;
 }
 
+std::size_t OcctViewProbe::contourRuns() const {
+    return v_.scene_ ? v_.scene_->contourRunsShown() : 0;
+}
+
+std::vector<view::ContourRunMark> OcctViewProbe::contourRunMarks() const {
+    return v_.scene_ ? v_.scene_->contourRuns() : std::vector<view::ContourRunMark>{};
+}
+
+void OcctViewProbe::setLastClick(bool shift, bool second) {
+    v_.lastClickShift_ = shift;
+    v_.lastClickDouble_ = second;
+}
+
 bool OcctViewProbe::handleShown() const {
     return v_.scene_ && v_.scene_->hasHandle();
 }

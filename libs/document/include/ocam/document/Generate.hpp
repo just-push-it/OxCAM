@@ -110,6 +110,21 @@ struct ChamferZone {
 /// generated.
 std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, const Operation& op);
 
+/// How a 2D contour or chamfer runs along one of its selected contours (#117): the side the tool
+/// is on and the way it goes, to draw in the view.
+struct ContourRun {
+    /// The tool centre's path of the final pass, beside the contour on its side, at the
+    /// contour's height, as it runs: it starts at the first point. Project frame.
+    std::vector<Vec3> path;
+    bool closed = false;
+    double toolRadius = 0.0;   ///< The cutter's radius there (a chamfer tool's where it cuts).
+    Vec3 axis = Vec3::UnitZ(); ///< The tool axis (the operation's Z), project frame.
+};
+/// The runs of a 2D contour or chamfer, one per loop of its final pass; empty for other
+/// operations and for one whose geometry cannot be followed. Without a tool the paths are on the
+/// contours themselves.
+std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, const Operation& op);
+
 /// Bumped whenever the strategies generate different toolpaths from the same inputs (fixes,
 /// new defaults): toolpaths cached by an earlier revision are then generated again.
 // 2: default heights, feed height on entry only; 3: chamfer outlines on the side they open to;
@@ -156,8 +171,10 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // bounding box (smaller for round and hex parts), and the Haas mill post takes peck tapping; 38:
 // an operation's orientation turns the setup's WCS about its origin, an older file's orientation
 // origin dropped (#90); 39: flat area finishing on selected faces enters from the side only within
-// the tool's reach of them (the machining boundary, DL-0103)
-inline constexpr int kToolpathRevision = 39;
+// the tool's reach of them (the machining boundary, DL-0103); 40: a 2D contour whose top is at or
+// below its floor cuts one level at the floor (was nothing), and open contours run past their
+// ends by their Extend start and Extend end (#117)
+inline constexpr int kToolpathRevision = 40;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

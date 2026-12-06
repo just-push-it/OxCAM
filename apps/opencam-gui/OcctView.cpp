@@ -362,6 +362,12 @@ void OcctView::markShapes(const std::vector<PickedShape>& shapes) {
     requestRedraw();
 }
 
+void OcctView::setContourRuns(const std::vector<view::ContourRunMark>& runs) {
+    ensureViewer();
+    scene_->setContourRuns(runs);
+    requestRedraw();
+}
+
 void OcctView::setOutlineHover(OutlineFn outline) {
     outlineHover_ = std::move(outline);
     clearOutlineHover();
@@ -684,8 +690,15 @@ void OcctView::mousePressEvent(QMouseEvent* event) {
     }
 }
 
+void OcctView::mouseDoubleClickEvent(QMouseEvent* event) {
+    doubleClick_ = true; // its release is the second click
+    mousePressEvent(event);
+}
+
 void OcctView::mouseReleaseEvent(QMouseEvent* event) {
     lastClickShift_ = event->modifiers().testFlag(Qt::ShiftModifier);
+    lastClickDouble_ = doubleClick_;
+    doubleClick_ = false;
     if (UpdateMouseButtons(devicePoint(event->position()), toOcctButtons(event->buttons()),
                            toOcctModifiers(event->modifiers()), false)) {
         update();

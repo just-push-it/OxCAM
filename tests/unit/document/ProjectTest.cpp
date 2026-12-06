@@ -234,12 +234,14 @@ TEST_CASE("project JSON round-trip is exact and deterministic", "[document][io]"
     op.geometry = {ShapeRef{p.models.front().id, cad::SubShapeType::Edge, 4, {}},
                    ShapeRef{p.models.front().id, cad::SubShapeType::Face, 2, {}}};
     op.geometry.front().side = GeometrySide::Inside;
-    // An open contour of two edges (DL-0109), on its right, reversed.
+    // An open contour of two edges (DL-0109), on its right, reversed, run past its ends (#117).
     for (const int index : {5, 6}) {
         ShapeRef edge{p.models.front().id, cad::SubShapeType::Edge, index, {}};
         edge.contour = 1;
         edge.side = GeometrySide::Right;
         edge.reverse = true;
+        edge.extendStart = 2.5;
+        edge.extendEnd = 4.0;
         op.geometry.push_back(edge);
     }
     // The embedded tools keep their links and insert part numbers.
@@ -257,6 +259,9 @@ TEST_CASE("project JSON round-trip is exact and deterministic", "[document][io]"
     CHECK(written.at(2).at("side") == "right");
     CHECK(written.at(2).at("contour") == 1);
     CHECK(written.at(2).at("reverse") == true);
+    CHECK_FALSE(written.at(0).contains("extend_start"));
+    CHECK(written.at(2).at("extend_start") == 2.5);
+    CHECK(written.at(2).at("extend_end") == 4.0);
     const Project back = projectFromJson(doc);
     CHECK(back == p);
     CHECK(dumpJson(toJson(back)) == dumpJson(doc));

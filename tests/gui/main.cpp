@@ -81,8 +81,11 @@
 //   --open-contour-test <x,y,z/x,y,z/x,y,z>  with --smoke-test: add a 2D contour, press Select
 //                                   and the pick bar's Open contour, click the edges at the
 //                                   first point, the second (refused: it does not join) and the
-//                                   third, then Finish; fail unless they make one open contour,
-//                                   and Single edge adds the second on its own (#112)
+//                                   third, then Finish; fail unless they make one open contour
+//                                   with a side choice and Extend start and end, drawn with its
+//                                   side and direction (the other side moves it), and a
+//                                   double-click or a Shift-click adds the second on its own
+//                                   (#112, #117)
 //   --hole-pick-test <x,y,z/z/n>    with --smoke-test: add a drilling operation, tick "Select all
 //                                   holes of the same size" (and "Only on the same Z level" when
 //                                   the middle is 1), pick the hole wall at that project point
@@ -375,11 +378,14 @@ bool showOperationTab(ocam::gui::MainWindow& window, const QString& key) {
     return true;
 }
 
-/// --open-contour-test: the pick bar's Open contour on a new 2D contour (#112). Clicks the edge
-/// at `first`, then one that does not join it (`apart`, refused), then one that does (`next`),
-/// and finishes: one open contour of two edges, numbered together, listed with Flip and Reverse.
-/// Single edge then adds `apart` as a contour of its own. Prints what is wrong; empty when
-/// nothing is.
+/// --open-contour-test: the pick bar on a new 2D contour (#112, #117). The bar offers Contour,
+/// Open contour and Face. Open contour: clicks the edge at `first`, then one that does not join
+/// it (`apart`, refused), then one that does (`next`), and finishes: one open contour of two
+/// edges, numbered together, listed with its side (Left / Right) and Extend start and end, and
+/// drawn in the view with its side and direction. Choosing the other side moves the drawing, and
+/// Extend start lengthens it. A double-click on `apart` makes it an open contour of its own;
+/// in Contour mode a Shift-click on it takes it out, and another adds it again on its own. Prints
+/// what is wrong; empty when nothing is.
 QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& first,
                              const ocam::Vec3& apart, const ocam::Vec3& next) {
     using ocam::gui::test::MainWindowProbe;
@@ -416,10 +422,14 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     ocam::gui::OcctView* view = probe.view();
     view->snapView(V3d_Zpos, false);
     wait(200);
-    const auto click = [&](const ocam::Vec3& p) {
+    const auto click = [&](const ocam::Vec3& p, bool shift = false, bool second = false) {
         const QString picked = OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(p));
-        std::printf("clicked (%g, %g, %g): %s\n", p.x(), p.y(), p.z(), qPrintable(picked));
+        std::printf("clicked (%g, %g, %g)%s%s: %s\n", p.x(), p.y(), p.z(),
+                    shift ? " with Shift" : "", second ? " (double-click)" : "",
+                    qPrintable(picked));
+        OcctViewProbe(*view).setLastClick(shift, second);
         emit view->selectionChanged(picked); // as a click in the view does
+        OcctViewProbe(*view).setLastClick(false, false);
         wait(300);
     };
     const QString selectText = QCoreApplication::translate("ocam::gui::PropertyPanel", "Select");
@@ -432,11 +442,14 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     wait(500);
     QToolButton* open =
         shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
-    if (!open || !shown(QStringLiteral("geometryPickClosed"), static_cast<QToolButton*>(nullptr)) ||
-        !shown(QStringLiteral("geometryPickEdge"), static_cast<QToolButton*>(nullptr)) ||
+    if (!open ||
+        !shown(QStringLiteral("geometryPickContour"), static_cast<QToolButton*>(nullptr)) ||
         !shown(QStringLiteral("geometryPickFace"), static_cast<QToolButton*>(nullptr))) {
-        return {QStringLiteral("no pick bar with Closed contour, Open contour, Single edge and "
-                               "Face while picking")};
+        return {QStringLiteral("no pick bar with Contour, Open contour and Face while picking")};
+    }
+    if (shown(QStringLiteral("geometryPickEdge"), static_cast<QToolButton*>(nullptr)) ||
+        shown(QStringLiteral("geometryPickClosed"), static_cast<QToolButton*>(nullptr))) {
+        problems << QStringLiteral("the pick bar still has Single edge or Closed contour");
     }
     open->click();
     wait(300);
@@ -470,6 +483,8 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         problems << QStringLiteral("finishing did not make one contour of two edges");
     }
     auto* rows = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+    QComboBox* side = nullptr;
+    ocam::gui::LengthSpinBox* extendStart = nullptr;
     if (!rows || rows->count() != 1) {
         problems << QStringLiteral("the list does not show one row");
     } else if (QWidget* row = rows->itemWidget(rows->item(0))) {
@@ -481,23 +496,108 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
             problems << QStringLiteral("the row is not an open contour: %1")
                             .arg(label ? label->text() : QString());
         }
-        if (!row->findChild<QCheckBox*>(QStringLiteral("geometryFlip")) ||
-            !row->findChild<QCheckBox*>(QStringLiteral("geometryReverse"))) {
-            problems << QStringLiteral("the open contour's row has no Flip or Reverse");
+        side = row->findChild<QComboBox*>(QStringLiteral("geometrySide"));
+        extendStart =
+            row->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("geometryExtendStart"));
+        if (!side || side->count() != 2 || !extendStart ||
+            !row->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("geometryExtendEnd"))) {
+            problems << QStringLiteral("the open contour's row has no side choice of two, or no "
+                                       "Extend start and end");
+        }
+        if (row->findChild<QCheckBox*>(QStringLiteral("geometryReverse")) ||
+            row->findChild<QCheckBox*>(QStringLiteral("geometryFlip"))) {
+            problems << QStringLiteral("the open contour's row still has Flip or Reverse");
         }
     }
-    QToolButton* single =
-        shown(QStringLiteral("geometryPickEdge"), static_cast<QToolButton*>(nullptr));
-    if (!single) {
+    // The view draws its side and direction; the other side moves the drawing.
+    const auto runs = [&] {
+        return OcctViewProbe(*view).contourRunMarks();
+    };
+    const auto before = runs();
+    std::printf("runs drawn: %zu\n", OcctViewProbe(*view).contourRuns());
+    if (before.size() != 1 || before.front().path.size() < 2) {
+        problems << QStringLiteral("the view does not draw the open contour's run");
+    }
+    if (side) {
+        const int other = 1 - side->currentIndex();
+        side->setCurrentIndex(other);
+        emit side->activated(other);
+        wait(500);
+        const auto after = runs();
+        list = geometry();
+        std::printf("other side: side %d, runs %zu\n", list.empty() ? -1 : int(list[0].side),
+                    after.size());
+        if (list.empty() || list[0].side == ocam::document::GeometrySide::Default ||
+            list[0].side != list[1].side) {
+            problems << QStringLiteral("choosing the other side did not store it on the contour");
+        }
+        if (after.size() != 1 || before.empty() || after.front().path == before.front().path) {
+            problems << QStringLiteral("choosing the other side did not move the drawing");
+        }
+    }
+    if (rows = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+        rows && rows->count() == 1) {
+        if (QWidget* row = rows->itemWidget(rows->item(0))) {
+            extendStart =
+                row->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("geometryExtendStart"));
+        }
+    }
+    if (extendStart) {
+        const auto unextended = runs();
+        extendStart->setMm(5.0);
+        wait(500);
+        list = geometry();
+        const auto extended = runs();
+        const auto length = [](const std::vector<ocam::Vec3>& path) {
+            double l = 0.0;
+            for (std::size_t k = 0; k + 1 < path.size(); ++k) {
+                l += (path[k + 1] - path[k]).norm();
+            }
+            return l;
+        };
+        const double grew = extended.empty() || unextended.empty()
+                                ? 0.0
+                                : length(extended.front().path) - length(unextended.front().path);
+        std::printf("extend start 5 mm: stored %g, drawn %.3f mm longer\n",
+                    list.empty() ? -1.0 : list[0].extendStart, grew);
+        if (list.size() != 2 || std::abs(list[0].extendStart - 5.0) > 1e-9 ||
+            std::abs(list[1].extendStart - 5.0) > 1e-9) {
+            problems << QStringLiteral("Extend start was not stored on the contour");
+        }
+        if (std::abs(grew - 5.0) > 0.05) {
+            problems << QStringLiteral("the drawing did not run 5 mm further (%1)").arg(grew);
+        }
+    }
+    // One edge, finished by a double-click: an open contour of its own.
+    if (!(open = shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr)))) {
         return problems << QStringLiteral("the pick bar went away");
     }
-    single->click();
+    open->click();
     wait(300);
     click(apart);
+    click(apart, false, true);
     list = geometry();
-    std::printf("single edge: %zu edge(s)\n", list.size());
+    std::printf("double-click: %zu edge(s)\n", list.size());
     if (list.size() != 3 || list[2].contour == 0 || list[2].contour == list[0].contour) {
-        problems << QStringLiteral("Single edge did not add the edge as a contour of its own");
+        problems << QStringLiteral("a double-click did not add the edge as a contour of its own");
+    }
+    // Contour mode: a Shift-click takes one edge, as an open contour of its own.
+    QToolButton* contour =
+        shown(QStringLiteral("geometryPickContour"), static_cast<QToolButton*>(nullptr));
+    if (!contour) {
+        return problems << QStringLiteral("the pick bar went away");
+    }
+    contour->click();
+    wait(300);
+    click(apart, true);
+    const std::size_t without = geometry().size();
+    click(apart, true);
+    list = geometry();
+    std::printf("Shift-click: %zu then %zu edge(s)\n", without, list.size());
+    if (without != 2 || list.size() != 3 || list[2].contour == 0 ||
+        list[2].contour == list[0].contour) {
+        problems << QStringLiteral("Shift-clicks did not take the edge out and add it again as a "
+                                   "contour of its own");
     }
     if (PropertyPanelProbe(*probe.propertyPanel()).geometryPicking() != id) {
         problems << QStringLiteral("picking stopped");
