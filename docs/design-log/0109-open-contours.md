@@ -89,16 +89,20 @@ version 3 file rather than lose the numbers.
 Trying the above showed **Closed contour** and **Single edge** taking the same thing from a click,
 and **Flip** and **Reverse** unclear. The pick bar is now **Contour** (an edge's whole outline or a
 face's; Shift-click takes one edge as an open contour of its own), **Open contour** (one edge and
-Enter or a double-click is an open contour of that edge) and **Face**. A click in Contour mode on
+Enter or a double-click is an open contour of that edge) and **Face**. Face then went too: a
+click on a face in Contour mode already takes it (its outline and its holes, as one row), so
+the bar is **Contour mode** with **Closed** and **Open**, and a machining boundary, which takes
+no open contours, has no bar. A click in Closed mode on
 an edge that is on no flat face across the tool axis has no closed outline to take: it becomes an
 open contour of its own, with a note in the status bar, rather than an edge that closes nothing.
 The tool axis it looks along is the operation's (a test checks a turned-over operation, Tilt
 180°, takes the bottom face's loop).
 
 Each list row is the contour's name and a settings button (a double-click on the row opens it
-too): the dock is too narrow for the fields. The settings show the side as a choice of two
-(Left / Right, Outside / Inside) and an open contour's extensions, applied together on OK; the
-side the contour opens to is still stored as no side of its own, so older files keep theirs. The 3D view
+too): the dock is too narrow for the fields. The settings show **Reverse side** and an open
+contour's extensions, applied together on OK. Unticked, a contour runs on the side it opens to
+(away from the part), still stored as no side of its own, so older files keep theirs; ticked,
+the other side (Inside, or the other of Left and Right) is stored. The 3D view
 draws, while the operation is selected, the final pass's tool path beside each contour (as the
 strategy computes it: `contourPreview`, `openContourPreview`), the cutter at its start and an
 arrow the way it goes. With the side shown, where a contour starts follows from the side and the

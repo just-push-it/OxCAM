@@ -324,7 +324,7 @@ private:
     std::optional<Uuid> geometryPick_;
     /// What a click takes while picking an operation's geometry: the pick bar's choice (#112).
     /// Contour: an edge's whole outline (Shift: that edge alone, as an open contour), or a face.
-    enum class PickMode { Contour, OpenContour, Face };
+    enum class PickMode { Contour, OpenContour };
     PickMode pickMode_ = PickMode::Contour;
     /// The pick bar's choices for `op`, in its order; none: the operation has no bar.
     static std::vector<PickMode> pickModes(const document::Operation& op);

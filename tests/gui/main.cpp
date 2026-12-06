@@ -379,11 +379,11 @@ bool showOperationTab(ocam::gui::MainWindow& window, const QString& key) {
     return true;
 }
 
-/// --open-contour-test: the pick bar on a new 2D contour (#112, #117). The bar offers Contour,
-/// Open contour and Face. Open contour: clicks the edge at `first`, then one that does not join
-/// it (`apart`, refused), then one that does (`next`), and finishes: one open contour of two
-/// edges, numbered together, listed as its name and a settings button that opens its side
-/// (Left / Right) and Extend start and end (saved to `dialogPng` when given), and drawn in the
+/// --open-contour-test: the pick bar on a new 2D contour (#112, #117). Its Contour mode offers
+/// Closed and Open (a face is clicked in Closed). Open: clicks the edge at `first`, then one that
+/// does not join it (`apart`, refused), then one that does (`next`), and finishes: one open contour
+/// of two edges, numbered together, listed as its name and a settings button that opens its Reverse
+/// side and Extend start and end (saved to `dialogPng` when given), and drawn in the
 /// view with its side and direction. Choosing the other side moves the drawing, and Extend start
 /// (opened by a double-click on the row) lengthens it. A double-click on `apart` makes it an open
 /// contour of its own; in Contour mode a Shift-click on it takes it out, and another adds it again
@@ -446,13 +446,13 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     QToolButton* open =
         shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
     if (!open ||
-        !shown(QStringLiteral("geometryPickContour"), static_cast<QToolButton*>(nullptr)) ||
-        !shown(QStringLiteral("geometryPickFace"), static_cast<QToolButton*>(nullptr))) {
-        return {QStringLiteral("no pick bar with Contour, Open contour and Face while picking")};
+        !shown(QStringLiteral("geometryPickContour"), static_cast<QToolButton*>(nullptr))) {
+        return {QStringLiteral("no Contour mode bar with Closed and Open while picking")};
     }
     if (shown(QStringLiteral("geometryPickEdge"), static_cast<QToolButton*>(nullptr)) ||
-        shown(QStringLiteral("geometryPickClosed"), static_cast<QToolButton*>(nullptr))) {
-        problems << QStringLiteral("the pick bar still has Single edge or Closed contour");
+        shown(QStringLiteral("geometryPickClosed"), static_cast<QToolButton*>(nullptr)) ||
+        shown(QStringLiteral("geometryPickFace"), static_cast<QToolButton*>(nullptr))) {
+        problems << QStringLiteral("the bar still has Single edge, Closed contour or Face");
     }
     open->click();
     wait(300);
@@ -525,18 +525,28 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     if (!settings) {
         return problems << QStringLiteral("the open contour's row has no settings button");
     }
+    if (rows) {
+        // The whole button inside the list (rows follow its width).
+        const int right = settings->mapTo(rows->viewport(), QPoint(settings->width(), 0)).x();
+        std::printf("settings button: right edge %d of %d\n", right, rows->viewport()->width());
+        if (right > rows->viewport()->width()) {
+            problems << QStringLiteral("the settings button runs past the list (%1 > %2)")
+                            .arg(right)
+                            .arg(rows->viewport()->width());
+        }
+    }
     settings->click();
     wait(300);
     QDialog* dialog = settingsDialog();
     if (!dialog) {
         return problems << QStringLiteral("the settings button opened no dialog");
     }
-    auto* side = dialog->findChild<QComboBox*>(QStringLiteral("geometrySide"));
-    if (!side || side->count() != 2 ||
+    auto* side = dialog->findChild<QCheckBox*>(QStringLiteral("geometryReverseSide"));
+    if (!side || side->isChecked() || dialog->findChild<QComboBox*>() ||
         !dialog->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("geometryExtendStart")) ||
         !dialog->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("geometryExtendEnd"))) {
-        problems << QStringLiteral("the open contour's settings have no side choice of two, or no "
-                                   "Extend start and end");
+        problems << QStringLiteral("the open contour's settings have no Reverse side (clear), "
+                                   "or no Extend start and end");
     }
     if (dialog->findChild<QCheckBox*>(QStringLiteral("geometryReverse"))) {
         problems << QStringLiteral("a new open contour's settings show Other end");
@@ -554,7 +564,7 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         problems << QStringLiteral("the view does not draw the open contour's run");
     }
     if (side) {
-        side->setCurrentIndex(1 - side->currentIndex());
+        side->setChecked(true);
         dialog->accept();
         wait(500);
         const auto after = runs();

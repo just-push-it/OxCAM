@@ -64,16 +64,17 @@ the GitHub release takes its notes from it, so every release needs its section b
   (#117). A machining boundary still takes closed contours and faces
   only and says so when given an open one. Projects are saved as version 3; older projects
   open with each closed loop or face as one contour, as before
-- While picking an operation's geometry, a **pick bar** says what a click takes, as the
-  operation accepts: **Contour** (an edge's whole outline, or a face's; a Shift-click takes one
-  edge as an open contour of its own, and so does a click on an edge that closes no outline),
-  **Open contour** (edges clicked one after another, each joining the last; Enter, a
-  double-click or Finish ends it, so one edge and a double-click is an open contour of that edge)
-  or **Face** (#117)
+- While picking a 2D contour's or chamfer's geometry, **Contour mode** says what a click takes:
+  **Closed** (an edge's whole outline, or a face's outline and holes; a Shift-click takes one
+  edge as an open contour of its own, and so does a click on an edge that closes no outline) or
+  **Open** (edges clicked one after another, each joining the last; Enter, a double-click or
+  Finish ends it, so one edge and a double-click is an open contour of that edge). A machining
+  boundary has no modes: a click takes an outline or a face (#117)
 - Each contour of a 2D contour or chamfer is one row of its Geometry list: its name and a
-  settings button (or double-click the row). The settings hold its side, **Left / Right** for an
-  open contour and **Outside / Inside** for a closed one (the side away from the part is marked),
-  and, for an open contour, **Extend start** and **Extend end** in the project's unit. While the operation is selected the 3D view draws each contour's cut: the tool's path
+  settings button (or double-click the row). The settings hold **Reverse side** (a contour runs
+  on the side away from the part unless it is ticked) and, for an open contour, **Extend start**
+  and **Extend end** in the project's unit. While the operation is selected the 3D view draws
+  each contour's cut: the tool's path
   beside it on its side, the cutter where it starts and an arrow the way it goes; choosing the
   other side moves it at once. Where a contour starts follows from its side and the Cutting tab's
   climb or conventional; there is no Reverse (an older project's shows as **Other end** until

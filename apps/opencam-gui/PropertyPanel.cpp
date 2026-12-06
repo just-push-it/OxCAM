@@ -37,6 +37,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFont>
 #include <QFormLayout>
@@ -69,6 +70,24 @@
 
 namespace ocam::gui {
 namespace {
+
+/// Lays a list's rows out again when its viewport changes width: a list places the widgets
+/// of its rows once, so a list that narrowed afterwards cut them off at the right.
+class RowsFollowWidth : public QObject {
+public:
+    explicit RowsFollowWidth(QListWidget* list) : QObject(list), list_(list) {
+        list->viewport()->installEventFilter(this);
+    }
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::Resize && watched == list_->viewport()) {
+            list_->doItemsLayout();
+        }
+        return false;
+    }
+
+private:
+    QListWidget* list_;
+};
 
 /// The text of a check box too long for one line, beside the box: it wraps (a check box's own
 /// text never does, and its whole width widened the page), and a click on it ticks the box as
@@ -483,9 +502,6 @@ void PropertyPanel::viewSelectionChanged(bool individual, bool second) {
         std::vector<document::ShapeRef> geometry = op->geometry;
         std::vector<document::ShapeRef> added;
         for (const document::ShapeRef& r : clicked) {
-            if (mode == PickMode::Face && r.type != cad::SubShapeType::Face) {
-                continue; // not what the pick bar takes
-            }
             std::vector<document::ShapeRef> item;
             if (individual && opens && r.type == cad::SubShapeType::Edge) {
                 document::ShapeRef edge = r; // an open contour of its own (DL-0109)
@@ -3026,42 +3042,21 @@ void PropertyPanel::openContourSettings(const Uuid& id, const std::vector<int>& 
     dialog->setObjectName(QStringLiteral("contourSettings"));
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(name);
-    dialog->setMinimumWidth(360);
+    dialog->setMinimumWidth(260);
     auto* form = new QFormLayout(dialog);
-    // The side as a choice of two: the one it opens to (away from the part) is stored as
-    // Default, as before (#117).
-    const document::GeometrySide first =
-        open ? document::GeometrySide::Left : document::GeometrySide::Outside;
-    const document::GeometrySide second =
-        open ? document::GeometrySide::Right : document::GeometrySide::Inside;
-    const document::GeometrySide other = natural == first ? second : first;
-    const document::GeometrySide shown =
-        ref.side == document::GeometrySide::Default ? natural : ref.side;
-    const auto sideName = [this](document::GeometrySide s) {
-        switch (s) {
-        case document::GeometrySide::Inside:
-            return tr("Inside");
-        case document::GeometrySide::Left:
-            return tr("Left");
-        case document::GeometrySide::Right:
-            return tr("Right");
-        default:
-            return tr("Outside");
-        }
-    };
-    auto* side = new QComboBox;
-    side->setObjectName(QStringLiteral("geometrySide"));
-    for (const document::GeometrySide s : {first, second}) {
-        side->addItem(s == natural ? tr("%1 (away from the part)").arg(sideName(s)) : sideName(s),
-                      static_cast<int>(s));
-    }
-    side->setCurrentIndex(shown == second ? 1 : 0);
-    side->setToolTip(open ? tr("The side of this open contour the tool runs on: left or right "
-                               "looking along it from its end with the lower X (then Y). The "
-                               "view shows it, and the way the tool goes")
-                          : tr("The side of this outline the tool runs on. The view shows it, "
-                               "and the way the tool goes"));
-    form->addRow(tr("Side"), side);
+    // The side it opens to (away from the part) is stored as Default, as before; Reverse side
+    // takes the other (#117).
+    const document::GeometrySide other =
+        open ? (natural == document::GeometrySide::Left ? document::GeometrySide::Right
+                                                        : document::GeometrySide::Left)
+        : natural == document::GeometrySide::Outside ? document::GeometrySide::Inside
+                                                     : document::GeometrySide::Outside;
+    auto* side = new QCheckBox(tr("Reverse side"));
+    side->setObjectName(QStringLiteral("geometryReverseSide"));
+    side->setChecked(ref.side != document::GeometrySide::Default && ref.side != natural);
+    side->setToolTip(tr("Cut on the side toward the part instead of the side away from it. The "
+                        "view shows the side, and the way the tool goes"));
+    form->addRow(side);
     LengthSpinBox* start = nullptr;
     LengthSpinBox* end = nullptr;
     QCheckBox* reverse = nullptr;
@@ -3096,11 +3091,9 @@ void PropertyPanel::openContourSettings(const Uuid& id, const std::vector<int>& 
     connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     connect(dialog, &QDialog::accepted, this,
-            [this, id, members, natural, other, side, start, end, reverse] {
-                const auto chosen =
-                    static_cast<document::GeometrySide>(side->currentData().toInt());
+            [this, id, members, other, side, start, end, reverse] {
                 const document::GeometrySide stored =
-                    chosen == natural ? document::GeometrySide::Default : other;
+                    side->isChecked() ? other : document::GeometrySide::Default;
                 const double extendStart = start ? start->mm() : 0.0;
                 const double extendEnd = end ? end->mm() : 0.0;
                 const bool keepReverse = reverse && reverse->isChecked();
@@ -3137,6 +3130,7 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     const bool flips = edges && op.type != "rotary_contour" && use != GeometryUse::Contours;
     auto* list = new QListWidget;
     list->setObjectName(QStringLiteral("operationGeometryList"));
+    new RowsFollowWidth(list); // the rows' widgets follow the list's width
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);
     list->setMaximumHeight(edges ? 200 : 110);
     // Its own height, not more: a list that may grow made the tab's form taller than its rows,
@@ -3221,7 +3215,7 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         // the row opens them too): the dock is too narrow to hold them (#117).
         auto* row = new QWidget;
         auto* layout = new QHBoxLayout(row);
-        layout->setContentsMargins(4, 1, 2, 1);
+        layout->setContentsMargins(4, 1, 10, 1);
         auto* name = new QLabel(text);
         name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         name->setToolTip(text);
@@ -3393,8 +3387,7 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         std::vector<document::ShapeRef> added;
         std::vector<document::ShapeRef> chain; // Open contour: the edges selected start it
         for (const document::ShapeRef& r : already) {
-            if ((mode == PickMode::Face && r.type != cad::SubShapeType::Face) ||
-                (mode == PickMode::OpenContour && r.type != cad::SubShapeType::Edge)) {
+            if (mode == PickMode::OpenContour && r.type != cad::SubShapeType::Edge) {
                 continue; // not what the pick bar takes
             }
             if (mode == PickMode::OpenContour) {
@@ -3478,24 +3471,17 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             switch (mode) {
             case PickMode::Contour:
-                b->setText(tr("Contour"));
+                b->setText(tr("Closed"));
                 b->setObjectName(QStringLiteral("geometryPickContour"));
-                b->setToolTip(
-                    std::find(modes.begin(), modes.end(), PickMode::OpenContour) != modes.end()
-                        ? tr("A click on an edge takes its whole outline, on a face its outline. "
-                             "Shift-click takes one edge as an open contour")
-                        : tr("A click on an edge takes its whole outline, on a face its outline"));
+                b->setToolTip(tr("A click on an edge takes its whole outline, on a face its "
+                                 "outline and its holes. Shift-click takes one edge as an open "
+                                 "contour"));
                 break;
             case PickMode::OpenContour:
-                b->setText(tr("Open contour"));
+                b->setText(tr("Open"));
                 b->setObjectName(QStringLiteral("geometryPickOpen"));
                 b->setToolTip(tr("Click edges one after another, each joining an end of the "
                                  "last; Enter, a double-click or Finish makes them one contour"));
-                break;
-            case PickMode::Face:
-                b->setText(tr("Face"));
-                b->setObjectName(QStringLiteral("geometryPickFace"));
-                b->setToolTip(tr("A click on a face takes its outline"));
                 break;
             }
             group->addButton(b);
@@ -3523,7 +3509,7 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             connect(finish, &QPushButton::clicked, this, [this] { finishOpenContour(); });
             bar->addWidget(finish, (place + 1) / 2, 0, 1, 2);
         }
-        form->addRow(tr("Pick"), bar);
+        form->addRow(tr("Contour mode"), bar);
     }
     if (use == GeometryUse::Holes) {
         // How picking works, not part of the operation: the holes they add are listed, each to
@@ -3748,11 +3734,8 @@ std::vector<PropertyPanel::PickMode> PropertyPanel::pickModes(const document::Op
     }
     switch (strategies::geometryUseOf(*info, op.parameters)) {
     case strategies::GeometryUse::FacesOrEdges: // 2D and rotary contours
-        return {PickMode::Contour, PickMode::OpenContour, PickMode::Face};
-    case strategies::GeometryUse::Edges: // chamfers
+    case strategies::GeometryUse::Edges:        // chamfers
         return {PickMode::Contour, PickMode::OpenContour};
-    case strategies::GeometryUse::Contours: // a machining boundary encloses an area
-        return {PickMode::Contour, PickMode::Face};
     default:
         return {};
     }
@@ -3771,8 +3754,6 @@ QString PropertyPanel::pickPromptFor(PickMode mode) const {
                         "end again takes it off); Enter, a double-click or Finish ends it, Esc "
                         "drops it",
                         "", static_cast<int>(openChain_.size()));
-    case PickMode::Face:
-        return tr("Click faces to add or remove them; Done or Esc finishes");
     }
     return {};
 }
