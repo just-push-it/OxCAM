@@ -3164,9 +3164,12 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         const document::GeometrySide second =
             open ? document::GeometrySide::Right : document::GeometrySide::Inside;
         for (const document::GeometrySide s : {first, second}) {
-            side->addItem(s == natural ? tr("%1 (away from the part)").arg(sideName(s))
-                                       : sideName(s),
-                          static_cast<int>(s));
+            side->addItem(sideName(s), static_cast<int>(s));
+            if (s == natural) {
+                // Short in the row (the dock is narrow); said in full on the item.
+                side->setItemData(side->count() - 1, tr("The side away from the part"),
+                                  Qt::ToolTipRole);
+            }
         }
         side->setCurrentIndex(shownSide == second ? 1 : 0);
         side->setSizeAdjustPolicy(QComboBox::AdjustToContents);
@@ -3223,11 +3226,20 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             // How far the cut runs on past its ends (#117).
             auto* ends = new QHBoxLayout;
             ends->setContentsMargins(0, 0, 0, 0);
+            // Short: a prefix names each field, no arrows, two decimals (mm) or three (inch).
+            const auto shortField = [this](LengthSpinBox* f, const QString& prefix) {
+                f->setPrefix(prefix);
+                f->setDecimals(unit_ == LengthUnit::Inch ? 3 : 2);
+                f->setButtonSymbols(QAbstractSpinBox::NoButtons);
+                f->setMinimumWidth(0);
+            };
             auto* start = new LengthSpinBox(ref.extendStart, unit_, 0.0, 10000.0);
+            shortField(start, tr("start "));
             start->setObjectName(QStringLiteral("geometryExtendStart"));
             start->setToolTip(tr("How far the cut runs on past the end it starts from, along "
                                  "the contour"));
             auto* end = new LengthSpinBox(ref.extendEnd, unit_, 0.0, 10000.0);
+            shortField(end, tr("end "));
             end->setObjectName(QStringLiteral("geometryExtendEnd"));
             end->setToolTip(tr("How far the cut runs on past the end it stops at, along the "
                                "contour"));
@@ -3237,9 +3249,10 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             connect(end, &LengthSpinBox::mmChanged, this, [setOnContour](double v) {
                 setOnContour("Extend end", [v](document::ShapeRef& r) { r.extendEnd = v; });
             });
-            ends->addWidget(new QLabel(tr("Extend start")));
+            auto* extend = new QLabel(tr("Extend"));
+            extend->setProperty("singleLine", true);
+            ends->addWidget(extend);
             ends->addWidget(start, 1);
-            ends->addWidget(new QLabel(tr("end")));
             ends->addWidget(end, 1);
             rowLines->addLayout(ends);
         }
