@@ -52,10 +52,11 @@ expect("${out}" "result/name" "Lathe tools")
 cli(0 out toollib edit "${library}" toollib.add
     [=[{"type": "turning_insert", "name": "CNMG 120404", "number": 4, "fields": {"insert": {"nose_radius": 0.4}}}]=])
 expect("${out}" "result/number" "4")
-# A refusal leaves the file as it was.
+# A refusal leaves the file as it was. (A library's tools may share a number, DL-0110; a negative
+# one is refused.)
 file(SHA256 "${library}" before)
-cli(2 out toollib edit "${library}" toollib.add [=[{"type": "drill", "number": 4}]=])
-expect_match("${out}" "error/message" "used more than once")
+cli(2 out toollib edit "${library}" toollib.add [=[{"type": "drill", "number": -1}]=])
+expect_match("${out}" "error/message" "1 or more, or 0 for none yet")
 file(SHA256 "${library}" after)
 if(NOT before STREQUAL after)
     message(FATAL_ERROR "a refused toollib.add changed ${library}")
