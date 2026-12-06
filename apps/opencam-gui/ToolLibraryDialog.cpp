@@ -12,6 +12,7 @@
 #include <ocam/cad/Model.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/tooling/FusionImport.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 
 #include <QApplication>
@@ -25,6 +26,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -40,9 +42,12 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QToolButton>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numeric>
 #include <set>
 
@@ -187,7 +192,7 @@ const QString kFilterMaxKey = QStringLiteral("toolLibrary/maxDiameter");
 ToolLibraryDialog::ToolLibraryDialog(tooling::ToolLibrary library, Mode mode, QWidget* parent)
     : QDialog(parent), lib_(std::move(library)), mode_(mode) {
     saved_ = lib_;
-    resize(1100, 700);
+    resize(mode == Mode::LibraryFile ? 1320 : 1100, 700); // a library has its folders too
     buildUi();
     rebuildTable();
     applyFilter(false);
@@ -319,8 +324,7 @@ void ToolLibraryDialog::buildUi() {
 
     // Left: tool list and list actions.
     auto* left = new QWidget;
-    auto* leftLayout = new QVBoxLayout(left);
-    leftLayout->setContentsMargins(0, 0, 0, 0);
+    auto* leftLayout = new QVBoxLayout(left); // the style's margins: padding inside the tab
 
     // Filters: text, type or family, diameter range. The type and diameter are kept per user.
     filterText_ = new QLineEdit;
@@ -375,7 +379,10 @@ void ToolLibraryDialog::buildUi() {
     connect(filterType_, &QComboBox::currentIndexChanged, this, saveFilter);
     connect(filterMin_, &LengthSpinBox::mmChanged, this, saveFilter);
     connect(filterMax_, &LengthSpinBox::mmChanged, this, saveFilter);
-    connect(clearFilter, &QToolButton::clicked, this, [this] { setToolFilter({}); });
+    connect(clearFilter, &QToolButton::clicked, this, [this] {
+        setCurrentFolder(QString());
+        setToolFilter({});
+    });
 
     table_ = new QTableWidget(0, 4);
     table_->setHorizontalHeaderLabels({tr("T"), tr("Name"), tr("Type"), tr("Ø")});
@@ -401,7 +408,28 @@ void ToolLibraryDialog::buildUi() {
                 rebuildTable();
                 selectTool(current);
             });
-    leftLayout->addWidget(table_);
+    if (mode_ == Mode::LibraryFile) {
+        // The library's folders beside its tools: a click shows a folder's tools and those of
+        // the folders in it.
+        folders_ = new QTreeWidget;
+        folders_->setObjectName(QStringLiteral("toolFolders"));
+        folders_->setHeaderHidden(true);
+        folders_->setContextMenuPolicy(Qt::CustomContextMenu);
+        auto* listSplitter = new QSplitter(Qt::Horizontal);
+        listSplitter->addWidget(folders_);
+        listSplitter->addWidget(table_);
+        listSplitter->setStretchFactor(1, 1);
+        listSplitter->setSizes({250, 390});
+        leftLayout->addWidget(listSplitter, 1);
+        connect(folders_, &QTreeWidget::currentItemChanged, this, [this] { applyFilter(false); });
+        connect(folders_, &QWidget::customContextMenuRequested, this, [this](const QPoint& at) {
+            QMenu menu(this);
+            fillFolderMenu(&menu);
+            menu.exec(folders_->viewport()->mapToGlobal(at));
+        });
+    } else {
+        leftLayout->addWidget(table_);
+    }
     filterCount_ = new QLabel;
     leftLayout->addWidget(filterCount_);
     connect(table_, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
@@ -429,6 +457,20 @@ void ToolLibraryDialog::buildUi() {
     auto* remove = new QPushButton(tr("Delete"));
     connect(remove, &QPushButton::clicked, this, &ToolLibraryDialog::deleteTools);
     listButtons->addWidget(remove);
+    if (mode_ == Mode::LibraryFile) {
+        auto* folderButton = new QToolButton;
+        folderButton->setText(tr("Folder"));
+        folderButton->setToolTip(tr("Folders organize the library's tools: make, rename and "
+                                    "delete them, and move the selected tools into one"));
+        folderButton->setPopupMode(QToolButton::InstantPopup);
+        auto* folderMenu = new QMenu(folderButton);
+        connect(folderMenu, &QMenu::aboutToShow, this, [this, folderMenu] {
+            folderMenu->clear();
+            fillFolderMenu(folderMenu);
+        });
+        folderButton->setMenu(folderMenu);
+        listButtons->addWidget(folderButton);
+    }
     leftLayout->addLayout(listButtons);
     lists_ = new QTabWidget;
     lists_->addTab(left, tr("Tools"));
@@ -440,7 +482,16 @@ void ToolLibraryDialog::buildUi() {
     auto* editor = new QWidget;
     form_ = new QFormLayout(editor);
     number_ = new QSpinBox;
-    number_->setRange(1, 99999);
+    if (mode_ == Mode::LibraryFile) {
+        // A library's tool may have no number: it gets one in the project that uses it.
+        number_->setRange(0, 99999);
+        number_->setSpecialValueText(tr("None"));
+        number_->setToolTip(tr("The tool's number on the machine. None, or a number another "
+                               "tool has, is fine in a library: the tool gets its number in "
+                               "the project that uses it"));
+    } else {
+        number_->setRange(1, 99999);
+    }
     name_ = new QLineEdit;
     name_->setObjectName(QStringLiteral("toolName"));
     type_ = new QComboBox;
@@ -613,7 +664,8 @@ void ToolLibraryDialog::buildUi() {
     presetsLayout->addLayout(presetButtons);
     rightLayout->addWidget(presetsBox_, 1);
     splitter->addWidget(right);
-    splitter->setSizes({400, 340, 360});
+    splitter->setSizes(mode_ == Mode::LibraryFile ? QList<int>{640, 330, 350}
+                                                  : QList<int>{400, 340, 360});
 
     connect(editPresets_, &QPushButton::clicked, this,
             [this] { editPresets(std::max(0, presets_->currentRow())); });
@@ -635,9 +687,15 @@ void ToolLibraryDialog::buildUi() {
         connect(open, &QPushButton::clicked, this, &ToolLibraryDialog::openFile);
         connect(save, &QPushButton::clicked, this, [this] { saveFile(false); });
         connect(saveAs, &QPushButton::clicked, this, [this] { saveFile(true); });
+        auto* importTools = new QPushButton(tr("Import..."));
+        importTools->setObjectName(QStringLiteral("importTools"));
+        importTools->setToolTip(tr("Adds the tools of tool libraries exported from Autodesk "
+                                   "Fusion as JSON, each file's in a folder of the file's name"));
+        connect(importTools, &QPushButton::clicked, this, &ToolLibraryDialog::importFromFiles);
         bottom->addWidget(open);
         bottom->addWidget(save);
         bottom->addWidget(saveAs);
+        bottom->addWidget(importTools);
         copyToProject_ = new QPushButton(tr("Copy selected to project"));
         copyToProject_->setVisible(false);
         connect(copyToProject_, &QPushButton::clicked, this, [this] {
@@ -654,7 +712,7 @@ void ToolLibraryDialog::buildUi() {
                                              : QDialogButtonBox::Close);
     buttonBox_ = buttons;
     connect(buttons, &QDialogButtonBox::accepted, this, [this] {
-        if (!lib_.validate().empty() &&
+        if (!issues().empty() &&
             QMessageBox::question(this, windowTitle(),
                                   tr("The tool list has problems (see the bottom of the dialog). "
                                      "Apply anyway?")) != QMessageBox::Yes) {
@@ -736,7 +794,7 @@ void ToolLibraryDialog::fillRow(int row) {
     const tooling::Tool& t =
         lib_.tools[static_cast<std::size_t>(rows_[static_cast<std::size_t>(row)])];
     const QString texts[] = {
-        QString::number(t.number), qs(t.name), trToolType(t.type),
+        t.number > 0 ? QString::number(t.number) : QString(), qs(t.name), trToolType(t.type),
         tooling::isTurningTool(t.type) ? QString() : formatLength(t.mill.diameter, t.unit)};
     for (int c = 0; c < 4; ++c) {
         if (QTableWidgetItem* item = table_->item(row, c)) {
@@ -762,6 +820,7 @@ void ToolLibraryDialog::rebuildTable() {
     if (const int row = rowOfTool(current_); row >= 0 && table_->currentRow() != row) {
         table_->selectRow(row);
     }
+    rebuildFolders();
     applyFilter(true);
     refreshHolderCombo();
     updateIssues();
@@ -783,6 +842,9 @@ tooling::ToolFilter ToolLibraryDialog::toolFilter() const {
     }
     filter.minDiameter = filterMin_->mm();
     filter.maxDiameter = filterMax_->mm();
+    if (const QString folder = currentFolder(); !folder.isEmpty()) {
+        filter.folder = ss(folder);
+    }
     return filter;
 }
 
@@ -867,7 +929,10 @@ void ToolLibraryDialog::selectTool(int index) {
     if (row < 0) {
         const QSignalBlocker block(table_);
         table_->clearSelection();
-    } else if (table_->currentRow() != row) {
+    } else if (table_->currentRow() != row || !table_->item(row, 0) ||
+               !table_->item(row, 0)->isSelected()) {
+        // Also when it is the current row but no longer selected (after a list that showed
+        // nothing): the tool in the editor is the one highlighted.
         const QSignalBlocker block(table_);
         table_->selectRow(row);
     }
@@ -1268,9 +1333,14 @@ bool ToolLibraryDialog::editPresets(int index) {
     return true;
 }
 
+std::vector<std::string> ToolLibraryDialog::issues() const {
+    return lib_.validate(mode_ == Mode::LibraryFile ? tooling::ToolNumbers::Optional
+                                                    : tooling::ToolNumbers::Required);
+}
+
 void ToolLibraryDialog::updateIssues() {
     updateTitle();
-    const auto issues = lib_.validate();
+    const auto issues = this->issues();
     if (issues.empty()) {
         issues_->setText(
             tr("%n tool(s), ", nullptr, static_cast<int>(lib_.tools.size())) +
@@ -1295,6 +1365,7 @@ void ToolLibraryDialog::addTool(ToolType type) {
     const bool inch = unit == LengthUnit::Inch;
     tooling::Tool tool = tooling::makeDefaultTool(type, lib_.nextFreeNumber(), inch ? 12.7 : 10.0);
     tool.unit = unit;
+    tool.folder = ss(currentFolder()); // where the list shows it
     if (inch && !tooling::isTurningTool(type)) {
         tool.name = ss(QStringLiteral("%1 Ø%2\"")
                            .arg(trToolType(type))
@@ -1309,6 +1380,7 @@ void ToolLibraryDialog::addTool(ToolType type) {
 void ToolLibraryDialog::addSolidBoringBar() {
     tooling::Tool tool = tooling::makeSolidBoringBar(lib_.nextFreeNumber());
     tool.unit = preferredUnit();
+    tool.folder = ss(currentFolder());
     lib_.tools.push_back(std::move(tool));
     current_ = static_cast<int>(lib_.tools.size()) - 1;
     rebuildTable();
@@ -1359,6 +1431,225 @@ void ToolLibraryDialog::deleteTools() {
         }
     }
     selectTool(next);
+}
+
+QString ToolLibraryDialog::currentFolder() const {
+    const QTreeWidgetItem* item = folders_ ? folders_->currentItem() : nullptr;
+    return item ? item->data(0, Qt::UserRole).toString() : QString();
+}
+
+void ToolLibraryDialog::setCurrentFolder(const QString& path) {
+    if (!folders_) {
+        return;
+    }
+    for (QTreeWidgetItemIterator it(folders_); *it; ++it) {
+        if ((*it)->data(0, Qt::UserRole).toString() == path) {
+            folders_->setCurrentItem(*it); // the list follows (currentItemChanged)
+            return;
+        }
+    }
+}
+
+void ToolLibraryDialog::rebuildFolders() {
+    if (!folders_) {
+        return;
+    }
+    const QString shown = currentFolder();
+    const QSignalBlocker block(folders_);
+    folders_->clear();
+    const auto countIn = [this](const std::string& folder) {
+        return static_cast<int>(
+            std::count_if(lib_.tools.begin(), lib_.tools.end(), [&](const tooling::Tool& t) {
+                return tooling::isInFolder(t.folder, folder);
+            }));
+    };
+    auto* all = new QTreeWidgetItem(folders_, {tr("All tools (%1)").arg(countIn({}))});
+    all->setData(0, Qt::UserRole, QString());
+    QTreeWidgetItem* current = all;
+    std::map<std::string, QTreeWidgetItem*> items;
+    for (const std::string& path : lib_.folders) { // a folder's parents come before it
+        const QString label =
+            QStringLiteral("%1 (%2)").arg(qs(tooling::folderName(path))).arg(countIn(path));
+        const auto parent = items.find(tooling::parentFolder(path));
+        auto* item = parent == items.end() ? new QTreeWidgetItem(folders_, {label})
+                                           : new QTreeWidgetItem(parent->second, {label});
+        item->setData(0, Qt::UserRole, qs(path));
+        item->setToolTip(0, qs(path));
+        items[path] = item;
+        if (qs(path) == shown) {
+            current = item;
+        }
+    }
+    folders_->expandAll();
+    folders_->setCurrentItem(current);
+    folders_->setVisible(!lib_.folders.empty());
+}
+
+void ToolLibraryDialog::fillFolderMenu(QMenu* menu) {
+    const bool inFolder = !currentFolder().isEmpty();
+    menu->addAction(tr("New folder..."), this, &ToolLibraryDialog::newFolder);
+    menu->addAction(tr("Rename folder..."), this, &ToolLibraryDialog::renameFolder)
+        ->setEnabled(inFolder);
+    menu->addAction(tr("Delete folder"), this, &ToolLibraryDialog::deleteFolder)
+        ->setEnabled(inFolder);
+    menu->addSeparator();
+    QMenu* move = menu->addMenu(tr("Move selected tools to"));
+    move->setEnabled(!selectedToolIndices().empty() && !lib_.folders.empty());
+    move->addAction(tr("No folder"), this, [this] { moveSelectedTo(QString()); });
+    for (const std::string& path : lib_.folders) {
+        QString text = qs(path);
+        text.replace(QLatin1Char('&'), QStringLiteral("&&")); // no shortcut letter
+        move->addAction(text, this, [this, path] { moveSelectedTo(qs(path)); });
+    }
+}
+
+void ToolLibraryDialog::addFolder(const QString& path) {
+    const std::string added = lib_.addFolder(ss(path));
+    if (added.empty()) {
+        return;
+    }
+    rebuildTable();
+    setCurrentFolder(qs(added));
+}
+
+void ToolLibraryDialog::newFolder() {
+    const QString parent = currentFolder();
+    bool ok = false;
+    const QString name =
+        QInputDialog::getText(this, tr("New folder"),
+                              parent.isEmpty() ? tr("Folder name")
+                                               : tr("Name of the folder in %1").arg(parent),
+                              QLineEdit::Normal, QString(), &ok)
+            .trimmed();
+    if (ok && !name.isEmpty()) {
+        addFolder(parent.isEmpty() ? name : parent + QLatin1Char('/') + name);
+    }
+}
+
+void ToolLibraryDialog::renameFolder() {
+    const std::string folder = ss(currentFolder());
+    if (folder.empty()) {
+        return;
+    }
+    bool ok = false;
+    QString name = QInputDialog::getText(this, tr("Rename folder"), tr("Folder name"),
+                                         QLineEdit::Normal, qs(tooling::folderName(folder)), &ok)
+                       .trimmed();
+    name.remove(QLatin1Char('/')); // a name, not a path
+    if (!ok || name.isEmpty()) {
+        return;
+    }
+    const std::string parent = tooling::parentFolder(folder);
+    const std::string target = parent.empty() ? ss(name) : parent + "/" + ss(name);
+    try {
+        lib_.moveFolder(folder, target);
+    } catch (const Error& e) {
+        QMessageBox::warning(this, tr("Rename folder"), QString::fromUtf8(e.what()));
+        return;
+    }
+    rebuildTable();
+    setCurrentFolder(qs(tooling::normalizedFolder(target)));
+}
+
+void ToolLibraryDialog::deleteFolder() {
+    const std::string folder = ss(currentFolder());
+    if (folder.empty()) {
+        return;
+    }
+    const int tools = static_cast<int>(
+        std::count_if(lib_.tools.begin(), lib_.tools.end(), [&](const tooling::Tool& t) {
+            return tooling::isInFolder(t.folder, folder);
+        }));
+    const std::string parent = tooling::parentFolder(folder);
+    if (tools > 0 &&
+        QMessageBox::question(
+            this, tr("Delete folder"),
+            tr("Delete the folder %1? Its %n tool(s) stay in the library, in %2.", nullptr, tools)
+                .arg(qs(folder), parent.empty() ? tr("no folder") : qs(parent))) !=
+            QMessageBox::Yes) {
+        return;
+    }
+    lib_.removeFolder(folder);
+    rebuildTable();
+    setCurrentFolder(qs(parent));
+    applyFilter(false);
+}
+
+void ToolLibraryDialog::moveSelectedTo(const QString& path) {
+    const std::string folder = lib_.addFolder(ss(path));
+    for (int i : selectedToolIndices()) {
+        lib_.tools[static_cast<std::size_t>(i)].folder = folder;
+    }
+    rebuildTable();
+    applyFilter(false); // the moved tools may have left the folder shown
+}
+
+ToolLibraryDialog::ImportSummary ToolLibraryDialog::importTools(const QStringList& paths) {
+    ImportSummary summary;
+    QString lastFolder;
+    for (const QString& path : paths) {
+        const QString name = QFileInfo(path).completeBaseName();
+        try {
+            tooling::ImportedTools imported =
+                tooling::importFusionTools(std::filesystem::path(path.toStdU16String()));
+            for (const std::string& note : imported.notes) {
+                summary.notes << QStringLiteral("%1: %2").arg(name, qs(note));
+            }
+            const bool tools = !imported.tools.empty();
+            const tooling::ImportCounts counts =
+                tooling::addImported(lib_, std::move(imported), ss(name));
+            summary.tools += counts.tools;
+            summary.holders += counts.holders;
+            summary.present += counts.present;
+            if (tools) {
+                lastFolder = qs(tooling::normalizedFolder(ss(name)));
+            }
+        } catch (const Error& e) {
+            summary.failed << QStringLiteral("%1: %2").arg(name, QString::fromUtf8(e.what()));
+        }
+    }
+    rebuildTable();
+    if (!lastFolder.isEmpty()) {
+        setCurrentFolder(lastFolder);
+    }
+    applyFilter(false);
+    if (currentHolder_ < 0 && !lib_.holders.empty()) {
+        currentHolder_ = 0;
+    }
+    rebuildHolderTable();
+    selectHolder(currentHolder_);
+    return summary;
+}
+
+void ToolLibraryDialog::importFromFiles() {
+    const QStringList paths =
+        QFileDialog::getOpenFileNames(this, tr("Import tools"), QString(),
+                                      tr("Tool libraries exported from Autodesk Fusion (*.json)"));
+    if (paths.isEmpty()) {
+        return;
+    }
+    const ImportSummary summary = importTools(paths);
+    QStringList more;
+    if (summary.present > 0) {
+        more << tr("%n tool(s) were in the library already: they stay as they are.", nullptr,
+                   summary.present);
+    }
+    for (const QString& failed : summary.failed) {
+        more << tr("Could not import %1").arg(failed);
+    }
+    if (!summary.notes.isEmpty()) {
+        more << tr("%n note(s) say what was left out or changed and what the tools still "
+                   "need: see the details.",
+                   nullptr, static_cast<int>(summary.notes.size()));
+    }
+    QMessageBox box(summary.failed.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
+                    tr("Import tools"),
+                    tr("%n tool(s) imported, ", nullptr, summary.tools) +
+                        tr("%n holder(s).", nullptr, summary.holders),
+                    QMessageBox::Ok, this);
+    box.setInformativeText(more.join(QStringLiteral("\n\n")));
+    box.setDetailedText(summary.notes.join(QLatin1Char('\n')));
+    box.exec();
 }
 
 void ToolLibraryDialog::openFile() {
@@ -1441,8 +1732,36 @@ bool ToolLibraryDialog::saveFile(bool askForPath) {
 
 namespace {
 
-double holderFactor() {
-    return unitFactor(preferredUnit());
+/// The unit a holder is shown in: its own, or the preferred unit when there is none.
+LengthUnit holderUnit(const tooling::Holder* h) {
+    return h ? h->unit : preferredUnit();
+}
+
+double holderFactor(const tooling::Holder* h) {
+    return unitFactor(holderUnit(h));
+}
+
+/// An outline value: shown with the unit's decimals, the exact value kept with it so that a
+/// value nobody edited is read back unchanged.
+QTableWidgetItem* outlineItem(double mm, LengthUnit unit) {
+    auto* item = new QTableWidgetItem(formatLength(mm, unit, false));
+    item->setData(Qt::UserRole, mm);
+    return item;
+}
+
+/// An outline cell's value in mm: the kept value while the text is the one shown for it, else
+/// the typed text in `unit` (0 when it is not a number).
+double outlineValue(const QTableWidgetItem* item, LengthUnit unit) {
+    if (!item) {
+        return 0.0;
+    }
+    const QVariant kept = item->data(Qt::UserRole);
+    if (kept.isValid() && item->text() == formatLength(kept.toDouble(), unit, false)) {
+        return kept.toDouble();
+    }
+    bool ok = false;
+    const double value = item->text().toDouble(&ok);
+    return ok ? value * unitFactor(unit) : 0.0;
 }
 
 enum HolderColumn { HName, HKind, HDiameter, HLength, HTools, HCount };
@@ -1457,8 +1776,7 @@ QString holderKindText(tooling::HolderKind kind) {
 
 QWidget* ToolLibraryDialog::buildHolderList() {
     auto* page = new QWidget;
-    auto* layout = new QVBoxLayout(page);
-    layout->setContentsMargins(0, 0, 0, 0);
+    auto* layout = new QVBoxLayout(page); // the style's margins: padding inside the tab
     holderTable_ = new QTableWidget(0, HCount);
     holderTable_->setHorizontalHeaderLabels(
         {tr("Name"), tr("Holds"), tr("Ø"), tr("Length"), tr("Tools")});
@@ -1529,7 +1847,13 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     holderVendor_ = new QLineEdit;
     holderPartNumber_ = new QLineEdit;
     holderComment_ = new QLineEdit;
+    holderUnit_ = new QComboBox;
+    holderUnit_->setObjectName(QStringLiteral("holderUnit"));
+    holderUnit_->addItem(tr("Millimetres"));
+    holderUnit_->addItem(tr("Inches"));
+    holderUnit_->setToolTip(tr("The unit this holder's dimensions are shown and entered in"));
     form->addRow(tr("Name"), holderName_);
+    form->addRow(tr("Units"), holderUnit_);
     form->addRow(tr("Holds"), holderKind_);
     form->addRow(tr("Vendor"), holderVendor_);
     form->addRow(tr("Part number"), holderPartNumber_);
@@ -1542,6 +1866,8 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     }
     connect(holderKind_, &QComboBox::currentIndexChanged, this,
             &ToolLibraryDialog::commitHolderEditor);
+    connect(holderUnit_, &QComboBox::currentIndexChanged, this,
+            &ToolLibraryDialog::commitHolderEditor);
 
     auto* outlineBox = new QGroupBox(tr("Outline"));
     holderOutline_ = outlineBox;
@@ -1551,6 +1877,7 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     help->setWordWrap(true);
     outlineLayout->addWidget(help);
     holderPoints_ = new QTableWidget(0, 2);
+    holderPoints_->setObjectName(QStringLiteral("holderPoints"));
     holderPoints_->verticalHeader()->hide();
     holderPoints_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     outlineLayout->addWidget(holderPoints_, 1);
@@ -1568,6 +1895,7 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     outlineLayout->addLayout(pointButtons);
     layout->addWidget(outlineBox, 1);
     holderInfo_ = new QLabel;
+    holderInfo_->setObjectName(QStringLiteral("holderInfo"));
     holderInfo_->setWordWrap(true);
     layout->addWidget(holderInfo_);
 
@@ -1578,8 +1906,8 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
         holderPoints_->insertRow(at);
         for (int c = 0; c < 2; ++c) {
             const QTableWidgetItem* from = holderPoints_->item(row, c);
-            holderPoints_->setItem(at, c,
-                                   new QTableWidgetItem(from ? from->text() : QStringLiteral("0")));
+            holderPoints_->setItem(
+                at, c, from ? from->clone() : new QTableWidgetItem(QStringLiteral("0")));
         }
         holderPoints_->setCurrentCell(at, 0);
         commitHolderPoints();
@@ -1633,7 +1961,7 @@ void ToolLibraryDialog::commitStickHolder() {
     if (loadingHolder_ || !h || !h->stick) {
         return;
     }
-    const double f = holderFactor();
+    const double f = holderFactor(h);
     tooling::setTurningStick(
         *h, tooling::TurningStick{stickType_->currentData().toBool(), stickWidth_->value() * f,
                                   stickF_->value() * f, stickLength_->value() * f});
@@ -1764,8 +2092,8 @@ QWidget* ToolLibraryDialog::buildIsoHolderBox() {
 }
 
 void ToolLibraryDialog::loadIsoHolder(const tooling::TurningHolderCode& c) {
-    const LengthUnit unit = preferredUnit();
-    const double f = holderFactor();
+    const LengthUnit unit = holderUnit(currentHolder());
+    const double f = unitFactor(unit);
     isoDesignation_->setText(qs(tooling::designation(c)));
     isoType_->setCurrentIndex(c.boringBar ? 1 : 0);
     auto choose = [](QComboBox* combo, char letter) {
@@ -1807,7 +2135,7 @@ void ToolLibraryDialog::commitIsoHolder() {
         return;
     }
     const tooling::TurningHolderCode& old = *h->iso;
-    const double f = holderFactor();
+    const double f = holderFactor(h);
     auto letter = [](const QComboBox* combo, char fallback) {
         const QString text = combo->currentData().toString();
         return text.isEmpty() ? fallback : text.at(0).toLatin1();
@@ -1923,7 +2251,7 @@ void ToolLibraryDialog::refreshHolderRow() {
         return;
     }
     const QSignalBlocker block(holderTable_);
-    const LengthUnit unit = preferredUnit();
+    const LengthUnit unit = h->unit;
     const auto users = std::count_if(lib_.tools.begin(), lib_.tools.end(),
                                      [&](const auto& t) { return t.holderId == h->id; });
     holderTable_->item(currentHolder_, HName)->setText(qs(h->name));
@@ -2035,7 +2363,7 @@ void ToolLibraryDialog::loadHolderEditor() {
     holderEditor_->setEnabled(h != nullptr);
     loadingHolder_ = true;
     const QSignalBlocker block(holderPoints_);
-    const LengthUnit unit = preferredUnit();
+    const LengthUnit unit = holderUnit(h);
     holderPoints_->setHorizontalHeaderLabels(
         {tr("Radius") + lengthSuffix(unit), tr("Height") + lengthSuffix(unit)});
     if (!h) {
@@ -2057,6 +2385,10 @@ void ToolLibraryDialog::loadHolderEditor() {
         const QSignalBlocker blockKind(holderKind_);
         holderKind_->setCurrentIndex(holderKind_->findData(static_cast<int>(h->kind)));
     }
+    {
+        const QSignalBlocker blockUnit(holderUnit_);
+        holderUnit_->setCurrentIndex(unit == LengthUnit::Inch ? 1 : 0);
+    }
     holderVendor_->setText(qs(h->vendor));
     holderPartNumber_->setText(qs(h->partNumber));
     holderComment_->setText(qs(h->comment));
@@ -2065,9 +2397,10 @@ void ToolLibraryDialog::loadHolderEditor() {
     isoBox_->setVisible(h->iso.has_value());
     stickBox_->setVisible(h->stick.has_value());
     if (h->stick) {
-        const double unitSize = holderFactor();
+        const double unitSize = unitFactor(unit);
         for (QDoubleSpinBox* spin : {stickWidth_, stickF_, stickLength_}) {
             spin->setSuffix(lengthSuffix(unit));
+            spin->setDecimals(lengthDecimals(unit));
         }
         stickType_->setCurrentIndex(h->stick->bar ? 1 : 0);
         stickWidth_->setValue(h->stick->width / unitSize);
@@ -2083,11 +2416,10 @@ void ToolLibraryDialog::loadHolderEditor() {
     }
     const auto& v = h->profile.vertices();
     holderPoints_->setRowCount(static_cast<int>(v.size()));
-    const double f = holderFactor();
     for (int r = 0; r < holderPoints_->rowCount(); ++r) {
         const Vec2& p = v[static_cast<std::size_t>(r)].p;
-        holderPoints_->setItem(r, 0, new QTableWidgetItem(QString::number(p.x() / f, 'g', 7)));
-        holderPoints_->setItem(r, 1, new QTableWidgetItem(QString::number(p.y() / f, 'g', 7)));
+        holderPoints_->setItem(r, 0, outlineItem(p.x(), unit));
+        holderPoints_->setItem(r, 1, outlineItem(p.y(), unit));
     }
     loadingHolder_ = false;
     const auto users = std::count_if(lib_.tools.begin(), lib_.tools.end(),
@@ -2149,6 +2481,12 @@ void ToolLibraryDialog::commitHolderEditor() {
     h->vendor = ss(holderVendor_->text());
     h->partNumber = ss(holderPartNumber_->text());
     h->comment = ss(holderComment_->text());
+    const LengthUnit oldUnit = h->unit;
+    h->unit = holderUnit_->currentIndex() == 1 ? LengthUnit::Inch : LengthUnit::Millimeter;
+    if (h->unit != oldUnit) {
+        // Only the presentation changes: show the stored values in the new unit.
+        loadHolderEditor();
+    }
     refreshHolderRow();
     refreshHolderCombo();
     updateIssues();
@@ -2159,15 +2497,12 @@ void ToolLibraryDialog::commitHolderPoints() {
     if (loadingHolder_ || !h) {
         return;
     }
-    const double f = holderFactor();
+    const LengthUnit unit = h->unit;
     const auto& old = h->profile.vertices();
     std::vector<geom2d::Vertex> v;
     for (int r = 0; r < holderPoints_->rowCount(); ++r) {
         auto number = [&](int c) {
-            const QTableWidgetItem* item = holderPoints_->item(r, c);
-            bool ok = false;
-            const double value = item ? item->text().toDouble(&ok) : 0.0;
-            return ok ? value * f : 0.0;
+            return outlineValue(holderPoints_->item(r, c), unit);
         };
         // Arcs stay on the points that keep their place; edited outlines are straight.
         const double bulge = holderPoints_->rowCount() == static_cast<int>(old.size())
@@ -2184,6 +2519,7 @@ void ToolLibraryDialog::commitHolderPoints() {
 void ToolLibraryDialog::addTurningHolder(bool boringBar) {
     lib_.holders.push_back(tooling::makeTurningHolder(
         *tooling::parseDesignation(boringBar ? "S25T-PCLNR 12" : "PCLNR 2525M 12")));
+    lib_.holders.back().unit = preferredUnit();
     currentHolder_ = static_cast<int>(lib_.holders.size()) - 1;
     rebuildHolderTable();
     lists_->setCurrentIndex(1);
@@ -2193,6 +2529,7 @@ void ToolLibraryDialog::addTurningHolder(bool boringBar) {
 void ToolLibraryDialog::addTurningStick(bool bar) {
     lib_.holders.push_back(tooling::makeTurningStick(
         bar ? tooling::TurningStick{true, 16.0, 11.0, 150.0} : tooling::TurningStick{}));
+    lib_.holders.back().unit = preferredUnit();
     currentHolder_ = static_cast<int>(lib_.holders.size()) - 1;
     rebuildHolderTable();
     lists_->setCurrentIndex(1);
@@ -2201,6 +2538,7 @@ void ToolLibraryDialog::addTurningStick(bool bar) {
 
 void ToolLibraryDialog::addHolder() {
     lib_.holders.push_back(tooling::makeHolder(ss(tr("New holder")), {}));
+    lib_.holders.back().unit = preferredUnit();
     currentHolder_ = static_cast<int>(lib_.holders.size()) - 1;
     rebuildHolderTable();
     lists_->setCurrentIndex(1);
@@ -2289,7 +2627,7 @@ void ToolLibraryDialog::holderFromDimensions() {
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Holder dimensions"));
     auto* form = new QFormLayout(&dialog);
-    const LengthUnit unit = preferredUnit();
+    const LengthUnit unit = h->unit;
     tooling::HolderDimensions d;
     struct Field {
         QString label;

@@ -466,12 +466,16 @@ void addLibraryCommands(std::vector<Entry>& r) {
             e::toollibAdd);
     command("toollib.set", "Edit tool",
             "Sets fields of a tool or a holder of the library (merged in, RFC 7386), or with "
-            "neither the library's name.",
+            "neither the library's name or its folders. A tool's folder is its field 'folder' "
+            "(names joined by '/').",
             {arg("tool", ArgType::String, false, "The tool: id, unique name or T<number>."),
              arg("holder", ArgType::String, false, "The holder: id or unique name."),
              arg("name", ArgType::String, false, "Its name (the library's with neither)."),
              arg("number", ArgType::Integer, false, "The tool's number."),
-             arg("fields", ArgType::Object, false, "Fields to merge in.")},
+             arg("fields", ArgType::Object, false, "Fields to merge in."),
+             arg("folders", ArgType::StringList, false,
+                 "With neither: the library's folders (names joined by '/'). A folder with "
+                 "tools in it stays.")},
             e::toollibSet);
     command("toollib.remove", "Delete tool",
             "Deletes a tool, or a holder no tool uses, from the library.",
@@ -1224,13 +1228,14 @@ const Entry& libraryEntry(std::string_view name) {
 /// Runs a library command on `lib`, refused when it adds a problem the library did not have.
 Json runOnLibrary(tooling::ToolLibrary& lib, const Entry& e, const Json& given) {
     std::map<std::string, int> before;
-    for (const std::string& problem : lib.validate()) {
+    // A library file's tools may have no number or share one (DL-0110).
+    for (const std::string& problem : lib.validate(tooling::ToolNumbers::Optional)) {
         ++before[problem];
     }
     tooling::ToolLibrary next = lib;
     Json result = e.library(next, given);
     std::string added;
-    for (const std::string& problem : next.validate()) {
+    for (const std::string& problem : next.validate(tooling::ToolNumbers::Optional)) {
         if (--before[problem] < 0) {
             added += added.empty() ? problem : "; " + problem;
         }
@@ -1384,6 +1389,9 @@ tooling::ToolLibrary saveLibraryChange(const std::filesystem::path& path,
     }
     if (lib.name != edited.name) {
         exec("toollib.set", Json{{"name", edited.name}});
+    }
+    if (lib.folders != edited.folders) {
+        exec("toollib.set", Json{{"folders", edited.folders}});
     }
     // In the window's order; anything else the commands could not make is an error, not a
     // silent difference.

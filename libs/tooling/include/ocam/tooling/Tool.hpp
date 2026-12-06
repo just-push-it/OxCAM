@@ -201,9 +201,14 @@ struct SolidBar {
 
 struct Tool {
     Uuid id = Uuid::generate();
-    int number = 1; ///< Pocket / T number.
+    /// Pocket / T number. 0 = none yet: a library's tools may have none, or share one, and get
+    /// theirs in the project that uses them (ToolLibrary::validate, DL-0110).
+    int number = 1;
     std::string name;
     std::string comment;
+    /// The folder of its library it is in: names joined by '/' ("Drills/Carbide"); empty = the
+    /// library's top level (ToolLibrary::folders).
+    std::string folder;
     ToolType type = ToolType::FlatEndMill;
     std::string material = "carbide";
     std::string coating;
@@ -285,6 +290,8 @@ struct Holder {
     std::optional<TurningHolderCode> iso;
     /// Plain turning holders: their shape, which the profile follows.
     std::optional<TurningStick> stick;
+    /// Unit the holder is described in (display and entry only; values are stored in mm).
+    LengthUnit unit = LengthUnit::Millimeter;
 
     std::vector<std::string> validate() const;
     /// Largest radius of the outline (0 when empty).

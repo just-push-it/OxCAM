@@ -9,7 +9,10 @@
 // type or family, diameter and text (the type and diameter filters are kept per user); a tool's
 // holder is picked among holders of its kind, and its stickout and the assembly's gauge length are
 // edited together. A tool's cutting presets are edited in their own window (CuttingPresetDialog). A
-// library file's name is edited at the top; closing with unsaved changes asks first.
+// library file's name is edited at the top; closing with unsaved changes asks first. A library
+// file's tools are organized in folders, shown beside the list (a click shows a folder's tools),
+// and may have no tool number, or share one: they get theirs in the project (DL-0110). Import...
+// adds the tools of tool libraries exported from Autodesk Fusion as JSON, each file's in a folder.
 
 #pragma once
 
@@ -17,10 +20,13 @@
 
 #include <QDialog>
 #include <QMap>
+#include <QStringList>
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 class QCheckBox;
 class QComboBox;
@@ -37,6 +43,8 @@ class QSpinBox;
 class QStackedWidget;
 class QTabWidget;
 class QTableWidget;
+class QMenu;
+class QTreeWidget;
 
 namespace ocam::gui {
 
@@ -99,6 +107,25 @@ public:
     /// LibraryFile mode: true when the library differs from the file.
     bool isModified() const;
 
+    /// What importTools() did, for the user to read.
+    struct ImportSummary {
+        int tools = 0;      ///< Tools added.
+        int holders = 0;    ///< Holders added.
+        int present = 0;    ///< Tools the library had already: left as they are.
+        QStringList notes;  ///< What was left out or changed, "<file>: <note>".
+        QStringList failed; ///< The files that could not be read, with the reason.
+    };
+    /// LibraryFile mode: adds the tools of tool libraries exported from Autodesk Fusion as JSON
+    /// (tooling::importFusionTools), each file's in a folder of the file's name.
+    ImportSummary importTools(const QStringList& paths);
+    /// LibraryFile mode: the folder whose tools the list shows; empty for all tools.
+    QString currentFolder() const;
+    void setCurrentFolder(const QString& path);
+    /// LibraryFile mode: adds the folder `path` (names joined by '/') and shows it.
+    void addFolder(const QString& path);
+    /// LibraryFile mode: moves the selected tools into the folder `path`; empty for no folder.
+    void moveSelectedTo(const QString& path);
+
 public slots:
     /// LibraryFile mode: asks to save unsaved changes first (Save, Discard or Cancel).
     void reject() override;
@@ -142,6 +169,17 @@ private:
     void commitGauge();
     void openFile();
     bool saveFile(bool askForPath);
+    /// The library's problems: a library file's tools need no number of their own.
+    std::vector<std::string> issues() const;
+    /// Fills the folder list from the library, keeping the folder shown; hidden while the library
+    /// has no folder.
+    void rebuildFolders();
+    void fillFolderMenu(QMenu* menu);
+    void newFolder();
+    void renameFolder();
+    void deleteFolder();
+    /// Asks for exported libraries, imports them and says what happened.
+    void importFromFiles();
     tooling::Tool* currentTool();
 
     // Holders.
@@ -183,6 +221,7 @@ private:
     AddToProjectHandler addToProject_;
 
     QTableWidget* table_ = nullptr;
+    QTreeWidget* folders_ = nullptr; ///< LibraryFile mode: the library's folders.
     QFormLayout* form_ = nullptr;
     QSpinBox* number_ = nullptr;
     QLineEdit* name_ = nullptr;
@@ -232,6 +271,7 @@ private:
     QWidget* holderEditor_ = nullptr;
     QLineEdit* holderName_ = nullptr;
     QComboBox* holderKind_ = nullptr;
+    QComboBox* holderUnit_ = nullptr;
     QLineEdit* holderVendor_ = nullptr;
     QLineEdit* holderPartNumber_ = nullptr;
     QLineEdit* holderComment_ = nullptr;

@@ -521,6 +521,14 @@ public:
     void setCurrentNumber(int number);
     /// Clicks the tool list's header on `column` (0: T, 1: Name, 2: Type, 3: diameter).
     void clickHeader(int column);
+    /// True when the folder list is shown (a library with folders).
+    bool foldersShown() const;
+    /// The folder list's rows, top to bottom, each indented by two spaces per level.
+    QStringList folderLines() const;
+    /// Selects the tool named `name` (when the list shows it); false when there is none.
+    bool selectToolNamed(const QString& name);
+    /// Selects the first tool the list shows; false when it shows none.
+    bool selectFirstShown();
 
 private:
     ToolLibraryDialog& d_;
