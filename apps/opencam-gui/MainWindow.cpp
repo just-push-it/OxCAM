@@ -529,6 +529,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     cancelPick->setShortcut(QKeySequence(Qt::Key_Escape));
     connect(cancelPick, &QAction::triggered, panel_, &PropertyPanel::cancelPick);
     addAction(cancelPick);
+    // Enter ends an open contour being picked (#112); only then, so it takes no other Enter.
+    auto* finishContour = new QAction(this);
+    finishContour->setShortcuts({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
+    finishContour->setEnabled(false);
+    connect(finishContour, &QAction::triggered, panel_, &PropertyPanel::finishOpenContour);
+    connect(panel_, &PropertyPanel::openContourPicking, finishContour, &QAction::setEnabled);
+    addAction(finishContour);
     panel_->setPickedShapesProvider([this] {
         std::vector<document::ShapeRef> refs;
         for (const auto& picked : view_->selectedShapes()) {

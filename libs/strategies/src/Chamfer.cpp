@@ -43,11 +43,11 @@ ChamferGeometry chamferGeometry(const tooling::Tool& tool, double width, double 
     return g;
 }
 
-toolpath::Toolpath chamfer(const geom2d::Regions& shape, double edgeZ, const ChamferParams& p,
-                           const Context& ctx) {
-    const double r = detail::requireMillingTool(ctx.tool);
-    const ChamferGeometry g = chamferGeometry(ctx.tool, p.width, p.tipOffset);
-    // The contour kernel places the tool centre at r + stock-to-leave from the edge.
+namespace {
+
+/// The contour that runs a chamfer's tool where its cone cuts the chamfer: the tool centre at
+/// r + stock-to-leave from the edge, in one pass at one level.
+ContourParams chamferContour(const ChamferParams& p, const ChamferGeometry& g, double r) {
     ContourParams cp;
     cp.side = p.side;
     cp.stockToLeaveXY = g.centreOffset - r;
@@ -57,7 +57,27 @@ toolpath::Toolpath chamfer(const geom2d::Regions& shape, double edgeZ, const Cha
     cp.verticalLeadIn = p.verticalLeadIn; // unset: the contour's, from the same tool
     cp.verticalLeadOut = p.verticalLeadOut;
     cp.direction = p.direction;
-    toolpath::Toolpath tp = contour(shape, edgeZ, edgeZ - g.tipBelowEdge, cp, ctx);
+    return cp;
+}
+
+} // namespace
+
+toolpath::Toolpath chamfer(const geom2d::Regions& shape, double edgeZ, const ChamferParams& p,
+                           const Context& ctx) {
+    const double r = detail::requireMillingTool(ctx.tool);
+    const ChamferGeometry g = chamferGeometry(ctx.tool, p.width, p.tipOffset);
+    toolpath::Toolpath tp =
+        contour(shape, edgeZ, edgeZ - g.tipBelowEdge, chamferContour(p, g, r), ctx);
+    tp.strategy = "chamfer2d";
+    return tp;
+}
+
+toolpath::Toolpath chamferOpen(const OpenContour& open, double edgeZ, const ChamferParams& p,
+                               const Context& ctx) {
+    const double r = detail::requireMillingTool(ctx.tool);
+    const ChamferGeometry g = chamferGeometry(ctx.tool, p.width, p.tipOffset);
+    toolpath::Toolpath tp =
+        openContour(open, edgeZ, edgeZ - g.tipBelowEdge, chamferContour(p, g, r), ctx);
     tp.strategy = "chamfer2d";
     return tp;
 }

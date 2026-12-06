@@ -9,6 +9,16 @@
 
 namespace ocam::strategies::testing {
 
+std::vector<std::vector<Vec2>> cutPassesAt(const toolpath::Toolpath& tp, double z, double tol) {
+    toolpath::Toolpath cuts = tp;
+    for (auto& m : cuts.moves) {
+        if (m.kind != toolpath::MoveKind::Dwell && m.feedClass != toolpath::FeedClass::Cut) {
+            m.kind = toolpath::MoveKind::Rapid; // breaks the path there, as a rapid does
+        }
+    }
+    return cutPathsAt(cuts, z, tol);
+}
+
 std::vector<std::vector<Vec2>> cutPathsAt(const toolpath::Toolpath& tp, double z, double tol) {
     std::vector<std::vector<Vec2>> paths;
     std::vector<Vec2> current;

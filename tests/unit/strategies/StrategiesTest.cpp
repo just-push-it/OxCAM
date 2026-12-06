@@ -4,6 +4,7 @@
 #include "StrategyTestUtil.hpp"
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/geom2d/PathOps.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -366,6 +367,157 @@ TEST_CASE("contour: inside, multiple passes, control compensation", "[strategies
         }
     }
     CHECK_THAT(maxX, WithinAbs(40.0, 0.01));
+}
+
+namespace {
+
+/// The feed moves' end points of a toolpath, by feed class.
+std::vector<Vec3> endsOf(const toolpath::Toolpath& tp, FeedClass feedClass) {
+    std::vector<Vec3> out;
+    for (const auto& m : tp.moves) {
+        if (m.kind != MoveKind::Rapid && m.feedClass == feedClass) {
+            out.push_back(m.end);
+        }
+    }
+    return out;
+}
+
+/// Where a pass of an open contour starts: the end of its lead-in.
+Vec3 cutStart(const toolpath::Toolpath& tp) {
+    for (std::size_t i = 0; i + 1 < tp.moves.size(); ++i) {
+        if (tp.moves[i].feedClass == FeedClass::LeadIn &&
+            tp.moves[i + 1].feedClass == FeedClass::Cut) {
+            return tp.moves[i].end;
+        }
+    }
+    FAIL("no lead-in on to a cut");
+    return Vec3::Zero();
+}
+
+} // namespace
+
+TEST_CASE("open contour: beside a line on its side, leads at its ends (DL-0109)",
+          "[strategies][contour][open]") {
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const double r = 5.0;
+    OpenContour line{geom2d::Polyline::fromPoints({{0, 0}, {40, 0}}, false), true, false};
+    ContourParams p;
+    p.verticalLeadIn = 0.0;
+    p.verticalLeadOut = 0.0;
+    const auto tp = openContour(line, 0.0, -4.0, p, h.context());
+    CHECK(tp.warnings.empty());
+    // The tool runs beside the line on its left, from one end to the other, never nearer it
+    // than its radius (the leads turn off into the air).
+    const auto cuts = cutPassesAt(tp, -4.0);
+    REQUIRE(cuts.size() == 1);
+    double minX = 1e9;
+    double maxX = -1e9;
+    for (const Vec2& q : cuts.front()) {
+        CHECK_THAT(q.y(), WithinAbs(r, 1e-3));
+        minX = std::min(minX, q.x());
+        maxX = std::max(maxX, q.x());
+    }
+    CHECK_THAT(minX, WithinAbs(0.0, 1e-3));
+    CHECK_THAT(maxX, WithinAbs(40.0, 1e-3));
+    for (const Vec3& q : feedPoints(tp)) {
+        const double nearest = geom2d::closestPoint(line.path, q.head<2>()).distance;
+        CHECK(nearest >= r - 2e-3);
+    }
+    const auto leadsIn = endsOf(tp, FeedClass::LeadIn);
+    const auto leadsOut = endsOf(tp, FeedClass::LeadOut);
+    CHECK_FALSE(leadsIn.empty());
+    CHECK_FALSE(leadsOut.empty());
+    for (const auto* leads : {&leadsIn, &leadsOut}) {
+        for (const Vec3& q : *leads) {
+            CHECK(q.y() >= r - 1e-3); // on the air side
+        }
+    }
+    // Climb with the tool on the line's left: along it (+X), the material on the right.
+    CHECK_THAT(cutStart(tp).x(), WithinAbs(0.0, 1e-3));
+
+    SECTION("on its right, the other way") {
+        line.left = false;
+        const auto right = openContour(line, 0.0, -4.0, p, h.context());
+        for (const Vec2& q : cutPassesAt(right, -4.0).front()) {
+            CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
+        }
+        CHECK_THAT(cutStart(right).x(), WithinAbs(40.0, 1e-3));
+    }
+    SECTION("reversed: from its other end, on the same side") {
+        line.reverse = true;
+        const auto back = openContour(line, 0.0, -4.0, p, h.context());
+        for (const Vec2& q : cutPassesAt(back, -4.0).front()) {
+            CHECK_THAT(q.y(), WithinAbs(r, 1e-3));
+        }
+        CHECK_THAT(cutStart(back).x(), WithinAbs(40.0, 1e-3));
+        for (const Vec3& q : endsOf(back, FeedClass::LeadIn)) {
+            CHECK(q.y() >= r - 1e-3);
+        }
+    }
+    SECTION("conventional runs it the other way too") {
+        p.direction = CutDirection::Conventional;
+        CHECK_THAT(cutStart(openContour(line, 0.0, -4.0, p, h.context())).x(),
+                   WithinAbs(40.0, 1e-3));
+    }
+    SECTION("passes farthest first, levels, a spring pass") {
+        p.passes = 2;
+        p.passSpacing = 1.0;
+        p.stepDown = 2.0;
+        p.springPass = true;
+        const auto passes = openContour(line, 0.0, -4.0, p, h.context());
+        const auto upper = cutPassesAt(passes, -2.0);
+        REQUIRE(upper.size() == 2);
+        CHECK_THAT(upper[0].front().y(), WithinAbs(r + 1.0, 1e-3));
+        CHECK_THAT(upper[1].front().y(), WithinAbs(r, 1e-3));
+        CHECK(cutPassesAt(passes, -4.0).size() == 3); // the final pass twice
+    }
+    SECTION("compensation in control: on the line, G41 for climb on its left") {
+        p.compensation = CompensationMode::Control;
+        const auto ctrl = openContour(line, 0.0, -4.0, p, h.context());
+        CHECK(ctrl.compensation == toolpath::Compensation::Left);
+        for (const Vec2& q : cutPassesAt(ctrl, -4.0).front()) {
+            CHECK_THAT(q.y(), WithinAbs(0.0, 1e-3));
+        }
+    }
+    SECTION("tabs hold closed outlines only") {
+        p.tabs.enabled = true;
+        p.tabs.count = 2;
+        p.tabs.width = 4.0;
+        p.tabs.height = 1.0;
+        const auto tabs = openContour(line, 0.0, -4.0, p, h.context());
+        REQUIRE(tabs.warnings.size() == 1);
+        CHECK(tabs.warnings.front().find("open contour") != std::string::npos);
+    }
+    SECTION("a closed path is refused") {
+        const OpenContour closed{geom2d::Polyline::rectangle({0, 0}, {10, 10}), true, false};
+        CHECK_THROWS(openContour(closed, 0.0, -4.0, p, h.context()));
+    }
+}
+
+TEST_CASE("open contour: a run of edges, round its outside corner", "[strategies][contour][open]") {
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const double r = 3.0;
+    // Along the bottom and up the right side of a block whose corner is at (30, 0), the tool
+    // on the outside (the right of the run, looking along it).
+    const OpenContour run{geom2d::Polyline::fromPoints({{0, 0}, {30, 0}, {30, 20}}, false), false,
+                          false};
+    ContourParams p;
+    const auto tp = openContour(run, 0.0, -2.0, p, h.context());
+    CHECK(tp.warnings.empty());
+    for (const Vec3& q : feedPoints(tp)) {
+        CHECK(geom2d::closestPoint(run.path, q.head<2>()).distance >= r - 2e-3);
+    }
+    // From one end to the other: from beside (30, 20) to beside (0, 0), climb on the right.
+    const auto cuts = cutPassesAt(tp, -2.0);
+    REQUIRE(cuts.size() == 1);
+    CHECK((cuts.front().front() - Vec2(30.0 + r, 20.0)).norm() < 1e-3);
+    CHECK((cuts.front().back() - Vec2(0.0, -r)).norm() < 1e-3);
+    bool rounded = false; // past the corner, at the tool's radius from it
+    for (const Vec2& q : cuts.front()) {
+        rounded |= q.x() > 30.0 + 1e-3 && q.y() < -1e-3 &&
+                   std::abs((q - Vec2(30.0, 0.0)).norm() - r) < 1e-3;
+    }
+    CHECK(rounded);
 }
 
 TEST_CASE("contour tabs: evenly spaced, off corners and the start", "[strategies][contour][tabs]") {

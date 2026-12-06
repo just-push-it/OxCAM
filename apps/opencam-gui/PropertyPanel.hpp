@@ -55,9 +55,13 @@ public:
     using ViewPicksFn = std::function<std::vector<ViewPick>()>;
     void setViewPicksProvider(ViewPicksFn fn) { viewPicks_ = std::move(fn); }
 
-    /// Stops picking an operation's geometry.
+    /// Stops picking an operation's geometry (an open contour being picked is finished).
     void stopGeometryPick();
-    /// True while picking a 2D contour's geometry (edges come as whole outlines).
+    /// Finishes the open contour being picked (Enter, or Finish on the pick bar): its edges
+    /// become one item of the operation's geometry. Nothing when none is being picked.
+    void finishOpenContour();
+    /// True while picking a 2D contour's geometry as closed contours (edges come as whole
+    /// outlines).
     bool pickingOutlines() const;
     /// The edge indices of the closed outline edge `edgeIndex` belongs to, across the tool axis
     /// of the operation being edited ({edgeIndex} when there is none).
@@ -102,8 +106,10 @@ signals:
     /// list), in their own colour, apart from the selection.
     void markShapes(const std::vector<document::ShapeRef>& shapes);
     /// Picking an operation's geometry starts or stops: each click in the view adds an item to
-    /// its list or takes one out.
+    /// its list or takes one out. Sent again when what a click takes changes (the pick bar).
     void geometryPickingRequested(bool on);
+    /// An open contour is being picked (Enter finishes it) or no longer is.
+    void openContourPicking(bool on);
     /// Vertices can be picked in the view (while picking a start point).
     void vertexPickingRequested(bool on);
     /// The setup's workholding parts can be picked in the view (while picking a WCS axis or
@@ -311,6 +317,21 @@ private:
     /// The operation whose geometry is being picked: each click in the view adds an item to its
     /// list or takes one out, and leaves nothing selected.
     std::optional<Uuid> geometryPick_;
+    /// What a click takes while picking an operation's geometry: the pick bar's choice (#112).
+    enum class PickMode { ClosedContour, OpenContour, SingleEdge, Face };
+    PickMode pickMode_ = PickMode::ClosedContour;
+    /// The pick bar's choices for `op`, in its order; none: the operation has no bar.
+    static std::vector<PickMode> pickModes(const document::Operation& op);
+    /// The open contour being picked: edges that join end to end, in the order clicked.
+    std::vector<document::ShapeRef> openChain_;
+    /// The status bar's prompt while picking in `mode`.
+    QString pickPromptFor(PickMode mode) const;
+    /// Sets openChain_ and shows it (marks, the pick bar, Enter).
+    void setOpenChain(std::vector<document::ShapeRef> chain);
+    /// One click on `ref` while picking in PickMode::OpenContour: joins it to the open contour,
+    /// takes it off an end, takes out the item of the list that holds it, or refuses it.
+    void openContourClick(const document::Operation& op, const document::Setup& setup,
+                          const document::ShapeRef& ref);
     /// Shows the geometry of the operation shown in the view (markShapes); none for anything else.
     void showGeometryMarks();
     /// What one click on `ref` takes for `op`: a contour's or chamfer's edge its whole outline

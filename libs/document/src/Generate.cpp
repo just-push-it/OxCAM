@@ -297,6 +297,18 @@ SelectedSurface selectedSurface(const Document& doc, const Setup& setup, const O
     return out;
 }
 
+/// The edges of an operation's geometry numbered as contours (ShapeRef::contour), each chained
+/// in the setup's WCS (DL-0109), in the order the geometry lists them.
+struct NumberedContour {
+    std::vector<std::size_t> refs; ///< Its edges' places in the geometry.
+    ContourChain chain;
+};
+
+/// Chains each numbered contour of the operation's geometry. Throws a user error naming what is
+/// wrong with one whose edges do not make one contour.
+std::vector<NumberedContour> numberedContours(const Document& doc, const Setup& setup,
+                                              const Operation& op, double tol);
+
 /// The selected contours of a machining boundary (DL-0103), in the setup's WCS seen along its Z:
 /// closed chains of edges (several, on any model: the part or a fixture), and faces by their
 /// outer outline (any face: its plan view).
@@ -305,6 +317,12 @@ geom2d::Regions selectedContours(const Document& doc, const Setup& setup, const 
     if (op.geometry.empty()) {
         throw userError("select the closed chains of edges, or the faces, whose outline is the "
                         "machining boundary");
+    }
+    for (const NumberedContour& c : numberedContours(doc, setup, op, tol)) {
+        if (!c.chain.path.isClosed()) {
+            throw userError("an open contour does not enclose an area: the machining boundary "
+                            "takes closed contours and faces; remove the open one");
+        }
     }
     geom2d::Regions out;
     std::map<Uuid, std::vector<int>> edges; // by model, chained into loops
@@ -497,14 +515,89 @@ struct ContourOutline {
     GeometrySide side = GeometrySide::Default;
 };
 
-/// The selection of a contour or chamfer grouped by the side each face or loop of edges runs on
-/// and, with `byHeight` (chamfers: each at its own height), by height; highest first. Outlines
-/// without a side of their own take the side they open to (automaticSide); outside when that
-/// cannot be told.
-std::vector<ContourOutline> contourOutlines(const Document& doc, const Setup& setup,
-                                            const Operation& op, double tol, bool byHeight) {
+/// An open contour of a contour or chamfer (DL-0109), on its side.
+struct OpenOutline {
+    strategies::OpenContour contour;
+    double z = 0.0; ///< Its lowest point.
+};
+
+std::vector<NumberedContour> numberedContours(const Document& doc, const Setup& setup,
+                                              const Operation& op, double tol) {
+    std::vector<std::pair<int, NumberedContour>> found;
+    for (std::size_t k = 0; k < op.geometry.size(); ++k) {
+        const ShapeRef& ref = op.geometry[k];
+        if (ref.contour <= 0 || ref.type != cad::SubShapeType::Edge) {
+            continue;
+        }
+        auto it = std::find_if(found.begin(), found.end(),
+                               [&](const auto& f) { return f.first == ref.contour; });
+        if (it == found.end()) {
+            found.push_back({ref.contour, {}});
+            it = std::prev(found.end());
+        }
+        it->second.refs.push_back(k);
+    }
+    std::vector<NumberedContour> out;
+    for (auto& [number, contour] : found) {
+        std::vector<ShapeRef> item;
+        for (const std::size_t k : contour.refs) {
+            item.push_back(op.geometry[k]);
+        }
+        for (const ShapeRef& ref : item) {
+            if (!doc.project().findModel(ref.modelId)) {
+                throw userError("the operation refers to a model that is no longer in the project");
+            }
+            if (!cad::matchSubShape(requireModel(doc, ref.modelId), ref.type, ref.signature,
+                                    ref.index)) {
+                throw userError("a selected edge no longer exists in the model; select it again");
+            }
+        }
+        std::optional<ContourChain> chain = contourChain(doc, setup, item, tol);
+        if (!chain) {
+            throw userError("the edges of a contour do not join end to end into one contour (or "
+                            "run along the tool axis): pick it again");
+        }
+        contour.chain = std::move(*chain);
+        out.push_back(std::move(contour));
+    }
+    return out;
+}
+
+/// The selection of a contour or chamfer: its closed outlines and its open contours.
+struct ContourSelection {
+    std::vector<ContourOutline> closed;
+    std::vector<OpenOutline> open; ///< In the order of the geometry.
+};
+
+/// The selection of a contour or chamfer. The faces and closed loops of edges grouped by the
+/// side each runs on and, with `byHeight` (chamfers: each at its own height), by height; highest
+/// first. Outlines without a side of their own take the side they open to (automaticSide);
+/// outside when that cannot be told. The open contours (DL-0109) each on its side, the one it
+/// opens to unless flipped.
+ContourSelection contourOutlines(const Document& doc, const Setup& setup, const Operation& op,
+                                 double tol, bool byHeight) {
     if (op.geometry.empty()) {
         throw userError("select the faces or the edges (closed loops) to follow");
+    }
+    ContourSelection selection;
+    // Open contours run on their own; the closed ones join the loops below.
+    std::vector<bool> open(op.geometry.size(), false);
+    for (const NumberedContour& c : numberedContours(doc, setup, op, tol)) {
+        if (c.chain.path.isClosed()) {
+            continue;
+        }
+        const ShapeRef& first = op.geometry[c.refs.front()];
+        std::vector<ShapeRef> item;
+        for (const std::size_t k : c.refs) {
+            open[k] = true;
+            item.push_back(op.geometry[k]);
+        }
+        const GeometrySide side =
+            first.side == GeometrySide::Left || first.side == GeometrySide::Right
+                ? first.side
+                : automaticContourSide(doc, setup, item);
+        selection.open.push_back(
+            {{c.chain.path, side != GeometrySide::Right, first.reverse}, c.chain.z});
     }
     // Outlines without a side of their own (not flipped): the side each opens to.
     const auto sideOf = [&](const ShapeRef& ref) {
@@ -524,7 +617,11 @@ std::vector<ContourOutline> contourOutlines(const Document& doc, const Setup& se
     };
     // Edges by model, side and (chamfers) height: each group chains into closed loops.
     std::map<std::tuple<Uuid, GeometrySide, long long>, std::vector<int>> edges;
-    for (const ShapeRef& ref : op.geometry) {
+    for (std::size_t k = 0; k < op.geometry.size(); ++k) {
+        const ShapeRef& ref = op.geometry[k];
+        if (open[k]) {
+            continue;
+        }
         if (ref.type == cad::SubShapeType::Face) {
             Operation one = op;
             one.geometry = {ref};
@@ -556,14 +653,14 @@ std::vector<ContourOutline> contourOutlines(const Document& doc, const Setup& se
                          : std::string(e.what()));
         }
     }
-    std::vector<ContourOutline> out;
+    std::vector<ContourOutline>& out = selection.closed;
     for (auto& [level, g] : groups) {
         out.push_back(std::move(g));
     }
     std::stable_sort(out.begin(), out.end(), [](const ContourOutline& a, const ContourOutline& b) {
         return a.outline.z > b.outline.z;
     });
-    return out;
+    return selection;
 }
 
 /// The selected edges of a trace, chained open or closed per model, in the setup's WCS.
@@ -603,6 +700,45 @@ std::vector<strategies::TraceChain> traceChains(const Document& doc, const Setup
 
 } // namespace
 
+namespace {
+
+/// Which side of a path on the part is air at the middle of its longest segment (`pts`, a
+/// closed loop's points or an open path's, in the WCS): +1 its left, -1 its right, 0 when that
+/// cannot be told. Points 0.05 mm to either side are tested against the part's solid, just below
+/// its height first (a top edge: the part under one side), then just above (a floor's edge: a
+/// wall rising on one side).
+int airSide(const cad::Model& model, const Transform3& toWcs, const std::vector<Vec2>& pts,
+            bool closed, double z) {
+    const std::size_t segments = closed ? pts.size() : pts.size() - 1;
+    std::size_t longest = 0;
+    for (std::size_t k = 0; k < segments; ++k) {
+        if ((pts[(k + 1) % pts.size()] - pts[k]).norm() >
+            (pts[(longest + 1) % pts.size()] - pts[longest]).norm()) {
+            longest = k;
+        }
+    }
+    const Vec2 a = pts[longest];
+    const Vec2 b = pts[(longest + 1) % pts.size()];
+    const Vec2 mid = 0.5 * (a + b);
+    const Vec2 t = (b - a).normalized();
+    const Vec2 left(-t.y(), t.x());
+    const Transform3 toModel = toWcs.inverse();
+    constexpr double step = 0.05; // across the path and in height
+    const auto solid = [&](const Vec2& xy, double h) {
+        return cad::containsPoint(model, toModel * Vec3(xy.x(), xy.y(), h));
+    };
+    for (const double dz : {-step, step}) {
+        const bool onLeft = solid(mid + step * left, z + dz);
+        const bool onRight = solid(mid - step * left, z + dz);
+        if (onLeft != onRight) {
+            return onLeft ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
+} // namespace
+
 GeometrySide automaticSide(const Document& doc, const Setup& setup, const ShapeRef& ref) {
     const ModelEntry* entry = doc.project().findModel(ref.modelId);
     const cad::Model* model = doc.model(ref.modelId);
@@ -630,7 +766,7 @@ GeometrySide automaticSide(const Document& doc, const Setup& setup, const ShapeR
     if (outline.regions.empty()) {
         return GeometrySide::Default;
     }
-    // A point on the outline (the middle of its longest segment) and the way into it.
+    // The outline counter-clockwise: its inside on the left.
     geom2d::Polyline loop = outline.regions.front().outer;
     if (loop.signedArea() < 0.0) {
         loop.reverse();
@@ -639,33 +775,72 @@ GeometrySide automaticSide(const Document& doc, const Setup& setup, const ShapeR
     if (pts.size() < 3) {
         return GeometrySide::Default;
     }
-    std::size_t longest = 0;
-    for (std::size_t k = 0; k < pts.size(); ++k) {
-        if ((pts[(k + 1) % pts.size()] - pts[k]).norm() >
-            (pts[(longest + 1) % pts.size()] - pts[longest]).norm()) {
-            longest = k;
+    const int air = airSide(*model, toWcs, pts, true, outline.z);
+    return air < 0 ? GeometrySide::Outside : air > 0 ? GeometrySide::Inside : GeometrySide::Default;
+}
+
+std::optional<ContourChain> contourChain(const Document& doc, const Setup& setup,
+                                         const std::vector<ShapeRef>& item, double tolerance) {
+    if (item.empty()) {
+        return std::nullopt;
+    }
+    const ModelEntry* entry = doc.project().findModel(item.front().modelId);
+    const cad::Model* model = doc.model(item.front().modelId);
+    if (!entry || !model) {
+        return std::nullopt;
+    }
+    std::vector<int> indices;
+    for (const ShapeRef& ref : item) {
+        if (ref.modelId != item.front().modelId || ref.type != cad::SubShapeType::Edge) {
+            return std::nullopt;
+        }
+        const auto index = cad::matchSubShape(*model, ref.type, ref.signature, ref.index);
+        if (!index) {
+            return std::nullopt;
+        }
+        indices.push_back(*index);
+    }
+    std::vector<cad::EdgeChain> chains;
+    try {
+        chains = cad::edgeChains(*model, indices, modelToWcs(*entry, setup), tolerance);
+    } catch (const Error&) {
+        return std::nullopt;
+    }
+    if (chains.size() != 1) {
+        return std::nullopt;
+    }
+    ContourChain out{std::move(chains.front().path), chains.front().z};
+    if (!out.path.isClosed()) {
+        // From its end with the lower X (then Y): the way Left and Right look along it.
+        const Vec2 a = out.path.vertices().front().p;
+        const Vec2 b = out.path.vertices().back().p;
+        constexpr double eps = 1e-6;
+        if (a.x() > b.x() + eps || (std::abs(a.x() - b.x()) <= eps && a.y() > b.y())) {
+            out.path.reverse();
         }
     }
-    const Vec2 a = pts[longest];
-    const Vec2 b = pts[(longest + 1) % pts.size()];
-    const Vec2 mid = 0.5 * (a + b);
-    const Vec2 t = (b - a).normalized();
-    const Vec2 in(-t.y(), t.x()); // counter-clockwise: the inside on the left
-    const Transform3 toModel = toWcs.inverse();
-    constexpr double step = 0.05; // across the outline and in height
-    const auto solid = [&](const Vec2& xy, double z) {
-        return cad::containsPoint(*model, toModel * Vec3(xy.x(), xy.y(), z));
-    };
-    // Just below its height first (a top edge: the part under one side), then just above (a
-    // floor's edge: a wall rising on one side).
-    for (const double dz : {-step, step}) {
-        const bool inside = solid(mid + step * in, outline.z + dz);
-        const bool outside = solid(mid - step * in, outline.z + dz);
-        if (inside != outside) {
-            return inside ? GeometrySide::Outside : GeometrySide::Inside;
-        }
+    return out;
+}
+
+GeometrySide automaticContourSide(const Document& doc, const Setup& setup,
+                                  const std::vector<ShapeRef>& item) {
+    constexpr double tol = 0.01;
+    const std::optional<ContourChain> chain = contourChain(doc, setup, item, tol);
+    if (!chain) {
+        return item.empty() ? GeometrySide::Default : automaticSide(doc, setup, item.front());
     }
-    return GeometrySide::Default;
+    if (chain->path.isClosed()) {
+        return automaticSide(doc, setup, item.front());
+    }
+    const std::vector<Vec2> pts = chain->path.discretize(tol);
+    const ModelEntry* entry = doc.project().findModel(item.front().modelId);
+    const cad::Model* model = doc.model(item.front().modelId);
+    if (pts.size() < 2 || !entry || !model) {
+        return GeometrySide::Left;
+    }
+    return airSide(*model, modelToWcs(*entry, setup), pts, false, chain->z) < 0
+               ? GeometrySide::Right
+               : GeometrySide::Left;
 }
 
 namespace {
@@ -2176,7 +2351,9 @@ void wrappedSelection(const Document& doc, const Setup& setup, const Operation& 
     if (op.geometry.empty()) {
         throw userError("select the edges to follow, or a slot's floor, around the part");
     }
-    std::vector<std::pair<Uuid, std::vector<int>>> edges;
+    // Edges by model and contour (DL-0109): each numbered contour chains on its own, the others
+    // of a model together.
+    std::vector<std::pair<std::pair<Uuid, int>, std::vector<int>>> edges;
     for (const ShapeRef& ref : op.geometry) {
         const ModelEntry* entry = doc.project().findModel(ref.modelId);
         if (!entry) {
@@ -2210,15 +2387,17 @@ void wrappedSelection(const Document& doc, const Setup& setup, const Operation& 
             slot->faces.push_back(std::move(face));
             continue;
         }
-        auto it = std::find_if(edges.begin(), edges.end(),
-                               [&](const auto& e) { return e.first == ref.modelId; });
+        const std::pair<Uuid, int> key{ref.modelId, std::max(0, ref.contour)};
+        auto it =
+            std::find_if(edges.begin(), edges.end(), [&](const auto& e) { return e.first == key; });
         if (it == edges.end()) {
-            edges.push_back({ref.modelId, {}});
+            edges.push_back({key, {}});
             it = std::prev(edges.end());
         }
         it->second.push_back(*index);
     }
-    for (const auto& [modelId, indices] : edges) {
+    for (const auto& [key, indices] : edges) {
+        const Uuid& modelId = key.first;
         const Transform3 toFrame =
             wcsToFrame * modelToWcs(*doc.project().findModel(modelId), setup);
         for (const cad::Chain3& c :
@@ -2631,14 +2810,22 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             }
             cp.start = (modelToWcs(*entry, setup) * op.startPoint->signature.centroid).head<2>();
         }
-        // One pass per side, each from the clearance height.
+        // One pass per side, each from the clearance height, then each open contour.
         const strategies::ContourSide operationSide = cp.side;
-        for (std::size_t k = 0; k < outlines.size(); ++k) {
-            cp.side = sideOf(outlines[k].side, operationSide);
+        const auto& closed = outlines.closed;
+        for (std::size_t k = 0; k < closed.size(); ++k) {
+            cp.side = sideOf(closed[k].side, operationSide);
             appendPass(tp,
-                       strategies::contour(outlines[k].outline.regions, hv.top.value_or(stock.top),
-                                           hv.bottom.value_or(outlines[k].outline.z), cp, ctx),
+                       strategies::contour(closed[k].outline.regions, hv.top.value_or(stock.top),
+                                           hv.bottom.value_or(closed[k].outline.z), cp, ctx),
                        k == 0);
+        }
+        for (std::size_t k = 0; k < outlines.open.size(); ++k) {
+            const OpenOutline& o = outlines.open[k];
+            appendPass(tp,
+                       strategies::openContour(o.contour, hv.top.value_or(stock.top),
+                                               hv.bottom.value_or(o.z), cp, ctx),
+                       closed.empty() && k == 0);
         }
     } else if (op.type.rfind("turn_", 0) == 0) {
         if (!tooling::isTurningTool(tool->type)) {
@@ -3024,13 +3211,24 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         const auto outlines = contourOutlines(doc, setup, op, ctx.chordTolerance, true);
         strategies::ChamferParams cp = strategies::chamferParams(op.parameters);
         const strategies::ContourSide operationSide = cp.side;
-        entryTop = outlines.front().outline.z;
-        for (std::size_t k = 0; k < outlines.size(); ++k) {
-            cp.side = sideOf(outlines[k].side, operationSide);
-            appendPass(
-                tp,
-                strategies::chamfer(outlines[k].outline.regions, outlines[k].outline.z, cp, ctx),
-                k == 0);
+        const auto& closed = outlines.closed;
+        // Open contours each at its own height, highest first, after the closed outlines.
+        std::vector<OpenOutline> open = outlines.open;
+        std::stable_sort(open.begin(), open.end(),
+                         [](const OpenOutline& a, const OpenOutline& b) { return a.z > b.z; });
+        entryTop = closed.empty() ? open.front().z : closed.front().outline.z;
+        if (!closed.empty() && !open.empty()) {
+            entryTop = std::max(entryTop, open.front().z);
+        }
+        for (std::size_t k = 0; k < closed.size(); ++k) {
+            cp.side = sideOf(closed[k].side, operationSide);
+            appendPass(tp,
+                       strategies::chamfer(closed[k].outline.regions, closed[k].outline.z, cp, ctx),
+                       k == 0);
+        }
+        for (std::size_t k = 0; k < open.size(); ++k) {
+            appendPass(tp, strategies::chamferOpen(open[k].contour, open[k].z, cp, ctx),
+                       closed.empty() && k == 0);
         }
     } else if (op.type == "trace2d") {
         const auto chains = traceChains(doc, setup, op, ctx.chordTolerance);
@@ -3491,8 +3689,15 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
         const strategies::ChamferParams cp = strategies::chamferParams(op.parameters);
         const double depth = strategies::chamferGeometry(*tool, cp.width, cp.tipOffset).depth;
         std::vector<ChamferZone> zones;
-        for (const ContourOutline& o : contourOutlines(doc, setup, op, 1e-3, true)) {
+        const ContourSelection selection = contourOutlines(doc, setup, op, 1e-3, true);
+        for (const ContourOutline& o : selection.closed) {
             zones.push_back({o.outline.regions, o.outline.z, cp.width, depth});
+        }
+        for (const OpenOutline& o : selection.open) {
+            // Open: the chamfer's width either side of its edge (DL-0109).
+            ChamferZone zone{{}, o.z, cp.width, depth};
+            zone.band = geom2d::sweep({o.contour.path.discretize(1e-3)}, cp.width, {1e-3});
+            zones.push_back(std::move(zone));
         }
         return zones;
     } catch (const Error&) {

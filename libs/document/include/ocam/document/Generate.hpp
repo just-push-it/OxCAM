@@ -183,6 +183,25 @@ cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& 
 /// cannot be told (the edge closes no loop, or the part is on both sides or neither).
 GeometrySide automaticSide(const Document& doc, const Setup& setup, const ShapeRef& ref);
 
+/// A contour of an operation's geometry (edges with one ShapeRef::contour number, DL-0109)
+/// chained in the setup's WCS and flattened along its Z.
+struct ContourChain {
+    /// Open from its end with the lower X (then Y), the way its Left and Right look along it;
+    /// closed when its edges close a loop.
+    geom2d::Polyline path;
+    double z = 0.0; ///< Its lowest point.
+};
+/// The edges `item` (one model's) chained into one contour; nullopt when they do not make one
+/// (they do not join end to end, or run along the tool axis), or are not edges of one model in
+/// the project.
+std::optional<ContourChain> contourChain(const Document& doc, const Setup& setup,
+                                         const std::vector<ShapeRef>& item, double tolerance);
+/// The side an open contour of these edges opens to, where the part is not (as automaticSide,
+/// at the middle of its longest segment): Left or Right, looking along ContourChain::path. Left
+/// when that cannot be told; automaticSide of the first edge when they close a loop.
+GeometrySide automaticContourSide(const Document& doc, const Setup& setup,
+                                  const std::vector<ShapeRef>& item);
+
 /// The setup's fixtures and its placed workholding bodies (DL-0034, DL-0035) as coarse meshes in
 /// the WCS, named after their models and bodies. Throws Error(InvalidArgument) with a user-facing
 /// message when a fixture is missing or the workholding cannot be placed.
