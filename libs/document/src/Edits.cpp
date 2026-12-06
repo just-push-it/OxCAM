@@ -1500,12 +1500,14 @@ Json toolFromLibrary(Document& doc, const Json& args) {
             refuse(command, "/number", "a tool number is 1 or more");
         }
     }
-    if (p.tools.findToolByNumber(tool.number)) {
+    // A library tool with no number (0), or with one the project has, gets the next free one.
+    if (tool.number < 1 || p.tools.findToolByNumber(tool.number)) {
         if (args.contains("number")) {
             refuse(command, "/number", fmt::format("the project has a T{} already", tool.number));
         }
         tool.number = p.tools.nextFreeNumber();
     }
+    tool.folder.clear();                   // folders organize a library, not a project's tools
     std::optional<tooling::Holder> holder; // its holder comes along
     if (tool.holderId) {
         if (const tooling::Holder* h = lib.findHolder(*tool.holderId)) {

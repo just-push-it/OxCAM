@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -351,7 +352,7 @@ TEST_CASE("tool-library commands edit a library file, outside any project",
 
     // A refusal writes nothing.
     const std::string bytes = readFileBytes(file);
-    CHECK_THROWS_AS(cmd::runLibrary(file, "toollib.add", Json{{"type", "drill"}, {"number", 4}}),
+    CHECK_THROWS_AS(cmd::runLibrary(file, "toollib.add", Json{{"type", "drill"}, {"number", -1}}),
                     cmd::CommandError);
     CHECK_THROWS_AS(cmd::runLibrary(file, "toollib.remove", Json{{"tool", "T9"}}),
                     cmd::CommandError);
@@ -620,17 +621,85 @@ TEST_CASE("clearing a tool's or a holder's optional fields applies and saves",
     CHECK_FALSE(written.findTool(id)->holderId);
     CHECK_FALSE(written.findTool(id)->live);
 
-    // A number another tool has: the window saves it (its problems are shown there); an agent's
-    // command is refused, the file as it was.
+    // A number another tool has, and no number: a library's tools get theirs in the project that
+    // uses them (DL-0110), so the window and an agent's command both save them.
     lib = written;
     lib.tools.back().number = lib.tools.front().number;
     CHECK_NOTHROW(written = cmd::saveLibraryChange(file, lib));
-    const std::string bytes = readFileBytes(file);
-    CHECK_THROWS_AS(cmd::runLibrary(file, "toollib.add",
-                                    Json{{"type", "drill"}, {"number", lib.tools.front().number}}),
+    CHECK_NOTHROW(cmd::runLibrary(file, "toollib.add",
+                                  Json{{"type", "drill"}, {"number", lib.tools.front().number}}));
+    CHECK(
+        cmd::runLibrary(file, "toollib.add", Json{{"type", "drill"}, {"number", 0}}).at("number") ==
+        0);
+    // The number alone no longer says which tool is meant.
+    CHECK_THROWS_AS(cmd::runLibrary(file, "toollib.set",
+                                    Json{{"tool", "T" + std::to_string(lib.tools.front().number)},
+                                         {"name", "Which"}}),
                     cmd::CommandError);
-    CHECK(readFileBytes(file) == bytes);
     CHECK(cmd::libraryFileChanged(file, source.project().tools));
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("a library's folders are saved by the window and set by commands",
+          "[document][commands][toollib][folders]") {
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / "oxcam-toollib-folders";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path file = dir / "folders.ocamtools";
+
+    // The window's save of a library as an import leaves it: folders, one of them empty, tools
+    // that share a number and tools without one.
+    tooling::ToolLibrary lib;
+    lib.id = Uuid::generate();
+    lib.name = "Imported";
+    for (const char* folder : {"Drills/Carbide", "Drills/Carbide", "End mills", ""}) {
+        tooling::Tool t = tooling::makeDefaultTool(tooling::ToolType::FlatEndMill, 1);
+        t.number = lib.tools.size() < 2 ? 1 : 0;
+        t.name = "Tool " + std::to_string(lib.tools.size());
+        t.folder = folder;
+        lib.tools.push_back(t);
+    }
+    lib.folders = {"Empty"};
+    lib.normalizeFolders();
+    REQUIRE(lib.folders ==
+            std::vector<std::string>{"Drills", "Drills/Carbide", "Empty", "End mills"});
+    tooling::ToolLibrary written;
+    REQUIRE_NOTHROW(written = cmd::saveLibraryChange(file, lib));
+    CHECK(written == tooling::loadToolLibrary(file));
+    CHECK(written.folders == lib.folders);
+    CHECK(written.tools.at(1).folder == "Drills/Carbide");
+    CHECK(written.tools.at(3).number == 0);
+
+    // Edited again: a folder renamed with its tools, one deleted, a tool moved.
+    lib = written;
+    lib.moveFolder("Drills", "Hole making");
+    lib.removeFolder("Empty");
+    lib.tools.at(3).folder = lib.addFolder("End mills/Long");
+    REQUIRE_NOTHROW(written = cmd::saveLibraryChange(file, lib, &written));
+    CHECK(written == tooling::loadToolLibrary(file));
+    CHECK(written.folders == std::vector<std::string>{"End mills", "End mills/Long", "Hole making",
+                                                      "Hole making/Carbide"});
+    CHECK(written.tools.at(0).folder == "Hole making/Carbide");
+
+    // An agent's commands: a tool's folder is a field, and makes the folder; the library's list
+    // keeps the folders tools are in.
+    const std::string id = written.tools.at(2).id.toString();
+    CHECK(cmd::runLibrary(file, "toollib.set",
+                          Json{{"tool", id}, {"fields", Json{{"folder", " Steel / Roughing "}}}})
+              .at("folder") == "Steel/Roughing");
+    const Json set = cmd::runLibrary(file, "toollib.set", Json{{"folders", Json::array({"New"})}});
+    CHECK(set.at("folders") ==
+          Json::array({"End mills", "End mills/Long", "Hole making", "Hole making/Carbide", "New",
+                       "Steel", "Steel/Roughing"}));
+    CHECK(cmd::runLibrary(file, "toollib.add",
+                          Json{{"type", "drill"}, {"fields", Json{{"folder", "Drills"}}}})
+              .at("folder") == "Drills");
+    const tooling::ToolLibrary after = tooling::loadToolLibrary(file);
+    CHECK(std::count(after.folders.begin(), after.folders.end(), "Drills") == 1);
+    CHECK_THROWS_AS(
+        cmd::runLibrary(file, "toollib.set", Json{{"tool", id}, {"folders", Json::array()}}),
+        cmd::CommandError);
     std::filesystem::remove_all(dir);
 }
 

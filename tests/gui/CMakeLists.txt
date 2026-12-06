@@ -11,6 +11,8 @@ ocam_add_executable(oxcam-gui-test
         AgentAttachCheck.hpp
         HolderEditorCheck.cpp
         HolderEditorCheck.hpp
+        ToolFoldersCheck.cpp
+        ToolFoldersCheck.hpp
         probes/Probes.cpp
         probes/Probes.hpp
     DEPS
@@ -1092,6 +1094,13 @@ add_test(NAME gui.holder_editor
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --check-holder-editor ${PROJECT_BINARY_DIR}/holder_editor)
 set_tests_properties(gui.holder_editor PROPERTIES LABELS gui TIMEOUT 60)
+# The tool library window's Import and folders (DL-0110): what the checks do is in
+# ToolFoldersCheck.cpp.
+add_test(NAME gui.tool_folders
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool_folders
+            --quiet-windows --check-tool-folders ${PROJECT_BINARY_DIR}/tool_folders)
+set_tests_properties(gui.tool_folders PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "tool folders check: all ok")
 add_test(NAME gui.turning_holder_plain
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --screenshot-tools ${PROJECT_BINARY_DIR}/turning_holder_plain.png

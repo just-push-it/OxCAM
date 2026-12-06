@@ -57,6 +57,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -1383,6 +1384,47 @@ QString ToolLibraryDialogProbe::currentToolName() const {
 
 void ToolLibraryDialogProbe::setCurrentNumber(int number) {
     d_.number_->setValue(number);
+}
+
+bool ToolLibraryDialogProbe::foldersShown() const {
+    return d_.folders_ && d_.folders_->isVisible();
+}
+
+QStringList ToolLibraryDialogProbe::folderLines() const {
+    QStringList lines;
+    if (!d_.folders_) {
+        return lines;
+    }
+    for (QTreeWidgetItemIterator it(d_.folders_); *it; ++it) {
+        int depth = 0;
+        for (const QTreeWidgetItem* p = (*it)->parent(); p; p = p->parent()) {
+            ++depth;
+        }
+        lines << QString(2 * depth, QLatin1Char(' ')) + (*it)->text(0);
+    }
+    return lines;
+}
+
+bool ToolLibraryDialogProbe::selectToolNamed(const QString& name) {
+    for (int i = 0; i < static_cast<int>(d_.lib_.tools.size()); ++i) {
+        const int row = d_.rowOfTool(i);
+        if (QString::fromStdString(d_.lib_.tools[static_cast<std::size_t>(i)].name) == name &&
+            row >= 0 && !d_.table_->isRowHidden(row)) {
+            d_.selectTool(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ToolLibraryDialogProbe::selectFirstShown() {
+    for (int r = 0; r < d_.table_->rowCount(); ++r) {
+        if (!d_.table_->isRowHidden(r)) {
+            d_.table_->selectRow(r);
+            return true;
+        }
+    }
+    return false;
 }
 
 // -- PropertyPanel ----------------------------------------------------------------------------

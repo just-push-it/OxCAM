@@ -2103,8 +2103,11 @@ void MainWindow::openToolLibraryWindow(bool project,
                                       continue;
                                   }
                                   tooling::Tool copy = t;
+                                  copy.folder.clear(); // folders organize a library
+                                  // A library tool with no number (0), or with one the project
+                                  // has, gets the next free one.
                                   if (const auto* clash = p.tools.findToolByNumber(copy.number);
-                                      clash && clash->id != copy.id) {
+                                      copy.number < 1 || (clash && clash->id != copy.id)) {
                                       copy.number = p.tools.nextFreeNumber();
                                   }
                                   p.tools.tools.push_back(std::move(copy));

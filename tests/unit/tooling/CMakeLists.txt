@@ -3,6 +3,7 @@
 
 ocam_add_test(tooling
     SOURCES
+        FusionImportTest.cpp
         LibraryIoTest.cpp
         ToolTest.cpp)
 

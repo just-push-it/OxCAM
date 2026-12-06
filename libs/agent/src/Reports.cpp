@@ -169,7 +169,7 @@ Report checkToolLibrary(const std::filesystem::path& path) {
         }
         tools.push_back(tool);
     }
-    const auto issues = lib.validate();
+    const auto issues = lib.validate(tooling::ToolNumbers::Optional); // a library file
     if (issues.empty()) {
         say("{} tools, {} holders, no problems\n", lib.tools.size(), lib.holders.size());
     } else {

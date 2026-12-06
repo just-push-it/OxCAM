@@ -23,6 +23,12 @@ in the Public Interest.
 Black-box observation of commercial CAM output (for example, comparing G-code it generates) is
 not to be used as a design input.
 
+**Importing a user's own data.** Reading a plain-text data file (JSON, XML, CSV) that a user
+exported from their own copy of a program, in order to import their data, is allowed. The
+importer is written from the names and values in such a file only, and its design-log entry
+says so. The exported file is never committed, and neither is any library a vendor supplies:
+test fixtures are written by hand with made-up data.
+
 Contributors who work on commercial CAM must disclose that and avoid overlapping areas
 unless their employer gives written clearance.
 

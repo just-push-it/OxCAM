@@ -3,6 +3,7 @@
 
 ocam_add_library(tooling
     SOURCES
+        src/FusionImport.cpp
         src/Profile.cpp
         src/Turning.cpp
         src/TurningHolder.cpp
