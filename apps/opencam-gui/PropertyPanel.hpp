@@ -350,6 +350,11 @@ private:
     /// The geometry list of the operation page (rows select the faces in the view).
     void buildGeometry(QFormLayout* form, const document::Operation& op,
                        strategies::GeometryUse use, const document::Setup& setup);
+    /// Opens the settings of one contour row (`members`, its geometry items in operation `id`):
+    /// its side, and for an open contour how far it is extended (#117). OK commits them.
+    void openContourSettings(const Uuid& id, const std::vector<int>& members,
+                             document::GeometrySide natural, bool open,
+                             const document::ShapeRef& ref, const QString& name);
     /// How picking holes works in a hole operation's Geometry tab: "Select all holes of the same
     /// size" and "Only on the same Z level". Not stored on the operation (#19): what is stored is
     /// the holes they add.

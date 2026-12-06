@@ -95,8 +95,10 @@ open contour of its own, with a note in the status bar, rather than an edge that
 The tool axis it looks along is the operation's (a test checks a turned-over operation, Tilt
 180°, takes the bottom face's loop).
 
-Each list row shows the side as a choice of two (Left / Right, Outside / Inside); the side the
-contour opens to is still stored as no side of its own, so older files keep theirs. The 3D view
+Each list row is the contour's name and a settings button (a double-click on the row opens it
+too): the dock is too narrow for the fields. The settings show the side as a choice of two
+(Left / Right, Outside / Inside) and an open contour's extensions, applied together on OK; the
+side the contour opens to is still stored as no side of its own, so older files keep theirs. The 3D view
 draws, while the operation is selected, the final pass's tool path beside each contour (as the
 strategy computes it: `contourPreview`, `openContourPreview`), the cutter at its start and an
 arrow the way it goes. With the side shown, where a contour starts follows from the side and the

@@ -34,8 +34,11 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QFont>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -3016,6 +3019,111 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     addReset();
 }
 
+void PropertyPanel::openContourSettings(const Uuid& id, const std::vector<int>& members,
+                                        document::GeometrySide natural, bool open,
+                                        const document::ShapeRef& ref, const QString& name) {
+    auto* dialog = new QDialog(this);
+    dialog->setObjectName(QStringLiteral("contourSettings"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(name);
+    dialog->setMinimumWidth(360);
+    auto* form = new QFormLayout(dialog);
+    // The side as a choice of two: the one it opens to (away from the part) is stored as
+    // Default, as before (#117).
+    const document::GeometrySide first =
+        open ? document::GeometrySide::Left : document::GeometrySide::Outside;
+    const document::GeometrySide second =
+        open ? document::GeometrySide::Right : document::GeometrySide::Inside;
+    const document::GeometrySide other = natural == first ? second : first;
+    const document::GeometrySide shown =
+        ref.side == document::GeometrySide::Default ? natural : ref.side;
+    const auto sideName = [this](document::GeometrySide s) {
+        switch (s) {
+        case document::GeometrySide::Inside:
+            return tr("Inside");
+        case document::GeometrySide::Left:
+            return tr("Left");
+        case document::GeometrySide::Right:
+            return tr("Right");
+        default:
+            return tr("Outside");
+        }
+    };
+    auto* side = new QComboBox;
+    side->setObjectName(QStringLiteral("geometrySide"));
+    for (const document::GeometrySide s : {first, second}) {
+        side->addItem(s == natural ? tr("%1 (away from the part)").arg(sideName(s)) : sideName(s),
+                      static_cast<int>(s));
+    }
+    side->setCurrentIndex(shown == second ? 1 : 0);
+    side->setToolTip(open ? tr("The side of this open contour the tool runs on: left or right "
+                               "looking along it from its end with the lower X (then Y). The "
+                               "view shows it, and the way the tool goes")
+                          : tr("The side of this outline the tool runs on. The view shows it, "
+                               "and the way the tool goes"));
+    form->addRow(tr("Side"), side);
+    LengthSpinBox* start = nullptr;
+    LengthSpinBox* end = nullptr;
+    QCheckBox* reverse = nullptr;
+    if (open) {
+        // How far the cut runs on past its ends.
+        start = new LengthSpinBox(ref.extendStart, unit_, 0.0, 10000.0);
+        start->setDecimals(unit_ == LengthUnit::Inch ? 3 : 2);
+        start->setObjectName(QStringLiteral("geometryExtendStart"));
+        start->setToolTip(tr("How far the cut runs on past the end it starts from, along the "
+                             "contour"));
+        form->addRow(tr("Extend start"), start);
+        end = new LengthSpinBox(ref.extendEnd, unit_, 0.0, 10000.0);
+        end->setDecimals(unit_ == LengthUnit::Inch ? 3 : 2);
+        end->setObjectName(QStringLiteral("geometryExtendEnd"));
+        end->setToolTip(tr("How far the cut runs on past the end it stops at, along the "
+                           "contour"));
+        form->addRow(tr("Extend end"), end);
+        if (ref.reverse) {
+            // An earlier version's Reverse: shown only to be taken off. The side and the cut
+            // direction decide where a contour starts now.
+            reverse = new QCheckBox(tr("Run from the other end"));
+            reverse->setObjectName(QStringLiteral("geometryReverse"));
+            reverse->setChecked(true);
+            reverse->setToolTip(tr("Set by an earlier version: this open contour runs from the "
+                                   "other end than its side and the cut direction give. Clear "
+                                   "it to run it as they give"));
+            form->addRow(reverse);
+        }
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(dialog, &QDialog::accepted, this,
+            [this, id, members, natural, other, side, start, end, reverse] {
+                const auto chosen =
+                    static_cast<document::GeometrySide>(side->currentData().toInt());
+                const document::GeometrySide stored =
+                    chosen == natural ? document::GeometrySide::Default : other;
+                const double extendStart = start ? start->mm() : 0.0;
+                const double extendEnd = end ? end->mm() : 0.0;
+                const bool keepReverse = reverse && reverse->isChecked();
+                const bool open = start != nullptr;
+                commit("Contour settings", [&](Project& pr) {
+                    if (document::Operation* o = pr.findOperation(id)) {
+                        for (const int m : members) {
+                            if (m < static_cast<int>(o->geometry.size())) {
+                                document::ShapeRef& r = o->geometry[static_cast<std::size_t>(m)];
+                                r.side = stored;
+                                if (open) {
+                                    r.extendStart = extendStart;
+                                    r.extendEnd = extendEnd;
+                                    r.reverse = keepReverse;
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+    dialog->open();
+}
+
 void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& op,
                                   strategies::GeometryUse use, const Setup& setup) {
     using strategies::GeometryUse;
@@ -3109,14 +3217,11 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         if (!flips) {
             continue;
         }
+        // A row is the name and a button that opens the contour's settings (a double-click on
+        // the row opens them too): the dock is too narrow to hold them (#117).
         auto* row = new QWidget;
-        auto* rowLines = new QVBoxLayout(row);
-        rowLines->setContentsMargins(4, 1, 4, 1);
-        rowLines->setSpacing(1);
-        auto* layout = new QHBoxLayout;
-        layout->setContentsMargins(0, 0, 0, 0);
-        rowLines->addLayout(layout);
-        // The name gives way to the side (cut short; the whole name in its tooltip).
+        auto* layout = new QHBoxLayout(row);
+        layout->setContentsMargins(4, 1, 2, 1);
         auto* name = new QLabel(text);
         name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         name->setToolTip(text);
@@ -3137,128 +3242,34 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         for (const QVariant& r : rows) {
             members.push_back(r.toInt());
         }
-        const document::GeometrySide other =
-            open ? (natural == document::GeometrySide::Left ? document::GeometrySide::Right
-                                                            : document::GeometrySide::Left)
-            : natural == document::GeometrySide::Outside ? document::GeometrySide::Inside
-                                                         : document::GeometrySide::Outside;
-        const document::GeometrySide shownSide =
-            ref.side == document::GeometrySide::Default ? natural : ref.side;
-        // The side as a choice of two: the one it opens to is stored as Default (as before).
-        auto* side = new QComboBox;
-        side->setObjectName(QStringLiteral("geometrySide"));
-        const auto sideName = [this](document::GeometrySide s) {
-            switch (s) {
-            case document::GeometrySide::Inside:
-                return tr("Inside");
-            case document::GeometrySide::Left:
-                return tr("Left");
-            case document::GeometrySide::Right:
-                return tr("Right");
-            default:
-                return tr("Outside");
-            }
-        };
-        const document::GeometrySide first =
-            open ? document::GeometrySide::Left : document::GeometrySide::Outside;
-        const document::GeometrySide second =
-            open ? document::GeometrySide::Right : document::GeometrySide::Inside;
-        for (const document::GeometrySide s : {first, second}) {
-            side->addItem(sideName(s), static_cast<int>(s));
-            if (s == natural) {
-                // Short in the row (the dock is narrow); said in full on the item.
-                side->setItemData(side->count() - 1, tr("The side away from the part"),
-                                  Qt::ToolTipRole);
-            }
+        auto* settings = new QToolButton;
+        settings->setObjectName(QStringLiteral("geometryContourSettings"));
+        settings->setText(QString::fromUtf8("⚙")); // a gear
+        settings->setAutoRaise(true);
+        QFont gear = settings->font();
+        if (gear.pointSizeF() > 0) {
+            gear.setPointSizeF(gear.pointSizeF() * 1.4);
         }
-        side->setCurrentIndex(shownSide == second ? 1 : 0);
-        side->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-        side->setToolTip(open ? tr("The side of this open contour the tool runs on: left or "
-                                   "right looking along it from its end with the lower X (then "
-                                   "Y). The view shows it, and the way the tool goes")
-                              : tr("The side of this outline the tool runs on. The view shows "
-                                   "it, and the way the tool goes"));
-        connect(side, &QComboBox::activated, this,
-                [this, id, members, natural, other, side](int index) {
-                    const auto chosen =
-                        static_cast<document::GeometrySide>(side->itemData(index).toInt());
-                    const document::GeometrySide stored =
-                        chosen == natural ? document::GeometrySide::Default : other;
-                    commit("Contour side", [&](Project& pr) {
-                        if (document::Operation* o = pr.findOperation(id)) {
-                            for (const int m : members) {
-                                if (m < static_cast<int>(o->geometry.size())) {
-                                    o->geometry[static_cast<std::size_t>(m)].side = stored;
-                                }
-                            }
-                        }
-                    });
+        settings->setFont(gear);
+        settings->setToolTip(open ? tr("Side and extensions of this open contour")
+                                  : tr("Side of this contour"));
+        layout->addWidget(settings);
+        connect(settings, &QToolButton::clicked, this,
+                [this, id, members, natural, open, ref, text] {
+                    openContourSettings(id, members, natural, open, ref, text);
                 });
-        layout->addWidget(side);
-        const auto setOnContour = [this, id, members](const std::string& label,
-                                                      std::function<void(document::ShapeRef&)> f) {
-            commit(label, [&](Project& pr) {
-                if (document::Operation* o = pr.findOperation(id)) {
-                    for (const int m : members) {
-                        if (m < static_cast<int>(o->geometry.size())) {
-                            f(o->geometry[static_cast<std::size_t>(m)]);
-                        }
-                    }
-                }
-            });
-        };
-        if (open && ref.reverse) {
-            // An earlier version's Reverse: shown only to be taken off. The side and the cut
-            // direction decide where a contour starts now (#117).
-            auto* reverse = new QCheckBox(tr("Other end"));
-            reverse->setObjectName(QStringLiteral("geometryReverse"));
-            reverse->setChecked(true);
-            reverse->setToolTip(tr("Set by an earlier version: this open contour runs from the "
-                                   "other end than its side and the cut direction give. Clear it "
-                                   "to run it as they give"));
-            connect(reverse, &QCheckBox::toggled, this, [setOnContour](bool on) {
-                setOnContour("Open contour from its other end",
-                             [on](document::ShapeRef& r) { r.reverse = on; });
-            });
-            layout->addWidget(reverse);
-        }
-        if (open) {
-            // How far the cut runs on past its ends (#117).
-            auto* ends = new QHBoxLayout;
-            ends->setContentsMargins(0, 0, 0, 0);
-            // Short: a prefix names each field, no arrows, two decimals (mm) or three (inch).
-            const auto shortField = [this](LengthSpinBox* f, const QString& prefix) {
-                f->setPrefix(prefix);
-                f->setDecimals(unit_ == LengthUnit::Inch ? 3 : 2);
-                f->setButtonSymbols(QAbstractSpinBox::NoButtons);
-                f->setMinimumWidth(0);
-            };
-            auto* start = new LengthSpinBox(ref.extendStart, unit_, 0.0, 10000.0);
-            shortField(start, tr("start "));
-            start->setObjectName(QStringLiteral("geometryExtendStart"));
-            start->setToolTip(tr("How far the cut runs on past the end it starts from, along "
-                                 "the contour"));
-            auto* end = new LengthSpinBox(ref.extendEnd, unit_, 0.0, 10000.0);
-            shortField(end, tr("end "));
-            end->setObjectName(QStringLiteral("geometryExtendEnd"));
-            end->setToolTip(tr("How far the cut runs on past the end it stops at, along the "
-                               "contour"));
-            connect(start, &LengthSpinBox::mmChanged, this, [setOnContour](double v) {
-                setOnContour("Extend start", [v](document::ShapeRef& r) { r.extendStart = v; });
-            });
-            connect(end, &LengthSpinBox::mmChanged, this, [setOnContour](double v) {
-                setOnContour("Extend end", [v](document::ShapeRef& r) { r.extendEnd = v; });
-            });
-            auto* extend = new QLabel(tr("Extend"));
-            extend->setProperty("singleLine", true);
-            ends->addWidget(extend);
-            ends->addWidget(start, 1);
-            ends->addWidget(end, 1);
-            rowLines->addLayout(ends);
-        }
         item->setSizeHint(QSize(0, row->sizeHint().height()));
         list->setItemWidget(item, row);
     }
+    // A double-click on a contour's row opens its settings.
+    connect(list, &QListWidget::itemDoubleClicked, this, [list](QListWidgetItem* item) {
+        if (QWidget* row = list->itemWidget(item)) {
+            if (auto* settings =
+                    row->findChild<QToolButton*>(QStringLiteral("geometryContourSettings"))) {
+                settings->click();
+            }
+        }
+    });
     // Rows show their faces and edges selected in the view.
     connect(list, &QListWidget::itemSelectionChanged, this, [this, list, op] {
         std::vector<document::ShapeRef> shown;

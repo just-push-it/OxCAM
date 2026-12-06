@@ -70,10 +70,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   **Open contour** (edges clicked one after another, each joining the last; Enter, a
   double-click or Finish ends it, so one edge and a double-click is an open contour of that edge)
   or **Face** (#117)
-- Each contour of a 2D contour or chamfer is one row of its Geometry list with its side, **Left /
-  Right** for an open contour and **Outside / Inside** for a closed one (the side away from the
-  part is marked), and, for an open contour, **Extend start** and **Extend end** in the project's
-  unit. While the operation is selected the 3D view draws each contour's cut: the tool's path
+- Each contour of a 2D contour or chamfer is one row of its Geometry list: its name and a
+  settings button (or double-click the row). The settings hold its side, **Left / Right** for an
+  open contour and **Outside / Inside** for a closed one (the side away from the part is marked),
+  and, for an open contour, **Extend start** and **Extend end** in the project's unit. While the operation is selected the 3D view draws each contour's cut: the tool's path
   beside it on its side, the cutter where it starts and an arrow the way it goes; choosing the
   other side moves it at once. Where a contour starts follows from its side and the Cutting tab's
   climb or conventional; there is no Reverse (an older project's shows as **Other end** until

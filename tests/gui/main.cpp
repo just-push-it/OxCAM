@@ -263,6 +263,7 @@
 #include <QComboBox>
 #include <QCommandLineParser>
 #include <QContextMenuEvent>
+#include <QDialog>
 #include <QDir>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
@@ -381,13 +382,15 @@ bool showOperationTab(ocam::gui::MainWindow& window, const QString& key) {
 /// --open-contour-test: the pick bar on a new 2D contour (#112, #117). The bar offers Contour,
 /// Open contour and Face. Open contour: clicks the edge at `first`, then one that does not join
 /// it (`apart`, refused), then one that does (`next`), and finishes: one open contour of two
-/// edges, numbered together, listed with its side (Left / Right) and Extend start and end, and
-/// drawn in the view with its side and direction. Choosing the other side moves the drawing, and
-/// Extend start lengthens it. A double-click on `apart` makes it an open contour of its own;
-/// in Contour mode a Shift-click on it takes it out, and another adds it again on its own. Prints
-/// what is wrong; empty when nothing is.
+/// edges, numbered together, listed as its name and a settings button that opens its side
+/// (Left / Right) and Extend start and end (saved to `dialogPng` when given), and drawn in the
+/// view with its side and direction. Choosing the other side moves the drawing, and Extend start
+/// (opened by a double-click on the row) lengthens it. A double-click on `apart` makes it an open
+/// contour of its own; in Contour mode a Shift-click on it takes it out, and another adds it again
+/// on its own. Prints what is wrong; empty when nothing is.
 QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& first,
-                             const ocam::Vec3& apart, const ocam::Vec3& next) {
+                             const ocam::Vec3& apart, const ocam::Vec3& next,
+                             const QString& dialogPng) {
     using ocam::gui::test::MainWindowProbe;
     using ocam::gui::test::OcctViewProbe;
     using ocam::gui::test::PropertyPanelProbe;
@@ -482,9 +485,26 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     if (list.size() != 2 || list[0].contour == 0 || list[0].contour != list[1].contour) {
         problems << QStringLiteral("finishing did not make one contour of two edges");
     }
+    // The row is the name and a settings button; the settings open in a dialog.
+    const auto settingsButton = [&]() -> QToolButton* {
+        auto* rows =
+            shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+        if (!rows || rows->count() != 1) {
+            return nullptr;
+        }
+        QWidget* row = rows->itemWidget(rows->item(0));
+        return row ? row->findChild<QToolButton*>(QStringLiteral("geometryContourSettings"))
+                   : nullptr;
+    };
+    const auto settingsDialog = []() -> QDialog* {
+        for (QWidget* w : QApplication::topLevelWidgets()) {
+            if (w->objectName() == QStringLiteral("contourSettings") && w->isVisible()) {
+                return qobject_cast<QDialog*>(w);
+            }
+        }
+        return nullptr;
+    };
     auto* rows = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
-    QComboBox* side = nullptr;
-    ocam::gui::LengthSpinBox* extendStart = nullptr;
     if (!rows || rows->count() != 1) {
         problems << QStringLiteral("the list does not show one row");
     } else if (QWidget* row = rows->itemWidget(rows->item(0))) {
@@ -496,18 +516,33 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
             problems << QStringLiteral("the row is not an open contour: %1")
                             .arg(label ? label->text() : QString());
         }
-        side = row->findChild<QComboBox*>(QStringLiteral("geometrySide"));
-        extendStart =
-            row->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("geometryExtendStart"));
-        if (!side || side->count() != 2 || !extendStart ||
-            !row->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("geometryExtendEnd"))) {
-            problems << QStringLiteral("the open contour's row has no side choice of two, or no "
-                                       "Extend start and end");
+        if (row->findChild<QComboBox*>() || row->findChild<QAbstractSpinBox*>() ||
+            row->findChild<QCheckBox*>()) {
+            problems << QStringLiteral("the row still holds the settings themselves");
         }
-        if (row->findChild<QCheckBox*>(QStringLiteral("geometryReverse")) ||
-            row->findChild<QCheckBox*>(QStringLiteral("geometryFlip"))) {
-            problems << QStringLiteral("the open contour's row still has Flip or Reverse");
-        }
+    }
+    QToolButton* settings = settingsButton();
+    if (!settings) {
+        return problems << QStringLiteral("the open contour's row has no settings button");
+    }
+    settings->click();
+    wait(300);
+    QDialog* dialog = settingsDialog();
+    if (!dialog) {
+        return problems << QStringLiteral("the settings button opened no dialog");
+    }
+    auto* side = dialog->findChild<QComboBox*>(QStringLiteral("geometrySide"));
+    if (!side || side->count() != 2 ||
+        !dialog->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("geometryExtendStart")) ||
+        !dialog->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("geometryExtendEnd"))) {
+        problems << QStringLiteral("the open contour's settings have no side choice of two, or no "
+                                   "Extend start and end");
+    }
+    if (dialog->findChild<QCheckBox*>(QStringLiteral("geometryReverse"))) {
+        problems << QStringLiteral("a new open contour's settings show Other end");
+    }
+    if (!dialogPng.isEmpty()) {
+        dialog->grab().save(dialogPng);
     }
     // The view draws its side and direction; the other side moves the drawing.
     const auto runs = [&] {
@@ -519,32 +554,40 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         problems << QStringLiteral("the view does not draw the open contour's run");
     }
     if (side) {
-        const int other = 1 - side->currentIndex();
-        side->setCurrentIndex(other);
-        emit side->activated(other);
+        side->setCurrentIndex(1 - side->currentIndex());
+        dialog->accept();
         wait(500);
         const auto after = runs();
         list = geometry();
         std::printf("other side: side %d, runs %zu\n", list.empty() ? -1 : int(list[0].side),
                     after.size());
-        if (list.empty() || list[0].side == ocam::document::GeometrySide::Default ||
+        if (list.size() != 2 || list[0].side == ocam::document::GeometrySide::Default ||
             list[0].side != list[1].side) {
             problems << QStringLiteral("choosing the other side did not store it on the contour");
         }
         if (after.size() != 1 || before.empty() || after.front().path == before.front().path) {
             problems << QStringLiteral("choosing the other side did not move the drawing");
         }
+    } else {
+        dialog->reject();
+        wait(300);
     }
+    // A double-click on the row opens the settings too; Extend start lengthens the drawing.
     if (rows = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
         rows && rows->count() == 1) {
-        if (QWidget* row = rows->itemWidget(rows->item(0))) {
-            extendStart =
-                row->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("geometryExtendStart"));
-        }
+        emit rows->itemDoubleClicked(rows->item(0));
+        wait(300);
     }
-    if (extendStart) {
+    dialog = settingsDialog();
+    auto* extendStart =
+        dialog ? dialog->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("geometryExtendStart"))
+               : nullptr;
+    if (!extendStart) {
+        problems << QStringLiteral("a double-click on the row did not open its settings");
+    } else {
         const auto unextended = runs();
         extendStart->setMm(5.0);
+        dialog->accept();
         wait(500);
         list = geometry();
         const auto extended = runs();
@@ -563,6 +606,9 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         if (list.size() != 2 || std::abs(list[0].extendStart - 5.0) > 1e-9 ||
             std::abs(list[1].extendStart - 5.0) > 1e-9) {
             problems << QStringLiteral("Extend start was not stored on the contour");
+        }
+        if (list.size() == 2 && list[0].side == ocam::document::GeometrySide::Default) {
+            problems << QStringLiteral("OK on Extend start lost the side chosen before");
         }
         if (std::abs(grew - 5.0) > 0.05) {
             problems << QStringLiteral("the drawing did not run 5 mm further (%1)").arg(grew);
@@ -5484,7 +5530,12 @@ int main(int argc, char** argv) {
                     QTimer::singleShot(1000, &app, [&, point] {
                         showOperationTab(window, QStringLiteral("geometry"));
                         const QStringList problems =
-                            openContourCheck(window, point(0), point(1), point(2));
+                            openContourCheck(window, point(0), point(1), point(2),
+                                             parser.isSet(screenshotWindow)
+                                                 ? QString(parser.value(screenshotWindow))
+                                                       .replace(QStringLiteral(".png"),
+                                                                QStringLiteral("_settings.png"))
+                                                 : QString());
                         for (const QString& p : problems) {
                             std::printf("FAIL: %s\n", p.toUtf8().constData());
                         }
