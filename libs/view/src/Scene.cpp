@@ -14,18 +14,13 @@
 #include <AIS_Point.hxx>
 #include <AIS_TextLabel.hxx>
 #include <AIS_Trihedron.hxx>
-#include <BRep_Builder.hxx>
 #include <Geom_Axis2Placement.hxx>
 #include <Geom_CartesianPoint.hxx>
 #include <Graphic3d_TransformPers.hxx>
-#include <NCollection_IndexedMap.hxx>
 #include <Prs3d_Drawer.hxx>
 #include <Prs3d_LineAspect.hxx>
 #include <Prs3d_PointAspect.hxx>
 #include <Prs3d_ShadingAspect.hxx>
-#include <TopExp.hxx>
-#include <TopTools_ShapeMapHasher.hxx>
-#include <TopoDS_Compound.hxx>
 #include <V3d_AmbientLight.hxx>
 #include <V3d_DirectionalLight.hxx>
 #include <algorithm>
@@ -497,24 +492,14 @@ void Scene::showMarks() {
         if (it == shown_.end() || !context_->IsDisplayed(it->second.ais)) {
             continue;
         }
-        const TopoDS_Shape& whole = cad::occtShape(it->second.model);
-        NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
-        NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
-        TopExp::MapShapes(whole, TopAbs_FACE, faces);
-        TopExp::MapShapes(whole, TopAbs_EDGE, edges);
-        TopoDS_Compound compound;
-        BRep_Builder builder;
-        builder.MakeCompound(compound);
-        std::size_t count = 0;
+        std::vector<std::pair<cad::SubShapeType, int>> refs;
+        refs.reserve(marks.size());
         for (const MarkedShape* m : marks) {
-            const auto& map = m->type == cad::SubShapeType::Face ? faces : edges;
-            if (m->type == cad::SubShapeType::Vertex || m->index < 1 || m->index > map.Extent()) {
-                continue;
-            }
-            builder.Add(compound, map(m->index));
-            ++count;
+            refs.emplace_back(m->type, m->index);
         }
-        if (count == 0) {
+        // cad builds the compound: view includes no OpenCASCADE modelling (ModuleGraph.cmake).
+        const TopoDS_Shape compound = cad::subShapesCompound(it->second.model, refs);
+        if (compound.IsNull()) {
             continue;
         }
         occ::handle<AIS_Shape> prs = new AIS_Shape(compound);
@@ -536,7 +521,7 @@ void Scene::showMarks() {
         context_->Display(prs, AIS_Shaded, -1, false);
         context_->Deactivate(prs);
         context_->SetLocation(prs, TopLoc_Location(toTrsf(modelInView(id, it->second))));
-        markPrs_.emplace(id, std::make_pair(prs, count));
+        markPrs_.emplace(id, std::make_pair(prs, static_cast<std::size_t>(compound.NbChildren())));
     }
 }
 

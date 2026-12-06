@@ -8,8 +8,11 @@
 #pragma once
 
 #include "ocam/cad/Model.hpp"
+#include "ocam/cad/SubShape.hpp"
 
 #include <TopoDS_Shape.hxx>
+#include <span>
+#include <utility>
 
 namespace ocam::cad {
 
@@ -22,5 +25,11 @@ Model modelFromShape(const TopoDS_Shape& shape);
 /// matched on its underlying geometry (a picked sub-shape may carry the presentation's
 /// location); 0 when it is not one of the model's.
 int subShapeIndex(const Model& model, const TopoDS_Shape& subShape);
+
+/// The model's faces and edges with these 1-based indices (as cad::SubShape numbers them) as
+/// one compound, for drawing them. Vertices and indices out of range are left out; a null
+/// shape when nothing is left.
+TopoDS_Shape subShapesCompound(const Model& model,
+                               std::span<const std::pair<SubShapeType, int>> subShapes);
 
 } // namespace ocam::cad
