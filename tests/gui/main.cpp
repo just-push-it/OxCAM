@@ -110,6 +110,9 @@
 //   --isometric-side-test           with --smoke-test of the rotary project and --select-setup:
 //                                   Alt+7 and Alt+8, a machine change and a double-click on a
 //                                   front-right and a front-left machine (#80)
+//   --turned-over-sim-test <png>    with --smoke-test of the rotary project and --select-setup:
+//                                   simulate a facing turned over (A 180°), Alt+7 keeps the
+//                                   machine upright and the view cube's top its top (#118)
 //   --workholding-axis-test         with --smoke-test of the rotary project, --select-setup and
 //                                   --workholding-folder: a chuck facing WCS +X on the 4th axis
 //   --fixture-hits-test             as --workholding-axis-test, then the wrapped pocket into the
@@ -249,9 +252,11 @@
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Math.hpp>
 #include <ocam/foundation/Progress.hpp>
 #include <ocam/foundation/Release.hpp>
 #include <ocam/foundation/Version.hpp>
+#include <ocam/view/ProjectScene.hpp>
 
 #include <QAbstractItemView>
 #include <QAction>
@@ -2367,6 +2372,116 @@ int toolOrderTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// Alt+7 while simulating an operation turned over on a 4th axis (#118), on the rotary project
+/// with --select-setup: its operation becomes a facing turned over (Tilt 180°, A at 180°) under a
+/// bar 4 mm wider than the shaft. With the machine fixed and with the part still (the machine
+/// turned around it), Alt+7 looks at the machine from its isometric side with the machine's Z up
+/// the view, and the view cube's top is the machine's top: the views follow the machine as it
+/// stands, not the setup's WCS turned upside down with the work. Saves the window with the part
+/// still to `png`. The exit code of the test.
+int turnedOverSimTest(ocam::gui::MainWindow& window, const QString& png) {
+    namespace doc = ocam::document;
+    using ocam::Mat3;
+    using ocam::Vec3;
+    MainWindowProbe probe(window);
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const auto vec = [](const Vec3& v) {
+        return QStringLiteral("(%1, %2, %3)")
+            .arg(v.x(), 0, 'f', 3)
+            .arg(v.y(), 0, 'f', 3)
+            .arg(v.z(), 0, 'f', 3);
+    };
+    const ocam::gui::Command* isometric = window.commands().find(QStringLiteral("view.isometric"));
+    const doc::Project& project = probe.document()->project();
+    if (!isometric || project.setups.size() != 1 ||
+        project.setups.front().machine != "generic-4axis-vmc" ||
+        project.setups.front().operations.empty() || project.tools.tools.empty()) {
+        std::fprintf(stderr, "the rotary project has one 4th-axis setup and an Alt+7 command\n");
+        return 2;
+    }
+    const ocam::Uuid setupId = project.setups.front().id;
+    probe.modify("Turn it over", [&](doc::Project& p) {
+        doc::Setup& s = *p.findSetup(setupId);
+        s.stock.diameter += 4.0; // 2 mm to face under the shaft
+        const ocam::tooling::Tool& mill = p.tools.tools.front();
+        doc::Operation o;
+        o.name = "Under";
+        o.type = "facing";
+        o.toolId = mill.id;
+        o.presetId = mill.presets.front().id;
+        o.presetOverrides = s.operations.front().presetOverrides;
+        o.orientation = doc::ToolOrientation::fromAngles({ocam::kPi, 0.0, 0.0});
+        s.operations = {o};
+    });
+    const ocam::Uuid opId = probe.document()->project().setups.front().operations.front().id;
+    QElapsedTimer timer;
+    timer.start();
+    waitFor(200);
+    while ((probe.toolpathsBusy() || !probe.toolpath(opId)) && timer.elapsed() < 240000) {
+        waitFor(50);
+    }
+    const auto path = probe.toolpath(opId);
+    expect(path && !path->moves.empty(), QStringLiteral("the facing turned over generated"));
+    if (!path || path->moves.empty()) {
+        return 3;
+    }
+    // Selected, the operation shows its tool axis beside the setup's WCS triad, which stays.
+    ocam::view::ProjectSceneOptions options;
+    options.setup = setupId;
+    options.operation = opId;
+    const ocam::view::ProjectScene scene = ocam::view::projectScene(*probe.document(), options);
+    expect(scene.wcs == probe.document()->project().setups.front().wcs && scene.toolAxis &&
+               (scene.toolAxis->zAxis.normalized() + Vec3::UnitZ()).norm() < 1e-9 &&
+               (scene.toolAxis->origin - scene.wcs->origin).norm() < 1e-9,
+           QStringLiteral("the WCS triad stays, the tool axis points down from its origin"));
+    probe.selectSetup(setupId);
+    auto* sim = probe.simulationPanel();
+    SimulationPanelProbe(*sim).setResolutionMm(1.0);
+    window.simulateCurrentSetup();
+    timer.restart();
+    waitFor(200);
+    while ((probe.simulationBusy() || !SimulationPanelProbe(*sim).hasSimulation()) &&
+           timer.elapsed() < 300000) {
+        waitFor(50);
+    }
+    sim->showPosition(0, path->moves.size() / 2);
+    waitFor(1000);
+    for (const bool fixed : {true, false}) {
+        SimulationPanelProbe(*sim).setMachineFixed(fixed);
+        waitFor(1000);
+        view->snapView(V3d_Zneg, false);
+        isometric->action->trigger();
+        waitFor(1000);
+        // The machine's axes in the view: as they are with the machine fixed; with the part still,
+        // turned by A's half turn about X (either way round): what the views follow there shows
+        // the table indexed to the operation.
+        const Mat3 machine =
+            fixed ? Mat3::Identity()
+                  : Mat3(Eigen::AngleAxisd(ocam::kPi, Vec3::UnitX()).toRotationMatrix());
+        const QString how = fixed ? QStringLiteral("machine fixed") : QStringLiteral("part still");
+        const Vec3 want = -(machine * Vec3(1.0, -1.0, 1.0)).normalized();
+        const Vec3 got = OcctViewProbe(*view).viewDirection();
+        const Vec3 up = OcctViewProbe(*view).viewUp();
+        expect((got - want).norm() < 1e-3 && up.dot(machine.col(2)) > 0.5,
+               QStringLiteral("%1, Alt+7: looks along %2, up %3 (want %4, up %5)")
+                   .arg(how, vec(got), vec(up), vec(want), vec(machine.col(2))));
+        const Mat3 cube = OcctViewProbe(*view).cubeAxesInView();
+        expect((cube.col(2) - machine.col(2)).norm() < 1e-6,
+               QStringLiteral("%1: the view cube's top along %2").arg(how, vec(cube.col(2))));
+        if (!fixed && !png.isEmpty()) {
+            expect(grabWithView(window, *view).save(png), QStringLiteral("saved %1").arg(png));
+        }
+    }
+    std::printf("turned over simulation test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 /// The side a machine's isometric view looks from (#80, DL-0107), on the rotary project with two
 /// 3-axis setups added: one on the generic mill (front right) and one on a copy of it in the
 /// project set to front left. On each: Alt+7 looks from top, front and the machine's side, Alt+8
@@ -3296,6 +3411,14 @@ int main(int argc, char** argv) {
                        "a front-right and one on a front-left machine, and check Alt+7, Alt+8, "
                        "the switch between them and a double-click look from each one's side."));
     parser.addOption(isometricSideTestOption);
+    const QCommandLineOption turnedOverSimTestOption(
+        QStringLiteral("turned-over-sim-test"),
+        QStringLiteral("With --smoke-test of the rotary project and --select-setup: simulate a "
+                       "facing turned over (A at 180°), press Alt+7 with the machine fixed and "
+                       "with the part still, check the machine is upright and the view cube's top "
+                       "is its top (#118); save the window to <png>."),
+        QStringLiteral("png"));
+    parser.addOption(turnedOverSimTestOption);
     const QCommandLineOption jawsTest(
         QStringLiteral("jaws-test"),
         QStringLiteral("With --smoke-test of the chuck project and --select-setup: give its chuck "
@@ -5727,6 +5850,11 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(isometricSideTestOption)) {
                         QApplication::exit(isometricSideTest(window));
+                        return;
+                    }
+                    if (parser.isSet(turnedOverSimTestOption)) {
+                        QApplication::exit(
+                            turnedOverSimTest(window, parser.value(turnedOverSimTestOption)));
                         return;
                     }
                     if (parser.isSet(toolOrderTestOption)) {

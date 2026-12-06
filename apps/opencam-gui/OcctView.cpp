@@ -276,6 +276,12 @@ void OcctView::setWcs(const std::optional<document::Frame>& wcs) {
     requestRedraw();
 }
 
+void OcctView::setToolAxis(const std::optional<document::Frame>& frame, const QString& label) {
+    ensureViewer();
+    scene_->setToolAxis(frame, label.toStdString());
+    requestRedraw();
+}
+
 void OcctView::setLimitRings(const std::vector<view::LimitRing>& rings) {
     ensureViewer();
     scene_->setLimitRings(rings);
@@ -292,6 +298,13 @@ void OcctView::setSimulation(const std::optional<SimulationScene>& scene) {
     ensureViewer();
     scene_->setSimulation(scene);
     simulating_ = scene.has_value();
+    // Standard views as the simulated machine stands, whatever its rotary axes are at (#118).
+    const std::optional<Mat3> machineAxes = scene ? scene->machineAxes : std::nullopt;
+    if (machineAxes.has_value() != machineAxes_.has_value() ||
+        (machineAxes && !machineAxes->isApprox(*machineAxes_))) {
+        machineAxes_ = machineAxes;
+        placeCube();
+    }
     requestRedraw();
 }
 
@@ -583,17 +596,21 @@ bool OcctView::setReferenceFrame(const Mat3& axes, const Mat3& standing,
     }
     reference_ = axes;
     standing_ = standing;
-    // The cube stands as the machine does (its Top up, its Front towards the operator); its triad
-    // names the machine's axes along the world's right, back and up.
-    Transform3 rotation = Transform3::Identity();
-    rotation.linear() = axes * standing;
-    viewCube_->SetLocalTransformation(view::toTrsf(rotation));
     if (turned) {
         labelCube();
     }
+    placeCube();
+    return turned || side;
+}
+
+void OcctView::placeCube() {
+    // The cube stands as the machine does (its Top up, its Front towards the operator); its triad
+    // names the machine's axes along the world's right, back and up.
+    Transform3 rotation = Transform3::Identity();
+    rotation.linear() = referenceAxes() * standing_;
+    viewCube_->SetLocalTransformation(view::toTrsf(rotation));
     context_->Redisplay(viewCube_, false);
     requestRedraw();
-    return turned || side;
 }
 
 V3d_TypeOfOrientation OcctView::isometricView(bool rear) const noexcept {
@@ -620,7 +637,7 @@ void OcctView::labelCube() {
 }
 
 void OcctView::lookFromWorld(const Vec3& eye) {
-    const Mat3 world = reference_ * standing_;
+    const Mat3 world = referenceAxes() * standing_;
     lookFrom(world * eye, world.col(2));
 }
 
@@ -633,7 +650,7 @@ void OcctView::snapWorld(const Vec3& worldEye, bool animate) {
     ensureViewer();
     const occ::handle<Graphic3d_Camera> start = new Graphic3d_Camera(view_->Camera());
     // As render() turns its camera (libs/view).
-    view::lookFromWorld(*view_->Camera(), reference_ * standing_, worldEye);
+    view::lookFromWorld(*view_->Camera(), referenceAxes() * standing_, worldEye);
     view_->FitAll(0.05, false);
     const occ::handle<Graphic3d_Camera> end = new Graphic3d_Camera(view_->Camera());
     if (animate) {

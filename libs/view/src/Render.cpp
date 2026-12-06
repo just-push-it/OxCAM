@@ -558,6 +558,7 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
         scene.setModels(content.models);
         scene.setStock(content.stock);
         scene.setWcs(content.wcs);
+        scene.setToolAxis(content.toolAxis);
         const bool framed = !content.models.empty() || content.stock.has_value();
         if (framed) {
             view->FitAll(0.05, false);

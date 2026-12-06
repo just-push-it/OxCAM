@@ -175,9 +175,10 @@ private:
     /// The tool tip and axis at a position (WCS), interpolated within the move.
     std::pair<Vec3, Vec3> toolPose(const Position& at) const;
     /// The machine at a position: the scene of its parts and the project frame in the view
-    /// (nullopt without a machine to show); `axes` gets the axis positions (machines with their
-    /// own model).
+    /// (nullopt where the machine has no position); `axes` gets the axis positions (machines with
+    /// their own model). With the machine hidden, its frame in the view alone (`shown` false).
     struct MachineAt {
+        bool shown = false; ///< The machine is drawn: `scene` and `modelMoves` hold it.
         OcctView::MachineScene scene;
         Transform3 viewFromProject = Transform3::Identity();
         Transform3 viewFromMachine = Transform3::Identity(); ///< The machine's frame in the view.

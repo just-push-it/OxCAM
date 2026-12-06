@@ -226,6 +226,61 @@ void Scene::setWcs(const std::optional<document::Frame>& wcs) {
     }
 }
 
+void Scene::setToolAxis(const std::optional<document::Frame>& frame, const std::string& label) {
+    for (const auto& prs : toolAxisPrs_) {
+        context_->Remove(prs, false);
+    }
+    toolAxisPrs_.clear();
+    if (!frame) {
+        return;
+    }
+    document::Frame f;
+    try {
+        f = frame->normalized();
+    } catch (const Error&) {
+        return; // invalid frame: nothing to show
+    }
+    // Twice as long as the WCS triad's axes, with a head: it reads as a direction, not as axes.
+    const double length = 40.0;
+    const double head = 6.0;
+    const Vec3 z = f.zAxis;
+    const Vec3 x = f.xAxis;
+    const Vec3 tip = f.origin + length * z;
+    std::vector<std::pair<Vec3, Vec3>> segments{
+        {f.origin, tip},
+        {tip, tip - head * z + 0.5 * head * x},
+        {tip, tip - head * z - 0.5 * head * x},
+        {tip, tip - head * z + 0.5 * head * z.cross(x)},
+        {tip, tip - head * z - 0.5 * head * z.cross(x)},
+    };
+    constexpr std::uint32_t kColour = 0xF0B030; // amber: none of the triad's axis colours
+    occ::handle<AIS_InteractiveObject> lines = new LinesPrs(std::move(segments), kColour, 3.0);
+    // Over everything, like the triad.
+    lines->SetZLayer(Graphic3d_ZLayerId_Topmost);
+    context_->Display(lines, 0, -1, false);
+    context_->Deactivate(lines);
+    context_->SetLocation(lines, TopLoc_Location(toTrsf(viewFromProject_)));
+    toolAxisPrs_.push_back(lines);
+    if (label.empty()) {
+        return;
+    }
+    occ::handle<AIS_TextLabel> text = new AIS_TextLabel();
+    const Vec3 at = tip + 2.0 * z;
+    text->SetPosition(gp_Pnt(at.x(), at.y(), at.z()));
+    text->SetHJustification(Graphic3d_HTA_LEFT);
+    text->SetVJustification(Graphic3d_VTA_BOTTOM);
+    text->SetHeight(14.0);
+    text->SetColor(quantity(kColour));
+    text->SetDisplayType(Aspect_TODT_SHADOW);
+    text->SetColorSubTitle(Quantity_Color(0.0, 0.0, 0.0, Quantity_TOC_sRGB));
+    text->SetZLayer(Graphic3d_ZLayerId_Topmost);
+    text->SetText(TCollection_ExtendedString(label.c_str(), true));
+    context_->Display(text, 0, -1, false);
+    context_->Deactivate(text);
+    context_->SetLocation(text, TopLoc_Location(toTrsf(viewFromProject_)));
+    toolAxisPrs_.push_back(text);
+}
+
 void Scene::setLimitRings(const std::vector<LimitRing>& rings) {
     if (rings == limitRings_) {
         return;
@@ -546,6 +601,9 @@ void Scene::setViewFromProject(const Transform3& xf) {
     place(simMarkersPrs_, xf);
     place(simTrailPrs_, xf);
     place(wcs_, xf);
+    for (const auto& prs : toolAxisPrs_) {
+        place(prs, xf);
+    }
     for (const auto& prs : limitPrs_) {
         place(prs, xf);
     }
