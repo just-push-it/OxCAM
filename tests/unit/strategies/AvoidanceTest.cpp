@@ -115,7 +115,9 @@ TEST_CASE("avoidance: facing works around a clamp", "[strategies][avoid]") {
     CHECK(r.trimmedLength > 0.0);
     CHECK(r.changed());
     REQUIRE_FALSE(tp.warnings.empty());
-    CHECK_THAT(tp.warnings.back(), ContainsSubstring("fixtures"));
+    // Short, at a glance (#119).
+    CHECK(std::find(tp.warnings.begin(), tp.warnings.end(), "Toolpath trimmed to avoid fixtures") !=
+          tp.warnings.end());
 
     // No position of the tool, rapids included, comes within the clearance.
     for (const Vec3& q : densePoints(tp)) {
@@ -204,7 +206,7 @@ TEST_CASE("avoidance: rapids go over, holes under a clamp are left out", "[strat
             CHECK(q.z() >= 9.0 - 1e-3);
         }
     }
-    CHECK_THAT(tp.warnings.back(), ContainsSubstring("hole"));
+    CHECK(tp.warnings.back() == "1 hole skipped: fixtures in the way"); // #119
 }
 
 TEST_CASE("avoidance: nothing changes far from the obstacles", "[strategies][avoid]") {

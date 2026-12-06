@@ -120,6 +120,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 - Every height's list offers **Picked face / edge…**, last: choosing it measures the height from
   the selected face or edge, or waits for one to be picked in the view, as the **Pick** button
   does. Esc puts the list back as it was (#89)
+- The warnings of a toolpath cut short to keep clear of the workholding or fixtures are short:
+  **Toolpath trimmed to avoid workholding** (or **fixtures**), **Rapids raised over
+  workholding** and **N holes skipped: workholding in the way** (was e.g. "kept 1 mm clear of the
+  workholding: 1 stretch of cutting (109.5 mm) left out"), in the properties, `oxcam-cli
+  generate` and MCP (#119)
 - An operation's **Work offset** choice on the Orientation tab reads **Setup (G55)** (was "The
   setup's (G55)"), in line with **Setup WCS** (#117)
 
