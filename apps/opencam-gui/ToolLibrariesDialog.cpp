@@ -77,7 +77,11 @@ bool setFolderRows(QTreeWidgetItem* entry, const tooling::ToolLibrary& lib) {
     const auto rows = folderRows(lib);
     std::vector<std::pair<QString, QString>> shown;
     shownFolderRows(entry, shown);
-    if (rows == shown) {
+    // By path: the library lists "A-B" before "A/B", the rows show a folder's own first.
+    auto sorted = rows;
+    std::sort(sorted.begin(), sorted.end());
+    std::sort(shown.begin(), shown.end());
+    if (sorted == shown) {
         return false;
     }
     qDeleteAll(entry->takeChildren());
@@ -370,7 +374,7 @@ QTreeWidgetItem* ToolLibrariesDialog::entryItem(const QString& key) const {
     return nullptr;
 }
 
-void ToolLibrariesDialog::syncFolders() {
+void ToolLibrariesDialog::syncFolders(bool reveal) {
     QTreeWidgetItem* entry = editor_ && editorKey_ != kProjectKey ? entryItem(editorKey_) : nullptr;
     if (!entry) {
         return;
@@ -381,12 +385,14 @@ void ToolLibrariesDialog::syncFolders() {
         entry->setExpanded(true);
     }
     QTreeWidgetItem* row = folderRow(entry, editor_->currentFolder());
-    if (row && row != list_->currentItem()) {
+    if (row && reveal) {
         // Shown from the editor (a new folder, an import): in sight here too.
         for (QTreeWidgetItem* up = row->parent(); up; up = up->parent()) {
             up->setExpanded(true);
         }
         folded_.remove(editorKey_);
+    } else if (folded_.contains(editorKey_)) {
+        row = nullptr; // folded away by the user: the library's own row stands for it
     }
     list_->setCurrentItem(row ? row : entry);
     switching_ = before;
@@ -435,7 +441,7 @@ void ToolLibrariesDialog::reload() {
         list_->setCurrentItem(wanted);
     }
     switching_ = false;
-    syncFolders(); // the shown library's folders as they are being edited
+    syncFolders(false); // the shown library's folders as they are being edited
     updateButtons();
 }
 
@@ -524,14 +530,14 @@ void ToolLibrariesDialog::showEntry(const QString& key) {
     editor_ = shown;
     editorKey_ = key;
     // The library's folders are rows of the list here: they follow what the editor does.
-    connect(shown, &ToolLibraryDialog::foldersChanged, this, &ToolLibrariesDialog::syncFolders);
+    connect(shown, &ToolLibraryDialog::foldersChanged, this, [this] { syncFolders(false); });
     connect(shown, &ToolLibraryDialog::currentFolderChanged, this, [this] {
         if (!switching_) {
-            syncFolders();
+            syncFolders(true);
         }
     });
     // Later: a row of the list may be what is being clicked now.
-    QMetaObject::invokeMethod(this, &ToolLibrariesDialog::syncFolders, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, [this] { syncFolders(false); }, Qt::QueuedConnection);
     updateButtons();
 }
 

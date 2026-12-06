@@ -302,6 +302,13 @@ void ToolLibraryDialog::hideEvent(QHideEvent* event) {
     QDialog::hideEvent(event);
 }
 
+void ToolLibraryDialog::showEvent(QShowEvent* event) {
+    if (statusHosted_ && issues_) {
+        issues_->show(); // back with the editor (the window was minimized)
+    }
+    QDialog::showEvent(event);
+}
+
 void ToolLibraryDialog::keyPressEvent(QKeyEvent* event) {
     if (embedded_ && event->key() == Qt::Key_Escape) {
         event->ignore(); // the window it is part of closes

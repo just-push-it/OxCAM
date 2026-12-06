@@ -4100,9 +4100,13 @@ int main(int argc, char** argv) {
             if (parser.isSet(selectFolder)) {
                 // As a click on the folder's row in the list of libraries does.
                 auto* list = dialog.findChild<QTreeWidget*>(QStringLiteral("toolLibraryList"));
+                // Only under the library shown: another library's row would replace the editor.
+                const QString shownKey = list && list->currentItem()
+                                             ? list->currentItem()->data(0, Qt::UserRole).toString()
+                                             : QString();
                 QTreeWidgetItem* row = nullptr;
                 for (QTreeWidgetItemIterator it(list); list && *it; ++it) {
-                    if ((*it)->parent() &&
+                    if ((*it)->parent() && (*it)->data(0, Qt::UserRole).toString() == shownKey &&
                         (*it)->data(0, Qt::UserRole + 1).toString() == parser.value(selectFolder)) {
                         row = *it;
                         break;

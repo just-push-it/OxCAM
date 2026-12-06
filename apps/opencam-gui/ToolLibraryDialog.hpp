@@ -153,6 +153,7 @@ protected:
     /// first one, Duplicate, or OK).
     void keyPressEvent(QKeyEvent* event) override;
     void hideEvent(QHideEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     /// A section of an editor and the form of labelled fields in it.

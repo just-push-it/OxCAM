@@ -71,8 +71,10 @@ private:
     /// The row of the entry `key`; null when it is not listed.
     QTreeWidgetItem* entryItem(const QString& key) const;
     /// Brings the shown library's folder rows up to date with its editor (the folders as they are
-    /// being edited, the one whose tools are shown selected).
-    void syncFolders();
+    /// being edited, the one whose tools are shown selected). With `reveal` the editor went to
+    /// that folder itself (a new folder, an import): its row is unfolded into sight. Without, a
+    /// library the user folded stays folded.
+    void syncFolders(bool reveal);
     /// The menu of the row at `at`: a library's or a folder's, or the list's own.
     void showMenu(const QPoint& at);
     QString currentKey() const;
