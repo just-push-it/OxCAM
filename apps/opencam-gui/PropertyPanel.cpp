@@ -4021,7 +4021,7 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
                          "towards the other, a negative one out past its reference."));
     form->addRow(title);
 
-    auto label = [this](LimitRef ref) -> QString {
+    auto label = [](LimitRef ref) -> QString {
         switch (ref) {
         case LimitRef::PartFront:
             return tr("Front of part");
@@ -5405,9 +5405,10 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                                       "boundary. New Sketch (in the Setup menu, or the project "
                                       "tree's menu) draws one, on a face picked in the view."));
                 connect(choose, &QComboBox::activated, this, [edit, choose](int) {
-                    const auto id = Uuid::parse(choose->currentData().toString().toStdString());
+                    const auto sketchId =
+                        Uuid::parse(choose->currentData().toString().toStdString());
                     edit("Choose boundary sketch",
-                         [&](document::Operation& o) { o.boundarySketch = id; });
+                         [&](document::Operation& o) { o.boundarySketch = sketchId; });
                 });
                 geometry->addRow(tr("Sketch"), choose);
             }

@@ -836,6 +836,15 @@ add_test(NAME gui.machine_gauge_pick
             --screenshot-machines ${PROJECT_BINARY_DIR}/machine_gauge_pick.png
             --machine trunnion-demo --select-part "spindle nose" --isolate
             "--pick-gauge=0,-55,505;20,10,450")
+# The machine editor in inch (#110): switching mm and inch converts what the fields show and
+# leaves the machine as it was; the long notes are gone and its orientation has a group of its
+# own (not saved).
+add_test(NAME gui.machine_library_inch
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+            --screenshot-machines ${PROJECT_BINARY_DIR}/machine_library_inch.png
+            --machine trunnion-demo --machine-unit in)
+set_tests_properties(gui.machine_library_inch PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "unit: in[;] machine unchanged: yes.*orientation rows: Up, Front, Isometric view[;] removed texts still shown: none")
 # How a machine stands, chosen in its editor (DL-0077): the demo trunnion stood on its side,
 # Y up and its front at +Z (not saved).
 add_test(NAME gui.machine_library_orientation
@@ -897,7 +906,7 @@ set_tests_properties(gui.setup_placement_box PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "box pick: machine hidden: yes, 27 points drawn, chosen \\(2, 0, 2\\), machine back: yes")
 # On the STEP part's exact geometry: the rim's cylinder, radius exactly the table's.
 set_tests_properties(gui.machine_axis_pick PROPERTIES LABELS gui TIMEOUT 60
-    PASS_REGULAR_EXPRESSION "round face of 'rotary table' \\(radius 210\\.00 mm\\): pivot \\(0\\.0, 0\\.0, -25\\.0\\), direction \\(0\\.0, 0\\.0, 1\\.0\\)")
+    PASS_REGULAR_EXPRESSION "round face of 'rotary table' \\(radius 210\\.000 mm\\): pivot \\(0\\.0, 0\\.0, -25\\.0\\) mm, direction \\(0\\.0, 0\\.0, 1\\.0\\)")
 # The C axis from the round table's top edge, a circle of the B-rep: at the table's top.
 add_test(NAME gui.machine_axis_pick_edge
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
@@ -905,7 +914,7 @@ add_test(NAME gui.machine_axis_pick_edge
             --machine trunnion-demo --select-part "rotary table" --isolate
             --pick-axis C@0,-210,0)
 set_tests_properties(gui.machine_axis_pick_edge PROPERTIES LABELS gui TIMEOUT 60
-    PASS_REGULAR_EXPRESSION "circular edge of 'rotary table' \\(radius 210\\.00 mm\\): pivot \\(0\\.0, 0\\.0, 0\\.0\\), direction \\(0\\.0, 0\\.0, 1\\.0\\)")
+    PASS_REGULAR_EXPRESSION "circular edge of 'rotary table' \\(radius 210\\.000 mm\\): pivot \\(0\\.0, 0\\.0, 0\\.0\\) mm, direction \\(0\\.0, 0\\.0, 1\\.0\\)")
 # The library lists the test vise (vise.ocamhold among the fixtures) and edits it.
 add_test(NAME gui.workholding_library
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding_library

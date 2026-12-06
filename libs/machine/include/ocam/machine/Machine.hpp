@@ -11,6 +11,7 @@
 #pragma once
 
 #include <ocam/foundation/Json.hpp>
+#include <ocam/foundation/Units.hpp>
 #include <ocam/geom3d/Convex.hpp>
 #include <ocam/geom3d/Mesh.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
@@ -300,6 +301,9 @@ struct Machine {
     /// counted (files from before version 13, or written outside the library).
     int revision = 0;
     std::string vendor;
+    /// The unit the machine library shows and takes its lengths and rates in. Every length here
+    /// stays in mm and every rate in mm/s whatever it says: it changes nothing the machine does.
+    LengthUnit unit = LengthUnit::Millimeter;
     Kinematics kinematics = Kinematics::Mill3;
     /// How it stands, when its file says (a vertical lathe: Z up); otherwise the default of its
     /// kinematics (standing()).
@@ -379,11 +383,13 @@ struct Machine {
 /// Version 16 added the sub-spindle's speed range (`min_rpm`, `max_rpm`) and Z2 as an axis
 /// (ADR-0007).
 /// Version 17 added the side the isometric view looks from (`orientation`'s `isometric`).
+/// Version 18 added the unit the machine library shows the machine in (`unit`, "mm" or "in"; the
+/// values stay in mm).
 /// Whether two names of a mount or an interface are the same: ignoring case and spacing, so
 /// "VDI 40", "vdi40" and "VDI  40" are one.
 bool sameMountName(std::string_view a, std::string_view b);
 
-inline constexpr int kMachineVersion = 17;
+inline constexpr int kMachineVersion = 18;
 const FormatSpec& machineFormat();
 const SchemaValidator& machineSchema();
 

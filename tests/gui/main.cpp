@@ -144,6 +144,10 @@
 //                                   round face then the seat face (machine zero), print
 //   --machine-stands <up>,<front>   with --screenshot-machines: choose how the machine stands
 //                                   (+Y,+Z), print how the preview stands before and after
+//   --machine-unit <mm|in>          with --screenshot-machines: choose the machine's unit, switch
+//                                   to the other and back; print whether the machine stayed the
+//                                   same, what the fields show and the editor's layout (exit 6 if
+//                                   it changed or a text taken out in #110 is still shown)
 //   --maximized                     with --screenshot-machines: show the dialog maximized
 //   --pick-preview                  with --screenshot-machines: click the preview's centre, print
 //                                   the part selected; fail unless it is --select-part's
@@ -3448,6 +3452,13 @@ int main(int argc, char** argv) {
                        "+Y,+Z) and print how the preview stands before and after."),
         QStringLiteral("up,front"));
     parser.addOption(machineStands);
+    const QCommandLineOption machineUnit(
+        QStringLiteral("machine-unit"),
+        QStringLiteral("With --screenshot-machines: choose the machine's unit (mm or in), switch "
+                       "to the other and back, and print whether the machine stayed the same, "
+                       "what the fields show and the editor's layout."),
+        QStringLiteral("mm|in"));
+    parser.addOption(machineUnit);
     const QCommandLineOption screenshotWorkholding(
         QStringLiteral("screenshot-workholding"),
         QStringLiteral("Save the workholding library dialog to <file>, exit."),
@@ -4632,6 +4643,17 @@ int main(int argc, char** argv) {
                     std::printf("after: %s\n",
                                 MachineLibraryDialogProbe(*machines).standingReport().c_str());
                     std::fflush(stdout);
+                }
+                if (machines && parser.isSet(machineUnit)) {
+                    MachineLibraryDialogProbe probe(*machines);
+                    const std::string report = probe.chooseUnit(parser.value(machineUnit));
+                    const std::string layout = probe.layoutReport();
+                    std::printf("%s\n%s\n", report.c_str(), layout.c_str());
+                    std::fflush(stdout);
+                    if (report.find("machine unchanged: yes") == std::string::npos ||
+                        layout.find("removed texts still shown: none") == std::string::npos) {
+                        code = 6;
+                    }
                 }
                 if (machines && parser.isSet(pickPreview)) {
                     const QSize size = MachineLibraryDialogProbe(*machines).previewSize();

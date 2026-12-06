@@ -3,11 +3,14 @@
 
 #include <ocam/foundation/Error.hpp>
 #include <ocam/machine/Machine.hpp>
+#include <ocam/machine/Model.hpp>
 #include <ocam/toolpath/PathBuilder.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <filesystem>
 
 using namespace ocam;
 using namespace ocam::machine;
@@ -201,4 +204,48 @@ TEST_CASE("solve rotates indexed programs onto the machine axes", "[machine][ind
     const SolveResult r3 = solve(genericMill3(), tp, wcs);
     CHECK_FALSE(r3.index);
     CHECK((r3.path.moves.back().end - tp.moves.back().end).norm() < 1e-12);
+}
+
+TEST_CASE("a machine's unit: mm or inch, its values in mm", "[machine][unit]") {
+    // The built-in machines are generic, in mm.
+    for (const Machine* m : builtinMachines()) {
+        CAPTURE(m->id);
+        CHECK(m->unit == LengthUnit::Millimeter);
+    }
+    // An inch machine writes its unit, and its lengths and rates stay in mm.
+    Machine inch = genericMill3();
+    inch.unit = LengthUnit::Inch;
+    const Json doc = toJson(inch);
+    CHECK(doc.at("version") == kMachineVersion);
+    CHECK(doc.at("unit") == "in");
+    CHECK(doc.at("axes").at(0).at("max").get<double>() == genericMill3().axes.at(0).max);
+    CHECK(doc.at("feed").at("rapid").get<double>() == genericMill3().rapidRate * 60.0);
+    const Machine read = machineFromJson(doc);
+    CHECK(read == inch);
+    CHECK(read.unit == LengthUnit::Inch);
+    // The unit is the one thing that differs from the same machine in mm.
+    Machine back = read;
+    back.unit = LengthUnit::Millimeter;
+    CHECK(back == genericMill3());
+    CHECK(toJson(genericMill3()).at("unit") == "mm");
+
+    // Saved to a file and read back.
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "oxcam-machine-unit-test.json";
+    saveMachine(inch, path);
+    CHECK(loadMachine(path) == inch);
+    std::filesystem::remove(path);
+
+    // A file from before version 18 has no unit: mm.
+    Json old = toJson(genericMill3());
+    old.erase("unit");
+    old["version"] = 17;
+    const Machine fromOld = machineFromJson(old);
+    CHECK(fromOld.unit == LengthUnit::Millimeter);
+    CHECK(fromOld == genericMill3());
+
+    // Only mm and in.
+    Json wrong = doc;
+    wrong["unit"] = "cm";
+    CHECK_THROWS_AS(machineFromJson(wrong), Error);
 }

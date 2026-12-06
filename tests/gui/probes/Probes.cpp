@@ -6,6 +6,7 @@
 #include "AgentLink.hpp"
 #include "DocumentProbe.hpp"
 #include "LatheFittingsDialog.hpp"
+#include "MachineLengthBox.hpp"
 #include "MachineLibraryDialog.hpp"
 #include "MachinePartsImportDialog.hpp"
 #include "MainWindow.hpp"
@@ -34,6 +35,7 @@
 #include <QDoubleSpinBox>
 #include <QEventLoop>
 #include <QFile>
+#include <QFormLayout>
 #include <QGroupBox>
 #include <QHeaderView>
 #include <QLabel>
@@ -562,7 +564,9 @@ QImage MachineLibraryDialogProbe::snapshot() {
 void MachineLibraryDialogProbe::jogPreview(const std::string& axis, double value) {
     d_.updatePreview();
     if (const auto it = d_.jog_.find(axis); it != d_.jog_.end()) {
-        it->second->setValue(static_cast<int>(std::lround(value)));
+        // A linear axis's slider moves in steps of 1 mm or 0.01 in.
+        const double step = machine::isRotaryAxis(axis) ? 1.0 : d_.jogSteps_.at(axis);
+        it->second->setValue(static_cast<int>(std::lround(value / step)));
     }
     d_.updatePreview();
 }
@@ -670,6 +674,92 @@ std::string MachineLibraryDialogProbe::standingReport() {
         .arg(up.y(), 0, 'f', 2)
         .arg(up.z(), 0, 'f', 2)
         .arg(view.cubeAxes(), m.orientation ? QString() : QStringLiteral(" (as its kinematics)"))
+        .toStdString();
+}
+
+std::string MachineLibraryDialogProbe::chooseUnit(const QString& unit) {
+    const auto choose = [&](const QString& name) {
+        d_.unitBox_->setCurrentIndex(std::max(
+            0, d_.unitBox_->findText(QStringLiteral("(%1)").arg(name), Qt::MatchEndsWith)));
+    };
+    const auto same = [&](const machine::Machine& before) {
+        machine::Machine now = d_.editedMachine();
+        now.unit = before.unit; // the one thing that changes
+        return now == before;
+    };
+    const machine::Machine before = d_.editedMachine();
+    const QString other =
+        unit == QStringLiteral("in") ? QStringLiteral("mm") : QStringLiteral("in");
+    choose(unit);
+    bool unchanged = same(before);
+    choose(other);
+    unchanged = unchanged && same(before);
+    choose(unit);
+    unchanged = unchanged && same(before);
+    // The Motion Preview sliders were made again: shown once the events are handled.
+    QCoreApplication::processEvents();
+    const machine::Machine after = d_.editedMachine();
+    QString xMax;
+    for (int r = 0; r < d_.axes_->rowCount(); ++r) {
+        if (d_.axes_->item(r, 0) && d_.axes_->item(r, 0)->text() == QStringLiteral("X")) {
+            xMax = d_.axes_->item(r, 2)->text();
+        }
+    }
+    return QStringLiteral("unit: %1; machine unchanged: %2; X max %3; rapid %4; gauge point %5 "
+                          "%6 %7; mesh tolerance %8; axes title: %9")
+        .arg(QString::fromLatin1(toString(after.unit).data()),
+             unchanged ? QStringLiteral("yes") : QStringLiteral("NO"), xMax, d_.rapid_->text(),
+             d_.spindlePoint_[0]->text(), d_.spindlePoint_[1]->text(), d_.spindlePoint_[2]->text(),
+             d_.meshTolerance_->text(), d_.axesBox_->title())
+        .toStdString();
+}
+
+std::string MachineLibraryDialogProbe::layoutReport() const {
+    QStringList titles;
+    for (const QGroupBox* box : d_.findChildren<QGroupBox*>()) {
+        if (!box->title().isEmpty()) {
+            titles << box->title();
+        }
+    }
+    // What the issue took out: the long notes and the old names.
+    const QStringList removed = {QStringLiteral("Stands"),
+                                 QStringLiteral("Jog the axes"),
+                                 QStringLiteral("Build the machine from its maker's CAD"),
+                                 QStringLiteral("With several rows selected"),
+                                 QStringLiteral("Where the tool holder seats"),
+                                 QStringLiteral("Triads:"),
+                                 QStringLiteral("Parts stand as they do"),
+                                 QStringLiteral("what each axis carries"),
+                                 QStringLiteral("collision geometry and simulation")};
+    QStringList still;
+    QStringList texts = titles;
+    for (const QLabel* label : d_.findChildren<QLabel*>()) {
+        texts << label->text();
+    }
+    for (const QString& r : removed) {
+        for (const QString& t : texts) {
+            if (t.contains(r)) {
+                still << r;
+                break;
+            }
+        }
+    }
+    QStringList orientation;
+    for (const QGroupBox* box : d_.findChildren<QGroupBox*>()) {
+        if (box->objectName() == QStringLiteral("machineOrientation")) {
+            const auto* form = qobject_cast<const QFormLayout*>(box->layout());
+            for (int r = 0; form && r < form->rowCount(); ++r) {
+                if (const QLayoutItem* item = form->itemAt(r, QFormLayout::LabelRole)) {
+                    if (const auto* label = qobject_cast<const QLabel*>(item->widget())) {
+                        orientation << label->text();
+                    }
+                }
+            }
+        }
+    }
+    return QStringLiteral("groups: %1; orientation rows: %2; removed texts still shown: %3")
+        .arg(titles.join(QStringLiteral(" | ")), orientation.join(QStringLiteral(", ")),
+             still.isEmpty() ? QStringLiteral("none") : still.join(QStringLiteral(", ")))
         .toStdString();
 }
 

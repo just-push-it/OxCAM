@@ -4,8 +4,9 @@
 // Machine library manager: lists the built-in machines (read-only) and the user's machines
 // (MachineLibrary), and edits a machine's kinematics, axes and limits, spindle and feed rates,
 // rotary pivot, collision components and machine model (DL-0037: mesh parts imported from STEP
-// or STL, each carried by the base or an axis of the kinematic tree, shown in a preview that
-// jogs the axes). Built-ins are customized by duplicating them.
+// or STL, each carried by the base or an axis of the kinematic tree, shown in a preview whose
+// Motion Preview sliders move the axes). Built-ins are customized by duplicating them. Lengths
+// and rates are shown and entered in the machine's unit (mm or inch) and kept in mm.
 
 #pragma once
 
@@ -43,6 +44,7 @@ class QWidget;
 namespace ocam::gui {
 
 class OcctView;
+class MachineLengthBox;
 namespace test {
 class MachineLibraryDialogProbe;
 }
@@ -87,6 +89,8 @@ private:
     machine::Machine editedMachine() const;
     void markDirty();
     void updateIssues();
+    /// Shows every length and rate in `unit_`: the values stay what they are (in mm).
+    void applyUnit();
     bool saveCurrent();
     bool confirmDiscard();
     void addFromTemplate();
@@ -152,8 +156,18 @@ private:
     QLineEdit* name_ = nullptr;
     QLineEdit* vendor_ = nullptr;
     QComboBox* kinematics_ = nullptr;
-    /// How it stands (Machine::orientation): the axis up (the first item: as its kinematics) and
-    /// the one towards the operator.
+    /// The unit lengths and rates are shown and entered in (Machine::unit).
+    QComboBox* unitBox_ = nullptr;
+    LengthUnit unit_ = LengthUnit::Millimeter;
+    /// Every length and rate box, to show them in another unit.
+    std::vector<MachineLengthBox*> lengthBoxes_;
+    MachineLengthBox* lengthBox(double minMm, double maxMm, bool rate = false);
+    QGroupBox* axesBox_ = nullptr;
+    /// Puts an axis's travels and rate in a row of the axes table: lengths for X, Y and Z,
+    /// degrees for A, B and C.
+    void setAxisCells(int row, const std::string& name, double min, double max, double rate);
+    /// Its orientation (Machine::orientation, DL-0077): the axis up (the first item: as its
+    /// kinematics) and the one towards the operator.
     QComboBox* standUp_ = nullptr;
     QComboBox* standFront_ = nullptr;
     QComboBox* standIsometric_ = nullptr;
@@ -165,12 +179,12 @@ private:
     QTableWidget* axes_ = nullptr;
     QDoubleSpinBox* minRpm_ = nullptr;
     QDoubleSpinBox* maxRpm_ = nullptr;
-    QDoubleSpinBox* maxFeed_ = nullptr;
-    QDoubleSpinBox* rapid_ = nullptr;
+    MachineLengthBox* maxFeed_ = nullptr; ///< [mm/min]
+    MachineLengthBox* rapid_ = nullptr;   ///< [mm/min]
     QSpinBox* toolCapacity_ = nullptr;
     QDoubleSpinBox* toolChangeTime_ = nullptr;
     QSpinBox* workOffsets_ = nullptr;
-    QDoubleSpinBox* pivot_ = nullptr;
+    MachineLengthBox* pivot_ = nullptr;
     // Lathes: what the turret can do.
     QGroupBox* latheBox_ = nullptr;
     QCheckBox* liveTooling_ = nullptr;
@@ -191,7 +205,7 @@ private:
     QDoubleSpinBox* subMinRpm_ = nullptr; ///< The sub-spindle's speed range (ADR-0007).
     QDoubleSpinBox* subMaxRpm_ = nullptr;
     /// The layout's numbers, each with its edit box.
-    std::vector<std::pair<std::function<double&(machine::LatheLayout&)>, QDoubleSpinBox*>>
+    std::vector<std::pair<std::function<double&(machine::LatheLayout&)>, MachineLengthBox*>>
         layoutNumbers_;
     void buildLatheLayoutUi(QFormLayout* form);
     void loadLatheLayout(const machine::Machine& m);
@@ -199,17 +213,20 @@ private:
     QTableWidget* components_ = nullptr;
     QTableWidget* modelAxes_ = nullptr;
     QComboBox* spindleCarrier_ = nullptr;
-    QDoubleSpinBox* meshTolerance_ = nullptr; ///< MachineModel::meshTolerance
-    std::array<QDoubleSpinBox*, 3> spindlePoint_{};
+    MachineLengthBox* meshTolerance_ = nullptr; ///< MachineModel::meshTolerance
+    std::array<MachineLengthBox*, 3> spindlePoint_{};
     QTableWidget* parts_ = nullptr;
     QToolButton* simpleToggle_ = nullptr;
     QGroupBox* simpleShapes_ = nullptr;
     /// Per row of parts_: the part as imported or loaded (its mesh).
     std::vector<machine::ModelPart> partData_;
     OcctView* preview_ = nullptr;
-    QFormLayout* jogForm_ = nullptr;
+    QFormLayout* jogForm_ = nullptr; ///< Motion Preview
     std::map<std::string, QSlider*> jog_;
-    std::vector<std::string> jogAxes_; ///< The axes jog_ was built for.
+    /// What a step of a linear axis's slider is [mm]: 1 mm, or 0.01 in.
+    double jogStep() const;
+    std::map<std::string, double> jogSteps_; ///< Per slider of jog_: its step [mm or degrees].
+    std::vector<std::string> jogAxes_;       ///< The axes jog_ was built for.
     QTimer* previewTimer_ = nullptr;
     QLabel* previewNote_ = nullptr;
     QScrollArea* scroll_ = nullptr;
