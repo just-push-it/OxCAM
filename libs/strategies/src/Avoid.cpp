@@ -441,21 +441,17 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
         rapid({cur.x(), cur.y(), std::max(cur.z(), pos.z())});
     }
 
+    // Short, to read at a glance (#119); the counts and lengths stay in the result.
     if (result.trimmedSections > 0) {
-        out.warnings.push_back(fmt::format(
-            "kept {:g} mm clear of the {}: {} stretch{} of cutting ({:.1f} mm) left out",
-            params.clearance, params.name, result.trimmedSections,
-            result.trimmedSections == 1 ? "" : "es", result.trimmedLength));
+        out.warnings.push_back(fmt::format("Toolpath trimmed to avoid {}", params.name));
     }
     if (result.raisedRapids > 0) {
-        out.warnings.push_back(fmt::format("{} rapid move{} raised over the {}",
-                                           result.raisedRapids, result.raisedRapids == 1 ? "" : "s",
-                                           params.name));
+        out.warnings.push_back(fmt::format("Rapids raised over {}", params.name));
     }
     if (result.skippedHoles > 0) {
-        out.warnings.push_back(fmt::format("{} hole{} left out: the {} are in the way",
-                                           result.skippedHoles, result.skippedHoles == 1 ? "" : "s",
-                                           params.name));
+        // The count says which holes to check.
+        out.warnings.push_back(fmt::format("{} hole{} skipped: {} in the way", result.skippedHoles,
+                                           result.skippedHoles == 1 ? "" : "s", params.name));
     }
     path = std::move(out);
     return result;

@@ -529,13 +529,89 @@ std::size_t Scene::markedShapesShown() const {
     return n;
 }
 
+void Scene::setContourRuns(const std::vector<ContourRunMark>& runs) {
+    if (runs == runs_) {
+        return;
+    }
+    runs_ = runs;
+    showMarks();
+}
+
+std::size_t Scene::contourRunsShown() const {
+    return runsShown_;
+}
+
 void Scene::showMarks() {
     for (auto& [id, mark] : markPrs_) {
         context_->Remove(mark.first, false);
     }
     markPrs_.clear();
+    if (runPrs_) {
+        context_->Remove(runPrs_, false);
+        runPrs_.Nullify();
+    }
+    runsShown_ = 0;
     if (simActive_) {
         return; // the simulated stock shows what is cut
+    }
+    // Each contour's run: its path, the cutter where it starts and an arrow the way it goes.
+    std::vector<std::pair<Vec3, Vec3>> segments;
+    for (const ContourRunMark& run : runs_) {
+        const std::vector<Vec3>& p = run.path;
+        if (p.size() < 2) {
+            continue;
+        }
+        ++runsShown_;
+        for (std::size_t k = 0; k + 1 < p.size(); ++k) {
+            segments.emplace_back(p[k], p[k + 1]);
+        }
+        if (run.closed && !p.front().isApprox(p.back(), 1e-9)) {
+            segments.emplace_back(p.back(), p.front());
+        }
+        const Vec3 axis = run.axis.normalized();
+        double length = 0.0;
+        for (std::size_t k = 0; k + 1 < p.size(); ++k) {
+            length += (p[k + 1] - p[k]).norm();
+        }
+        if (run.toolRadius > 1e-6) {
+            const Vec3 u = axis.unitOrthogonal();
+            const Vec3 v = axis.cross(u);
+            constexpr int n = 48;
+            const auto at = [&](int k) {
+                const double a = 2.0 * kPi * k / n;
+                return Vec3(p.front() + run.toolRadius * (std::cos(a) * u + std::sin(a) * v));
+            };
+            for (int k = 0; k < n; ++k) {
+                segments.emplace_back(at(k), at(k + 1));
+            }
+        }
+        // The arrow a little way along, past the cutter: its head points the way the tool goes.
+        const double size = std::clamp(0.12 * length, 1.0, std::max(4.0, run.toolRadius));
+        const double want = std::min(0.4 * length, std::max(run.toolRadius, 0.0) + 1.5 * size);
+        double walked = 0.0;
+        for (std::size_t k = 0; k + 1 < p.size(); ++k) {
+            const Vec3 d = p[k + 1] - p[k];
+            const double step = d.norm();
+            if (step < 1e-12) {
+                continue;
+            }
+            if (walked + step >= want) {
+                const Vec3 t = d / step;
+                const Vec3 tip = p[k] + (want - walked) * t;
+                const Vec3 n = axis.cross(t).normalized();
+                segments.emplace_back(tip, tip - size * t + 0.5 * size * n);
+                segments.emplace_back(tip, tip - size * t - 0.5 * size * n);
+                break;
+            }
+            walked += step;
+        }
+    }
+    if (!segments.empty()) {
+        runPrs_ = new LinesPrs(std::move(segments), colors_.geometry, 2.0);
+        runPrs_->SetZLayer(Graphic3d_ZLayerId_Topmost);
+        context_->Display(runPrs_, 0, -1, false);
+        context_->Deactivate(runPrs_);
+        context_->SetLocation(runPrs_, TopLoc_Location(toTrsf(viewFromProject_)));
     }
     std::map<Uuid, std::vector<const MarkedShape*>> byModel;
     for (const MarkedShape& m : marked_) {
@@ -607,6 +683,7 @@ void Scene::setViewFromProject(const Transform3& xf) {
     for (const auto& prs : limitPrs_) {
         place(prs, xf);
     }
+    place(runPrs_, xf);
 }
 
 void Scene::setMachine(const std::optional<MachineScene>& scene) {
@@ -914,7 +991,7 @@ void Scene::setColors(const Colors& colors) {
     colors_ = colors;
     applyHighlightColours();
     applyModelColor();
-    if (!marked_.empty()) {
+    if (!marked_.empty() || !runs_.empty()) {
         showMarks();
     }
     for (auto& [id, shown] : shown_) {

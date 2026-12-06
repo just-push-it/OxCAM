@@ -596,8 +596,9 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
             first.side == GeometrySide::Left || first.side == GeometrySide::Right
                 ? first.side
                 : automaticContourSide(doc, setup, item);
-        selection.open.push_back(
-            {{c.chain.path, side != GeometrySide::Right, first.reverse}, c.chain.z});
+        selection.open.push_back({{c.chain.path, side != GeometrySide::Right, first.reverse,
+                                   first.extendStart, first.extendEnd},
+                                  c.chain.z});
     }
     // Outlines without a side of their own (not flipped): the side each opens to.
     const auto sideOf = [&](const ShapeRef& ref) {
@@ -3696,12 +3697,80 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
         for (const OpenOutline& o : selection.open) {
             // Open: the chamfer's width either side of its edge (DL-0109).
             ChamferZone zone{{}, o.z, cp.width, depth};
-            zone.band = geom2d::sweep({o.contour.path.discretize(1e-3)}, cp.width, {1e-3});
+            zone.band =
+                geom2d::sweep({strategies::extendedPath(o.contour, cp.direction).discretize(1e-3)},
+                              cp.width, {1e-3});
             zones.push_back(std::move(zone));
         }
         return zones;
     } catch (const Error&) {
         return {}; // not generated either: nothing it cut
+    }
+}
+
+std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, const Operation& op) {
+    const bool chamfer = op.type == "chamfer2d";
+    if (op.type != "contour2d" && !chamfer) {
+        return {};
+    }
+    try {
+        const Setup frame = operationSetup(setup, op);
+        constexpr double tol = 0.01;
+        const tooling::Tool* tool = op.toolId ? doc.project().tools.findTool(*op.toolId) : nullptr;
+        const bool milling = tool && !tooling::isTurningTool(tool->type);
+        strategies::ContourParams cp;
+        double radius = 0.0;
+        if (chamfer) {
+            const strategies::ChamferParams ch = strategies::chamferParams(op.parameters);
+            cp.side = ch.side;
+            cp.direction = ch.direction;
+            if (milling) {
+                try {
+                    radius =
+                        strategies::chamferGeometry(*tool, ch.width, ch.tipOffset).centreOffset;
+                } catch (const Error&) {
+                    radius = 0.0; // not a chamfer tool: drawn on the edges
+                }
+            }
+        } else {
+            cp = strategies::contourParams(op.parameters, tool ? *tool : tooling::Tool{}, nullptr);
+            radius = milling ? tool->mill.diameter / 2.0 : 0.0;
+        }
+        if (op.startPoint) {
+            if (const ModelEntry* entry = doc.project().findModel(op.startPoint->modelId)) {
+                cp.start =
+                    (modelToWcs(*entry, frame) * op.startPoint->signature.centroid).head<2>();
+            }
+        }
+        const ContourSelection selection = contourOutlines(doc, frame, op, tol, chamfer);
+        const Transform3 toProject = frame.wcs.toParent();
+        const Vec3 axis = toProject.linear().col(2).normalized();
+        std::vector<ContourRun> runs;
+        const auto add = [&](const std::vector<geom2d::Polyline>& paths, double z) {
+            for (const geom2d::Polyline& path : paths) {
+                ContourRun run;
+                run.closed = path.isClosed();
+                run.toolRadius = radius;
+                run.axis = axis;
+                for (const Vec2& p : path.discretize(tol)) {
+                    run.path.push_back(toProject * Vec3(p.x(), p.y(), z));
+                }
+                if (run.path.size() >= 2) {
+                    runs.push_back(std::move(run));
+                }
+            }
+        };
+        const strategies::ContourSide operationSide = cp.side;
+        for (const ContourOutline& o : selection.closed) {
+            cp.side = sideOf(o.side, operationSide);
+            add(strategies::contourPreview(o.outline.regions, cp, radius, tol), o.outline.z);
+        }
+        for (const OpenOutline& o : selection.open) {
+            add(strategies::openContourPreview(o.contour, cp, radius, tol), o.z);
+        }
+        return runs;
+    } catch (const Error&) {
+        return {}; // not generated either: nothing to show
     }
 }
 

@@ -219,6 +219,12 @@ Json shapeRefJson(const ShapeRef& r) {
     if (r.reverse) {
         j["reverse"] = true;
     }
+    if (r.extendStart > 0.0) {
+        j["extend_start"] = r.extendStart;
+    }
+    if (r.extendEnd > 0.0) {
+        j["extend_end"] = r.extendEnd;
+    }
     return j;
 }
 
@@ -242,6 +248,8 @@ ShapeRef shapeRefFrom(const Json& j) {
                                 : GeometrySide::Default;
     r.contour = j.value("contour", 0);
     r.reverse = j.value("reverse", false);
+    r.extendStart = j.value("extend_start", 0.0);
+    r.extendEnd = j.value("extend_end", 0.0);
     return r;
 }
 

@@ -1557,6 +1557,86 @@ TEST_CASE("a contour and a chamfer along one edge and an open run of edges (DL-0
             CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
         }
     }
+    SECTION("Extend start and Extend end run it past its ends (#117)") {
+        ShapeRef extended = front;
+        extended.extendStart = 4.0;
+        extended.extendEnd = 2.0;
+        const auto tp = f.generate(
+            f.addOperation("contour2d", {extended}, Json::object(), testing::stepDown(40.0)));
+        double minX = 1e9;
+        for (const Vec3& q : ends(tp, toolpath::FeedClass::Cut)) {
+            CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
+            minX = std::min(minX, q.x());
+        }
+        // Climb against the edge's direction: it starts 4 mm past x = kLength, stops 2 mm past 0.
+        CHECK_THAT(cutStart(tp).x(), WithinAbs(kLength + 4.0, 1e-3));
+        CHECK_THAT(minX, WithinAbs(-2.0, 1e-3));
+    }
+    SECTION("its run, as the view draws it, beside the edge on its side (#117)") {
+        const Uuid id =
+            f.addOperation("contour2d", {front}, Json::object(), testing::stepDown(40.0));
+        const Setup& s = f.setup();
+        const Transform3 toModel = f.doc.project().findModel(f.modelId)->placement.toParent();
+        const auto runs = contourRuns(f.doc, s, *f.doc.project().findOperation(id));
+        REQUIRE(runs.size() == 1);
+        CHECK_FALSE(runs.front().closed);
+        CHECK_THAT(runs.front().toolRadius, WithinAbs(r, 1e-9));
+        for (const Vec3& p : runs.front().path) {
+            const Vec3 q = toModel.inverse() * p;
+            CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
+            CHECK_THAT(q.z(), WithinAbs(0.0, 1e-3));
+        }
+        // From where the cut starts.
+        CHECK_THAT((toModel.inverse() * runs.front().path.front()).x(), WithinAbs(kLength, 1e-3));
+        ::ocam::test::edit(f.doc).modify("other side", [&](Project& p) {
+            p.findOperation(id)->geometry.front().side = GeometrySide::Left;
+        });
+        const auto left = contourRuns(f.doc, s, *f.doc.project().findOperation(id));
+        REQUIRE(left.size() == 1);
+        CHECK_THAT((toModel.inverse() * left.front().path.front()).y(), WithinAbs(r, 1e-3));
+    }
+    SECTION("turned over (Tilt 180), Top of part and Bottom at an edge on the part's bottom: one "
+            "level along it (#117)") {
+        ::ocam::test::edit(f.doc).modify(
+            "4th axis", [&](Project& p) { p.findSetup(f.setupId)->machine = "generic-4axis-vmc"; });
+        const Uuid id =
+            f.addOperation("contour2d", {front}, Json::object(), testing::stepDown(40.0));
+        ::ocam::test::edit(f.doc).modify("turn over", [&](Project& p) {
+            Operation* o = p.findOperation(id);
+            o->orientation = ToolOrientation::fromAngles({degToRad(180.0), 0.0, 0.0});
+            o->heights.top = {HeightRef::PartTop, 0.0};
+            o->heights.bottom = {HeightRef::Geometry, 0.0};
+        });
+        const Operation& op = *f.doc.project().findOperation(id);
+        // A click on the edge takes its whole outline as it does unturned: the tool axis in the
+        // model's coordinates, as the pick takes it, finds the bottom face's loop of 4 edges.
+        const Vec3 axis =
+            f.doc.project().findModel(f.modelId)->placement.toParent().linear().transpose() *
+            operationSetup(f.setup(), op).wcs.zAxis.normalized();
+        CHECK(axis.isApprox(-Vec3::UnitZ(), 1e-9));
+        CHECK(cad::edgeLoopOf(model, front.index, axis).size() == 4);
+        // Along the operation's Z (the setup's -Z) the part's top is its bottom, where the edge is.
+        const auto hv = operationHeights(f.doc, f.setup(), op);
+        REQUIRE(hv.top);
+        REQUIRE(hv.bottom);
+        CHECK_THAT(*hv.top, WithinAbs(*hv.bottom, 1e-6));
+        Operation onTop = op;
+        onTop.geometry = {f.faceAtHeight(kHeight)};
+        const auto fromTop = operationHeights(f.doc, f.setup(), onTop);
+        REQUIRE(fromTop.bottom);
+        CHECK_THAT(*fromTop.top - *fromTop.bottom, WithinAbs(kHeight, 1e-6)); // the top face
+        const auto tp = f.generate(id);
+        for (const std::string& w : tp.warnings) {
+            CHECK(w.find("nothing to cut") == std::string::npos);
+        }
+        const auto cuts = ends(tp, toolpath::FeedClass::Cut);
+        REQUIRE_FALSE(cuts.empty());
+        for (const Vec3& q : cuts) {
+            // Along the edge, beside it away from the block, at its height.
+            CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
+            CHECK_THAT(q.z(), WithinAbs(0.0, 1e-3));
+        }
+    }
     SECTION("an open run of edges round the block's corner") {
         const auto tp = f.generate(
             f.addOperation("contour2d", {front, right}, Json::object(), testing::stepDown(40.0)));

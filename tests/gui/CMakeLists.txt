@@ -681,8 +681,9 @@ add_test(NAME gui.trace_pick_open_chain
 set_tests_properties(gui.trace_pick_open_chain PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "trace edges: 2, chains: 1, open: 1")
 # The pick bar's Open contour on a 2D contour: the block's front top edge, its back top edge
-# (refused: it does not join) and its right top edge make one open contour; Single edge then adds
-# the back edge on its own (#112).
+# (refused: it does not join) and its right top edge make one open contour, drawn with its side
+# and direction, with a side choice and Extend start and end; a double-click, and a Shift-click
+# in Contour mode, then add the back edge on its own (#112, #117).
 add_test(NAME gui.open_contour_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam

@@ -36,7 +36,7 @@ if(OCAM_BUILD_TESTS)
     add_test(NAME cli.project_toolpaths_fixtures
         COMMAND ${cli} project toolpaths ${OCAM_FIXTURE_DIR}/fixture_project.ocam)
     set_tests_properties(cli.project_toolpaths_fixtures PROPERTIES
-        PASS_REGULAR_EXPRESSION "kept 1 mm clear of the fixtures.*3 of 3 operations generated"
+        PASS_REGULAR_EXPRESSION "Toolpath trimmed to avoid fixtures.*3 of 3 operations generated"
         LABELS cli)
     add_test(NAME cli.project_info_workholding
         COMMAND ${cli} project info ${OCAM_FIXTURE_DIR}/vise_project.ocam)
@@ -46,7 +46,7 @@ if(OCAM_BUILD_TESTS)
     add_test(NAME cli.project_toolpaths_workholding
         COMMAND ${cli} project toolpaths ${OCAM_FIXTURE_DIR}/vise_project.ocam)
     set_tests_properties(cli.project_toolpaths_workholding PROPERTIES
-        PASS_REGULAR_EXPRESSION "kept 1 mm clear of the workholding.*2 of 2 operations generated"
+        PASS_REGULAR_EXPRESSION "Toolpath trimmed to avoid workholding.*2 of 2 operations generated"
         LABELS cli)
     add_test(NAME cli.project_simulate_workholding
         COMMAND ${cli} project simulate ${OCAM_FIXTURE_DIR}/vise_project.ocam

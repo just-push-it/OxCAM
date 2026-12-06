@@ -226,8 +226,18 @@
           "minimum": 1
         },
         "reverse": {
-          "description": "An open contour: run it from its other end.",
+          "description": "An open contour: run it from its other end (kept from files that set it).",
           "type": "boolean"
+        },
+        "extend_start": {
+          "description": "An open contour: how far the cut runs on past the end it starts from, along its tangent there [mm]. Absent = 0.",
+          "type": "number",
+          "minimum": 0
+        },
+        "extend_end": {
+          "description": "An open contour: how far the cut runs on past the end it stops at, along its tangent there [mm]. Absent = 0.",
+          "type": "number",
+          "minimum": 0
         }
       },
       "additionalProperties": false

@@ -166,6 +166,12 @@ Json shapeRefJson(const Document& doc, const ShapeRef& ref) {
     if (ref.reverse) {
         j["reverse"] = true;
     }
+    if (ref.extendStart > 0.0) {
+        j["extend_start"] = ref.extendStart;
+    }
+    if (ref.extendEnd > 0.0) {
+        j["extend_end"] = ref.extendEnd;
+    }
     const cad::Model* model = doc.model(entry->id);
     const std::optional<int> index =
         model ? cad::matchSubShape(*model, ref.type, ref.signature, ref.index) : std::nullopt;

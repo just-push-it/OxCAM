@@ -60,15 +60,17 @@ public:
     /// Finishes the open contour being picked (Enter, or Finish on the pick bar): its edges
     /// become one item of the operation's geometry. Nothing when none is being picked.
     void finishOpenContour();
-    /// True while picking a 2D contour's geometry as closed contours (edges come as whole
+    /// True while picking a 2D contour's geometry as whole contours (edges come as whole
     /// outlines).
     bool pickingOutlines() const;
     /// The edge indices of the closed outline edge `edgeIndex` belongs to, across the tool axis
     /// of the operation being edited ({edgeIndex} when there is none).
     std::vector<int> outlineOf(const Uuid& model, int edgeIndex) const;
     /// The 3D view's selection changed: finishes an action waiting for a pick.
-    /// `individual`: Shift was held (pick one edge, not its whole outline).
-    void viewSelectionChanged(bool individual = false);
+    /// `individual`: Shift was held (pick one edge, not its whole outline: an open contour of its
+    /// own where the operation takes them). `second`: the second click of a double-click, which
+    /// finishes an open contour being picked.
+    void viewSelectionChanged(bool individual = false, bool second = false);
     /// Stops waiting for a pick.
     void cancelPick();
     bool waitingForPick() const noexcept {
@@ -105,6 +107,9 @@ signals:
     /// Show these faces and edges in the view as what the operation shown holds (its geometry
     /// list), in their own colour, apart from the selection.
     void markShapes(const std::vector<document::ShapeRef>& shapes);
+    /// Show how the contours of the operation shown are cut (side and direction, #117); none
+    /// for anything else.
+    void contourRunsShown(const std::vector<ocam::view::ContourRunMark>& runs);
     /// Picking an operation's geometry starts or stops: each click in the view adds an item to
     /// its list or takes one out. Sent again when what a click takes changes (the pick bar).
     void geometryPickingRequested(bool on);
@@ -318,8 +323,9 @@ private:
     /// list or takes one out, and leaves nothing selected.
     std::optional<Uuid> geometryPick_;
     /// What a click takes while picking an operation's geometry: the pick bar's choice (#112).
-    enum class PickMode { ClosedContour, OpenContour, SingleEdge, Face };
-    PickMode pickMode_ = PickMode::ClosedContour;
+    /// Contour: an edge's whole outline (Shift: that edge alone, as an open contour), or a face.
+    enum class PickMode { Contour, OpenContour };
+    PickMode pickMode_ = PickMode::Contour;
     /// The pick bar's choices for `op`, in its order; none: the operation has no bar.
     static std::vector<PickMode> pickModes(const document::Operation& op);
     /// The open contour being picked: edges that join end to end, in the order clicked.
@@ -332,7 +338,8 @@ private:
     /// takes it off an end, takes out the item of the list that holds it, or refuses it.
     void openContourClick(const document::Operation& op, const document::Setup& setup,
                           const document::ShapeRef& ref);
-    /// Shows the geometry of the operation shown in the view (markShapes); none for anything else.
+    /// Shows the geometry of the operation shown in the view (markShapes) and how its contours
+    /// are cut (contourRunsShown); none for anything else.
     void showGeometryMarks();
     /// What one click on `ref` takes for `op`: a contour's or chamfer's edge its whole outline
     /// across the tool axis (unless `individual`, Shift), anything else itself.
@@ -343,6 +350,11 @@ private:
     /// The geometry list of the operation page (rows select the faces in the view).
     void buildGeometry(QFormLayout* form, const document::Operation& op,
                        strategies::GeometryUse use, const document::Setup& setup);
+    /// Opens the settings of one contour row (`members`, its geometry items in operation `id`):
+    /// its side, and for an open contour how far it is extended (#117). OK commits them.
+    void openContourSettings(const Uuid& id, const std::vector<int>& members,
+                             document::GeometrySide natural, bool open,
+                             const document::ShapeRef& ref, const QString& name);
     /// How picking holes works in a hole operation's Geometry tab: "Select all holes of the same
     /// size" and "Only on the same Z level". Not stored on the operation (#19): what is stored is
     /// the holes they add.

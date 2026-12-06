@@ -15,6 +15,7 @@
 #include <ocam/foundation/Uuid.hpp>
 #include <ocam/machine/Model.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
+#include <ocam/view/Scene.hpp>
 
 #include <QImage>
 #include <QPoint>
@@ -92,6 +93,13 @@ public:
     /// How many faces and edges the view draws as the shown operation's geometry (in their own
     /// colour, apart from the selection).
     std::size_t markedShapes() const;
+    /// How many contour runs the view draws (the side and direction of each contour, #117).
+    std::size_t contourRuns() const;
+    /// The runs the view was given to draw.
+    std::vector<view::ContourRunMark> contourRunMarks() const;
+    /// Makes the next selectionChanged read as a click with Shift held and/or as the second
+    /// click of a double-click (as the mouse would have it).
+    void setLastClick(bool shift, bool second);
     /// Moves the cursor to `position` (widget pixels) and returns how many edges the outline
     /// hover highlights besides the one under the cursor.
     int hoverAt(const QPoint& position);
