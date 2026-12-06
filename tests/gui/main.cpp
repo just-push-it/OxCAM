@@ -73,6 +73,16 @@
 //                                   click that point (an edge) from the top, print WCS X
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
+//   --select-adds-test <x,y,z/x,y,z>  with --smoke-test: add a 2D trace, select the edge at the
+//                                   first point, press Select, then click the second, empty
+//                                   space, the second and the first again; fail unless Select
+//                                   added the first once and deselected it, and each click
+//                                   added or removed one edge and left nothing selected (#112)
+//   --open-contour-test <x,y,z/x,y,z/x,y,z>  with --smoke-test: add a 2D contour, press Select
+//                                   and the pick bar's Open contour, click the edges at the
+//                                   first point, the second (refused: it does not join) and the
+//                                   third, then Finish; fail unless they make one open contour,
+//                                   and Single edge adds the second on its own (#112)
 //   --hole-pick-test <x,y,z/z/n>    with --smoke-test: add a drilling operation, tick "Select all
 //                                   holes of the same size" (and "Only on the same Z level" when
 //                                   the middle is 1), pick the hole wall at that project point
@@ -359,6 +369,242 @@ bool showOperationTab(ocam::gui::MainWindow& window, const QString& key) {
     tabs->setCurrentWidget(tab);
     QApplication::processEvents();
     return true;
+}
+
+/// --open-contour-test: the pick bar's Open contour on a new 2D contour (#112). Clicks the edge
+/// at `first`, then one that does not join it (`apart`, refused), then one that does (`next`),
+/// and finishes: one open contour of two edges, numbered together, listed with Flip and Reverse.
+/// Single edge then adds `apart` as a contour of its own. Prints what is wrong; empty when
+/// nothing is.
+QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& first,
+                             const ocam::Vec3& apart, const ocam::Vec3& next) {
+    using ocam::gui::test::MainWindowProbe;
+    using ocam::gui::test::OcctViewProbe;
+    using ocam::gui::test::PropertyPanelProbe;
+    QStringList problems;
+    const auto wait = [](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+    };
+    MainWindowProbe probe(window);
+    const auto& setup = probe.document()->project().setups.front();
+    if (setup.operations.empty() || setup.operations.back().type != "contour2d") {
+        return {QStringLiteral("no 2D contour was added")};
+    }
+    const ocam::Uuid id = setup.operations.back().id;
+    const auto geometry = [&] {
+        const auto* op = probe.document()->project().findOperation(id);
+        return op ? op->geometry : std::vector<ocam::document::ShapeRef>{};
+    };
+    // A widget of the page shown now (not one of a page being replaced).
+    const auto shown = [&]<typename T>(const QString& name, T*) -> T* {
+        for (T* w : window.findChildren<T*>(name)) {
+            if (w->isVisible()) {
+                return w;
+            }
+        }
+        return nullptr;
+    };
+    ocam::gui::OcctView* view = probe.view();
+    view->snapView(V3d_Zpos, false);
+    wait(200);
+    const auto click = [&](const ocam::Vec3& p) {
+        const QString picked = OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(p));
+        std::printf("clicked (%g, %g, %g): %s\n", p.x(), p.y(), p.z(), qPrintable(picked));
+        emit view->selectionChanged(picked); // as a click in the view does
+        wait(300);
+    };
+    const QString selectText = QCoreApplication::translate("ocam::gui::PropertyPanel", "Select");
+    for (QPushButton* b : window.findChildren<QPushButton*>()) {
+        if (b->text() == selectText && b->isVisible()) {
+            b->click();
+            break;
+        }
+    }
+    wait(500);
+    QToolButton* open =
+        shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
+    if (!open || !shown(QStringLiteral("geometryPickClosed"), static_cast<QToolButton*>(nullptr)) ||
+        !shown(QStringLiteral("geometryPickEdge"), static_cast<QToolButton*>(nullptr)) ||
+        !shown(QStringLiteral("geometryPickFace"), static_cast<QToolButton*>(nullptr))) {
+        return {QStringLiteral("no pick bar with Closed contour, Open contour, Single edge and "
+                               "Face while picking")};
+    }
+    open->click();
+    wait(300);
+    click(first);
+    click(apart);
+    const std::size_t marked = OcctViewProbe(*view).markedShapes();
+    std::printf("picking: %zu in the list, %zu drawn\n", geometry().size(), marked);
+    if (!geometry().empty()) {
+        problems << QStringLiteral("the open contour was added before it was finished");
+    }
+    if (marked != 1) {
+        problems << QStringLiteral("%1 edges drawn while picking, not 1 (the edge that does not "
+                                   "join was taken)")
+                        .arg(marked);
+    }
+    click(next);
+    QPushButton* finish =
+        shown(QStringLiteral("geometryFinishContour"), static_cast<QPushButton*>(nullptr));
+    if (!finish || !finish->isEnabled()) {
+        return problems << QStringLiteral("no Finish to press");
+    }
+    finish->click();
+    wait(500);
+    auto list = geometry();
+    std::printf("finished: %zu edge(s), contours", list.size());
+    for (const auto& r : list) {
+        std::printf(" %d", r.contour);
+    }
+    std::printf("\n");
+    if (list.size() != 2 || list[0].contour == 0 || list[0].contour != list[1].contour) {
+        problems << QStringLiteral("finishing did not make one contour of two edges");
+    }
+    auto* rows = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+    if (!rows || rows->count() != 1) {
+        problems << QStringLiteral("the list does not show one row");
+    } else if (QWidget* row = rows->itemWidget(rows->item(0))) {
+        const auto* label = row->findChild<QLabel*>();
+        if (!label || !label->text().startsWith(
+                          QCoreApplication::translate("ocam::gui::PropertyPanel", "Open contour %1")
+                              .arg(1)
+                              .left(12))) {
+            problems << QStringLiteral("the row is not an open contour: %1")
+                            .arg(label ? label->text() : QString());
+        }
+        if (!row->findChild<QCheckBox*>(QStringLiteral("geometryFlip")) ||
+            !row->findChild<QCheckBox*>(QStringLiteral("geometryReverse"))) {
+            problems << QStringLiteral("the open contour's row has no Flip or Reverse");
+        }
+    }
+    QToolButton* single =
+        shown(QStringLiteral("geometryPickEdge"), static_cast<QToolButton*>(nullptr));
+    if (!single) {
+        return problems << QStringLiteral("the pick bar went away");
+    }
+    single->click();
+    wait(300);
+    click(apart);
+    list = geometry();
+    std::printf("single edge: %zu edge(s)\n", list.size());
+    if (list.size() != 3 || list[2].contour == 0 || list[2].contour == list[0].contour) {
+        problems << QStringLiteral("Single edge did not add the edge as a contour of its own");
+    }
+    if (PropertyPanelProbe(*probe.propertyPanel()).geometryPicking() != id) {
+        problems << QStringLiteral("picking stopped");
+    }
+    return problems;
+}
+
+/// --select-adds-test: Select takes what is selected in the view once and deselects it; each
+/// click while picking adds an edge or takes one out and leaves nothing selected, and the view
+/// draws the operation's edges in their own colour (#112). The page shows a new 2D trace. Prints
+/// what is wrong; empty when nothing is.
+QStringList selectAddsCheck(ocam::gui::MainWindow& window, const ocam::Vec3& first,
+                            const ocam::Vec3& second) {
+    using ocam::gui::test::MainWindowProbe;
+    using ocam::gui::test::OcctViewProbe;
+    using ocam::gui::test::PropertyPanelProbe;
+    QStringList problems;
+    const auto wait = [](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+    };
+    MainWindowProbe probe(window);
+    const auto& setup = probe.document()->project().setups.front();
+    if (setup.operations.empty() || setup.operations.back().type != "trace2d") {
+        return {QStringLiteral("no trace was added")};
+    }
+    const ocam::Uuid id = setup.operations.back().id;
+    const auto geometry = [&] {
+        const auto* op = probe.document()->project().findOperation(id);
+        return op ? op->geometry : std::vector<ocam::document::ShapeRef>{};
+    };
+    ocam::gui::OcctView* view = probe.view();
+    view->snapView(V3d_Zpos, false);
+    wait(200);
+    const auto click = [&](const QPoint& at) {
+        const QString picked = OcctViewProbe(*view).pickAt(at);
+        std::printf("clicked (%d, %d): %s\n", at.x(), at.y(), qPrintable(picked));
+        emit view->selectionChanged(picked); // as a click in the view does
+        wait(300);
+        return picked;
+    };
+    const auto at = [&](const ocam::Vec3& p) {
+        return OcctViewProbe(*view).widgetPoint(p);
+    };
+    const auto expect = [&](const char* when, std::size_t edges) {
+        const auto list = geometry();
+        const std::size_t selected = view->selectedShapes().size();
+        const std::size_t marked = OcctViewProbe(*view).markedShapes();
+        QStringList indices;
+        for (const auto& r : list) {
+            indices << QString::number(r.index);
+        }
+        std::printf("%s: %zu edge(s) [%s], %zu selected in the view, %zu drawn as geometry\n", when,
+                    list.size(), qPrintable(indices.join(QLatin1Char(' '))), selected, marked);
+        if (list.size() != edges) {
+            problems
+                << QStringLiteral("%1: %2 edges, not %3").arg(when).arg(list.size()).arg(edges);
+        }
+        if (selected != 0) {
+            problems << QStringLiteral("%1: %2 still selected in the view").arg(when).arg(selected);
+        }
+        if (marked != list.size()) {
+            problems << QStringLiteral("%1: the view draws %2 as geometry, the list has %3")
+                            .arg(when)
+                            .arg(marked)
+                            .arg(list.size());
+        }
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            for (std::size_t j = i + 1; j < list.size(); ++j) {
+                if (list[i].sameShape(list[j])) {
+                    problems << QStringLiteral("%1: edge %2 is in the list twice")
+                                    .arg(when)
+                                    .arg(list[i].index);
+                }
+            }
+        }
+    };
+    // Selected in the view before Select.
+    if (click(at(first)).isEmpty() || view->selectedShapes().size() != 1) {
+        return {QStringLiteral("clicking the first point selected nothing")};
+    }
+    const QString selectText = QCoreApplication::translate("ocam::gui::PropertyPanel", "Select");
+    for (QPushButton* b : window.findChildren<QPushButton*>()) {
+        if (b->text() == selectText && b->isVisible()) {
+            b->click();
+            break;
+        }
+    }
+    wait(500);
+    if (PropertyPanelProbe(*probe.propertyPanel()).geometryPicking() != id) {
+        problems << QStringLiteral("Select did not start picking the trace's edges");
+    }
+    expect("after Select", 1);
+    const ocam::document::ShapeRef firstEdge =
+        geometry().empty() ? ocam::document::ShapeRef{} : geometry().front();
+    click(at(second));
+    expect("clicked the second edge", 2);
+    click(QPoint(view->width() - 4, 4));
+    expect("clicked empty space", 2);
+    click(at(second));
+    expect("clicked the second edge again", 1);
+    if (!geometry().empty() && !geometry().front().sameShape(firstEdge)) {
+        problems << QStringLiteral("the second click took out the first edge");
+    }
+    click(at(first));
+    expect("clicked the first edge again", 0);
+    return problems;
 }
 
 bool chooseFromTreeMenu(ocam::gui::MainWindow& window, const QString& item) {
@@ -3120,6 +3366,25 @@ int main(int argc, char** argv) {
                        "chain."),
         QStringLiteral("points"));
     parser.addOption(tracePickTest);
+    const QCommandLineOption selectAddsTest(
+        QStringLiteral("select-adds-test"),
+        QStringLiteral("With --smoke-test: add a 2D trace to the first setup, select the edge at "
+                       "the first project point <x,y,z/x,y,z> in the top view, press its "
+                       "geometry's Select, then click the second point, empty space, the second "
+                       "and the first again; fail unless Select added the first edge once and "
+                       "deselected it and each click added or removed one edge, leaving nothing "
+                       "selected."),
+        QStringLiteral("points"));
+    parser.addOption(selectAddsTest);
+    const QCommandLineOption openContourTest(
+        QStringLiteral("open-contour-test"),
+        QStringLiteral("With --smoke-test: add a 2D contour to the first setup, press its "
+                       "geometry's Select and the pick bar's Open contour, click the edges at the "
+                       "project points <x,y,z/x,y,z/x,y,z> in the top view (the second does not "
+                       "join the first) and Finish; fail unless the first and third make one "
+                       "open contour, and Single edge then adds the second on its own."),
+        QStringLiteral("points"));
+    parser.addOption(openContourTest);
     const QCommandLineOption holePickTest(
         QStringLiteral("hole-pick-test"),
         QStringLiteral("With --smoke-test: add a drilling operation to the first setup, tick "
@@ -5047,6 +5312,68 @@ int main(int argc, char** argv) {
                                         : "not placed");
                         std::fflush(stdout);
                         QApplication::exit(saved ? 0 : 4);
+                    });
+                    return;
+                }
+                if (parser.isSet(selectAddsTest)) {
+                    const QStringList points = parser.value(selectAddsTest).split(QLatin1Char('/'));
+                    const auto point = [points](int k) {
+                        const QStringList c = points.value(k).split(QLatin1Char(','));
+                        return ocam::Vec3(c.value(0).toDouble(), c.value(1).toDouble(),
+                                          c.value(2).toDouble());
+                    };
+                    const auto* add = window.commands().find(QStringLiteral("operation.trace2d"));
+                    if (points.size() != 2 || !add) {
+                        QApplication::exit(2);
+                        return;
+                    }
+                    add->action->trigger();
+                    QTimer::singleShot(1000, &app, [&, point] {
+                        showOperationTab(window, QStringLiteral("geometry"));
+                        const QStringList problems = selectAddsCheck(window, point(0), point(1));
+                        for (const QString& p : problems) {
+                            std::printf("FAIL: %s\n", p.toUtf8().constData());
+                        }
+                        if (problems.isEmpty()) {
+                            std::printf("select adds then deselects: ok\n");
+                        }
+                        std::fflush(stdout);
+                        if (parser.isSet(screenshotWindow)) {
+                            window.grab().save(parser.value(screenshotWindow));
+                        }
+                        QApplication::exit(problems.isEmpty() ? 0 : 8);
+                    });
+                    return;
+                }
+                if (parser.isSet(openContourTest)) {
+                    const QStringList points =
+                        parser.value(openContourTest).split(QLatin1Char('/'));
+                    const auto point = [points](int k) {
+                        const QStringList c = points.value(k).split(QLatin1Char(','));
+                        return ocam::Vec3(c.value(0).toDouble(), c.value(1).toDouble(),
+                                          c.value(2).toDouble());
+                    };
+                    const auto* add = window.commands().find(QStringLiteral("operation.contour2d"));
+                    if (points.size() != 3 || !add) {
+                        QApplication::exit(2);
+                        return;
+                    }
+                    add->action->trigger();
+                    QTimer::singleShot(1000, &app, [&, point] {
+                        showOperationTab(window, QStringLiteral("geometry"));
+                        const QStringList problems =
+                            openContourCheck(window, point(0), point(1), point(2));
+                        for (const QString& p : problems) {
+                            std::printf("FAIL: %s\n", p.toUtf8().constData());
+                        }
+                        if (problems.isEmpty()) {
+                            std::printf("open contour pick: ok\n");
+                        }
+                        std::fflush(stdout);
+                        if (parser.isSet(screenshotWindow)) {
+                            window.grab().save(parser.value(screenshotWindow));
+                        }
+                        QApplication::exit(problems.isEmpty() ? 0 : 8);
                     });
                     return;
                 }

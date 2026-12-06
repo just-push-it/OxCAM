@@ -33,6 +33,7 @@ view::Colors ViewColors::sceneColors() const {
     c.probe = rgb(probe);
     c.selected = rgb(selected);
     c.hover = rgb(hover);
+    c.geometry = rgb(geometry);
     c.backgroundTop = rgb(backgroundTop);
     c.backgroundBottom = rgb(backgroundBottom);
     return c;
@@ -69,6 +70,8 @@ const std::vector<ViewColors::Entry>& ViewColors::entries() {
          QT_TRANSLATE_NOOP("ViewColors", "Selected faces and edges"), &ViewColors::selected},
         {"hover", QT_TRANSLATE_NOOP("ViewColors", "Selection"),
          QT_TRANSLATE_NOOP("ViewColors", "Under the cursor"), &ViewColors::hover},
+        {"geometry", QT_TRANSLATE_NOOP("ViewColors", "Selection"),
+         QT_TRANSLATE_NOOP("ViewColors", "An operation's geometry"), &ViewColors::geometry},
         {"backgroundTop", QT_TRANSLATE_NOOP("ViewColors", "Background"),
          QT_TRANSLATE_NOOP("ViewColors", "Top"), &ViewColors::backgroundTop},
         {"backgroundBottom", QT_TRANSLATE_NOOP("ViewColors", "Background"),
