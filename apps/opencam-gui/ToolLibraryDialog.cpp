@@ -319,8 +319,7 @@ void ToolLibraryDialog::buildUi() {
 
     // Left: tool list and list actions.
     auto* left = new QWidget;
-    auto* leftLayout = new QVBoxLayout(left);
-    leftLayout->setContentsMargins(0, 0, 0, 0);
+    auto* leftLayout = new QVBoxLayout(left); // the style's margins: padding inside the tab
 
     // Filters: text, type or family, diameter range. The type and diameter are kept per user.
     filterText_ = new QLineEdit;
@@ -1457,8 +1456,7 @@ QString holderKindText(tooling::HolderKind kind) {
 
 QWidget* ToolLibraryDialog::buildHolderList() {
     auto* page = new QWidget;
-    auto* layout = new QVBoxLayout(page);
-    layout->setContentsMargins(0, 0, 0, 0);
+    auto* layout = new QVBoxLayout(page); // the style's margins: padding inside the tab
     holderTable_ = new QTableWidget(0, HCount);
     holderTable_->setHorizontalHeaderLabels(
         {tr("Name"), tr("Holds"), tr("Ø"), tr("Length"), tr("Tools")});
