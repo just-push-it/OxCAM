@@ -285,6 +285,8 @@ struct Holder {
     std::optional<TurningHolderCode> iso;
     /// Plain turning holders: their shape, which the profile follows.
     std::optional<TurningStick> stick;
+    /// Unit the holder is described in (display and entry only; values are stored in mm).
+    LengthUnit unit = LengthUnit::Millimeter;
 
     std::vector<std::string> validate() const;
     /// Largest radius of the outline (0 when empty).

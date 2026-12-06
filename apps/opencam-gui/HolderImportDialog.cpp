@@ -45,7 +45,15 @@ HolderImportDialog::HolderImportDialog(cad::Model model, const QString& name, QW
                             "Automatic takes the end farther from the flange."));
     form->addRow(tr("Tool end"), toolEnd_);
 
-    length_ = new LengthSpinBox(0.0, preferredUnit(), 0.0, 10000.0);
+    unit_ = new QComboBox;
+    unit_->setObjectName(QStringLiteral("holderImportUnit"));
+    unit_->addItem(tr("Millimetres"));
+    unit_->addItem(tr("Inches"));
+    unit_->setCurrentIndex(preferredUnit() == LengthUnit::Inch ? 1 : 0);
+    unit_->setToolTip(tr("The unit the holder's dimensions are shown and entered in"));
+    form->addRow(tr("Units"), unit_);
+
+    length_ = new LengthSpinBox(0.0, unit(), 0.0, 10000.0);
     length_->setToolTip(tr("From the tool end to the gauge line (the spindle face): the taper "
                            "above it sits in the spindle and is left out"));
     auto* lengthRow = new QHBoxLayout;
@@ -71,6 +79,10 @@ HolderImportDialog::HolderImportDialog(cad::Model model, const QString& name, QW
 
     connect(axis_, &QComboBox::currentIndexChanged, this, [this] { recompute(false); });
     connect(toolEnd_, &QComboBox::currentIndexChanged, this, [this] { recompute(false); });
+    connect(unit_, &QComboBox::currentIndexChanged, this, [this] {
+        length_->setUnit(unit());
+        recompute(true);
+    });
     connect(length_, &LengthSpinBox::mmChanged, this, [this] {
         if (!loading_) {
             recompute(true);
@@ -79,7 +91,7 @@ HolderImportDialog::HolderImportDialog(cad::Model model, const QString& name, QW
     connect(suggested, &QPushButton::clicked, this, [this] { recompute(false); });
     connect(whole, &QPushButton::clicked, this, [this] {
         const QSignalBlocker block(length_);
-        length_->setValue(outline_.fullLength / (preferredUnit() == LengthUnit::Inch ? 25.4 : 1.0));
+        length_->setMm(outline_.fullLength);
         recompute(true);
     });
     recompute(false);
@@ -98,10 +110,10 @@ void HolderImportDialog::recompute(bool keepLength) {
     }
     if (!keepLength) {
         loading_ = true;
-        length_->setValue(outline_.length / (preferredUnit() == LengthUnit::Inch ? 25.4 : 1.0));
+        length_->setMm(outline_.length);
         loading_ = false;
     }
-    const LengthUnit unit = preferredUnit();
+    const LengthUnit unit = this->unit();
     const char* axisName = outline_.axis == cad::RevolveAxis::X   ? "X"
                            : outline_.axis == cad::RevolveAxis::Y ? "Y"
                                                                   : "Z";
@@ -123,8 +135,13 @@ void HolderImportDialog::recompute(bool keepLength) {
     preview_->setHolder(holder());
 }
 
+LengthUnit HolderImportDialog::unit() const {
+    return unit_->currentIndex() == 1 ? LengthUnit::Inch : LengthUnit::Millimeter;
+}
+
 tooling::Holder HolderImportDialog::holder() const {
     tooling::Holder h;
+    h.unit = unit();
     h.name = name_.toStdString();
     h.comment = "Imported from " + name_.toStdString();
     h.profile = outline_.profile;

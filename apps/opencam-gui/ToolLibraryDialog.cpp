@@ -1440,8 +1440,36 @@ bool ToolLibraryDialog::saveFile(bool askForPath) {
 
 namespace {
 
-double holderFactor() {
-    return unitFactor(preferredUnit());
+/// The unit a holder is shown in: its own, or the preferred unit when there is none.
+LengthUnit holderUnit(const tooling::Holder* h) {
+    return h ? h->unit : preferredUnit();
+}
+
+double holderFactor(const tooling::Holder* h) {
+    return unitFactor(holderUnit(h));
+}
+
+/// An outline value: shown with the unit's decimals, the exact value kept with it so that a
+/// value nobody edited is read back unchanged.
+QTableWidgetItem* outlineItem(double mm, LengthUnit unit) {
+    auto* item = new QTableWidgetItem(formatLength(mm, unit, false));
+    item->setData(Qt::UserRole, mm);
+    return item;
+}
+
+/// An outline cell's value in mm: the kept value while the text is the one shown for it, else
+/// the typed text in `unit` (0 when it is not a number).
+double outlineValue(const QTableWidgetItem* item, LengthUnit unit) {
+    if (!item) {
+        return 0.0;
+    }
+    const QVariant kept = item->data(Qt::UserRole);
+    if (kept.isValid() && item->text() == formatLength(kept.toDouble(), unit, false)) {
+        return kept.toDouble();
+    }
+    bool ok = false;
+    const double value = item->text().toDouble(&ok);
+    return ok ? value * unitFactor(unit) : 0.0;
 }
 
 enum HolderColumn { HName, HKind, HDiameter, HLength, HTools, HCount };
@@ -1527,7 +1555,13 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     holderVendor_ = new QLineEdit;
     holderPartNumber_ = new QLineEdit;
     holderComment_ = new QLineEdit;
+    holderUnit_ = new QComboBox;
+    holderUnit_->setObjectName(QStringLiteral("holderUnit"));
+    holderUnit_->addItem(tr("Millimetres"));
+    holderUnit_->addItem(tr("Inches"));
+    holderUnit_->setToolTip(tr("The unit this holder's dimensions are shown and entered in"));
     form->addRow(tr("Name"), holderName_);
+    form->addRow(tr("Units"), holderUnit_);
     form->addRow(tr("Holds"), holderKind_);
     form->addRow(tr("Vendor"), holderVendor_);
     form->addRow(tr("Part number"), holderPartNumber_);
@@ -1540,6 +1574,8 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     }
     connect(holderKind_, &QComboBox::currentIndexChanged, this,
             &ToolLibraryDialog::commitHolderEditor);
+    connect(holderUnit_, &QComboBox::currentIndexChanged, this,
+            &ToolLibraryDialog::commitHolderEditor);
 
     auto* outlineBox = new QGroupBox(tr("Outline"));
     holderOutline_ = outlineBox;
@@ -1549,6 +1585,7 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     help->setWordWrap(true);
     outlineLayout->addWidget(help);
     holderPoints_ = new QTableWidget(0, 2);
+    holderPoints_->setObjectName(QStringLiteral("holderPoints"));
     holderPoints_->verticalHeader()->hide();
     holderPoints_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     outlineLayout->addWidget(holderPoints_, 1);
@@ -1566,6 +1603,7 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     outlineLayout->addLayout(pointButtons);
     layout->addWidget(outlineBox, 1);
     holderInfo_ = new QLabel;
+    holderInfo_->setObjectName(QStringLiteral("holderInfo"));
     holderInfo_->setWordWrap(true);
     layout->addWidget(holderInfo_);
 
@@ -1576,8 +1614,8 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
         holderPoints_->insertRow(at);
         for (int c = 0; c < 2; ++c) {
             const QTableWidgetItem* from = holderPoints_->item(row, c);
-            holderPoints_->setItem(at, c,
-                                   new QTableWidgetItem(from ? from->text() : QStringLiteral("0")));
+            holderPoints_->setItem(
+                at, c, from ? from->clone() : new QTableWidgetItem(QStringLiteral("0")));
         }
         holderPoints_->setCurrentCell(at, 0);
         commitHolderPoints();
@@ -1631,7 +1669,7 @@ void ToolLibraryDialog::commitStickHolder() {
     if (loadingHolder_ || !h || !h->stick) {
         return;
     }
-    const double f = holderFactor();
+    const double f = holderFactor(h);
     tooling::setTurningStick(
         *h, tooling::TurningStick{stickType_->currentData().toBool(), stickWidth_->value() * f,
                                   stickF_->value() * f, stickLength_->value() * f});
@@ -1762,8 +1800,8 @@ QWidget* ToolLibraryDialog::buildIsoHolderBox() {
 }
 
 void ToolLibraryDialog::loadIsoHolder(const tooling::TurningHolderCode& c) {
-    const LengthUnit unit = preferredUnit();
-    const double f = holderFactor();
+    const LengthUnit unit = holderUnit(currentHolder());
+    const double f = unitFactor(unit);
     isoDesignation_->setText(qs(tooling::designation(c)));
     isoType_->setCurrentIndex(c.boringBar ? 1 : 0);
     auto choose = [](QComboBox* combo, char letter) {
@@ -1805,7 +1843,7 @@ void ToolLibraryDialog::commitIsoHolder() {
         return;
     }
     const tooling::TurningHolderCode& old = *h->iso;
-    const double f = holderFactor();
+    const double f = holderFactor(h);
     auto letter = [](const QComboBox* combo, char fallback) {
         const QString text = combo->currentData().toString();
         return text.isEmpty() ? fallback : text.at(0).toLatin1();
@@ -1921,7 +1959,7 @@ void ToolLibraryDialog::refreshHolderRow() {
         return;
     }
     const QSignalBlocker block(holderTable_);
-    const LengthUnit unit = preferredUnit();
+    const LengthUnit unit = h->unit;
     const auto users = std::count_if(lib_.tools.begin(), lib_.tools.end(),
                                      [&](const auto& t) { return t.holderId == h->id; });
     holderTable_->item(currentHolder_, HName)->setText(qs(h->name));
@@ -2033,7 +2071,7 @@ void ToolLibraryDialog::loadHolderEditor() {
     holderEditor_->setEnabled(h != nullptr);
     loadingHolder_ = true;
     const QSignalBlocker block(holderPoints_);
-    const LengthUnit unit = preferredUnit();
+    const LengthUnit unit = holderUnit(h);
     holderPoints_->setHorizontalHeaderLabels(
         {tr("Radius") + lengthSuffix(unit), tr("Height") + lengthSuffix(unit)});
     if (!h) {
@@ -2055,6 +2093,10 @@ void ToolLibraryDialog::loadHolderEditor() {
         const QSignalBlocker blockKind(holderKind_);
         holderKind_->setCurrentIndex(holderKind_->findData(static_cast<int>(h->kind)));
     }
+    {
+        const QSignalBlocker blockUnit(holderUnit_);
+        holderUnit_->setCurrentIndex(unit == LengthUnit::Inch ? 1 : 0);
+    }
     holderVendor_->setText(qs(h->vendor));
     holderPartNumber_->setText(qs(h->partNumber));
     holderComment_->setText(qs(h->comment));
@@ -2063,9 +2105,10 @@ void ToolLibraryDialog::loadHolderEditor() {
     isoBox_->setVisible(h->iso.has_value());
     stickBox_->setVisible(h->stick.has_value());
     if (h->stick) {
-        const double unitSize = holderFactor();
+        const double unitSize = unitFactor(unit);
         for (QDoubleSpinBox* spin : {stickWidth_, stickF_, stickLength_}) {
             spin->setSuffix(lengthSuffix(unit));
+            spin->setDecimals(lengthDecimals(unit));
         }
         stickType_->setCurrentIndex(h->stick->bar ? 1 : 0);
         stickWidth_->setValue(h->stick->width / unitSize);
@@ -2081,11 +2124,10 @@ void ToolLibraryDialog::loadHolderEditor() {
     }
     const auto& v = h->profile.vertices();
     holderPoints_->setRowCount(static_cast<int>(v.size()));
-    const double f = holderFactor();
     for (int r = 0; r < holderPoints_->rowCount(); ++r) {
         const Vec2& p = v[static_cast<std::size_t>(r)].p;
-        holderPoints_->setItem(r, 0, new QTableWidgetItem(QString::number(p.x() / f, 'g', 7)));
-        holderPoints_->setItem(r, 1, new QTableWidgetItem(QString::number(p.y() / f, 'g', 7)));
+        holderPoints_->setItem(r, 0, outlineItem(p.x(), unit));
+        holderPoints_->setItem(r, 1, outlineItem(p.y(), unit));
     }
     loadingHolder_ = false;
     const auto users = std::count_if(lib_.tools.begin(), lib_.tools.end(),
@@ -2147,6 +2189,12 @@ void ToolLibraryDialog::commitHolderEditor() {
     h->vendor = ss(holderVendor_->text());
     h->partNumber = ss(holderPartNumber_->text());
     h->comment = ss(holderComment_->text());
+    const LengthUnit oldUnit = h->unit;
+    h->unit = holderUnit_->currentIndex() == 1 ? LengthUnit::Inch : LengthUnit::Millimeter;
+    if (h->unit != oldUnit) {
+        // Only the presentation changes: show the stored values in the new unit.
+        loadHolderEditor();
+    }
     refreshHolderRow();
     refreshHolderCombo();
     updateIssues();
@@ -2157,15 +2205,12 @@ void ToolLibraryDialog::commitHolderPoints() {
     if (loadingHolder_ || !h) {
         return;
     }
-    const double f = holderFactor();
+    const LengthUnit unit = h->unit;
     const auto& old = h->profile.vertices();
     std::vector<geom2d::Vertex> v;
     for (int r = 0; r < holderPoints_->rowCount(); ++r) {
         auto number = [&](int c) {
-            const QTableWidgetItem* item = holderPoints_->item(r, c);
-            bool ok = false;
-            const double value = item ? item->text().toDouble(&ok) : 0.0;
-            return ok ? value * f : 0.0;
+            return outlineValue(holderPoints_->item(r, c), unit);
         };
         // Arcs stay on the points that keep their place; edited outlines are straight.
         const double bulge = holderPoints_->rowCount() == static_cast<int>(old.size())
@@ -2182,6 +2227,7 @@ void ToolLibraryDialog::commitHolderPoints() {
 void ToolLibraryDialog::addTurningHolder(bool boringBar) {
     lib_.holders.push_back(tooling::makeTurningHolder(
         *tooling::parseDesignation(boringBar ? "S25T-PCLNR 12" : "PCLNR 2525M 12")));
+    lib_.holders.back().unit = preferredUnit();
     currentHolder_ = static_cast<int>(lib_.holders.size()) - 1;
     rebuildHolderTable();
     lists_->setCurrentIndex(1);
@@ -2191,6 +2237,7 @@ void ToolLibraryDialog::addTurningHolder(bool boringBar) {
 void ToolLibraryDialog::addTurningStick(bool bar) {
     lib_.holders.push_back(tooling::makeTurningStick(
         bar ? tooling::TurningStick{true, 16.0, 11.0, 150.0} : tooling::TurningStick{}));
+    lib_.holders.back().unit = preferredUnit();
     currentHolder_ = static_cast<int>(lib_.holders.size()) - 1;
     rebuildHolderTable();
     lists_->setCurrentIndex(1);
@@ -2199,6 +2246,7 @@ void ToolLibraryDialog::addTurningStick(bool bar) {
 
 void ToolLibraryDialog::addHolder() {
     lib_.holders.push_back(tooling::makeHolder(ss(tr("New holder")), {}));
+    lib_.holders.back().unit = preferredUnit();
     currentHolder_ = static_cast<int>(lib_.holders.size()) - 1;
     rebuildHolderTable();
     lists_->setCurrentIndex(1);
@@ -2287,7 +2335,7 @@ void ToolLibraryDialog::holderFromDimensions() {
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Holder dimensions"));
     auto* form = new QFormLayout(&dialog);
-    const LengthUnit unit = preferredUnit();
+    const LengthUnit unit = h->unit;
     tooling::HolderDimensions d;
     struct Field {
         QString label;
