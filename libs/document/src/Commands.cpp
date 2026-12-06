@@ -44,7 +44,7 @@ Arg arg(std::string name, ArgType type, bool required, std::string help,
 
 const std::vector<std::string> kFaceKinds{"plane", "cylinder", "cone", "sphere", "surface"};
 const std::vector<std::string> kEdgeKinds{"line", "circle", "curve"};
-const std::vector<std::string> kSides{"default", "inside", "outside"};
+const std::vector<std::string> kSides{"default", "inside", "outside", "left", "right"};
 
 void addEdit(std::vector<Entry>& r, std::string name, std::string label, std::string help,
              std::vector<Arg> args, EditFn fn, std::vector<std::string> oneOf = {}) {
@@ -118,7 +118,9 @@ std::vector<Arg> geometryArgs() {
         arg("loop_face", ArgType::String, false,
             "With loop_of: take the loop of this face (a face id) that has the edge instead."),
         arg("side", ArgType::String, false,
-            "Which side of the selected geometry the tool cuts (contours).", kSides),
+            "Which side of the selected geometry the tool cuts (contours): inside or outside a "
+            "closed one, left or right of an open one (DL-0109).",
+            kSides),
     };
 }
 
@@ -183,7 +185,7 @@ void addEdits(std::vector<Entry>& r) {
             "How far toolpaths keep from fixtures [mm]."),
         arg("stock", ArgType::Object, false,
             "The stock, merged into the setup's (the project file's stock object, schemas/"
-            "project.v2.schema.json): e.g. {\"shape\": \"box\", \"size\": \"offset_from_part\", "
+            "project.v3.schema.json): e.g. {\"shape\": \"box\", \"size\": \"offset_from_part\", "
             "\"offset_side\": 2, \"offset_top\": 1}."),
         arg("fields", ArgType::Object, false,
             "Any other fields of the setup as the project file has them (wcs, orientation, "

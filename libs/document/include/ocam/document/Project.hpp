@@ -157,9 +157,13 @@ struct Stock {
 
 /// The side of a selected outline a contour or chamfer runs on.
 enum class GeometrySide {
-    Default, ///< The operation's side.
-    Outside,
-    Inside,
+    Default, ///< The side it opens to (away from the part), else the operation's.
+    Outside, ///< A closed outline: outside it.
+    Inside,  ///< A closed outline: inside it.
+    /// An open contour: on its left or right, looking along it from its end with the lower X
+    /// (then Y).
+    Left,
+    Right,
 };
 
 /// Reference to a face or edge of a model, robust to re-import (see cad/SubShape.hpp).
@@ -168,9 +172,17 @@ struct ShapeRef {
     cad::SubShapeType type = cad::SubShapeType::Face;
     int index = 0; ///< 1-based hint.
     cad::ShapeSignature signature;
-    /// Contours and chamfers: the side of this face's outline, or of the closed loop this edge
-    /// belongs to (all edges of a loop carry the same side).
+    /// Contours and chamfers: the side of this face's outline, or of the contour this edge
+    /// belongs to (all edges of a contour carry the same side).
     GeometrySide side = GeometrySide::Default;
+    /// The contour this edge belongs to in an operation's geometry (1, 2, ...): the edges with
+    /// the same number make one contour, open or closed, in the order they were picked (DL-0109).
+    /// 0: none of its own (a face, or an edge of a file before version 3, whose edges make closed
+    /// loops with the others).
+    int contour = 0;
+    /// An open contour (all its edges carry it): run from its other end, the other way from the
+    /// one the operation's cut direction gives.
+    bool reverse = false;
 
     bool operator==(const ShapeRef&) const = default;
     /// The same face, edge or vertex (whatever its side).

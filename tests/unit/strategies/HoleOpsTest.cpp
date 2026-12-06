@@ -61,6 +61,43 @@ TEST_CASE("chamfer runs the edge offset at the chamfer depth", "[strategies][cha
     }
 }
 
+TEST_CASE("chamfer along an open contour (DL-0109)", "[strategies][chamfer][open]") {
+    Harness h(tooling::makeChamferMill(1, 12.0, 0.0, degToRad(90.0), 60.0));
+    // One edge, the part on its left: the chamfer on its right.
+    const OpenContour edge{geom2d::Polyline::fromPoints({{0, 0}, {40, 0}}, false), false, false};
+    ChamferParams p;
+    p.width = 1.0;
+    p.tipOffset = 0.5;
+    const auto tp = chamferOpen(edge, 0.0, p, h.context());
+    CHECK(tp.strategy == "chamfer2d");
+    CHECK(tp.warnings.empty());
+    const auto paths = cutPassesAt(tp, -1.5);
+    REQUIRE(paths.size() == 1);
+    double minX = 1e9;
+    double maxX = -1e9;
+    for (const Vec2& q : paths.front()) {
+        CHECK_THAT(q.y(), WithinAbs(-0.5, 1e-3)); // the cone's centre offset from the edge
+        minX = std::min(minX, q.x());
+        maxX = std::max(maxX, q.x());
+    }
+    CHECK_THAT(minX, WithinAbs(0.0, 1e-3));
+    CHECK_THAT(maxX, WithinAbs(40.0, 1e-3));
+    for (const Vec3& q : feedPoints(tp)) {
+        CHECK(q.z() >= -1.5 - 1e-9);
+    }
+    std::size_t leadsIn = 0;
+    std::size_t leadsOut = 0;
+    for (const auto& m : tp.moves) {
+        leadsIn += m.feedClass == FeedClass::LeadIn ? 1 : 0;
+        leadsOut += m.feedClass == FeedClass::LeadOut ? 1 : 0;
+        if (m.feedClass == FeedClass::LeadIn || m.feedClass == FeedClass::LeadOut) {
+            CHECK(m.end.y() <= -0.5 + 1e-3); // off the part's side
+        }
+    }
+    CHECK(leadsIn > 0);
+    CHECK(leadsOut > 0);
+}
+
 TEST_CASE("tapping uses a synchronized tap cycle", "[strategies][tap]") {
     auto t = tooling::makeDefaultTool(tooling::ToolType::Tap, 1, 10.0);
     t.mill.threadPitch = 1.5;

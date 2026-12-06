@@ -672,6 +672,25 @@ add_test(NAME gui.trace_pick_open_chain
             --screenshot-window ${PROJECT_BINARY_DIR}/trace_pick_open_chain.png)
 set_tests_properties(gui.trace_pick_open_chain PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "trace edges: 2, chains: 1, open: 1")
+# The pick bar's Open contour on a 2D contour: the block's front top edge, its back top edge
+# (refused: it does not join) and its right top edge make one open contour; Single edge then adds
+# the back edge on its own (#112).
+add_test(NAME gui.open_contour_pick
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --open-contour-test 50,0,30/50,60,30/100,30,30
+            --screenshot-window ${PROJECT_BINARY_DIR}/open_contour_pick.png)
+set_tests_properties(gui.open_contour_pick PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "open contour pick: ok")
+# Select adds what is selected in the view to the operation's geometry once and deselects it;
+# each later click adds or removes one edge and leaves nothing selected (#112).
+add_test(NAME gui.select_adds_then_deselects
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --select-adds-test 50,0,30/100,30,30
+            --screenshot-window ${PROJECT_BINARY_DIR}/select_adds_then_deselects.png)
+set_tests_properties(gui.select_adds_then_deselects PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "select adds then deselects: ok")
 # Picking one hole with "Select all holes of the same size" selects the six Ø6 holes drillable
 # from the top, on both levels; with "Only on the same Z level" the three on the picked hole's
 # level. Each is a row of the Geometry list, removed on its own (#19).

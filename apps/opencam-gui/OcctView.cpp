@@ -352,6 +352,16 @@ void OcctView::selectShapes(const std::vector<PickedShape>& shapes) {
     requestRedraw();
 }
 
+void OcctView::markShapes(const std::vector<PickedShape>& shapes) {
+    ensureViewer();
+    std::vector<view::MarkedShape> marks;
+    for (const PickedShape& s : shapes) {
+        marks.push_back({s.model, s.type, s.index});
+    }
+    scene_->setMarkedShapes(marks);
+    requestRedraw();
+}
+
 void OcctView::setOutlineHover(OutlineFn outline) {
     outlineHover_ = std::move(outline);
     clearOutlineHover();
@@ -495,11 +505,6 @@ void OcctView::applyViewColors() {
     if (view_) {
         view::styleView(view_, colors_.sceneColors());
     }
-}
-
-void OcctView::setToggleSelection(bool on) {
-    ChangeMouseSelectionSchemes().Bind(Aspect_VKeyMouse_LeftButton,
-                                       on ? AIS_SelectionScheme_XOR : AIS_SelectionScheme_Replace);
 }
 
 std::vector<std::pair<Uuid, int>> OcctView::selectedFaces() const {

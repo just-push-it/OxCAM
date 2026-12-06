@@ -234,6 +234,14 @@ TEST_CASE("project JSON round-trip is exact and deterministic", "[document][io]"
     op.geometry = {ShapeRef{p.models.front().id, cad::SubShapeType::Edge, 4, {}},
                    ShapeRef{p.models.front().id, cad::SubShapeType::Face, 2, {}}};
     op.geometry.front().side = GeometrySide::Inside;
+    // An open contour of two edges (DL-0109), on its right, reversed.
+    for (const int index : {5, 6}) {
+        ShapeRef edge{p.models.front().id, cad::SubShapeType::Edge, index, {}};
+        edge.contour = 1;
+        edge.side = GeometrySide::Right;
+        edge.reverse = true;
+        op.geometry.push_back(edge);
+    }
     // The embedded tools keep their links and insert part numbers.
     REQUIRE_FALSE(p.tools.tools.empty());
     p.tools.tools.front().productUrl = "https://example.com/tools/em-6";
@@ -244,6 +252,11 @@ TEST_CASE("project JSON round-trip is exact and deterministic", "[document][io]"
     const Json& written = doc.at("setups").at(0).at("operations").at(0).at("geometry");
     CHECK(written.at(0).at("side") == "inside");
     CHECK_FALSE(written.at(1).contains("side"));
+    CHECK_FALSE(written.at(0).contains("contour")); // written only when set
+    CHECK_FALSE(written.at(0).contains("reverse"));
+    CHECK(written.at(2).at("side") == "right");
+    CHECK(written.at(2).at("contour") == 1);
+    CHECK(written.at(2).at("reverse") == true);
     const Project back = projectFromJson(doc);
     CHECK(back == p);
     CHECK(dumpJson(toJson(back)) == dumpJson(doc));
@@ -750,7 +763,7 @@ TEST_CASE("stock from a model: resolution, validation and round-trip", "[documen
     CHECK(back.setups[0].stock == st);
     REQUIRE(back.findModel(casting.id));
     CHECK(back.findModel(casting.id)->placement == casting.placement);
-    CHECK(j.at("version") == 2);
+    CHECK(j.at("version") == kProjectVersion);
 }
 
 TEST_CASE("stock shapes and sizes", "[document][stock]") {
@@ -1276,7 +1289,7 @@ TEST_CASE("stock shapes and sizes round-trip; earlier kinds open as the same sto
         CHECK(written.at("position").at(1) == Json{{"side", "centre"}, {"offset", 1.0}});
         // Version 2: older builds refuse it rather than centre the stock; 'shift' is gone.
         Json v2 = toJson(q);
-        CHECK(v2.at("version") == 2);
+        CHECK(v2.at("version") >= 2);
         v2.at("setups").at(0).at("stock")["shift"] = {5, 1, -2};
         CHECK_THROWS_AS(projectFromJson(v2), Error);
     }
