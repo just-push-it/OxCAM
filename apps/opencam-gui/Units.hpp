@@ -48,12 +48,16 @@ public:
     double mm() const { return value() * factor_; }
     /// Shows `mm` (emits mmChanged unless signals are blocked).
     void setMm(double mm) { setValue(mm / factor_); }
+    /// Shows the same length in `unit` (no signal: the length does not change).
+    void setUnit(LengthUnit unit);
 
 signals:
     void mmChanged(double mm);
 
 private:
     double factor_ = 1.0;
+    double minMm_ = 0.0;
+    double maxMm_ = 0.0;
 };
 
 } // namespace ocam::gui

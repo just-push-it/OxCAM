@@ -58,6 +58,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Holders in the Tool Library have a unit of their own, **mm or inch** (#124), like tools: a
+  **Units** choice under the holder's name. The outline table (with the unit's usual decimals),
+  the summary under it, the list's Ø and Length columns, **From dimensions...** and the ISO and
+  plain turning holders' fields show and take it, and **Import STEP...** has the choice too.
+  Changing it converts what is shown; the holder stays the same. A new holder takes the preferred
+  unit; holders in existing libraries and projects open in mm (tool library files are version 3)
 - The Machine Library shows each machine in **mm or inch** (#110): a new **Units** choice, and
   every length and rate in the machine editor (travels, rates, pivots, part offsets, the spindle
   gauge point, the mesh tolerance, the turret and lathe sizes, the Motion Preview sliders) is

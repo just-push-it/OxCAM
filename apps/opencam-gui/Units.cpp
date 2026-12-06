@@ -4,6 +4,7 @@
 #include "Units.hpp"
 
 #include <QSettings>
+#include <QSignalBlocker>
 #include <cmath>
 
 namespace ocam::gui {
@@ -89,7 +90,7 @@ QString surfaceSpeedSuffix(LengthUnit unit) {
 
 LengthSpinBox::LengthSpinBox(double mm, LengthUnit unit, double minMm, double maxMm,
                              QWidget* parent)
-    : QDoubleSpinBox(parent), factor_(factor(unit)) {
+    : QDoubleSpinBox(parent), factor_(factor(unit)), minMm_(minMm), maxMm_(maxMm) {
     setDecimals(lengthDecimals(unit) + 1);
     setRange(minMm / factor_, maxMm / factor_);
     setSingleStep(unit == LengthUnit::Inch ? 0.01 : 0.1);
@@ -98,6 +99,17 @@ LengthSpinBox::LengthSpinBox(double mm, LengthUnit unit, double minMm, double ma
     setValue(mm / factor_);
     connect(this, &QDoubleSpinBox::valueChanged, this,
             [this](double v) { emit mmChanged(v * factor_); });
+}
+
+void LengthSpinBox::setUnit(LengthUnit unit) {
+    const double length = mm();
+    const QSignalBlocker block(this);
+    factor_ = factor(unit);
+    setDecimals(lengthDecimals(unit) + 1);
+    setRange(minMm_ / factor_, maxMm_ / factor_);
+    setSingleStep(unit == LengthUnit::Inch ? 0.01 : 0.1);
+    setSuffix(lengthSuffix(unit));
+    setValue(length / factor_);
 }
 
 } // namespace ocam::gui
