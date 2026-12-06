@@ -229,7 +229,7 @@ void addWorkOffsetRows(QFormLayout* form, const document::Project& project,
     if (setupsChoice) {
         const auto own = post::workOffsetCode(manifest, setup.workOffset);
         range->addItem(
-            QObject::tr("The setup's (%1)").arg(qs(own.value_or(std::to_string(setup.workOffset)))),
+            QObject::tr("Setup (%1)").arg(qs(own.value_or(std::to_string(setup.workOffset)))),
             kSetups);
     }
     for (std::size_t i = 0; i < ranges.size(); ++i) {

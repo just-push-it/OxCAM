@@ -181,8 +181,13 @@ struct ShapeRef {
     /// loops with the others).
     int contour = 0;
     /// An open contour (all its edges carry it): run from its other end, the other way from the
-    /// one the operation's cut direction gives.
+    /// one the operation's cut direction gives. Kept from files that set it; the side and the cut
+    /// direction decide where a contour starts now (#117).
     bool reverse = false;
+    /// An open contour (all its edges carry them): how far the cut runs on past the end it starts
+    /// from and the end it stops at, along the contour's tangent there [mm] (#117).
+    double extendStart = 0.0;
+    double extendEnd = 0.0;
 
     bool operator==(const ShapeRef&) const = default;
     /// The same face, edge or vertex (whatever its side).

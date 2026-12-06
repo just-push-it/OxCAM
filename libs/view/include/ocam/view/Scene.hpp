@@ -147,6 +147,17 @@ struct MarkedShape {
     bool operator==(const MarkedShape&) const = default;
 };
 
+/// How a contour of the operation shown is cut (#117): the tool centre's path beside it on its
+/// side, as it runs, drawn in the geometry colour with the cutter at its start and an arrow the
+/// way it goes.
+struct ContourRunMark {
+    std::vector<Vec3> path; ///< Project frame; it starts at the first point.
+    bool closed = false;
+    double toolRadius = 0.0;   ///< 0: no cutter drawn.
+    Vec3 axis = Vec3::UnitZ(); ///< The tool axis, project frame.
+    bool operator==(const ContourRunMark&) const = default;
+};
+
 /// A viewer with the scene's lights: an ambient light plus a key light from the viewer's upper
 /// left.
 occ::handle<V3d_Viewer> makeViewer(const occ::handle<Graphic3d_GraphicDriver>& driver);
@@ -201,6 +212,13 @@ public:
     void setMarkedShapes(const std::vector<MarkedShape>& shapes);
     /// How many faces and edges setMarkedShapes draws now.
     std::size_t markedShapesShown() const;
+    /// Draws how these contours are cut (each path, the cutter at its start, an arrow the way it
+    /// goes); none removes them. Hidden while simulating.
+    void setContourRuns(const std::vector<ContourRunMark>& runs);
+    /// How many contour runs setContourRuns draws now.
+    std::size_t contourRunsShown() const;
+    /// The runs setContourRuns was given last.
+    const std::vector<ContourRunMark>& contourRuns() const noexcept { return runs_; }
 
     /// A model as shown.
     struct ShownModel {
@@ -308,6 +326,9 @@ private:
     bool marksHidden_ = false; ///< Hidden while simulating.
     /// Per model: its marked faces and edges, and how many.
     std::map<Uuid, std::pair<occ::handle<AIS_Shape>, std::size_t>> markPrs_;
+    std::vector<ContourRunMark> runs_;
+    occ::handle<AIS_InteractiveObject> runPrs_; ///< All of runs_, as lines.
+    std::size_t runsShown_ = 0;
 };
 
 } // namespace ocam::view

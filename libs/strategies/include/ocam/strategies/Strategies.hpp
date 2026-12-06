@@ -141,24 +141,50 @@ struct ContourParams {
 };
 
 /// Profiles the boundary of `shape` (outside: around it; inside: within it, including islands).
+/// With its top at or below its floor it cuts one level at the floor.
 toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bottomZ,
                            const ContourParams& params, const Context& ctx);
+
+/// What `contour` cuts along `shape`, to show it: each loop of the final pass (the tool centre at
+/// `toolRadius` from the wall, with the stock to leave) as it runs, from where it starts.
+std::vector<geom2d::Polyline> contourPreview(const geom2d::Regions& shape,
+                                             const ContourParams& params, double toolRadius,
+                                             double chordTolerance);
 
 /// A contour that does not close (a line, or a run of edges), flattened onto XY (DL-0109).
 struct OpenContour {
     geom2d::Polyline path; ///< Open.
     bool left = true;      ///< The tool runs on its left, looking along `path`; else on its right.
-    /// Run it from its other end: the other way from the one the cut direction gives.
+    /// Run it from its other end: the other way from the one the cut direction gives. Kept from
+    /// files that set it; nothing sets it now.
     bool reverse = false;
+    /// How far it runs on past the end it starts from and the end it stops at, along its tangent
+    /// there [mm].
+    double extendStart = 0.0;
+    double extendEnd = 0.0;
 };
+
+/// Whether the tool runs along `open.path` from its first point (else from its last): climb
+/// milling has the material on the right of travel.
+bool runsForward(const OpenContour& open, CutDirection direction);
+
+/// `open.path` (same orientation) run on past its ends by its extensions: extendStart where the
+/// tool starts (runsForward), extendEnd where it stops.
+geom2d::Polyline extendedPath(const OpenContour& open, CutDirection direction);
 
 /// Profiles beside an open contour on its side, from `topZ` down to `bottomZ`: each pass runs from
 /// one end to the other, on at its start and off at its end by the leads, from and back to the
-/// clearance height. Stock to leave, passes, levels, leads, direction and compensation are as
-/// `contour`'s (`side` is the open contour's own); holding tabs hold closed outlines only and are
-/// left out (with a warning while on).
+/// clearance height, past its ends by its extensions. Stock to leave, passes, levels, leads,
+/// direction and compensation are as `contour`'s (`side` is the open contour's own); holding tabs
+/// hold closed outlines only and are left out (with a warning while on). With its top at or below
+/// its floor it cuts one level at the floor.
 toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bottomZ,
                                const ContourParams& params, const Context& ctx);
+
+/// What `openContour` cuts, to show it: its final pass (as contourPreview) as it runs.
+std::vector<geom2d::Polyline> openContourPreview(const OpenContour& open,
+                                                 const ContourParams& params, double toolRadius,
+                                                 double chordTolerance);
 
 // -- Drilling -------------------------------------------------------------------------------
 

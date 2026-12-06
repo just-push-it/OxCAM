@@ -22,6 +22,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   change. Check those operations' heights
 - Flat area finishing on selected faces enters from the side only within the tool's reach of
   them
+- A 2D contour whose top is at or below its bottom cuts one level at the bottom instead of
+  nothing ("nothing to cut: the contour top is at or below its floor"): for example an operation
+  turned over (Tilt 180°) with Top at **Top of part** and Bottom at an edge on the part's bottom
+  as clamped now cuts along that edge (#117)
 
 ### Fixes
 
@@ -64,14 +68,26 @@ the GitHub release takes its notes from it, so every release needs its section b
   view on rows of their own
 - 2D contours, chamfers and rotary contours cut along **open contours**: a run of edges that
   does not close, kept together as one contour in the operation's geometry. The tool runs
-  left or right of it (the side away from the part unless flipped), from either end, with the
-  operation's leads at both ends. A machining boundary still takes closed contours and faces
+  left or right of it (the side away from the part unless the other is chosen), with the
+  operation's leads at both ends, and on past its ends by its **Extend start** and **Extend end**
+  (#117). A machining boundary still takes closed contours and faces
   only and says so when given an open one. Projects are saved as version 3; older projects
   open with each closed loop or face as one contour, as before
-- While picking an operation's geometry, a **pick bar** says what a click takes: Closed contour,
-  Open contour (edges clicked one after another, each joining the last; Enter or Finish ends it),
-  Single edge or Face, as the operation accepts. Each open contour is one row of the list, with
-  Flip and Reverse
+- While picking a 2D contour's or chamfer's geometry, **Contour mode** says what a click takes:
+  **Closed** (an edge's whole outline, or a face's outline and holes; a Shift-click takes one
+  edge as an open contour of its own, and so does a click on an edge that closes no outline) or
+  **Open** (edges clicked one after another, each joining the last; Enter, a double-click or
+  Finish ends it, so one edge and a double-click is an open contour of that edge). A machining
+  boundary has no modes: a click takes an outline or a face (#117)
+- Each contour of a 2D contour or chamfer is one row of its Geometry list: its name and a
+  settings button (or double-click the row). The settings hold **Reverse side** (a contour runs
+  on the side away from the part unless it is ticked) and, for an open contour, **Extend start**
+  and **Extend end** in the project's unit. While the operation is selected the 3D view draws
+  each contour's cut: the tool's path
+  beside it on its side, the cutter where it starts and an arrow the way it goes; choosing the
+  other side moves it at once. Where a contour starts follows from its side and the Cutting tab's
+  climb or conventional; there is no Reverse (an older project's shows as **Other end** until
+  cleared) (#117)
 - 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
   tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
   a sketch, the part's silhouette or the part's bounding box, machined inside or outside, with
@@ -114,6 +130,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 - Every height's list offers **Picked face / edge…**, last: choosing it measures the height from
   the selected face or edge, or waits for one to be picked in the view, as the **Pick** button
   does. Esc puts the list back as it was (#89)
+- The warnings of a toolpath cut short to keep clear of the workholding or fixtures are short:
+  **Toolpath trimmed to avoid workholding** (or **fixtures**), **Rapids raised over
+  workholding** and **N holes skipped: workholding in the way** (was e.g. "kept 1 mm clear of the
+  workholding: 1 stretch of cutting (109.5 mm) left out"), in the properties, `oxcam-cli
+  generate` and MCP (#119)
+- An operation's **Work offset** choice on the Orientation tab reads **Setup (G55)** (was "The
+  setup's (G55)"), in line with **Setup WCS** (#117)
 
 ## 0.3.0
 

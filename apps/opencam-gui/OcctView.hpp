@@ -95,6 +95,8 @@ public:
     /// Draws these faces and edges in the geometry colour, apart from the selection: what the
     /// operation shown holds.
     void markShapes(const std::vector<PickedShape>& shapes);
+    /// Draws how the contours of the operation shown are cut (#117); none removes them.
+    void setContourRuns(const std::vector<view::ContourRunMark>& runs);
     /// The view as it shows now, drawn again offscreen at its size (an AI agent's screenshot).
     /// Null when OpenGL cannot draw it.
     QImage picture();
@@ -106,6 +108,8 @@ public:
     void setOutlineHover(OutlineFn outline);
     /// Shift was held for the last click in the view.
     bool lastClickWithShift() const noexcept { return lastClickShift_; }
+    /// The last click was the second of a double-click.
+    bool lastClickWasDouble() const noexcept { return lastClickDouble_; }
     /// Transparency of the simulated stock (0 = opaque). While it is see-through, the part
     /// shows in its "under transparent stock" colour.
     void setStockTransparency(double transparency);
@@ -170,6 +174,7 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
 
@@ -203,6 +208,8 @@ private:
     void applyViewColors();
     std::optional<Vec3> lastPick_;
     bool lastClickShift_ = false;
+    bool doubleClick_ = false; ///< The button went down for a double-click.
+    bool lastClickDouble_ = false;
     OutlineFn outlineHover_;
     std::pair<Uuid, int> hoverKey_{Uuid(), 0};
     std::vector<occ::handle<SelectMgr_EntityOwner>> hoverOwners_;
