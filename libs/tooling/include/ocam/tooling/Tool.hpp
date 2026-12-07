@@ -318,8 +318,9 @@ struct TurningStick {
 };
 
 /// Tool holder as a revolved outline in the (radius, height) half-plane. Height 0 is the face
-/// that the tool protrudes from; heights increase towards the spindle, and the top of the outline
-/// is the gauge line (the spindle face): the taper inside the spindle is not part of it.
+/// that the tool protrudes from; heights increase towards the spindle. The gauge line (where the
+/// holder seats against the spindle face) is the top of the outline, or `gaugeLine` when the
+/// outline goes on into the spindle (a modelled taper).
 struct Holder {
     Uuid id = Uuid::generate();
     HolderKind kind = HolderKind::Milling;
@@ -334,12 +335,21 @@ struct Holder {
     std::optional<TurningStick> stick;
     /// Unit the holder is described in (display and entry only; values are stored in mm).
     LengthUnit unit = LengthUnit::Millimeter;
+    /// Height of the gauge line above the tool face [mm], when the outline goes on above it into
+    /// the spindle (a modelled taper). Unset: the top of the outline.
+    std::optional<double> gaugeLine;
 
     std::vector<std::string> validate() const;
     /// Largest radius of the outline (0 when empty).
     double maxRadius() const;
-    /// Height of the outline: from the tool face to the gauge line (0 when empty).
+    /// Height of the whole outline, a taper above the gauge line included (0 when empty).
     double length() const;
+    /// From the tool face to the gauge line: gaugeLine, or the top of the outline.
+    double gaugeHeight() const;
+    /// The outline up to the gauge line, back to the axis there: the part of the holder outside
+    /// the spindle, which collision checks and the simulation use. Points along the outline, its
+    /// arcs within `tolerance` [mm].
+    std::vector<Vec2> outsideSpindle(double tolerance) const;
     bool operator==(const Holder&) const = default;
 };
 
@@ -359,9 +369,9 @@ bool pitchInRange(const Tool& tool, double pitch) noexcept;
 /// Length of a rotating tool out of its holder: the stickout, or the overall length when the
 /// stickout is 0.
 double visibleLength(const Tool& tool) noexcept;
-/// From the spindle gauge line to the tool tip: the visible length plus the holder's height
-/// (from its tool face to its gauge line). The machine's tool length (G43), the simulation's
-/// tool assembly and the post's tool table all use it.
+/// From the spindle gauge line to the tool tip: the visible length plus the holder's
+/// gaugeHeight() (from its tool face to its gauge line). The machine's tool length (G43), the
+/// simulation's tool assembly and the post's tool table all use it.
 double gaugeLength(const Tool& tool, const Holder* holder) noexcept;
 /// Length of a Drill's or SpotDrill's point, from its tip to its full diameter:
 /// radius / tan(point angle / 2). 0 for a flat bottom (180 degrees), for no point angle and for

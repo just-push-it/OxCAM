@@ -81,6 +81,15 @@ TEST_CASE("holder outline of a stepped solid", "[cad][holder]") {
     CHECK_THAT(cut.length, WithinAbs(30.0, 1e-9));
     CHECK_THAT(cut.profile.vertices().back().p.y(), WithinAbs(30.0, 1e-9));
 
+    // The same gauge line, the outline above it kept.
+    options.keepAbove = true;
+    const cad::HolderOutline kept = cad::holderOutline(model, options);
+    CHECK_THAT(kept.length, WithinAbs(30.0, 1e-9));
+    CHECK_THAT(kept.profile.vertices().back().p.y(), WithinAbs(kept.fullLength, 1e-9));
+    CHECK(kept.profile.vertices().back().p.x() == 0.0);
+    CHECK(radiusAt(kept.profile, 40.0) > 0.0);
+    options.keepAbove = false;
+
     // Turned about X the model is not round.
     options.axis = cad::RevolveAxis::X;
     options.length = 0.0;

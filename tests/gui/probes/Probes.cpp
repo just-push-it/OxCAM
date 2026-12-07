@@ -18,6 +18,7 @@
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
 #include "ToolLibraryDialog.hpp"
+#include "ToolProfileView.hpp"
 #include "TurretPreview.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
@@ -1357,6 +1358,32 @@ SimulationPanelProbe::Between SimulationPanelProbe::showBetween(double seconds) 
 
 void ToolLibraryDialogProbe::showHolderTab() {
     d_.lists_->setCurrentIndex(1);
+}
+
+ToolProfileView& ToolLibraryDialogProbe::preview() {
+    return *d_.preview_;
+}
+
+std::vector<int> ToolProfileViewProbe::highlighted() const {
+    return v_.highlighted_;
+}
+
+double ToolProfileViewProbe::gauge() const {
+    return v_.gauge_;
+}
+
+QImage ToolProfileViewProbe::render() const {
+    return v_.grab().toImage();
+}
+
+QPoint ToolProfileViewProbe::widgetPoint(const Vec2& point) const {
+    return v_.toWidget_.map(QPointF(point.x(), point.y() + v_.holderBase_)).toPoint();
+}
+
+void ToolProfileViewProbe::click(const QPoint& at) {
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(at), v_.mapToGlobal(QPointF(at)),
+                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&v_, &press);
 }
 
 bool ToolLibraryDialogProbe::selectToolNumber(int number) {

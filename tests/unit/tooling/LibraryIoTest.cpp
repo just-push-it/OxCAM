@@ -488,6 +488,46 @@ TEST_CASE("a holder's unit in tool library files", "[tooling][library][holder_un
     CHECK(loadError(badUnit) == ErrorCode::Parse);
 }
 
+TEST_CASE("a holder's gauge line in tool library files", "[tooling][library][gauge_line]") {
+    ToolLibrary lib = sampleLibrary();
+    Holder tapered = makeHolder("Tapered", {});
+    std::vector<geom2d::Vertex> v = tapered.profile.vertices();
+    v.back().p = {20.0, v.back().p.y()};
+    v.push_back({{12.0, 110.0}, 0.0});
+    v.push_back({{0.0, 110.0}, 0.0});
+    tapered.profile = geom2d::Polyline(std::move(v), false);
+    tapered.gaugeLine = 76.0;
+    REQUIRE(tapered.validate().empty());
+    lib.holders.push_back(tapered);
+
+    const Json doc = toJson(lib);
+    CHECK(doc.at("version") == kToolLibraryVersion);
+    CHECK_FALSE(doc.at("holders").at(0).contains("gauge_line")); // none: as before
+    CHECK(doc.at("holders").back().at("gauge_line") == 76.0);
+    const ToolLibrary back = toolLibraryFromJson(doc);
+    CHECK(back == lib);
+    CHECK_FALSE(back.holders[0].gaugeLine);
+    CHECK(back.holders.back().gaugeLine == 76.0);
+    // Inch files: in the file's unit.
+    const Json inch = toJson(lib, LengthUnit::Inch);
+    CHECK_THAT(inch.at("holders").back().at("gauge_line").get<double>(),
+               WithinAbs(76.0 / 25.4, 1e-12));
+    CHECK_THAT(*toolLibraryFromJson(inch).holders.back().gaugeLine, WithinAbs(76.0, 1e-9));
+
+    // Version 4 files have no gauge lines: the top of the outline, unchanged.
+    const ToolLibrary sample = sampleLibrary();
+    Json v4 = toJson(sample);
+    v4["version"] = 4;
+    const ToolLibrary old = toolLibraryFromJson(v4);
+    CHECK(old == sample);
+    CHECK_FALSE(old.holders[0].gaugeLine);
+    CHECK(toJson(old).at("version") == kToolLibraryVersion);
+
+    Json bad = doc;
+    bad["holders"].back()["gauge_line"] = "high";
+    CHECK(loadError(bad) == ErrorCode::Parse);
+}
+
 TEST_CASE("tool list filters", "[tooling][library]") {
     const ToolLibrary lib = sampleLibrary();
     auto shown = [&](const ToolFilter& f) {

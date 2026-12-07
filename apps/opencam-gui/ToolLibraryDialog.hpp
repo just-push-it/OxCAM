@@ -249,6 +249,11 @@ private:
     void loadHolderEditor();
     void commitHolderEditor();
     void commitHolderPoints();
+    /// Sets the current holder's gauge line at `mm` above its tool face; unset at the top of its
+    /// outline.
+    void setHolderGauge(std::optional<double> mm);
+    /// Highlights the outline rows selected in the table in the preview.
+    void highlightOutlineRows();
     void duplicateHolder();
     void deleteHolders();
     void holderFromDimensions();
@@ -331,6 +336,9 @@ private:
     QLineEdit* holderPartNumber_ = nullptr;
     QLineEdit* holderComment_ = nullptr;
     QTableWidget* holderPoints_ = nullptr;
+    LengthSpinBox* holderGauge_ = nullptr;
+    QPushButton* holderGaugeAtPoint_ = nullptr;
+    QWidget* holderGaugeRow_ = nullptr;
     QLabel* holderInfo_ = nullptr;
     QFormLayout* holderForm_ = nullptr;
     std::vector<FormSection> holderForms_; ///< The holder editor's sections with a form.

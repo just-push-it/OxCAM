@@ -454,6 +454,17 @@ std::vector<std::string> Holder::validate() const {
     if (length() <= 0.0 || maxRadius() <= 0.0) {
         issues.emplace_back("holder profile needs a positive length and radius");
     }
+    if (gaugeLine) {
+        double lo = v.front().p.y();
+        double hi = lo;
+        for (const auto& p : v) {
+            lo = std::min(lo, p.p.y());
+            hi = std::max(hi, p.p.y());
+        }
+        if (!std::isfinite(*gaugeLine) || *gaugeLine <= lo || *gaugeLine > hi) {
+            issues.emplace_back("the gauge line must be within the outline's height");
+        }
+    }
     if (iso) {
         for (std::string& issue : tooling::validate(*iso)) {
             issues.push_back(std::move(issue));
@@ -465,19 +476,6 @@ std::vector<std::string> Holder::validate() const {
 bool holds(const Holder& holder, ToolType type) noexcept {
     return holder.kind == holderKindFor(type) && (!holder.iso || type == ToolType::TurningInsert);
 }
-
-namespace {
-
-/// Height of the holder's gauge line above its tool face (height 0).
-double holderTop(const Holder& holder) noexcept {
-    double top = 0.0;
-    for (const auto& v : holder.profile.vertices()) {
-        top = std::max(top, v.p.y());
-    }
-    return top;
-}
-
-} // namespace
 
 bool isSinglePointThreadMill(const Tool& tool) noexcept {
     return tool.type == ToolType::ThreadMill && tool.mill.singlePoint;
@@ -499,7 +497,7 @@ double visibleLength(const Tool& tool) noexcept {
 }
 
 double gaugeLength(const Tool& tool, const Holder* holder) noexcept {
-    return visibleLength(tool) + (holder ? holderTop(*holder) : 0.0);
+    return visibleLength(tool) + (holder ? holder->gaugeHeight() : 0.0);
 }
 
 double drillPointLength(const Tool& tool) noexcept {
@@ -511,7 +509,7 @@ double drillPointLength(const Tool& tool) noexcept {
 }
 
 double stickoutForGauge(double gauge, const Holder* holder) noexcept {
-    return gauge - (holder ? holderTop(*holder) : 0.0);
+    return gauge - (holder ? holder->gaugeHeight() : 0.0);
 }
 
 double Holder::maxRadius() const {
@@ -534,6 +532,47 @@ double Holder::length() const {
         hi = std::max(hi, p.p.y());
     }
     return hi - lo;
+}
+
+double Holder::gaugeHeight() const {
+    if (gaugeLine) {
+        return *gaugeLine;
+    }
+    double top = 0.0;
+    for (const auto& v : profile.vertices()) {
+        top = std::max(top, v.p.y());
+    }
+    return top;
+}
+
+std::vector<Vec2> Holder::outsideSpindle(double tolerance) const {
+    std::vector<Vec2> pts = profile.discretize(tolerance);
+    if (!gaugeLine || pts.empty()) {
+        return pts;
+    }
+    // Clipped to heights up to the gauge line: where the outline crosses it, the crossing.
+    const double g = *gaugeLine;
+    std::vector<Vec2> out;
+    const auto add = [&](const Vec2& p) {
+        if (out.empty() || (out.back() - p).norm() > 1e-12) {
+            out.push_back(p);
+        }
+    };
+    for (std::size_t k = 0; k < pts.size(); ++k) {
+        if (k > 0 && (pts[k - 1].y() <= g) != (pts[k].y() <= g)) {
+            const Vec2& a = pts[k - 1];
+            const Vec2& b = pts[k];
+            const double t = (g - a.y()) / (b.y() - a.y());
+            add({a.x() + t * (b.x() - a.x()), g});
+        }
+        if (pts[k].y() <= g) {
+            add(pts[k]);
+        }
+    }
+    if (!out.empty() && out.back().x() != 0.0) {
+        add({0.0, out.back().y()});
+    }
+    return out;
 }
 
 Holder makeHolder(std::string name, const HolderDimensions& d) {

@@ -194,16 +194,17 @@ HolderOutline holderOutline(const Model& model, const HolderOutlineOptions& opti
     if (!toolAtLow) {
         std::reverse(pts.begin(), pts.end());
     }
-    // Cut at the gauge line.
+    // Cut at the gauge line, or keep it all.
+    const double top = options.keepAbove ? L : out.length;
     std::vector<Vec2> kept;
     for (std::size_t k = 0; k < pts.size(); ++k) {
-        if (pts[k].y() < out.length - 1e-9) {
+        if (pts[k].y() < top - 1e-9) {
             kept.push_back(pts[k]);
         } else {
             const Vec2& a = pts[k - 1];
             const Vec2& b = pts[k];
-            const double t = (out.length - a.y()) / (b.y() - a.y());
-            kept.emplace_back(a.x() + t * (b.x() - a.x()), out.length);
+            const double t = (top - a.y()) / (b.y() - a.y());
+            kept.emplace_back(a.x() + t * (b.x() - a.x()), top);
             break;
         }
     }
@@ -218,7 +219,7 @@ HolderOutline holderOutline(const Model& model, const HolderOutlineOptions& opti
             outline.emplace_back(kept[k].x() + tol, kept[k].y());
         }
     }
-    outline.emplace_back(0.0, out.length);
+    outline.emplace_back(0.0, top);
     out.profile = geom2d::Polyline::fromPoints(outline, false);
     return out;
 }

@@ -4,6 +4,7 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/sim/Compare.hpp>
 #include <ocam/sim/Dexel.hpp>
+#include <ocam/sim/MachineCheck.hpp>
 #include <ocam/sim/Rest.hpp>
 #include <ocam/sim/Simulate.hpp>
 #include <ocam/sim/ToolShape.hpp>
@@ -240,6 +241,38 @@ TEST_CASE("removed volume converges with resolution", "[sim][removal]") {
         previous = err;
     }
     CHECK(previous < 0.005);
+}
+
+TEST_CASE("a holder's taper above its gauge line is not part of the tool shape",
+          "[sim][collision][gauge_line]") {
+    tooling::Tool tool = tooling::makeFlatEndMill(1, 10, 20, 60);
+    tool.stickout = 30.0;
+    tooling::Holder holder;
+    // A wide drive ring above the flange face, inside the spindle.
+    holder.profile = geom2d::Polyline::fromPoints(
+        {{0, 0}, {16, 0}, {16, 40}, {25, 40}, {25, 50}, {40, 50}, {40, 70}, {0, 70}}, false);
+    const ToolShape whole = ToolShape::fromTool(tool, &holder);
+    CHECK(whole.holderRadius() == 40.0);
+    CHECK(gaugeLength(whole) == 100.0);
+
+    holder.gaugeLine = 50.0;
+    const ToolShape shape = ToolShape::fromTool(tool, &holder);
+    CHECK(shape.holderRadius() == 25.0);
+    CHECK(gaugeLength(shape) == 80.0);
+    CHECK(gaugeLength(shape) == tooling::gaugeLength(tool, &holder));
+    for (const HolderBand& b : shape.holder()) {
+        CHECK(b.h1 <= 80.0 + 1e-9);
+    }
+
+    // A wall 30 out from the axis, the tip going down to 90 below its top: the flange (radius
+    // 25) stays clear of it, the ring (radius 40) would not.
+    const auto wall = box({130, 0, -100}, {200, 200, 0});
+    PathWriter w({100, 100, 10});
+    w.rapid({100, 100, 2}).line({100, 100, -90}).rapid({100, 100, 10});
+    Stock a = Stock::box(wall, 0.5);
+    CHECK_FALSE(simulateToolpath(a, whole, w.path).collisions.empty());
+    Stock b = Stock::box(wall, 0.5);
+    CHECK(simulateToolpath(b, shape, w.path).collisions.empty());
 }
 
 TEST_CASE("collisions: shank, holder and rapid", "[sim][collision]") {

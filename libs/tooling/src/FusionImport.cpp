@@ -89,15 +89,19 @@ Uuid idFrom(std::string guid) {
 bool sameOutline(const Holder& a, const Holder& b) {
     const auto& va = a.profile.vertices();
     const auto& vb = b.profile.vertices();
-    return va.size() == vb.size() &&
+    const bool sameGauge = a.gaugeLine.has_value() == b.gaugeLine.has_value() &&
+                           (!a.gaugeLine || std::abs(*a.gaugeLine - *b.gaugeLine) < kSame);
+    return sameGauge && va.size() == vb.size() &&
            std::equal(va.begin(), va.end(), vb.begin(),
                       [](const geom2d::Vertex& p, const geom2d::Vertex& q) {
                           return (p.p - q.p).norm() < kSame && std::abs(p.bulge - q.bulge) < kSame;
                       });
 }
 
-/// A holder from its "segments": cones stacked from the face the tool comes out of up to the
-/// gauge line, each with a height and the diameters at its lower and upper end.
+/// A holder from its "segments": cones stacked from the face the tool comes out of, each with a
+/// height and the diameters at its lower and upper end. They end at the gauge line, unless the
+/// holder's "gaugeLength" (from the same face) puts it lower: then the segments above it are
+/// the part in the spindle.
 std::optional<Holder> holderFrom(const Json& j) {
     const auto unit = unitOf(j);
     const auto segments = j.find("segments");
@@ -131,6 +135,13 @@ std::optional<Holder> holderFrom(const Json& j) {
     h.vendor = text(j, "vendor");
     h.partNumber = text(j, "product-id");
     h.profile = geom2d::Polyline(std::move(v), false);
+    // 0, absent or the top: the top of the segments.
+    if (const auto gauge = number(j, "gaugeLength")) {
+        const double mm = toMm(*gauge, *unit);
+        if (mm > kSame && mm < height - kSame) {
+            h.gaugeLine = mm;
+        }
+    }
     return h;
 }
 

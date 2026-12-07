@@ -11,6 +11,7 @@
 
 #include <QDialog>
 
+class QCheckBox;
 class QComboBox;
 class QLabel;
 
@@ -42,6 +43,7 @@ private:
     QComboBox* toolEnd_ = nullptr;
     QComboBox* unit_ = nullptr;
     LengthSpinBox* length_ = nullptr;
+    QCheckBox* keepTaper_ = nullptr;
     QLabel* info_ = nullptr;
     ToolProfileView* preview_ = nullptr;
 };
