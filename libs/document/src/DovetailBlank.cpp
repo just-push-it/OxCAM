@@ -43,9 +43,11 @@ void checkDovetailBlank(const DovetailTenon& t, const Vec3& size) {
     if (t.width <= 0.0 || t.depth <= 0.0) {
         throw userError("the dovetail's tenon needs a width and a depth above 0");
     }
+    // From 0.001 degrees, the smallest the model page's fields show and take.
+    const double least = 0.001 * std::numbers::pi / 180.0;
     for (const double a : {t.angleA, t.angleB}) {
-        if (!(a > 0.0) || a > halfPi + 1e-9) {
-            throw userError("a dovetail flank's angle is above 0 and at most 90 degrees");
+        if (!(a >= least - 1e-12) || a > halfPi + 1e-9) {
+            throw userError("a dovetail flank's angle is from 0.001 to 90 degrees");
         }
     }
     const double half = size.x() / 2.0;
@@ -97,8 +99,7 @@ void checkDovetailBlank(const DovetailTenon& t, const Vec3& size) {
             const bool towardsB = across >= 0.0;
             const double farSide =
                 t.width / 2.0 + flankRun(t, towardsB ? t.angleA : t.angleB) * (1.0 - top / t.depth);
-            if (std::abs(across) < farSide &&
-                (towardsB ? -across : across) + t.slotWidth / 2.0 > farSide - kTol) {
+            if ((towardsB ? -across : across) + t.slotWidth / 2.0 > farSide - kTol) {
                 throw userError(fmt::format(
                     "the locating slot {:.3f} mm across from the middle ({:.3f} mm wide) cuts "
                     "through the tenon, {:.3f} mm from its middle to its far side there: its "

@@ -1380,7 +1380,7 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
     const auto angle = [&](const QString& label, const char* name, const char* key, double value) {
         auto* spin = new QDoubleSpinBox;
         spin->setObjectName(QLatin1String(name));
-        spin->setRange(0.001, 90.0); // every angle the blank takes: above 0, at most 90
+        spin->setRange(0.001, 90.0); // every angle the blank takes (checkDovetailBlank)
         spin->setDecimals(3);
         spin->setSuffix(QStringLiteral("°"));
         spin->setKeyboardTracking(false);

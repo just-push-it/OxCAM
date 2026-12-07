@@ -768,6 +768,25 @@ TEST_CASE("stock prepared for a dovetail holding", "[document][workholding][dove
             narrow.slotAcross = {0.5}; // and 0.5 mm past it
             CHECK_THROWS_WITH(dovetailBlank(narrow, size),
                               ContainsSubstring("cuts through the tenon"));
+            // Its pin beyond the tenon, towards the side it opens to: the round end still
+            // reaches through the far side.
+            narrow.slotWidth = 24.0;
+            narrow.slotAcross = {6.0};
+            CHECK_THROWS_WITH(dovetailBlank(narrow, size),
+                              ContainsSubstring("cuts through the tenon"));
+            narrow.slotWidth = 6.0; // and a narrow one there is beside the tenon
+            CHECK_NOTHROW(checkDovetailBlank(narrow, size));
+            // Flank angles from 0.001 degrees, as the model page shows them.
+            DovetailTenon flat = t;
+            flat.slotOffsets.clear();
+            flat.slotAcross.clear();
+            flat.width = 1.0;
+            flat.depth = 0.0001;
+            flat.angleA = flat.angleB = 0.001 * std::numbers::pi / 180.0;
+            CHECK_NOTHROW(checkDovetailBlank(flat, size));
+            flat.angleA = 0.0004 * std::numbers::pi / 180.0;
+            CHECK_THROWS_WITH(checkDovetailBlank(flat, Vec3(600.0, 80.0, 25.0)),
+                              ContainsSubstring("from 0.001 to 90 degrees"));
         }
         // A pin so near the stock's side that the round end would cut through it.
         t.slotOffsets = {0.0};
