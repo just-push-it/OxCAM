@@ -7,6 +7,7 @@
 #include "ocam/document/LatheMachine.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/Workholding.hpp"
 
 #include <ocam/cad/Tessellation.hpp>
 #include <ocam/foundation/Error.hpp>
@@ -478,7 +479,22 @@ double automaticResolution(const geom3d::Aabb3& stockBounds) {
     return std::clamp(nice, 0.05, 2.0);
 }
 
-std::optional<geom3d::Mesh> stockMeshInWcs(const Document& doc, const Setup& setup) {
+namespace {
+
+/// Why a setup's stock has no mesh.
+std::string unresolvedStock(const Document& doc, const Setup& setup) {
+    const std::optional<StockShape> shape = doc.stockShape(setup.id);
+    if (shape && shape->prepared && !shape->prepared->problem.empty()) {
+        return fmt::format(
+            "the stock of setup '{}' cannot be prepared for its dovetail holding: {}", setup.name,
+            shape->prepared->problem);
+    }
+    return fmt::format("the stock of setup '{}' cannot be resolved", setup.name);
+}
+
+} // namespace
+
+std::optional<geom3d::Mesh> stockMeshInWcs(const Document& doc, const Setup& setup, bool prepared) {
     const std::optional<StockShape> shape = doc.stockShape(setup.id);
     if (!shape) {
         return std::nullopt;
@@ -503,7 +519,19 @@ std::optional<geom3d::Mesh> stockMeshInWcs(const Document& doc, const Setup& set
         mesh.transform(modelToWcs(*entry, setup));
         return mesh;
     }
-    if (shape->kind == StockShape::Kind::Box) {
+    if (shape->kind == StockShape::Kind::Box && shape->prepared && prepared) {
+        // Prepared for a dovetail holding (DL-0113): the box with the tenon and slots.
+        const PreparedStock& blank = *shape->prepared;
+        if (!blank.problem.empty()) {
+            return std::nullopt;
+        }
+        try {
+            mesh = cad::tessellate(dovetailBlank(blank.tenon, blank.size), {0.01, 0.35});
+        } catch (const Error&) {
+            return std::nullopt;
+        }
+        mesh.transform(blank.toProject());
+    } else if (shape->kind == StockShape::Kind::Box) {
         mesh = sim::boxMesh(shape->box);
         mesh.transform(shape->boxToProject());
     } else if (shape->kind == StockShape::Kind::Hex) {
@@ -1220,8 +1248,7 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
     ProgressRange progress(allProgress, sourceShare, 1.0);
     const std::optional<geom3d::Mesh> stockMesh = stockMeshInWcs(doc, *setup);
     if (!stockMesh) {
-        throw Error(ErrorCode::InvalidArgument,
-                    fmt::format("the stock of setup '{}' cannot be resolved", setup->name));
+        throw Error(ErrorCode::InvalidArgument, unresolvedStock(doc, *setup));
     }
 
     SetupSimulation out;
@@ -1452,7 +1479,7 @@ StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const 
                                  const Transform3& frame) {
     std::optional<geom3d::Mesh> stockMesh = stockMeshInWcs(doc, setup);
     if (!stockMesh) {
-        throw Error(ErrorCode::InvalidArgument, "the setup's stock cannot be resolved");
+        throw Error(ErrorCode::InvalidArgument, unresolvedStock(doc, setup));
     }
     const Transform3 toFrame = frame.inverse();
     const bool inWcs = frame.isApprox(Transform3::Identity(), 1e-12);

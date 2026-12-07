@@ -62,8 +62,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   workholding editor's holdings table shows the **Dovetail angles** read from the flanks, and
   takes the **Slot width**, **Slot depth** and **Slot positions** of the slots across the tenon
   that the fixture's locating pins sit in (one position per pin, from the stock's middle along
-  the dovetail). Nothing cuts differently yet: this is the groundwork for stock prepared for a
-  dovetail holding (DL-0113)
+  the dovetail) (DL-0113)
+- A setup whose box stock is held by a dovetail fixture has **Prepared for the dovetail** on its
+  page: the stock comes with the tenon and the locating slots the holding asks for already
+  machined. The stock's size stays the block's, the tenon included; the 3D view shows the
+  prepared stock and the simulation and rest machining start from it. The slots follow the
+  setup's shift along the dovetail. The page shows the tenon, or why it cannot be made on this
+  stock (a tenon wider than the stock, a slot off its length). Off by default: existing projects
+  are unchanged (DL-0113)
 - Tools imported from exported tool libraries (#133): a high-feed end mill whose corner radius is
   larger than its flute length, and an indexable ball end mill whose flutes end below the ball,
   import as they are, and their previews and the simulation draw the whole corner or ball. Thread

@@ -110,6 +110,7 @@
         "source_setup": { "$ref": "#/definitions/uuid" },
         "workholding_from_source": { "type": "boolean" },
         "model": { "$ref": "#/definitions/uuid" },
+        "prepared": { "description": "A box: prepared for the setup's dovetail holding (DL-0113). The tenon and the locating slots the holding asks for are already machined on the side the workholding is on; the box's size includes the tenon. Absent: false.", "type": "boolean" },
         "kind": { "enum": ["box", "cylinder", "offset_from_model", "from_setup"] },
         "box_shift": { "$ref": "#/definitions/vec3" },
         "cylinder_diameter": { "type": "number", "minimum": 0 },

@@ -3,6 +3,8 @@
 
 #include "ocam/document/Stock.hpp"
 
+#include "ocam/document/Workholding.hpp"
+
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Math.hpp>
 
@@ -10,6 +12,13 @@
 #include <cmath>
 
 namespace ocam::document {
+
+Transform3 PreparedStock::toProject() const {
+    Transform3 t = Transform3::Identity();
+    t.linear() = frame;
+    t.translation() = origin;
+    return t;
+}
 
 Transform3 StockShape::boxToProject() const {
     Transform3 t = Transform3::Identity();
@@ -121,6 +130,72 @@ std::optional<double> hexHalfFlats(const Uuid& model, const Mat3& axes, const Ve
         half = std::max({half, box->max.x() - mid, mid - box->min.x()});
     }
     return half;
+}
+
+/// Box stock prepared for the setup's dovetail holding (DL-0113): the holding's tenon, with its
+/// slots where this setup's shift puts the pins, in the frame the workholding is posed in
+/// (poseWorkholding: the stock's bottom middle along the workholding's up, the stock's axes turned
+/// by the setup's rotation onto the holding's). What stops it is kept as the problem.
+PreparedStock preparedFor(const Project& project, const Setup& setup, const StockShape& box) {
+    PreparedStock out;
+    try {
+        const auto refuse = [](const char* why) {
+            return Error(ErrorCode::InvalidArgument, why);
+        };
+        if (!setup.workholding) {
+            throw refuse("the setup has no workholding: choose a dovetail fixture");
+        }
+        const SetupWorkholding& sw = *setup.workholding;
+        const WorkholdingTemplate* w = project.findWorkholding(sw.templateId);
+        if (!w) {
+            throw refuse("the setup's workholding is no longer in the project");
+        }
+        const StockHolding* holding = sw.holding.empty()
+                                          ? (w->holdings.empty() ? nullptr : &w->holdings.front())
+                                          : w->findHolding(sw.holding);
+        if (!holding) {
+            throw refuse("the setup's workholding has no such stock holding");
+        }
+        out.tenon = dovetailTenon(*w, *holding,
+                                  sw.jaws == JawSetting::Opening ? std::optional<double>(sw.opening)
+                                                                 : std::nullopt);
+        for (double& at : out.tenon.slotOffsets) {
+            at -= sw.shift; // the stock moved along the dovetail, the pins stay
+        }
+        // The stock's X in the holding frame, as poseWorkholding turns it.
+        Vec3 across;
+        switch (sw.rotation) {
+        case 0:
+            across = Vec3::UnitX();
+            break;
+        case 90:
+            across = Vec3::UnitY();
+            break;
+        case 180:
+            across = -Vec3::UnitX();
+            break;
+        case 270:
+            across = -Vec3::UnitY();
+            break;
+        default:
+            throw refuse("the workholding turns by 0, 90, 180 or 270 degrees");
+        }
+        const Mat3 holding3 = holdingFrame(sw.up); // holding frame -> the stock's axes
+        Mat3 inStock;
+        inStock.col(0) = holding3 * across;
+        inStock.col(1) = holding3 * Vec3::UnitZ().cross(across);
+        inStock.col(2) = holding3 * Vec3::UnitZ();
+        const Vec3 boxSize = box.box.size();
+        for (int k = 0; k < 3; ++k) {
+            out.size[k] = inStock.col(k).cwiseAbs().dot(boxSize); // each lies along a box axis
+        }
+        out.frame = box.axes * inStock;
+        out.origin = box.axes * (box.box.center() - inStock.col(2) * (0.5 * out.size.z()));
+        checkDovetailBlank(out.tenon, out.size);
+    } catch (const Error& e) {
+        out.problem = e.what();
+    }
+    return out;
 }
 
 } // namespace
@@ -327,6 +402,9 @@ std::optional<StockShape> resolveStock(const Project& project, const Setup& setu
             }
             shape.box.extend(lo + shift);
             shape.box.extend(hi + shift);
+            if (s.prepared) {
+                shape.prepared = preparedFor(project, setup, shape);
+            }
             return shape;
         }
         if (s.axis < 0 || s.axis > 2) {

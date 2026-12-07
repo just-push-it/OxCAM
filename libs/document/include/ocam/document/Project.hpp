@@ -148,6 +148,10 @@ struct Stock {
     /// its own. The source's are copied into the setup (keepLinkedWorkholdings), never edited
     /// there.
     bool workholdingFromSource = false;
+    /// Box: prepared for the setup's dovetail holding (DL-0113): the tenon and the locating slots
+    /// the holding asks for are already machined on the side the workholding is on. The box's
+    /// size includes the tenon.
+    bool prepared = false;
     /// Model: the model of Project::models that is the stock (a casting, a forging, a blank
     /// machined elsewhere). It is not machined itself; its placement puts it in the project.
     std::optional<Uuid> model;

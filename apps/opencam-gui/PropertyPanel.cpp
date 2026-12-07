@@ -64,6 +64,7 @@
 #include <QVBoxLayout>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -1712,6 +1713,8 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
         commit(label, [&](Project& pr) {
             if (Setup* s = pr.findSetup(id)) {
                 const bool sizeChanged = s->stock.size != size;
+                // Prepared for a dovetail holding: a box's, whatever its size comes from.
+                const bool prepared = s->stock.prepared && kind == StockKind::Box;
                 if (seeded) {
                     const double bore = s->stock.innerDiameter;
                     s->stock = *seeded;
@@ -1724,6 +1727,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                 }
                 s->stock.kind = kind;
                 s->stock.size = size;
+                s->stock.prepared = prepared;
                 s->stock.boxCorners.reset();
                 s->stock.cylinderPlacement.reset();
             }
@@ -1924,6 +1928,31 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                                           "(for example 1.11 to 1.25 with 0.25); the extra goes to "
                                           "both sides in X and Y and to the top. 0 = no rounding"));
         }
+        // A box held by a dovetail: prepared for it, the tenon and slots already machined
+        // (DL-0113). Shown while set whatever holds it, so it can be turned off.
+        const document::WorkholdingTemplate* held =
+            setup.workholding ? p.findWorkholding(setup.workholding->templateId) : nullptr;
+        const document::StockHolding* holding =
+            !held ? nullptr
+            : setup.workholding->holding.empty()
+                ? (held->holdings.empty() ? nullptr : &held->holdings.front())
+                : held->findHolding(setup.workholding->holding);
+        if (!round &&
+            (stock.prepared || (holding && holding->kind == document::HoldingKind::Dovetail))) {
+            auto* prepared = new QCheckBox(tr("Prepared for the dovetail"));
+            prepared->setObjectName(QStringLiteral("setupStockPrepared"));
+            prepared->setChecked(stock.prepared);
+            prepared->setToolTip(
+                tr("The stock comes with the tenon and the locating slots the setup's dovetail "
+                   "holding asks for, already machined on the side the fixture is on. The "
+                   "stock's size is the block's before that, the tenon included. The simulation "
+                   "starts from this stock"));
+            connect(prepared, &QCheckBox::toggled, this, [edit](bool on) {
+                edit(on ? "Stock prepared for the dovetail" : "Stock not prepared",
+                     [&](document::Stock& st) { st.prepared = on; });
+            });
+            form->addRow(QString(), prepared);
+        }
         buildStockPosition(form, setup, shown, edit);
     }
 
@@ -1935,6 +1964,27 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                                                       .arg(formatLength(extent.x(), unit_, false),
                                                            formatLength(extent.y(), unit_, false),
                                                            formatLength(extent.z(), unit_))));
+        if (const auto& blank = resolved->prepared) {
+            // What the dovetail holding asks of the stock, or why it cannot be made on it.
+            const document::DovetailTenon& t = blank->tenon;
+            const auto degrees = [](double a) {
+                return QString::number(a * 180.0 / std::numbers::pi, 'g', 4) + QStringLiteral("°");
+            };
+            auto* tenon = new QLabel(blank->problem.empty()
+                                         ? tr("%1 wide, %2 deep, %3 and %4; %n locating slot(s)",
+                                              nullptr, static_cast<int>(t.slotOffsets.size()))
+                                               .arg(formatLength(t.width, unit_),
+                                                    formatLength(t.depth, unit_), degrees(t.angleA),
+                                                    degrees(t.angleB))
+                                         : tr("The stock cannot be prepared for the dovetail: %1.")
+                                               .arg(qs(blank->problem)));
+            tenon->setObjectName(QStringLiteral("setupStockTenon"));
+            tenon->setWordWrap(true);
+            if (!blank->problem.empty()) {
+                tenon->setStyleSheet(QStringLiteral("color: #c0392b;"));
+            }
+            form->addRow(tr("Tenon"), tenon);
+        }
         // Where the part ends up: the stock beyond the part's box on each side.
         const auto around = document::stockAroundPart(
             p, setup,

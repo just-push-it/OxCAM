@@ -26,7 +26,16 @@ Error userError(const std::string& message) {
 
 } // namespace
 
-cad::Model dovetailBlank(const DovetailTenon& t, const Vec3& size) {
+namespace {
+
+/// How far a flank runs outwards from the shoulder down to the tenon's bottom.
+double flankRun(const DovetailTenon& t, double angle) {
+    return angle >= std::numbers::pi / 2.0 - 1e-12 ? 0.0 : t.depth / std::tan(angle);
+}
+
+} // namespace
+
+void checkDovetailBlank(const DovetailTenon& t, const Vec3& size) {
     const double halfPi = std::numbers::pi / 2.0;
     if (size.x() <= 0.0 || size.y() <= 0.0 || size.z() <= 0.0) {
         throw userError("the stock needs a size above 0 along every axis");
@@ -39,15 +48,9 @@ cad::Model dovetailBlank(const DovetailTenon& t, const Vec3& size) {
             throw userError("a dovetail flank's angle is above 0 and at most 90 degrees");
         }
     }
-    // How far each flank runs outwards from the shoulder down to the tenon's bottom.
-    const auto run = [&](double angle) {
-        return angle >= halfPi - 1e-12 ? 0.0 : t.depth / std::tan(angle);
-    };
     const double half = size.x() / 2.0;
-    const double shoulderA = -t.width / 2.0;
-    const double shoulderB = t.width / 2.0;
-    const double bottomA = shoulderA - run(t.angleA);
-    const double bottomB = shoulderB + run(t.angleB);
+    const double bottomA = -t.width / 2.0 - flankRun(t, t.angleA);
+    const double bottomB = t.width / 2.0 + flankRun(t, t.angleB);
     if (bottomA < -half - kTol || bottomB > half + kTol) {
         throw userError(
             fmt::format("the tenon is {:.3f} mm wide at its bottom, wider than the stock across "
@@ -85,6 +88,15 @@ cad::Model dovetailBlank(const DovetailTenon& t, const Vec3& size) {
             }
         }
     }
+}
+
+cad::Model dovetailBlank(const DovetailTenon& t, const Vec3& size) {
+    checkDovetailBlank(t, size);
+    const double half = size.x() / 2.0;
+    const double shoulderA = -t.width / 2.0;
+    const double shoulderB = t.width / 2.0;
+    const double bottomA = shoulderA - flankRun(t, t.angleA);
+    const double bottomB = shoulderB + flankRun(t, t.angleB);
 
     // The section across the dovetail (X, Z), at the stock's -Y end, in the order that puts
     // its normal along +Y, the way it is swept. Points that fall together (a tenon as wide as

@@ -2340,7 +2340,9 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
     if (!w) {
         throw userError("the setup's workholding is no longer in the project");
     }
-    std::optional<geom3d::Mesh> stock = stockMeshInWcs(doc, setup);
+    // Prepared stock as its box: the same bounds, and the fixture shows where it holds even when
+    // the tenon does not fit the stock.
+    std::optional<geom3d::Mesh> stock = stockMeshInWcs(doc, setup, false);
     if (!stock) {
         throw userError("the workholding needs the setup's stock, which cannot be resolved");
     }

@@ -190,8 +190,10 @@ std::vector<std::string> stockInputKeys(const Document& doc, const Setup& setup,
 double automaticResolution(const geom3d::Aabb3& stockBounds);
 
 /// Initial stock of a setup as a closed mesh in the setup's WCS, or nullopt when the stock
-/// cannot be resolved.
-std::optional<geom3d::Mesh> stockMeshInWcs(const Document& doc, const Setup& setup);
+/// cannot be resolved. Box stock prepared for a dovetail holding (DL-0113) is the box with the
+/// tenon and slots (nullopt when they cannot be made on it); with `prepared` false, its box.
+std::optional<geom3d::Mesh> stockMeshInWcs(const Document& doc, const Setup& setup,
+                                           bool prepared = true);
 
 /// The setups whose cuts a setup's stock carries: its stock's source setup (stock "from an
 /// earlier setup"), that setup's source and so on, the earliest first. Empty for a stock of its

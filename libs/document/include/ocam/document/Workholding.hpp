@@ -16,6 +16,7 @@
 
 #include "ocam/document/MachineImport.hpp"
 #include "ocam/document/Project.hpp"
+#include "ocam/document/Stock.hpp"
 
 #include <ocam/cad/Model.hpp>
 #include <ocam/geom3d/Bounds.hpp>
@@ -148,27 +149,6 @@ DatumValue datumAt(const WorkholdingTemplate& workholding, std::string_view name
 double holdingOpening(const WorkholdingTemplate& workholding, const StockHolding& holding,
                       const std::map<std::string, double>& travel);
 
-/// The tenon a dovetail holding holds (DL-0113): what the stock's bottom must be machined to.
-/// Seen along the dovetail, flank A on the left: the tenon is `width` wide where it meets the
-/// stock's shoulder and widens going down to its bottom, `depth` below.
-struct DovetailTenon {
-    double width = 0.0; ///< At the shoulder [mm].
-    double depth = 0.0; ///< From the shoulder down to the tenon's bottom [mm].
-    /// The dovetail angle of each flank, between the seat's plane and the flank [rad]: 60° for a
-    /// 60° dovetail, the figure a dovetail cutter is named by (DL-0111); 90°: a straight side.
-    double angleA = 0.0;
-    double angleB = 0.0;
-    /// The locating slots (StockHolding): each one's middle from the stock's middle along the
-    /// dovetail [mm]; empty = none.
-    std::vector<double> slotOffsets;
-    double slotWidth = 0.0; ///< Along the dovetail [mm].
-    double slotDepth = 0.0; ///< Up from the tenon's bottom [mm].
-
-    /// The tenon's width at its bottom, its widest.
-    double bottomWidth() const;
-    bool operator==(const DovetailTenon&) const = default;
-};
-
 /// The tenon of a dovetail holding: its depth and slot as the holding has them, the angles read
 /// from the flank datums' directions against the seat's plane (the template's up), and its width
 /// `width` when given (a setup's typed tenon width), else the holding's, else between the flanks
@@ -186,6 +166,9 @@ DovetailTenon dovetailTenon(const WorkholdingTemplate& workholding, const StockH
 /// stock, stock no taller than the tenon, and a slot that leaves the stock's length, overlaps
 /// another or is as deep as the stock is tall.
 cad::Model dovetailBlank(const DovetailTenon& tenon, const Vec3& size);
+
+/// Throws what dovetailBlank refuses, without building the solid.
+void checkDovetailBlank(const DovetailTenon& tenon, const Vec3& size);
 
 /// Every member's travel for the holding at `opening`: its driving member (the one its face B
 /// moves with) and the members linked to it set, the others at `own`. Throws

@@ -838,6 +838,22 @@ Json setupGet(const Document& doc, const Json& args) {
             case StockShape::Kind::Box:
                 st["kind"] = "box";
                 st["size"] = vec(stock->box.size());
+                if (const auto& blank = stock->prepared) {
+                    // Prepared for the setup's dovetail holding (DL-0113).
+                    Json tenon{{"width", num(blank->tenon.width)},
+                               {"depth", num(blank->tenon.depth)},
+                               {"angle_a_deg", num(radToDeg(blank->tenon.angleA))},
+                               {"angle_b_deg", num(radToDeg(blank->tenon.angleB))}};
+                    if (!blank->tenon.slotOffsets.empty()) {
+                        tenon["slot_width"] = num(blank->tenon.slotWidth);
+                        tenon["slot_depth"] = num(blank->tenon.slotDepth);
+                        tenon["slot_offsets"] = blank->tenon.slotOffsets;
+                    }
+                    if (!blank->problem.empty()) {
+                        tenon["problem"] = blank->problem;
+                    }
+                    st["prepared"] = std::move(tenon);
+                }
                 break;
             case StockShape::Kind::Cylinder:
                 st["kind"] = "cylinder";

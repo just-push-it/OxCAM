@@ -582,6 +582,162 @@ TEST_CASE("stock prepared for a dovetail holding", "[document][workholding][dove
     }
 }
 
+TEST_CASE("a setup's box stock prepared for its dovetail holding",
+          "[document][workholding][dovetail]") {
+    using namespace fixtures::dovetail;
+    CancelToken cancel;
+    NullProgress progress;
+    WorkholdingPackage library = fixture("dovetail.ocamhold");
+    {
+        StockHolding& h = library.workholding.holdings.front();
+        h.slotWidth = 6.0;
+        h.slotDepth = 4.0;
+        h.slotOffsets = {-20.0, 20.0};
+    }
+    Document doc;
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(std::nullopt);
+    auto setup = [&]() -> const Setup& {
+        return *doc.project().findSetup(setupId);
+    };
+    auto change = [&](const std::function<void(Setup&)>& f) {
+        ::ocam::test::edit(doc).modify("change", [&](Project& p) { f(*p.findSetup(setupId)); });
+    };
+    // X 0..60, Y 0..80, Z -25..0 in the project.
+    change([](Setup& s) {
+        s.stock.boxSize = Vec3(60.0, 80.0, 25.0);
+        s.stock.prepared = true;
+    });
+
+    SECTION("without a dovetail holding the box stays, and says why") {
+        auto shape = doc.stockShape(setupId);
+        REQUIRE(shape);
+        REQUIRE(shape->prepared);
+        CHECK_THAT(shape->prepared->problem, ContainsSubstring("has no workholding"));
+        CHECK_FALSE(stockMeshInWcs(doc, setup()));
+        CHECK(stockMeshInWcs(doc, setup(), false));
+        const WorkholdingPackage vise = fixture("vise.ocamhold");
+        doc.useWorkholding(vise, importWorkholdingBodies(vise, cancel, progress), setupId);
+        shape = doc.stockShape(setupId);
+        REQUIRE(shape);
+        REQUIRE(shape->prepared);
+        CHECK_THAT(shape->prepared->problem, ContainsSubstring("is not a dovetail"));
+        CHECK(setupWorkholdingPose(doc, setup())); // the vise still closes on the box
+    }
+
+    doc.useWorkholding(library, importWorkholdingBodies(library, cancel, progress), setupId);
+    change([](Setup& s) {
+        s.workholding->rotation = 0;
+        s.workholding->shift = 0.0;
+        s.workholding->jaws = JawSetting::OnStock;
+    });
+    const double run = kDepth * std::tan(degToRad(kFlankAngle));
+
+    SECTION("the tenon sits where the fixture holds it") {
+        const auto shape = doc.stockShape(setupId);
+        REQUIRE(shape);
+        CHECK(shape->kind == StockShape::Kind::Box);
+        CHECK(near(shape->box.size(), Vec3(60.0, 80.0, 25.0)));
+        REQUIRE(shape->prepared);
+        const PreparedStock& blank = *shape->prepared;
+        CHECK(blank.problem.empty());
+        CHECK(near(blank.size, Vec3(60.0, 80.0, 25.0)));
+        CHECK(near(blank.origin, Vec3(30.0, 40.0, -25.0)));
+        CHECK(blank.frame.isApprox(Mat3::Identity(), 1e-12));
+        CHECK_THAT(blank.tenon.width, WithinAbs(kModelledWidth, 1e-6));
+        CHECK_THAT(blank.tenon.depth, WithinAbs(kDepth, 1e-12));
+        CHECK(blank.tenon.slotOffsets == std::vector<double>{-20.0, 20.0});
+
+        // In the fixture's coordinates: the tenon's bottom the depth below the seat, between
+        // the flanks; the blank's X from flank to flank, its Y along the dovetail.
+        const auto pose = setupWorkholdingPose(doc, setup());
+        REQUIRE(pose);
+        const Transform3 toTemplate =
+            pose->templateToWcs.inverse() * setup().wcs.toParent().inverse();
+        CHECK(near(toTemplate * blank.origin, Vec3(0, 0, kSeat - kDepth)));
+        CHECK(near(toTemplate.linear() * blank.frame.col(0), Vec3::UnitY()));
+        CHECK(near(toTemplate.linear() * blank.frame.col(1), -Vec3::UnitX()));
+        CHECK(near(toTemplate.linear() * blank.frame.col(2), Vec3::UnitZ()));
+
+        // The mesh: the box's bounds, the shoulder at the tenon's depth, nothing at the bottom
+        // beyond the tenon.
+        const auto mesh = stockMeshInWcs(doc, setup());
+        const auto box = stockMeshInWcs(doc, setup(), false);
+        REQUIRE(mesh);
+        REQUIRE(box);
+        CHECK(near(mesh->bounds().min, box->bounds().min));
+        CHECK(near(mesh->bounds().max, box->bounds().max));
+        const Transform3 toProject = setup().wcs.toParent();
+        bool shoulder = false;
+        for (const Vec3& v : mesh->vertices) {
+            const Vec3 q = toProject * v;
+            shoulder = shoulder || (std::abs(q.z() + 20.0) < 1e-6 && std::abs(q.x()) < 1e-6);
+            if (q.z() < -25.0 + 1e-6) {
+                CHECK(std::abs(q.x() - 30.0) < kModelledWidth / 2.0 + run + 1e-6);
+            }
+        }
+        CHECK(shoulder);
+    }
+
+    SECTION("turned, shifted and with a typed tenon width") {
+        change([](Setup& s) {
+            s.workholding->rotation = 90;
+            s.workholding->shift = 5.0;
+            s.workholding->jaws = JawSetting::Opening;
+            s.workholding->opening = 34.0;
+        });
+        const auto shape = doc.stockShape(setupId);
+        REQUIRE(shape);
+        REQUIRE(shape->prepared);
+        const PreparedStock& blank = *shape->prepared;
+        CHECK(blank.problem.empty());
+        // Across the dovetail is the stock's Y now.
+        CHECK(near(blank.size, Vec3(80.0, 60.0, 25.0)));
+        CHECK(near(blank.frame.col(0), Vec3::UnitY()));
+        CHECK(near(blank.frame.col(1), -Vec3::UnitX()));
+        CHECK_THAT(blank.tenon.width, WithinAbs(34.0, 1e-12));
+        // The stock moved 5 along the dovetail, the pins did not.
+        CHECK(blank.tenon.slotOffsets == std::vector<double>{-25.0, 15.0});
+        const auto pose = setupWorkholdingPose(doc, setup());
+        REQUIRE(pose);
+        const Transform3 toTemplate =
+            pose->templateToWcs.inverse() * setup().wcs.toParent().inverse();
+        const Vec3 slot =
+            toTemplate * (blank.toProject() * Vec3(0.0, blank.tenon.slotOffsets[1], 0.0));
+        change([](Setup& s) { s.workholding->shift = 0.0; });
+        const auto unshifted = doc.stockShape(setupId);
+        const auto pose0 = setupWorkholdingPose(doc, setup());
+        REQUIRE(unshifted);
+        REQUIRE(unshifted->prepared);
+        REQUIRE(pose0);
+        const Transform3 toTemplate0 =
+            pose0->templateToWcs.inverse() * setup().wcs.toParent().inverse();
+        CHECK(near(toTemplate0 * (unshifted->prepared->toProject() * Vec3(0.0, 20.0, 0.0)), slot));
+    }
+
+    SECTION("a tenon that does not fit the stock") {
+        change([](Setup& s) { s.stock.boxSize = Vec3(35.0, 80.0, 25.0); });
+        const auto shape = doc.stockShape(setupId);
+        REQUIRE(shape);
+        REQUIRE(shape->prepared);
+        CHECK_THAT(shape->prepared->problem,
+                   ContainsSubstring("wider than the stock across the dovetail (35.000"));
+        CHECK_FALSE(stockMeshInWcs(doc, setup()));
+        CHECK(setupWorkholdingPose(doc, setup())); // the fixture shows where it holds
+    }
+
+    SECTION("in the file only when set") {
+        Json j = toJson(doc.project());
+        CHECK(j.at("setups").at(0).at("stock").at("prepared") == true);
+        CHECK(projectFromJson(j).setups.front().stock.prepared);
+        change([](Setup& s) { s.stock.prepared = false; });
+        j = toJson(doc.project());
+        CHECK_FALSE(j.at("setups").at(0).at("stock").contains("prepared"));
+        const auto shape = doc.stockShape(setupId);
+        REQUIRE(shape);
+        CHECK_FALSE(shape->prepared);
+    }
+}
+
 TEST_CASE("a custom fixture seats the stock's chosen point", "[document][workholding]") {
     using namespace fixtures::plate;
     const WorkholdingTemplate w = fixture("plate.ocamhold").workholding;

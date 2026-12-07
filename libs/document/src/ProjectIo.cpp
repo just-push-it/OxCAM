@@ -108,6 +108,9 @@ Json stockJson(const Stock& s) {
         position.push_back({{"side", std::string(toString(at.side))}, {"offset", at.offset}});
     }
     j["position"] = std::move(position);
+    if (s.kind == StockKind::Box && s.prepared) {
+        j["prepared"] = true;
+    }
     if (s.boxCorners) {
         j["box_min"] = vec((*s.boxCorners)[0]);
         j["box_max"] = vec((*s.boxCorners)[1]);
@@ -135,6 +138,7 @@ Stock stockFrom(const Json& j) {
     if (j.contains("model")) {
         s.model = uuidFrom(j.at("model"));
     }
+    s.prepared = j.value("prepared", false);
     if (j.contains("shape")) {
         s.kind = parseStockKind(j.at("shape").get<std::string>()).value();
         if (j.contains("size")) {
