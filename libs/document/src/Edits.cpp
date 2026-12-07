@@ -1132,6 +1132,11 @@ Json modelResult(const Document& doc, const Uuid& id) {
             blank["slot_width"] = t.slotWidth;
             blank["slot_depth"] = t.slotDepth;
             blank["slot_offsets"] = t.slotOffsets;
+            std::vector<double> across;
+            for (std::size_t i = 0; i < t.slotOffsets.size(); ++i) {
+                across.push_back(t.slotAcrossAt(i));
+            }
+            blank["slot_across"] = across;
         }
         j["dovetail_blank"] = std::move(blank);
     }
@@ -1158,6 +1163,13 @@ void readBlankArgs(DovetailBlankSpec& spec, const Json& args) {
     t.slotDepth = args.value("slot_depth", t.slotDepth);
     if (args.contains("slot_offsets")) {
         t.slotOffsets = args.at("slot_offsets").get<std::vector<double>>();
+        if (!args.contains("slot_across")) {
+            // The slots that stay keep their place across; new ones are on the middle.
+            t.slotAcross.resize(t.slotOffsets.size(), 0.0);
+        }
+    }
+    if (args.contains("slot_across")) {
+        t.slotAcross = args.at("slot_across").get<std::vector<double>>();
     }
 }
 

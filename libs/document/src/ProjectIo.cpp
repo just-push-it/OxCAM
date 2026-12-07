@@ -1358,6 +1358,10 @@ Json toJson(const Project& project) {
                 blank["slot_width"] = t.slotWidth;
                 blank["slot_depth"] = t.slotDepth;
                 blank["slot_offsets"] = t.slotOffsets;
+                if (std::any_of(t.slotAcross.begin(), t.slotAcross.end(),
+                                [](double v) { return v != 0.0; })) {
+                    blank["slot_across"] = t.slotAcross;
+                }
             }
             model["dovetail_blank"] = std::move(blank);
         }
@@ -1447,6 +1451,7 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
                 spec.tenon.slotWidth = b.value("slot_width", 0.0);
                 spec.tenon.slotDepth = b.value("slot_depth", 0.0);
                 spec.tenon.slotOffsets = b.value("slot_offsets", std::vector<double>{});
+                spec.tenon.slotAcross = b.value("slot_across", std::vector<double>{});
                 e.blank = std::move(spec);
             }
             p.models.push_back(std::move(e));

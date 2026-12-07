@@ -1010,6 +1010,20 @@ add_test(NAME gui.model_stock
             --model-stock-test ${OCAM_FIXTURE_DIR}/block_pocket.step
             --screenshot-window ${PROJECT_BINARY_DIR}/model_stock.png)
 set_tests_properties(gui.model_stock PROPERTIES LABELS gui TIMEOUT 120)
+# Stock prepared for a dovetail fixture: the setup page's tenon, the stock added as a model,
+# and the model resized on its page (DL-0113).
+add_test(NAME gui.dovetail_blank
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-dovetail_blank
+            --smoke-test ${OCAM_FIXTURE_DIR}/dovetail_project.ocam
+            --dovetail-blank-test ${PROJECT_BINARY_DIR}/dovetail_blank)
+set_tests_properties(gui.dovetail_blank PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "dovetail blank test: all ok")
+# The prepared stock in the 3D view: the tenon and the slots under the block, on the fixture.
+add_test(NAME gui.dovetail_stock_view
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-dovetail_blank
+            --smoke-test ${OCAM_FIXTURE_DIR}/dovetail_project.ocam --select-setup
+            --screenshot ${PROJECT_BINARY_DIR}/dovetail_stock_view.png)
+set_tests_properties(gui.dovetail_stock_view PROPERTIES LABELS gui TIMEOUT 120)
 # The WCS origin picked in the view: a face of the part, shown on the setup page.
 add_test(NAME gui.wcs_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings

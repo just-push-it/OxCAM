@@ -62,6 +62,9 @@ void checkDovetailBlank(const DovetailTenon& t, const Vec3& size) {
                                     "depth ({:.3f} mm): nothing is left above the shoulder",
                                     size.z(), t.depth));
     }
+    if (!t.slotAcross.empty() && t.slotAcross.size() != t.slotOffsets.size()) {
+        throw userError("each locating slot needs its position across the dovetail, or none");
+    }
     if (!t.slotOffsets.empty()) {
         if (t.slotWidth <= 0.0 || t.slotDepth <= 0.0) {
             throw userError("the locating slots need a width and a depth above 0");
@@ -78,6 +81,15 @@ void checkDovetailBlank(const DovetailTenon& t, const Vec3& size) {
                     "the locating slot {:.3f} mm from the middle ({:.3f} mm wide) does not fit "
                     "in the stock's length along the dovetail ({:.3f} mm)",
                     at, t.slotWidth, size.y()));
+            }
+            // The half circle about the pin stays inside the stock: the slot is open on one
+            // side only.
+            const double across = t.slotAcrossAt(i);
+            if (std::abs(across) > half - t.slotWidth / 2.0 - kTol) {
+                throw userError(fmt::format(
+                    "the locating slot {:.3f} mm across from the middle ({:.3f} mm wide) does "
+                    "not fit in the stock's width across the dovetail ({:.3f} mm)",
+                    across, t.slotWidth, size.x()));
             }
             for (std::size_t k = i + 1; k < t.slotOffsets.size(); ++k) {
                 if (std::abs(at - t.slotOffsets[k]) < t.slotWidth - kTol) {
@@ -120,12 +132,16 @@ cad::Model dovetailBlank(const DovetailTenon& t, const Vec3& size) {
         section.pop_back();
     }
     cad::Model blank = cad::prismSolid(section, Vec3(0.0, size.y(), 0.0));
-    for (const double at : t.slotOffsets) {
-        // Across the whole stock, and from below its bottom, so no sliver is left.
+    for (std::size_t i = 0; i < t.slotOffsets.size(); ++i) {
+        // From a half circle about the pin out through the nearer side (flank B's from the
+        // middle), past the stock's side and from below its bottom, so no sliver is left.
         const double over = 1.0;
-        blank = cad::subtracted(
-            blank, cad::boxSolid(Vec3(-half - over, at - t.slotWidth / 2.0, -over),
-                                 Vec3(size.x() + 2.0 * over, t.slotWidth, t.slotDepth + over)));
+        const double across = t.slotAcrossAt(i);
+        const double toward = across >= 0.0 ? 1.0 : -1.0;
+        blank = cad::subtracted(blank, cad::slotSolid(Vec3(across, t.slotOffsets[i], -over),
+                                                      Vec3(toward, 0.0, 0.0), t.slotWidth,
+                                                      half - toward * across + over,
+                                                      Vec3(0.0, 0.0, t.slotDepth + over)));
     }
     return blank;
 }

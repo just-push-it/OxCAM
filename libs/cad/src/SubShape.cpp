@@ -370,6 +370,61 @@ std::vector<int> faceEdges(const Model& model, int faceIndex) {
     return out;
 }
 
+std::pair<int, int> edgeVertices(const Model& model, int edgeIndex) {
+    const ShapeIndexMap edges = mapOf(model, SubShapeType::Edge);
+    if (edgeIndex < 1 || edgeIndex > edges.Extent()) {
+        return {0, 0};
+    }
+    const ShapeIndexMap vertices = mapOf(model, SubShapeType::Vertex);
+    TopoDS_Vertex first;
+    TopoDS_Vertex last;
+    TopExp::Vertices(TopoDS::Edge(edges(edgeIndex)), first, last);
+    if (first.IsNull() || last.IsNull()) {
+        return {0, 0};
+    }
+    const int a = vertices.FindIndex(first);
+    const int b = vertices.FindIndex(last);
+    return {std::min(a, b), std::max(a, b)};
+}
+
+std::pair<double, double> subShapeExtent(const Model& model, SubShapeType type, int index,
+                                         const Vec3& direction) {
+    const ShapeIndexMap map = mapOf(model, type);
+    if (index < 1 || index > map.Extent()) {
+        throw Error(ErrorCode::InvalidArgument, "sub-shape index out of range");
+    }
+    const TopoDS_Shape& shape = map(index);
+    double lo = std::numeric_limits<double>::infinity();
+    double hi = -lo;
+    const auto take = [&](const gp_Pnt& p) {
+        const double at = p.X() * direction.x() + p.Y() * direction.y() + p.Z() * direction.z();
+        lo = std::min(lo, at);
+        hi = std::max(hi, at);
+    };
+    for (TopExp_Explorer v(shape, TopAbs_VERTEX); v.More(); v.Next()) {
+        take(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())));
+    }
+    for (TopExp_Explorer e(shape, TopAbs_EDGE); e.More(); e.Next()) {
+        const TopoDS_Edge& edge = TopoDS::Edge(e.Current());
+        if (BRep_Tool::Degenerated(edge)) {
+            continue;
+        }
+        const BRepAdaptor_Curve curve(edge);
+        if (curve.GetType() == GeomAbs_Line) {
+            continue; // its ends are vertices
+        }
+        constexpr int kSamples = 64;
+        for (int i = 0; i <= kSamples; ++i) {
+            take(curve.Value(curve.FirstParameter() +
+                             (curve.LastParameter() - curve.FirstParameter()) * i / kSamples));
+        }
+    }
+    if (lo > hi) {
+        throw Error(ErrorCode::InvalidArgument, "the sub-shape has no points");
+    }
+    return {lo, hi};
+}
+
 std::vector<int> facesAround(const Model& model, SubShapeType type, int index) {
     if (type == SubShapeType::Face) {
         return index >= 1 && index <= subShapeCount(model, type) ? std::vector<int>{index}

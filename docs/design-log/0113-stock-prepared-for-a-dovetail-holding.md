@@ -2,15 +2,15 @@
 
 - **Status:** implemented: the holding's tenon and locating slots, the prepared blank as a
   solid, the blank as a setup's stock, and the blank as a model (steps 1 to 4 below).
-- **Module:** libs/document (`StockHolding::slotOffsets`, `slotWidth`, `slotDepth`;
-  `dovetailTenon`, `dovetailBlank`, `checkDovetailBlank` in `Workholding.hpp`; `Stock::prepared`;
+- **Module:** libs/document (`StockHolding::floorDepth`, `floorClearance`, `tenonDepth()`,
+  `slotOffsets`, `slotAcross`, `slotWidth`, `slotDepth`; `dovetailFloorDepth`, `dovetailTenon`, `dovetailBlank`, `checkDovetailBlank` in `Workholding.hpp`; `Stock::prepared`;
   `PreparedStock`, `StockShape::prepared` in `Stock.hpp`; `stockMeshInWcs`; `DovetailTenon`,
   `DovetailBlankSpec`, `ModelEntry::blank` in `Project.hpp`; `Document::addDovetailBlank`,
   `setDovetailBlank`; `resizedSubShapes` in `ResizedModel.hpp`; `dovetailCutterWarnings` in
   `Generate.hpp`; the commands `model.add_dovetail_blank`, `model.set_dovetail_blank`),
-  libs/view (`Scene::setStock`), apps/opencam-gui (the workholding editor's holdings table, the
-  setup page's stock section, the model page)
-- **Patent gate:** low (citation only). A trapezoid swept along a line and boxes cut from it,
+  libs/cad (`slotSolid`, `subShapeExtent`, `edgeVertices`), libs/view (`Scene::setStock`), apps/opencam-gui (the workholding wizard and the editor's holdings table,
+  the setup page's stock section, the model page)
+- **Patent gate:** low (citation only). A trapezoid swept along a line and round-ended slots cut from it,
   and corners matched by their order along the axes; nothing here plans a toolpath.
 - **Author(s):** OxCAM contributors
 
@@ -52,19 +52,40 @@ The work is in four steps.
   normal points up (`up·n > 0`) leans away from the tenon and would not hold the stock down: it
   is refused, naming the flank. The two flanks may have different angles. The editor shows the
   angles in the holdings table.
-- **Locating slots.** `slotWidth` (along the dovetail), `slotDepth` (up from the tenon's
-  bottom) and `slotOffsets`: one position per pin, each slot's middle from the stock's middle
-  along the dovetail (the holding's Y, `up × aT`). A fixture block carrying several dovetail
-  vises has one pin each, so the positions are a list; the slots are all of one size. No
-  positions: the fixture locates no slot. Validation refuses positions without a width and a
-  depth, and slots that overlap.
+- **The tenon's depth, clear of the floor.** The stock sits on the seat by its shoulders and
+  must not reach the fixture's floor between the flanks. The floor is not picked: it is where
+  the flanks end. `dovetailFloorDepth` measures each flank's face along up
+  (`cad::subShapeExtent`: its corners, and points along its curved edges) and takes the seat's
+  height less the lowest point of the flank that ends higher. That is kept on the holding as
+  `floorDepth`, so resolving a setup's stock needs no B-rep. With no depth typed (`depth` 0, the
+  default), the tenon is `floorDepth − floorClearance` deep (`StockHolding::tenonDepth()`), the
+  clearance 0.5 mm unless the user sets another. A typed depth is used as typed, and refused
+  when it leaves less than the clearance above a known floor. Refused too, naming the holding:
+  no typed depth and no floor read, and a clearance as large as the floor is deep.
+- **The clamp is as modelled.** A dovetail vise is usually modelled with its clamping side at
+  the position the stock is made for, so the wizard does not ask for a moving part: it asks for
+  the two flanks and the seat, and the tenon's width is the flanks' as modelled unless typed. A
+  member can still be given to a flank in the editor (DL-0035).
+- **Locating slots.** The pins are taken as round. Each has a position along the dovetail
+  (`slotOffsets`, from the stock's middle, the holding's Y, `up × aT`) and across it
+  (`slotAcross`, from the tenon's middle towards flank B; empty = all on the middle line). The
+  slot is a half circle of `slotWidth` about the pin with straight walls from it out through the
+  side of the stock the pin is nearer (flank B's side when it is on the middle), `slotDepth` up
+  from the tenon's bottom. So it is open at one end, for an end mill to run in from the side and
+  back out, and closed at the other: it does not cross the stock. A fixture block carrying
+  several dovetail vises has one pin each, so the positions are lists; the slots are all of one
+  size. No positions: the fixture locates no slot. Validation refuses positions without a width
+  and a depth, positions across that are not one per slot, and slots that overlap.
 - `dovetailTenon(template, holding, width)` gathers this as a `DovetailTenon`: the width a setup
   types, else the holding's tenon width, else between the flanks as modelled (the same order
-  `poseWorkholding` uses); the depth; the two angles; the slots.
+  `poseWorkholding` uses); the depth above; the two angles; the slots.
 
-In the file the slot is `slot_width`, `slot_depth` and `slot_offsets` on a dovetail holding,
-written only when the holding has one, so fixtures without slots are written exactly as before
-and the toolpath keys of existing projects do not change. The format stays version 4: a build
+In the file a dovetail holding has `slot_width`, `slot_depth`, `slot_offsets` and `slot_across`
+(the last only when a pin is off the middle), `floor_depth` when a floor was read and
+`floor_clearance` when it is not 0.5, each written only when it says something, so fixtures
+without slots or a floor are written exactly as before and the toolpath keys of existing
+projects do not change. A file from before the floor was read has a typed depth and is used as
+it was. The format stays version 4: a build
 from before this entry refuses a file with a slot (unknown property) rather than reading it as a
 fixture without one.
 
@@ -81,15 +102,17 @@ pose already has. `size` is the stock's box: across, along, and its height with 
   `w`), the shoulders out to the stock's sides at `±size.x/2`, and the body up to `size.z`. It is
   swept along Y over the stock's length (`cad::prismSolid`). The tenon is centred across the
   stock, as the holding centres it.
-- Each slot is a box cut from it (`cad::subtracted`): across the whole stock, `slotWidth` along
-  Y about its position, from below the bottom up to `slotDepth`. A slot deeper than the tenon
-  runs through the shoulders too.
+- Each slot is a solid cut from it (`cad::subtracted`), made by `cad::slotSolid`: the profile
+  is a half circle of diameter `slotWidth` about the pin at (across, along) and two lines from
+  its ends past the stock's nearer side, swept from below the bottom up to `slotDepth`. A slot
+  deeper than the tenon runs into the shoulder on that side too.
 - Refused, naming the values: a tenon wider at its bottom than the stock, stock no taller than
-  the tenon's depth, a slot that does not fit in the stock's length, slots that overlap, a slot
-  as deep as the stock is tall.
+  the tenon's depth, a slot that does not fit in the stock's length, a pin so far across that
+  its half circle does not fit in the stock's width, slots that overlap, a slot as deep as the
+  stock is tall.
 
-The solid is an exact B-rep (planar faces only), so faces and edges can be picked on it and it
-can be written as STEP like any model.
+The solid is an exact B-rep (planes, and a half cylinder at each slot's end), so faces and edges
+can be picked on it and it can be written as STEP like any model.
 
 ### 3. The blank as a setup's stock (implemented)
 
@@ -112,7 +135,7 @@ disagree:
   the box's size along them.
 - Its origin is the box's middle moved half its height against `H·Z`: the bottom middle.
 - The setup's shift moves the stock along the dovetail over the pins, which stay on the fixture:
-  each slot is at `offset − shift` in the stock.
+  each slot is at `offset − shift` along the stock, and where it was across.
 
 What uses the solid: the simulation's first stock and the stock before an operation for rest
 machining (`stockMeshInWcs` meshes `dovetailBlank`), and the 3D view. The pose takes the box
@@ -161,18 +184,22 @@ after)` finds them:
    rank). Both solids must have the same number of ranks along each axis.
 2. A corner of `before` is the corner of `after` with the same three ranks. No two corners may
    share their ranks, and every corner must be found.
-3. An edge is the edge between the same two corners (its ends are its middle moved half its
-   length each way along its direction; all edges must be lines).
+3. An edge is the edge between the same two corners (`cad::edgeVertices`; an edge may be
+   curved, as a slot's round end is). No two edges may join the same two corners.
 4. A face is the face with the same edges.
 
-If any step is not one to one, there is no match. The blank's corners keep their order along
-each axis whatever its values: across the dovetail the stock's side, the tenon's bottom corner,
-the flank at the slots' depth and the shoulder's corner follow each other on each side; along it
-the ends and each slot's two walls; upwards the bottom, the slots' floor, the shoulder and the
-top. So a blank with the same number of slots matches, however its sizes, angles and slot
-positions change. It does not match when the shape changes: a slot more or fewer, a flank made
-straight (its bottom corner meets the shoulder's), slots as deep as the tenon or deeper where
-they were shallower, a tenon as wide as the stock.
+If any step is not one to one, there is no match with these ranks. Ranks over the whole solid
+are tried first. They fail when two corners that do not belong together pass each other along
+an axis: a slot's end across the dovetail against the tenon's corners, when the pin or a flank's
+angle moves. So the match is tried again with the ranks along one axis (X, then Y, then Z) taken
+within each line of corners that share their ranks along the other two; the first that is one to
+one is used.
+
+So a blank with the same number of slots, each still opening to the same side, matches however
+its sizes, angles and slot positions change, as long as its corners keep their order in one of
+those four ways. It does not match when the shape changes: a slot more or fewer, a slot opening
+to the other side, slots as deep as the tenon or deeper where they were shallower, a straight
+tenon as wide as the stock.
 
 `Document::setDovetailBlank` then, as one undo step: with a match, each reference on the model
 is found on the old blank by its signature, moved to the matching index and given the signature
@@ -215,12 +242,20 @@ None.
   modelled one, then the holding's, then a typed one; the bottom width follows.
 - A holding without slots is written without the slot keys; one with slots round-trips;
   positions without a size and overlapping slots are reported.
+- The floor: the test fixture's flanks end at its base's top, so the floor's depth is the seat's
+  height above it (0 without the parts' models, and for a vise); the tenon is that less 0.5 mm
+  and follows another clearance; a typed depth is used, and refused when
+  it reaches into the clearance; no depth and no floor, and a clearance that leaves nothing, are
+  refused; the floor's keys are in the file only when set. The pose seats the stock that depth
+  below the seat.
 - A flank leaning away from the tenon and a holding that is no dovetail are refused.
 - The blank: one solid of 10 planar faces with the volume of the body plus the tenon's
   trapezoid, the bounds of the stock's box about the bottom middle, flank faces with the normals
   the angles give, and points just inside and outside the tenon at its bottom and shoulder.
-  Flanks of different angles (one straight). Two slots take the tenon's section up to their
-  depth each; a slot deeper than the tenon also takes the body across the whole stock.
+  Flanks of different angles (one straight). Slots: each takes a half circle about its pin and
+  the strip from it to the nearer side, by volume (computed from the section); a point beyond
+  the pin on the far side is still stock; a pin on the middle opens to flank B's side; a pin
+  too far across, and positions across that are not one per slot, are refused.
 - Every refusal above, by its message.
 - A setup's prepared stock: the blank's size, origin and axes; in the fixture's coordinates its
   origin is the tenon's depth below the seat between the flanks and its axes are the holding's;
@@ -235,8 +270,9 @@ None.
 - `resizedSubShapes` between the model and a blank of another size, tenon, flank angle, slot
   size and slot positions: every face, edge and corner maps one to one; the top maps to the top
   at the new height, a slot's floor to the same slot's floor where it is now; only the flank
-  whose angle changed has another normal. No match with a slot fewer, with a flank made
-  straight, or with no model.
+  whose angle changed has another normal, and the slots' round ends map to round ends. A flank
+  made straight still matches. No match with a slot fewer, with a straight tenon as wide as the
+  stock, or with no model.
 - An operation with two faces, an edge and a corner picked on the blank, the blank resized:
   nothing is broken, each pick has the signature of what it is on now, the edge is still an edge
   of the floor it was on; the same values again are no undo step; undo and redo give the blank
@@ -254,13 +290,18 @@ None.
 
 - **The blank's values are copied from the fixture, not linked.** A fixture whose holding is
   edited afterwards does not change blanks already made from it.
-- **A change of shape breaks picks on what changed.** Another number of slots, a flank made
-  straight or a slot depth crossing the tenon's depth gives the blank other faces: references
-  are then matched by signature, which finds only what did not move.
+- **A change of shape breaks picks on what changed.** Another number of slots, a slot opening
+  to the other side or a slot depth crossing the tenon's depth gives the blank other faces:
+  references are then matched by signature, which finds only what did not move.
 - **The cutter's angle is checked on generated blanks only**, and by a warning: no operation
   lays its toolpath out for a dovetail cutter's undercut yet (DL-0111).
-- **Not checked in the running application.** The model page's values and the setup page's
-  button are covered by the commands' tests, not by a GUI check.
+- **The wizard and the editor's floor column are not in a GUI check.** The setup page's tenon
+  and button and the model page's values are (`gui.dovetail_blank`, `gui.dovetail_stock_view`).
+- **The floor is where the flank faces end.** A flank with a relief or a radius at its foot that
+  is a separate face ends above the real floor, which gives a shallower tenon (safe); a flank
+  face that runs on below the floor (one face down the side of a pocket) gives a deeper one:
+  type the depth then. The floor read is kept in the fixture's file and read again when the
+  fixture is saved from the editor, not when a part's STEP changes outside it.
 - **Toolpaths that work from the stock's outline see the box.** Only the simulation and rest
   machining (the stock before an operation) take the prepared solid.
 - **The stock is not checked against the fixture's bodies.** The tenon fits the flanks because it
@@ -270,10 +311,11 @@ None.
   stands on its spindle axis whatever the setup says, which this does not follow.
 - **Fixed stock of earlier files kept in the project frame** (`box_min`, `box_max`) is not
   prepared until the setup page edits it (which sizes it where it is).
-- **Slots only, all of one size.** A round pin sits in a slot of its diameter; a blind hole for
-  a pin, and slots of different sizes on one fixture, are not described.
-- **Slot positions are from the stock's middle**, not picked on the fixture's pins: the user
-  types where the pins are from the middle of the dovetail's length.
+- **Round pins, slots all of one size**, each opening square to the dovetail through the nearer
+  side. A key, a blind hole for a pin, a slot along the dovetail and slots of different sizes on
+  one fixture are not described.
+- **The pins are typed, not picked**: their positions from the middle of the dovetail (along and
+  across), the slot's width and its depth. Nothing reads them from the fixture's model yet.
 - **The tenon is centred across the stock**, and runs its whole length.
 - **A flank turned about the vertical** (not parallel to the dovetail) is measured in the plane
   across the dovetail only.

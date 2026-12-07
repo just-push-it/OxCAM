@@ -27,12 +27,14 @@ struct SubShapeMap {
     int of(cad::SubShapeType type, int index) const noexcept;
 };
 
-/// Matches two solids with straight edges that differ by their sizes only. Along each axis the
-/// corners' coordinates are ranked (the lowest is 0, equal ones share a rank); a corner of
-/// `before` is the corner of `after` with the same three ranks, an edge the edge between the same
-/// two corners, a face the face with the same edges. Returns nullopt when that is not one to one:
-/// another number of faces, edges, corners or distinct coordinates along an axis (a slot more, a
-/// step that closed up), or an edge that is not a line.
+/// Matches two solids that differ by their sizes only. Along each axis the corners' coordinates
+/// are ranked (the lowest is 0, equal ones share a rank); a corner of `before` is the corner of
+/// `after` with the same three ranks, an edge the edge between the same two corners (straight or
+/// not), a face the face with the same edges. When that is not one to one, it is tried again
+/// with the rank along X, then Y, then Z taken among the corners on the same line only (the same
+/// two other ranks): corners of different lines may then pass each other along that axis.
+/// Returns nullopt when no try is one to one: another number of faces, edges or corners (a slot
+/// more, a step that closed up), or two edges between the same corners.
 std::optional<SubShapeMap> resizedSubShapes(const cad::Model& before, const cad::Model& after);
 
 } // namespace ocam::document

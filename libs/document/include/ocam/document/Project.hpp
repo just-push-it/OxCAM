@@ -24,6 +24,7 @@
 #include <ocam/machine/Machine.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <map>
@@ -59,11 +60,21 @@ struct DovetailTenon {
     /// 60° dovetail, the figure a dovetail cutter is named by (DL-0111); 90°: a straight side.
     double angleA = 0.0;
     double angleB = 0.0;
-    /// The locating slots (StockHolding): each one's middle from the stock's middle along the
-    /// dovetail [mm]; empty = none.
+    /// The locating slots (StockHolding), one per round pin: each pin's centre from the stock's
+    /// middle along the dovetail [mm]; empty = none.
     std::vector<double> slotOffsets;
-    double slotWidth = 0.0; ///< Along the dovetail [mm].
+    /// Each pin's centre across the dovetail, from the tenon's middle towards flank B [mm]; as
+    /// long as `slotOffsets`, or empty = all on the middle. A slot runs from a half circle about
+    /// its pin out through the tenon's nearer side (flank B's for a pin on the middle), so an end
+    /// mill runs in from that side and out again.
+    std::vector<double> slotAcross;
+    double slotWidth = 0.0; ///< Along the dovetail, the half circle's diameter [mm].
     double slotDepth = 0.0; ///< Up from the tenon's bottom [mm].
+
+    /// Slot `i`'s pin centre across the dovetail.
+    double slotAcrossAt(std::size_t i) const noexcept {
+        return i < slotAcross.size() ? slotAcross[i] : 0.0;
+    }
 
     /// The tenon's width at its bottom, its widest.
     double bottomWidth() const;
@@ -345,7 +356,15 @@ struct StockHolding {
     /// diameters it grips, with any of its collets [mm]. The collet as modelled is not resized.
     double minDiameter = 0.0;
     double maxDiameter = 0.0;
-    double depth = 5.0; ///< Dovetail: the tenon's height below the shoulder [mm].
+    /// Dovetail: the tenon's height below the shoulder, typed [mm]; 0 = `floorDepth` less
+    /// `floorClearance` (tenonDepth()).
+    double depth = 5.0;
+    /// Dovetail: from the seat down to where the flanks end, the fixture's floor between them,
+    /// read from the flank faces (dovetailFloorDepth, DL-0113) [mm]; 0 = not known.
+    double floorDepth = 0.0;
+    /// Dovetail: what the tenon's bottom stays above the floor, so the stock sits on its
+    /// shoulder and never on the floor [mm].
+    double floorClearance = 0.5;
     /// Dovetail: the tenon's width at the shoulder it is made for [mm]; 0 = the flanks as
     /// modelled.
     double tenonWidth = 0.0;
@@ -355,8 +374,17 @@ struct StockHolding {
     /// stock's middle along the dovetail (the holding's Y: up × the direction from flank A to
     /// flank B) [mm]; empty = the fixture locates no slot.
     std::vector<double> slotOffsets;
+    /// Dovetail: each pin's centre across the dovetail, from the middle between the flanks
+    /// towards flank B [mm]; as long as `slotOffsets`, or empty = all on the middle
+    /// (DovetailTenon::slotAcross).
+    std::vector<double> slotAcross;
     double slotWidth = 0.0; ///< Dovetail: a slot's width along the dovetail [mm].
     double slotDepth = 0.0; ///< Dovetail: a slot's depth, up from the tenon's bottom [mm].
+    /// Dovetail: the tenon's height below the shoulder: `depth` when typed, else the floor's
+    /// depth less the clearance (0 when neither is known).
+    double tenonDepth() const noexcept {
+        return depth > 0.0 ? depth : std::max(floorDepth - floorClearance, 0.0);
+    }
     /// Seat: the point of the stock's box at the frame's origin, per stock axis 0 = min,
     /// 1 = middle, 2 = max.
     std::array<int, 3> anchor{1, 1, 0};

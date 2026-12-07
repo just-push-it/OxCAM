@@ -20,11 +20,29 @@ using Ranks = std::array<int, 3>;
 /// edge sets (all by 1-based index, in the model's order).
 struct Skeleton {
     std::vector<Vec3> points;
-    std::vector<Ranks> ranks;
-    std::array<int, 3> levels{}; ///< Distinct coordinates along each axis.
+    std::vector<Ranks> ranks; ///< Among all corners, per axis.
     std::vector<std::pair<int, int>> edges;
     std::vector<std::vector<int>> faces;
 };
+
+/// Each value's rank among the distinct ones (equal within kTol share one).
+std::vector<int> ranked(const std::vector<double>& values) {
+    std::vector<double> levels = values;
+    std::sort(levels.begin(), levels.end());
+    std::vector<double> distinct;
+    for (const double v : levels) {
+        if (distinct.empty() || v - distinct.back() > kTol) {
+            distinct.push_back(v);
+        }
+    }
+    std::vector<int> out;
+    for (const double v : values) {
+        // The last level not above the value (levels are more than kTol apart).
+        const auto at = std::upper_bound(distinct.begin(), distinct.end(), v + kTol);
+        out.push_back(static_cast<int>(at - distinct.begin()) - 1);
+    }
+    return out;
+}
 
 std::optional<Skeleton> skeletonOf(const cad::Model& model) {
     using T = cad::SubShapeType;
@@ -39,42 +57,18 @@ std::optional<Skeleton> skeletonOf(const cad::Model& model) {
         for (const Vec3& p : s.points) {
             values.push_back(p[axis]);
         }
-        std::sort(values.begin(), values.end());
-        std::vector<double> levels;
-        for (const double v : values) {
-            if (levels.empty() || v - levels.back() > kTol) {
-                levels.push_back(v);
-            }
-        }
-        s.levels[static_cast<std::size_t>(axis)] = static_cast<int>(levels.size());
+        const std::vector<int> rank = ranked(values);
         for (std::size_t i = 0; i < s.points.size(); ++i) {
-            // The last level not above the coordinate (levels are more than kTol apart).
-            const auto at =
-                std::upper_bound(levels.begin(), levels.end(), s.points[i][axis] + kTol);
-            s.ranks[i][static_cast<std::size_t>(axis)] = static_cast<int>(at - levels.begin()) - 1;
+            s.ranks[i][static_cast<std::size_t>(axis)] = rank[i];
         }
     }
-    const auto vertexAt = [&](const Vec3& p) {
-        for (std::size_t i = 0; i < s.points.size(); ++i) {
-            if ((s.points[i] - p).norm() <= 1e-5) {
-                return static_cast<int>(i) + 1;
-            }
-        }
-        return 0;
-    };
     const int edges = cad::subShapeCount(model, T::Edge);
     for (int i = 1; i <= edges; ++i) {
-        const cad::SubShapeGeometry g = cad::subShapeGeometry(model, T::Edge, i);
-        if (g.kind != cad::SubShapeGeometry::Kind::Line) {
+        const std::pair<int, int> ends = cad::edgeVertices(model, i);
+        if (ends.first == 0 || ends.second == 0) {
             return std::nullopt;
         }
-        const Vec3 half = g.direction * (cad::signatureOf(model, T::Edge, i).measure / 2.0);
-        const int a = vertexAt(g.point - half);
-        const int b = vertexAt(g.point + half);
-        if (a == 0 || b == 0 || a == b) {
-            return std::nullopt;
-        }
-        s.edges.emplace_back(std::min(a, b), std::max(a, b));
+        s.edges.push_back(ends);
     }
     const int faces = cad::subShapeCount(model, T::Face);
     for (int i = 1; i <= faces; ++i) {
@@ -83,6 +77,93 @@ std::optional<Skeleton> skeletonOf(const cad::Model& model) {
         s.faces.push_back(std::move(around));
     }
     return s;
+}
+
+/// The corners' keys: their ranks along the axes, but along `relative` (0, 1, 2; none: -1) the
+/// rank among the corners on the same line only (those with the same two other ranks).
+std::vector<Ranks> keysOf(const Skeleton& s, int relative) {
+    std::vector<Ranks> keys = s.ranks;
+    if (relative < 0) {
+        return keys;
+    }
+    const std::size_t axis = static_cast<std::size_t>(relative);
+    std::map<Ranks, std::vector<std::size_t>> lines;
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        Ranks line = keys[i];
+        line[axis] = 0;
+        lines[line].push_back(i);
+    }
+    for (const auto& [line, on] : lines) {
+        std::vector<double> values;
+        for (const std::size_t i : on) {
+            values.push_back(s.points[i][relative]);
+        }
+        const std::vector<int> rank = ranked(values);
+        for (std::size_t k = 0; k < on.size(); ++k) {
+            keys[on[k]][axis] = rank[k];
+        }
+    }
+    return keys;
+}
+
+/// The match of `a` on `b` with these corner keys, when it is one to one.
+std::optional<SubShapeMap> matched(const Skeleton& a, const Skeleton& b,
+                                   const std::vector<Ranks>& keysA,
+                                   const std::vector<Ranks>& keysB) {
+    SubShapeMap map;
+    // Corners by their keys.
+    std::map<Ranks, int> cornerAt;
+    for (std::size_t i = 0; i < keysB.size(); ++i) {
+        if (!cornerAt.emplace(keysB[i], static_cast<int>(i) + 1).second) {
+            return std::nullopt;
+        }
+    }
+    for (const Ranks& r : keysA) {
+        const auto at = cornerAt.find(r);
+        if (at == cornerAt.end()) {
+            return std::nullopt;
+        }
+        map.vertices.push_back(at->second);
+    }
+    // Edges by their two corners.
+    std::map<std::pair<int, int>, int> edgeAt;
+    for (std::size_t i = 0; i < b.edges.size(); ++i) {
+        if (!edgeAt.emplace(b.edges[i], static_cast<int>(i) + 1).second) {
+            return std::nullopt;
+        }
+    }
+    for (const auto& [from, to] : a.edges) {
+        const int p = map.vertices[static_cast<std::size_t>(from) - 1];
+        const int q = map.vertices[static_cast<std::size_t>(to) - 1];
+        const auto at = edgeAt.find({std::min(p, q), std::max(p, q)});
+        if (at == edgeAt.end()) {
+            return std::nullopt;
+        }
+        map.edges.push_back(at->second);
+    }
+    // Faces by their edges.
+    std::map<std::vector<int>, int> faceAt;
+    for (std::size_t i = 0; i < b.faces.size(); ++i) {
+        if (!faceAt.emplace(b.faces[i], static_cast<int>(i) + 1).second) {
+            return std::nullopt;
+        }
+    }
+    for (const std::vector<int>& around : a.faces) {
+        std::vector<int> moved;
+        for (const int e : around) {
+            if (e < 1 || e > static_cast<int>(map.edges.size())) {
+                return std::nullopt;
+            }
+            moved.push_back(map.edges[static_cast<std::size_t>(e) - 1]);
+        }
+        std::sort(moved.begin(), moved.end());
+        const auto at = faceAt.find(moved);
+        if (at == faceAt.end()) {
+            return std::nullopt;
+        }
+        map.faces.push_back(at->second);
+    }
+    return map;
 }
 
 } // namespace
@@ -102,64 +183,18 @@ std::optional<SubShapeMap> resizedSubShapes(const cad::Model& before, const cad:
     }
     const auto a = skeletonOf(before);
     const auto b = skeletonOf(after);
-    if (!a || !b || a->levels != b->levels || a->points.size() != b->points.size() ||
-        a->edges.size() != b->edges.size() || a->faces.size() != b->faces.size()) {
+    if (!a || !b || a->points.size() != b->points.size() || a->edges.size() != b->edges.size() ||
+        a->faces.size() != b->faces.size()) {
         return std::nullopt;
     }
-    SubShapeMap map;
-    // Corners by their ranks.
-    std::map<Ranks, int> cornerAt;
-    for (std::size_t i = 0; i < b->ranks.size(); ++i) {
-        if (!cornerAt.emplace(b->ranks[i], static_cast<int>(i) + 1).second) {
-            return std::nullopt;
+    // The corners' ranks along every axis first; then with the rank along one axis taken on each
+    // line only, which does not mind corners of different lines passing each other along it.
+    for (const int relative : {-1, 0, 1, 2}) {
+        if (auto map = matched(*a, *b, keysOf(*a, relative), keysOf(*b, relative))) {
+            return map;
         }
     }
-    for (const Ranks& r : a->ranks) {
-        const auto at = cornerAt.find(r);
-        if (at == cornerAt.end()) {
-            return std::nullopt;
-        }
-        map.vertices.push_back(at->second);
-    }
-    // Edges by their two corners.
-    std::map<std::pair<int, int>, int> edgeAt;
-    for (std::size_t i = 0; i < b->edges.size(); ++i) {
-        if (!edgeAt.emplace(b->edges[i], static_cast<int>(i) + 1).second) {
-            return std::nullopt;
-        }
-    }
-    for (const auto& [from, to] : a->edges) {
-        const int p = map.vertices[static_cast<std::size_t>(from) - 1];
-        const int q = map.vertices[static_cast<std::size_t>(to) - 1];
-        const auto at = edgeAt.find({std::min(p, q), std::max(p, q)});
-        if (at == edgeAt.end()) {
-            return std::nullopt;
-        }
-        map.edges.push_back(at->second);
-    }
-    // Faces by their edges.
-    std::map<std::vector<int>, int> faceAt;
-    for (std::size_t i = 0; i < b->faces.size(); ++i) {
-        if (!faceAt.emplace(b->faces[i], static_cast<int>(i) + 1).second) {
-            return std::nullopt;
-        }
-    }
-    for (const std::vector<int>& around : a->faces) {
-        std::vector<int> moved;
-        for (const int e : around) {
-            if (e < 1 || e > static_cast<int>(map.edges.size())) {
-                return std::nullopt;
-            }
-            moved.push_back(map.edges[static_cast<std::size_t>(e) - 1]);
-        }
-        std::sort(moved.begin(), moved.end());
-        const auto at = faceAt.find(moved);
-        if (at == faceAt.end()) {
-            return std::nullopt;
-        }
-        map.faces.push_back(at->second);
-    }
-    return map;
+    return std::nullopt;
 }
 
 } // namespace ocam::document

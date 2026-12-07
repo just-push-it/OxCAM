@@ -628,8 +628,21 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
             need(h.faceA, "the first flank");
             need(h.faceB, "the second flank");
             need(h.seat, "the seat");
-            if (h.depth <= 0.0 || h.tenonWidth < 0.0) {
-                issues.push_back(label + ": the tenon needs a positive depth");
+            if (h.depth < 0.0 || h.tenonWidth < 0.0 || h.floorDepth < 0.0 ||
+                h.floorClearance < 0.0) {
+                issues.push_back(label + ": the tenon's sizes must not be negative");
+            } else if (!(h.tenonDepth() > 0.0)) {
+                issues.push_back(label + (h.floorDepth > 0.0
+                                              ? ": the floor clearance leaves no tenon"
+                                              : ": the tenon needs a depth (none typed, and "
+                                                "the floor under the flanks is not known)"));
+            } else if (h.floorDepth > 0.0 && h.depth > h.floorDepth - h.floorClearance + 1e-9) {
+                issues.push_back(label + ": the tenon's depth leaves less than the floor "
+                                         "clearance above the fixture's floor");
+            }
+            if (!h.slotAcross.empty() && h.slotAcross.size() != h.slotOffsets.size()) {
+                issues.push_back(label + ": each locating slot needs its position across the "
+                                         "dovetail, or none");
             }
             if (h.slotWidth < 0.0 || h.slotDepth < 0.0) {
                 issues.push_back(label + ": the slot's width and depth must not be negative");

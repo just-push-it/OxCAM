@@ -1123,14 +1123,14 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
     made->setWordWrap(true);
     form->addRow(made);
     // One value changed: the blank is made again (model.set_dovetail_blank), one undo step.
-    const auto set = [this, id](const char* key, const Json& value) {
+    const auto setAll = [this, id](Json values) {
         if (!doc_) {
             return;
         }
+        values["model"] = id.toString();
         try {
-            const Json result = document::commands::run(
-                *doc_, "model.set_dovetail_blank", Json{{"model", id.toString()}, {key, value}},
-                "Resize dovetail blank");
+            const Json result = document::commands::run(*doc_, "model.set_dovetail_blank", values,
+                                                        "Resize dovetail blank");
             const int broken = static_cast<int>(result.value("broken", Json::array()).size());
             if (broken > 0) {
                 QMessageBox::warning(
@@ -1145,6 +1145,9 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
             // The project is as it was: so are the fields.
             refreshLater();
         }
+    };
+    const auto set = [setAll](const char* key, const Json& value) {
+        setAll(Json{{key, value}});
     };
     const auto length = [&](const QString& label, const char* name, double value,
                             const QString& tip, std::function<void(double)> changed) {
@@ -1195,38 +1198,54 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
     angle(tr("Angle at −X"), "blankAngleA", "angle_a_deg", spec.tenon.angleA);
     angle(tr("Angle at +X"), "blankAngleB", "angle_b_deg", spec.tenon.angleB);
     length(tr("Slot width"), "blankSlotWidth", spec.tenon.slotWidth,
-           tr("The locating slots' width along the dovetail"),
+           tr("The locating slots' width along the dovetail: the pin's diameter and its "
+              "clearance"),
            [set](double v) { set("slot_width", v); });
     length(tr("Slot depth"), "blankSlotDepth", spec.tenon.slotDepth,
            tr("The locating slots' depth, up from the tenon's bottom"),
            [set](double v) { set("slot_depth", v); });
-    // The slots' positions, in the display unit.
+    // The slots' positions, in the display unit: "along" or "along:across".
     const double perUnit = unit_ == LengthUnit::Inch ? 25.4 : 1.0;
     QStringList at;
-    for (const double offset : spec.tenon.slotOffsets) {
-        at << QString::number(offset / perUnit, 'g', 10);
+    for (std::size_t i = 0; i < spec.tenon.slotOffsets.size(); ++i) {
+        const double across = spec.tenon.slotAcrossAt(i);
+        const QString along = QString::number(spec.tenon.slotOffsets[i] / perUnit, 'g', 10);
+        at << (across == 0.0 ? along
+                             : QStringLiteral("%1:%2").arg(
+                                   along, QString::number(across / perUnit, 'g', 10)));
     }
     auto* slotsAt = new QLineEdit(at.join(QStringLiteral(", ")));
     slotsAt->setObjectName(QStringLiteral("blankSlotOffsets"));
-    slotsAt->setToolTip(tr("Each locating slot's middle from the stock's middle along the "
-                           "dovetail, separated by commas (%1); empty for no slots. Another number "
-                           "of slots gives the blank other faces: what is picked on it is then "
-                           "found again where it can be")
+    slotsAt->setToolTip(tr("Each locating pin's centre from the stock's middle along the "
+                           "dovetail, with its place across from the tenon's middle towards +X "
+                           "after a colon (20:12), separated by commas (%1); empty for no "
+                           "slots. A slot is a half circle about its pin, open through the "
+                           "nearer side of the stock. Another number of slots gives the blank "
+                           "other faces: what is picked on it is then found again where it can "
+                           "be")
                             .arg(lengthSuffix(unit_).trimmed()));
-    connect(slotsAt, &QLineEdit::editingFinished, this, [this, slotsAt, set, perUnit] {
+    connect(slotsAt, &QLineEdit::editingFinished, this, [this, slotsAt, setAll, perUnit] {
         Json offsets = Json::array();
+        Json acrosses = Json::array();
         for (const QString& text : slotsAt->text().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QStringList pair = text.split(QLatin1Char(':'));
             bool ok = false;
-            const double value = text.trimmed().toDouble(&ok);
-            if (!ok) {
+            const double along = pair.value(0).trimmed().toDouble(&ok);
+            bool okAcross = pair.size() < 2;
+            const double across =
+                pair.size() < 2 ? 0.0 : pair.value(1).trimmed().toDouble(&okAcross);
+            if (!ok || !okAcross || pair.size() > 2) {
                 QMessageBox::warning(this, tr("Dovetail blank"),
-                                     tr("'%1' is not a number.").arg(text.trimmed()));
+                                     tr("'%1' is not a position: a number, or two with a colon "
+                                        "between them.")
+                                         .arg(text.trimmed()));
                 refreshLater();
                 return;
             }
-            offsets.push_back(value * perUnit);
+            offsets.push_back(along * perUnit);
+            acrosses.push_back(across * perUnit);
         }
-        set("slot_offsets", offsets);
+        setAll(Json{{"slot_offsets", offsets}, {"slot_across", acrosses}});
     });
     form->addRow(tr("Slot positions"), slotsAt);
 }

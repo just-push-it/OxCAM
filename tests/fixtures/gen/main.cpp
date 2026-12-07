@@ -1267,6 +1267,33 @@ int main(int argc, char** argv) {
         saveFixture(inVise, out / "vise_origin_project.ocam");
         std::printf("wrote %s\n", (out / "vise_origin_project.ocam").string().c_str());
 
+        // A block on the dovetail fixture, its stock prepared for it (DL-0113): the fixture
+        // with two locating pins 40 mm apart.
+        {
+            document::WorkholdingPackage pinned =
+                document::loadWorkholdingFile(out / "dovetail.ocamhold");
+            document::StockHolding& h = pinned.workholding.holdings.front();
+            h.slotWidth = 6.0;
+            h.slotDepth = 4.0;
+            h.slotOffsets = {-20.0, 20.0};
+            h.slotAcross = {12.0, 12.0}; // near flank B: the slots open there
+            document::Document onDovetail;
+            const Uuid setupId = ::ocam::test::edit(onDovetail).addSetup(std::nullopt);
+            ::ocam::test::edit(onDovetail).modify("Stock", [&](document::Project& p) {
+                p.name = "block on a dovetail fixture";
+                document::Setup& s = *p.findSetup(setupId);
+                s.stock.size = document::StockSize::Fixed;
+                s.stock.boxSize = Vec3(60.0, 80.0, 25.0);
+            });
+            onDovetail.useWorkholding(
+                pinned, document::importWorkholdingBodies(pinned, cancel, progress), setupId);
+            ::ocam::test::edit(onDovetail).modify("Prepared", [&](document::Project& p) {
+                p.findSetup(setupId)->stock.prepared = true;
+            });
+            saveFixture(onDovetail, out / "dovetail_project.ocam");
+            std::printf("wrote %s\n", (out / "dovetail_project.ocam").string().c_str());
+        }
+
         // A 3D project on the dome: roughing, rest roughing, parallel and waterline finishing.
         document::Document dome;
         const Uuid domeModel =

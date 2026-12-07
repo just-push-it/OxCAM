@@ -685,11 +685,21 @@ Json toJson(const WorkholdingTemplate& w) {
             j["face_b"] = h.faceB;
             j["depth"] = h.depth;
             j["tenon_width"] = h.tenonWidth;
-            // Written only with a slot: fixtures without one are written as before (DL-0113).
+            // Written only when there: fixtures without them are written as before (DL-0113).
+            if (h.floorDepth > 0.0) {
+                j["floor_depth"] = h.floorDepth;
+            }
+            if (h.floorClearance != StockHolding().floorClearance) {
+                j["floor_clearance"] = h.floorClearance;
+            }
             if (!h.slotOffsets.empty() || h.slotWidth > 0.0 || h.slotDepth > 0.0) {
                 j["slot_width"] = h.slotWidth;
                 j["slot_depth"] = h.slotDepth;
                 j["slot_offsets"] = h.slotOffsets;
+                if (std::any_of(h.slotAcross.begin(), h.slotAcross.end(),
+                                [](double v) { return v != 0.0; })) {
+                    j["slot_across"] = h.slotAcross;
+                }
             }
             break;
         case HoldingKind::Seat:
@@ -799,6 +809,9 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
             h.slotWidth = j.value("slot_width", h.slotWidth);
             h.slotDepth = j.value("slot_depth", h.slotDepth);
             h.slotOffsets = j.value("slot_offsets", h.slotOffsets);
+            h.slotAcross = j.value("slot_across", h.slotAcross);
+            h.floorDepth = j.value("floor_depth", h.floorDepth);
+            h.floorClearance = j.value("floor_clearance", h.floorClearance);
             if (j.contains("anchor")) {
                 for (int k = 0; k < 3; ++k) {
                     h.anchor[static_cast<std::size_t>(k)] = j.at("anchor").at(k).get<int>();
@@ -1246,11 +1259,60 @@ DovetailTenon dovetailTenon(const WorkholdingTemplate& w, const StockHolding& ho
     t.width = width                      ? *width
               : holding.tenonWidth > 0.0 ? holding.tenonWidth
                                          : openingWith(w, holding, aT, travel);
-    t.depth = holding.depth;
+    t.depth = holding.tenonDepth();
+    if (!(t.depth > 0.0)) {
+        throw userError(
+            holding.floorDepth > 0.0
+                ? fmt::format("the dovetail '{}' of '{}' leaves no tenon: its floor is {:.3f} mm "
+                              "below the seat and the floor clearance is {:.3f} mm",
+                              holding.name, w.name, holding.floorDepth, holding.floorClearance)
+                : fmt::format("the dovetail '{}' of '{}' has no tenon depth: type one, or pick "
+                              "its flanks on the model so the floor is found",
+                              holding.name, w.name));
+    }
+    if (holding.floorDepth > 0.0 && t.depth > holding.floorDepth - holding.floorClearance + kTol) {
+        throw userError(fmt::format(
+            "the tenon of the dovetail '{}' of '{}' is {:.3f} mm deep: with the floor {:.3f} mm "
+            "below the seat it leaves less than the floor clearance of {:.3f} mm",
+            holding.name, w.name, t.depth, holding.floorDepth, holding.floorClearance));
+    }
     t.slotWidth = holding.slotWidth;
     t.slotDepth = holding.slotDepth;
     t.slotOffsets = holding.slotOffsets;
+    t.slotAcross = holding.slotAcross;
     return t;
+}
+
+double dovetailFloorDepth(const WorkholdingTemplate& w, const StockHolding& holding,
+                          const PartModelFn& modelOf) {
+    if (holding.kind != HoldingKind::Dovetail) {
+        return 0.0;
+    }
+    const Vec3 up = upOf(w);
+    const WorkholdingDatum* seat = w.findDatum(holding.seat);
+    if (!seat) {
+        return 0.0;
+    }
+    // The flank that ends higher: the tenon must clear the floor under both.
+    double floor = -std::numeric_limits<double>::infinity();
+    for (const std::string& name : {holding.faceA, holding.faceB}) {
+        const WorkholdingDatum* d = w.findDatum(name);
+        const WorkholdingPart* part =
+            d && d->kind == DatumKind::Picked && d->part && d->type == cad::SubShapeType::Face
+                ? w.findPart(*d->part)
+                : nullptr;
+        const cad::Model* model = part ? modelOf(*part) : nullptr;
+        if (!model || model->isNull()) {
+            return 0.0;
+        }
+        try {
+            floor = std::max(floor, cad::subShapeExtent(*model, d->type, d->index, up).first);
+        } catch (const Error&) {
+            return 0.0;
+        }
+    }
+    const double depth = datumAt(w, holding.seat, memberTravels(w, {})).point.dot(up) - floor;
+    return depth > kTol ? depth : 0.0;
 }
 
 std::map<std::string, double> travelsForOpening(const WorkholdingTemplate& w,
@@ -1627,6 +1689,11 @@ WorkholdingTemplate buildWorkholding(const WorkholdingAnswers& a,
         h.gripDepth = a.gripDepth;
         h.depth = a.tenonDepth;
         w.holdings.push_back(h);
+        if (dovetail) {
+            // The floor between the flanks, read from them: the tenon stays clear of it.
+            w.holdings.back().floorDepth = dovetailFloorDepth(w, w.holdings.back(), modelOf);
+            w.holdings.back().floorClearance = a.floorClearance;
+        }
         if (!w.members.empty()) {
             setOpeningRange(w, w.holdings.front(), a.minOpening, a.maxOpening);
         }
@@ -1839,7 +1906,8 @@ WorkholdingPose poseUpright(const WorkholdingTemplate& w, const SetupWorkholding
                                      flankAt(w, *holding, aT, holding->faceB, travel));
         const Vec3 pa = datumAt(w, holding->faceA, travel).point;
         const double seat = datumAt(w, holding->seat, travel).point.dot(up);
-        anchorT = centre * aT + (pa.dot(bT) + placement.shift) * bT + (seat - holding->depth) * up;
+        anchorT =
+            centre * aT + (pa.dot(bT) + placement.shift) * bT + (seat - holding->tenonDepth()) * up;
         anchorW = 0.5 * (a0 + a1) * aW + 0.5 * (b0 + b1) * bW + z0 * Vec3::UnitZ();
         break;
     }

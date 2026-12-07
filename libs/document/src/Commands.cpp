@@ -181,8 +181,12 @@ void addEdits(std::vector<Entry>& r) {
         arg("slot_depth", ArgType::Number, false,
             "The locating slots' depth, up from the tenon's bottom."),
         arg("slot_offsets", ArgType::NumberList, false,
-            "Each locating slot's middle from the stock's middle along the dovetail; [] for no "
-            "slots.")};
+            "Each locating pin's centre from the stock's middle along the dovetail; [] for no "
+            "slots. A slot is a half circle of slot_width about its pin, running straight out "
+            "through the nearer side of the stock."),
+        arg("slot_across", ArgType::NumberList, false,
+            "Each pin's centre across the dovetail, from the tenon's middle towards +X, one "
+            "per slot (default: 0, the middle; the slot then opens to +X).")};
     addEdit(r, "model.add_dovetail_blank", "Add dovetail blank",
             "Adds a model generated from values, not read from a file (DL-0113): a block with "
             "the tenon and the locating slots a dovetail fixture holds it by, the part of the "

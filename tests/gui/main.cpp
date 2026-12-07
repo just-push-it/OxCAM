@@ -196,6 +196,10 @@
 //   --toolpath-data-expect <text>   with --toolpath-data-test: a move type that must be listed,
 //                                   or "refused" for an operation generation refuses
 //   --toolpath-data-long <png>      with --smoke-test: list a toolpath of 500000 moves
+//   --dovetail-blank-test <prefix>  with --smoke-test of the dovetail project: the setup page's
+//                                   prepared stock and its tenon, Add as a Model, then the
+//                                   blank resized on the model's page (DL-0113); saves
+//                                   <prefix>_setup.png and <prefix>_model.png; exit 16 when not
 //   --model-stock-test <step>       with --smoke-test: import <step> as the first setup's stock
 //                                   (setup page), turn it and offset it from the part (model page)
 //   --lock-test <copy.ocam>         with --smoke-test: copy the project to <copy.ocam> and open
@@ -3115,6 +3119,105 @@ int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
     return failed == 0 ? 0 : 15;
 }
 
+/// The stock prepared for a dovetail holding on the setup page, added as a model, and the model
+/// resized on its page (DL-0113; --dovetail-blank-test). Saves the window with the setup and with
+/// the model selected. The exit code of the test: 0 when all hold, 16 otherwise.
+int dovetailBlankTest(ocam::gui::MainWindow& window, const QString& prefix) {
+    using namespace ocam;
+    MainWindowProbe probe(window);
+    auto settle = [] {
+        for (int i = 0; i < 10; ++i) {
+            QApplication::processEvents();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+    };
+    int failed = 0;
+    auto check = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+        failed += ok ? 0 : 1;
+    };
+    const document::Document& doc = *probe.document();
+    if (doc.project().setups.empty()) {
+        std::fprintf(stderr, "the project needs a setup\n");
+        return 2;
+    }
+    const Uuid setupId = doc.project().setups.front().id;
+
+    // The setup page: the box is prepared, the tenon is told, and it can become a model.
+    probe.selectFirstSetup();
+    settle();
+    auto* prepared = namedChild<QCheckBox>(window, QStringLiteral("setupStockPrepared"));
+    check(prepared && prepared->isChecked(), "the setup page shows the stock as prepared");
+    auto* tenon = namedChild<QLabel>(window, QStringLiteral("setupStockTenon"));
+    check(tenon && tenon->text().contains(QStringLiteral("2 locating slot")),
+          "the setup page tells the tenon and its two slots");
+    if (tenon) {
+        std::printf("tenon: %s\n", tenon->text().toUtf8().constData());
+    }
+    const auto stock = doc.stockShape(setupId);
+    check(stock && stock->prepared && stock->prepared->problem.empty(),
+          "the stock resolves prepared");
+    window.grab().save(prefix + QStringLiteral("_setup.png"));
+    auto* asModel = namedChild<QPushButton>(window, QStringLiteral("setupStockAsModel"));
+    check(asModel != nullptr, "the setup page offers Add as a Model");
+    if (!asModel || !stock || !stock->prepared) {
+        return 16;
+    }
+    const std::size_t models = doc.project().models.size();
+    asModel->click();
+    settle();
+    check(doc.project().models.size() == models + 1 && doc.project().models.back().blank,
+          "Add as a Model adds a generated blank");
+    if (doc.project().models.size() != models + 1 || !doc.project().models.back().blank) {
+        return 16;
+    }
+    const Uuid blankId = doc.project().models.back().id;
+    const auto box = doc.modelBounds(blankId);
+    check(box && (box->min - stock->bounds().min).norm() < 1e-6 &&
+              (box->max - stock->bounds().max).norm() < 1e-6,
+          "the model is where the stock is");
+
+    // The model page: its values, changed there.
+    probe.selectModel(blankId);
+    settle();
+    auto* height = namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSizeZ"));
+    auto* width = namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankTenonWidth"));
+    auto* angle = namedChild<QDoubleSpinBox>(window, QStringLiteral("blankAngleA"));
+    check(height && width && angle, "the model page shows the blank's values");
+    check(height && std::abs(height->mm() - 25.0) < 1e-6, "its height is the stock's");
+    check(angle && std::abs(angle->value() - 60.0) < 1e-3, "its flank is at 60 degrees");
+    if (height) {
+        height->setMm(30.0);
+        settle();
+        const document::ModelEntry* entry = doc.project().findModel(blankId);
+        check(entry && entry->blank && std::abs(entry->blank->size.z() - 30.0) < 1e-9,
+              "a typed height makes the blank again");
+        const cad::Model* solid = doc.model(blankId);
+        check(solid && std::abs(solid->info().bounds.size().z() - 30.0) < 1e-6,
+              "the model is 30 mm tall");
+    }
+    auto* slotsAt = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+    check(slotsAt && slotsAt->text() == QStringLiteral("-20:12, 20:12"),
+          "the model page lists the slots' positions");
+    if (slotsAt) {
+        slotsAt->setText(QStringLiteral("-25:12, 10"));
+        emit slotsAt->editingFinished();
+        settle();
+        const document::ModelEntry* entry = doc.project().findModel(blankId);
+        check(entry && entry->blank &&
+                  entry->blank->tenon.slotOffsets == std::vector<double>{-25.0, 10.0} &&
+                  entry->blank->tenon.slotAcross == std::vector<double>{12.0, 0.0},
+              "typed positions move the slots, along and across");
+    }
+    check(namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSizeZ")) != nullptr,
+          "the page still shows the blank after the changes");
+    settle();
+    window.grab().save(prefix + QStringLiteral("_model.png"));
+    std::printf("dovetail blank test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 16;
+}
+
 /// A model of the project as the first setup's stock, then placed against the part on its page
 /// (DL-0096; --model-stock-test). The exit code of the test: 0 when all hold, 14 otherwise.
 int modelStockTest(ocam::gui::MainWindow& window, const QString& step) {
@@ -3591,6 +3694,14 @@ int main(int argc, char** argv) {
                        "above the part's on its page; exit 0 when all hold, 14 otherwise."),
         QStringLiteral("step"));
     parser.addOption(modelStock);
+    const QCommandLineOption dovetailBlank(
+        QStringLiteral("dovetail-blank-test"),
+        QStringLiteral("With --smoke-test of the dovetail project: the setup page's prepared "
+                       "stock, Add as a Model, and the blank resized on the model's page; saves "
+                       "<prefix>_setup.png and <prefix>_model.png; exit 0 when all hold, 16 "
+                       "otherwise."),
+        QStringLiteral("prefix"));
+    parser.addOption(dovetailBlank);
     const QCommandLineOption lockTestOption(
         QStringLiteral("lock-test"),
         QStringLiteral("With --smoke-test: copy the project to <copy.ocam> and open it; exit 0 "
@@ -5858,6 +5969,10 @@ int main(int argc, char** argv) {
                 if (parser.isSet(agentAttach)) {
                     QApplication::exit(
                         ocam::gui::agentAttachTest(window, parser.value(agentAttach)));
+                    return;
+                }
+                if (parser.isSet(dovetailBlank)) {
+                    QApplication::exit(dovetailBlankTest(window, parser.value(dovetailBlank)));
                     return;
                 }
                 if (parser.isSet(modelStock)) {

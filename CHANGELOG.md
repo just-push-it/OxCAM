@@ -59,10 +59,17 @@ the GitHub release takes its notes from it, so every release needs its section b
 ### UX Improvements
 
 - A dovetail fixture's stock holding says more of what the stock must be prepared to: the
-  workholding editor's holdings table shows the **Dovetail angles** read from the flanks, and
-  takes the **Slot width**, **Slot depth** and **Slot positions** of the slots across the tenon
-  that the fixture's locating pins sit in (one position per pin, from the stock's middle along
-  the dovetail) (DL-0113)
+  workholding editor's holdings table shows the dovetail's angles read from the flanks, and
+  takes the **Slot width**, **Slot depth** and **Slot positions** of the slots in the tenon that
+  the fixture's round locating pins sit in. A position is where the pin is from the middle of
+  the dovetail, along it and across it (`20:12`): the slot is round about the pin and runs out
+  through the nearer side of the stock, so an end mill cuts it in from that side and it does not
+  cross the stock (DL-0113)
+- A dovetail fixture's tenon depth is no longer typed by default: it is the depth of the floor
+  between the flanks, read from where the flanks end, less a **Floor clearance** (0.5 mm), so
+  the stock sits on the seat by its shoulders and stays off the floor. A typed depth is still
+  used, and refused when it reaches into the clearance. The new-workholding wizard no longer
+  asks for a dovetail's moving part: it takes the two flanks and the seat as modelled (DL-0113)
 - A setup whose box stock is held by a dovetail fixture has **Prepared for the dovetail** on its
   page: the stock comes with the tenon and the locating slots the holding asks for already
   machined. The stock's size stays the block's, the tenon included; the 3D view shows the
@@ -74,7 +81,7 @@ the GitHub release takes its notes from it, so every release needs its section b
   sizes instead of read from a file: **Add as a Model** on the setup page (below the tenon)
   adds it where the stock is. It is the part of the job that cuts the tenon and the locating
   slots. The model's page has its width, length and height, the tenon's width and depth, the
-  flank angles and the slots; changing one makes the model again, and faces, edges and points
+  flank angles and the slots (along and across); changing one makes the model again, and faces, edges and points
   picked on it stay picked, so the operations only need generating again. Changing the number
   of slots gives it other faces: what is picked on those is reported. An operation with a
   dovetail cutter on such a model warns when the cutter's angle is neither flank's. For agents:

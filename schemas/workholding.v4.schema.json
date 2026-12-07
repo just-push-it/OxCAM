@@ -103,6 +103,9 @@
           "slot_width": { "type": "number", "minimum": 0 },
           "slot_depth": { "type": "number", "minimum": 0 },
           "slot_offsets": { "type": "array", "items": { "type": "number" } },
+          "slot_across": { "type": "array", "items": { "type": "number" } },
+          "floor_depth": { "type": "number", "minimum": 0 },
+          "floor_clearance": { "type": "number", "minimum": 0 },
           "anchor": {
             "type": "array",
             "items": { "enum": [0, 1, 2] },

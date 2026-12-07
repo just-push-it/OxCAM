@@ -848,6 +848,11 @@ Json setupGet(const Document& doc, const Json& args) {
                         tenon["slot_width"] = num(blank->tenon.slotWidth);
                         tenon["slot_depth"] = num(blank->tenon.slotDepth);
                         tenon["slot_offsets"] = blank->tenon.slotOffsets;
+                        std::vector<double> across;
+                        for (std::size_t i = 0; i < blank->tenon.slotOffsets.size(); ++i) {
+                            across.push_back(blank->tenon.slotAcrossAt(i));
+                        }
+                        tenon["slot_across"] = across;
                     }
                     if (!blank->problem.empty()) {
                         tenon["problem"] = blank->problem;

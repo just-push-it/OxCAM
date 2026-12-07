@@ -65,7 +65,8 @@ A template is:
   - **jaws**: faces A and B clamp the stock's width; its side rests on face A (and is centred
     when both faces move), its bottom the grip depth below the jaw tops (the *seat* datum);
   - **dovetail**: flanks A and B hold a tenon of a given width at its shoulder (0 = the flanks
-    as modelled) and depth below the shoulder, which sits on the seat;
+    as modelled) and depth below the shoulder, which sits on the seat (0 = the floor between the
+    flanks, read from where they end, less a clearance: DL-0113);
   - **seat**: a frame (origin and Z from the seat datum, X from another datum's direction or
     template X) that a chosen point of the stock's box (min, middle or max per axis) goes to.
 - **Mount**: the datum the template sits on the machine by (its base's bottom, a zero-point
@@ -150,8 +151,9 @@ the fixture is and then for clicks in a 3D view, one question at a time:
   clamping face, the jaw tops, what it stands on (optional).
 - **Self-centring vise**: the first jaw's parts, the second jaw's, their clamping faces, the jaw
   tops, what it stands on.
-- **Dovetail fixture**: the moving flank's parts (optional: both fixed), the two flanks, the
-  seat, what it stands on.
+- **Dovetail fixture**: the two flanks, the seat, what it stands on. No moving part is asked
+  for: such a fixture is usually modelled closed at the size the stock is made to (DL-0113). A
+  flank can be given a member in the editor.
 - **Plate or custom seat**: the face the stock sits on, an edge along the stock's X (optional),
   what it stands on.
 - **Chuck**: every jaw's parts, a round face on the chuck's axis (the body's outside or bore), a

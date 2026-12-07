@@ -149,22 +149,26 @@ DatumValue datumAt(const WorkholdingTemplate& workholding, std::string_view name
 double holdingOpening(const WorkholdingTemplate& workholding, const StockHolding& holding,
                       const std::map<std::string, double>& travel);
 
-/// The tenon of a dovetail holding: its depth and slot as the holding has them, the angles read
-/// from the flank datums' directions against the seat's plane (the template's up), and its width
-/// `width` when given (a setup's typed tenon width), else the holding's, else between the flanks
-/// as modelled. Throws Error(InvalidArgument) for a holding that is no dovetail, missing datums,
-/// and a flank that does not lean over the tenon (it would not hold it down), naming the flank.
+/// The tenon of a dovetail holding: its slots as the holding has them, the angles read from the
+/// flank datums' directions against the seat's plane (the template's up), its width `width` when
+/// given (a setup's typed tenon width), else the holding's, else between the flanks as modelled
+/// at the seat, and its depth: the holding's typed one, else its floor depth less its floor
+/// clearance (StockHolding::tenonDepth). Throws Error(InvalidArgument) for a holding that is no
+/// dovetail, missing datums, a flank that does not lean over the tenon (it would not hold it
+/// down), naming the flank, no depth (none typed, the floor not known), and a typed depth that
+/// leaves less than the floor clearance above the floor, naming the values.
 DovetailTenon dovetailTenon(const WorkholdingTemplate& workholding, const StockHolding& holding,
                             std::optional<double> width = std::nullopt);
 
 /// Stock prepared for a dovetail holding (DL-0113): a box `size` (across the dovetail, along it,
 /// and its height, the tenon included) with the tenon and its locating slots machined on its
-/// bottom, as an exact solid. Its coordinates are the holding's: X from flank A to flank B, Y
-/// along the dovetail, Z up, the origin at the middle of the tenon's bottom (where the stock's
-/// bottom middle is: the point the holding places). The tenon is centred across the stock.
-/// Throws Error(InvalidArgument), naming the value, for a tenon wider at its bottom than the
-/// stock, stock no taller than the tenon, and a slot that leaves the stock's length, overlaps
-/// another or is as deep as the stock is tall.
+/// bottom, as an exact solid. A slot is `slotWidth` wide and `slotDepth` deep from below: a half
+/// circle about its pin, and from it straight out through the nearer side of the stock. Its
+/// coordinates are the holding's: X from flank A to flank B, Y along the dovetail, Z up, the origin
+/// at the middle of the tenon's bottom (where the stock's bottom middle is: the point the holding
+/// places). The tenon is centred across the stock. Throws Error(InvalidArgument), naming the value,
+/// for a tenon wider at its bottom than the stock, stock no taller than the tenon, and a slot that
+/// leaves the stock's length or its width, overlaps another or is as deep as the stock is tall.
 cad::Model dovetailBlank(const DovetailTenon& tenon, const Vec3& size);
 
 /// Throws what dovetailBlank refuses, without building the solid.
@@ -392,8 +396,11 @@ struct WorkholdingAnswers {
     /// gripped.
     double minOpening = 0.0;
     double maxOpening = 150.0;
-    double gripDepth = 5.0;             ///< Vises; chuck and collet: the grip length.
-    double tenonDepth = 5.0;            ///< Dovetail.
+    double gripDepth = 5.0; ///< Vises; chuck and collet: the grip length.
+    /// Dovetail: the tenon's depth typed; 0 = down to the floor found under the flanks, less
+    /// the floor clearance.
+    double tenonDepth = 0.0;
+    double floorClearance = 0.5;        ///< Dovetail (StockHolding::floorClearance).
     std::array<int, 3> anchor{1, 1, 0}; ///< Seat: the stock's point on it (StockHolding::anchor).
 };
 
@@ -402,6 +409,13 @@ std::vector<std::string> missingAnswers(const WorkholdingAnswers& answers);
 
 /// The parts' models (read from their files), for picking datums.
 using PartModelFn = std::function<const cad::Model*(const WorkholdingPart&)>;
+
+/// How far below the seat a dovetail holding's flanks end: the fixture's floor between them, as
+/// StockHolding::floorDepth keeps it (DL-0113). Each flank datum's face is measured along the
+/// template's up; the flank that ends higher counts. 0 when a flank is not a picked face, its
+/// part's model is not there, or the flanks do not reach below the seat.
+double dovetailFloorDepth(const WorkholdingTemplate& workholding, const StockHolding& holding,
+                          const PartModelFn& modelOf);
 
 /// Removes a part (a body the fixture does not need: an alternative jaw set, a riser), its file
 /// when no other part uses it, and the datums picked on it. Throws Error(InvalidArgument) for an

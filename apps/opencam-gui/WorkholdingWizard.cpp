@@ -159,9 +159,16 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
     gripDepth_->setToolTip(tr("How far the stock reaches below the jaw tops (setups can change "
                               "it)"));
     form->addRow(tr("Grip depth"), gripDepth_);
-    tenonDepth_ = length(0, 1e4, 5);
-    tenonDepth_->setToolTip(tr("The tenon's height below the stock's shoulder"));
+    tenonDepth_ = length(0, 1e4, 0);
+    tenonDepth_->setToolTip(tr("The tenon's height below the stock's shoulder. 0: down to the "
+                               "fixture's floor, found where the flanks end, less the floor "
+                               "clearance"));
     form->addRow(tr("Tenon depth"), tenonDepth_);
+    floorClearance_ = length(0, 1e4, 0.5);
+    floorClearance_->setToolTip(tr("What the tenon's bottom stays above the fixture's floor "
+                                   "between the flanks: the stock sits on its shoulder, never on "
+                                   "the floor"));
+    form->addRow(tr("Floor clearance"), floorClearance_);
     anchor_ = new QComboBox;
     anchor_->addItem(tr("Its bottom centre"), QStringLiteral("1,1,0"));
     anchor_->addItem(tr("Its bottom corner (min X, min Y)"), QStringLiteral("0,0,0"));
@@ -268,7 +275,7 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
         }
         showStep(row);
     });
-    for (QDoubleSpinBox* s : {minOpening_, maxOpening_, gripDepth_, tenonDepth_}) {
+    for (QDoubleSpinBox* s : {minOpening_, maxOpening_, gripDepth_, tenonDepth_, floorClearance_}) {
         connect(s, &QDoubleSpinBox::valueChanged, this, [this] { rebuild(); });
     }
     for (QLineEdit* e : {name_, description_}) {
@@ -477,12 +484,12 @@ void WorkholdingWizard::buildSteps() {
                           false});
         break;
     case FixtureType::Dovetail:
-        steps_.push_back({Ask::Parts, Slot::Moving, tr("Click the moving flank"),
-                          tr("Click the parts that move to clamp the tenon. Skip when both "
-                             "flanks are fixed."),
-                          true});
-        steps_.push_back({Ask::Face, Slot::FaceA, tr("Click the fixed flank"),
-                          tr("The leaning face of the fixed side of the dovetail."), false});
+        // No moving part is asked for: the flanks as modelled are what the stock is prepared
+        // to (DL-0113).
+        steps_.push_back({Ask::Face, Slot::FaceA, tr("Click one flank"),
+                          tr("The leaning face of one side of the dovetail, as modelled: the "
+                             "tenon is made to the flanks where they are."),
+                          false});
         steps_.push_back({Ask::Face, Slot::FaceB, tr("Click the other flank"),
                           tr("The leaning face of the other side."), false});
         steps_.push_back({Ask::Face, Slot::Top, tr("Click the seat"),
@@ -693,6 +700,7 @@ void WorkholdingWizard::showStep(int index) {
         gripDepth_->setVisible(answers_.type == FixtureType::Vise ||
                                answers_.type == FixtureType::SelfCentringVise || chuck());
         tenonDepth_->setVisible(answers_.type == FixtureType::Dovetail);
+        floorClearance_->setVisible(answers_.type == FixtureType::Dovetail);
         anchor_->setVisible(seat);
         trial_->setText(chuck() ? tr("Grip a trial round stock") : tr("Close on a trial stock"));
         gripDepth_->setToolTip(chuck() ? tr("How far the stock reaches into the jaws behind "
@@ -700,8 +708,8 @@ void WorkholdingWizard::showStep(int index) {
                                        : tr("How far the stock reaches below the jaw tops "
                                             "(setups can change it)"));
         auto* form = qobject_cast<QFormLayout*>(finishPage_->layout());
-        for (QWidget* w :
-             std::initializer_list<QWidget*>{openingRow_, gripDepth_, tenonDepth_, anchor_}) {
+        for (QWidget* w : std::initializer_list<QWidget*>{openingRow_, gripDepth_, tenonDepth_,
+                                                          floorClearance_, anchor_}) {
             if (QWidget* label = form->labelForField(w)) {
                 label->setVisible(w->isVisibleTo(finishPage_));
             }
@@ -927,6 +935,7 @@ void WorkholdingWizard::rebuild() {
     answers_.maxOpening = maxOpening_->value();
     answers_.gripDepth = gripDepth_->value();
     answers_.tenonDepth = tenonDepth_->value();
+    answers_.floorClearance = floorClearance_->value();
     const QStringList anchor = anchor_->currentData().toString().split(QLatin1Char(','));
     for (int k = 0; k < 3 && k < anchor.size(); ++k) {
         answers_.anchor[static_cast<std::size_t>(k)] = anchor[k].toInt();
@@ -952,6 +961,7 @@ void WorkholdingWizard::rebuild() {
         case document::HoldingKind::Dovetail:
             h.gripDepth = answers_.gripDepth;
             h.depth = answers_.tenonDepth;
+            h.floorClearance = answers_.floorClearance;
             break;
         case document::HoldingKind::Chuck:
             h.gripDepth = answers_.gripDepth;
