@@ -152,9 +152,13 @@ the fixture is and then for clicks in a 3D view, one question at a time:
   clamping face, the jaw tops, what it stands on (optional).
 - **Self-centring vise**: the first jaw's parts, the second jaw's, their clamping faces, the jaw
   tops, what it stands on.
-- **Dovetail fixture**: the two flanks, the seat, what it stands on. No moving part is asked
-  for: such a fixture is usually modelled closed at the size the stock is made to (DL-0113). A
-  flank can be given a member in the editor.
+- **Dovetail fixture**: the two flanks (datums "Flank A" and "Flank B"), the seat, the locating
+  pins (optional, any number, each by its round side), what it stands on. No moving part is
+  asked for: such a fixture is usually modelled closed at the size the stock is made to
+  (DL-0113). A flank can be given a member in the editor.
+
+An answered question has **Clear** beside it, which takes the answer back (a wrong face
+clicked, or all the pins) and asks again; the questions after it keep their answers.
 - **Plate or custom seat**: the face the stock sits on, an edge along the stock's X (optional),
   what it stands on.
 - **Chuck**: every jaw's parts, a round face on the chuck's axis (the body's outside or bore), a
@@ -185,11 +189,45 @@ refused with a message. The last page has the jaws moved by one Opening slider
 (`travelsForOpening`: the driving member and those linked to it, the same function the pose
 uses) and closed on a trial stock of a given size, drawn in the view.
 
-The editor shows the same simple controls first: what the template is, its opening range, the
-grip depth, an Opening slider and a trial stock in the preview, and "Set up with the wizard"
-(again on the template's parts). Parts, members, datums and holdings are under **Advanced**, for
-fixtures the wizard does not know (clamps, several stations, jaws that move on their own): the
-multi-body STEP import
+**The editor shows a kind's own settings** (2026-12-07). One table of every holding's values
+for every kind (eighteen columns, with a paragraph to explain them) could not be read. A
+template now has a **kind** (`WorkholdingTemplate::type`, `"type"` in the file: `vise`,
+`self_centring_vise`, `dovetail`, `seat`, `chuck`, `collet`, `custom`), which the wizard sets
+and the editor's **Kind** list changes. It says which settings the editor shows and nothing
+else: a setup computes from the holdings as before. A file written before the kind was kept
+has none, and the editor asks for it ("Choose what kind of workholding this is, to see its
+settings") instead of guessing from the holdings. Choosing a kind for a fixture with no holding
+makes that kind's holding (a dovetail's with depth 0: down to the floor), and gives a single
+holding of another kind that kind; several holdings are left as they are.
+
+The page of a kind has up to four sections under the preview: how it stands on the machine
+beside the name, the others side by side below:
+
+- **What holds the stock**: the datums of the first holding, named for the kind (a vise's
+  "Fixed jaw face", "Moving jaw face" and "Jaw tops"; a dovetail's "Flank A", "Flank B" and
+  "Seat"; a plate's "Seat face", "Stock's X along" and the stock point; a chuck's "Axis",
+  "Gripping face" and "Jaw front"; a collet's "Bore axis" and "Front"). Each is chosen from the
+  datums or picked with its own **Pick** on the model: a datum that was picked is picked again
+  under its name, else a new one named for the row is made. A face that clamps or seats must be
+  flat, an axis a round face's or a circular edge's. A dovetail shows what its flanks give (the
+  angles, the floor).
+- **Opening**, **Grip** or **Tenon**: the opening range (a chuck's diameters) and the grip
+  depth, with a line saying which member moves along what; or a dovetail's tenon width, depth
+  and floor clearance, a 0 shown as what it stands for ("As modelled", "To the floor").
+- **Locating pins** (a dovetail): a row per pin (along, across, which side its slot opens to),
+  **Pick pins** (each click on a pin's round side adds its slot, and gives the slot its width
+  and depth from the pin while they are 0: `dovetailPins`, `setDovetailSlots`, DL-0113), a pin
+  added by position, and the slot's width and depth.
+- **On the machine**: the model axis pointing up, and the datum it stands on.
+
+Under them a dovetail says what the stock is cut to. These controls write the first holding's
+cells of the holdings table and the mount, which stay what is saved; the tables are under
+**All parts, members, datums and holdings**, shown for the kind "Something else, set up by
+hand" and whenever opened, for fixtures the wizard does not know (clamps, several stations,
+jaws that move on their own). The holdings table has a column's meaning on its heading and
+scrolls sideways. Jaw sets (DL-0069) show with a chuck. The Opening slider shows only when
+something moves. "Set up with the wizard" runs the wizard again on the template's parts.
+The tables keep the multi-body STEP import
 with merging by subassembly or by hand (kept as solids: `solidPartsFrom`), the multi-edit parts
 table (`PartTable`, lifted from the machine editor), member jogging, and datums picked on faces,
 edges and vertices in the preview, typed, offset or midway. New from STEP imports the file (every
@@ -319,6 +357,14 @@ None.
   parting off into them is refused, naming the jaw. The revolved area of a jaw block and the
   insert check against it (`tests/unit/sim/LatheTest.cpp`). The frozen version 2 templates in
   `tests/fixtures/workholding-v2` open (`LegacyFormatTest.cpp`).
+- **The kind** (`[workholding]`): a template without one is written without the key and read
+  as unset; each kind round-trips; an unknown name is refused by the schema. In the GUI
+  (`gui.workholding_editor_kind`, `oxcam-gui-test --workholding-editor-test`, on the dovetail
+  fixture with a pin): a template without a kind asks for one and shows no settings; a vise's
+  and a dovetail's sections and datum rows; a round face refused as a flank, the flanks and the
+  seat picked, a flank picked again replacing its datum; the angles, floor and tenon shown; a
+  flat face refused as a pin, the pin picked once (its slot 6 mm wide, 4 mm deep, open to
+  flank B's side); a typed tenon depth and a position typed in the pins table in the holding.
 - **GUI**: the library lists the test fixtures; the editor makes a template of a multi-body STEP
   file and picks a datum; the wizard sets up a self-centring vise from clicks, closes it on a
   trial stock and links its jaws, a 3-jaw chuck whose jaws grip a trial bar together, and a
@@ -329,6 +375,12 @@ None.
 
 ## Known limitations
 
+- **A kind's page is the first holding's.** A fixture with several holdings (two vise stations)
+  has the others in the holdings table only. The moving members (which parts, the direction)
+  are set by the wizard or in the tables: the page says what moves, and sets the range.
+- **The kind is not checked against the holdings.** A vise called a dovetail shows a dovetail's
+  rows over a jaws holding; choosing the kind changes a single holding's kind, a file edited
+  by hand is taken as it is.
 - **Linear members only.** Clamps that swing and cams are not modelled; a rotary clamp would be
   a member turning about a datum's axis. Chuck jaws move radially along lines, which they do.
 - **Jaws together.** The wizard links every chuck jaw to the first; an independent 4-jaw chuck

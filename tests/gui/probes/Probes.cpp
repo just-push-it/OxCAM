@@ -884,6 +884,77 @@ QString WorkholdingLibraryDialogProbe::upWarningText() const {
     return d_.seatUp_ ? d_.upWarning_->text() : QString();
 }
 
+void WorkholdingLibraryDialogProbe::setType(document::FixtureType type) {
+    d_.type_->setCurrentIndex(d_.type_->findData(static_cast<int>(type)));
+}
+
+QString WorkholdingLibraryDialogProbe::typeNote() const {
+    return d_.typeNote_->text();
+}
+
+QStringList WorkholdingLibraryDialogProbe::shownSections() const {
+    QStringList out;
+    for (const QGroupBox* box : {d_.holdsBox_, d_.sizeBox_, d_.pinsBox_, d_.machineBox_}) {
+        if (box->isVisible()) {
+            out << box->title();
+        }
+    }
+    return out;
+}
+
+QStringList WorkholdingLibraryDialogProbe::roleLabels() const {
+    QStringList out;
+    for (const auto& row : d_.roles_) {
+        if (row.column >= 0 && row.row->isVisible()) {
+            out << row.label->text();
+        }
+    }
+    return out;
+}
+
+QString WorkholdingLibraryDialogProbe::pickRole(const QString& label, const std::string& partName,
+                                                cad::SubShapeType type, int index) {
+    const auto row = std::find_if(d_.roles_.begin(), d_.roles_.end(),
+                                  [&](const auto& r) { return r.label->text() == label; });
+    const std::vector<document::WorkholdingPart> parts = d_.editedParts();
+    const auto part =
+        std::find_if(parts.begin(), parts.end(),
+                     [&](const document::WorkholdingPart& p) { return p.name == partName; });
+    const cad::Model* model = part == parts.end() ? nullptr : d_.modelOf(part->sha256);
+    if (row == d_.roles_.end() || !model) {
+        return {};
+    }
+    row->pick->click();
+    const QString note = d_.pickedForRole(*part, *model, type, index);
+    d_.pickNote_->setText(note);
+    return note;
+}
+
+QString WorkholdingLibraryDialogProbe::pickPin(const std::string& partName, cad::SubShapeType type,
+                                               int index) {
+    const std::vector<document::WorkholdingPart> parts = d_.editedParts();
+    const auto part =
+        std::find_if(parts.begin(), parts.end(),
+                     [&](const document::WorkholdingPart& p) { return p.name == partName; });
+    if (part == parts.end()) {
+        return {};
+    }
+    if (!d_.pickPins_->isChecked()) {
+        d_.pickPins_->click();
+    }
+    const QString note = d_.pickedPin(*part, type, index);
+    d_.pickNote_->setText(note);
+    return note;
+}
+
+QString WorkholdingLibraryDialogProbe::asReadText() const {
+    return d_.asRead_->text();
+}
+
+QString WorkholdingLibraryDialogProbe::resultText() const {
+    return d_.result_->text();
+}
+
 // -- WorkholdingWizard ------------------------------------------------------------------------
 
 bool WorkholdingWizardProbe::clickPart(const std::string& partName) {

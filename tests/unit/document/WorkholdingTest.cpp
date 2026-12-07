@@ -9,6 +9,7 @@
 #include <ocam/cad/Assembly.hpp>
 #include <ocam/cad/Datum.hpp>
 #include <ocam/cad/Features.hpp>
+#include <ocam/cad/Primitives.hpp>
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/FixtureHits.hpp>
@@ -162,6 +163,24 @@ TEST_CASE("workholding templates: JSON round-trip and validation", "[document][w
     CHECK(doc.at("version") == kWorkholdingVersion);
     CHECK(workholdingFromJson(doc, "vise") == w);
 
+    SECTION("the kind of workholding is kept when set") {
+        CHECK_FALSE(doc.contains("type")); // files written before it was kept have none
+        CHECK_FALSE(workholdingFromJson(doc, "vise").type);
+        for (const FixtureType type :
+             {FixtureType::Vise, FixtureType::SelfCentringVise, FixtureType::Dovetail,
+              FixtureType::Seat, FixtureType::Chuck, FixtureType::Collet, FixtureType::Custom}) {
+            WorkholdingTemplate typed = w;
+            typed.type = type;
+            const Json typedDoc = toJson(typed);
+            CHECK(typedDoc.at("type") == std::string(toString(type)));
+            CHECK(workholdingFromJson(typedDoc, "vise") == typed);
+            CHECK(fixtureTypeFrom(toString(type)) == type);
+        }
+        CHECK_FALSE(fixtureTypeFrom("magnet"));
+        Json bad = doc;
+        bad["type"] = "magnet";
+        CHECK_THROWS_AS(workholdingFromJson(bad, "vise"), Error);
+    }
     SECTION("schema violations are rejected") {
         Json bad = doc;
         bad["holdings"][0]["kind"] = "magnet";
@@ -1814,6 +1833,84 @@ TEST_CASE("the setup wizard's dovetail and seat", "[document][workholding][wizar
             buildWorkholding(fixedFlanks, in.package.workholding.parts, in.modelFn());
         CHECK(f.members.empty());
         CHECK_FALSE(openingRange(f, f.holdings.front()));
+        CHECK(f.findDatum("Flank A"));
+        CHECK(f.findDatum("Flank B"));
+        CHECK(f.holdings.front().slotOffsets.empty());
+    }
+    SECTION("a dovetail's locating pins give the tenon its slots") {
+        using namespace fixtures::dovetail;
+        Imported in = importParts("dovetail_assembly.step");
+        CancelToken cancel;
+        NullProgress progress;
+        // A 6 mm pin standing on the floor, 4 mm tall: 10 mm along the dovetail from its
+        // middle and 8 mm across, towards the second jaw. Its top is 2 mm below the seat.
+        const auto addPin = [&](const Vec3& base, double radius, double height) {
+            const WorkholdingPart part = addWorkholdingPart(
+                in.package, "Pin", cad::cylinderSolid(base, Vec3::UnitZ(), radius, height));
+            in.models.emplace(part.sha256,
+                              cad::Model::importStepData(in.package.files.at(part.sha256), "Pin",
+                                                         cancel, progress));
+            return in.package.workholding.parts.size() - 1;
+        };
+        const auto round = [](const cad::DatumGeometry& g) {
+            return g.shape == cad::DatumGeometry::Shape::Axis;
+        };
+        WorkholdingAnswers a;
+        a.type = FixtureType::Dovetail;
+        a.faceA = in.face(1, leaning(1.0));
+        a.faceB = in.face(2, leaning(-1.0));
+        a.top = in.face(1, plane(Vec3::UnitZ()));
+        // Where the wizard's holding has its middle and its axes.
+        const WorkholdingTemplate bare =
+            buildWorkholding(a, in.package.workholding.parts, in.modelFn());
+        const StockHolding& held = bare.holdings.front();
+        const Vec3 pa = datumAt(bare, held.faceA, {}).point;
+        const Vec3 pb = datumAt(bare, held.faceB, {}).point;
+        Vec3 across = pb - pa;
+        across.z() = 0.0;
+        across.normalize();
+        const Vec3 along = Vec3::UnitZ().cross(across);
+        const Vec3 middle = 0.5 * (pa + pb);
+        const Vec3 at = middle + 10.0 * along + 8.0 * across;
+        const std::size_t pin = addPin(Vec3(at.x(), at.y(), kBaseTop), 3.0, 4.0);
+        a.pins = {in.face(pin, round)};
+        const WorkholdingTemplate w =
+            buildWorkholding(a, in.package.workholding.parts, in.modelFn());
+        CHECK(w.validate().empty());
+        const StockHolding& h = w.holdings.front();
+        REQUIRE(h.slotOffsets.size() == 1);
+        CHECK_THAT(h.slotOffsets[0], WithinAbs(10.0, 1e-6));
+        REQUIRE(h.slotAcross.size() == 1);
+        CHECK_THAT(h.slotAcross[0], WithinAbs(8.0, 1e-6)); // opens to flank B's side
+        CHECK_THAT(h.slotWidth, WithinAbs(6.0, 1e-9));
+        // The tenon reaches the floor less the clearance; the slot covers the pin and the
+        // clearance above it.
+        const double tenon = (kSeat - kBaseTop) - 0.5;
+        CHECK_THAT(h.tenonDepth(), WithinAbs(tenon, 1e-6));
+        CHECK_THAT(h.slotDepth, WithinAbs(tenon - 2.0 + 0.5, 1e-6));
+        const DovetailTenon t = dovetailTenon(w, h);
+        CHECK_NOTHROW(checkDovetailBlank(t, Vec3(60.0, 80.0, 25.0)));
+        // Typed sizes are used; a second pin on the other side, thicker and taller.
+        a.slotWidth = 7.0;
+        a.slotDepth = 5.0;
+        const Vec3 other = middle - 20.0 * along - 9.0 * across;
+        const std::size_t second = addPin(Vec3(other.x(), other.y(), kBaseTop), 4.0, 5.0);
+        a.pins.push_back(in.face(second, round));
+        const WorkholdingTemplate two =
+            buildWorkholding(a, in.package.workholding.parts, in.modelFn());
+        const StockHolding& h2 = two.holdings.front();
+        CHECK(h2.slotOffsets.size() == 2);
+        CHECK_THAT(h2.slotAcross[1], WithinAbs(-9.0, 1e-6));
+        CHECK_THAT(h2.slotWidth, WithinAbs(7.0, 1e-9));
+        CHECK_THAT(h2.slotDepth, WithinAbs(5.0, 1e-9));
+        const DovetailPins read = dovetailPins(two, h2, a.pins, in.modelFn());
+        CHECK_THAT(read.diameter, WithinAbs(8.0, 1e-9));
+        CHECK_THAT(read.top, WithinAbs(1.0, 1e-6));
+        // The same pin picked twice is one pin; a flat face is no pin.
+        std::vector<WorkholdingPick> twice{a.pins[0], a.pins[0]};
+        CHECK(dovetailPins(two, h2, twice, in.modelFn()).along.size() == 1);
+        CHECK_THROWS_WITH(dovetailPins(two, h2, {*a.top}, in.modelFn()),
+                          ContainsSubstring("picked by its round side"));
     }
     SECTION("seat") {
         using namespace fixtures::plate;

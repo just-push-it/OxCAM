@@ -278,6 +278,9 @@ inline constexpr double kModelledWidth = 30; // between the flanks at the seat
 inline constexpr double kFlankAngle = 30.0;  // degrees from vertical
 inline constexpr double kDepth = 5;
 inline constexpr double kOuter = 60; // the jaws reach Y -60 and 60
+/// dovetail_pins_assembly.step: the same fixture with a locating pin on its floor, near the
+/// +Y flank.
+inline constexpr double kPinX = 25, kPinY = 10, kPinDiameter = 6, kPinHeight = 4;
 } // namespace dovetail
 
 /// plate_assembly.step: a fixture plate (X 0..200, Y 0..150, Z 0..15) with a locating pin

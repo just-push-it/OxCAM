@@ -628,6 +628,33 @@ Transform3 masterTurn(const WorkholdingTemplate& w, const JawGeometry& g, int k)
 
 } // namespace
 
+namespace {
+constexpr std::pair<FixtureType, std::string_view> kFixtureTypes[] = {
+    {FixtureType::Vise, "vise"},         {FixtureType::SelfCentringVise, "self_centring_vise"},
+    {FixtureType::Dovetail, "dovetail"}, {FixtureType::Seat, "seat"},
+    {FixtureType::Chuck, "chuck"},       {FixtureType::Collet, "collet"},
+    {FixtureType::Custom, "custom"},
+};
+} // namespace
+
+std::string_view toString(FixtureType type) noexcept {
+    for (const auto& [t, name] : kFixtureTypes) {
+        if (t == type) {
+            return name;
+        }
+    }
+    return "custom";
+}
+
+std::optional<FixtureType> fixtureTypeFrom(std::string_view name) noexcept {
+    for (const auto& [t, n] : kFixtureTypes) {
+        if (n == name) {
+            return t;
+        }
+    }
+    return std::nullopt;
+}
+
 const FormatSpec& workholdingFormat() {
     static const FormatSpec spec = [] {
         FormatSpec s{"oxcam.workholding", kWorkholdingVersion, {}, {"opencam.workholding"}};
@@ -739,6 +766,9 @@ Json toJson(const WorkholdingTemplate& w) {
     if (!w.mount.empty()) {
         doc["mount"] = w.mount;
     }
+    if (w.type) {
+        doc["type"] = std::string(toString(*w.type));
+    }
     if (const auto& m = w.jawMount) {
         doc["jaw_mount"] = {{"interface", m->interfaceName}, {"seat", m->seat}};
     }
@@ -842,6 +872,9 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
             w.holdings.push_back(std::move(h));
         }
         w.mount = doc.value("mount", "");
+        if (doc.contains("type")) {
+            w.type = fixtureTypeFrom(doc.at("type").get<std::string>());
+        }
         if (doc.contains("up")) {
             w.up = vecFrom(doc.at("up"));
         }
@@ -1293,6 +1326,71 @@ DovetailTenon dovetailTenon(const WorkholdingTemplate& w, const StockHolding& ho
     return t;
 }
 
+DovetailPins dovetailPins(const WorkholdingTemplate& w, const StockHolding& holding,
+                          const std::vector<WorkholdingPick>& picks, const PartModelFn& modelOf) {
+    if (holding.kind != HoldingKind::Dovetail) {
+        throw userError(
+            fmt::format("the holding '{}' of '{}' is not a dovetail", holding.name, w.name));
+    }
+    const std::map<std::string, double> travel = memberTravels(w, {});
+    const Vec3 up = upOf(w);
+    const Vec3 aT = holdingAxis(w, holding, travel);
+    const Vec3 bT = up.cross(aT);
+    // The stock's middle, as the pose has it: midway between the flanks at the seat, level
+    // with flank A's middle along the dovetail.
+    const double centre = 0.5 * (flankAt(w, holding, aT, holding.faceA, travel) +
+                                 flankAt(w, holding, aT, holding.faceB, travel));
+    const double middle = datumAt(w, holding.faceA, travel).point.dot(bT);
+    const double seat = datumAt(w, holding.seat, travel).point.dot(up);
+    DovetailPins out;
+    double top = -std::numeric_limits<double>::infinity();
+    for (const WorkholdingPick& pick : picks) {
+        const WorkholdingPart* part = w.findPart(pick.part);
+        const cad::Model* model = part ? modelOf(*part) : nullptr;
+        if (!model || model->isNull()) {
+            throw userError(fmt::format("a locating pin's part of '{}' is not loaded", w.name));
+        }
+        const char* what = "a locating pin is picked by its round side: a cylinder standing up "
+                           "from the fixture's floor";
+        if (pick.type != cad::SubShapeType::Face) {
+            throw userError(what);
+        }
+        const cad::SubShapeGeometry g = cad::subShapeGeometry(*model, pick.type, pick.index);
+        if (g.kind != cad::SubShapeGeometry::Kind::Cylinder ||
+            std::abs(g.direction.dot(up)) < 1.0 - 1e-6) {
+            throw userError(what);
+        }
+        const double along = g.point.dot(bT) - middle;
+        const double across = g.point.dot(aT) - centre;
+        top = std::max({top, g.axisStart.dot(up), g.axisEnd.dot(up)});
+        out.diameter = std::max(out.diameter, 2.0 * g.radius);
+        bool known = false;
+        for (std::size_t i = 0; i < out.along.size(); ++i) {
+            known = known || (std::abs(out.along[i] - along) < 1e-6 &&
+                              std::abs(out.across[i] - across) < 1e-6);
+        }
+        if (!known) {
+            out.along.push_back(along);
+            out.across.push_back(across);
+        }
+    }
+    out.top = out.along.empty() ? 0.0 : seat - top;
+    return out;
+}
+
+void setDovetailSlots(StockHolding& holding, const DovetailPins& pins, double width, double depth) {
+    holding.slotOffsets = pins.along;
+    holding.slotAcross = pins.across;
+    if (pins.along.empty()) {
+        return;
+    }
+    holding.slotWidth = width > 0.0 ? width : pins.diameter;
+    // From the tenon's bottom up over the highest pin, and the clearance above it.
+    holding.slotDepth =
+        depth > 0.0 ? depth
+                    : std::max(holding.tenonDepth() - pins.top, 0.0) + holding.floorClearance;
+}
+
 std::optional<double> dovetailFloorDepth(const WorkholdingTemplate& w, const StockHolding& holding,
                                          const PartModelFn& modelOf) {
     if (holding.kind != HoldingKind::Dovetail) {
@@ -1449,6 +1547,9 @@ std::vector<std::string> missingAnswers(const WorkholdingAnswers& a) {
         if (!a.top) {
             out.emplace_back("click the face the stock sits on");
         }
+        break;
+    case FixtureType::Custom:
+        out.emplace_back("choose what kind of workholding it is");
         break;
     case FixtureType::Chuck:
     case FixtureType::Collet:
@@ -1622,6 +1723,7 @@ WorkholdingTemplate buildWorkholding(const WorkholdingAnswers& a,
     WorkholdingTemplate w;
     w.name = a.name.empty() ? std::string("Workholding") : a.name;
     w.description = a.description;
+    w.type = a.type;
     auto partIndex = [&](const Uuid& id) {
         for (std::size_t i = 0; i < parts.size(); ++i) {
             if (parts[i].id == id) {
@@ -1674,10 +1776,10 @@ WorkholdingTemplate buildWorkholding(const WorkholdingAnswers& a,
         h.anchor = a.anchor;
         w.holdings.push_back(h);
     } else {
-        const char* nameA = dovetail   ? "Fixed flank"
+        const char* nameA = dovetail   ? "Flank A"
                             : centring ? "Opposite jaw face"
                                        : "Fixed jaw face";
-        const char* nameB = dovetail ? "Moving flank" : "Moving jaw face";
+        const char* nameB = dovetail ? "Flank B" : "Moving jaw face";
         const WorkholdingDatum fa = pick(*a.faceA, nameA);
         const WorkholdingDatum fb = pick(*a.faceB, nameB);
         const WorkholdingDatum top = pick(*a.top, dovetail ? "Seat" : "Jaw tops");
@@ -1708,6 +1810,11 @@ WorkholdingTemplate buildWorkholding(const WorkholdingAnswers& a,
             w.holdings.back().floorDepth =
                 dovetailFloorDepth(w, w.holdings.back(), modelOf).value_or(0.0);
             w.holdings.back().floorClearance = a.floorClearance;
+            if (!a.pins.empty()) {
+                setDovetailSlots(w.holdings.back(),
+                                 dovetailPins(w, w.holdings.back(), a.pins, modelOf), a.slotWidth,
+                                 a.slotDepth);
+            }
         }
         if (!w.members.empty()) {
             setOpeningRange(w, w.holdings.front(), a.minOpening, a.maxOpening);

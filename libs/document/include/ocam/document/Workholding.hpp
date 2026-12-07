@@ -353,17 +353,6 @@ void useWorkholdingTemplate(Project& project, const WorkholdingTemplate& workhol
 
 // -- Setting up common workholding by its type (the editor's setup wizard) ---------------------
 
-/// The common kinds of workholding the setup wizard knows. Others are set up by hand (members,
-/// datums and holdings).
-enum class FixtureType {
-    Vise,             ///< A fixed jaw and a moving jaw.
-    SelfCentringVise, ///< Two jaws moving apart symmetrically.
-    Dovetail,         ///< Flanks holding a tenon; one may move.
-    Seat,             ///< A face the stock sits on (a plate, a custom fixture).
-    Chuck,            ///< Jaws (3, 4, 6 or any number) moving together on round stock.
-    Collet,           ///< A bore gripping round stock a little smaller than itself.
-};
-
 /// A face, edge or vertex clicked on a part (or, with `onFace`, a point clicked on a face).
 struct WorkholdingPick {
     Uuid part;
@@ -402,7 +391,13 @@ struct WorkholdingAnswers {
     /// Dovetail: the tenon's depth typed; 0 = down to the floor found under the flanks, less
     /// the floor clearance.
     double tenonDepth = 0.0;
-    double floorClearance = 0.5;        ///< Dovetail (StockHolding::floorClearance).
+    double floorClearance = 0.5; ///< Dovetail (StockHolding::floorClearance).
+    /// Dovetail: the round side of each locating pin (none: the fixture locates no slot). The
+    /// tenon gets a slot per pin (dovetailPins, setDovetailSlots).
+    std::vector<WorkholdingPick> pins;
+    double slotWidth = 0.0; ///< Dovetail: the slots' width typed; 0 = the thickest pin's diameter.
+    /// Dovetail: the slots' depth typed; 0 = up to the highest pin's top and the floor clearance.
+    double slotDepth = 0.0;
     std::array<int, 3> anchor{1, 1, 0}; ///< Seat: the stock's point on it (StockHolding::anchor).
 };
 
@@ -411,6 +406,28 @@ std::vector<std::string> missingAnswers(const WorkholdingAnswers& answers);
 
 /// The parts' models (read from their files), for picking datums.
 using PartModelFn = std::function<const cad::Model*(const WorkholdingPart&)>;
+
+/// A dovetail holding's round locating pins as picked on the parts (DL-0113), in the holding's
+/// own measures.
+struct DovetailPins {
+    std::vector<double> along;  ///< Each pin's axis along the dovetail (StockHolding::slotOffsets).
+    std::vector<double> across; ///< And across it, towards flank B (StockHolding::slotAcross).
+    double diameter = 0.0;      ///< The thickest pin's [mm].
+    double top = 0.0; ///< The highest pin's top, below the seat (negative: above it) [mm].
+};
+
+/// Reads a dovetail holding's locating pins from the round faces picked on its parts: each one a
+/// cylinder standing along the template's up. Two faces of one pin (a cylinder in halves) are
+/// one pin. Throws Error(InvalidArgument) for a pick that is no such face, naming what to click,
+/// and for a part whose model is not there.
+DovetailPins dovetailPins(const WorkholdingTemplate& workholding, const StockHolding& holding,
+                          const std::vector<WorkholdingPick>& picks, const PartModelFn& modelOf);
+
+/// Gives a dovetail holding a slot per pin: their positions, the width `width` (0 = the thickest
+/// pin's diameter) and the depth `depth` (0 = from the tenon's bottom up to the highest pin's
+/// top, and the holding's floor clearance above it). The holding's tenon depth and floor
+/// clearance are read as they are: set them first.
+void setDovetailSlots(StockHolding& holding, const DovetailPins& pins, double width, double depth);
 
 /// How far below the seat a dovetail holding's flanks end: the fixture's floor between them, as
 /// StockHolding::floorDepth keeps it (DL-0113). Each flank datum's face is measured along the

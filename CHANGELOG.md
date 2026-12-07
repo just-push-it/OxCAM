@@ -70,6 +70,20 @@ the GitHub release takes its notes from it, so every release needs its section b
   the stock sits on the seat by its shoulders and stays off the floor. A typed depth is still
   used; stock is not prepared with one that reaches into the clearance. The new-workholding wizard no longer
   asks for a dovetail's moving part: it takes the two flanks and the seat as modelled (DL-0113)
+- The workholding editor shows the settings of the fixture's **kind** (standard vise,
+  self-centring vise, dovetail fixture, plate, chuck, collet chuck) instead of one table for
+  all of them: what holds the stock, each face with its own **Pick** on the model; the
+  opening or the tenon; a dovetail's **locating pins** as a list with **Pick pins**; how it
+  stands on the machine; and, for a dovetail, what the stock is cut to. The kind is kept in
+  the workholding file; a fixture saved before has none, and the editor asks for it. The
+  tables are still there under **All parts, members, datums and holdings** (DL-0035)
+- The new-workholding wizard asks for a dovetail fixture's **locating pins**: click each pin's
+  round side (click again to take one out). The tenon's slots are then set from them: where
+  each pin is, as wide as the pin, deep enough to clear its top, and open through the side of
+  the stock the pin is nearer. The last page shows the slot's width and depth, which can be
+  typed instead, and what the stock is cut to (DL-0113)
+- The new-workholding wizard has **Clear** on an answered question, to take back a wrong click
+  and pick again (DL-0035)
 - A setup whose box stock is held by a dovetail fixture has **Prepared for the dovetail** on its
   page: the stock comes with the tenon and the locating slots the holding asks for already
   machined. The stock's size stays the block's, the tenon included; the 3D view shows the

@@ -460,6 +460,19 @@ TopoDS_Shape dovetailFixture() {
                  kLength)});
 }
 
+TopoDS_Shape dovetailFixtureWithPin() {
+    using namespace dovetail;
+    const double top = kModelledWidth / 2.0;
+    const double bottom =
+        top + (kSeat - kBaseTop) * std::tan(kFlankAngle * std::numbers::pi / 180.0);
+    return compound(
+        {box(-kLength / 2.0, -kOuter, 0, kLength / 2.0, kOuter, kBaseTop),
+         prismYZ({{-kOuter, kBaseTop}, {-bottom, kBaseTop}, {-top, kSeat}, {-kOuter, kSeat}},
+                 kLength),
+         prismYZ({{bottom, kBaseTop}, {kOuter, kBaseTop}, {kOuter, kSeat}, {top, kSeat}}, kLength),
+         zCylinder(kPinX, kPinY, kPinDiameter, kBaseTop, kBaseTop + kPinHeight)});
+}
+
 TopoDS_Shape fixturePlate() {
     using namespace plate;
     return compound({box(0, 0, 0, kLength, kWidth, kThickness),
@@ -835,6 +848,7 @@ int main(int argc, char** argv) {
         write(selfCentringViseWithExtras(), "selfcentring_extras.step");
         write(selfCentringViseYUp(), "selfcentring_yup_assembly.step");
         write(dovetailFixture(), "dovetail_assembly.step");
+        write(dovetailFixtureWithPin(), "dovetail_pins_assembly.step");
         write(fixturePlate(), "plate_assembly.step");
         write(latheChuck(), "chuck_assembly.step");
         write(colletChuck(), "collet_assembly.step");

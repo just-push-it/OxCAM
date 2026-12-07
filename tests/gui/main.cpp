@@ -200,6 +200,10 @@
 //   --toolpath-data-expect <text>   with --toolpath-data-test: a move type that must be listed,
 //                                   or "refused" for an operation generation refuses
 //   --toolpath-data-long <png>      with --smoke-test: list a toolpath of 500000 moves
+//   --workholding-editor-test <png>  with --workholding-step of a dovetail fixture with a pin:
+//                                 the workholding editor's page for a kind of workholding
+//   --wizard-dovetail-test <png>  with --workholding-step of a dovetail fixture with a pin: the
+//                                 wizard's dovetail questions, Clear and the pin's slot
 //   --dovetail-blank-test <prefix>  with --smoke-test of the dovetail project: the setup page's
 //                                   prepared stock and its tenon, Add as a Model, then the
 //                                   blank resized on the model's page (DL-0113); saves
@@ -334,6 +338,7 @@
 #include <QStyleOption>
 #include <QTabWidget>
 #include <QTableView>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QTextDocument>
@@ -3123,6 +3128,287 @@ int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
     return failed == 0 ? 0 : 15;
 }
 
+/// The workholding editor's page for a kind (DL-0035; --workholding-editor-test), on a dovetail
+/// fixture with a locating pin: a template without a kind asks for one; the dovetail's sections
+/// and datum rows; the flanks, the seat and the pin picked on the model; the tenon and slot
+/// that follow. Saves the dialog. The exit code of the test: 0 when all hold, 17 otherwise.
+int workholdingEditorTest(QApplication& app, const QString& step, const QString& shot) {
+    using namespace ocam;
+    using T = cad::SubShapeType;
+    using G = cad::SubShapeGeometry;
+    int failed = 0;
+    auto check = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+        failed += ok ? 0 : 1;
+    };
+    CancelToken cancel;
+    NullProgress progress;
+    std::vector<document::SolidPart> parts;
+    std::vector<std::string> names;
+    std::vector<cad::Model> models;
+    for (auto& body :
+         cad::importStepAssembly(std::filesystem::path(step.toStdU16String()), cancel, progress)) {
+        names.push_back(body.name);
+        models.push_back(body.model);
+        parts.push_back({body.name, body.model, body.colour});
+    }
+    if (names.size() != 4) {
+        std::fprintf(stderr, "expected a base, two jaws and a pin\n");
+        return 3;
+    }
+    gui::WorkholdingLibraryDialog dialog;
+    dialog.show();
+    WorkholdingLibraryDialogProbe probe(dialog);
+    probe.newFromParts("Pinned dovetail", std::move(parts));
+    // The first face of a part, as the editor reads it from its file, that `wanted` holds for.
+    const auto face = [&](std::size_t i, const auto& wanted) {
+        const document::WorkholdingPackage pkg = dialog.editedPackage();
+        const cad::Model m = cad::Model::importStepData(
+            pkg.files.at(pkg.workholding.parts[i].sha256), names[i], cancel, progress);
+        for (int f = 1; f <= cad::subShapeCount(m, T::Face); ++f) {
+            if (wanted(cad::subShapeGeometry(m, T::Face, f))) {
+                return f;
+            }
+        }
+        return 0;
+    };
+    const auto flat = [](const Vec3& n) {
+        return [n](const G& g) {
+            return g.kind == G::Kind::Plane && g.direction.isApprox(n, 1e-6);
+        };
+    };
+    const auto leaning = [](double towards) {
+        return [towards](const G& g) {
+            return g.kind == G::Kind::Plane && g.direction.y() * towards > 0.5 &&
+                   g.direction.z() < -0.1;
+        };
+    };
+    const auto round = [](const G& g) {
+        return g.kind == G::Kind::Cylinder;
+    };
+    const QStringList dovetailSections{QStringLiteral("What holds the stock"),
+                                       QStringLiteral("Tenon"), QStringLiteral("Locating pins"),
+                                       QStringLiteral("On the machine")};
+
+    check(!dialog.editedPackage().workholding.type &&
+              probe.typeNote().contains(QStringLiteral("Choose what kind")) &&
+              probe.shownSections().isEmpty(),
+          "without a kind, the editor asks for one and shows no settings");
+    probe.setType(document::FixtureType::Vise);
+    check(probe.shownSections() == QStringList{QStringLiteral("What holds the stock"),
+                                               QStringLiteral("Opening"),
+                                               QStringLiteral("On the machine")} &&
+              probe.roleLabels() == QStringList{QStringLiteral("Fixed jaw face"),
+                                                QStringLiteral("Moving jaw face"),
+                                                QStringLiteral("Jaw tops")},
+          "a vise has its jaw faces, the jaw tops and an opening");
+    probe.setType(document::FixtureType::Dovetail);
+    check(probe.typeNote().isEmpty() && probe.shownSections() == dovetailSections &&
+              probe.roleLabels() == QStringList{QStringLiteral("Flank A"),
+                                                QStringLiteral("Flank B"), QStringLiteral("Seat")},
+          "a dovetail has its flanks, the seat, the tenon and the pins");
+    check(probe.pickRole(QStringLiteral("Flank A"), names[3], T::Face, face(3, round))
+              .contains(QStringLiteral("flat face")),
+          "a round face is refused as a flank");
+    check(probe.pickRole(QStringLiteral("Flank A"), names[1], T::Face, face(1, leaning(1.0)))
+              .contains(QStringLiteral("picked")),
+          "flank A is picked on the model");
+    check(probe.pickRole(QStringLiteral("Flank B"), names[2], T::Face, face(2, leaning(-1.0)))
+              .contains(QStringLiteral("picked")),
+          "flank B");
+    check(probe.pickRole(QStringLiteral("Seat"), names[1], T::Face, face(1, flat(Vec3::UnitZ())))
+              .contains(QStringLiteral("picked")),
+          "the seat");
+    check(probe.asReadText().contains(QStringLiteral("60.00")) &&
+              probe.asReadText().contains(QStringLiteral("6.000")),
+          "the flank angles and the floor are read from the model");
+    check(probe.resultText().contains(QStringLiteral("30.000 mm wide and 5.500 mm deep")),
+          "what the stock is cut to is shown");
+    // The flank picked again is the same datum, not another.
+    probe.pickRole(QStringLiteral("Flank A"), names[1], T::Face, face(1, leaning(1.0)));
+    check(dialog.editedPackage().workholding.datums.size() == 3,
+          "a datum picked again is replaced");
+    const int pin = face(3, round);
+    check(probe.pickPin(names[0], T::Face, face(0, flat(Vec3::UnitZ())))
+              .contains(QStringLiteral("round side")),
+          "a flat face is refused as a pin");
+    check(probe.pickPin(names[3], T::Face, pin).contains(QStringLiteral("flank B")),
+          "the pin is picked: its slot opens to flank B's side");
+    check(probe.pickPin(names[3], T::Face, pin).contains(QStringLiteral("already")),
+          "the same pin again adds nothing");
+    auto* pins = dialog.findChild<QTableWidget*>(QStringLiteral("workholdingPins"));
+    check(pins && pins->rowCount() == 1 && pins->item(0, 2) &&
+              pins->item(0, 2)->text().contains(QStringLiteral("Flank B")),
+          "the pin is in the pins table");
+    {
+        const document::WorkholdingTemplate w = dialog.editedPackage().workholding;
+        const bool one = w.holdings.size() == 1 && w.holdings.front().slotOffsets.size() == 1;
+        check(w.type == document::FixtureType::Dovetail && one, "a dovetail with one slot");
+        if (one) {
+            const document::StockHolding& h = w.holdings.front();
+            check(h.kind == document::HoldingKind::Dovetail && h.faceA == "Flank A" &&
+                      h.faceB == "Flank B" && h.seat == "Seat",
+                  "the holding has the datums picked");
+            check(std::abs(std::abs(h.slotOffsets[0]) - 25.0) < 1e-6 &&
+                      std::abs(h.slotAcross[0] - 10.0) < 1e-6,
+                  "the slot is where the pin is");
+            check(std::abs(h.slotWidth - 6.0) < 1e-9 && std::abs(h.slotDepth - 4.0) < 1e-6,
+                  "as wide as the pin, and over its top");
+        }
+        check(w.validate().empty() && probe.issuesText().isEmpty(), "nothing is wrong with it");
+    }
+    if (auto* depth = dialog.findChild<QDoubleSpinBox*>(QStringLiteral("workholdingTenonDepth"))) {
+        depth->setValue(3.0);
+        check(dialog.editedPackage().workholding.holdings.front().depth == 3.0 &&
+                  probe.resultText().contains(QStringLiteral("3.000 mm deep")),
+              "a typed tenon depth is the holding's");
+        depth->setValue(0.0);
+        check(probe.resultText().contains(QStringLiteral("5.500 mm deep")),
+              "and 0 is down to the floor again");
+    } else {
+        check(false, "the tenon depth is on the page");
+    }
+    if (pins && pins->rowCount() == 1) {
+        pins->item(0, 0)->setText(QStringLiteral("-20"));
+        const document::WorkholdingTemplate w = dialog.editedPackage().workholding;
+        check(w.holdings.front().slotOffsets == std::vector<double>{-20.0} &&
+                  w.holdings.front().slotAcross == std::vector<double>{10.0},
+              "a position typed in the pins table is the holding's");
+    }
+    int code = 0;
+    QTimer::singleShot(500, &app, [&] {
+        check(probe.snapshot().save(shot), "the editor's screenshot is saved");
+        std::printf("workholding editor test: %s\n", failed == 0 ? "all ok" : "FAILED");
+        code = failed == 0 ? 0 : 17;
+        QApplication::exit(code);
+    });
+    QApplication::exec();
+    return code;
+}
+
+/// The wizard's dovetail questions on a fixture with a locating pin (DL-0113;
+/// --wizard-dovetail-test): a wrong click taken back with Clear, the flanks and the seat, the
+/// pin clicked, taken out and clicked again; the template has the pin's slot. Saves the
+/// wizard's last page. The exit code of the test: 0 when all hold, 17 otherwise.
+int wizardDovetailTest(QApplication& app, const QString& step, const QString& shot) {
+    using namespace ocam;
+    using T = cad::SubShapeType;
+    int failed = 0;
+    auto check = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+        failed += ok ? 0 : 1;
+    };
+    CancelToken cancel;
+    NullProgress progress;
+    document::WorkholdingPackage start;
+    start.workholding.name = "Pinned dovetail";
+    std::map<std::string, cad::Model> models;
+    std::vector<std::string> names;
+    for (auto& body :
+         cad::importStepAssembly(std::filesystem::path(step.toStdU16String()), cancel, progress)) {
+        const document::WorkholdingPart part =
+            document::addWorkholdingPart(start, body.name, body.model);
+        models.emplace(part.sha256, cad::Model::importStepData(start.files.at(part.sha256),
+                                                               body.name, cancel, progress));
+        names.push_back(body.name);
+    }
+    if (names.size() != 4) {
+        std::fprintf(stderr, "expected a base, two jaws and a pin\n");
+        return 3;
+    }
+    gui::WorkholdingWizard wizard(start, models);
+    wizard.show();
+    WorkholdingWizardProbe probe(wizard);
+    // The first face of a part whose geometry satisfies `wanted`.
+    const auto face = [&](std::size_t i, const auto& wanted) {
+        const cad::Model& m = *probe.partModel(names[i]);
+        for (int f = 1; f <= cad::subShapeCount(m, T::Face); ++f) {
+            if (wanted(cad::subShapeGeometry(m, T::Face, f))) {
+                return f;
+            }
+        }
+        return 0;
+    };
+    using G = cad::SubShapeGeometry;
+    const auto flat = [](const Vec3& n) {
+        return [n](const G& g) {
+            return g.kind == G::Kind::Plane && g.direction.isApprox(n, 1e-6);
+        };
+    };
+    const auto leaning = [](double towards) {
+        return [towards](const G& g) {
+            return g.kind == G::Kind::Plane && g.direction.y() * towards > 0.5 &&
+                   g.direction.z() < -0.1;
+        };
+    };
+    const auto round = [](const G& g) {
+        return g.kind == G::Kind::Cylinder;
+    };
+    auto* clear = wizard.findChild<QPushButton*>(QStringLiteral("wizardClearAnswer"));
+    check(clear != nullptr, "the wizard has a Clear button");
+    if (!clear) {
+        return 17;
+    }
+    wizard.setType(document::FixtureType::Dovetail);
+    check(wizard.next(), "the kind is chosen");
+    check(!clear->isVisible(), "nothing to clear before a click");
+    // The wrong face for the first flank, taken back.
+    check(probe.clickShape(names[1], T::Face, face(1, flat(Vec3::UnitZ()))) && clear->isVisible(),
+          "a face is clicked for the first flank");
+    clear->click();
+    check(!clear->isVisible() && !wizard.next(), "Clear takes the answer back: it is asked again");
+    check(probe.clickShape(names[1], T::Face, face(1, leaning(1.0))) && wizard.next(),
+          "the first flank");
+    check(probe.clickShape(names[2], T::Face, face(2, leaning(-1.0))) && wizard.next(),
+          "the second flank");
+    check(probe.clickShape(names[1], T::Face, face(1, flat(Vec3::UnitZ()))) && wizard.next(),
+          "the seat");
+    check(probe.stepTitle().contains(QStringLiteral("locating pin")), "the pins are asked for");
+    // A flat face is no pin; the pin's round side is, and a second click takes it out.
+    check(!probe.clickShape(names[0], T::Face, face(0, flat(Vec3::UnitZ()))) &&
+              probe.problemText().contains(QStringLiteral("round side")),
+          "a flat face is refused as a pin");
+    const int pin = face(3, round);
+    check(probe.clickShape(names[3], T::Face, pin), "the pin is clicked");
+    check(!probe.clickShape(names[3], T::Face, pin), "clicked again, it is taken out");
+    check(probe.clickShape(names[3], T::Face, pin) && wizard.next(), "and clicked again");
+    check(wizard.next(), "what it stands on: skipped");
+    int code = 0;
+    QTimer::singleShot(500, &app, [&] {
+        auto* asRead = wizard.findChild<QLabel*>(QStringLiteral("wizardDovetailAsRead"));
+        check(asRead && asRead->text().contains(QStringLiteral("Slots for the pins")) &&
+                  asRead->text().contains(QStringLiteral("flank B's side")),
+              "the last page says what the stock is cut to");
+        check(probe.snapshot().save(shot), "the wizard's screenshot is saved");
+        check(wizard.finish(), "Finish");
+        const document::WorkholdingTemplate& w = wizard.result().workholding;
+        const bool one = !w.holdings.empty() && w.holdings.front().slotOffsets.size() == 1 &&
+                         w.holdings.front().slotAcross.size() == 1;
+        check(one, "the dovetail has one slot");
+        if (one) {
+            // dovetail_pins_assembly.step (tests/fixtures/gen/FixtureSpecs.hpp).
+            const double kPinX = 25, kPinY = 10, kPinDiameter = 6, kPinHeight = 4;
+            const double kSeat = 26, kBaseTop = 20;
+            const document::StockHolding& h = w.holdings.front();
+            check(w.members.empty(), "no moving member");
+            check(std::abs(std::abs(h.slotOffsets[0]) - kPinX) < 1e-6,
+                  "the slot is where the pin is along the dovetail");
+            check(std::abs(h.slotAcross[0] - kPinY) < 1e-6,
+                  "and across it, towards the second flank");
+            check(std::abs(h.slotWidth - kPinDiameter) < 1e-9, "as wide as the pin");
+            const double tenon = (kSeat - kBaseTop) - 0.5;
+            check(std::abs(h.tenonDepth() - tenon) < 1e-6, "the tenon stays off the floor");
+            check(std::abs(h.slotDepth - (kPinHeight - 0.5 + 0.5)) < 1e-6,
+                  "the slot clears the pin's top");
+        }
+        std::printf("wizard dovetail test: %s\n", failed == 0 ? "all ok" : "FAILED");
+        code = failed == 0 ? 0 : 17;
+        QApplication::exit(code);
+    });
+    QApplication::exec();
+    return code;
+}
+
 /// The stock prepared for a dovetail holding on the setup page, added as a model, and the model
 /// resized on its page (DL-0113; --dovetail-blank-test). Saves the window with the setup and with
 /// the model selected. The exit code of the test: 0 when all hold, 16 otherwise.
@@ -3719,6 +4005,20 @@ int main(int argc, char** argv) {
                        "otherwise."),
         QStringLiteral("prefix"));
     parser.addOption(dovetailBlank);
+    const QCommandLineOption wizardDovetail(
+        QStringLiteral("wizard-dovetail-test"),
+        QStringLiteral("With --workholding-step of a dovetail fixture with a locating pin: the "
+                       "wizard's dovetail questions, Clear, and the pin's slot; saves the last "
+                       "page to <png>; exit 0 when all hold, 17 otherwise."),
+        QStringLiteral("png"));
+    parser.addOption(wizardDovetail);
+    const QCommandLineOption workholdingEditorKind(
+        QStringLiteral("workholding-editor-test"),
+        QStringLiteral("With --workholding-step of a dovetail fixture with a locating pin: the "
+                       "workholding editor's page for a kind; saves the dialog to <png>; exit 0 "
+                       "when all hold, 17 otherwise."),
+        QStringLiteral("png"));
+    parser.addOption(workholdingEditorKind);
     const QCommandLineOption lockTestOption(
         QStringLiteral("lock-test"),
         QStringLiteral("With --smoke-test: copy the project to <copy.ocam> and open it; exit 0 "
@@ -4523,6 +4823,32 @@ int main(int argc, char** argv) {
     }
     if (parser.isSet(fittingsFolder)) {
         setLibraryFolder(QStringLiteral("fittingLibraryFolder"), parser.value(fittingsFolder));
+    }
+    if (parser.isSet(workholdingEditorKind)) {
+        if (!parser.isSet(workholdingStep)) {
+            std::fprintf(stderr, "--workholding-editor-test needs --workholding-step\n");
+            return 2;
+        }
+        try {
+            return workholdingEditorTest(app, parser.value(workholdingStep),
+                                         parser.value(workholdingEditorKind));
+        } catch (const ocam::Error& e) {
+            std::fprintf(stderr, "%s\n", e.what());
+            return 3;
+        }
+    }
+    if (parser.isSet(wizardDovetail)) {
+        if (!parser.isSet(workholdingStep)) {
+            std::fprintf(stderr, "--wizard-dovetail-test needs --workholding-step\n");
+            return 2;
+        }
+        try {
+            return wizardDovetailTest(app, parser.value(workholdingStep),
+                                      parser.value(wizardDovetail));
+        } catch (const ocam::Error& e) {
+            std::fprintf(stderr, "%s\n", e.what());
+            return 3;
+        }
     }
     if (parser.isSet(screenshotWizard)) {
         if (!parser.isSet(workholdingStep)) {

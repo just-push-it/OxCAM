@@ -453,6 +453,22 @@ struct JawSet {
     bool operator==(const JawSet&) const = default;
 };
 
+/// The common kinds of workholding: what the setup wizard asks for, and which settings the
+/// editor shows. Others are set up by hand (members, datums and holdings).
+enum class FixtureType {
+    Vise,             ///< A fixed jaw and a moving jaw.
+    SelfCentringVise, ///< Two jaws moving apart symmetrically.
+    Dovetail,         ///< Flanks holding a tenon; one may move.
+    Seat,             ///< A face the stock sits on (a plate, a custom fixture).
+    Chuck,            ///< Jaws (3, 4, 6 or any number) moving together on round stock.
+    Collet,           ///< A bore gripping round stock a little smaller than itself.
+    Custom,           ///< Set up by hand: none of the above, or several holdings.
+};
+/// The type's name in files ("self_centring_vise").
+std::string_view toString(FixtureType type) noexcept;
+/// The type of that name; nullopt for a name that is none.
+std::optional<FixtureType> fixtureTypeFrom(std::string_view name) noexcept;
+
 /// A reusable fixture (DL-0035): STEP parts on a fixed base or on moving members, datums on
 /// them, and the stock holdings that say where the stock goes. `mount` is the datum the
 /// workholding sits on the machine by (its base's bottom, a zero-point pin); empty = the
@@ -466,6 +482,10 @@ struct WorkholdingTemplate {
     std::vector<WorkholdingDatum> datums;
     std::vector<StockHolding> holdings;
     std::string mount;
+    /// What kind of workholding it is: which settings the editor shows. It changes nothing a
+    /// setup computes (the holdings do that). Unset in files written before it was kept: the
+    /// editor asks.
+    std::optional<FixtureType> type;
     Vec3 up = Vec3::UnitZ();          ///< Up, out of the fixture, template coordinates.
     std::optional<JawMount> jawMount; ///< A chuck that takes jaw sets.
     std::optional<JawSet> jawSet;     ///< A jaw set, not a fixture of its own.

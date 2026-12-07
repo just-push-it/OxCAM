@@ -1018,6 +1018,23 @@ add_test(NAME gui.dovetail_blank
             --dovetail-blank-test ${PROJECT_BINARY_DIR}/dovetail_blank)
 set_tests_properties(gui.dovetail_blank PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "dovetail blank test: all ok")
+# The editor's page for a kind of workholding: a template without a kind asks for one; a
+# dovetail's flanks, seat and pin picked on the model, its tenon and slot (DL-0035, DL-0113).
+add_test(NAME gui.workholding_editor_kind
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding_kind
+            --workholding-folder ${PROJECT_BINARY_DIR}/test-workholding-kind-library
+            --workholding-editor-test ${PROJECT_BINARY_DIR}/workholding_editor_kind.png
+            --workholding-step ${OCAM_FIXTURE_DIR}/dovetail_pins_assembly.step)
+set_tests_properties(gui.workholding_editor_kind PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "workholding editor test: all ok")
+# The wizard's dovetail: a wrong click cleared, the flanks and the seat, a locating pin clicked
+# for the tenon's slot (DL-0113).
+add_test(NAME gui.workholding_wizard_dovetail
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding
+            --wizard-dovetail-test ${PROJECT_BINARY_DIR}/workholding_wizard_dovetail.png
+            --workholding-step ${OCAM_FIXTURE_DIR}/dovetail_pins_assembly.step)
+set_tests_properties(gui.workholding_wizard_dovetail PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "wizard dovetail test: all ok")
 # The prepared stock in the 3D view: the tenon and the slots under the block, on the fixture.
 add_test(NAME gui.dovetail_stock_view
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-dovetail_blank

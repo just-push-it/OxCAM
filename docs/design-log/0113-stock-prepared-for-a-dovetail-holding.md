@@ -53,7 +53,7 @@ The work is in four steps.
   member moves its flank along a line, so the angle is the same at every opening. A flank whose
   normal points up (`up·n > 0`) leans away from the tenon and would not hold the stock down: it
   is refused, naming the flank. The two flanks may have different angles. The editor shows the
-  angles in the holdings table.
+  angles on the dovetail's page and in the holdings table.
 - **The tenon's depth, clear of the floor.** The stock sits on the seat by its shoulders and
   must not reach the fixture's floor between the flanks. The floor is not picked: it is where
   the flanks end. `dovetailFloorDepth` measures each flank's face along up
@@ -88,6 +88,20 @@ The work is in four steps.
   side, or that open to opposite sides with their pins nearer than a width (a slot is all that
   is within half a width of the line from its pin out through its side). Two at the same place
   along it that open to opposite sides and stay apart are two slots.
+- **Pins picked in the wizard.** The wizard asks for the locating pins after the seat (optional,
+  any number: a click on a pin's round side adds it, a second click takes it out).
+  `dovetailPins(template, holding, picks, modelOf)` reads each: the face must be a cylinder whose
+  axis stands along up (anything else is refused, naming what a pin is picked by). A pin's
+  position along the dovetail is its axis's from flank A's point, along `up × aT`; across it,
+  from the middle between the flanks at the seat (`flankAt` of A and B), along `aT`, so its sign
+  says which side the slot opens through. The diameter is the largest pin's, and `top` is how
+  far the highest pin's top is below the seat. Two picks of one pin (its two half faces) are one
+  pin. `setDovetailSlots(holding, pins, width, depth)` writes them to the holding: the slot is
+  as wide as the pin unless a width is typed, and `tenonDepth() - top + floorClearance` deep
+  unless a depth is typed, so the slot's floor is the floor clearance above the pin's top (a
+  pin that stops below the tenon's bottom gets a slot of the clearance alone). The wizard's last
+  page shows both sizes with what was read, and the tenon and slots the stock is cut to. The
+  picks are not kept in the template: the positions and sizes are, as if typed.
 - `dovetailTenon(template, holding, width, travel)` gathers this as a `DovetailTenon`: the width
   a setup types, else the holding's tenon width, else between the flanks with the members where
   the setup has them (the same order and the same opening `poseWorkholding` uses); the depth
@@ -260,6 +274,10 @@ None.
   modelled one, then the holding's, then a typed one; the bottom width follows.
 - A holding without slots is written without the slot keys; one with slots round-trips;
   positions without a size and overlapping slots are reported.
+- The wizard's pins: a pin on the fixture's floor gives a slot at its place along and across,
+  as wide as the pin and the clearance over its top; typed sizes are used instead; a second
+  pin on the other side has the other sign; two picks of one pin are one slot; a flat face is
+  refused.
 - The floor: the test fixture's flanks end at its base's top, so the floor's depth is the seat's
   height above it (not measured without the parts' models, and for a vise); the tenon is that
   less 0.5 mm and follows another clearance; a typed depth is used, and one that reaches into
@@ -308,6 +326,12 @@ None.
   (a new revision, the values not given kept, one undo step), refused without a required value
   and for values that make no blank; from a setup's prepared stock (refused before the stock is
   prepared): the stock's tenon and size, and bounds equal to the stock's box in the project.
+- `gui.workholding_wizard_dovetail` (`oxcam-gui-test --wizard-dovetail-test`, on
+  `dovetail_pins_assembly.step`: the test fixture with a pin 6 mm across and 4 mm high on its
+  floor, 10 mm towards flank B): a wrong face clicked for the first flank and taken back with
+  Clear is asked again; a flat face is refused as a pin; the pin clicked, clicked again (taken
+  out) and clicked again; the last page says what the stock is cut to; the finished template
+  has one slot where the pin is, 6 mm wide and 4 mm deep under a 5.5 mm tenon.
 
 ## Known limitations
 
@@ -318,8 +342,10 @@ None.
   references are then matched by signature, which finds only what did not move.
 - **The cutter's angle is checked on generated blanks only**, and by a warning: no operation
   lays its toolpath out for a dovetail cutter's undercut yet (DL-0111).
-- **The wizard and the editor's floor column are not in a GUI check.** The setup page's tenon
-  and button and the model page's values are (`gui.dovetail_blank`, `gui.dovetail_stock_view`).
+- GUI checks: the setup page's tenon and button and the model page's values
+  (`gui.dovetail_blank`, `gui.dovetail_stock_view`), the wizard's dovetail questions
+  (`gui.workholding_wizard_dovetail`), the editor's dovetail page with the floor as read and a
+  pin picked (`gui.workholding_editor_kind`).
 - **The floor is where the flank faces end.** A flank with a relief or a radius at its foot that
   is a separate face ends above the real floor, which gives a shallower tenon (safe); a flank
   face that runs on below the floor (one face down the side of a pocket) gives a deeper one:
@@ -328,8 +354,8 @@ None.
 - **Toolpaths that work from the stock's outline see the box.** Only the simulation and rest
   machining (the stock before an operation) take the prepared solid.
 - **The stock is not checked against the fixture's bodies.** The tenon fits the flanks because it
-  is made from them; the slots are where the holding says the pins are, not where its model has
-  them.
+  is made from them; the slots are where the holding says the pins are: the wizard reads that
+  from the model once, and nothing checks it again when a part changes.
 - **Box stock on a mill.** Stock from a model and bars are not prepared; a lathe's workholding
   stands on its spindle axis whatever the setup says, which this does not follow.
 - **Fixed stock of earlier files kept in the project frame** (`box_min`, `box_max`) is not
@@ -337,8 +363,10 @@ None.
 - **Round pins, slots all of one size**, each opening square to the dovetail through the nearer
   side. A key, a blind hole for a pin, a slot along the dovetail and slots of different sizes on
   one fixture are not described.
-- **The pins are typed, not picked**: their positions from the middle of the dovetail (along and
-  across), the slot's width and its depth. Nothing reads them from the fixture's model yet.
+- **A pin is read when it is picked**, in the wizard or with the editor's Pick pins (DL-0035):
+  its position, and the slot's sizes while they are not typed. A pin is a cylinder
+  standing up: a pin with a chamfer or a dome is picked by its straight side, and its top is the
+  end of that side, so type the slot's depth when the top stands higher.
 - **The tenon is centred across the stock**, and runs its whole length.
 - **A flank turned about the vertical** (not parallel to the dovetail) is measured in the plane
   across the dovetail only.

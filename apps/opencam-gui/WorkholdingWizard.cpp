@@ -134,10 +134,19 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
     typeLayout->addWidget(typeNote);
     layout->addWidget(typePage_);
 
+    // The answer, and a way to take it back.
+    auto* answerRow = new QHBoxLayout;
     answer_ = new QLabel;
     answer_->setWordWrap(true);
     answer_->setStyleSheet(QStringLiteral("color: #2e8b57"));
-    layout->addWidget(answer_);
+    answerRow->addWidget(answer_, 1);
+    clear_ = new QPushButton(tr("Clear"));
+    clear_->setObjectName(QStringLiteral("wizardClearAnswer"));
+    clear_->setToolTip(tr("Takes back what was clicked for this question, to click it again. "
+                          "Clicking another face replaces the answer too; an answered question "
+                          "is reached with Back or in the list above"));
+    answerRow->addWidget(clear_, 0, Qt::AlignTop);
+    layout->addLayout(answerRow);
 
     // Name it and try it.
     finishPage_ = new QWidget;
@@ -163,12 +172,32 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
     tenonDepth_->setToolTip(tr("The tenon's height below the stock's shoulder. 0: down to the "
                                "fixture's floor, found where the flanks end, less the floor "
                                "clearance"));
+    tenonDepth_->setSpecialValueText(tr("Down to the floor, less the clearance"));
     form->addRow(tr("Tenon depth"), tenonDepth_);
     floorClearance_ = length(0, 1e4, 0.5);
     floorClearance_->setToolTip(tr("What the tenon's bottom stays above the fixture's floor "
                                    "between the flanks: the stock sits on its shoulder, never on "
                                    "the floor"));
     form->addRow(tr("Floor clearance"), floorClearance_);
+    slotWidth_ = length(0, 1e4, 0);
+    slotWidth_->setObjectName(QStringLiteral("wizardSlotWidth"));
+    slotWidth_->setSpecialValueText(tr("The pin's diameter"));
+    slotWidth_->setToolTip(tr("The width of the slot cut in the tenon for each locating pin. 0: "
+                              "the thickest pin's diameter; type more for clearance"));
+    form->addRow(tr("Slot width"), slotWidth_);
+    slotDepth_ = length(0, 1e4, 0);
+    slotDepth_->setObjectName(QStringLiteral("wizardSlotDepth"));
+    slotDepth_->setSpecialValueText(tr("Over the pins"));
+    slotDepth_->setToolTip(tr("The slots' depth, up from the tenon's bottom. 0: up to the top of "
+                              "the highest pin and the floor clearance above it"));
+    form->addRow(tr("Slot depth"), slotDepth_);
+    asRead_ = new QLabel;
+    asRead_->setObjectName(QStringLiteral("wizardDovetailAsRead"));
+    asRead_->setWordWrap(true);
+    asRead_->setToolTip(tr("What the stock is prepared to: the tenon between the flanks as "
+                           "modelled, and a slot for each locating pin, round about the pin and "
+                           "open through the nearer side of the stock"));
+    form->addRow(tr("Stock is cut to"), asRead_);
     anchor_ = new QComboBox;
     anchor_->addItem(tr("Its bottom centre"), QStringLiteral("1,1,0"));
     anchor_->addItem(tr("Its bottom corner (min X, min Y)"), QStringLiteral("0,0,0"));
@@ -260,6 +289,7 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
             [this](int id) { setType(static_cast<FixtureType>(id)); });
     connect(back_, &QPushButton::clicked, this, [this] { showStep(std::max(0, current_ - 1)); });
     connect(skip_, &QPushButton::clicked, this, [this] { showStep(current_ + 1); });
+    connect(clear_, &QPushButton::clicked, this, [this] { clearAnswer(); });
     connect(next_, &QPushButton::clicked, this, [this] { next(); });
     connect(finish_, &QPushButton::clicked, this, [this] { finish(); });
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
@@ -275,7 +305,8 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
         }
         showStep(row);
     });
-    for (QDoubleSpinBox* s : {minOpening_, maxOpening_, gripDepth_, tenonDepth_, floorClearance_}) {
+    for (QDoubleSpinBox* s : {minOpening_, maxOpening_, gripDepth_, tenonDepth_, floorClearance_,
+                              slotWidth_, slotDepth_}) {
         connect(s, &QDoubleSpinBox::valueChanged, this, [this] { rebuild(); });
     }
     for (QLineEdit* e : {name_, description_}) {
@@ -387,6 +418,8 @@ void WorkholdingWizard::forgetParts(const std::vector<Uuid>& gone,
             pick->reset(); // its face numbers belonged to the old part
         }
     }
+    std::erase_if(answers_.pins, [&](const WorkholdingPick& p) { return isGone(p.part); });
+    pins_.reset();
     built_.reset();
     base_.reset();
     travel_.clear();
@@ -428,6 +461,7 @@ void WorkholdingWizard::setType(FixtureType type) {
         defaultsSet_ = false;
         built_.reset();
         base_.reset();
+        pins_.reset();
         travel_.clear();
     }
     if (QAbstractButton* b = types_->button(static_cast<int>(type))) {
@@ -495,6 +529,13 @@ void WorkholdingWizard::buildSteps() {
         steps_.push_back({Ask::Face, Slot::Top, tr("Click the seat"),
                           tr("The face the stock's shoulder sits on, at the top of the flanks."),
                           false});
+        steps_.push_back({Ask::Face, Slot::Pins, tr("Click each locating pin"),
+                          tr("The round side of every pin that stands between the flanks and "
+                             "locates the stock along the dovetail. The tenon gets a slot for "
+                             "each, open through the side of the stock the pin is nearer. Click "
+                             "a pin again to take it out, then press Next. Skip when the fixture "
+                             "has no pin."),
+                          true});
         break;
     case FixtureType::Seat:
         steps_.push_back({Ask::Face, Slot::Top, tr("Click the face the stock sits on"),
@@ -535,6 +576,8 @@ void WorkholdingWizard::buildSteps() {
                              "grip length behind it."),
                           false});
         break;
+    case FixtureType::Custom:
+        break; // set up by hand in the editor: the wizard does not offer it
     }
     if (chuck()) {
         mount = tr("Click the back of the chuck");
@@ -568,6 +611,8 @@ bool WorkholdingWizard::answered(const Step& step) const {
         return answers_.faceB.has_value();
     case Slot::Top:
         return answers_.top.has_value();
+    case Slot::Pins:
+        return !answers_.pins.empty();
     case Slot::XEdge:
         return answers_.xEdge.has_value();
     case Slot::Mount:
@@ -619,6 +664,10 @@ QString WorkholdingWizard::answerText(const Step& step) const {
         return pickText(answers_.faceB);
     case Slot::Top:
         return pickText(answers_.top);
+    case Slot::Pins:
+        return answers_.pins.empty() ? QString()
+                                     : tr("%n locating pin(s) picked", nullptr,
+                                          static_cast<int>(answers_.pins.size()));
     case Slot::XEdge:
         return pickText(answers_.xEdge);
     case Slot::Mount:
@@ -659,6 +708,7 @@ void WorkholdingWizard::showStep(int index) {
     problem_->clear();
     back_->setEnabled(current_ > 0);
     skip_->setVisible(step.optional && !answered(step) && step.ask != Ask::Finish);
+    clear_->setVisible(step.slot != Slot::None && answered(step));
     next_->setVisible(step.ask != Ask::Finish);
     next_->setEnabled(answered(step) || step.optional);
     finish_->setVisible(step.ask == Ask::Finish);
@@ -701,6 +751,10 @@ void WorkholdingWizard::showStep(int index) {
                                answers_.type == FixtureType::SelfCentringVise || chuck());
         tenonDepth_->setVisible(answers_.type == FixtureType::Dovetail);
         floorClearance_->setVisible(answers_.type == FixtureType::Dovetail);
+        const bool pins = answers_.type == FixtureType::Dovetail && !answers_.pins.empty();
+        slotWidth_->setVisible(pins);
+        slotDepth_->setVisible(pins);
+        asRead_->setVisible(answers_.type == FixtureType::Dovetail);
         anchor_->setVisible(seat);
         trial_->setText(chuck() ? tr("Grip a trial round stock") : tr("Close on a trial stock"));
         gripDepth_->setToolTip(chuck() ? tr("How far the stock reaches into the jaws behind "
@@ -708,8 +762,9 @@ void WorkholdingWizard::showStep(int index) {
                                        : tr("How far the stock reaches below the jaw tops "
                                             "(setups can change it)"));
         auto* form = qobject_cast<QFormLayout*>(finishPage_->layout());
-        for (QWidget* w : std::initializer_list<QWidget*>{openingRow_, gripDepth_, tenonDepth_,
-                                                          floorClearance_, anchor_}) {
+        for (QWidget* w :
+             std::initializer_list<QWidget*>{openingRow_, gripDepth_, tenonDepth_, floorClearance_,
+                                             slotWidth_, slotDepth_, asRead_, anchor_}) {
             if (QWidget* label = form->labelForField(w)) {
                 label->setVisible(w->isVisibleTo(finishPage_));
             }
@@ -741,10 +796,51 @@ void WorkholdingWizard::showStep(int index) {
     } else {
         built_.reset();
         base_.reset();
+        pins_.reset();
         travel_.clear();
     }
     refreshSteps();
     updateView();
+}
+
+void WorkholdingWizard::clearAnswer() {
+    const Step& step = steps_[static_cast<std::size_t>(current_)];
+    switch (step.slot) {
+    case Slot::Moving:
+        answers_.moving.clear();
+        break;
+    case Slot::Opposite:
+        answers_.opposite.clear();
+        break;
+    case Slot::Axis:
+        answers_.axis.reset();
+        if (answers_.type == FixtureType::Collet) {
+            answers_.faceA.reset(); // the bore was the gripping face too
+        }
+        break;
+    case Slot::FaceA:
+        answers_.faceA.reset();
+        break;
+    case Slot::FaceB:
+        answers_.faceB.reset();
+        break;
+    case Slot::Top:
+        answers_.top.reset();
+        break;
+    case Slot::Pins:
+        answers_.pins.clear();
+        break;
+    case Slot::XEdge:
+        answers_.xEdge.reset();
+        break;
+    case Slot::Mount:
+        answers_.mount.reset();
+        break;
+    case Slot::None:
+        return;
+    }
+    defaultsSet_ = false; // the openings and the trial stock were sized from the old answers
+    showStep(current_);
 }
 
 bool WorkholdingWizard::next() {
@@ -796,6 +892,7 @@ void WorkholdingWizard::answerPart(const WorkholdingPart& part) {
     answer_->setText(answerText(step));
     next_->setEnabled(answered(step) || step.optional);
     skip_->setVisible(step.optional && !answered(step));
+    clear_->setVisible(answered(step));
     problem_->clear();
     refreshSteps();
     updateView();
@@ -813,6 +910,38 @@ void WorkholdingWizard::answerShape(const WorkholdingPart& part, cad::SubShapeTy
         return;
     }
     const WorkholdingPick pick{part.id, type, index, std::nullopt};
+    if (step.slot == Slot::Pins) {
+        // Several: a click adds a pin or takes it out again, and the question stays.
+        const auto same = [&](const WorkholdingPick& p) {
+            return p.part == pick.part && p.type == pick.type && p.index == pick.index;
+        };
+        {
+            const QSignalBlocker block(view_);
+            view_->selectShapes({});
+        }
+        if (std::erase_if(answers_.pins, same) == 0) {
+            const cad::Model* model = modelOf(part);
+            bool round = false;
+            try {
+                round = model && cad::subShapeGeometry(*model, type, index).kind ==
+                                     cad::SubShapeGeometry::Kind::Cylinder;
+            } catch (const Error&) {
+            }
+            if (!round) {
+                problem_->setText(tr("Click the round side of a pin (a cylinder)."));
+                return;
+            }
+            answers_.pins.push_back(pick);
+        }
+        problem_->clear();
+        answer_->setText(answerText(step));
+        next_->setEnabled(true);
+        skip_->setVisible(!answered(step));
+        clear_->setVisible(answered(step));
+        refreshSteps();
+        updateView();
+        return;
+    }
     switch (step.slot) {
     case Slot::Axis:
         answers_.axis = pick;
@@ -842,12 +971,14 @@ void WorkholdingWizard::answerShape(const WorkholdingPart& part, cad::SubShapeTy
     answer_->setText(answerText(step));
     next_->setEnabled(true);
     skip_->setVisible(false);
+    clear_->setVisible(true);
     refreshSteps();
     updateView();
     // On to the next question after a moment (the pick shows first).
     const int at = current_;
     QTimer::singleShot(400, this, [this, at] {
-        if (current_ == at) {
+        // Still on it, and not cleared meanwhile.
+        if (current_ == at && answered(steps_[static_cast<std::size_t>(at)])) {
             showStep(at + 1);
         }
     });
@@ -936,6 +1067,9 @@ void WorkholdingWizard::rebuild() {
     answers_.gripDepth = gripDepth_->value();
     answers_.tenonDepth = tenonDepth_->value();
     answers_.floorClearance = floorClearance_->value();
+    answers_.slotWidth = slotWidth_->value();
+    answers_.slotDepth = slotDepth_->value();
+    asRead_->clear();
     const QStringList anchor = anchor_->currentData().toString().split(QLatin1Char(','));
     for (int k = 0; k < 3 && k < anchor.size(); ++k) {
         answers_.anchor[static_cast<std::size_t>(k)] = anchor[k].toInt();
@@ -948,9 +1082,15 @@ void WorkholdingWizard::rebuild() {
             document::WorkholdingAnswers clicks = answers_;
             clicks.minOpening = 0.0;
             clicks.maxOpening = 1.0;
-            base_ =
-                document::buildWorkholding(clicks, start_.workholding.parts,
-                                           [this](const WorkholdingPart& p) { return modelOf(p); });
+            const auto models = [this](const WorkholdingPart& p) {
+                return modelOf(p);
+            };
+            base_ = document::buildWorkholding(clicks, start_.workholding.parts, models);
+            pins_.reset();
+            if (!answers_.pins.empty()) {
+                pins_ =
+                    document::dovetailPins(*base_, base_->holdings.front(), answers_.pins, models);
+            }
         }
         document::WorkholdingTemplate w = *base_;
         w.name = answers_.name.empty() ? std::string("Workholding") : answers_.name;
@@ -958,10 +1098,15 @@ void WorkholdingWizard::rebuild() {
         document::StockHolding& h = w.holdings.front();
         switch (h.kind) {
         case document::HoldingKind::Jaws:
-        case document::HoldingKind::Dovetail:
             h.gripDepth = answers_.gripDepth;
+            break;
+        case document::HoldingKind::Dovetail:
             h.depth = answers_.tenonDepth;
             h.floorClearance = answers_.floorClearance;
+            if (pins_) {
+                // The slots follow the tenon's depth and the clearance typed here.
+                document::setDovetailSlots(h, *pins_, answers_.slotWidth, answers_.slotDepth);
+            }
             break;
         case document::HoldingKind::Chuck:
             h.gripDepth = answers_.gripDepth;
@@ -990,7 +1135,31 @@ void WorkholdingWizard::rebuild() {
             throw Error(ErrorCode::InvalidArgument, issues.front());
         }
         if (h.kind == document::HoldingKind::Dovetail) {
-            (void)document::dovetailTenon(w, h); // a depth that reaches into the floor clearance
+            // Refuses a depth that reaches into the floor clearance.
+            const document::DovetailTenon t = document::dovetailTenon(w, h);
+            const auto mm = [](double v) {
+                return QString::number(v, 'f', 3);
+            };
+            const auto degrees = [](double a) {
+                return QString::number(a * 180.0 / std::numbers::pi, 'f', 2);
+            };
+            QString text = tr("A tenon %1 mm wide and %2 mm deep, its flanks at %3° and %4°")
+                               .arg(mm(t.width), mm(t.depth), degrees(t.angleA), degrees(t.angleB));
+            if (h.floorDepth > 0.0) {
+                text += tr(" (the floor is %1 mm below the seat)").arg(mm(h.floorDepth));
+            }
+            if (!t.slotOffsets.empty()) {
+                QStringList at;
+                for (std::size_t i = 0; i < t.slotOffsets.size(); ++i) {
+                    at << tr("%1 mm along, open to %2")
+                              .arg(mm(t.slotOffsets[i]), t.slotAcrossAt(i) >= 0.0
+                                                             ? tr("flank B's side")
+                                                             : tr("flank A's side"));
+                }
+                text += tr(". Slots for the pins, %1 mm wide and %2 mm deep: %3")
+                            .arg(mm(t.slotWidth), mm(t.slotDepth), at.join(QStringLiteral("; ")));
+            }
+            asRead_->setText(text);
         }
         built_ = std::move(w);
     } catch (const Error& e) {
@@ -1093,8 +1262,12 @@ void WorkholdingWizard::updateView() {
     view_->setModels(models);
     // The picked faces and edges (a cross and their direction), and the trial stock.
     OcctView::MachineScene scene;
-    for (const auto* pick : {&answers_.axis, &answers_.faceA, &answers_.faceB, &answers_.top,
-                             &answers_.xEdge, &answers_.mount}) {
+    std::vector<std::optional<WorkholdingPick>> drawn{answers_.axis,  answers_.faceA,
+                                                      answers_.faceB, answers_.top,
+                                                      answers_.xEdge, answers_.mount};
+    drawn.insert(drawn.end(), answers_.pins.begin(), answers_.pins.end());
+    for (const auto& one : drawn) {
+        const std::optional<WorkholdingPick>* pick = &one;
         if (!*pick) {
             continue;
         }

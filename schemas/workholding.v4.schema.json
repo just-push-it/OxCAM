@@ -117,6 +117,9 @@
       }
     },
     "mount": { "type": "string" },
+    "type": {
+      "enum": ["vise", "self_centring_vise", "dovetail", "seat", "chuck", "collet", "custom"]
+    },
     "up": { "$ref": "#/definitions/vec3" },
     "jaw_mount": {
       "type": "object",
