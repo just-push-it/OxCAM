@@ -1811,6 +1811,9 @@ void ToolLibraryDialog::importAndReport(const QStringList& paths) {
         std::move(summary), qs(lib_.name),
         [self](const Uuid& id) { return self && self->showTool(id); }, window());
     report->setAttribute(Qt::WA_DeleteOnClose);
+    // The report goes with this editor: the window this is part of replaces the editor when
+    // another library is shown, and the report's tools are this library's.
+    connect(this, &QObject::destroyed, report, &QWidget::close);
     importReport_ = report;
     report->show();
 }

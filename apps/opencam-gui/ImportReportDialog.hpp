@@ -19,8 +19,13 @@ class QTreeWidgetItem;
 
 namespace ocam::gui {
 
+namespace test {
+class ImportReportDialogProbe;
+}
+
 class ImportReportDialog final : public QDialog {
     Q_OBJECT
+    friend class test::ImportReportDialogProbe;
 
 public:
     /// Shows the tool with this id in the library; false when the library has it no longer.

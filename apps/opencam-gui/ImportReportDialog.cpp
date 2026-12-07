@@ -59,7 +59,7 @@ private:
 /// The note as shown: its preset first when it is about one, and a capital to start with.
 QString shownText(const tooling::ImportNote& note) {
     QString text = QString::fromStdString(note.text);
-    if (!note.preset.empty()) {
+    if (note.about == tooling::ImportNote::About::Preset) {
         return ImportReportDialog::tr("Preset '%1': %2")
             .arg(QString::fromStdString(note.preset), text);
     }
@@ -131,7 +131,6 @@ ImportReportDialog::ImportReportDialog(ToolLibraryDialog::ImportSummary summary,
     notes_->header()->setSectionResizeMode(kFileColumn, QHeaderView::Interactive);
     notes_->setColumnWidth(kToolColumn, 270);
     notes_->setColumnWidth(kFileColumn, 170);
-    notes_->setColumnHidden(kFileColumn, summary_.files < 2);
 
     const auto title = [](Kind kind, int count) {
         switch (kind) {
@@ -162,8 +161,11 @@ ImportReportDialog::ImportReportDialog(ToolLibraryDialog::ImportSummary summary,
                 }
             }
             auto* row = new QTreeWidgetItem(group);
+            const bool wholeFile = note.about == tooling::ImportNote::About::File;
             const QString name = QString::fromStdString(note.name);
-            row->setText(kToolColumn, name.isEmpty() ? tr("(the whole file)") : name);
+            row->setText(kToolColumn, wholeFile        ? tr("(the whole file)")
+                                      : name.isEmpty() ? tr("(unnamed)")
+                                                       : name);
             row->setToolTip(kToolColumn, name);
             row->setText(kNoteColumn, shownText(note));
             row->setText(kFileColumn, summary_.details[i].file);
@@ -172,7 +174,7 @@ ImportReportDialog::ImportReportDialog(ToolLibraryDialog::ImportSummary summary,
             row->setTextAlignment(kToolColumn, Qt::AlignLeft | Qt::AlignVCenter);
             row->setTextAlignment(kNoteColumn, Qt::AlignLeft | Qt::AlignVCenter);
             row->setTextAlignment(kFileColumn, Qt::AlignLeft | Qt::AlignVCenter);
-            if (name.isEmpty()) {
+            if (wholeFile || name.isEmpty()) {
                 row->setForeground(kToolColumn, palette().brush(QPalette::PlaceholderText));
             }
         }
@@ -256,8 +258,9 @@ void ImportReportDialog::updateButtons() {
         hint_->setText(tools ? tr("Double-click a note to show its tool in the library.")
                              : QString());
     } else if (detail->note.tool.isNil()) {
-        hint_->setText(detail->note.name.empty() ? tr("This note is about the file's tools.")
-                                                 : tr("This one is not in the library."));
+        hint_->setText(detail->note.about == tooling::ImportNote::About::File
+                           ? tr("This note is about the file's tools.")
+                           : tr("This one is not in the library."));
     } else {
         hint_->setText(QString());
     }
@@ -283,12 +286,9 @@ QString ImportReportDialog::text() const {
         lines << QString() << group->text(0);
         for (int r = 0; r < group->childCount(); ++r) {
             const QTreeWidgetItem* row = group->child(r);
-            QString line =
-                QStringLiteral("  %1: %2").arg(row->text(kToolColumn), row->text(kNoteColumn));
-            if (summary_.files > 1) {
-                line += QStringLiteral(" [%1]").arg(row->text(kFileColumn));
-            }
-            lines << line;
+            lines << QStringLiteral("  %1: %2 [%3]")
+                         .arg(row->text(kToolColumn), row->text(kNoteColumn),
+                              row->text(kFileColumn));
         }
     }
     return lines.join(QLatin1Char('\n'));

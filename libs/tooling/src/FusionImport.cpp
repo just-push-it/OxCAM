@@ -153,21 +153,24 @@ struct Reader {
     int feedPerRevDrills = 0; ///< Drill presets whose feed the file gives per revolution.
     int plungeFeedDrills = 0; ///< Drill presets whose feed the file gives as a plunge feed.
 
-    void add(Kind kind, const std::string& name, const std::string& preset, std::string text) {
-        notes.push_back(preset.empty() ? fmt::format("'{}': {}", name, text)
-                                       : fmt::format("'{}' preset '{}': {}", name, preset, text));
-        details.push_back({kind, name, preset, std::move(text), Uuid{}});
+    using About = ImportNote::About;
+    void add(Kind kind, About about, const std::string& name, const std::string& preset,
+             std::string text) {
+        notes.push_back(about == About::Preset
+                            ? fmt::format("'{}' preset '{}': {}", name, preset, text)
+                            : fmt::format("'{}': {}", name, text));
+        details.push_back({kind, about, name, preset, std::move(text), Uuid{}});
     }
     template <typename... Args>
     void note(Kind kind, const std::string& name, fmt::format_string<Args...> format,
               Args&&... args) {
-        add(kind, name, {}, fmt::format(format, std::forward<Args>(args)...));
+        add(kind, About::Tool, name, {}, fmt::format(format, std::forward<Args>(args)...));
     }
 
     CuttingPreset preset(const Json& j, const Tool& tool) {
         const LengthUnit unit = tool.unit;
         const auto note = [&](std::string said) {
-            add(Kind::Changed, tool.name, text(j, "name"), std::move(said));
+            add(Kind::Changed, About::Preset, tool.name, text(j, "name"), std::move(said));
         };
         const double diameter = tool.mill.diameter;
         const int flutes = tool.mill.flutes;
@@ -467,14 +470,16 @@ ImportedTools importFusionTools(const Json& doc, std::string_view sourceName) {
             "{} drill preset(s) give the feed per revolution: imported as that feed per tooth "
             "(divided by the flutes), the same feed rate",
             reader.feedPerRevDrills));
-        out.details.push_back({ImportNote::Kind::Changed, {}, {}, out.notes.back(), Uuid{}});
+        out.details.push_back(
+            {ImportNote::Kind::Changed, ImportNote::About::File, {}, {}, out.notes.back(), Uuid{}});
     }
     if (reader.plungeFeedDrills > 0) {
         out.notes.push_back(fmt::format(
             "{} drill preset(s) give the feed as a plunge feed rate: imported as the feed per "
             "tooth that gives that feed rate",
             reader.plungeFeedDrills));
-        out.details.push_back({ImportNote::Kind::Changed, {}, {}, out.notes.back(), Uuid{}});
+        out.details.push_back(
+            {ImportNote::Kind::Changed, ImportNote::About::File, {}, {}, out.notes.back(), Uuid{}});
     }
     return out;
 }

@@ -231,6 +231,7 @@
 #include "DocumentProbe.hpp"
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
+#include "ImportReportDialog.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibrary.hpp"
 #include "MachineLibraryDialog.hpp"
@@ -4310,6 +4311,7 @@ int main(int argc, char** argv) {
                 list->setCurrentItem(row);
             }
             QTreeWidgetItem* shownNote = nullptr;
+            ocam::Uuid shownTool; // the tool of the note shown
             if (parser.isSet(importToolFiles)) {
                 editor->importAndReport(parser.values(importToolFiles));
                 auto* notes = dialog.findChild<QTreeWidget*>(QStringLiteral("importReportNotes"));
@@ -4325,14 +4327,18 @@ int main(int argc, char** argv) {
                     return 2;
                 }
                 if (shownNote) {
+                    if (auto* report = dialog.findChild<ocam::gui::ImportReportDialog*>()) {
+                        shownTool =
+                            ocam::gui::test::ImportReportDialogProbe(*report).toolOf(shownNote);
+                    }
                     notes->setCurrentItem(shownNote);
                     emit notes->itemActivated(shownNote, 0); // as a double-click does
                 }
             }
             QTimer::singleShot(500, &app, [&] {
                 auto* list = dialog.findChild<QTreeWidget*>(QStringLiteral("toolLibraryList"));
-                if (shownNote && !ToolLibraryDialogProbe(*editor).currentToolName().contains(
-                                     parser.value(showNote))) {
+                if (shownNote && (shownTool.isNil() ||
+                                  ToolLibraryDialogProbe(*editor).currentToolId() != shownTool)) {
                     std::fprintf(stderr, "the note's tool is not shown\n");
                     QApplication::exit(5);
                     return;

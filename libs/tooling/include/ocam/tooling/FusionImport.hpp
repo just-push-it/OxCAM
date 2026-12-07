@@ -27,9 +27,16 @@ struct ImportNote {
         Needs,   ///< An imported tool that needs a value before it can be used.
         Changed, ///< Imported, as something else than the file states it.
     };
+    /// What the note is about. The names do not tell: a tool or a preset may have no name.
+    enum class About {
+        Tool,   ///< A tool or a holder of the file.
+        Preset, ///< A cutting preset of a tool.
+        File,   ///< The file's tools together.
+    };
     Kind kind = Kind::Changed;
-    std::string name;   ///< The tool's or holder's name in the file; empty for a note on the file.
-    std::string preset; ///< The cutting preset's name, when the note is about one.
+    About about = About::Tool;
+    std::string name;   ///< The tool's or holder's name in the file; empty for About::File.
+    std::string preset; ///< The cutting preset's name, for About::Preset.
     std::string text;   ///< The note without the names.
     Uuid tool;          ///< The imported tool the note is about; nil when it was left out.
 };

@@ -414,6 +414,27 @@ TEST_CASE("the notes in their parts: the kind, the names and the imported tool",
     // A note on the file's tools together has no name.
     const ImportNote drills = find("", "");
     CHECK(drills.kind == ImportNote::Kind::Changed);
+    CHECK(drills.about == ImportNote::About::File);
+    CHECK(probe.about == ImportNote::About::Tool);
+    CHECK(coolant.about == ImportNote::About::Preset);
     CHECK(drills.tool.isNil());
     CHECK(drills.text == in.notes.back());
+}
+
+TEST_CASE("notes on a tool or a preset without a name say what they are about",
+          "[tooling][import]") {
+    const ImportedTools in = importFusionTools(library(R"(
+      {"type": "probe", "unit": "millimeters", "geometry": {"DC": 6}},
+      {"type": "flat end mill", "unit": "millimeters", "description": "Made-up end mill",
+       "geometry": {"DC": 10, "LCF": 25, "OAL": 75, "SFDM": 10, "NOF": 3, "LB": 35},
+       "start-values": {"presets": [{"tool-coolant": "fog"}]}})"),
+                                               "test");
+    REQUIRE(in.details.size() == 2);
+    // A tool left out, not a note on the file.
+    CHECK(in.details[0].about == ImportNote::About::Tool);
+    CHECK(in.details[0].name.empty());
+    // The preset's note still says it is a preset's.
+    CHECK(in.details[1].about == ImportNote::About::Preset);
+    CHECK(in.details[1].preset.empty());
+    CHECK(hasNote(in, "'Made-up end mill' preset '': its coolant 'fog'"));
 }
