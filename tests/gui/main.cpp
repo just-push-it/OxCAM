@@ -36,6 +36,13 @@
 //   --select-folder <path>          with --screenshot-tool-libraries: select the row of this
 //                                   folder under the library shown; exit 5 when the editor does
 //                                   not show the folder's tools then
+//   --import-tools <json>           with --screenshot-tool-libraries: import this tool library
+//                                   exported as JSON into the library shown, as the Import
+//                                   button does (repeat for more files); the import report shows
+//   --screenshot-import-report <png>  with --import-tools: save the import report too
+//   --show-note <text>              with --import-tools: show the tool of the report's first
+//                                   note whose tool has <text> in its name, as a double-click on
+//                                   the note does; exit 5 when the editor does not show it then
 //   --new-tool <type>               with --screenshot-tools: add a tool of this type first
 //   --show-holders                  with --screenshot-tools: show the holders tab
 //   --new-turning-holder <shank|boring|plain>  with --screenshot-tools: add a turning holder first
@@ -3323,6 +3330,23 @@ int main(int argc, char** argv) {
         QStringLiteral("With --screenshot-tool-libraries, select the row of the folder <path>."),
         QStringLiteral("path"));
     parser.addOption(selectFolder);
+    const QCommandLineOption importToolFiles(
+        QStringLiteral("import-tools"),
+        QStringLiteral("With --screenshot-tool-libraries, import the exported tool library "
+                       "<json> into the library shown (repeat for more files)."),
+        QStringLiteral("json"));
+    parser.addOption(importToolFiles);
+    const QCommandLineOption screenshotImportReport(
+        QStringLiteral("screenshot-import-report"),
+        QStringLiteral("With --import-tools, save the import report to <file>."),
+        QStringLiteral("file"));
+    parser.addOption(screenshotImportReport);
+    const QCommandLineOption showNote(
+        QStringLiteral("show-note"),
+        QStringLiteral("With --import-tools, show the tool of the report's first note whose "
+                       "tool has <text> in its name."),
+        QStringLiteral("text"));
+    parser.addOption(showNote);
     parser.addOption(smokeTest);
     parser.addOption(screenshot);
     parser.addOption(screenshotWindow);
@@ -4285,8 +4309,40 @@ int main(int argc, char** argv) {
                 }
                 list->setCurrentItem(row);
             }
+            QTreeWidgetItem* shownNote = nullptr;
+            if (parser.isSet(importToolFiles)) {
+                editor->importAndReport(parser.values(importToolFiles));
+                auto* notes = dialog.findChild<QTreeWidget*>(QStringLiteral("importReportNotes"));
+                for (QTreeWidgetItemIterator it(notes); notes && *it; ++it) {
+                    if (parser.isSet(showNote) && (*it)->parent() &&
+                        (*it)->text(0).contains(parser.value(showNote))) {
+                        shownNote = *it;
+                        break;
+                    }
+                }
+                if (!notes || (parser.isSet(showNote) && !shownNote)) {
+                    std::fprintf(stderr, "no such note in the import report\n");
+                    return 2;
+                }
+                if (shownNote) {
+                    notes->setCurrentItem(shownNote);
+                    emit notes->itemActivated(shownNote, 0); // as a double-click does
+                }
+            }
             QTimer::singleShot(500, &app, [&] {
                 auto* list = dialog.findChild<QTreeWidget*>(QStringLiteral("toolLibraryList"));
+                if (shownNote && !ToolLibraryDialogProbe(*editor).currentToolName().contains(
+                                     parser.value(showNote))) {
+                    std::fprintf(stderr, "the note's tool is not shown\n");
+                    QApplication::exit(5);
+                    return;
+                }
+                auto* report = dialog.findChild<QDialog*>(QStringLiteral("importReport"));
+                if (parser.isSet(screenshotImportReport) &&
+                    !(report && report->grab().save(parser.value(screenshotImportReport)))) {
+                    QApplication::exit(4);
+                    return;
+                }
                 if (parser.isSet(selectFolder) &&
                     (editor->currentFolder() != parser.value(selectFolder) ||
                      !list->currentItem() ||

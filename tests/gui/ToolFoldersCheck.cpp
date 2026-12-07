@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QFile>
 #include <QPushButton>
+#include <QTreeWidget>
 #include <cstdio>
 #include <filesystem>
 
@@ -48,6 +49,13 @@ const char* const kMills = R"({"data": [
   {"type": "dovetail mill", "unit": "millimeters", "description": "Made-up dovetail",
    "guid": "aaaaaaaa-0000-4000-8000-0000000000e2",
    "geometry": {"DC": 12, "LCF": 4, "OAL": 60, "SFDM": 8, "NOF": 4, "TA": 30}}
+], "version": 1})";
+
+const char* const kThreads = R"({"data": [
+  {"type": "thread mill", "unit": "millimeters", "description": "Made-up thread mill",
+   "guid": "aaaaaaaa-0000-4000-8000-0000000000f1",
+   "geometry": {"DC": 8, "LCF": 15, "OAL": 60, "SFDM": 8, "NOF": 3, "LB": 25,
+                "TPN": 0.5, "TPX": 1.5}}
 ], "version": 1})";
 
 class Check {
@@ -194,6 +202,46 @@ int checkToolFolders(const QString& directory, const QStringList& files) {
     check.expect(dialog.library().tools.back().folder == "End mills",
                  QStringLiteral("a new tool is in the folder shown: '%1'")
                      .arg(QString::fromStdString(dialog.library().tools.back().folder)));
+
+    // The import report: the notes in groups, what needs a value first, and a note's tool shown
+    // in the library by a double-click.
+    dialog.importAndReport({written(dir, QStringLiteral("Threads.json"), kThreads), paths.back()});
+    settle();
+    auto* report = dialog.findChild<QDialog*>(QStringLiteral("importReport"));
+    auto* notes = dialog.findChild<QTreeWidget*>(QStringLiteral("importReportNotes"));
+    check.expect(report && report->isVisible() && notes, QStringLiteral("the import report shows"));
+    if (notes) {
+        QStringList groups;
+        for (int g = 0; g < notes->topLevelItemCount(); ++g) {
+            groups << notes->topLevelItem(g)->text(0);
+        }
+        check.same(groups,
+                   {QStringLiteral("Need a value before they can be used (1)"),
+                    QStringLiteral("Left out of the library (1)")},
+                   QStringLiteral("the report's groups"));
+        QTreeWidgetItem* needs = notes->topLevelItem(0);
+        QTreeWidgetItem* row = needs ? needs->child(0) : nullptr;
+        check.expect(row && row->text(0) == QStringLiteral("Made-up thread mill") &&
+                         row->text(2) == QStringLiteral("Threads"),
+                     QStringLiteral("the thread mill's note: %1 | %2")
+                         .arg(row ? row->text(0) : QString(), row ? row->text(1) : QString()));
+        check.expect(
+            dialog.currentFolder() == QStringLiteral("End mills"),
+            QStringLiteral("the last file's folder is shown: %1").arg(dialog.currentFolder()));
+        if (row) {
+            notes->setCurrentItem(row);
+            emit notes->itemActivated(row, 0); // as a double-click does
+            settle();
+        }
+        check.expect(dialog.currentFolder() == QStringLiteral("Threads") &&
+                         probe.currentToolName() == QStringLiteral("Made-up thread mill"),
+                     QStringLiteral("the note's tool is shown: %1 in '%2'")
+                         .arg(probe.currentToolName(), dialog.currentFolder()));
+        report->grab().save(dir.filePath(QStringLiteral("import_report.png")));
+    }
+    if (report) {
+        report->close();
+    }
 
     // The window's save keeps all of it.
     const std::filesystem::path file =

@@ -19,6 +19,21 @@
 
 namespace ocam::tooling {
 
+/// One of ImportedTools::notes in its parts, for a list that groups the notes and goes to the
+/// tool one is about.
+struct ImportNote {
+    enum class Kind {
+        LeftOut, ///< A tool or holder of the file that was not imported.
+        Needs,   ///< An imported tool that needs a value before it can be used.
+        Changed, ///< Imported, as something else than the file states it.
+    };
+    Kind kind = Kind::Changed;
+    std::string name;   ///< The tool's or holder's name in the file; empty for a note on the file.
+    std::string preset; ///< The cutting preset's name, when the note is about one.
+    std::string text;   ///< The note without the names.
+    Uuid tool;          ///< The imported tool the note is about; nil when it was left out.
+};
+
 /// The tools and holders read from one exported library.
 struct ImportedTools {
     std::vector<Tool> tools;
@@ -26,6 +41,8 @@ struct ImportedTools {
     /// What the import left out or changed and what the tools need before they can be used, one
     /// sentence each, for the user to read.
     std::vector<std::string> notes;
+    /// The same notes in the same order, in their parts.
+    std::vector<ImportNote> details;
 };
 
 /// Reads the tools of `doc`, a tool library exported as JSON. Every value is taken as the file

@@ -3188,6 +3188,44 @@ Once allowed, AI agents can read the project open here, change it (each change i
     </message>
 </context>
 <context>
+    <name>ocam::gui::ImportReportDialog</name>
+    <message numerus="yes">
+        <source>%n tool(s)</source>
+        <translation>
+            <numerusform>%n tool</numerusform>
+            <numerusform>%n tools</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n holder(s)</source>
+        <translation>
+            <numerusform>%n holder</numerusform>
+            <numerusform>%n holders</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>From %n file(s).</source>
+        <translation>
+            <numerusform>From %n file.</numerusform>
+            <numerusform>From %n files.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>From %n file(s) into %1.</source>
+        <translation>
+            <numerusform>From %n file into %1.</numerusform>
+            <numerusform>From %n files into %1.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n tool(s) were in the library already: they stay as they are.</source>
+        <translation>
+            <numerusform>%n tool was in the library already: it stays as it is.</numerusform>
+            <numerusform>%n tools were in the library already: they stay as they are.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ocam::gui::LatheFittingsDialog</name>
     <message>
         <source>Turret Blocks and Tailstock Centres</source>
