@@ -1247,8 +1247,39 @@ void MainWindow::refreshView() {
     view_->setToolAxis(scene.toolAxis, tr("Tool axis"));
     // Standard views and the view cube follow the current setup's WCS, and how its machine stands
     // (DL-0077). Another machine's standing turns the view to it.
-    if (view_->setReferenceFrame(scene.frame, scene.standing, scene.isometric)) {
-        view_->snapView(view_->isometricView());
+    const bool turned = view_->setReferenceFrame(scene.frame, scene.standing, scene.isometric);
+    const document::Operation* op = selected.kind == Selection::Kind::Operation
+                                        ? doc_->project().findOperation(selected.id)
+                                        : nullptr;
+    if (simulationMode_) {
+        if (turned) {
+            view_->snapView(view_->isometricView());
+        }
+    } else if (op) {
+        // Selecting another operation, or turning the selected one, turns the view to its tool
+        // axis (#129): the machine's isometric view in the operation's own axes, the setup's
+        // without an orientation. Editing or regenerating it leaves the view where it is, and
+        // with the preference off selecting an operation never moves the view.
+        const bool changed = orientedOperation_ != op->id || orientedTurns_ != op->orientation;
+        orientedOperation_ = op->id;
+        orientedTurns_ = op->orientation;
+        if ((changed || turned) && orientViewToToolpath()) {
+            Mat3 axes = scene.frame;
+            if (scene.toolAxis) {
+                try {
+                    axes = scene.toolAxis->normalized().toParent().linear();
+                } catch (const Error&) {
+                    // an invalid orientation keeps the setup's axes
+                }
+            }
+            view_->snapIsometric(axes);
+        }
+    } else {
+        orientedOperation_.reset();
+        orientedTurns_.reset();
+        if (turned) {
+            view_->snapView(view_->isometricView());
+        }
     }
     view_->setDisplayUnit(doc_->project().displayUnit);
     simPanel_->setDisplayUnit(doc_->project().displayUnit);

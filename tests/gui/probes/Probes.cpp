@@ -429,6 +429,10 @@ void MainWindowProbe::selectSetup(const Uuid& id) {
     w_.tree_->select({Selection::Kind::Setup, id});
 }
 
+void MainWindowProbe::regenerateToolpaths(const Uuid& setupId) {
+    w_.regenerateToolpaths(setupId);
+}
+
 void MainWindowProbe::selectOperationById(const Uuid& id) {
     w_.tree_->select({Selection::Kind::Operation, id});
 }

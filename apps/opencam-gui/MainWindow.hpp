@@ -165,6 +165,10 @@ private:
     void setSimulationMode(bool on);
     bool simulationMode_ = false;
     bool workholdingPickable_ = false; ///< The workholding's parts take picks (a WCS origin).
+    /// The operation the view last turned to on selection, and its orientation then (#129): the
+    /// view turns again only when either changes.
+    std::optional<Uuid> orientedOperation_;
+    std::optional<document::ToolOrientation> orientedTurns_;
     std::vector<QAction*> editActions_;
     std::vector<QWidget*> editWidgets_;
     QLabel* simulationBanner_ = nullptr;

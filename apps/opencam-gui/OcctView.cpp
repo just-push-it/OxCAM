@@ -652,11 +652,20 @@ void OcctView::snapView(V3d_TypeOfOrientation orientation, bool animate) {
     snapWorld(Vec3(proj.X(), proj.Y(), proj.Z()), animate);
 }
 
+void OcctView::snapIsometric(const Mat3& axes, bool animate) {
+    const gp_Dir proj = V3d::GetProjAxis(isometricView());
+    snapCamera(axes * standing_, Vec3(proj.X(), proj.Y(), proj.Z()), animate);
+}
+
 void OcctView::snapWorld(const Vec3& worldEye, bool animate) {
+    snapCamera(referenceAxes() * standing_, worldEye, animate);
+}
+
+void OcctView::snapCamera(const Mat3& world, const Vec3& worldEye, bool animate) {
     ensureViewer();
     const occ::handle<Graphic3d_Camera> start = new Graphic3d_Camera(view_->Camera());
     // As render() turns its camera (libs/view).
-    view::lookFromWorld(*view_->Camera(), referenceAxes() * standing_, worldEye);
+    view::lookFromWorld(*view_->Camera(), world, worldEye);
     view_->FitAll(0.05, false);
     const occ::handle<Graphic3d_Camera> end = new Graphic3d_Camera(view_->Camera());
     if (animate) {
