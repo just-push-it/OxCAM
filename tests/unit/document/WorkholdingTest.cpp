@@ -739,6 +739,15 @@ TEST_CASE("stock prepared for a dovetail holding", "[document][workholding][dove
         CHECK_FALSE(overlappingDovetailSlots(t.slotWidth, t.slotOffsets, t.slotAcross));
         t.slotAcross = {-3.0, 3.0};
         CHECK_THROWS_WITH(dovetailBlank(t, size), ContainsSubstring("overlap"));
+        // Nearer than a width along and across, but their pins a width apart: the round ends
+        // do not meet.
+        t.slotOffsets = {0.0, 6.0};
+        t.slotAcross = {-3.0, 3.0};
+        CHECK_NOTHROW(checkDovetailBlank(t, size)); // the pins 8.49 mm apart, the slots 8 wide
+        CHECK_FALSE(overlappingDovetailSlots(t.slotWidth, t.slotOffsets, t.slotAcross));
+        t.slotOffsets = {0.0, 5.0};
+        CHECK_THROWS_WITH(dovetailBlank(t, size), ContainsSubstring("overlap")); // 7.81 apart
+        t.slotOffsets = {0.0, 0.0};
         t.slotAcross = {4.0, 10.0};
         CHECK_THROWS_WITH(dovetailBlank(t, size), ContainsSubstring("overlap"));
         t.slotAcross.clear();
@@ -825,6 +834,32 @@ TEST_CASE("a setup's box stock prepared for its dovetail holding",
         s.workholding->jaws = JawSetting::OnStock;
     });
     const double run = kDepth * std::tan(degToRad(kFlankAngle));
+
+    SECTION("a later setup on this stock is keyed by the fixture's slots") {
+        // Stock from the prepared setup, with no workholding of its own.
+        Uuid laterId;
+        ::ocam::test::edit(doc).modify("later", [&](Project& p) {
+            Setup later;
+            later.name = "Later";
+            later.stock.kind = StockKind::FromSetup;
+            later.stock.sourceSetup = setupId;
+            Operation op;
+            op.name = "Face";
+            op.type = "face";
+            later.operations.push_back(op);
+            laterId = later.id;
+            p.setups.push_back(later);
+        });
+        const auto key = [&] {
+            const Setup& later = *doc.project().findSetup(laterId);
+            return toolpathInputKey(doc, later, later.operations.front());
+        };
+        const std::string before = key();
+        ::ocam::test::edit(doc).modify("slots", [&](Project& p) {
+            p.workholdings.front().holdings.front().slotOffsets = {-25.0, 20.0};
+        });
+        CHECK(key() != before);
+    }
 
     SECTION("the tenon sits where the fixture holds it") {
         const auto shape = doc.stockShape(setupId);

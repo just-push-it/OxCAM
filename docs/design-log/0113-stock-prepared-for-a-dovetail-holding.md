@@ -85,8 +85,9 @@ The work is in four steps.
   size. No positions: the fixture locates no slot. Validation refuses positions without a width
   and a depth, positions across that are not one per slot, and slots that overlap
   (`overlappingDovetailSlots`): two nearer than a width along the dovetail that open to the same
-  side, or whose round ends reach each other. Two at the same place along it that open to
-  opposite sides and stay apart are two slots.
+  side, or that open to opposite sides with their pins nearer than a width (a slot is all that
+  is within half a width of the line from its pin out through its side). Two at the same place
+  along it that open to opposite sides and stay apart are two slots.
 - `dovetailTenon(template, holding, width, travel)` gathers this as a `DovetailTenon`: the width
   a setup types, else the holding's tenon width, else between the flanks with the members where
   the setup has them (the same order and the same opening `poseWorkholding` uses); the depth
@@ -164,6 +165,8 @@ simulation refuses with the reason. Nothing falls back to simulating the plain b
 In the project file the stock has `prepared: true`, written only when set (project format 3
 unchanged; an earlier build refuses the unknown key). The toolpath and simulation keys already
 take the setup and its workholding template, so a changed slot or shift is a changed key.
+A later setup that takes its stock from the prepared one is keyed by that setup's workholding
+template too, whether or not it has a workholding itself.
 Existing projects have no prepared stock and cut as before: `kToolpathRevision` is not bumped.
 
 ### 4. The blank as a model (implemented)

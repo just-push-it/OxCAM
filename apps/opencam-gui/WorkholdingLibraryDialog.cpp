@@ -1077,6 +1077,12 @@ bool WorkholdingLibraryDialog::saveCurrent() {
     if (!currentItem()) {
         return false;
     }
+    // Whatever asks for the save (the button, leaving the fixture): what is typed and not
+    // read would be left out of the file.
+    if (const QStringList unread = unreadSlotPositions(); !unread.isEmpty()) {
+        QMessageBox::warning(this, tr("Workholding library"), unread.join(QLatin1Char('\n')));
+        return false;
+    }
     const document::WorkholdingPackage pkg = editedPackage();
     try {
         WorkholdingLibrary::save(pkg);
@@ -1403,6 +1409,10 @@ void WorkholdingLibraryDialog::importTemplate() {
 
 void WorkholdingLibraryDialog::exportCurrent() {
     if (!currentItem()) {
+        return;
+    }
+    if (const QStringList unread = unreadSlotPositions(); !unread.isEmpty()) {
+        QMessageBox::warning(this, tr("Export workholding"), unread.join(QLatin1Char('\n')));
         return;
     }
     const document::WorkholdingPackage pkg = editedPackage();

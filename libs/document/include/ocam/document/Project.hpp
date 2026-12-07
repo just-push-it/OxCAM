@@ -337,8 +337,8 @@ std::optional<HoldingKind> parseHoldingKind(std::string_view text) noexcept;
 /// places in `offsets`; nullopt when none do. A slot is `width` wide about its position along
 /// the dovetail, and runs from a half circle about its pin (`across` from the tenon's middle;
 /// empty = all 0) out through the nearer side, +X from the middle. Two slots nearer than
-/// `width` along the dovetail overlap when they open to the same side, or when their round
-/// ends reach each other across it.
+/// `width` along the dovetail overlap when they open to the same side, or when their pins are
+/// nearer than `width` (their round ends reach each other).
 std::optional<std::pair<std::size_t, std::size_t>>
 overlappingDovetailSlots(double width, const std::vector<double>& offsets,
                          const std::vector<double>& across);

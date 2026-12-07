@@ -4085,6 +4085,15 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     subset.setups.insert(subset.setups.begin(), sources.size(), Setup{});
     for (std::size_t k = 0; k < sources.size(); ++k) {
         subset.setups[k] = *sources[k];
+        // Stock prepared for a dovetail is cut to its setup's holding (DL-0113): the tenon and
+        // the slots are part of the stock this setup starts from.
+        if (sources[k]->stock.prepared && sources[k]->workholding) {
+            const WorkholdingTemplate* held =
+                p.findWorkholding(sources[k]->workholding->templateId);
+            if (held && !subset.findWorkholding(held->id)) {
+                subset.workholdings.push_back(*held);
+            }
+        }
         if (!rest && !lathe) {
             continue;
         }

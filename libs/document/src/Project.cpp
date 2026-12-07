@@ -452,9 +452,12 @@ overlappingDovetailSlots(double width, const std::vector<double>& offsets,
             }
             const double a = acrossAt(i);
             const double b = acrossAt(k);
-            // Open to the same side, or the round ends reach each other: the one opening
-            // towards +X starts half a width before its pin, the other ends half a width past.
-            if ((a >= 0.0) == (b >= 0.0) || std::abs(a - b) < width - kTouch) {
+            // A slot is everything within half a width of the line from its pin out through
+            // its side. Open to the same side, the lines run side by side: nearer than a
+            // width along the dovetail is enough. Open to opposite sides, they are nearest at
+            // the pins.
+            if ((a >= 0.0) == (b >= 0.0) ||
+                std::hypot(a - b, offsets[i] - offsets[k]) < width - kTouch) {
                 return std::pair{i, k};
             }
         }
