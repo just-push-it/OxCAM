@@ -342,12 +342,16 @@ std::vector<std::string> Tool::validate() const {
         break;
     }
     case ToolType::BallEndMill:
-        require(g.fluteLength >= r, "flute length of a ball end mill must reach the full diameter");
+        // An indexable ball mill's flutes may end below the ball's equator: the profile draws
+        // the whole ball, and the flute length is how deep it cuts (DL-0112).
+        require(g.overallLength >= r, "overall length must reach the top of the ball");
         break;
     case ToolType::BullNoseEndMill:
+        // A high-feed mill's corner radius is often larger than its flute length (DL-0112).
         require(g.cornerRadius > 0.0 && g.cornerRadius < r,
                 "corner radius must be positive and smaller than the radius");
-        require(g.fluteLength >= g.cornerRadius, "flute length must cover the corner radius");
+        require(g.overallLength >= g.cornerRadius,
+                "overall length must reach the top of the corner radius");
         break;
     case ToolType::Drill:
     case ToolType::SpotDrill:
@@ -365,8 +369,16 @@ std::vector<std::string> Tool::validate() const {
         require(g.tipLength > 0.0, "pilot length must be positive");
         break;
     case ToolType::Tap:
-    case ToolType::ThreadMill:
         require(g.threadPitch > 0.0, "thread pitch must be positive");
+        break;
+    case ToolType::ThreadMill:
+        if (g.singlePoint) {
+            require(g.minPitch > 0.0 && g.maxPitch >= g.minPitch,
+                    "a single-point thread mill's pitch range must be positive, its coarsest "
+                    "pitch not finer than its finest");
+        } else {
+            require(g.threadPitch > 0.0, "thread pitch must be positive");
+        }
         break;
     case ToolType::SlotCutter:
         require(g.neckDiameter > 0.0 && g.neckDiameter < g.diameter,
@@ -466,6 +478,21 @@ double holderTop(const Holder& holder) noexcept {
 }
 
 } // namespace
+
+bool isSinglePointThreadMill(const Tool& tool) noexcept {
+    return tool.type == ToolType::ThreadMill && tool.mill.singlePoint;
+}
+
+double madePitch(const Tool& tool) noexcept {
+    const bool made =
+        tool.type == ToolType::Tap || (tool.type == ToolType::ThreadMill && !tool.mill.singlePoint);
+    return made ? tool.mill.threadPitch : 0.0;
+}
+
+bool pitchInRange(const Tool& tool, double pitch) noexcept {
+    constexpr double kMicrometre = 1e-3;
+    return pitch >= tool.mill.minPitch - kMicrometre && pitch <= tool.mill.maxPitch + kMicrometre;
+}
 
 double visibleLength(const Tool& tool) noexcept {
     return tool.stickout > 0.0 ? tool.stickout : tool.mill.overallLength;

@@ -564,7 +564,9 @@ std::vector<StrategyInfo> buildStrategies() {
               "internal",
               "Internal threads are cut in the selected holes; external ones around the "
               "selected bosses, studs or turned diameters"),
-          length("pitch", "Pitch", 0.0, 0.0, 20.0, "0 = the thread mill's pitch"),
+          length("pitch", "Pitch", 0.0, 0.0, 20.0,
+                 "0 = the pitch a multi-form thread mill is made for. A single-point thread mill "
+                 "needs it set, within the pitches it cuts"),
           length("major_diameter", "Major diameter", 0.0, 0.0, 500.0,
                  "0 = internal: the hole's diameter + 1.0825 × pitch (a tap drill hole); "
                  "external: the boss's diameter"),

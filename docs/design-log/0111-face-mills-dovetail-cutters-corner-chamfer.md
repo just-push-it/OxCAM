@@ -109,7 +109,8 @@ angle. The editor converts for the dovetail cutter; the checks' messages use eac
 
 A probe's stylus length, body diameter, overall length and trigger offset are not in the file.
 They stay 0, a note asks for them, and the library reports the probe until they are set, as it
-does for a thread mill without a pitch. Nothing is made up.
+does for a thread mill without a pitch. Nothing is made up. (Superseded by DL-0112: the stylus
+length comes from `LB`, and the body and trigger offset are a new probe's, with a note.)
 
 In the libraries read, the dovetail's `shoulder-diameter` is its diameter at the top of the
 edge: it matches the formula above to the last digit, which is how the corner radius's place in

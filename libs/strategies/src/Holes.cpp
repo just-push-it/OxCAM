@@ -106,7 +106,32 @@ toolpath::Toolpath threadMill(const std::vector<HoleTarget>& holes, const Thread
     if (ctx.tool.type != tooling::ToolType::ThreadMill) {
         throw Error(ErrorCode::InvalidArgument, "thread milling needs a thread mill");
     }
-    const double pitch = p.pitch > 0.0 ? p.pitch : ctx.tool.mill.threadPitch;
+    const tooling::MillGeometry& tm = ctx.tool.mill;
+    double pitch = 0.0;
+    if (tooling::isSinglePointThreadMill(ctx.tool)) {
+        // One tooth form for a range of pitches (DL-0112): the operation gives the pitch.
+        if (p.multiForm) {
+            throw Error(ErrorCode::InvalidArgument,
+                        "the thread mill is a single-point one: it goes around once for each "
+                        "pitch. Set the operation's Tool to Single point");
+        }
+        if (p.pitch <= 0.0) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("set the operation's thread pitch: the single-point thread "
+                                    "mill cuts pitches from {:g} mm to {:g} mm",
+                                    tm.minPitch, tm.maxPitch));
+        }
+        if (!tooling::pitchInRange(ctx.tool, p.pitch)) {
+            throw Error(ErrorCode::InvalidArgument,
+                        fmt::format("the thread pitch ({:g} mm) is outside the pitches the "
+                                    "single-point thread mill cuts ({:g} mm to {:g} mm): change "
+                                    "the operation's pitch or choose another thread mill",
+                                    p.pitch, tm.minPitch, tm.maxPitch));
+        }
+        pitch = p.pitch;
+    } else {
+        pitch = p.pitch > 0.0 ? p.pitch : tooling::madePitch(ctx.tool);
+    }
     if (pitch <= 0.0) {
         throw Error(ErrorCode::InvalidArgument,
                     "set the thread pitch (on the operation or the thread mill)");

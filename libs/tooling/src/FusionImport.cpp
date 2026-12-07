@@ -15,6 +15,8 @@
 #include <cmath>
 #include <optional>
 #include <set>
+#include <string_view>
+#include <vector>
 
 namespace ocam::tooling {
 namespace {
@@ -25,6 +27,9 @@ constexpr double kSame = 1e-6;
 /// How far the file's own spindle speed or feed rate may be from the one its cutting speed or
 /// feed per tooth gives before a note says so.
 constexpr double kRateTolerance = 1e-3;
+/// How far the file's assembly gauge length may be from the one its holder and stickout give
+/// before a note says so [mm].
+constexpr double kGaugeTolerance = 0.01;
 
 std::optional<double> number(const Json& obj, const char* key) {
     if (!obj.is_object()) {
@@ -167,6 +172,30 @@ struct Reader {
         add(kind, About::Tool, name, {}, fmt::format(format, std::forward<Args>(args)...));
     }
 
+    /// A note when the file's assembly gauge length is not what the tool's stickout and holder
+    /// give here.
+    void checkGauge(const Json& entry, const Tool& tool, const std::vector<Holder>& holders,
+                    LengthUnit unit) {
+        const Json* geometry = object(entry, "geometry");
+        const auto stated = geometry ? number(*geometry, "assemblyGaugeLength") : std::nullopt;
+        if (!stated || !tool.holderId) {
+            return;
+        }
+        const auto holder = std::find_if(holders.begin(), holders.end(),
+                                         [&](const Holder& h) { return h.id == *tool.holderId; });
+        if (holder == holders.end()) {
+            return;
+        }
+        const double file = toMm(*stated, unit);
+        const double here = gaugeLength(tool, &*holder);
+        if (std::abs(file - here) > kGaugeTolerance) {
+            note(Kind::Check, tool.name,
+                 "the file's assembly gauge length ({}) is not its stickout and holder's ({}): "
+                 "check them",
+                 lengthText(file, unit), lengthText(here, unit));
+        }
+    }
+
     CuttingPreset preset(const Json& j, const Tool& tool) {
         const LengthUnit unit = tool.unit;
         const auto note = [&](std::string said) {
@@ -296,7 +325,9 @@ struct Reader {
         const double cornerRadius = length("RE");
         const double taper = number(g, "TA").value_or(0.0);  // from the axis [deg]
         const double point = number(g, "SIG").value_or(0.0); // included [deg]
-        bool pitchAsked = false; // a note asks for the thread pitch already
+        // What a note already asks for: validation's sentences about it are not repeated, so a
+        // tool has one note for one problem.
+        std::vector<std::string_view> noted;
 
         if (type == "flat end mill") {
             t.type = ToolType::FlatEndMill;
@@ -346,26 +377,39 @@ struct Reader {
             t.type = ToolType::ThreadMill;
             m.threadPitch = length("TP");
             if (m.threadPitch <= 0.0 && (number(g, "TPN") || number(g, "TPX"))) {
-                pitchAsked = true;
-                note(Kind::Needs, t.name,
-                     "the file gives the pitches it can cut ({} to {}), not one pitch: set its "
-                     "thread pitch",
-                     lengthText(length("TPN"), unit), lengthText(length("TPX"), unit));
+                // The pitches it cuts, not one: a single-point thread mill (DL-0112).
+                m.singlePoint = true;
+                m.minPitch = std::min(length("TPN"), length("TPX"));
+                m.maxPitch = std::max(length("TPN"), length("TPX"));
+                m.threadPitch = 0.0;
             }
         } else if (type == "slot mill") {
             t.type = ToolType::SlotCutter;
         } else if (type == "lollipop mill") {
             t.type = ToolType::Lollipop;
         } else if (type == "probe") {
-            // The file gives the stylus's ball and stem, and no lengths.
+            // The file gives the stylus: its ball (DC), its stem (SFDM) and LB, the stem's length
+            // below the holder with the ball at its end (DL-0112). The probe body's diameter and
+            // the trigger offset are not in it: they are a new probe's, and a note says so.
             t.type = ToolType::Probe;
             m.neckDiameter = m.shankDiameter;
-            m.shankDiameter = 0.0;
             m.flutes = 1;
-            note(Kind::Needs, t.name,
-                 "a probe: the file gives its stylus's ball and stem diameters only. "
-                 "Set its stylus length, body diameter, overall length and trigger "
-                 "offset");
+            m.fluteLength = t.stickout;
+            m.overallLength = std::max(m.overallLength, m.fluteLength);
+            const Tool typical =
+                makeDefaultTool(ToolType::Probe, 0, m.diameter > 0.0 ? m.diameter : 10.0);
+            m.shankDiameter = typical.mill.shankDiameter;
+            m.triggerOffset = typical.mill.triggerOffset;
+            if (m.fluteLength <= 0.0) {
+                noted = {"length", "stickout", "stylus must be longer"};
+                note(Kind::Needs, t.name,
+                     "a probe without its stylus's length below the holder (LB): set its stylus "
+                     "length and overall length");
+            }
+            note(Kind::Check, t.name,
+                 "a probe: the file does not give its body diameter or trigger offset. They are "
+                 "a new probe's ({} and {}): check them against the probe's data",
+                 lengthText(m.shankDiameter, unit), lengthText(m.triggerOffset, unit));
         } else {
             note(Kind::LeftOut, t.name, "a '{}' has no tool type here: left out", type);
             return std::nullopt;
@@ -423,7 +467,10 @@ struct Reader {
             }
         }
         for (const std::string& issue : t.validate()) {
-            if (!pitchAsked || issue.find("thread pitch") == std::string::npos) {
+            const bool said = std::any_of(noted.begin(), noted.end(), [&](std::string_view part) {
+                return issue.find(part) != std::string::npos;
+            });
+            if (!said) {
                 note(Kind::Needs, t.name, "{}", issue);
             }
         }
@@ -483,6 +530,9 @@ ImportedTools importFusionTools(const Json& doc, std::string_view sourceName) {
                                 "its holder's outline could not be read: imported without "
                                 "a holder");
                 }
+            }
+            if (tool->type == ToolType::Probe) {
+                reader.checkGauge(entry, *tool, out.holders, *unit);
             }
             for (std::size_t i = firstNote; i < out.details.size(); ++i) {
                 out.details[i].tool = tool->id; // the notes of this tool, with the id it keeps

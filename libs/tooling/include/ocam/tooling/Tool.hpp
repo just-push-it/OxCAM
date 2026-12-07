@@ -109,8 +109,10 @@ struct CuttingPreset {
 
 /// Geometry of rotating tools. Field meaning per type:
 ///  - diameter: largest cutting diameter.
-///  - cornerRadius: bull-nose radius (BullNoseEndMill).
-///  - fluteLength: cutting length; for SlotCutter the cutting width.
+///  - cornerRadius: bull-nose radius (BullNoseEndMill). It may be larger than the flute length,
+///    as on a high-feed mill: the profile draws the whole corner (DL-0112).
+///  - fluteLength: cutting length; for SlotCutter the cutting width. A ball end mill's may be
+///    shorter than its radius (an indexable ball mill).
 ///  - tipAngle: included point angle (Drill, SpotDrill, CenterDrill, Chamfer, Engraver); a
 ///    Drill or SpotDrill may have 180 degrees, a flat bottom (an indexable drill). A
 ///    BoringBar with a neck: the included angle of the cone that narrows its head's top to the
@@ -118,7 +120,11 @@ struct CuttingPreset {
 ///    cutter).
 ///  - tipDiameter: flat at the tip (Chamfer, Engraver) or pilot diameter (CenterDrill).
 ///  - tipLength: pilot length (CenterDrill).
-///  - threadPitch: Tap, ThreadMill.
+///  - threadPitch: Tap, multi-form ThreadMill: the one pitch it is made for.
+///  - singlePoint, minPitch, maxPitch: ThreadMill (DL-0112). A single-point thread mill has one
+///    tooth form and cuts any pitch from minPitch to maxPitch, one turn per pitch: the operation
+///    gives the pitch, and its threadPitch is not used. A multi-form one (singlePoint false) is
+///    made for threadPitch.
 ///  - neckDiameter / neckLength: relieved neck above the head, measured from the tip
 ///    (SlotCutter, Lollipop; optional for end mills and boring bars). 0 = no neck.
 ///  - formProfile: Form tools only; (radius, height) points from the tip, starting on the axis.
@@ -156,7 +162,10 @@ struct MillGeometry {
     double cornerChamfer = 0.0; ///< Flat end mill: its corner's 45 degree chamfer; 0 = none.
     /// Face mill, dovetail cutter: the cutting edge's angle from the tool's axis [rad].
     double taperAngle = 0.0;
-    double bodyLength = 0.0; ///< Face mill: the cutter body's height from the bottom.
+    double bodyLength = 0.0;  ///< Face mill: the cutter body's height from the bottom.
+    bool singlePoint = false; ///< Thread mill: one tooth form, for a range of pitches.
+    double minPitch = 0.0;    ///< Single-point thread mill: the finest pitch it cuts [mm].
+    double maxPitch = 0.0;    ///< Single-point thread mill: the coarsest pitch it cuts [mm].
 
     bool operator==(const MillGeometry&) const = default;
 };
@@ -337,6 +346,15 @@ struct Holder {
 /// True when a tool of `type` sits in holders of `holder`'s kind. ISO holders take turning inserts
 /// only: their designation describes an indexable insert's seat.
 bool holds(const Holder& holder, ToolType type) noexcept;
+
+/// A single-point thread mill (DL-0112): one tooth form, which cuts any pitch from its minPitch to
+/// its maxPitch.
+bool isSinglePointThreadMill(const Tool& tool) noexcept;
+/// The one pitch a tap or a multi-form thread mill is made for (its threadPitch); 0 for every
+/// other tool, a single-point thread mill too: its operation gives the pitch.
+double madePitch(const Tool& tool) noexcept;
+/// Whether a single-point thread mill's range holds `pitch` (to within a micrometre).
+bool pitchInRange(const Tool& tool, double pitch) noexcept;
 
 /// Length of a rotating tool out of its holder: the stickout, or the overall length when the
 /// stickout is 0.

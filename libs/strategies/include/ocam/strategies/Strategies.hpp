@@ -308,7 +308,7 @@ struct ThreadMillParams {
     /// Internal: in holes. External: around bosses and studs (HoleTarget is then the boss: its
     /// top, its length below it and its diameter).
     bool external = false;
-    double pitch = 0.0; ///< 0 = the thread mill's pitch.
+    double pitch = 0.0; ///< 0 = a multi-form thread mill's pitch; a single-point one needs it.
     /// 0 = internal: hole diameter + 1.0825 × pitch (ISO tap drill size); external: the boss's.
     double majorDiameter = 0.0;
     /// Radial depth of the thread form; 0 = 0.6134 × pitch external, 0.5413 × pitch internal.

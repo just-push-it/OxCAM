@@ -167,7 +167,7 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Internal: in holes"),
     QT_TRANSLATE_NOOP("Strategies", "External: on bosses and studs"),
     QT_TRANSLATE_NOOP("Strategies", "Pitch"),
-    QT_TRANSLATE_NOOP("Strategies", "0 = the thread mill's pitch"),
+    QT_TRANSLATE_NOOP("Strategies", "0 = the pitch a multi-form thread mill is made for. A single-point thread mill needs it set, within the pitches it cuts"),
     QT_TRANSLATE_NOOP("Strategies", "Major diameter"),
     QT_TRANSLATE_NOOP("Strategies", "0 = internal: the hole's diameter + 1.0825 × pitch (a tap drill hole); external: the boss's diameter"),
     QT_TRANSLATE_NOOP("Strategies", "Thread depth (radial)"),

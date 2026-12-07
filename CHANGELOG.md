@@ -58,6 +58,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Tools imported from exported tool libraries (#133): a high-feed end mill whose corner radius is
+  larger than its flute length, and an indexable ball end mill whose flutes end below the ball,
+  import as they are, and their previews and the simulation draw the whole corner or ball. Thread
+  mills for a range of pitches import as **single-point** thread mills with that range: a new
+  **Thread form** choice in the Tool Library (single point shows its finest and coarsest pitch).
+  Thread milling with one takes the operation's pitch and refuses one outside the range. A probe
+  takes its stylus length from the file; its body diameter and trigger offset are listed under a
+  new report group, **Usable, with values to check**. Tool library files are version 4; older
+  ones open unchanged
 - Holders in the Tool Library have a unit of their own, **mm or inch** (#124), like tools: a
   **Units** choice under the holder's name. The outline table (with the unit's usual decimals),
   the summary under it, the list's Ø and Length columns, **From dimensions...** and the ISO and

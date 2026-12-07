@@ -11,10 +11,13 @@
 #include <ocam/tooling/ToolLibrary.hpp>
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QPushButton>
 #include <QTreeWidget>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 
@@ -51,11 +54,19 @@ const char* const kMills = R"({"data": [
    "geometry": {"DC": 12, "LCF": 4, "OAL": 60, "SFDM": 8, "NOF": 4, "TA": 30}}
 ], "version": 1})";
 
+// The thread mill gives no pitch: it needs one. The probe is usable, its body to check. The
+// single-point thread mill imports with its range of pitches and no note (DL-0112).
 const char* const kThreads = R"({"data": [
   {"type": "thread mill", "unit": "millimeters", "description": "Made-up thread mill",
    "guid": "aaaaaaaa-0000-4000-8000-0000000000f1",
-   "geometry": {"DC": 8, "LCF": 15, "OAL": 60, "SFDM": 8, "NOF": 3, "LB": 25,
-                "TPN": 0.5, "TPX": 1.5}}
+   "geometry": {"DC": 8, "LCF": 15, "OAL": 60, "SFDM": 8, "NOF": 3, "LB": 25}},
+  {"type": "probe", "unit": "millimeters", "description": "Made-up probe",
+   "guid": "aaaaaaaa-0000-4000-8000-0000000000f2",
+   "geometry": {"DC": 6, "LB": 100, "SFDM": 4.5}},
+  {"type": "thread mill", "unit": "millimeters", "description": "Made-up single-point mill",
+   "guid": "aaaaaaaa-0000-4000-8000-0000000000f3",
+   "geometry": {"DC": 7.4, "LCF": 2, "OAL": 63, "SFDM": 8, "NOF": 3, "NT": 1, "LB": 30,
+                "TPN": 0.75, "TPX": 1.75}}
 ], "version": 1})";
 
 class Check {
@@ -217,7 +228,8 @@ int checkToolFolders(const QString& directory, const QStringList& files) {
         }
         check.same(groups,
                    {QStringLiteral("Need a value before they can be used (1)"),
-                    QStringLiteral("Left out of the library (1)")},
+                    QStringLiteral("Left out of the library (1)"),
+                    QStringLiteral("Usable, with values to check (1)")},
                    QStringLiteral("the report's groups"));
         QTreeWidgetItem* needs = notes->topLevelItem(0);
         QTreeWidgetItem* row = needs ? needs->child(0) : nullptr;
@@ -241,6 +253,42 @@ int checkToolFolders(const QString& directory, const QStringList& files) {
     }
     if (report) {
         report->close();
+    }
+
+    // A single-point thread mill: its form and its range of pitches in the editor, in place of
+    // one pitch; multi-form shows the pitch again (DL-0112).
+    check.expect(probe.selectToolNamed(QStringLiteral("Made-up single-point mill")),
+                 QStringLiteral("the single-point thread mill is listed"));
+    settle();
+    auto* form = dialog.findChild<QComboBox*>(QStringLiteral("threadForm"));
+    auto* finest = dialog.findChild<QDoubleSpinBox*>(QStringLiteral("minPitch"));
+    auto* coarsest = dialog.findChild<QDoubleSpinBox*>(QStringLiteral("maxPitch"));
+    auto* pitch = dialog.findChild<QDoubleSpinBox*>(QStringLiteral("threadPitch"));
+    check.expect(form && finest && coarsest && pitch, QStringLiteral("the thread mill's fields"));
+    if (form && finest && coarsest && pitch) {
+        const auto single = [&] {
+            for (const tooling::Tool& t : dialog.library().tools) {
+                if (t.name == "Made-up single-point mill") {
+                    return t.mill.singlePoint;
+                }
+            }
+            return false;
+        };
+        check.expect(!form->isHidden() && form->currentIndex() == 1 && !finest->isHidden() &&
+                         !coarsest->isHidden() && pitch->isHidden() &&
+                         std::abs(finest->value() - 0.75) < 1e-9 &&
+                         std::abs(coarsest->value() - 1.75) < 1e-9,
+                     QStringLiteral("single point: the range %1 to %2, no pitch")
+                         .arg(finest->value())
+                         .arg(coarsest->value()));
+        form->setCurrentIndex(0);
+        settle();
+        check.expect(!pitch->isHidden() && finest->isHidden() && coarsest->isHidden() && !single(),
+                     QStringLiteral("multi-form: one pitch"));
+        form->setCurrentIndex(1);
+        settle();
+        check.expect(single() && !finest->isHidden(), QStringLiteral("single point again"));
+        dialog.grab().save(dir.filePath(QStringLiteral("single_point_thread_mill.png")));
     }
 
     // The window's save keeps all of it.

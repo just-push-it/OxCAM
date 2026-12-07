@@ -526,3 +526,40 @@ TEST_CASE("boring: helical for end mills, cycle for boring bars", "[strategies][
     REQUIRE(cycle.cycles.size() == 1);
     CHECK(cycle.cycles[0].type == toolpath::CycleType::Bore);
 }
+
+TEST_CASE("a single-point thread mill cuts the operation's pitch, within its range",
+          "[strategies][threadmill][thread_mill]") {
+    // DL-0112: one tooth form for 0.75 to 1.75 mm; its threadPitch is not used.
+    tooling::Tool tool = threadMillTool(6.0, 3.0, 2.0);
+    tool.mill.singlePoint = true;
+    tool.mill.minPitch = 0.75;
+    tool.mill.maxPitch = 1.75;
+    REQUIRE(tool.validate().empty());
+    Harness h(tool);
+    const std::vector<HoleTarget> hole{{{0, 0}, 0.0, 9.0, false, 8.5}};
+    ThreadMillParams p;
+    p.pitch = 1.5;
+    const auto arcs = helixArcs(threadMill(hole, p, h.context()));
+    REQUIRE(arcs.size() == 2 * 6); // six turns of 1.5 over the 9 mm
+    for (const HelixArc& a : arcs) {
+        CHECK_THAT(std::abs(a.rise), WithinAbs(0.75, 1e-9));
+    }
+    p.pitch = 0.75; // the ends of the range are in it
+    CHECK(helixArcs(threadMill(hole, p, h.context())).size() == 2 * 12);
+
+    p.pitch = 2.0;
+    CHECK_THROWS_WITH(threadMill(hole, p, h.context()),
+                      ContainsSubstring("thread pitch (2 mm) is outside the pitches") &&
+                          ContainsSubstring("(0.75 mm to 1.75 mm)"));
+    p.pitch = 0.5;
+    CHECK_THROWS_WITH(threadMill(hole, p, h.context()), ContainsSubstring("outside"));
+    // No pitch of its own: the operation must give one.
+    p.pitch = 0.0;
+    CHECK_THROWS_WITH(threadMill(hole, p, h.context()),
+                      ContainsSubstring("set the operation's thread pitch") &&
+                          ContainsSubstring("0.75 mm to 1.75 mm"));
+    // It cannot cut the whole length in one turn.
+    p.pitch = 1.5;
+    p.multiForm = true;
+    CHECK_THROWS_WITH(threadMill(hole, p, h.context()), ContainsSubstring("Single point"));
+}

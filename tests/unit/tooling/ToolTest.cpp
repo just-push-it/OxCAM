@@ -825,3 +825,78 @@ TEST_CASE("a bar puller: the bar it takes, and a body over it", "[tooling][barpu
     t.mill.tipDiameter = t.mill.diameter;
     CHECK_FALSE(t.validate().empty());
 }
+
+TEST_CASE("a corner radius or ball above the flutes: valid, and drawn whole",
+          "[tooling][profile][high_feed]") {
+    // DL-0112. A high-feed mill: its programmed corner radius is larger than its flute length.
+    Tool highFeed = makeBullNoseEndMill(1, 31.75, 3.0, 1.5, 100.0);
+    CHECK(highFeed.validate().empty());
+    ToolProfile p = toolProfile(highFeed);
+    CHECK(highFeed.mill.fluteLength == 1.5); // as set: how deep it cuts
+    CHECK_THAT(p.cuttingLength, WithinAbs(3.0, 1e-12));
+    CHECK_THAT(profileRadiusAt(p, 0.0), WithinAbs(31.75 / 2.0 - 3.0, 1e-9));
+    // On the corner's arc, below and above the flute length.
+    const double rc = 3.0;
+    const double inner = 31.75 / 2.0 - rc;
+    for (const double z : {1.0, 2.0}) {
+        CHECK_THAT(profileRadiusAt(p, z),
+                   WithinAbs(inner + std::sqrt(rc * rc - (rc - z) * (rc - z)), 1e-3));
+    }
+    CHECK_THAT(profileRadiusAt(p, rc), WithinAbs(31.75 / 2.0, 1e-9));
+    CHECK_THAT(profileRadiusAt(p, 10.0), WithinAbs(31.75 / 2.0, 1e-9)); // the shank
+
+    // An indexable ball mill: its flutes end below the ball's equator.
+    Tool ball = makeBallEndMill(2, 12.7, 4.0, 80.0);
+    CHECK(ball.validate().empty());
+    p = toolProfile(ball);
+    CHECK_THAT(p.cuttingLength, WithinAbs(6.35, 1e-12));
+    CHECK_THAT(profileRadiusAt(p, 3.0), WithinAbs(std::sqrt(6.35 * 6.35 - 3.35 * 3.35), 1e-3));
+    CHECK_THAT(profileRadiusAt(p, 6.35), WithinAbs(6.35, 1e-9));
+    CHECK(ball.mill.fluteLength == 4.0);
+
+    // A tool shorter than its corner or ball is not.
+    ball.mill.overallLength = 4.0;
+    CHECK_FALSE(ball.validate().empty());
+    highFeed.mill.overallLength = 2.0;
+    CHECK_FALSE(highFeed.validate().empty());
+}
+
+TEST_CASE("a single-point thread mill: a range of pitches, not one", "[tooling][thread_mill]") {
+    // DL-0112.
+    Tool multi = makeDefaultTool(ToolType::ThreadMill, 1, 8.0);
+    CHECK_FALSE(multi.mill.singlePoint);
+    CHECK_FALSE(isSinglePointThreadMill(multi));
+    CHECK(madePitch(multi) == 1.5);
+
+    Tool single = multi;
+    single.mill.singlePoint = true;
+    single.mill.minPitch = 0.75;
+    single.mill.maxPitch = 1.75;
+    CHECK(single.validate().empty());
+    CHECK(isSinglePointThreadMill(single));
+    CHECK(madePitch(single) == 0.0); // its 1.5 is not used: the operation gives the pitch
+    single.mill.threadPitch = 0.0;
+    CHECK(single.validate().empty());
+    CHECK(pitchInRange(single, 0.75));
+    CHECK(pitchInRange(single, 1.25));
+    CHECK(pitchInRange(single, 1.75));
+    CHECK_FALSE(pitchInRange(single, 0.7));
+    CHECK_FALSE(pitchInRange(single, 2.0));
+    CHECK_NOTHROW(toolProfile(single));
+
+    Tool noRange = single;
+    noRange.mill.minPitch = 0.0;
+    CHECK(noRange.validate().size() == 1);
+    Tool backwards = single;
+    backwards.mill.minPitch = 2.0;
+    CHECK(backwards.validate().size() == 1);
+    // A multi-form one still needs its pitch.
+    multi.mill.threadPitch = 0.0;
+    CHECK(multi.validate().size() == 1);
+
+    // A tap is never single point.
+    Tool tap = makeDefaultTool(ToolType::Tap, 3, 6.0);
+    tap.mill.singlePoint = true;
+    CHECK_FALSE(isSinglePointThreadMill(tap));
+    CHECK(madePitch(tap) == 1.5);
+}

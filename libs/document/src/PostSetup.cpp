@@ -47,7 +47,7 @@ post::NcTool ncTool(const tooling::Tool& tool, const tooling::Holder* holder) {
         t.diameter = tool.mill.diameter;
         t.cornerRadius = tool.mill.cornerRadius;
         t.flutes = tool.mill.flutes;
-        t.threadPitch = tool.mill.threadPitch;
+        t.threadPitch = tooling::isSinglePointThreadMill(tool) ? 0.0 : tool.mill.threadPitch;
     }
     t.gaugeLength = tooling::gaugeLength(tool, holder);
     return t;

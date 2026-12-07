@@ -75,6 +75,8 @@ constexpr FieldDef kMillFields[] = {
     {"tipDiameter", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Tip diameter"), false},
     {"tipLength", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Pilot length"), false},
     {"threadPitch", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Thread pitch"), false},
+    {"minPitch", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Finest pitch"), false},
+    {"maxPitch", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Coarsest pitch"), false},
     {"neckDiameter", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Neck diameter"), false},
     {"neckLength", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Neck length"), false},
     {"triggerOffset", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Trigger offset"), false},
@@ -129,8 +131,9 @@ std::set<QString> fieldsFor(ToolType t) {
     case ToolType::CenterDrill:
         return {"tipAngle", "tipDiameter", "tipLength"};
     case ToolType::Tap:
-    case ToolType::ThreadMill:
         return {"threadPitch"};
+    case ToolType::ThreadMill: // the pitch or the range, by its form (updateFieldVisibility)
+        return {"threadPitch", "minPitch", "maxPitch"};
     case ToolType::SlotCutter:
     case ToolType::Lollipop:
         return {"neckDiameter", "neckLength"};
@@ -707,6 +710,21 @@ void ToolLibraryDialog::buildUi() {
     threadHand_->setToolTip(tr("The thread this tap cuts: left hand runs the spindle the other way "
                                "(M04) and on the control's left-hand tap cycle"));
     geometry->addRow(tr("Thread hand"), threadHand_);
+    threadForm_ = new QComboBox;
+    threadForm_->addItem(tr("Multi-form: one pitch"));
+    threadForm_->addItem(tr("Single point: a range of pitches"));
+    threadForm_->setObjectName(QStringLiteral("threadForm"));
+    threadForm_->setToolTip(
+        tr("A multi-form thread mill has the whole thread's forms on its flutes, for one pitch. "
+           "A single-point one has one tooth form and cuts any pitch in its range, one turn per "
+           "pitch: the operation gives the pitch"));
+    // Above the pitch it decides: the one pitch, or the range.
+    int pitchRow = 0;
+    QFormLayout::ItemRole pitchRole{};
+    geometry->getWidgetPosition(lengths_["threadPitch"], &pitchRow, &pitchRole);
+    geometry->insertRow(pitchRow, tr("Thread form"), threadForm_);
+    lengths_["minPitch"]->setToolTip(tr("The finest pitch this single-point thread mill cuts"));
+    lengths_["maxPitch"]->setToolTip(tr("The coarsest pitch this single-point thread mill cuts"));
     // 0 means the shank is as wide as the cutter (and follows it).
     lengths_["shankDiameter"]->setSpecialValueText(tr("Same as diameter"));
     lengths_["neckDiameter"]->setSpecialValueText(tr("None"));
@@ -852,6 +870,7 @@ void ToolLibraryDialog::buildUi() {
         connect(spin, &QSpinBox::valueChanged, this, &ToolLibraryDialog::commitEditor);
     }
     connect(threadHand_, &QComboBox::currentIndexChanged, this, &ToolLibraryDialog::commitEditor);
+    connect(threadForm_, &QComboBox::currentIndexChanged, this, &ToolLibraryDialog::commitEditor);
     for (auto* spin : lengths_) {
         connect(spin, &QDoubleSpinBox::valueChanged, this, &ToolLibraryDialog::commitEditor);
     }
@@ -1158,6 +1177,9 @@ void ToolLibraryDialog::loadEditor() {
     lengths_["tipLength"]->setValue(g.tipLength / f);
     lengths_["threadPitch"]->setValue(g.threadPitch / f);
     threadHand_->setCurrentIndex(g.leftHand ? 1 : 0);
+    threadForm_->setCurrentIndex(g.singlePoint ? 1 : 0);
+    lengths_["minPitch"]->setValue(g.minPitch / f);
+    lengths_["maxPitch"]->setValue(g.maxPitch / f);
     lengths_["neckDiameter"]->setValue(g.neckDiameter / f);
     lengths_["neckLength"]->setValue(g.neckLength / f);
     lengths_["triggerOffset"]->setValue(g.triggerOffset / f);
@@ -1273,6 +1295,15 @@ void ToolLibraryDialog::updateFieldVisibility() {
     relabel("tipDiameter", puller ? tr("Largest bar") : tr("Tip diameter"));
     setRowVisible(flutes_, !turning && !probe && !puller);
     setRowVisible(threadHand_, t->type == ToolType::Tap);
+    // A thread mill shows its pitch, or the range of a single-point one (DL-0112).
+    const bool threadMill = t->type == ToolType::ThreadMill;
+    const bool singlePoint = tooling::isSinglePointThreadMill(*t);
+    setRowVisible(threadForm_, threadMill);
+    if (threadMill) {
+        setRowVisible(lengths_["threadPitch"], !singlePoint);
+        setRowVisible(lengths_["minPitch"], singlePoint);
+        setRowVisible(lengths_["maxPitch"], singlePoint);
+    }
     // A probe's sizes are its stylus's and its body's.
     const std::pair<const char*, QString> probeLabels[] = {
         {"diameter", probe ? tr("Stylus diameter") : tr("Diameter")},
@@ -1402,6 +1433,9 @@ void ToolLibraryDialog::commitEditor() {
     g.tipLength = lengths_["tipLength"]->value() * f;
     g.threadPitch = lengths_["threadPitch"]->value() * f;
     g.leftHand = t->type == ToolType::Tap && threadHand_->currentIndex() == 1;
+    g.singlePoint = t->type == ToolType::ThreadMill && threadForm_->currentIndex() == 1;
+    g.minPitch = lengths_["minPitch"]->value() * f;
+    g.maxPitch = lengths_["maxPitch"]->value() * f;
     g.neckDiameter = lengths_["neckDiameter"]->value() * f;
     g.neckLength = lengths_["neckLength"]->value() * f;
     g.triggerOffset = lengths_["triggerOffset"]->value() * f;

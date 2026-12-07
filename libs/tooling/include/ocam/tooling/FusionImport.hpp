@@ -26,6 +26,7 @@ struct ImportNote {
         LeftOut, ///< A tool or holder of the file that was not imported.
         Needs,   ///< An imported tool that needs a value before it can be used.
         Changed, ///< Imported, as something else than the file states it.
+        Check,   ///< Imported and usable, with values the file does not give or disagrees on.
     };
     /// What the note is about. The names do not tell: a tool or a preset may have no name.
     enum class About {
