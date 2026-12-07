@@ -371,3 +371,70 @@ TEST_CASE("documents that are not an exported tool library are refused", "[tooli
     CHECK(in.tools[0].mill.diameter == 0.0);
     CHECK_FALSE(in.notes.empty()); // diameter must be positive, ...
 }
+
+TEST_CASE("the notes in their parts: the kind, the names and the imported tool",
+          "[tooling][import]") {
+    const ImportedTools in = importFusionTools(library(R"(
+      {"type": "probe", "unit": "millimeters", "description": "Made-up probe",
+       "geometry": {"DC": 6}},
+      {"type": "thread mill", "unit": "millimeters", "description": "Made-up thread mill",
+       "guid": "aaaaaaaa-0000-4000-8000-0000000000f1",
+       "geometry": {"DC": 8, "LCF": 15, "OAL": 60, "SFDM": 8, "NOF": 3, "LB": 25,
+                    "TPN": 0.5, "TPX": 1.5}},
+      {"type": "flat end mill", "unit": "millimeters", "description": "Made-up end mill",
+       "geometry": {"DC": 10, "LCF": 25, "OAL": 75, "SFDM": 10, "NOF": 3, "LB": 35},
+       "start-values": {"presets": [{"name": "Steel", "tool-coolant": "fog"}]}},
+      {"type": "drill", "unit": "millimeters", "description": "Made-up drill",
+       "geometry": {"DC": 8, "LCF": 40, "OAL": 90, "SFDM": 8, "NOF": 2, "SIG": 140, "LB": 55},
+       "start-values": {"presets": [{"name": "Steel", "v_c": 80, "f_n": 0.2}]}})"),
+                                               "test");
+    REQUIRE(in.tools.size() == 3);
+    REQUIRE(in.details.size() == in.notes.size());
+    const auto find = [&](const std::string& name, const std::string& preset) {
+        const auto it =
+            std::find_if(in.details.begin(), in.details.end(),
+                         [&](const ImportNote& n) { return n.name == name && n.preset == preset; });
+        REQUIRE(it != in.details.end());
+        return *it;
+    };
+    // Left out: no tool to go to.
+    const ImportNote probe = find("Made-up probe", "");
+    CHECK(probe.kind == ImportNote::Kind::LeftOut);
+    CHECK(probe.tool.isNil());
+    // Needs a value: the imported tool's id.
+    const ImportNote pitch = find("Made-up thread mill", "");
+    CHECK(pitch.kind == ImportNote::Kind::Needs);
+    CHECK(pitch.tool == in.tools[0].id);
+    CHECK(pitch.text.find("set its thread pitch") != std::string::npos);
+    // A preset's note names the tool and the preset; the whole note is the two with the text.
+    const ImportNote coolant = find("Made-up end mill", "Steel");
+    CHECK(coolant.kind == ImportNote::Kind::Changed);
+    CHECK(coolant.tool == in.tools[1].id);
+    CHECK(hasNote(in, "'Made-up end mill' preset 'Steel': " + coolant.text));
+    // A note on the file's tools together has no name.
+    const ImportNote drills = find("", "");
+    CHECK(drills.kind == ImportNote::Kind::Changed);
+    CHECK(drills.about == ImportNote::About::File);
+    CHECK(probe.about == ImportNote::About::Tool);
+    CHECK(coolant.about == ImportNote::About::Preset);
+    CHECK(drills.tool.isNil());
+    CHECK(drills.text == in.notes.back());
+}
+
+TEST_CASE("notes on a tool or a preset without a name say what they are about",
+          "[tooling][import]") {
+    const ImportedTools in = importFusionTools(library(R"(
+      {"type": "probe", "unit": "millimeters", "geometry": {"DC": 6}},
+      {"type": "flat end mill", "unit": "millimeters", "description": "Made-up end mill",
+       "geometry": {"DC": 10, "LCF": 25, "OAL": 75, "SFDM": 10, "NOF": 3, "LB": 35},
+       "start-values": {"presets": [{"tool-coolant": "fog"}]}})"),
+                                               "test");
+    REQUIRE(in.details.size() == 2);
+    // A tool left out, not a note on the file.
+    CHECK(in.details[0].about == ImportNote::About::Tool);
+    CHECK(in.details[0].name.empty());
+    // The preset's note still says it is a preset's.
+    CHECK(in.details[1].about == ImportNote::About::Preset);
+    CHECK(in.details[1].preset.empty());
+    CHECK(hasNote(in, "'Made-up end mill' preset '': its coolant 'fog'"));
+}

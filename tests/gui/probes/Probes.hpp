@@ -34,6 +34,7 @@
 
 class QComboBox;
 class QMessageBox;
+class QTreeWidgetItem;
 class QWidget;
 
 namespace ocam::cad {
@@ -54,6 +55,7 @@ class PropertyPanel;
 class SetupPlacementPanel;
 class SimulationPanel;
 class SketchEditor;
+class ImportReportDialog;
 class ToolLibraryDialog;
 class TurretPreview;
 class WorkholdingLibraryDialog;
@@ -507,6 +509,18 @@ private:
     SimulationPanel& d_;
 };
 
+class ImportReportDialogProbe {
+public:
+    explicit ImportReportDialogProbe(ImportReportDialog& dialog) : d_(dialog) {}
+
+    /// The id of the imported tool the note of this row is about; nil for a group's row and for
+    /// a note with no tool in the library.
+    Uuid toolOf(const QTreeWidgetItem* row) const;
+
+private:
+    ImportReportDialog& d_;
+};
+
 class ToolLibraryDialogProbe {
 public:
     explicit ToolLibraryDialogProbe(ToolLibraryDialog& dialog) : d_(dialog) {}
@@ -519,6 +533,8 @@ public:
     QStringList toolLines() const;
     /// The current tool's name; empty when there is none.
     QString currentToolName() const;
+    /// The current tool's id; nil when there is none.
+    Uuid currentToolId() const;
     /// Types `number` in the current tool's Number field.
     void setCurrentNumber(int number);
     /// Clicks the tool list's header on `column` (0: T, 1: Name, 2: Type, 3: diameter).

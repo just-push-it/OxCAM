@@ -6,6 +6,7 @@
 #include "CuttingPresetDialog.hpp"
 #include "FoldSection.hpp"
 #include "HolderImportDialog.hpp"
+#include "ImportReportDialog.hpp"
 #include "ToolProfileView.hpp"
 #include "Translations.hpp"
 #include "Units.hpp"
@@ -1751,6 +1752,7 @@ void ToolLibraryDialog::moveSelectedTo(const QString& path) {
 
 ToolLibraryDialog::ImportSummary ToolLibraryDialog::importTools(const QStringList& paths) {
     ImportSummary summary;
+    summary.files = static_cast<int>(paths.size());
     QString lastFolder;
     for (const QString& path : paths) {
         const QString name = QFileInfo(path).completeBaseName();
@@ -1759,6 +1761,9 @@ ToolLibraryDialog::ImportSummary ToolLibraryDialog::importTools(const QStringLis
                 tooling::importFusionTools(std::filesystem::path(path.toStdU16String()));
             for (const std::string& note : imported.notes) {
                 summary.notes << QStringLiteral("%1: %2").arg(name, qs(note));
+            }
+            for (tooling::ImportNote& note : imported.details) {
+                summary.details.push_back({name, std::move(note)});
             }
             const bool tools = !imported.tools.empty();
             const tooling::ImportCounts counts =
@@ -1796,28 +1801,41 @@ void ToolLibraryDialog::importFromFiles() {
 }
 
 void ToolLibraryDialog::importAndReport(const QStringList& paths) {
-    const ImportSummary summary = importTools(paths);
-    QStringList more;
-    if (summary.present > 0) {
-        more << tr("%n tool(s) were in the library already: they stay as they are.", nullptr,
-                   summary.present);
+    ImportSummary summary = importTools(paths);
+    if (importReport_) {
+        importReport_->close(); // the report of the import before this one
     }
-    for (const QString& failed : summary.failed) {
-        more << tr("Could not import %1").arg(failed);
+    // Not modal: it stays beside the library while the user goes through its notes.
+    const QPointer<ToolLibraryDialog> self(this);
+    auto* report = new ImportReportDialog(
+        std::move(summary), qs(lib_.name),
+        [self](const Uuid& id) { return self && self->showTool(id); }, window());
+    report->setAttribute(Qt::WA_DeleteOnClose);
+    // The report goes with this editor: the window this is part of replaces the editor when
+    // another library is shown, and the report's tools are this library's.
+    connect(this, &QObject::destroyed, report, &QWidget::close);
+    importReport_ = report;
+    report->show();
+}
+
+bool ToolLibraryDialog::showTool(const Uuid& id) {
+    const auto it = std::find_if(lib_.tools.begin(), lib_.tools.end(),
+                                 [&](const tooling::Tool& t) { return t.id == id; });
+    if (it == lib_.tools.end()) {
+        return false;
     }
-    if (!summary.notes.isEmpty()) {
-        more << tr("%n note(s) say what was left out or changed and what the tools still "
-                   "need: see the details.",
-                   nullptr, static_cast<int>(summary.notes.size()));
+    const int index = static_cast<int>(it - lib_.tools.begin());
+    if (lists_) {
+        lists_->setCurrentIndex(0); // the tools, not the holders
     }
-    QMessageBox box(summary.failed.isEmpty() ? QMessageBox::Information : QMessageBox::Warning,
-                    tr("Import tools"),
-                    tr("%n tool(s) imported, ", nullptr, summary.tools) +
-                        tr("%n holder(s).", nullptr, summary.holders),
-                    QMessageBox::Ok, this);
-    box.setInformativeText(more.join(QStringLiteral("\n\n")));
-    box.setDetailedText(summary.notes.join(QLatin1Char('\n')));
-    box.exec();
+    setCurrentFolder(qs(it->folder));
+    current_ = index;
+    applyFilter(true); // its row shows also when the filters would hide it
+    selectTool(index);
+    if (QTableWidgetItem* cell = table_->item(rowOfTool(index), 0)) {
+        table_->scrollToItem(cell);
+    }
+    return true;
 }
 
 void ToolLibraryDialog::openFile() {

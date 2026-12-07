@@ -5,6 +5,7 @@
 
 #include "AgentLink.hpp"
 #include "DocumentProbe.hpp"
+#include "ImportReportDialog.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLengthBox.hpp"
 #include "MachineLibraryDialog.hpp"
@@ -1384,6 +1385,16 @@ QStringList ToolLibraryDialogProbe::toolLines() const {
 QString ToolLibraryDialogProbe::currentToolName() const {
     const tooling::Tool* t = d_.currentTool();
     return t ? QString::fromStdString(t->name) : QString();
+}
+
+Uuid ToolLibraryDialogProbe::currentToolId() const {
+    const tooling::Tool* t = d_.currentTool();
+    return t ? t->id : Uuid{};
+}
+
+Uuid ImportReportDialogProbe::toolOf(const QTreeWidgetItem* row) const {
+    const auto* detail = d_.noteOf(row);
+    return detail ? detail->note.tool : Uuid{};
 }
 
 void ToolLibraryDialogProbe::setCurrentNumber(int number) {
