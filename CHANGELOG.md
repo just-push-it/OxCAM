@@ -65,6 +65,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   level is a row of its own. A machine or tool name cut short in its list is shown in full below
   it. An operation's tabs fit the panel without scroll arrows. Options are named shortly ("Stock
   axes", "Part axes", "Machine default"). No value or default changed
+- A milling holder modelled with its taper has a **Gauge line** of its own (#136), in the holder
+  editor's Outline section: type its height, or select the flange face's row and press **Set at
+  selected point** (**Top** puts it back at the top of the outline). The gauge lengths of the
+  tools in it, G43 in the posted program, the simulation's assembly and the post's tool table
+  follow it; the outline above it is drawn lighter and never checked for collisions. **Import
+  STEP...** can keep the taper and set the gauge line, and a Fusion holder's gauge length is
+  taken. Selecting rows of the outline table highlights their points and segments in the
+  preview, and a click on the preview selects a row. Holders without one are unchanged; tool
+  library files are version 5, older ones open unchanged
 - Tools imported from exported tool libraries (#133): a high-feed end mill whose corner radius is
   larger than its flute length, and an indexable ball end mill whose flutes end below the ball,
   import as they are, and their previews and the simulation draw the whole corner or ball. Thread

@@ -9,9 +9,12 @@
 #include <ocam/tooling/TurningHolder.hpp>
 
 #include <QCoreApplication>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace ocam::gui {
 namespace {
@@ -69,6 +72,38 @@ QPolygonF brokenShank(const geom2d::Polyline& shank, const QPolygonF& head, bool
     return out;
 }
 
+/// Highlighted outline points and segments.
+const QColor kHighlight(225, 70, 40);
+
+/// The segment of `outline` that its point `point` highlights: to the next point, or from the one
+/// before for the last; empty when there is no such point.
+std::vector<Vec2> segmentOf(const geom2d::Polyline& outline, int point) {
+    const auto& v = outline.vertices();
+    const int n = static_cast<int>(v.size());
+    if (point < 0 || point >= n || n < 2) {
+        return {};
+    }
+    const int from = point + 1 < n ? point : point - 1;
+    const auto& a = v[static_cast<std::size_t>(from)];
+    const auto& b = v[static_cast<std::size_t>(from + 1)];
+    return geom2d::Polyline({a, {b.p, 0.0}}, false).discretize(0.01);
+}
+
+/// Distance from `p` to the polyline `pts`.
+double distanceTo(const QPointF& p, const std::vector<Vec2>& pts) {
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t k = 0; k + 1 < pts.size(); ++k) {
+        const QPointF a(pts[k].x(), pts[k].y());
+        const QPointF ab = QPointF(pts[k + 1].x(), pts[k + 1].y()) - a;
+        const double len2 = QPointF::dotProduct(ab, ab);
+        const double t =
+            len2 > 0.0 ? std::clamp(QPointF::dotProduct(p - a, ab) / len2, 0.0, 1.0) : 0.0;
+        const QPointF d = p - (a + t * ab);
+        best = std::min(best, std::hypot(d.x(), d.y()));
+    }
+    return best;
+}
+
 QPen axisPen() {
     QPen pen(QColor(90, 140, 220));
     pen.setCosmetic(true);
@@ -87,6 +122,8 @@ void ToolProfileView::setTool(const tooling::Tool& tool, const tooling::Holder* 
     holder_.reset();
     turning_.reset();
     gauge_ = 0.0;
+    holderOnly_ = false;
+    highlighted_.clear();
     message_.clear();
     if (tooling::isTurningTool(tool.type)) {
         try {
@@ -189,6 +226,8 @@ void ToolProfileView::setHolder(const tooling::Holder& holder) {
     turning_.reset();
     holderBase_ = 0.0;
     gauge_ = 0.0;
+    holderOnly_ = false;
+    highlighted_.clear();
     const auto issues = holder.validate();
     if (issues.empty() && (holder.iso || holder.stick)) {
         // With the insert it takes, for a sense of what it holds.
@@ -202,11 +241,55 @@ void ToolProfileView::setHolder(const tooling::Holder& holder) {
         }
     } else if (issues.empty()) {
         holder_ = holder.profile;
+        holderOnly_ = true;
+        gauge_ = holder.gaugeHeight();
         message_.clear();
     } else {
         message_ = QString::fromStdString(issues.front());
     }
     update();
+}
+
+void ToolProfileView::setHighlightedPoints(std::vector<int> points) {
+    highlighted_ = std::move(points);
+    update();
+}
+
+void ToolProfileView::mousePressEvent(QMouseEvent* event) {
+    if (!holderOnly_ || !holder_ || event->button() != Qt::LeftButton) {
+        QWidget::mousePressEvent(event);
+        return;
+    }
+    // Either side of the axis: the outline is mirrored.
+    QPointF at = toWidget_.inverted().map(event->position());
+    at.setX(std::abs(at.x()));
+    at.setY(at.y() - holderBase_);
+    const auto& v = holder_->vertices();
+    const double pointReach = 7.0 / scale_;
+    const double segmentReach = 5.0 / scale_;
+    int best = -1;
+    double bestDistance = pointReach;
+    for (std::size_t k = 0; k < v.size(); ++k) {
+        const QPointF d = at - QPointF(v[k].p.x(), v[k].p.y());
+        const double distance = std::hypot(d.x(), d.y());
+        if (distance <= bestDistance) {
+            best = static_cast<int>(k);
+            bestDistance = distance;
+        }
+    }
+    if (best < 0) {
+        bestDistance = segmentReach;
+        for (std::size_t k = 0; k + 1 < v.size(); ++k) {
+            const double distance = distanceTo(at, segmentOf(*holder_, static_cast<int>(k)));
+            if (distance <= bestDistance) {
+                best = static_cast<int>(k);
+                bestDistance = distance;
+            }
+        }
+    }
+    if (best >= 0) {
+        emit holderPointClicked(best);
+    }
 }
 
 void ToolProfileView::paintEvent(QPaintEvent* /*event*/) {
@@ -246,18 +329,86 @@ void ToolProfileView::paintEvent(QPaintEvent* /*event*/) {
     painter.translate(width() / 2.0, height() - margin);
     painter.scale(scale, -scale);
     painter.translate(-bounds.center().x(), -bounds.top());
+    toWidget_ = painter.transform();
+    scale_ = scale;
 
     QPen outlinePen(palette().color(QPalette::Text));
     outlinePen.setCosmetic(true);
 
+    const auto drawGauge = [&] {
+        if (gauge_ <= 0.0) {
+            return;
+        }
+        // The spindle gauge line: the gauge length above the tip.
+        QPen gaugePen(palette().color(QPalette::Highlight));
+        gaugePen.setCosmetic(true);
+        gaugePen.setWidthF(1.5);
+        gaugePen.setStyle(Qt::DashLine);
+        painter.setPen(gaugePen);
+        const double reach = std::max(bounds.width() / 2.0, 1.0) + 4.0 / scale;
+        painter.drawLine(QPointF(bounds.center().x() - reach, gauge_),
+                         QPointF(bounds.center().x() + reach, gauge_));
+    };
+
     if (!holder.isEmpty()) {
+        const QRectF wide = bounds.adjusted(-1.0, -1.0, 1.0, 1.0);
+        const bool taper = gauge_ > 0.0 && gauge_ < holder.boundingRect().bottom() - 1e-9;
+        painter.save();
+        if (taper) {
+            painter.setClipRect(QRectF(wide.left(), wide.top(), wide.width(), gauge_ - wide.top()));
+        }
         painter.setPen(outlinePen);
         painter.setBrush(QColor(120, 120, 130, 110));
         painter.drawPolygon(holder);
+        painter.restore();
+        if (taper) {
+            // Inside the spindle: drawn, lighter.
+            painter.save();
+            painter.setClipRect(QRectF(wide.left(), gauge_, wide.width(), wide.bottom() - gauge_));
+            QColor faint = palette().color(QPalette::Text);
+            faint.setAlpha(90);
+            QPen faintPen(faint);
+            faintPen.setCosmetic(true);
+            faintPen.setStyle(Qt::DotLine);
+            painter.setPen(faintPen);
+            painter.setBrush(QColor(120, 120, 130, 35));
+            painter.drawPolygon(holder);
+            painter.restore();
+        }
     }
     if (!profile_) {
         painter.setPen(axisPen());
         painter.drawLine(QPointF(0, bounds.top() - 2), QPointF(0, bounds.bottom() + 2));
+        drawGauge();
+        if (holderOnly_ && holder_) {
+            // The outline points picked in the table, and their segments.
+            QPen segmentPen(kHighlight);
+            segmentPen.setCosmetic(true);
+            segmentPen.setWidthF(3.0);
+            segmentPen.setCapStyle(Qt::RoundCap);
+            const auto& v = holder_->vertices();
+            for (const int point : highlighted_) {
+                const std::vector<Vec2> segment = segmentOf(*holder_, point);
+                if (segment.empty()) {
+                    continue;
+                }
+                QPolygonF line;
+                for (const Vec2& p : segment) {
+                    line << QPointF(p.x(), p.y() + holderBase_);
+                }
+                painter.setPen(segmentPen);
+                painter.setBrush(Qt::NoBrush);
+                painter.drawPolyline(line);
+                const Vec2& p = v[static_cast<std::size_t>(point)].p;
+                const QPointF at = toWidget_.map(QPointF(p.x(), p.y() + holderBase_));
+                painter.save();
+                painter.resetTransform();
+                painter.setPen(QPen(palette().color(QPalette::Base), 1.5));
+                painter.setBrush(kHighlight);
+                painter.drawEllipse(at, 4.5, 4.5);
+                painter.restore();
+            }
+        }
         return;
     }
 
@@ -279,18 +430,7 @@ void ToolProfileView::paintEvent(QPaintEvent* /*event*/) {
 
     painter.setPen(axisPen());
     painter.drawLine(QPointF(0, bounds.top() - 2), QPointF(0, bounds.bottom() + 2));
-
-    if (gauge_ > 0.0) {
-        // The spindle gauge line: the gauge length above the tip.
-        QPen gaugePen(palette().color(QPalette::Highlight));
-        gaugePen.setCosmetic(true);
-        gaugePen.setWidthF(1.5);
-        gaugePen.setStyle(Qt::DashLine);
-        painter.setPen(gaugePen);
-        const double reach = std::max(bounds.width() / 2.0, 1.0) + 4.0 / scale;
-        painter.drawLine(QPointF(bounds.center().x() - reach, gauge_),
-                         QPointF(bounds.center().x() + reach, gauge_));
-    }
+    drawGauge();
 }
 
 void ToolProfileView::paintTurning(QPainter& painter, const TurningView& view) {

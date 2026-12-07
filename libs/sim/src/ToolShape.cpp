@@ -206,7 +206,8 @@ ToolShape ToolShape::fromProfile(const tooling::ToolProfile& profile, double sti
     }
 
     if (holder) {
-        const std::vector<Vec2> hp = holder->profile.discretize(0.01);
+        // Only what stands out of the spindle: a taper above the gauge line is inside it.
+        const std::vector<Vec2> hp = holder->outsideSpindle(0.01);
         for (std::size_t k = 0; k + 1 < hp.size(); ++k) {
             const double h0 = std::min(hp[k].y(), hp[k + 1].y());
             const double h1 = std::max(hp[k].y(), hp[k + 1].y());
