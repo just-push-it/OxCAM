@@ -5758,6 +5758,18 @@ int main(int argc, char** argv) {
                     QApplication::processEvents();
                 }
                 if (parser.isSet(screenshotProperties)) {
+                    // --run-command first, as for the other screenshots: the panel is saved
+                    // with what the command left selected.
+                    if (parser.isSet(runCommand)) {
+                        const ocam::gui::Command* c =
+                            window.commands().find(parser.value(runCommand));
+                        if (!c) {
+                            std::fprintf(stderr, "unknown command\n");
+                            QApplication::exit(7);
+                            return;
+                        }
+                        c->action->trigger();
+                    }
                     // The panel with the room of a tall dock on its own, once it has redrawn for
                     // the choices above: in the small test window most of it is scrolled away.
                     QTimer::singleShot(500, &app, [&] {
