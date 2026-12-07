@@ -2404,6 +2404,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Face mill</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Chamfer mill</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2441,6 +2445,10 @@
     </message>
     <message>
         <source>Slot cutter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dovetail cutter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3151,6 +3159,22 @@ Once allowed, AI agents can read the project open here, change it (each change i
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Millimetres</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Inches</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The unit the holder&apos;s dimensions are shown and entered in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Units</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>From the tool end to the gauge line (the spindle face): the taper above it sits in the spindle and is left out</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3189,6 +3213,18 @@ Once allowed, AI agents can read the project open here, change it (each change i
 </context>
 <context>
     <name>ocam::gui::ImportReportDialog</name>
+    <message>
+        <source>Preset &apos;%1&apos;: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Import report</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 and %2 imported</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message numerus="yes">
         <source>%n tool(s)</source>
         <translation>
@@ -3223,6 +3259,90 @@ Once allowed, AI agents can read the project open here, change it (each change i
             <numerusform>%n tool was in the library already: it stays as it is.</numerusform>
             <numerusform>%n tools were in the library already: they stay as they are.</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Could not import %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Note</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Need a value before they can be used (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left out of the library (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Imported differently from the file (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(the whole file)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(unnamed)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Everything was imported as the files state it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nothing was added to the library.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show Tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shows the note&apos;s tool in the library. A double-click on the note does the same.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copies the report as text.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The report is on the clipboard.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Double-click a note to show its tool in the library.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This note is about the file&apos;s tools.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This one is not in the library.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The library shown no longer has this tool.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -6334,6 +6454,18 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Orient the view to the selected toolpath</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Selecting an operation turns the 3D view to an isometric view with the operation&apos;s tool axis up, so an operation turned over or on a side of the part is seen from the tool&apos;s side. It turns when you select another operation or change the selected one&apos;s orientation, not while you edit it. Off: selecting never moves the view.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3D view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Show the start hub when OxCAM starts</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9177,18 +9309,6 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>No simulation.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Operation</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Move</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>%1×</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9237,6 +9357,18 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Stop the simulation that is running</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The operation shown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The moves of the operation done</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Previous move (Left)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9245,11 +9377,23 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Stop on collision</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Pause playback at each move where the simulation found a collision, with the collision named; play goes on to the next one</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Double-click a collision to show the simulation there</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9313,6 +9457,10 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Resolution</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9322,6 +9470,114 @@ The offset goes into the range from the reference. Open: the tool runs out past 
     </message>
     <message>
         <source>Ray spacing of the simulated stock. Auto is about 1/800 of the stock&apos;s size; finer shows walls more smoothly and takes longer. Simulate again to apply.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move %1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Problems (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Collisions (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removed so far</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 removes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Gouges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1, deepest %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stock left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1, thickest %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>None beyond %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Resolution used</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>at size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>gouge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>uncut stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not simulated yet. Simulate (F5) cuts the stock with the current setup&apos;s toolpaths.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1 collision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 collisions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1 machine collision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 machine collisions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1 workholding collision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 workholding collisions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1 operation not simulated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 operations not simulated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1 operation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 operations</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>no collisions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9377,10 +9633,6 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>%1 of %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Stopped at a collision: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9390,69 +9642,6 @@ The offset goes into the range from the reference. Open: the tool runs out past 
     </message>
     <message>
         <source>Updating in-process stock…</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Stock: %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>
-Removed so far: %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>
-%1 removes %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>
-Gouges: %1 (deepest %2)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>
-No gouges</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>
-Stock left: %1 (thickest %2)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>
-No stock left beyond %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 at size</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 gouge</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 uncut stock</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 operation(s) at %2 rays, %3 collision(s)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>, %1 machine collision(s)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>, %1 workholding collision(s)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>
-The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -9899,15 +10088,23 @@ The project changed: simulate again to update.</source>
 <context>
     <name>ocam::gui::ToolLibrariesDialog</name>
     <message>
-        <source>New...</source>
+        <source>The project&apos;s own tools, then your tool libraries (the default first), each with its folders under it: a click on a folder shows its tools. Tools copied from a library into the project are the project&apos;s: the project keeps them wherever it is opened</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Add File...</source>
+        <source>New Library</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Rename...</source>
+        <source>Import</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Takes a file by its type. A tool library file (*.ocamtools) you already have, such as one on a shared drive, is added to this list; the file stays where it is. The tools of a library exported from Autodesk Fusion as JSON are added to the library shown, each file&apos;s in a folder of the file&apos;s name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rename</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9924,6 +10121,14 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>Takes the library off the list; the file is kept</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Selected library</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a library on the left, or create one with New Library</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9947,15 +10152,19 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Add Tool Library</source>
+        <source>Tool libraries (*.ocamtools *.json);;OxCAM tool libraries (*.ocamtools);;Tool libraries exported from Autodesk Fusion (*.json)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>OxCAM tool libraries (*.ocamtools)</source>
+        <source>The tools of a library exported from Autodesk Fusion go into one of your tool libraries. Select the library on the left (or make one with New Library), then import the file again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Rename Tool Library</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rename Library</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
@@ -9978,23 +10187,11 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The project&apos;s own tools, then your tool libraries (the default first). Tools copied from a library into the project are the project&apos;s: the project keeps them wherever it is opened</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Creates an empty tool library</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Lists a tool library file kept elsewhere</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>The default library is listed first and opens first</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Select a library on the left, or create one with New...</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
@@ -10064,6 +10261,10 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Lead angle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Inscribed circle</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10128,10 +10329,6 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>New tool</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Duplicate</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10173,6 +10370,10 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The diameter at the top of the cutting edge: the diameter, and what the lead angle adds over the edge&apos;s height on each side</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10228,11 +10429,15 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Edit Presets...</source>
+        <source>Dovetail angle</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Add Preset...</source>
+        <source>How far the cutting edge leans out from a square shoulder: 45° for most face mills, 0° for a square shoulder. Toolpaths are laid out with the diameter, the corner at the bottom: above it a cutter with a lead angle is wider, and cuts into a wall beside it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The angle between the cutter&apos;s bottom and its cutting edge, which it is named by: 60° for a 60° dovetail cutter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10372,11 +10577,15 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Open...</source>
+        <source>Trigger offset</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Trigger offset</source>
+        <source>Corner chamfer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Body height</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10448,10 +10657,6 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Clear</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Show every tool</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10460,7 +10665,43 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Unsaved changes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The library differs from its file: Save writes it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save As</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Adds a tool of the type you pick</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>One piece of carbide with no insert or holder, such as a micro boring bar, set by the dimensions it is sold by</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copies the selected tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Deletes the selected tools</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10469,6 +10710,34 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>Folders organize the library&apos;s tools: make, rename and delete them, and move the selected tools into one</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy to Project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copies the selected tools, with the holders they use, into the open project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>to</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clear Filters</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Geometry</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Material and vendor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10501,6 +10770,22 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>The insert&apos;s shape letter (ISO 1832): its corner angle and outline, for the toolpaths and the simulation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A 45° chamfer at the end mill&apos;s corner, of this size along the bottom and up the side. Toolpaths are laid out as for a sharp corner: the chamfer stays in the corner between a floor and a wall</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Same as the edge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The height of the cutter body from its bottom, at its widest diameter: what the simulation and the collision checks take for it above the cutting edge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Widest diameter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10592,19 +10877,7 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Save As...</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Import...</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Adds the tools of tool libraries exported from Autodesk Fusion as JSON, each file&apos;s in a folder of the file&apos;s name</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Copy selected to project</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10639,6 +10912,14 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>Stylus length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edge height</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cutting height</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10712,14 +10993,6 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>New folder...</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Rename folder...</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Delete folder</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10768,32 +11041,28 @@ The project changed: simulate again to update.</source>
     </message>
     <message numerus="yes">
         <source>%n tool(s) were in the library already: they stay as they are.</source>
-        <translation>
+        <translation type="vanished">
             <numerusform>%n tool was in the library already: it stays as it is.</numerusform>
             <numerusform>%n tools were in the library already: they stay as they are.</numerusform>
         </translation>
     </message>
-    <message>
-        <source>Could not import %1</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message numerus="yes">
         <source>%n note(s) say what was left out or changed and what the tools still need: see the details.</source>
-        <translation>
+        <translation type="vanished">
             <numerusform>%n note says what was left out or changed and what the tools still need: see the details.</numerusform>
             <numerusform>%n notes say what was left out or changed and what the tools still need: see the details.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n tool(s) imported, </source>
-        <translation>
+        <translation type="vanished">
             <numerusform>%n tool imported, </numerusform>
             <numerusform>%n tools imported, </numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n holder(s).</source>
-        <translation>
+        <translation type="vanished">
             <numerusform>%n holder.</numerusform>
             <numerusform>%n holders.</numerusform>
         </translation>
@@ -10855,10 +11124,6 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Import STEP...</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>A holder from the vendor&apos;s solid model: its outline turned about its axis</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10899,10 +11164,6 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>From dimensions...</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Replaces the outline by a stepped one: nose, body and flange</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10940,6 +11201,42 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>ISO designation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit Presets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Preset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Holder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Import STEP</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copies the selected holder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Deletes the selected holders</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The unit this holder&apos;s dimensions are shown and entered in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From dimensions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vendor and notes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

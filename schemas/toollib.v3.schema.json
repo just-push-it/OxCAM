@@ -44,9 +44,11 @@
         },
         "type": {
           "enum": [
-            "flat_end_mill", "ball_end_mill", "bull_nose_end_mill", "chamfer_mill", "engraver",
+            "flat_end_mill", "ball_end_mill", "bull_nose_end_mill", "face_mill", "chamfer_mill",
+            "engraver",
             "drill", "spot_drill", "center_drill", "reamer", "boring_bar", "tap", "thread_mill",
-            "slot_cutter", "lollipop", "form", "probe", "turning_insert", "grooving_insert",
+            "slot_cutter", "dovetail_cutter", "lollipop", "form", "probe", "turning_insert",
+            "grooving_insert",
             "threading_insert", "parting_insert", "bar_puller"
           ]
         },
@@ -90,6 +92,18 @@
         "left_hand": { "type": "boolean" },
         "neck_diameter": { "$ref": "#/definitions/length" },
         "neck_length": { "$ref": "#/definitions/length" },
+        "corner_chamfer": {
+          "description": "Flat end mills: the size of a 45 degree chamfer at the corner. Absent: none.",
+          "$ref": "#/definitions/length"
+        },
+        "taper_angle_deg": {
+          "description": "Face mills: the cutting edge's lean outwards from the tool's axis (0 or absent: a square shoulder). Dovetail cutters: its lean inwards.",
+          "$ref": "#/definitions/angle"
+        },
+        "body_length": {
+          "description": "Face mills: the height of the cutter body from its bottom. Absent: the height of its edge.",
+          "$ref": "#/definitions/length"
+        },
         "trigger_offset": {
           "description": "Probes: how far the stylus ball travels past first contact before the probe triggers (its effective radius is the ball's less this).",
           "$ref": "#/definitions/length"
