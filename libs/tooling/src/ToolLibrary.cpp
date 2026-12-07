@@ -14,7 +14,7 @@
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view toolLibrarySchemaV4;
+extern const std::string_view toolLibrarySchemaV5;
 }
 
 namespace ocam::tooling {
@@ -184,6 +184,9 @@ struct Writer {
         }
         if (h.unit == LengthUnit::Inch) {
             j["units"] = "in";
+        }
+        if (h.gaugeLine) {
+            j["gauge_line"] = len(*h.gaugeLine);
         }
         if (h.stick) {
             j["stick"] = {{"bar", h.stick->bar},
@@ -365,6 +368,9 @@ struct Reader {
                          p.size() > 2 ? p.at(2).get<double>() : 0.0});
         }
         h.profile = geom2d::Polyline(std::move(v), false);
+        if (j.contains("gauge_line")) {
+            h.gaugeLine = len(j, "gauge_line");
+        }
         if (const auto it = j.find("stick"); it != j.end()) {
             h.stick = TurningStick{it->value("bar", false), len(*it, "width"), len(*it, "f"),
                                    len(*it, "length")};
@@ -651,6 +657,10 @@ const FormatSpec& toolLibraryFormat() {
         // thread mills have none: they are multi-form, as before.
         s.migrations[3] = [](Json&) {
         };
+        // Version 5 gives a holder whose outline goes on into the spindle its gauge line
+        // ("gauge_line"). Version 4 holders have none: the top of the outline, as before.
+        s.migrations[4] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -658,7 +668,7 @@ const FormatSpec& toolLibraryFormat() {
 
 const SchemaValidator& toolLibrarySchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::toolLibrarySchemaV4, "toollib.v4.schema.json"));
+        parseJson(embedded::toolLibrarySchemaV5, "toollib.v5.schema.json"));
     return validator;
 }
 

@@ -57,6 +57,7 @@ class SimulationPanel;
 class SketchEditor;
 class ImportReportDialog;
 class ToolLibraryDialog;
+class ToolProfileView;
 class TurretPreview;
 class WorkholdingLibraryDialog;
 class WorkholdingSetupDialog;
@@ -547,9 +548,31 @@ public:
     bool selectToolNamed(const QString& name);
     /// Selects the first tool the list shows; false when it shows none.
     bool selectFirstShown();
+    /// The drawing of the tool or holder beside the editors.
+    ToolProfileView& preview();
 
 private:
     ToolLibraryDialog& d_;
+};
+
+class ToolProfileViewProbe {
+public:
+    explicit ToolProfileViewProbe(ToolProfileView& view) : v_(view) {}
+
+    /// The holder outline's points highlighted (with a holder on its own).
+    std::vector<int> highlighted() const;
+    /// Height of the gauge line drawn, above the tip or a holder's tool face (0 = none).
+    double gauge() const;
+    /// The view as drawn now.
+    QImage render() const;
+    /// Where the point (radius, height) of a holder on its own is drawn in the widget, as last
+    /// painted.
+    QPoint widgetPoint(const Vec2& point) const;
+    /// Clicks the left mouse button at `at` in the widget.
+    void click(const QPoint& at);
+
+private:
+    ToolProfileView& v_;
 };
 
 class PropertyPanelProbe {

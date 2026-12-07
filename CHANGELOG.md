@@ -81,11 +81,27 @@ the GitHub release takes its notes from it, so every release needs its section b
   sizes instead of read from a file: **Add as a Model** on the setup page (below the tenon)
   adds it where the stock is. It is the part of the job that cuts the tenon and the locating
   slots. The model's page has its width, length and height, the tenon's width and depth, the
-  flank angles and the slots (along and across); changing one makes the model again, and faces, edges and points
-  picked on it stay picked, so the operations only need generating again. Changing the number
-  of slots gives it other faces: what is picked on those is reported. An operation with a
+  flank angles and the slots (along and across); changing one makes the model again, and faces,
+  edges and points picked on it stay picked, so the operations only need generating again.
+  Changing the number of slots gives it other faces: what is picked on those is reported. An operation with a
   dovetail cutter on such a model warns when the cutter's angle is neither flank's. For agents:
   `model.add_dovetail_blank` and `model.set_dovetail_blank` (DL-0113)
+- The Properties panel is easier to read: a larger page title, sections under a thin rule that
+  look the same open and folded, and one column of fields down the page. A setup's work offset is
+  one row under WCS, reading "Standard | G54". The stock's size and what it leaves beyond the part
+  are in a **Resulting stock** box. The WCS box point has its position in words beside it, and its
+  level is a row of its own. A machine or tool name cut short in its list is shown in full below
+  it. An operation's tabs fit the panel without scroll arrows. Options are named shortly ("Stock
+  axes", "Part axes", "Machine default"). No value or default changed
+- A milling holder modelled with its taper has a **Gauge line** of its own (#136), in the holder
+  editor's Outline section: type its height, or select the flange face's row and press **Set at
+  selected point** (**Top** puts it back at the top of the outline). The gauge lengths of the
+  tools in it, G43 in the posted program, the simulation's assembly and the post's tool table
+  follow it; the outline above it is drawn lighter and never checked for collisions. **Import
+  STEP...** can keep the taper and set the gauge line, and a Fusion holder's gauge length is
+  taken. Selecting rows of the outline table highlights their points and segments in the
+  preview, and a click on the preview selects a row. Holders without one are unchanged; tool
+  library files are version 5, older ones open unchanged
 - Tools imported from exported tool libraries (#133): a high-feed end mill whose corner radius is
   larger than its flute length, and an indexable ball end mill whose flutes end below the ball,
   import as they are, and their previews and the simulation draw the whole corner or ball. Thread

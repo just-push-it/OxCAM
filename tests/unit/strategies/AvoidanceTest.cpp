@@ -95,6 +95,22 @@ TEST_CASE("obstacle field: safe heights of the cutter and the holder", "[strateg
     CHECK(withHolder.safeHeight({50, 40 + 12}) == Approx(10.0 - 30.0 + 1.0).margin(1e-6));
     // 25 mm beside it only the flange reaches: its bottom is 70 mm above the tip.
     CHECK(withHolder.safeHeight({50, 40 + 25}) == Approx(10.0 - 70.0 + 1.0).margin(1e-6));
+
+    // The same holder modelled with a wider ring above its flange face, inside the spindle
+    // (DL-0113): with the gauge line at the flange face the ring is not an obstacle.
+    tooling::Holder ringed = holder;
+    std::vector<geom2d::Vertex> v = ringed.profile.vertices();
+    v.pop_back();                     // the axis at the top (50)
+    v.push_back({{40.0, 50.0}, 0.0}); // the ring, 50 to 60
+    v.push_back({{40.0, 60.0}, 0.0});
+    v.push_back({{0.0, 60.0}, 0.0});
+    ringed.profile = geom2d::Polyline(std::move(v), false);
+    CHECK(ObstacleField(clamp, held, &ringed, 1.0).reach() == Approx(41.0));
+    ringed.gaugeLine = 50.0;
+    REQUIRE(ringed.validate().empty());
+    const ObstacleField inSpindle(clamp, held, &ringed, 1.0);
+    CHECK(inSpindle.reach() == Approx(31.0));
+    CHECK(inSpindle.safeHeight({50, 40 + 35}) == -std::numeric_limits<double>::infinity());
 }
 
 TEST_CASE("avoidance: facing works around a clamp", "[strategies][avoid]") {
