@@ -810,6 +810,13 @@ void ToolLibraryDialog::buildUi() {
     rightLayout->setContentsMargins(0, 0, 0, 0);
     preview_ = new ToolProfileView;
     rightLayout->addWidget(preview_, 2);
+    // A click on a holder's outline picks its row.
+    connect(preview_, &ToolProfileView::holderPointClicked, this, [this](int point) {
+        if (editors_->currentIndex() == 1 && point < holderPoints_->rowCount()) {
+            holderPoints_->setCurrentCell(point, 0);
+            holderPoints_->selectRow(point);
+        }
+    });
     presetsBox_ =
         new FoldSection(QStringLiteral("toolLibrary/presetsSection"), tr("Cutting presets"));
     presets_ = new QListWidget;
@@ -1370,7 +1377,8 @@ void ToolLibraryDialog::updateGauge() {
     const double f = unitFactor(t->unit);
     const QSignalBlocker block(gauge_);
     // At least a little longer than the holder: the tool has to come out of it.
-    gauge_->setMinimum(holder ? holder->length() / f + std::pow(10.0, -gauge_->decimals()) : 0.0);
+    gauge_->setMinimum(holder ? holder->gaugeHeight() / f + std::pow(10.0, -gauge_->decimals())
+                              : 0.0);
     gauge_->setValue(tooling::gaugeLength(*t, holder) / f);
 }
 
@@ -2167,7 +2175,9 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     holderOutline_ = addSection("outline", tr("Outline"), nullptr);
     QVBoxLayout* outlineLayout = holderOutline_->body();
     auto* help = new QLabel(tr("Radius and height of each point, from the axis at the tool face "
-                               "(height 0) out and up to the axis at the gauge line."));
+                               "(height 0) out and up to the axis at the top. Above the gauge "
+                               "line (a taper in the spindle) it is drawn lighter and never "
+                               "checked for collisions."));
     help->setWordWrap(true);
     outlineLayout->addWidget(help);
     holderPoints_ = new QTableWidget(0, 2);
@@ -2188,6 +2198,50 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     pointButtons->addStretch();
     pointButtons->addWidget(dimensions);
     outlineLayout->addLayout(pointButtons);
+    // Where the holder seats against the spindle face: the top of the outline unless the
+    // outline goes on into the spindle.
+    holderGaugeRow_ = new QWidget;
+    auto* gaugeRow = new QHBoxLayout(holderGaugeRow_);
+    gaugeRow->setContentsMargins(0, 0, 0, 0);
+    gaugeRow->addWidget(new QLabel(tr("Gauge line")));
+    holderGauge_ = new LengthSpinBox(0.0, LengthUnit::Millimeter, 0.0, 10000.0);
+    holderGauge_->setObjectName(QStringLiteral("holderGauge"));
+    holderGauge_->setToolTip(tr("Height above the tool face where the holder seats against the "
+                                "spindle face. The gauge lengths of the tools in it are "
+                                "measured from here; the outline above it sits in the spindle."));
+    gaugeRow->addWidget(holderGauge_, 1);
+    holderGaugeAtPoint_ = new QPushButton(tr("Set at selected point"));
+    holderGaugeAtPoint_->setObjectName(QStringLiteral("holderGaugeAtPoint"));
+    holderGaugeAtPoint_->setToolTip(tr("The height of the point selected in the outline"));
+    gaugeRow->addWidget(holderGaugeAtPoint_);
+    auto* gaugeTop = new QPushButton(tr("Top"));
+    gaugeTop->setObjectName(QStringLiteral("holderGaugeTop"));
+    gaugeTop->setToolTip(tr("The top of the outline: the outline stops at the spindle face"));
+    gaugeRow->addWidget(gaugeTop);
+    outlineLayout->addWidget(holderGaugeRow_);
+    connect(holderGauge_, &QDoubleSpinBox::editingFinished, this, [this] {
+        const tooling::Holder* h = currentHolder();
+        if (loadingHolder_ || !h) {
+            return;
+        }
+        // Leaving the field as shown keeps the exact value.
+        const double shown = h->gaugeHeight() / unitFactor(h->unit);
+        if (std::abs(holderGauge_->value() - shown) >
+            0.5 * std::pow(10.0, -holderGauge_->decimals())) {
+            setHolderGauge(holderGauge_->mm());
+        }
+    });
+    connect(holderGaugeAtPoint_, &QPushButton::clicked, this, [this] {
+        const tooling::Holder* h = currentHolder();
+        const int row = holderPoints_->currentRow();
+        const auto& v = h ? h->profile.vertices() : std::vector<geom2d::Vertex>{};
+        if (row >= 0 && row < static_cast<int>(v.size())) {
+            setHolderGauge(v[static_cast<std::size_t>(row)].p.y());
+        }
+    });
+    connect(gaugeTop, &QPushButton::clicked, this, [this] { setHolderGauge(std::nullopt); });
+    connect(holderPoints_, &QTableWidget::itemSelectionChanged, this,
+            &ToolLibraryDialog::highlightOutlineRows);
     layout->addWidget(holderOutline_, 8);
     layout->addWidget(addSection("vendor", tr("Vendor and notes"), vendorForm));
     layout->addStretch(1);
@@ -2548,7 +2602,7 @@ void ToolLibraryDialog::refreshHolderRow() {
     holderTable_->item(currentHolder_, HKind)->setText(holderKindText(h->kind));
     holderTable_->item(currentHolder_, HDiameter)
         ->setText(formatLength(2.0 * h->maxRadius(), unit));
-    holderTable_->item(currentHolder_, HLength)->setText(formatLength(h->length(), unit));
+    holderTable_->item(currentHolder_, HLength)->setText(formatLength(h->gaugeHeight(), unit));
     holderTable_->item(currentHolder_, HTools)->setText(QString::number(users));
 }
 
@@ -2715,6 +2769,10 @@ void ToolLibraryDialog::loadHolderEditor() {
         holderPoints_->setItem(r, 0, outlineItem(p.x(), unit));
         holderPoints_->setItem(r, 1, outlineItem(p.y(), unit));
     }
+    holderGaugeRow_->setVisible(h->kind == tooling::HolderKind::Milling);
+    holderGauge_->setUnit(unit);
+    holderGauge_->setMm(h->gaugeHeight());
+    holderGaugeAtPoint_->setEnabled(holderPoints_->currentRow() >= 0);
     loadingHolder_ = false;
     const auto users = std::count_if(lib_.tools.begin(), lib_.tools.end(),
                                      [&](const auto& t) { return t.holderId == h->id; });
@@ -2757,12 +2815,47 @@ void ToolLibraryDialog::loadHolderEditor() {
         issues.empty()
             ? tr("Ø%1 at the widest, %2 from the tool face to the gauge line; %n tool(s) use it.",
                  nullptr, static_cast<int>(users))
-                  .arg(formatLength(2.0 * h->maxRadius(), unit), formatLength(h->length(), unit))
+                  .arg(formatLength(2.0 * h->maxRadius(), unit),
+                       formatLength(h->gaugeHeight(), unit))
             : qs(issues.front()));
     holderInfo_->setStyleSheet(issues.empty() ? QString() : QStringLiteral("color: #c0392b;"));
     if (editors_->currentIndex() == 1) {
         preview_->setHolder(*h);
+        highlightOutlineRows();
     }
+}
+
+void ToolLibraryDialog::setHolderGauge(std::optional<double> mm) {
+    tooling::Holder* h = currentHolder();
+    if (!h) {
+        return;
+    }
+    double top = 0.0;
+    for (const geom2d::Vertex& v : h->profile.vertices()) {
+        top = std::max(top, v.p.y());
+    }
+    // At the top it is the top: no gauge line of its own, as a holder without a taper.
+    if (mm && std::abs(*mm - top) < 1e-9) {
+        mm.reset();
+    }
+    h->gaugeLine = mm;
+    loadHolderEditor();
+    refreshHolderRow();
+    updateIssues();
+}
+
+void ToolLibraryDialog::highlightOutlineRows() {
+    holderGaugeAtPoint_->setEnabled(holderPoints_->currentRow() >= 0);
+    if (editors_->currentIndex() != 1 || holderOutline_->isHidden()) {
+        return;
+    }
+    std::vector<int> rows;
+    for (const QModelIndex& index : holderPoints_->selectionModel()->selectedIndexes()) {
+        rows.push_back(index.row());
+    }
+    std::sort(rows.begin(), rows.end());
+    rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+    preview_->setHighlightedPoints(std::move(rows));
 }
 
 void ToolLibraryDialog::commitHolderEditor() {

@@ -351,6 +351,64 @@ TEST_CASE("stickout and the assembly's gauge length", "[tooling]") {
     CHECK_THAT(gaugeLength(t, &holder), WithinAbs(130.0, 1e-12));
 }
 
+namespace {
+
+/// A holder modelled with its taper: the flange face at 50, the taper on to 110.
+Holder taperedHolder() {
+    Holder h;
+    h.name = "CT50 shrink-fit";
+    h.profile = geom2d::Polyline::fromPoints(
+        {{0, 0}, {16, 0}, {16, 40}, {31.75, 40}, {31.75, 50}, {22, 50}, {14, 110}, {0, 110}},
+        false);
+    return h;
+}
+
+} // namespace
+
+TEST_CASE("a holder's gauge line below the top of its outline", "[tooling][gauge_line]") {
+    Holder h = taperedHolder();
+    Tool t = makeFlatEndMill(1, 10.0, 22.0, 75.0);
+    t.stickout = 40.0;
+
+    // Unset: the top of the outline, as before.
+    CHECK(h.gaugeHeight() == 110.0);
+    CHECK(gaugeLength(t, &h) == 150.0);
+    CHECK(h.outsideSpindle(0.01).size() == h.profile.vertices().size());
+
+    // At the flange face.
+    h.gaugeLine = 50.0;
+    CHECK(h.validate().empty());
+    CHECK(h.length() == 110.0); // the outline, taper included
+    CHECK(h.gaugeHeight() == 50.0);
+    CHECK(gaugeLength(t, &h) == 90.0);
+    CHECK(stickoutForGauge(130.0, &h) == 80.0);
+    CHECK(stickoutForGauge(45.0, &h) <= 0.0);
+    t.stickout = stickoutForGauge(130.0, &h);
+    CHECK(gaugeLength(t, &h) == 130.0);
+
+    // Outside the spindle: up to the flange face, back to the axis there.
+    const std::vector<Vec2> out = h.outsideSpindle(0.01);
+    const std::vector<Vec2> expected{{0, 0},      {16, 0},  {16, 40}, {31.75, 40},
+                                     {31.75, 50}, {22, 50}, {0, 50}};
+    CHECK(out == expected);
+
+    // Partway up the taper: cut where the outline crosses it.
+    h.gaugeLine = 80.0;
+    const std::vector<Vec2> mid = h.outsideSpindle(0.01);
+    REQUIRE(mid.size() == 8);
+    CHECK_THAT(mid[6].x(), WithinAbs(18.0, 1e-12));
+    CHECK(mid[6].y() == 80.0);
+    CHECK(mid[7] == Vec2(0.0, 80.0));
+
+    // Within the outline's height only.
+    for (const double bad : {0.0, -5.0, 110.5, std::nan("")}) {
+        h.gaugeLine = bad;
+        CHECK_FALSE(h.validate().empty());
+    }
+    h.gaugeLine = 110.0; // the top itself is allowed
+    CHECK(h.validate().empty());
+}
+
 TEST_CASE("an ISO holder with custom values", "[tooling][turning]") {
     TurningHolderCode c = *parseDesignation("PCLNR 2525M 12");
     c.style = kCustomStyle;

@@ -99,6 +99,7 @@ TEST_CASE("an exported end mill: geometry, holder and presets as the file states
     CHECK(h.profile.vertices()[2].p == Vec2(15.0, 30.0));
     CHECK(h.profile.vertices()[3].p == Vec2(22.0, 30.0));
     CHECK(gaugeLength(t, &h) == 90.0);
+    CHECK_FALSE(h.gaugeLine); // the file gives none: the top of the segments
 
     // The preset: what the editors show is what the file states (ADR-0004).
     REQUIRE(t.presets.size() == 1);
@@ -360,6 +361,35 @@ TEST_CASE("holders: listed alone, shared by tools, the same id with another outl
     REQUIRE(bad.tools.size() == 1);
     CHECK_FALSE(bad.tools[0].holderId);
     CHECK(hasNote(bad, "its holder's outline could not be read"));
+}
+
+TEST_CASE("a Fusion holder's gauge length below its segments' top",
+          "[tooling][import][gauge_line]") {
+    const auto holderWith = [](const char* gauge) {
+        return std::string(R"({"description": "Tapered", "type": "holder", "unit": "millimeters",
+          "guid": "11111111-2222-4333-8444-777777777777", )") +
+               gauge + R"("segments": [
+            {"height": 40, "lower-diameter": 32, "upper-diameter": 32},
+            {"height": 10, "lower-diameter": 63.5, "upper-diameter": 63.5},
+            {"height": 60, "lower-diameter": 44, "upper-diameter": 28}]})";
+    };
+    const auto imported = [&](const char* gauge) {
+        const std::string tool = R"({"type": "flat end mill", "unit": "millimeters",
+          "description": "A", "geometry": {"DC": 6, "LCF": 12, "OAL": 50, "SFDM": 6, "NOF": 2,
+          "LB": 30}, "holder": )";
+        const ImportedTools in = importFusionTools(library(tool + holderWith(gauge) + "}"), "t");
+        REQUIRE(in.holders.size() == 1);
+        return in.holders.front();
+    };
+    // At the flange face: the taper above it is in the spindle.
+    const Holder h = imported(R"("gaugeLength": 50, )");
+    CHECK(h.length() == 110.0);
+    CHECK(h.gaugeLine == 50.0);
+    CHECK(h.validate().empty());
+    // 0, the top or none: the top, as before.
+    CHECK_FALSE(imported(R"("gaugeLength": 0, )").gaugeLine);
+    CHECK_FALSE(imported(R"("gaugeLength": 110, )").gaugeLine);
+    CHECK_FALSE(imported("").gaugeLine);
 }
 
 TEST_CASE("imported tools go into a folder of the library, once", "[tooling][import]") {

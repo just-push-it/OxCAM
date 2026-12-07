@@ -111,8 +111,9 @@ ObstacleField::ObstacleField(const geom3d::Mesh& obstacles, const tooling::Tool&
              std::min(visible, profile.length), bands);
     double top = std::min(visible, profile.length);
     if (holder && holder->validate().empty()) {
-        addBands(holder->profile.discretize(0.01), visible, -kInf, kInf, bands);
-        top = visible + holder->length();
+        // A taper above the gauge line is inside the spindle: it cannot hit anything.
+        addBands(holder->outsideSpindle(0.01), visible, -kInf, kInf, bands);
+        top = visible + holder->gaugeHeight();
     }
     std::sort(bands.begin(), bands.end(), [](const Band& a, const Band& b) { return a.h0 < b.h0; });
     const double window = std::max(2.0, top / 16.0);

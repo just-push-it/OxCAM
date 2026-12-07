@@ -24,22 +24,25 @@ struct HolderOutlineOptions {
     RevolveAxis axis = RevolveAxis::Auto;
     /// Auto: the end farther from the flange (the widest part).
     ToolEnd toolEnd = ToolEnd::Auto;
-    /// Height (from the tool end) where the outline stops: the gauge line. Everything above it
+    /// Height (from the tool end) of the gauge line, where the outline stops: everything above it
     /// sits in the spindle. 0 = the suggested gauge line.
     double length = 0.0;
+    /// Keep the outline above the gauge line (the taper): it runs to the model's far end, and
+    /// `length` only places the gauge line.
+    bool keepAbove = false;
     /// The outline lies outside the model by at most this much [mm].
     double tolerance = 0.02;
 };
 
 struct HolderOutline {
-    /// Open polyline from the axis at height 0 (the tool end) to the axis at `length`, radii
-    /// never smaller than the model's at any height.
+    /// Open polyline from the axis at height 0 (the tool end) to the axis at `length` (at
+    /// `fullLength` with keepAbove), radii never smaller than the model's at any height.
     geom2d::Polyline profile;
     RevolveAxis axis = RevolveAxis::Z; ///< As used (never Auto).
     ToolEnd toolEnd = ToolEnd::Low;    ///< As used (never Auto).
     double fullLength = 0.0;           ///< The model's extent along the axis.
     double suggestedLength = 0.0;      ///< The top of the flange: the usual gauge line.
-    double length = 0.0;               ///< Where the outline stops.
+    double length = 0.0;               ///< The gauge line: where the outline stops.
     /// How far the model is from round about the axis: the difference of its two other
     /// extents over the larger (0 = round).
     double asymmetry = 0.0;
