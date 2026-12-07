@@ -62,6 +62,10 @@
 //                                   editor of the first tool
 //   --screenshot-holder-import <png> <step>  save the holder import dialog for <step>, then exit
 //   --select-setup                  with --smoke-test: select the first setup before screenshots
+//   --screenshot-properties <png>   with --smoke-test: save the Properties panel for what
+//                                   --select-setup or --select-operation chose (after --panel-tab,
+//                                   --set-flag and --set-choice), its dock floated at
+//                                   --properties-size <w>x<h> (default 360x1100), then exit
 //   --screenshot-placement <png>    with --smoke-test: place the first setup on its machine
 //                                   (--place-work <x,y,z> clicks that WCS point of the work,
 //                                   --place-on <x,y,z> that machine-zero point of the machine,
@@ -3490,6 +3494,17 @@ int main(int argc, char** argv) {
         QStringLiteral("select-setup"),
         QStringLiteral("With --smoke-test, select the first setup before taking screenshots."));
     parser.addOption(selectSetup);
+    const QCommandLineOption screenshotProperties(
+        QStringLiteral("screenshot-properties"),
+        QStringLiteral("With --smoke-test, save the Properties panel to <file>, its dock floated "
+                       "at --properties-size, then exit."),
+        QStringLiteral("file"));
+    parser.addOption(screenshotProperties);
+    const QCommandLineOption propertiesSize(
+        QStringLiteral("properties-size"),
+        QStringLiteral("With --screenshot-properties, the floated dock's size (default 360x1100)."),
+        QStringLiteral("w>x<h"), QStringLiteral("360x1100"));
+    parser.addOption(propertiesSize);
     const QCommandLineOption screenshotPlacement(
         QStringLiteral("screenshot-placement"),
         QStringLiteral("With --smoke-test, place the first setup on its machine, save the window "
@@ -5000,7 +5015,7 @@ int main(int argc, char** argv) {
             const qsizetype hidden = items().size();
             check("posts: the machine's default and adding a file, the box off",
                   box(dialog) && !box(dialog)->isChecked() && hidden == 2 &&
-                      items().front().startsWith(QStringLiteral("The machine's default")));
+                      items().front().startsWith(QStringLiteral("Machine default")));
             box(dialog)->click();
             settle();
             std::printf("posts shown: %s\n", items().join(QStringLiteral(" | ")).toUtf8().data());
@@ -5741,6 +5756,55 @@ int main(int argc, char** argv) {
                     }
                     combo->setCurrentIndex(at);
                     QApplication::processEvents();
+                }
+                if (parser.isSet(screenshotProperties)) {
+                    // --run-command first, as for the other screenshots: the panel is saved
+                    // with what the command left selected.
+                    if (parser.isSet(runCommand)) {
+                        const ocam::gui::Command* c =
+                            window.commands().find(parser.value(runCommand));
+                        if (!c) {
+                            std::fprintf(stderr, "unknown command\n");
+                            QApplication::exit(7);
+                            return;
+                        }
+                        c->action->trigger();
+                    }
+                    // The panel with the room of a tall dock on its own, once it has redrawn for
+                    // the choices above: in the small test window most of it is scrolled away.
+                    QTimer::singleShot(500, &app, [&] {
+                        auto* dock =
+                            window.findChild<QDockWidget*>(QStringLiteral("propertiesDock"));
+                        const QStringList wh = parser.value(propertiesSize).split(QLatin1Char('x'));
+                        const QSize size(wh.value(0).toInt(), wh.value(1).toInt());
+                        if (!dock || size.isEmpty()) {
+                            std::fprintf(stderr, "no Properties dock, or a bad size\n");
+                            QApplication::exit(2);
+                            return;
+                        }
+                        // With --quiet-windows the floated dock, a window of its own, stays off
+                        // the screen and out of the focus as the main window does.
+                        const bool quiet = parser.isSet(quietWindows);
+                        if (quiet) {
+                            dock->setAttribute(Qt::WA_ShowWithoutActivating);
+                        }
+                        dock->setFloating(true);
+                        if (quiet) {
+                            dock->move(-20000, -20000);
+                        }
+                        dock->resize(size);
+                        for (int i = 0; i < 5; ++i) {
+                            QApplication::processEvents();
+                            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                        }
+                        const bool saved = MainWindowProbe(window).propertyPanel()->grab().save(
+                            parser.value(screenshotProperties));
+                        if (!saved) {
+                            std::fprintf(stderr, "failed to save the Properties panel\n");
+                        }
+                        QApplication::exit(saved ? 0 : 4);
+                    });
+                    return;
                 }
                 if (parser.isSet(expectParams)) {
                     // What the operation's page shows once it has redrawn for the change.

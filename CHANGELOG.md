@@ -58,6 +58,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- The Properties panel is easier to read: a larger page title, sections under a thin rule that
+  look the same open and folded, and one column of fields down the page. A setup's work offset is
+  one row under WCS, reading "Standard | G54". The stock's size and what it leaves beyond the part
+  are in a **Resulting stock** box. The WCS box point has its position in words beside it, and its
+  level is a row of its own. A machine or tool name cut short in its list is shown in full below
+  it. An operation's tabs fit the panel without scroll arrows. Options are named shortly ("Stock
+  axes", "Part axes", "Machine default"). No value or default changed
 - A milling holder modelled with its taper has a **Gauge line** of its own (#136), in the holder
   editor's Outline section: type its height, or select the flange face's row and press **Set at
   selected point** (**Top** puts it back at the top of the outline). The gauge lengths of the

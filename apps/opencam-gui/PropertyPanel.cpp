@@ -3,7 +3,9 @@
 
 #include "PropertyPanel.hpp"
 
+#include "Appearance.hpp"
 #include "ComboLists.hpp"
+#include "FoldSection.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibrary.hpp"
 #include "ParamEditors.hpp"
@@ -48,6 +50,8 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -56,6 +60,8 @@
 #include <QSpinBox>
 #include <QStandardItemModel>
 #include <QStyleOptionComboBox>
+#include <QStyleOptionToolButton>
+#include <QStylePainter>
 #include <QTabWidget>
 #include <QTextDocument>
 #include <QTimer>
@@ -138,6 +144,126 @@ bool comboElided(const QComboBox* combo) {
         needed += combo->iconSize().width() + 4;
     }
     return needed > field.width();
+}
+
+/// The title of a section that folds (PropertyPanel::addSection), as FoldSection draws its own:
+/// bold with an arrow, the same open and folded. The button is checked while the section is
+/// open, but is not drawn as a checked button.
+class SectionHead final : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+
+protected:
+    void paintEvent(QPaintEvent* /*event*/) override {
+        QStylePainter painter(this);
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        option.state &= ~QStyle::State_On;
+        painter.drawComplexControl(QStyle::CC_ToolButton, option);
+    }
+};
+
+/// A heading over a group of rows inside a section or a tab, across the form: in the muted
+/// text colour, so it reads as a caption under the section's title and not as another title.
+void addHeading(QFormLayout* form, const QString& text) {
+    QLabel* heading = mutedCaption(text);
+    heading->setObjectName(QStringLiteral("rowsHeading"));
+    heading->setTextFormat(Qt::PlainText);
+    // Apart from the rows above it, when it has any.
+    heading->setContentsMargins(0, form->rowCount() > 0 ? 6 : 0, 0, 0);
+    form->addRow(heading);
+}
+
+/// What the settings above it come to, read only: figures under a heading in a tinted box, what
+/// each one is on the left in the muted colour. Not rows of the form, which are for typing in.
+class ResultBox final : public QWidget {
+public:
+    explicit ResultBox(const QString& title) {
+        setObjectName(QStringLiteral("resultBox"));
+        grid_ = new QGridLayout(this);
+        grid_->setContentsMargins(8, 6, 8, 7);
+        grid_->setHorizontalSpacing(10);
+        grid_->setVerticalSpacing(3);
+        grid_->setColumnStretch(1, 1);
+        QLabel* heading = mutedCaption(title);
+        heading->setTextFormat(Qt::PlainText);
+        grid_->addWidget(heading, 0, 0, 1, 2);
+    }
+    /// A figure: `value` keeps its object name and tooltip, and its text can be selected.
+    void add(const QString& what, QLabel* value) {
+        const int row = grid_->rowCount();
+        QLabel* caption = mutedCaption(what);
+        caption->setTextFormat(Qt::PlainText);
+        caption->setProperty("singleLine", true); // see compactPage
+        caption->setToolTip(value->toolTip());
+        value->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        grid_->addWidget(caption, row, 0, Qt::AlignTop);
+        grid_->addWidget(value, row, 1, Qt::AlignTop);
+    }
+
+protected:
+    void paintEvent(QPaintEvent* /*event*/) override {
+        const ThemeColors& theme = currentTheme();
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPainterPath box;
+        box.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), kCornerRadius,
+                           kCornerRadius);
+        painter.fillPath(box, theme.surface);
+        painter.setPen(theme.border);
+        painter.drawPath(box);
+    }
+
+private:
+    QGridLayout* grid_ = nullptr;
+};
+
+/// Shows a list's current entry in full under the list while the list shows it cut short (a
+/// long machine or tool name in a narrow dock), and nothing while it fits.
+class FullNameBelow final : public QObject {
+public:
+    FullNameBelow(QComboBox* combo, QLabel* below) : QObject(combo), combo_(combo), below_(below) {
+        combo->installEventFilter(this);
+        connect(combo, &QComboBox::currentTextChanged, this, [this] { update(); });
+        update();
+    }
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == combo_ &&
+            (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
+            // Once the row is laid out: showing the name changes the page's height.
+            QMetaObject::invokeMethod(this, [this] { update(); }, Qt::QueuedConnection);
+        }
+        return false;
+    }
+
+private:
+    void update() {
+        const bool cut = comboElided(combo_);
+        if (cut) {
+            below_->setText(combo_->currentText());
+        }
+        below_->setVisible(cut);
+    }
+    QComboBox* combo_;
+    QLabel* below_;
+};
+
+/// `combo` as a row's field with its current entry in full under it while it is cut short.
+QWidget* withFullName(QComboBox* combo) {
+    auto* holder = new QWidget;
+    holder->setProperty("rowInput", QVariant::fromValue<QWidget*>(combo)); // see compactPage
+    auto* layout = new QVBoxLayout(holder);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(2);
+    layout->addWidget(combo);
+    QLabel* below = mutedCaption(QString());
+    below->setObjectName(combo->objectName() + QStringLiteral("FullName"));
+    below->setTextFormat(Qt::PlainText);
+    below->setWordWrap(true);
+    below->hide();
+    layout->addWidget(below);
+    new FullNameBelow(combo, below);
+    return holder;
 }
 
 /// Puts a fitting from the library into the project, replacing the project's copy of the same
@@ -660,8 +786,34 @@ void PropertyPanel::compactPage() {
     for (auto* label : page->findChildren<QLabel*>()) {
         label->setWordWrap(!label->property("singleLine").toBool());
     }
+    // The labels that sit beside their fields in the page's own forms: they get one width, so
+    // the fields line up in one column down the page, its sections and its tabs.
+    // Not in a form with a row of three or more fields side by side (a height's reference,
+    // offset and Pick): it keeps its labels' own width, so that those fit a narrow dock.
+    const auto crowded = [](const QFormLayout* form) {
+        for (int row = 0; row < form->rowCount(); ++row) {
+            if (form->itemAt(row, QFormLayout::SpanningRole)) {
+                continue; // across the form, not beside a label
+            }
+            QLayoutItem* item = form->itemAt(row, QFormLayout::FieldRole);
+            QLayout* line = !item            ? nullptr
+                            : item->layout() ? item->layout()
+                            : item->widget() ? item->widget()->layout()
+                                             : nullptr;
+            int fields = 0;
+            for (int i = 0; line && i < line->count(); ++i) {
+                fields += line->itemAt(i)->widget() ? 1 : 0;
+            }
+            if (fields >= 3) {
+                return true;
+            }
+        }
+        return false;
+    };
+    std::vector<QLabel*> beside;
     for (auto* form : page->findChildren<QFormLayout*>()) {
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        const bool aligned = form->property("pageRows").toBool() && !crowded(form);
         // A row's label explains it, titled with its name; its input field shows no tooltip
         // of its own (it would cover what is being typed or chosen).
         for (int row = 0; row < form->rowCount(); ++row) {
@@ -673,6 +825,9 @@ void PropertyPanel::compactPage() {
             }
             QString tip = label->toolTip();
             QWidget* field = fieldItem ? fieldItem->widget() : nullptr;
+            if (field && field->property("rowInput").isValid()) {
+                field = field->property("rowInput").value<QWidget*>(); // withFullName
+            }
             if (field &&
                 (qobject_cast<QAbstractSpinBox*>(field) || qobject_cast<QComboBox*>(field) ||
                  qobject_cast<QLineEdit*>(field) || qobject_cast<QCheckBox*>(field))) {
@@ -707,8 +862,24 @@ void PropertyPanel::compactPage() {
                 // A short label beside its field stays on one line: wrapped, it was cut off by
                 // its row (as high as the field), and the fields give way instead.
                 label->setWordWrap(false);
+                if (aligned) {
+                    beside.push_back(label);
+                }
             }
         }
+    }
+    // One long label does not push every field of the page aside: the common width is that of
+    // the widest label of ordinary length, and a form with a longer one is wider on its own.
+    const int ordinary = fontMetrics().averageCharWidth() * 22;
+    int common = 0;
+    for (const QLabel* label : beside) {
+        const int width = label->sizeHint().width();
+        if (width <= ordinary) {
+            common = std::max(common, width);
+        }
+    }
+    for (QLabel* label : beside) {
+        label->setMinimumWidth(std::max(common, label->minimumWidth()));
     }
 }
 
@@ -730,9 +901,20 @@ QFormLayout* PropertyPanel::newForm(const QString& title) {
     issuesBox_ = nullptr; // owned by the page being replaced
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
-    auto* heading = new QLabel(QStringLiteral("<b>%1</b>").arg(title.toHtmlEscaped()));
+    // What is selected, the largest text of the page: its sections' titles are bold at the
+    // text's size, the headings inside them muted.
+    auto* heading = new QLabel(title);
+    heading->setObjectName(QStringLiteral("pageTitle"));
+    heading->setTextFormat(Qt::PlainText);
+    QFont large = heading->font();
+    large.setBold(true);
+    large.setPointSizeF(large.pointSizeF() * 1.25);
+    heading->setFont(large);
     layout->addWidget(heading);
+    layout->addSpacing(2);
     auto* form = new QFormLayout;
+    form->setProperty("pageRows", true); // see compactPage
+    form->setHorizontalSpacing(10);
     layout->addLayout(form);
     layout->addStretch();
     pageLayout_ = layout;
@@ -755,9 +937,12 @@ QFormLayout* PropertyPanel::addSection(const QString& key, const QString& title,
     auto* box = new QWidget;
     box->setObjectName(QStringLiteral("section_") + key);
     auto* layout = new QVBoxLayout(box);
-    layout->setContentsMargins(0, 6, 0, 0);
+    layout->setContentsMargins(0, 8, 0, 0);
     layout->setSpacing(2);
-    auto* head = new QToolButton;
+    // As the Simulation panel's sections (FoldSection): a line, then the title, the same open
+    // and folded.
+    layout->addWidget(new Rule(box));
+    auto* head = new SectionHead;
     head->setObjectName(QStringLiteral("sectionHead_") + key);
     head->setText(title);
     head->setToolTip(title);
@@ -774,7 +959,10 @@ QFormLayout* PropertyPanel::addSection(const QString& key, const QString& title,
     head->setFont(bold);
     auto* body = new QWidget;
     auto* form = new QFormLayout(body);
-    form->setContentsMargins(12, 0, 0, 0);
+    // Its rows line up with the page's own above it (compactPage gives the labels one width).
+    form->setContentsMargins(0, 2, 0, 4);
+    form->setProperty("pageRows", true);
+    form->setHorizontalSpacing(10);
     body->setVisible(shown);
     connect(head, &QToolButton::toggled, this, [this, key, head, body](bool on) {
         sectionOpen_[key] = on;
@@ -798,6 +986,9 @@ void PropertyPanel::addTabs(const QString& key) {
     // Names in full, scrolled when the dock is too narrow for them all.
     tabs->setElideMode(Qt::ElideNone);
     tabs->setUsesScrollButtons(true);
+    // Closer together than the application's tabs, so that an operation's five fit the dock at
+    // its usual width without scrolling.
+    tabs->setStyleSheet(QStringLiteral("QTabBar::tab { padding: 6px 6px; margin-right: 0px; }"));
     pageLayout_->addWidget(tabs, 1);
     tabs_ = tabs;
     tabsKey_ = key;
@@ -811,8 +1002,12 @@ QFormLayout* PropertyPanel::addTab(const QString& key, const QString& title, con
     area->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
+    // The tab's rows start where the rows above the tabs do, and have the dock's width.
+    layout->setContentsMargins(0, 10, 0, 6);
     auto* form = new QFormLayout;
     form->setObjectName(QStringLiteral("tabForm"));
+    form->setProperty("pageRows", true); // see compactPage
+    form->setHorizontalSpacing(10);
     // The rows at the top, close together; the rest of the tab stays empty below them.
     form->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
     layout->addLayout(form);
@@ -871,6 +1066,8 @@ QFormLayout* PropertyPanel::finishTabs() {
     }
     tabScroll_.clear();
     auto* below = new QFormLayout;
+    below->setProperty("pageRows", true); // see compactPage
+    below->setHorizontalSpacing(10);
     pageLayout_->addLayout(below);
     return below;
 }
@@ -1204,7 +1401,7 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
     if (p.models.size() < 2) {
         return;
     }
-    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Place against another model"))));
+    addHeading(form, tr("Place against another model"));
     auto* alignRow = new QHBoxLayout;
     auto* align = new QPushButton(tr("Align…"));
     align->setObjectName(QStringLiteral("modelAlign"));
@@ -1417,11 +1614,6 @@ void PropertyPanel::buildSetup(const Setup& setup) {
     });
     form->addRow(tr("Model"), model);
 
-    // Work offsets as the setup's post writes them, as many as it declares and the machine has.
-    addWorkOffsetRows(form, p, setup, setup.workOffset, false, [edit](int n) {
-        edit("Change work offset", [&](Setup& s) { s.workOffset = n; });
-    });
-
     // Machine: the project's own machines, then the user's machine library (choosing one of
     // those copies it into the project), then Manage machine library.... The built-in examples
     // are not listed: they are in the library window (Show built-ins), where Use for the setup
@@ -1534,7 +1726,7 @@ void PropertyPanel::buildSetup(const Setup& setup) {
                 edit("Change machine", [&](Setup& s) { s.machine = machineId; });
             });
     if (!newer) {
-        form->addRow(tr("Machine"), machineBox);
+        form->addRow(tr("Machine"), withFullName(machineBox));
     } else {
         // The project keeps its copy (so it opens anywhere) until the user takes the library's:
         // Update, beside the list.
@@ -1734,7 +1926,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
     // What the stock's directions are named by: its own axes, or the WCS axes where it lies along
     // them (lathes).
     const QString axesName = setup.stockAxes ? tr("stock") : tr("WCS");
-    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Stock settings"))));
+    addHeading(form, tr("Stock settings"));
     auto* shape = new QComboBox;
     shape->setObjectName(QStringLiteral("setupStockShape"));
     shape->addItem(tr("Box"), static_cast<int>(StockKind::Box));
@@ -1931,10 +2123,16 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
         const Vec3 extent = resolved->kind == document::StockShape::Kind::Box
                                 ? resolved->box.size()
                                 : resolved->bounds().size();
-        form->addRow(tr("Stock size"), new QLabel(QStringLiteral("%1 × %2 × %3")
-                                                      .arg(formatLength(extent.x(), unit_, false),
-                                                           formatLength(extent.y(), unit_, false),
-                                                           formatLength(extent.z(), unit_))));
+        // What the settings above come to: figures, not fields.
+        auto* result = new ResultBox(tr("Resulting stock"));
+        auto* sizeLabel = new QLabel(QStringLiteral("%1 × %2 × %3")
+                                         .arg(formatLength(extent.x(), unit_, false),
+                                              formatLength(extent.y(), unit_, false),
+                                              formatLength(extent.z(), unit_)));
+        sizeLabel->setObjectName(QStringLiteral("setupStockSizeResult"));
+        sizeLabel->setToolTip(tr("The stock's size along %1 X, Y and Z").arg(axesName));
+        result->add(tr("Size"), sizeLabel);
+        form->addRow(result);
         // Where the part ends up: the stock beyond the part's box on each side.
         const auto around = document::stockAroundPart(
             p, setup,
@@ -1954,7 +2152,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
             label->setToolTip(tr("The stock beyond the part's box along %2 %1, at each side "
                                  "(negative: the part sticks out)")
                                   .arg(QLatin1String(names[a]), axesName));
-            form->addRow(tr("Beyond part %1").arg(QLatin1String(names[a])), label);
+            result->add(tr("Beyond part %1").arg(QLatin1String(names[a])), label);
         }
     } else {
         auto* warn = new QLabel(
@@ -2155,7 +2353,7 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
             tr("The centre in the quill, such as a live centre, shown and checked "
                "as its model. Its tip goes at the point above, and the quill "
                "starts where it seats."));
-        centreBox->addItem(tr("A plain cone"));
+        centreBox->addItem(tr("Plain cone"));
         for (const document::LatheFitting& f : doc_->project().fittings) {
             const bool fitted = t->centre && *t->centre == f.id;
             if (f.kind == document::LatheFitting::Kind::Centre && (fits(f) || fitted)) {
@@ -2268,7 +2466,7 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
         spin(r->width, 0.01, 10000.0, tr("Width"), tr("Of its jaws, along Z"),
              [](document::Setup& s, double v) { s.steadyRest->width = v; });
         auto* grip = new LengthSpinBox(r->gripDiameter, unit_, 0.0, 10000.0);
-        grip->setSpecialValueText(tr("The stock's"));
+        grip->setSpecialValueText(tr("Stock diameter"));
         grip->setToolTip(tr("The diameter its jaws close on"));
         connect(grip, &LengthSpinBox::mmChanged, this, [edit](double v) {
             edit("Change lathe support",
@@ -2457,11 +2655,11 @@ void PropertyPanel::buildStockAxes(QFormLayout* form, const Setup& setup) {
             }
         });
     };
-    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Part in the stock"))));
+    addHeading(form, tr("Part in the stock"));
     const std::optional<document::WcsOrientation>& from = setup.stockAxes->from;
     auto* mode = new QComboBox;
     mode->setObjectName(QStringLiteral("setupStockAxes"));
-    mode->addItem(tr("The part's own axes"), static_cast<int>(document::OrientationMode::Default));
+    mode->addItem(tr("Part axes"), static_cast<int>(document::OrientationMode::Default));
     mode->addItem(tr("X and Z from picks"), static_cast<int>(document::OrientationMode::XZ));
     mode->addItem(tr("Y and Z from picks"), static_cast<int>(document::OrientationMode::YZ));
     if (!from) {
@@ -2568,16 +2766,22 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
         return row;
     };
 
+    // -- The work offset the WCS is on the machine, as the setup's post writes them, as many as
+    // it declares and the machine has.
+    addWorkOffsetRows(form, doc_->project(), setup, setup.workOffset, false, [edit](int n) {
+        edit("Change work offset", [&](Setup& s) { s.workOffset = n; });
+    });
+
     // -- The WCS axes: the stock's (the part's own on a lathe), or Z and X (or Y) from picked
     // faces and edges. Only the WCS turns (DL-0103).
-    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("WCS axes"))));
+    addHeading(form, tr("WCS axes"));
     const bool ownAxes = (setup.wcs.zAxis.normalized() - Vec3::UnitZ()).norm() < 1e-9 &&
                          (setup.wcs.xAxis.normalized() - Vec3::UnitX()).norm() < 1e-9;
     const document::WcsOrientation orientation =
         setup.orientation.value_or(document::WcsOrientation{});
     auto* mode = new QComboBox;
     mode->setObjectName(QStringLiteral("setupWcsAxes"));
-    mode->addItem(setup.stockAxes ? tr("The stock's axes") : tr("The part's own axes"),
+    mode->addItem(setup.stockAxes ? tr("Stock axes") : tr("Part axes"),
                   static_cast<int>(document::OrientationMode::Default));
     mode->addItem(tr("X and Z from picks"), static_cast<int>(document::OrientationMode::XZ));
     mode->addItem(tr("Y and Z from picks"), static_cast<int>(document::OrientationMode::YZ));
@@ -2656,7 +2860,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
 
     // -- Origin: a point of the stock's, the part's or the fixtures' box, or a picked point,
     // moved by an offset along the WCS axes; kept there when the stock or the fixtures change.
-    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("WCS origin"))));
+    addHeading(form, tr("WCS origin"));
     auto* from = new QComboBox;
     from->addItem(tr("Stock box"), static_cast<int>(document::OriginFrom::StockBox));
     from->addItem(tr("Part box"), static_cast<int>(document::OriginFrom::PartBox));
@@ -2693,7 +2897,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
             connect(spin, &LengthSpinBox::mmChanged, this, [edit, a](double v) {
                 edit("Move WCS origin", [&](Setup& s) { s.wcs.origin[a] = v; });
             });
-            form->addRow(tr("Origin %1 (part's frame)").arg(QLatin1String(names[a])), spin);
+            form->addRow(tr("Origin %1 (part frame)").arg(QLatin1String(names[a])), spin);
         }
         return;
     }
@@ -2747,11 +2951,29 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
                 grid->addWidget(b, row, col);
             }
         }
+        // The point seen from above, said in words beside the buttons; then its level.
+        const QString across = origin.box[0] == 0   ? tr("left")
+                               : origin.box[0] == 2 ? tr("right")
+                                                    : QString();
+        const QString along = origin.box[1] == 0   ? tr("front")
+                              : origin.box[1] == 2 ? tr("back")
+                                                   : QString();
+        QString where = QStringLiteral("%1 %2").arg(along, across).trimmed();
+        if (where.isEmpty()) {
+            where = tr("centre");
+        }
+        where[0] = where.at(0).toUpper();
+        QLabel* chosen = mutedCaption(tr("%1, seen from above").arg(where));
+        chosen->setObjectName(QStringLiteral("setupWcsBoxPointName"));
         auto* boxRow = new QHBoxLayout;
-        boxRow->addWidget(level);
+        boxRow->setSpacing(10);
         boxRow->addLayout(grid);
-        boxRow->addStretch(1);
+        boxRow->addWidget(chosen, 1);
         form->addRow(tr("Box point"), boxRow);
+        level->setObjectName(QStringLiteral("setupWcsBoxLevel"));
+        level->setToolTip(tr("The level of the origin in the box: its top, its middle or its "
+                             "bottom"));
+        form->addRow(tr("Box level"), level);
     }
     const char* names[] = {"X", "Y", "Z"};
     for (int a = 0; a < 3; ++a) {
@@ -2822,8 +3044,17 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     };
 
     const auto addReset = [&] {
-        auto* reset = new QPushButton(po.empty() ? tr("From the preset") : tr("Reset to preset"));
-        reset->setEnabled(!po.empty());
+        if (po.empty()) {
+            // Nothing to reset: said in words, not with a button that cannot be pressed.
+            QLabel* note = mutedCaption(tr("Preset values. Changes here apply "
+                                           "to this operation only."));
+            note->setObjectName(QStringLiteral("presetValuesNote"));
+            note->setWordWrap(true);
+            form->addRow(note);
+            return;
+        }
+        auto* reset = new QPushButton(tr("Reset to preset"));
+        reset->setObjectName(QStringLiteral("presetReset"));
         reset->setToolTip(tr("Values changed here apply to this operation only; the tool's preset "
                              "stays as it is"));
         connect(reset, &QPushButton::clicked, this, [editOverrides] {
@@ -2835,7 +3066,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         // A bar pull (DL-0091): the spindle stands still, and its two feeds are the puller's.
         const double perMinute = inch ? 60.0 / 25.4 : 60.0;
         const QString suffix = inch ? tr(" in/min") : tr(" mm/min");
-        form->addRow(tr("Spindle"), new QLabel(tr("Stopped: the chuck opens")));
+        form->addRow(tr("Spindle"), new QLabel(tr("Stopped (chuck opens)")));
         auto* onto = spin(effective.plungeFeed * perMinute, 0.0, 1.0e6, inch ? 2 : 0, suffix);
         onto->setToolTip(tr("Feed of the puller onto the bar and off it again (the preset's "
                             "plunge feed)"));
@@ -4109,8 +4340,9 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         backWay = (values->frontSign > 0 ? QStringLiteral("−") : QStringLiteral("+")) + axisName;
     }
 
-    auto* title = new QLabel(tr("<b>Limits along the rotary axis</b>"));
+    QLabel* title = mutedCaption(tr("Limits along the rotary axis"));
     title->setObjectName(QStringLiteral("limitsTitle"));
+    title->setContentsMargins(0, form->rowCount() > 0 ? 6 : 0, 0, 0);
     title->setToolTip(tr("Where along the part the tool may cut. The Back is the end at the "
                          "workholding (the chuck or faceplate), the Front the free end, towards a "
                          "tailstock. Offsets go into the range: a positive one moves a limit "
@@ -4182,8 +4414,8 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         pick->setToolTip(tr("Measure this limit from a face or edge: the selected one, or the "
                             "next one you pick (its centre along the axis)"));
         auto* end = new QComboBox;
-        end->addItem(tr("Open: the tool runs out past it"), static_cast<int>(LimitEnd::Open));
-        end->addItem(tr("Stop: the tool's edge stays inside"), static_cast<int>(LimitEnd::Stop));
+        end->addItem(tr("Open"), static_cast<int>(LimitEnd::Open));
+        end->addItem(tr("Stop"), static_cast<int>(LimitEnd::Stop));
         end->setItemData(0,
                          tr("What reaches the limit is open there: the tool runs out past it, "
                             "as at the part's ends"),
@@ -5220,7 +5452,7 @@ void PropertyPanel::buildPostOptions(QFormLayout* form, const document::Operatio
             continue;
         }
         if (!heading) {
-            form->addRow(new QLabel(tr("<b>%1 options</b>").arg(qs(chosen->manifest().name))));
+            addHeading(form, tr("%1 options").arg(qs(chosen->manifest().name)));
             heading = true;
         }
         const std::string optionId = option.id;
@@ -5394,7 +5626,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     if (toolless) {
         tool->deleteLater();
     } else {
-        cutting->addRow(tr("Tool"), tool);
+        cutting->addRow(tr("Tool"), withFullName(tool));
     }
 
     auto* preset = new QComboBox;
