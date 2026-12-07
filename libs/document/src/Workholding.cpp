@@ -472,6 +472,15 @@ Vec3 holdingAxis(const WorkholdingTemplate& w, const StockHolding& h,
     const DatumValue pb = datumAt(w, h.faceB, travel);
     Vec3 d = pb.point - pa.point;
     d -= d.dot(up) * up;
+    if (h.kind == HoldingKind::Dovetail) {
+        // Square to flank A's plane, not along the line between the flanks' middles: a flank
+        // shorter than the other along the dovetail has its middle elsewhere along it.
+        Vec3 n = pa.direction - pa.direction.dot(up) * up;
+        if (n.norm() > 1e-6) {
+            n.normalize();
+            return n.dot(d) < 0.0 ? Vec3(-n) : n;
+        }
+    }
     if (d.norm() < kTol) {
         d = pa.direction - pa.direction.dot(up) * up;
     }
@@ -804,7 +813,8 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
             h.minDiameter = j.value("min_diameter", h.minDiameter);
             h.maxDiameter = j.value("max_diameter", h.maxDiameter);
             h.gripDepth = j.value("grip_depth", h.gripDepth);
-            h.depth = j.value("depth", h.depth);
+            // A record with a floor and no depth: none typed, the tenon is from the floor.
+            h.depth = j.value("depth", j.contains("floor_depth") ? 0.0 : h.depth);
             h.tenonWidth = j.value("tenon_width", h.tenonWidth);
             h.slotWidth = j.value("slot_width", h.slotWidth);
             h.slotDepth = j.value("slot_depth", h.slotDepth);
@@ -1227,12 +1237,12 @@ double DovetailTenon::bottomWidth() const {
 }
 
 DovetailTenon dovetailTenon(const WorkholdingTemplate& w, const StockHolding& holding,
-                            std::optional<double> width) {
+                            std::optional<double> width, const std::map<std::string, double>& own) {
     if (holding.kind != HoldingKind::Dovetail) {
         throw userError(
             fmt::format("the holding '{}' of '{}' is not a dovetail", holding.name, w.name));
     }
-    const std::map<std::string, double> travel = memberTravels(w, {});
+    const std::map<std::string, double> travel = memberTravels(w, own);
     const Vec3 up = upOf(w);
     const Vec3 aT = holdingAxis(w, holding, travel);
     // A member moves its flank along a line, so the flank's direction is the modelled one at
@@ -1283,15 +1293,15 @@ DovetailTenon dovetailTenon(const WorkholdingTemplate& w, const StockHolding& ho
     return t;
 }
 
-double dovetailFloorDepth(const WorkholdingTemplate& w, const StockHolding& holding,
-                          const PartModelFn& modelOf) {
+std::optional<double> dovetailFloorDepth(const WorkholdingTemplate& w, const StockHolding& holding,
+                                         const PartModelFn& modelOf) {
     if (holding.kind != HoldingKind::Dovetail) {
-        return 0.0;
+        return std::nullopt;
     }
     const Vec3 up = upOf(w);
     const WorkholdingDatum* seat = w.findDatum(holding.seat);
     if (!seat) {
-        return 0.0;
+        return std::nullopt;
     }
     // The flank that ends higher: the tenon must clear the floor under both.
     double floor = -std::numeric_limits<double>::infinity();
@@ -1303,16 +1313,20 @@ double dovetailFloorDepth(const WorkholdingTemplate& w, const StockHolding& hold
                 : nullptr;
         const cad::Model* model = part ? modelOf(*part) : nullptr;
         if (!model || model->isNull()) {
-            return 0.0;
+            return std::nullopt;
         }
         try {
             floor = std::max(floor, cad::subShapeExtent(*model, d->type, d->index, up).first);
         } catch (const Error&) {
-            return 0.0;
+            return std::nullopt;
         }
     }
-    const double depth = datumAt(w, holding.seat, memberTravels(w, {})).point.dot(up) - floor;
-    return depth > kTol ? depth : 0.0;
+    try {
+        const double depth = datumAt(w, holding.seat, memberTravels(w, {})).point.dot(up) - floor;
+        return depth > kTol ? depth : 0.0;
+    } catch (const Error&) {
+        return std::nullopt;
+    }
 }
 
 std::map<std::string, double> travelsForOpening(const WorkholdingTemplate& w,
@@ -1691,7 +1705,8 @@ WorkholdingTemplate buildWorkholding(const WorkholdingAnswers& a,
         w.holdings.push_back(h);
         if (dovetail) {
             // The floor between the flanks, read from them: the tenon stays clear of it.
-            w.holdings.back().floorDepth = dovetailFloorDepth(w, w.holdings.back(), modelOf);
+            w.holdings.back().floorDepth =
+                dovetailFloorDepth(w, w.holdings.back(), modelOf).value_or(0.0);
             w.holdings.back().floorClearance = a.floorClearance;
         }
         if (!w.members.empty()) {

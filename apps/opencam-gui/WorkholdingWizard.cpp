@@ -985,6 +985,13 @@ void WorkholdingWizard::rebuild() {
             }
             document::setOpeningRange(w, h, answers_.minOpening, answers_.maxOpening);
         }
+        // The values typed on this page are checked as the clicked ones were.
+        if (const auto issues = w.validate(); !issues.empty()) {
+            throw Error(ErrorCode::InvalidArgument, issues.front());
+        }
+        if (h.kind == document::HoldingKind::Dovetail) {
+            (void)document::dovetailTenon(w, h); // a depth that reaches into the floor clearance
+        }
         built_ = std::move(w);
     } catch (const Error& e) {
         built_.reset();

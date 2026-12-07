@@ -156,9 +156,12 @@ PreparedStock preparedFor(const Project& project, const Setup& setup, const Stoc
         if (!holding) {
             throw refuse("the setup's workholding has no such stock holding");
         }
+        // The width the pose closes the flanks on: the setup's typed one, else the holding's,
+        // else between the flanks with the members where the setup has them.
         out.tenon = dovetailTenon(*w, *holding,
                                   sw.jaws == JawSetting::Opening ? std::optional<double>(sw.opening)
-                                                                 : std::nullopt);
+                                                                 : std::nullopt,
+                                  sw.travel);
         for (double& at : out.tenon.slotOffsets) {
             at -= sw.shift; // the stock moved along the dovetail, the pins stay
         }

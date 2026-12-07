@@ -573,7 +573,7 @@ ModelReplacement Document::setDovetailBlank(const Uuid& modelId, const DovetailB
                 m.blank = spec;
             }
         }
-        forEachShapeRef(p, [&](ShapeRef& ref) {
+        const auto follow = [&](ShapeRef& ref) {
             if (ref.modelId != modelId) {
                 return;
             }
@@ -598,7 +598,22 @@ ModelReplacement Document::setDovetailBlank(const Uuid& modelId, const DovetailB
             } else {
                 ++report.kept;
             }
-        });
+        };
+        forEachShapeRef(p, follow);
+        // The faces sketches are attached to: followed the same way.
+        for (Sketch& sketch : p.sketches) {
+            if (sketch.faceModel != modelId) {
+                continue;
+            }
+            ShapeRef face;
+            face.modelId = modelId;
+            face.type = cad::SubShapeType::Face;
+            face.index = sketch.faceIndex;
+            face.signature = sketch.faceSignature;
+            follow(face);
+            sketch.faceIndex = face.index;
+            sketch.faceSignature = face.signature;
+        }
     });
     return report;
 }

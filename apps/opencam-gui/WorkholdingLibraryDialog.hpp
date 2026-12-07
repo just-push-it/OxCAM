@@ -122,6 +122,9 @@ private:
     // Holdings.
     void addHoldingRow(const document::StockHolding& holding);
     std::vector<document::StockHolding> editedHoldings() const;
+    /// The holdings' slot positions that are not numbers, as issues (they are not in the
+    /// edited holdings).
+    QStringList unreadSlotPositions() const;
 
     // The simple part: the wizard, the opening range, the slider and the trial stock.
     /// The template's parts with their files and models, for the wizard.

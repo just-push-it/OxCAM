@@ -394,6 +394,12 @@ std::pair<double, double> subShapeExtent(const Model& model, SubShapeType type, 
         throw Error(ErrorCode::InvalidArgument, "sub-shape index out of range");
     }
     const TopoDS_Shape& shape = map(index);
+    // A face is measured by its boundary, which holds its extremes only when it is flat.
+    if (type == SubShapeType::Face &&
+        BRepAdaptor_Surface(TopoDS::Face(shape)).GetType() != GeomAbs_Plane) {
+        throw Error(ErrorCode::InvalidArgument, "the extent of a face that is not flat is not "
+                                                "measured");
+    }
     double lo = std::numeric_limits<double>::infinity();
     double hi = -lo;
     const auto take = [&](const gp_Pnt& p) {

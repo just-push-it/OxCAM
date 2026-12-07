@@ -1380,7 +1380,7 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
     const auto angle = [&](const QString& label, const char* name, const char* key, double value) {
         auto* spin = new QDoubleSpinBox;
         spin->setObjectName(QLatin1String(name));
-        spin->setRange(1.0, 90.0);
+        spin->setRange(0.001, 90.0); // every angle the blank takes: above 0, at most 90
         spin->setDecimals(3);
         spin->setSuffix(QStringLiteral("°"));
         spin->setKeyboardTracking(false);
@@ -1424,7 +1424,10 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
     connect(slotsAt, &QLineEdit::editingFinished, this, [this, slotsAt, setAll, perUnit] {
         Json offsets = Json::array();
         Json acrosses = Json::array();
-        for (const QString& text : slotsAt->text().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        // Empty: no slots. Else every entry between the commas is a position.
+        const QString typed = slotsAt->text().trimmed();
+        for (const QString& text :
+             typed.isEmpty() ? QStringList() : typed.split(QLatin1Char(','))) {
             const QStringList pair = text.split(QLatin1Char(':'));
             bool ok = false;
             const double along = pair.value(0).trimmed().toDouble(&ok);
@@ -2321,7 +2324,9 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                 tenon->setStyleSheet(QStringLiteral("color: #c0392b;"));
             }
             result->add(tr("Tenon"), tenon);
-            if (blank->problem.empty()) {
+            // On the setup whose box it is: stock taken from an earlier setup is that
+            // setup's stock as cut, which the blank's values do not describe.
+            if (blank->problem.empty() && setup.stock.kind == document::StockKind::Box) {
                 // The prepared stock as a model: the part of the job that prepares it (DL-0113).
                 auto* asModel = new QPushButton(tr("Add as a Model"));
                 asModel->setObjectName(QStringLiteral("setupStockAsModel"));

@@ -1354,9 +1354,14 @@ Json toJson(const Project& project) {
                 {"tenon_depth", t.depth},
                 {"angle_a_deg", radToDeg(t.angleA)},
                 {"angle_b_deg", radToDeg(t.angleB)}};
-            if (!t.slotOffsets.empty()) {
+            // The slots' size is kept without slots too: it is there when one is added again.
+            if (t.slotWidth != 0.0) {
                 blank["slot_width"] = t.slotWidth;
+            }
+            if (t.slotDepth != 0.0) {
                 blank["slot_depth"] = t.slotDepth;
+            }
+            if (!t.slotOffsets.empty()) {
                 blank["slot_offsets"] = t.slotOffsets;
                 if (std::any_of(t.slotAcross.begin(), t.slotAcross.end(),
                                 [](double v) { return v != 0.0; })) {

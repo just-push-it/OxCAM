@@ -90,8 +90,9 @@ A template is:
    is face A's point along `aT`, face A's point plus the shift across (`bT = up × aT`), and the
    seat's height minus the grip depth along up; in the WCS it is `a0` along `aW`, the middle of
    `[b0, b1]` and `z0`.
-3. **Dovetail.** As for jaws, with the opening measured between the flank planes where they
-   cross the seat plane: for a flank through `p` with normal `n`,
+3. **Dovetail.** As for jaws, with `aT` square to flank A's plane (and to up), not along the
+   line between the flanks' middles (DL-0113), and the opening measured between the flank
+   planes where they cross the seat plane: for a flank through `p` with normal `n`,
    `s = (p·n − (p·bT)(bT·n) − zs (up·n)) / (aT·n)`. The target is the tenon width. The anchor is
    midway between the flank lines at the seat, the seat's height minus the tenon depth; in the
    WCS the stock's middle across and along and `z0`.

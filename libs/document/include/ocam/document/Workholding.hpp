@@ -151,14 +151,16 @@ double holdingOpening(const WorkholdingTemplate& workholding, const StockHolding
 
 /// The tenon of a dovetail holding: its slots as the holding has them, the angles read from the
 /// flank datums' directions against the seat's plane (the template's up), its width `width` when
-/// given (a setup's typed tenon width), else the holding's, else between the flanks as modelled
-/// at the seat, and its depth: the holding's typed one, else its floor depth less its floor
+/// given (a setup's typed tenon width), else the holding's, else between the flanks at the seat
+/// with the members at `travel` (a setup's typed travels; none = as modelled), as the pose
+/// has it, and its depth: the holding's typed one, else its floor depth less its floor
 /// clearance (StockHolding::tenonDepth). Throws Error(InvalidArgument) for a holding that is no
 /// dovetail, missing datums, a flank that does not lean over the tenon (it would not hold it
 /// down), naming the flank, no depth (none typed, the floor not known), and a typed depth that
 /// leaves less than the floor clearance above the floor, naming the values.
 DovetailTenon dovetailTenon(const WorkholdingTemplate& workholding, const StockHolding& holding,
-                            std::optional<double> width = std::nullopt);
+                            std::optional<double> width = std::nullopt,
+                            const std::map<std::string, double>& travel = {});
 
 /// Stock prepared for a dovetail holding (DL-0113): a box `size` (across the dovetail, along it,
 /// and its height, the tenon included) with the tenon and its locating slots machined on its
@@ -412,10 +414,11 @@ using PartModelFn = std::function<const cad::Model*(const WorkholdingPart&)>;
 
 /// How far below the seat a dovetail holding's flanks end: the fixture's floor between them, as
 /// StockHolding::floorDepth keeps it (DL-0113). Each flank datum's face is measured along the
-/// template's up; the flank that ends higher counts. 0 when a flank is not a picked face, its
-/// part's model is not there, or the flanks do not reach below the seat.
-double dovetailFloorDepth(const WorkholdingTemplate& workholding, const StockHolding& holding,
-                          const PartModelFn& modelOf);
+/// template's up; the flank that ends higher counts. 0 when the flanks do not reach below the
+/// seat. nullopt when it cannot be measured: the holding is no dovetail, a flank is not a
+/// picked flat face, or its part's model is not there.
+std::optional<double> dovetailFloorDepth(const WorkholdingTemplate& workholding,
+                                         const StockHolding& holding, const PartModelFn& modelOf);
 
 /// Removes a part (a body the fixture does not need: an alternative jaw set, a riser), its file
 /// when no other part uses it, and the datums picked on it. Throws Error(InvalidArgument) for an

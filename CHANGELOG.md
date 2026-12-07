@@ -68,7 +68,7 @@ the GitHub release takes its notes from it, so every release needs its section b
 - A dovetail fixture's tenon depth is no longer typed by default: it is the depth of the floor
   between the flanks, read from where the flanks end, less a **Floor clearance** (0.5 mm), so
   the stock sits on the seat by its shoulders and stays off the floor. A typed depth is still
-  used, and refused when it reaches into the clearance. The new-workholding wizard no longer
+  used; stock is not prepared with one that reaches into the clearance. The new-workholding wizard no longer
   asks for a dovetail's moving part: it takes the two flanks and the seat as modelled (DL-0113)
 - A setup whose box stock is held by a dovetail fixture has **Prepared for the dovetail** on its
   page: the stock comes with the tenon and the locating slots the holding asks for already

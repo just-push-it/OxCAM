@@ -333,6 +333,16 @@ enum class HoldingKind {
 std::string_view toString(HoldingKind kind) noexcept;
 std::optional<HoldingKind> parseHoldingKind(std::string_view text) noexcept;
 
+/// The first two of a dovetail's locating slots that cut into each other (DL-0113), by their
+/// places in `offsets`; nullopt when none do. A slot is `width` wide about its position along
+/// the dovetail, and runs from a half circle about its pin (`across` from the tenon's middle;
+/// empty = all 0) out through the nearer side, +X from the middle. Two slots nearer than
+/// `width` along the dovetail overlap when they open to the same side, or when their round
+/// ends reach each other across it.
+std::optional<std::pair<std::size_t, std::size_t>>
+overlappingDovetailSlots(double width, const std::vector<double>& offsets,
+                         const std::vector<double>& across);
+
 /// Where and how a workholding holds the stock (DL-0035); a template may have several (two vise
 /// stations, step jaws).
 struct StockHolding {

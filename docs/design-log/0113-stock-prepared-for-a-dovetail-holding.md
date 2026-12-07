@@ -45,7 +45,9 @@ The work is in four steps.
 ### 1. What the holding requires (implemented)
 
 - **Dovetail angles.** Not typed: read from the flanks. With `up` the template's up and `aT` the
-  holding's X (from flank A to flank B, square to up), a flank datum with outward normal `n` has
+  holding's X (square to flank A's plane and to up, towards flank B; not the line between the
+  flanks' middles, which leans along the dovetail when one flank is shorter than the other), a
+  flank datum with outward normal `n` has
   the angle `atan2(|aT·n|, −up·n)` between the seat's plane and the flank: 60° for a 60°
   dovetail, the figure a dovetail cutter is named by (DL-0111), 90° for a straight side. A
   member moves its flank along a line, so the angle is the same at every opening. A flank whose
@@ -55,13 +57,19 @@ The work is in four steps.
 - **The tenon's depth, clear of the floor.** The stock sits on the seat by its shoulders and
   must not reach the fixture's floor between the flanks. The floor is not picked: it is where
   the flanks end. `dovetailFloorDepth` measures each flank's face along up
-  (`cad::subShapeExtent`: its corners, and points along its curved edges) and takes the seat's
-  height less the lowest point of the flank that ends higher. That is kept on the holding as
-  `floorDepth`, so resolving a setup's stock needs no B-rep. With no depth typed (`depth` 0, the
-  default), the tenon is `floorDepth − floorClearance` deep (`StockHolding::tenonDepth()`), the
-  clearance 0.5 mm unless the user sets another. A typed depth is used as typed, and refused
-  when it leaves less than the clearance above a known floor. Refused too, naming the holding:
-  no typed depth and no floor read, and a clearance as large as the floor is deep.
+  (`cad::subShapeExtent`: its corners, and points along its curved edges; flat faces only, a
+  face's boundary does not hold the extremes of a curved one) and takes the seat's height less
+  the lowest point of the flank that ends higher. That is kept on the holding as `floorDepth`,
+  so resolving a setup's stock needs no B-rep. A floor that cannot be measured (a flank's model
+  not loaded, a flank that is no picked flat face) is told apart from flanks that end at the
+  seat: the editor keeps the floor it read before only for the first. With no depth typed
+  (`depth` 0, the default), the tenon is `floorDepth − floorClearance` deep
+  (`StockHolding::tenonDepth()`), the clearance 0.5 mm unless the user sets another. A typed
+  depth is used as typed. Stock is not prepared with a typed depth that leaves less than the
+  clearance above a known floor (`dovetailTenon` refuses, with the numbers; the wizard refuses
+  it too), but the fixture stays valid: one made before the floor was read, with its typed
+  depth, still holds plain stock. Refused as a fixture, naming the holding: no typed depth and
+  no floor read, and a clearance as large as the floor is deep.
 - **The clamp is as modelled.** A dovetail vise is usually modelled with its clamping side at
   the position the stock is made for, so the wizard does not ask for a moving part: it asks for
   the two flanks and the seat, and the tenon's width is the flanks' as modelled unless typed. A
@@ -75,10 +83,14 @@ The work is in four steps.
   back out, and closed at the other: it does not cross the stock. A fixture block carrying
   several dovetail vises has one pin each, so the positions are lists; the slots are all of one
   size. No positions: the fixture locates no slot. Validation refuses positions without a width
-  and a depth, positions across that are not one per slot, and slots that overlap.
-- `dovetailTenon(template, holding, width)` gathers this as a `DovetailTenon`: the width a setup
-  types, else the holding's tenon width, else between the flanks as modelled (the same order
-  `poseWorkholding` uses); the depth above; the two angles; the slots.
+  and a depth, positions across that are not one per slot, and slots that overlap
+  (`overlappingDovetailSlots`): two nearer than a width along the dovetail that open to the same
+  side, or whose round ends reach each other. Two at the same place along it that open to
+  opposite sides and stay apart are two slots.
+- `dovetailTenon(template, holding, width, travel)` gathers this as a `DovetailTenon`: the width
+  a setup types, else the holding's tenon width, else between the flanks with the members where
+  the setup has them (the same order and the same opening `poseWorkholding` uses); the depth
+  above; the two angles; the slots.
 
 In the file a dovetail holding has `slot_width`, `slot_depth`, `slot_offsets` and `slot_across`
 (the last only when a pin is off the middle), `floor_depth` when a floor was read and
@@ -108,8 +120,10 @@ pose already has. `size` is the stock's box: across, along, and its height with 
   deeper than the tenon runs into the shoulder on that side too.
 - Refused, naming the values: a tenon wider at its bottom than the stock, stock no taller than
   the tenon's depth, a slot that does not fit in the stock's length, a pin so far across that
-  its half circle does not fit in the stock's width, slots that overlap, a slot as deep as the
-  stock is tall.
+  its half circle does not fit in the stock's width, a slot whose round end is not inside the
+  tenon where it cuts it (it would cut the tenon through: measured at the slot's top or the
+  shoulder, where the tenon is narrowest), slots that overlap, a slot as deep as the stock is
+  tall.
 
 The solid is an exact B-rep (planes, and a half cylinder at each slot's end), so faces and edges
 can be picked on it and it can be written as STEP like any model.
@@ -204,7 +218,8 @@ tenon as wide as the stock.
 `Document::setDovetailBlank` then, as one undo step: with a match, each reference on the model
 is found on the old blank by its signature, moved to the matching index and given the signature
 it has on the new blank; without one, references are matched by signature as `replaceModel`
-does, so what did not move is kept and the rest is reported as broken (the model page says how
+does, so what did not move is kept and the rest is reported as broken. The face a sketch was
+made on is followed the same way (the model page says how
 many; the operations show them). Values that make no blank are refused and nothing changes.
 
 The index alone (the first idea in this entry's proposal) was not used: the solid comes from
@@ -243,11 +258,14 @@ None.
 - A holding without slots is written without the slot keys; one with slots round-trips;
   positions without a size and overlapping slots are reported.
 - The floor: the test fixture's flanks end at its base's top, so the floor's depth is the seat's
-  height above it (0 without the parts' models, and for a vise); the tenon is that less 0.5 mm
-  and follows another clearance; a typed depth is used, and refused when
-  it reaches into the clearance; no depth and no floor, and a clearance that leaves nothing, are
-  refused; the floor's keys are in the file only when set. The pose seats the stock that depth
-  below the seat.
+  height above it (not measured without the parts' models, and for a vise); the tenon is that
+  less 0.5 mm and follows another clearance; a typed depth is used, and one that reaches into
+  the clearance is refused by `dovetailTenon` while the fixture stays valid; no depth and no
+  floor, and a clearance that leaves nothing, are refused; the floor's keys are in the file only when set,
+  and a record with a floor and no depth has none typed. Flanks that end at the seat measure 0.
+  The pose seats the stock that depth below the seat.
+- The width with a member moved as a setup has it; a flank whose middle is elsewhere along the
+  dovetail gives the same angles and width.
 - A flank leaning away from the tenon and a holding that is no dovetail are refused.
 - The blank: one solid of 10 planar faces with the volume of the body plus the tenon's
   trapezoid, the bounds of the stock's box about the bottom middle, flank faces with the normals
@@ -255,7 +273,9 @@ None.
   Flanks of different angles (one straight). Slots: each takes a half circle about its pin and
   the strip from it to the nearer side, by volume (computed from the section); a point beyond
   the pin on the far side is still stock; a pin on the middle opens to flank B's side; a pin
-  too far across, and positions across that are not one per slot, are refused.
+  too far across, a slot wider than the tenon where it cuts it, and positions across that are
+  not one per slot, are refused. Two slots at one place along the dovetail: accepted opening to
+  opposite sides and apart, refused when their ends meet or they open to the same side.
 - Every refusal above, by its message.
 - A setup's prepared stock: the blank's size, origin and axes; in the fixture's coordinates its
   origin is the tenon's depth below the seat between the flanks and its axes are the holding's;
@@ -275,7 +295,7 @@ None.
   stock, or with no model.
 - An operation with two faces, an edge and a corner picked on the blank, the blank resized:
   nothing is broken, each pick has the signature of what it is on now, the edge is still an edge
-  of the floor it was on; the same values again are no undo step; undo and redo give the blank
+  of the floor it was on, a sketch made on the top is on the top where it is now; the same values again are no undo step; undo and redo give the blank
   and its picks back. With a slot fewer: the top is still found, the removed slot's floor is
   reported broken. A tenon wider than the stock and an unknown model are refused, nothing
   changed.

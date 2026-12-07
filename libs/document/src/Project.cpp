@@ -438,6 +438,30 @@ const JawOption* JawSet::findOption(std::string_view wanted) const {
     return it == options.end() ? nullptr : &*it;
 }
 
+std::optional<std::pair<std::size_t, std::size_t>>
+overlappingDovetailSlots(double width, const std::vector<double>& offsets,
+                         const std::vector<double>& across) {
+    constexpr double kTouch = 1e-9;
+    const auto acrossAt = [&](std::size_t i) {
+        return i < across.size() ? across[i] : 0.0;
+    };
+    for (std::size_t i = 0; i < offsets.size(); ++i) {
+        for (std::size_t k = i + 1; k < offsets.size(); ++k) {
+            if (std::abs(offsets[i] - offsets[k]) >= width - kTouch) {
+                continue;
+            }
+            const double a = acrossAt(i);
+            const double b = acrossAt(k);
+            // Open to the same side, or the round ends reach each other: the one opening
+            // towards +X starts half a width before its pin, the other ends half a width past.
+            if ((a >= 0.0) == (b >= 0.0) || std::abs(a - b) < width - kTouch) {
+                return std::pair{i, k};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 std::vector<std::string> WorkholdingTemplate::validate() const {
     std::vector<std::string> issues;
     if (name.empty()) {
@@ -636,10 +660,10 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
                                               ? ": the floor clearance leaves no tenon"
                                               : ": the tenon needs a depth (none typed, and "
                                                 "the floor under the flanks is not known)"));
-            } else if (h.floorDepth > 0.0 && h.depth > h.floorDepth - h.floorClearance + 1e-9) {
-                issues.push_back(label + ": the tenon's depth leaves less than the floor "
-                                         "clearance above the fixture's floor");
             }
+            // A typed depth nearer the floor than the clearance is not an issue of the fixture
+            // (fixtures from before the floor was read stay usable): stock prepared for it is
+            // refused, by dovetailTenon.
             if (!h.slotAcross.empty() && h.slotAcross.size() != h.slotOffsets.size()) {
                 issues.push_back(label + ": each locating slot needs its position across the "
                                          "dovetail, or none");
@@ -648,14 +672,9 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
                 issues.push_back(label + ": the slot's width and depth must not be negative");
             } else if (!h.slotOffsets.empty() && (h.slotWidth <= 0.0 || h.slotDepth <= 0.0)) {
                 issues.push_back(label + ": its locating slots need a width and a depth");
-            } else {
-                std::vector<double> at = h.slotOffsets;
-                std::sort(at.begin(), at.end());
-                for (std::size_t i = 1; i < at.size(); ++i) {
-                    if (at[i] - at[i - 1] < h.slotWidth) {
-                        issues.push_back(label + ": two locating slots overlap");
-                        break;
-                    }
+            } else if (h.slotAcross.empty() || h.slotAcross.size() == h.slotOffsets.size()) {
+                if (overlappingDovetailSlots(h.slotWidth, h.slotOffsets, h.slotAcross)) {
+                    issues.push_back(label + ": two locating slots overlap");
                 }
             }
             break;

@@ -91,13 +91,25 @@ void checkDovetailBlank(const DovetailTenon& t, const Vec3& size) {
                     "not fit in the stock's width across the dovetail ({:.3f} mm)",
                     across, t.slotWidth, size.x()));
             }
-            for (std::size_t k = i + 1; k < t.slotOffsets.size(); ++k) {
-                if (std::abs(at - t.slotOffsets[k]) < t.slotWidth - kTol) {
-                    throw userError(fmt::format("the locating slots {:.3f} mm and {:.3f} mm "
-                                                "from the middle overlap",
-                                                at, t.slotOffsets[k]));
-                }
+            // Its round end stays inside the tenon where it cuts it: narrowest at the slot's
+            // top (or the shoulder), on the side the slot does not open to.
+            const double top = std::min(t.slotDepth, t.depth);
+            const bool towardsB = across >= 0.0;
+            const double farSide =
+                t.width / 2.0 + flankRun(t, towardsB ? t.angleA : t.angleB) * (1.0 - top / t.depth);
+            if (std::abs(across) < farSide &&
+                (towardsB ? -across : across) + t.slotWidth / 2.0 > farSide - kTol) {
+                throw userError(fmt::format(
+                    "the locating slot {:.3f} mm across from the middle ({:.3f} mm wide) cuts "
+                    "through the tenon, {:.3f} mm from its middle to its far side there: its "
+                    "round end must stay inside the tenon",
+                    across, t.slotWidth, farSide));
             }
+        }
+        if (const auto both = overlappingDovetailSlots(t.slotWidth, t.slotOffsets, t.slotAcross)) {
+            throw userError(fmt::format("the locating slots {:.3f} mm and {:.3f} mm from the "
+                                        "middle overlap",
+                                        t.slotOffsets[both->first], t.slotOffsets[both->second]));
         }
     }
 }

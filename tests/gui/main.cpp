@@ -3161,7 +3161,8 @@ int dovetailBlankTest(ocam::gui::MainWindow& window, const QString& prefix) {
     const auto stock = doc.stockShape(setupId);
     check(stock && stock->prepared && stock->prepared->problem.empty(),
           "the stock resolves prepared");
-    window.grab().save(prefix + QStringLiteral("_setup.png"));
+    check(window.grab().save(prefix + QStringLiteral("_setup.png")),
+          "the setup page's screenshot is saved");
     auto* asModel = namedChild<QPushButton>(window, QStringLiteral("setupStockAsModel"));
     check(asModel != nullptr, "the setup page offers Add as a Model");
     if (!asModel || !stock || !stock->prepared) {
@@ -3216,7 +3217,8 @@ int dovetailBlankTest(ocam::gui::MainWindow& window, const QString& prefix) {
     check(namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSizeZ")) != nullptr,
           "the page still shows the blank after the changes");
     settle();
-    window.grab().save(prefix + QStringLiteral("_model.png"));
+    check(window.grab().save(prefix + QStringLiteral("_model.png")),
+          "the model page's screenshot is saved");
     std::printf("dovetail blank test: %s\n", failed == 0 ? "all ok" : "FAILED");
     std::fflush(stdout);
     return failed == 0 ? 0 : 16;

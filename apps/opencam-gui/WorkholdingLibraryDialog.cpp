@@ -78,6 +78,26 @@ QTableWidgetItem* numberItem(double v) {
     return new QTableWidgetItem(QString::number(v, 'g', 10));
 }
 
+/// The entries of a holding's slot positions: none for an empty cell, else what is between the
+/// commas (an empty one is an entry, and no position).
+QStringList slotPositionEntries(const QString& text) {
+    const QString typed = text.trimmed();
+    return typed.isEmpty() ? QStringList() : typed.split(QLatin1Char(','));
+}
+
+/// A slot position, "along" or "along:across"; nullopt when it is not one.
+std::optional<std::pair<double, double>> slotPosition(const QString& entry) {
+    const QStringList pair = entry.split(QLatin1Char(':'));
+    bool ok = false;
+    const double along = pair.value(0).trimmed().toDouble(&ok);
+    bool okAcross = pair.size() < 2;
+    const double across = pair.size() < 2 ? 0.0 : pair.value(1).trimmed().toDouble(&okAcross);
+    if (!ok || !okAcross || pair.size() > 2) {
+        return std::nullopt;
+    }
+    return std::pair{along, across};
+}
+
 double cellNumber(const QTableWidget* t, int row, int col) {
     const QTableWidgetItem* item = t->item(row, col);
     return item ? item->text().toDouble() : 0.0;
@@ -968,15 +988,15 @@ document::WorkholdingPackage WorkholdingLibraryDialog::editedPackage() const {
         if (h.kind != HoldingKind::Dovetail) {
             continue;
         }
-        h.floorDepth = document::dovetailFloorDepth(w, h, [this](const WorkholdingPart& p) {
+        const auto floor = document::dovetailFloorDepth(w, h, [this](const WorkholdingPart& p) {
             const auto it = models_.find(p.sha256);
             return it == models_.end() ? nullptr : &it->second;
         });
-        if (h.floorDepth <= 0.0) {
-            if (const Item* item = currentItem()) {
-                if (const StockHolding* was = item->package.workholding.findHolding(h.name)) {
-                    h.floorDepth = was->floorDepth;
-                }
+        if (floor) {
+            h.floorDepth = *floor; // as measured, 0 included: the flanks end at the seat
+        } else if (const Item* item = currentItem()) {
+            if (const StockHolding* was = item->package.workholding.findHolding(h.name)) {
+                h.floorDepth = was->floorDepth;
             }
         }
     }
@@ -1012,6 +1032,9 @@ void WorkholdingLibraryDialog::updateIssues() {
     for (const auto& issue : pkg.workholding.validate()) {
         issues << qs(issue);
     }
+    // Slot positions that are not numbers are not in the package: they stop Save and Use.
+    const QStringList unread = unreadSlotPositions();
+    issues << unread;
     issues_->setText(issues.join(QLatin1Char('\n')));
     // Each dovetail's angles as its flanks give them (DL-0113).
     {
@@ -1983,6 +2006,22 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
     holdings_->setCellWidget(r, kAnchor, anchor);
 }
 
+QStringList WorkholdingLibraryDialog::unreadSlotPositions() const {
+    QStringList out;
+    for (int r = 0; r < holdings_->rowCount(); ++r) {
+        const QTableWidgetItem* slotsAt = holdings_->item(r, kSlotAt);
+        const QTableWidgetItem* name = holdings_->item(r, kHoldingName);
+        for (const QString& part : slotPositionEntries(slotsAt ? slotsAt->text() : QString())) {
+            if (!slotPosition(part)) {
+                out << tr("holding '%1': '%2' is not a slot position: a number, or two with a "
+                          "colon between them")
+                           .arg(name ? name->text() : QString(), part.trimmed());
+            }
+        }
+    }
+    return out;
+}
+
 std::vector<StockHolding> WorkholdingLibraryDialog::editedHoldings() const {
     std::vector<StockHolding> out;
     for (int r = 0; r < holdings_->rowCount(); ++r) {
@@ -2005,18 +2044,10 @@ std::vector<StockHolding> WorkholdingLibraryDialog::editedHoldings() const {
         h.slotWidth = cellNumber(holdings_, r, kSlotWidth);
         h.slotDepth = cellNumber(holdings_, r, kSlotDepth);
         if (const QTableWidgetItem* slotsAt = holdings_->item(r, kSlotAt)) {
-            for (const QString& part :
-                 slotsAt->text().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                // "along" or "along:across".
-                const QStringList pair = part.split(QLatin1Char(':'));
-                bool ok = false;
-                const double at = pair.value(0).trimmed().toDouble(&ok);
-                bool okAcross = pair.size() < 2;
-                const double across =
-                    pair.size() < 2 ? 0.0 : pair.value(1).trimmed().toDouble(&okAcross);
-                if (ok && okAcross && pair.size() <= 2) {
-                    h.slotOffsets.push_back(at);
-                    h.slotAcross.push_back(across);
+            for (const QString& part : slotPositionEntries(slotsAt->text())) {
+                if (const auto at = slotPosition(part)) {
+                    h.slotOffsets.push_back(at->first);
+                    h.slotAcross.push_back(at->second);
                 }
             }
         }
