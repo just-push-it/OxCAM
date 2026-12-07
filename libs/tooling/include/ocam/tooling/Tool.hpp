@@ -12,6 +12,7 @@
 #include <ocam/foundation/Uuid.hpp>
 #include <ocam/geom2d/Polyline.hpp>
 
+#include <cmath>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,6 +25,9 @@ enum class ToolType {
     FlatEndMill,
     BallEndMill,
     BullNoseEndMill,
+    /// A face mill or shoulder mill: a flat bottom and an edge that stands square or leans
+    /// outwards going up (DL-0111).
+    FaceMill,
     Chamfer,
     Engraver,
     Drill,
@@ -34,6 +38,8 @@ enum class ToolType {
     Tap,
     ThreadMill,
     SlotCutter,
+    /// A dovetail cutter: widest at its bottom, its edge leaning inwards going up (DL-0111).
+    Dovetail,
     Lollipop,
     Form,
     /// A spindle probe: a touch-trigger probe in the spindle, which measures and does not cut.
@@ -121,6 +127,14 @@ struct CuttingPreset {
 ///    triggerOffset the effective trigger offset.
 ///  - BarPuller (DL-0091): diameter is its body's, tipDiameter the largest bar it grips,
 ///    fluteLength how deep the bar goes into its jaws (its grip), from its front.
+///  - FlatEndMill: cornerChamfer is the size of a 45 degree chamfer at its corner; 0 = none.
+///  - FaceMill (DL-0111): diameter is the cutting diameter at its bottom (what its speeds are
+///    for), fluteLength the height of its cutting edge, taperAngle its lead angle: the edge's lean
+///    outwards from the axis (0 = a square shoulder), cornerRadius the radius between bottom and
+///    edge, and bodyLength the height of the cutter body from the bottom (0 = the edge's height).
+///  - Dovetail (DL-0111): diameter is its widest, at the bottom; taperAngle the edge's lean
+///    inwards from the axis (90 degrees less the angle it is named by); fluteLength the cutting
+///    height; cornerRadius its bottom corner's.
 struct MillGeometry {
     double diameter = 0.0;
     double cornerRadius = 0.0;
@@ -139,9 +153,28 @@ struct MillGeometry {
     /// Probe: how far the stylus ball travels past first contact before the probe triggers, as
     /// its calibration finds it [mm]. The ball's effective radius is its radius less this.
     double triggerOffset = 0.0;
+    double cornerChamfer = 0.0; ///< Flat end mill: its corner's 45 degree chamfer; 0 = none.
+    /// Face mill, dovetail cutter: the cutting edge's angle from the tool's axis [rad].
+    double taperAngle = 0.0;
+    double bodyLength = 0.0; ///< Face mill: the cutter body's height from the bottom.
 
     bool operator==(const MillGeometry&) const = default;
 };
+
+/// A face mill's widest diameter, at the top of its leaning edge: more than its diameter by
+/// what the edge leans out over its height.
+inline double faceMillWidestDiameter(const MillGeometry& g) {
+    return g.diameter + 2.0 * g.fluteLength * std::tan(g.taperAngle);
+}
+
+/// A dovetail cutter's radius at the top of its cutting height.
+inline double dovetailTopRadius(const MillGeometry& g) {
+    const double rc = g.cornerRadius;
+    const double a = g.taperAngle;
+    // The corner's arc ends where the edge starts, at height rc (1 + sin a).
+    return g.diameter / 2.0 - rc + rc * std::cos(a) -
+           (g.fluteLength - rc * (1.0 + std::sin(a))) * std::tan(a);
+}
 
 /// A probe's effective stylus radius: the ball's radius less the trigger offset. Measured surfaces
 /// are this far from where the stylus centre stops.

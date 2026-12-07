@@ -1550,6 +1550,10 @@ const tooling::Tool* defaultToolFor(const Project& project, std::string_view typ
             if (type == "flat3d") {
                 return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill;
             }
+            if (type == "facing") {
+                return t == ToolType::FaceMill || t == ToolType::FlatEndMill ||
+                       t == ToolType::BullNoseEndMill;
+            }
             if (type == "multiaxis_finish") {
                 return t == ToolType::BallEndMill;
             }

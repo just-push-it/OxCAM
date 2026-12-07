@@ -69,6 +69,38 @@ ToolProfile toolProfile(const Tool& tool) {
         b.add(r, g.cornerRadius);
         b.add(r, fl);
         break;
+    case ToolType::FlatEndMill:
+        b.add(0, 0);
+        b.add(r - g.cornerChamfer, 0); // the corner itself without a chamfer
+        b.add(r, g.cornerChamfer);
+        b.add(r, fl);
+        break;
+    case ToolType::FaceMill: {
+        // The flat bottom, the corner radius, the edge leaning outwards up to its height, then
+        // the cutter body (DL-0111). The corner's arc is tangent to the bottom and to the edge.
+        const double a = g.taperAngle;
+        const double turn = kPi / 2.0 - a;
+        const double t = g.cornerRadius * std::tan(turn / 2.0);
+        const double wide = r + fl * std::tan(a);
+        b.add(0, 0);
+        b.add(r - t, 0, t > 0.0 ? geom2d::bulgeFromSweep(turn) : 0.0);
+        b.add(r + t * std::sin(a), t * std::cos(a));
+        b.add(wide, fl);
+        b.add(wide, std::max(fl, g.bodyLength));
+        profile.maxRadius = wide;
+        break;
+    }
+    case ToolType::Dovetail: {
+        // Widest at the bottom: the corner radius, then the edge leaning inwards (DL-0111).
+        const double a = g.taperAngle;
+        const double rc = g.cornerRadius;
+        const Vec2 edge(r - rc + rc * std::cos(a), rc * (1.0 + std::sin(a)));
+        b.add(0, 0);
+        b.add(r - rc, 0, rc > 0.0 ? geom2d::bulgeFromSweep(kPi / 2.0 + a) : 0.0);
+        b.add(edge.x(), edge.y());
+        b.add(dovetailTopRadius(g), fl);
+        break;
+    }
     case ToolType::Drill:
     case ToolType::SpotDrill:
         b.add(0, 0);
@@ -152,7 +184,7 @@ ToolProfile toolProfile(const Tool& tool) {
             profile.cuttingLength = b.last().y();
         }
         break;
-    default: // flat end mill, reamer, tap, thread mill, slot cutter
+    default: // reamer, tap, thread mill, slot cutter
         b.add(0, 0);
         b.add(r, 0);
         b.add(r, fl);

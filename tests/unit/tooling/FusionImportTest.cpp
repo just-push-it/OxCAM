@@ -198,11 +198,16 @@ TEST_CASE("tool types: what maps, what is left out", "[tooling][import]") {
       {"type": "face mill", "unit": "millimeters", "description": "Shoulder mill",
        "geometry": {"DC": 50, "LCF": 10, "OAL": 40, "SFDM": 22, "NOF": 5, "RE": 0.8, "TA": 0}},
       {"type": "face mill", "unit": "millimeters", "description": "Leaning face mill",
-       "geometry": {"DC": 50, "LCF": 4, "OAL": 40, "SFDM": 22, "NOF": 5, "RE": 0, "TA": 45}},
+       "geometry": {"DC": 50, "DCX": 58, "LCF": 4, "OAL": 40, "SFDM": 22, "NOF": 5, "RE": 0,
+                    "TA": 45, "shoulder-diameter": 58, "shoulder-length": 20}},
+      {"type": "face mill", "unit": "millimeters", "description": "Odd face mill",
+       "geometry": {"DC": 50, "DCX": 60, "LCF": 4, "OAL": 40, "SFDM": 22, "NOF": 5, "TA": 45}},
       {"type": "dovetail mill", "unit": "millimeters", "description": "Dovetail",
        "geometry": {"DC": 12, "LCF": 4, "OAL": 60, "SFDM": 8, "NOF": 3, "TA": 45}},
       {"type": "probe", "unit": "millimeters", "description": "Probe",
-       "geometry": {"DC": 6, "SFDM": 4}},
+       "geometry": {"DC": 6, "SFDM": 4, "LB": 100}},
+      {"type": "boring bar", "unit": "millimeters", "description": "Unknown type",
+       "geometry": {"DC": 6}},
       {"type": "flat end mill", "unit": "furlongs", "description": "Odd unit",
        "geometry": {"DC": 6}})"),
                                                "test");
@@ -211,7 +216,7 @@ TEST_CASE("tool types: what maps, what is left out", "[tooling][import]") {
                                      [&](const Tool& t) { return t.name == name; });
         return it == in.tools.end() ? nullptr : &*it;
     };
-    REQUIRE(in.tools.size() == 9);
+    REQUIRE(in.tools.size() == 13);
     CHECK(find("Ball")->type == ToolType::BallEndMill);
     CHECK(find("Ball")->number == 0); // the file gives none
     CHECK(find("Ball")->validate().empty());
@@ -252,16 +257,42 @@ TEST_CASE("tool types: what maps, what is left out", "[tooling][import]") {
     CHECK(find("Lollipop")->mill.neckLength == 40.0);
     CHECK(find("Lollipop")->validate().empty());
 
-    CHECK(find("Shoulder mill")->type == ToolType::BullNoseEndMill);
+    // A face mill with a square shoulder, and one whose edge leans: the angle is from the axis,
+    // the file's shoulder is the cutter body.
+    CHECK(find("Shoulder mill")->type == ToolType::FaceMill);
     CHECK(find("Shoulder mill")->mill.cornerRadius == 0.8);
-    CHECK(hasNote(in, "'Shoulder mill': a face mill with a square shoulder"));
+    CHECK(find("Shoulder mill")->mill.taperAngle == 0.0);
+    CHECK(find("Shoulder mill")->validate().empty());
+    CHECK_FALSE(hasNote(in, "'Shoulder mill'"));
+    CHECK(find("Leaning face mill")->type == ToolType::FaceMill);
+    CHECK(find("Leaning face mill")->mill.diameter == 50.0);
+    CHECK_THAT(find("Leaning face mill")->mill.taperAngle, WithinRel(degToRad(45.0), 1e-12));
+    CHECK(find("Leaning face mill")->mill.fluteLength == 4.0);
+    CHECK(find("Leaning face mill")->mill.bodyLength == 20.0);
+    CHECK_THAT(faceMillWidestDiameter(find("Leaning face mill")->mill), WithinRel(58.0, 1e-12));
+    CHECK(find("Leaning face mill")->validate().empty());
+    CHECK_FALSE(hasNote(in, "'Leaning face mill'"));
+    // A widest diameter that is not what the angle and the height give is said.
+    CHECK(find("Odd face mill")->type == ToolType::FaceMill);
+    CHECK(hasNote(in, "'Odd face mill': the file's widest diameter (60"));
 
-    CHECK(find("Leaning face mill") == nullptr);
-    CHECK(hasNote(in, "'Leaning face mill': a face mill whose edge leans 45°"));
-    CHECK(find("Dovetail") == nullptr);
-    CHECK(hasNote(in, "'Dovetail': a 'dovetail mill' has no tool type here"));
-    CHECK(find("Probe") == nullptr);
-    CHECK(hasNote(in, "'Probe': the file gives a probe's ball"));
+    CHECK(find("Dovetail")->type == ToolType::Dovetail);
+    CHECK_THAT(find("Dovetail")->mill.taperAngle, WithinRel(degToRad(45.0), 1e-12));
+    CHECK_THAT(dovetailTopRadius(find("Dovetail")->mill), WithinAbs(2.0, 1e-9));
+    CHECK(find("Dovetail")->mill.neckDiameter == 0.0);
+    CHECK(find("Dovetail")->validate().empty());
+
+    // A probe comes with what the file gives, its ball and its stem, and is to be completed.
+    CHECK(find("Probe")->type == ToolType::Probe);
+    CHECK(find("Probe")->mill.diameter == 6.0);
+    CHECK(find("Probe")->mill.neckDiameter == 4.0);
+    CHECK(find("Probe")->mill.shankDiameter == 0.0);
+    CHECK(find("Probe")->mill.fluteLength == 0.0);
+    CHECK_FALSE(find("Probe")->validate().empty());
+    CHECK(hasNote(in, "'Probe': a probe: the file gives its stylus's ball and stem"));
+
+    CHECK(find("Unknown type") == nullptr);
+    CHECK(hasNote(in, "'Unknown type': a 'boring bar' has no tool type here"));
     CHECK(find("Odd unit") == nullptr);
     CHECK(hasNote(in, "'Odd unit': its unit 'furlongs'"));
 }
@@ -375,7 +406,7 @@ TEST_CASE("documents that are not an exported tool library are refused", "[tooli
 TEST_CASE("the notes in their parts: the kind, the names and the imported tool",
           "[tooling][import]") {
     const ImportedTools in = importFusionTools(library(R"(
-      {"type": "probe", "unit": "millimeters", "description": "Made-up probe",
+      {"type": "boring bar", "unit": "millimeters", "description": "Made-up boring bar",
        "geometry": {"DC": 6}},
       {"type": "thread mill", "unit": "millimeters", "description": "Made-up thread mill",
        "guid": "aaaaaaaa-0000-4000-8000-0000000000f1",
@@ -398,9 +429,9 @@ TEST_CASE("the notes in their parts: the kind, the names and the imported tool",
         return *it;
     };
     // Left out: no tool to go to.
-    const ImportNote probe = find("Made-up probe", "");
-    CHECK(probe.kind == ImportNote::Kind::LeftOut);
-    CHECK(probe.tool.isNil());
+    const ImportNote bar = find("Made-up boring bar", "");
+    CHECK(bar.kind == ImportNote::Kind::LeftOut);
+    CHECK(bar.tool.isNil());
     // Needs a value: the imported tool's id.
     const ImportNote pitch = find("Made-up thread mill", "");
     CHECK(pitch.kind == ImportNote::Kind::Needs);
@@ -415,7 +446,7 @@ TEST_CASE("the notes in their parts: the kind, the names and the imported tool",
     const ImportNote drills = find("", "");
     CHECK(drills.kind == ImportNote::Kind::Changed);
     CHECK(drills.about == ImportNote::About::File);
-    CHECK(probe.about == ImportNote::About::Tool);
+    CHECK(bar.about == ImportNote::About::Tool);
     CHECK(coolant.about == ImportNote::About::Preset);
     CHECK(drills.tool.isNil());
     CHECK(drills.text == in.notes.back());
@@ -424,7 +455,7 @@ TEST_CASE("the notes in their parts: the kind, the names and the imported tool",
 TEST_CASE("notes on a tool or a preset without a name say what they are about",
           "[tooling][import]") {
     const ImportedTools in = importFusionTools(library(R"(
-      {"type": "probe", "unit": "millimeters", "geometry": {"DC": 6}},
+      {"type": "boring bar", "unit": "millimeters", "geometry": {"DC": 6}},
       {"type": "flat end mill", "unit": "millimeters", "description": "Made-up end mill",
        "geometry": {"DC": 10, "LCF": 25, "OAL": 75, "SFDM": 10, "NOF": 3, "LB": 35},
        "start-values": {"presets": [{"tool-coolant": "fog"}]}})"),

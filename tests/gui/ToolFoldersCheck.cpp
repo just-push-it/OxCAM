@@ -46,7 +46,7 @@ const char* const kMills = R"({"data": [
    "start-values": {"presets": [
      {"name": "Aluminium", "v_c": 300, "n": 9549.2965855137202, "f_z": 0.05,
       "v_f": 1432.394487827058, "v_f_plunge": 400, "tool-coolant": "flood"}]}},
-  {"type": "dovetail mill", "unit": "millimeters", "description": "Made-up dovetail",
+  {"type": "boring bar", "unit": "millimeters", "description": "Made-up boring bar",
    "guid": "aaaaaaaa-0000-4000-8000-0000000000e2",
    "geometry": {"DC": 12, "LCF": 4, "OAL": 60, "SFDM": 8, "NOF": 4, "TA": 30}}
 ], "version": 1})";
@@ -134,7 +134,7 @@ int checkToolFolders(const QString& directory, const QStringList& files) {
     check.expect(!probe.foldersShown(),
                  QStringLiteral("no folder list while the library has no folder"));
 
-    // Two files: each file's tools in a folder of the file's name. The dovetail is left out.
+    // Two files: each file's tools in a folder of the file's name. The boring bar is left out.
     const QStringList paths{written(dir, QStringLiteral("Drills - Made up.json"), kDrills),
                             written(dir, QStringLiteral("End mills.json"), kMills)};
     ToolLibraryDialog::ImportSummary summary = dialog.importTools(paths);
@@ -144,7 +144,7 @@ int checkToolFolders(const QString& directory, const QStringList& files) {
                      .arg(summary.tools)
                      .arg(summary.present)
                      .arg(summary.failed.size()));
-    check.expect(summary.notes.filter(QStringLiteral("dovetail")).size() == 1,
+    check.expect(summary.notes.filter(QStringLiteral("boring bar")).size() == 1,
                  QStringLiteral("a note for the tool left out: [%1]")
                      .arg(summary.notes.join(QStringLiteral(" | "))));
     check.expect(probe.foldersShown(), QStringLiteral("the folder list shows"));

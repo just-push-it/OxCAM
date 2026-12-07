@@ -187,6 +187,45 @@ TEST_CASE("generate facing, pocket and contour on the block fixture", "[document
     }
 }
 
+TEST_CASE("a face mill with a lead angle is laid out by its theoretical corner",
+          "[document][generate]") {
+    // DL-0111: the corner where its bottom and its leaning edge meet is at its diameter, so
+    // every operation lays it out as a sharp-cornered end mill of that diameter.
+    using namespace fixtures::block_pocket;
+    tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::FaceMill, 1, 4.0);
+    REQUIRE(mill.mill.taperAngle > 0.0);
+    REQUIRE(mill.validate().empty());
+    tooling::Tool flat =
+        tooling::makeDefaultTool(tooling::ToolType::FlatEndMill, 1, mill.mill.diameter);
+    flat.mill.fluteLength = mill.mill.fluteLength;
+    flat.mill.overallLength = mill.mill.overallLength;
+    REQUIRE(flat.validate().empty());
+
+    const auto cutPoints = [](const tooling::Tool& tool, const char* type, bool face) {
+        Fixture f("block_pocket.step", tool);
+        const Uuid op =
+            face ? f.addOperation(type, {f.faceAtHeight(kHeight)}) : f.addOperation(type);
+        std::vector<Vec3> points;
+        for (const auto& m : f.generate(op).moves) {
+            if (m.feedClass == toolpath::FeedClass::Cut) {
+                points.push_back(m.end);
+            }
+        }
+        return points;
+    };
+    for (const auto& [type, face] :
+         {std::pair{"facing", false}, std::pair{"pocket2d", true}, std::pair{"contour2d", true}}) {
+        CAPTURE(type);
+        const std::vector<Vec3> a = cutPoints(mill, type, face);
+        const std::vector<Vec3> b = cutPoints(flat, type, face);
+        REQUIRE_FALSE(a.empty());
+        REQUIRE(a.size() == b.size());
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            CHECK((a[i] - b[i]).norm() < 1e-9);
+        }
+    }
+}
+
 TEST_CASE("generate drilling from recognized holes", "[document][generate]") {
     using namespace fixtures::hole_plate;
     Fixture f("hole_plate.step",

@@ -105,6 +105,96 @@ TEST_CASE("profile shapes match the analytic tool geometry", "[tooling][profile]
         CHECK_THAT(profileRadiusAt(p, 30.0), WithinAbs(4.0, 1e-9));
         CHECK(p.maxRadius == 3.0);
     }
+    SECTION("an end mill with a corner chamfer") {
+        Tool t = makeFlatEndMill(1, 10.0, 20.0, 60.0);
+        CHECK_THAT(profileRadiusAt(toolProfile(t), 0.0), WithinAbs(5.0, 1e-9));
+        t.mill.cornerChamfer = 1.0;
+        REQUIRE(t.validate().empty());
+        const ToolProfile p = toolProfile(t);
+        CHECK_THAT(profileRadiusAt(p, 0.0), WithinAbs(4.0, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 0.5), WithinAbs(4.5, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 1.0), WithinAbs(5.0, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 10.0), WithinAbs(5.0, 1e-9));
+        CHECK(p.maxRadius == 5.0);
+        t.mill.cornerChamfer = 5.0;
+        CHECK_FALSE(t.validate().empty());
+        t.mill.cornerChamfer = -0.1;
+        CHECK_FALSE(t.validate().empty());
+    }
+    SECTION("a face mill: square, leaning, with a corner radius") {
+        Tool t = makeDefaultTool(ToolType::FaceMill, 1, 10.0);
+        t.mill.diameter = 50.0;
+        t.mill.fluteLength = 4.0;
+        t.mill.bodyLength = 30.0;
+        t.mill.shankDiameter = 22.0;
+        t.mill.overallLength = 60.0;
+        t.mill.taperAngle = 0.0; // a square shoulder
+        REQUIRE(t.validate().empty());
+        ToolProfile p = toolProfile(t);
+        CHECK_THAT(profileRadiusAt(p, 2.0), WithinAbs(25.0, 1e-9));
+        CHECK(p.maxRadius == 25.0);
+
+        t.mill.taperAngle = degToRad(45.0);
+        REQUIRE(t.validate().empty());
+        CHECK_THAT(faceMillWidestDiameter(t.mill), WithinRel(58.0, 1e-12));
+        p = toolProfile(t);
+        CHECK_THAT(profileRadiusAt(p, 0.0), WithinAbs(25.0, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 2.0), WithinAbs(27.0, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 4.0), WithinAbs(29.0, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 20.0), WithinAbs(29.0, 1e-9)); // the body
+        CHECK_THAT(profileRadiusAt(p, 40.0), WithinAbs(11.0, 1e-9)); // the arbor
+        CHECK_THAT(p.maxRadius, WithinRel(29.0, 1e-12));
+        CHECK(p.cuttingLength == 4.0);
+
+        // The corner's arc is inside the sharp corner, and tangent to the edge: above it the
+        // outline is the edge's line.
+        t.mill.cornerRadius = 1.0;
+        REQUIRE(t.validate().empty());
+        p = toolProfile(t);
+        CHECK(profileRadiusAt(p, 0.1) < 25.1 - 1e-6);
+        CHECK(profileRadiusAt(p, 0.1) > 24.5);
+        CHECK_THAT(profileRadiusAt(p, 3.0), WithinAbs(28.0, 1e-6));
+
+        t.mill.taperAngle = degToRad(90.0);
+        CHECK_FALSE(t.validate().empty());
+        t.mill.taperAngle = degToRad(45.0);
+        t.mill.bodyLength = 2.0; // below the top of the edge
+        CHECK_FALSE(t.validate().empty());
+    }
+    SECTION("a dovetail cutter") {
+        Tool t = makeDefaultTool(ToolType::Dovetail, 1, 10.0);
+        REQUIRE(t.validate().empty());
+        t.mill.diameter = 12.0;
+        t.mill.fluteLength = 4.0;
+        t.mill.taperAngle = degToRad(45.0);
+        t.mill.neckDiameter = 0.0;
+        t.mill.neckLength = 0.0;
+        t.mill.shankDiameter = 8.0;
+        REQUIRE(t.validate().empty());
+        ToolProfile p = toolProfile(t);
+        CHECK_THAT(profileRadiusAt(p, 1.0), WithinAbs(5.0, 1e-9));
+        CHECK_THAT(dovetailTopRadius(t.mill), WithinAbs(2.0, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 10.0), WithinAbs(4.0, 1e-9)); // the shank
+        CHECK(p.maxRadius == 6.0);
+
+        // A corner radius: the diameter stays the widest, the top is wider by what the radius
+        // takes off the corner.
+        t.mill.cornerRadius = 0.5;
+        REQUIRE(t.validate().empty());
+        p = toolProfile(t);
+        CHECK_THAT(profileRadiusAt(p, 0.5), WithinAbs(6.0, 1e-4));
+        CHECK_THAT(dovetailTopRadius(t.mill), WithinAbs(2.0 + 0.5 * std::sqrt(2.0), 1e-9));
+
+        // Too tall for its angle: nothing is left at the top.
+        t.mill.fluteLength = 8.0;
+        CHECK_FALSE(t.validate().empty());
+        t.mill.fluteLength = 4.0;
+        t.mill.neckDiameter = 6.0; // wider than the cutter's top
+        t.mill.neckLength = 20.0;
+        CHECK_FALSE(t.validate().empty());
+        t.mill.taperAngle = 0.0;
+        CHECK_FALSE(t.validate().empty());
+    }
     SECTION("lollipop sphere") {
         const Tool t = makeDefaultTool(ToolType::Lollipop, 1, 10.0);
         const ToolProfile p = toolProfile(t);

@@ -78,6 +78,9 @@ constexpr FieldDef kMillFields[] = {
     {"neckDiameter", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Neck diameter"), false},
     {"neckLength", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Neck length"), false},
     {"triggerOffset", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Trigger offset"), false},
+    {"cornerChamfer", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Corner chamfer"), false},
+    {"taperAngle", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Lead angle"), true},
+    {"bodyLength", QT_TRANSLATE_NOOP("ocam::gui::ToolLibraryDialog", "Body height"), false},
 };
 
 constexpr FieldDef kInsertFields[] = {
@@ -110,6 +113,11 @@ std::set<QString> fieldsFor(ToolType t) {
     case ToolType::BullNoseEndMill:
         return {"cornerRadius", "neckDiameter", "neckLength"};
     case ToolType::FlatEndMill:
+        return {"cornerChamfer", "neckDiameter", "neckLength"};
+    case ToolType::FaceMill: // a lead angle of 0 is a square shoulder (DL-0111)
+        return {"cornerRadius", "taperAngle", "bodyLength"};
+    case ToolType::Dovetail:
+        return {"cornerRadius", "taperAngle", "neckDiameter", "neckLength"};
     case ToolType::BallEndMill:
         return {"neckDiameter", "neckLength"};
     case ToolType::Drill:
@@ -678,6 +686,20 @@ void ToolLibraryDialog::buildUi() {
         spin->setObjectName(QString::fromLatin1(f.id));
         geometry->addRow(tr(f.label), spin);
     }
+    lengths_["cornerChamfer"]->setSpecialValueText(tr("None"));
+    lengths_["cornerChamfer"]->setToolTip(
+        tr("A 45° chamfer at the end mill's corner, of this size along the bottom and up the "
+           "side. Toolpaths are laid out as for a sharp corner: the chamfer stays in the "
+           "corner between a floor and a wall"));
+    lengths_["bodyLength"]->setSpecialValueText(tr("Same as the edge"));
+    lengths_["bodyLength"]->setToolTip(
+        tr("The height of the cutter body from its bottom, at its widest diameter: what the "
+           "simulation and the collision checks take for it above the cutting edge"));
+    widest_ = new QLabel;
+    widest_->setObjectName(QStringLiteral("widestDiameter"));
+    widest_->setToolTip(tr("The diameter at the top of the cutting edge: the diameter, and what "
+                           "the lead angle adds over the edge's height on each side"));
+    geometry->addRow(tr("Widest diameter"), widest_);
     threadHand_ = new QComboBox;
     threadHand_->addItem(tr("Right hand"));
     threadHand_->addItem(tr("Left hand"));
@@ -1139,6 +1161,11 @@ void ToolLibraryDialog::loadEditor() {
     lengths_["neckDiameter"]->setValue(g.neckDiameter / f);
     lengths_["neckLength"]->setValue(g.neckLength / f);
     lengths_["triggerOffset"]->setValue(g.triggerOffset / f);
+    lengths_["cornerChamfer"]->setValue(g.cornerChamfer / f);
+    // A dovetail cutter is named by the angle between its bottom and its edge (DL-0111).
+    lengths_["taperAngle"]->setValue(t->type == ToolType::Dovetail ? 90.0 - radToDeg(g.taperAngle)
+                                                                   : radToDeg(g.taperAngle));
+    lengths_["bodyLength"]->setValue(g.bodyLength / f);
     flutes_->setValue(g.flutes);
     const tooling::TurningInsert& in = t->insert;
     {
@@ -1228,14 +1255,32 @@ void ToolLibraryDialog::updateFieldVisibility() {
         }
     };
     relabel("diameter", puller ? tr("Body diameter") : tr("Diameter"));
+    const bool faceMill = t->type == ToolType::FaceMill;
+    const bool dovetail = t->type == ToolType::Dovetail;
     relabel("fluteLength", puller ? tr("Grip (depth of its jaws)") : tr("Flute length"));
+    setRowVisible(widest_, faceMill);
+    if (faceMill) {
+        widest_->setText(formatLength(tooling::faceMillWidestDiameter(t->mill), t->unit));
+    }
+    relabel("taperAngle", dovetail ? tr("Dovetail angle") : tr("Lead angle"));
+    lengths_["taperAngle"]->setToolTip(
+        faceMill ? tr("How far the cutting edge leans out from a square shoulder: 45° for most "
+                      "face mills, 0° for a square shoulder. Toolpaths are laid out with the "
+                      "diameter, the corner at the bottom: above it a cutter with a lead angle "
+                      "is wider, and cuts into a wall beside it")
+                 : tr("The angle between the cutter's bottom and its cutting edge, which it is "
+                      "named by: 60° for a 60° dovetail cutter"));
     relabel("tipDiameter", puller ? tr("Largest bar") : tr("Tip diameter"));
     setRowVisible(flutes_, !turning && !probe && !puller);
     setRowVisible(threadHand_, t->type == ToolType::Tap);
     // A probe's sizes are its stylus's and its body's.
     const std::pair<const char*, QString> probeLabels[] = {
         {"diameter", probe ? tr("Stylus diameter") : tr("Diameter")},
-        {"fluteLength", probe ? tr("Stylus length") : tr("Flute length")},
+        {"fluteLength", probe      ? tr("Stylus length")
+                        : faceMill ? tr("Edge height")
+                        : dovetail ? tr("Cutting height")
+                        : puller   ? tr("Grip (depth of its jaws)")
+                                   : tr("Flute length")},
         {"neckDiameter", probe ? tr("Stem diameter") : tr("Neck diameter")},
         {"shankDiameter", probe ? tr("Body diameter") : tr("Shank diameter")},
     };
@@ -1360,6 +1405,10 @@ void ToolLibraryDialog::commitEditor() {
     g.neckDiameter = lengths_["neckDiameter"]->value() * f;
     g.neckLength = lengths_["neckLength"]->value() * f;
     g.triggerOffset = lengths_["triggerOffset"]->value() * f;
+    g.cornerChamfer = lengths_["cornerChamfer"]->value() * f;
+    g.taperAngle = degToRad(oldType == ToolType::Dovetail ? 90.0 - lengths_["taperAngle"]->value()
+                                                          : lengths_["taperAngle"]->value());
+    g.bodyLength = lengths_["bodyLength"]->value() * f;
     g.flutes = flutes_->value();
     tooling::TurningInsert& in = t->insert;
     in.shape = ss(insertShape_->currentData().toString());

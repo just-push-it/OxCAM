@@ -285,6 +285,7 @@ private:
     QLineEdit* comment_ = nullptr;
     QComboBox* holder_ = nullptr;
     QLabel* holderNote_ = nullptr;
+    QLabel* widest_ = nullptr; ///< A face mill's widest diameter, which follows from its edge.
     QComboBox* locking_ = nullptr;
     QDoubleSpinBox* stickout_ = nullptr;
     QDoubleSpinBox* gauge_ = nullptr;

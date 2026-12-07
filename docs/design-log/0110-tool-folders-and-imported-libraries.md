@@ -109,8 +109,8 @@ or `inches`, which every length, feed and speed of the entry is in) and a `descr
 | `slot mill` | slot cutter |
 | `lollipop mill` | lollipop |
 | `counter sink` | chamfer mill with its point angle and tip diameter (note): the same cone |
-| `face mill` with `TA` 0 | bull nose or flat end mill (note): the same cylinder |
-| `face mill` with a leaning edge (`TA` > 0), `dovetail mill`, `probe`, any other | left out (note) |
+| `face mill`, `dovetail mill`, `probe` | face mill, dovetail cutter, probe ([DL-0111](0111-face-mills-dovetail-cutters-corner-chamfer.md)) |
+| any other | left out (note) |
 
 **Speeds and feeds.** OxCAM keeps a preset's cutting speed and feed per tooth and shows the
 spindle speed (`vc / (π D)`) and the feed rate (`fz × flutes × n`) beside them. The file gives
@@ -171,7 +171,7 @@ None: there is no method here to deviate from.
   and feed rate OxCAM shows are the file's;
 - inch tools convert lengths, ft/min and in/min; a value the file does not give stays 0;
 - a drill's feed per revolution and plunge feed give the stated feed rate;
-- each type maps as in the table, the types without a counterpart are left out with a note;
+- each type maps as in the table, a type without a counterpart is left out with a note;
 - values that disagree in the file produce notes;
 - holders are shared by id and outline; an unreadable outline imports the tool without it;
 - importing twice adds nothing twice, and an imported library round-trips through the
@@ -195,7 +195,7 @@ and the result saved and read back.
 
 - Only the tool types and value names found in the files read are imported. Turning tools,
   left-hand taps and other types are left out with a note until a file that has them is read.
-- Face mills with a leaning edge, dovetail cutters and probes are left out: OxCAM has no such
-  tool type (a probe's stylus is not in the file).
+- A probe comes with its stylus's ball and stem only: its lengths are not in the file
+  (DL-0111).
 - A tool the library already has is not updated from a newer export of it.
 - Folders are not shown in the tool pickers of operations, and holders have no folders.

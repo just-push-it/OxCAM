@@ -1097,6 +1097,18 @@ add_test(NAME gui.solid_boring_bar
             ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
             --new-tool solid_boring_bar)
 set_tests_properties(gui.solid_boring_bar PROPERTIES LABELS gui TIMEOUT 60)
+# A new face mill and a new dovetail cutter in the editor, with their previews (DL-0111).
+add_test(NAME gui.tool_face_mill
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-new_tools
+            --quiet-windows --screenshot-tools ${PROJECT_BINARY_DIR}/tool_face_mill.png
+            ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
+            --new-tool face_mill)
+add_test(NAME gui.tool_dovetail
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-new_tools
+            --quiet-windows --screenshot-tools ${PROJECT_BINARY_DIR}/tool_dovetail.png
+            ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
+            --new-tool dovetail_cutter)
+set_tests_properties(gui.tool_face_mill gui.tool_dovetail PROPERTIES LABELS gui TIMEOUT 60)
 # The holder editor driven through its widgets: what the checks do is in HolderEditorCheck.cpp.
 add_test(NAME gui.holder_editor
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings

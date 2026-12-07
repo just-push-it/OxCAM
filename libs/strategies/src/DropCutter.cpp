@@ -64,6 +64,12 @@ Cutter::Cutter(const tooling::Tool& tool) {
     case ToolType::BullNoseEndMill:
         *this = torus(r, g.cornerRadius);
         break;
+    case ToolType::FaceMill:
+        // With a lead angle it is laid out by its theoretical corner (DL-0111): where the
+        // bottom and the leaning edge meet when extended, which is at its diameter. A sharp
+        // cylinder of that diameter; above the bottom the real cutter is wider than it.
+        *this = torus(r, g.taperAngle > 0.0 ? 0.0 : g.cornerRadius);
+        break;
     case ToolType::Chamfer:
     case ToolType::Engraver:
         *this = cone(r, g.tipDiameter / 2.0, g.tipAngle / 2.0);

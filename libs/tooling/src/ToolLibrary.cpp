@@ -139,6 +139,16 @@ struct Writer {
             if (g.leftHand) {
                 geometry["left_hand"] = true;
             }
+            // Left out at 0, as files from before these values (DL-0111) have them.
+            if (g.cornerChamfer != 0.0) {
+                geometry["corner_chamfer"] = len(g.cornerChamfer);
+            }
+            if (g.taperAngle != 0.0) {
+                geometry["taper_angle_deg"] = radToDeg(g.taperAngle);
+            }
+            if (g.bodyLength != 0.0) {
+                geometry["body_length"] = len(g.bodyLength);
+            }
             if (t.type == ToolType::Probe) {
                 geometry["trigger_offset"] = len(g.triggerOffset);
             }
@@ -266,6 +276,9 @@ struct Reader {
             m.neckDiameter = len(g, "neck_diameter");
             m.neckLength = len(g, "neck_length");
             m.triggerOffset = len(g, "trigger_offset");
+            m.cornerChamfer = len(g, "corner_chamfer");
+            m.taperAngle = degToRad(g.value("taper_angle_deg", 0.0));
+            m.bodyLength = len(g, "body_length");
             if (const auto fp = g.find("form_profile"); fp != g.end()) {
                 for (const Json& p : *fp) {
                     m.formProfile.emplace_back(toMm(p.at(0).get<double>(), unit),

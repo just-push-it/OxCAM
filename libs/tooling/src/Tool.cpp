@@ -22,10 +22,11 @@ struct TypeInfo {
     std::string_view display;
 };
 
-constexpr std::array<TypeInfo, 21> kTypes{{
+constexpr std::array<TypeInfo, 23> kTypes{{
     {ToolType::FlatEndMill, "flat_end_mill", "Flat end mill"},
     {ToolType::BallEndMill, "ball_end_mill", "Ball end mill"},
     {ToolType::BullNoseEndMill, "bull_nose_end_mill", "Bull-nose end mill"},
+    {ToolType::FaceMill, "face_mill", "Face mill"},
     {ToolType::Chamfer, "chamfer_mill", "Chamfer mill"},
     {ToolType::Engraver, "engraver", "Engraver"},
     {ToolType::Drill, "drill", "Drill"},
@@ -36,6 +37,7 @@ constexpr std::array<TypeInfo, 21> kTypes{{
     {ToolType::Tap, "tap", "Tap"},
     {ToolType::ThreadMill, "thread_mill", "Thread mill"},
     {ToolType::SlotCutter, "slot_cutter", "Slot cutter"},
+    {ToolType::Dovetail, "dovetail_cutter", "Dovetail cutter"},
     {ToolType::Lollipop, "lollipop", "Lollipop cutter"},
     {ToolType::Form, "form", "Form tool"},
     {ToolType::Probe, "probe", "Probe"},
@@ -296,7 +298,49 @@ std::vector<std::string> Tool::validate() const {
                 "point angle must be greater than 0 and less than 180 degrees");
     }
 
+    constexpr double kSteepest = 89.0 * kPi / 180.0; // an edge angle from the axis
     switch (type) {
+    case ToolType::FlatEndMill:
+        require(g.cornerChamfer >= 0.0 && g.cornerChamfer < r,
+                "corner chamfer must not be negative and must be smaller than the radius");
+        require(g.fluteLength >= g.cornerChamfer, "flute length must cover the corner chamfer");
+        break;
+    case ToolType::FaceMill: {
+        const bool angle = g.taperAngle >= 0.0 && g.taperAngle <= kSteepest;
+        const bool corner = g.cornerRadius >= 0.0 && g.cornerRadius < r;
+        require(angle, "lead angle must be from 0 to 89 degrees");
+        require(corner, "corner radius must not be negative and must be smaller than the radius");
+        if (angle && corner) {
+            const double turn = kPi / 2.0 - g.taperAngle;
+            require(g.fluteLength >=
+                        g.cornerRadius * std::tan(turn / 2.0) * std::cos(g.taperAngle) - 1e-9,
+                    "edge height must cover the corner radius");
+        }
+        require(g.bodyLength == 0.0 ||
+                    (g.bodyLength >= g.fluteLength && g.bodyLength <= g.overallLength),
+                "body height must reach the top of the edge and not exceed the overall length");
+        break;
+    }
+    case ToolType::Dovetail: {
+        const bool angle = g.taperAngle > 0.0 && g.taperAngle <= kSteepest;
+        const bool corner = g.cornerRadius >= 0.0 && g.cornerRadius < r;
+        require(angle, "dovetail angle must be at least 1 and less than 90 degrees");
+        require(corner, "corner radius must not be negative and must be smaller than the radius");
+        if (angle && corner) {
+            const bool covers =
+                g.fluteLength >= g.cornerRadius * (1.0 + std::sin(g.taperAngle)) - 1e-9;
+            require(covers, "cutting height must cover the corner radius");
+            if (covers) {
+                require(
+                    dovetailTopRadius(g) > 0.0,
+                    "the dovetail angle and cutting height leave nothing of the cutter at its top");
+                require(g.neckDiameter <= 0.0 ||
+                            g.neckDiameter / 2.0 <= dovetailTopRadius(g) + 1e-9,
+                        "neck diameter must not exceed the cutter's diameter at its top");
+            }
+        }
+        break;
+    }
     case ToolType::BallEndMill:
         require(g.fluteLength >= r, "flute length of a ball end mill must reach the full diameter");
         break;
@@ -574,6 +618,22 @@ Tool makeDefaultTool(ToolType type, int number, double d) {
         t = makeDrill(number, d, degToRad(118.0), d, oal);
         t.mill.tipDiameter = d / 2.5;
         t.mill.tipLength = d / 2.0;
+        break;
+    case ToolType::FaceMill:
+        // An arbor-mounted cutter five times the size: a 45 degree edge, as most face mills have.
+        t = makeFlatEndMill(number, 5.0 * d, d / 2.0, std::max(oal, 5.0 * d));
+        t.mill.taperAngle = degToRad(45.0);
+        t.mill.bodyLength = 4.0 * d;
+        t.mill.shankDiameter = 2.0 * d;
+        t.mill.flutes = 5;
+        break;
+    case ToolType::Dovetail:
+        // 60 degrees between its bottom and its edge: 30 from the axis.
+        t = makeFlatEndMill(number, 2.0 * d, d / 2.0, oal);
+        t.mill.taperAngle = degToRad(30.0);
+        t.mill.neckDiameter = d;
+        t.mill.neckLength = 2.0 * d;
+        t.mill.shankDiameter = d;
         break;
     case ToolType::SlotCutter:
         t = makeFlatEndMill(number, 3.0 * d, d / 3.0, oal);
