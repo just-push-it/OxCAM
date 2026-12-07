@@ -147,19 +147,28 @@ Uuid intern(Holder h, std::vector<Holder>& holders) {
 }
 
 struct Reader {
+    using Kind = ImportNote::Kind;
     std::vector<std::string>& notes;
+    std::vector<ImportNote>& details;
     int feedPerRevDrills = 0; ///< Drill presets whose feed the file gives per revolution.
     int plungeFeedDrills = 0; ///< Drill presets whose feed the file gives as a plunge feed.
 
+    void add(Kind kind, const std::string& name, const std::string& preset, std::string text) {
+        notes.push_back(preset.empty() ? fmt::format("'{}': {}", name, text)
+                                       : fmt::format("'{}' preset '{}': {}", name, preset, text));
+        details.push_back({kind, name, preset, std::move(text), Uuid{}});
+    }
     template <typename... Args>
-    void note(const std::string& name, fmt::format_string<Args...> format, Args&&... args) {
-        notes.push_back(
-            fmt::format("'{}': {}", name, fmt::format(format, std::forward<Args>(args)...)));
+    void note(Kind kind, const std::string& name, fmt::format_string<Args...> format,
+              Args&&... args) {
+        add(kind, name, {}, fmt::format(format, std::forward<Args>(args)...));
     }
 
     CuttingPreset preset(const Json& j, const Tool& tool) {
         const LengthUnit unit = tool.unit;
-        const std::string label = fmt::format("{}' preset '{}", tool.name, text(j, "name"));
+        const auto note = [&](std::string said) {
+            add(Kind::Changed, tool.name, text(j, "name"), std::move(said));
+        };
         const double diameter = tool.mill.diameter;
         const int flutes = tool.mill.flutes;
         CuttingPreset p;
@@ -175,10 +184,10 @@ struct Reader {
                 *vc * (unit == LengthUnit::Inch ? kMmPerFoot : 1000.0) / kSecondsPerMinute;
             const double shown = p.spindleSpeed(diameter) * kSecondsPerMinute;
             if (n && std::abs(shown - *n) > kRateTolerance * std::max(1.0, *n)) {
-                note(label,
-                     "the file's spindle speed ({:g} rpm) is not the one its cutting speed "
-                     "gives ({:g} rpm): the cutting speed was imported",
-                     *n, shown);
+                note(fmt::format(
+                    "the file's spindle speed ({:g} rpm) is not the one its cutting speed "
+                    "gives ({:g} rpm): the cutting speed was imported",
+                    *n, shown));
             }
         } else if (n) {
             p.surfaceSpeed = *n * kPi * diameter / kSecondsPerMinute; // the same speed, as vc
@@ -196,10 +205,10 @@ struct Reader {
             const auto vf = perMinute("v_f");
             const double shown = p.feedRate(diameter, flutes) * kSecondsPerMinute;
             if (vf && std::abs(shown - *vf) > kRateTolerance * std::max(1.0, *vf)) {
-                note(label,
-                     "the file's feed rate ({:g} mm/min) is not the one its feed per tooth "
-                     "gives ({:g} mm/min): the feed per tooth was imported",
-                     *vf, shown);
+                note(fmt::format(
+                    "the file's feed rate ({:g} mm/min) is not the one its feed per tooth "
+                    "gives ({:g} mm/min): the feed per tooth was imported",
+                    *vf, shown));
             }
         } else if (const auto vf = perMinute("v_f"); vf && teethPerMinute > 0.0) {
             p.feedPerTooth = *vf / teethPerMinute;
@@ -229,10 +238,10 @@ struct Reader {
         p.leadFeed = feed("v_f_leadIn");
         if (const auto out = number(j, "v_f_leadOut");
             out && std::abs(feedPerMinToMmPerSec(*out, unit) - p.leadFeed) > kSame) {
-            note(label,
-                 "its lead-out feed ({:g}) is not its lead-in feed ({:g}); leads have one "
-                 "feed here: the lead-in feed was imported",
-                 *out, number(j, "v_f_leadIn").value_or(0.0));
+            note(fmt::format(
+                "its lead-out feed ({:g}) is not its lead-in feed ({:g}); leads have one "
+                "feed here: the lead-in feed was imported",
+                *out, number(j, "v_f_leadIn").value_or(0.0)));
         }
 
         const std::string coolant = text(j, "tool-coolant");
@@ -243,7 +252,7 @@ struct Reader {
         } else if (coolant == "tool") {
             p.coolant = Coolant::ThroughTool;
         } else if (!coolant.empty()) {
-            note(label, "its coolant '{}' is not one this import knows: set to off", coolant);
+            note(fmt::format("its coolant '{}' is not one this import knows: set to off", coolant));
         }
         return p;
     }
@@ -267,7 +276,7 @@ struct Reader {
         }
         const Json* geometry = object(j, "geometry");
         if (!geometry) {
-            note(t.name, "the file gives it no geometry: left out");
+            note(Kind::LeftOut, t.name, "the file gives it no geometry: left out");
             return std::nullopt;
         }
         const Json& g = *geometry;
@@ -294,18 +303,19 @@ struct Reader {
             t.type = cornerRadius > 0.0 ? ToolType::BullNoseEndMill : ToolType::FlatEndMill;
             m.cornerRadius = cornerRadius;
             if (cornerRadius <= 0.0) {
-                note(t.name, "a bull nose end mill with no corner radius: imported as a flat "
-                             "end mill");
+                note(Kind::Changed, t.name,
+                     "a bull nose end mill with no corner radius: imported as a flat "
+                     "end mill");
             }
         } else if (type == "face mill") {
             if (taper > 0.0) {
-                note(t.name, "a face mill whose edge leans {:g}° has no tool type here: left out",
-                     taper);
+                note(Kind::LeftOut, t.name,
+                     "a face mill whose edge leans {:g}° has no tool type here: left out", taper);
                 return std::nullopt;
             }
             t.type = cornerRadius > 0.0 ? ToolType::BullNoseEndMill : ToolType::FlatEndMill;
             m.cornerRadius = cornerRadius;
-            note(t.name, "a face mill with a square shoulder: imported as a {}",
+            note(Kind::Changed, t.name, "a face mill with a square shoulder: imported as a {}",
                  cornerRadius > 0.0 ? "bull nose end mill" : "flat end mill");
         } else if (type == "drill") {
             t.type = ToolType::Drill;
@@ -314,7 +324,7 @@ struct Reader {
             t.type = ToolType::Chamfer;
             m.tipAngle = degToRad(point);
             m.tipDiameter = length("tip-diameter");
-            note(t.name, "a countersink: imported as a chamfer mill of its angle");
+            note(Kind::Changed, t.name, "a countersink: imported as a chamfer mill of its angle");
         } else if (type == "chamfer mill") {
             t.type = ToolType::Chamfer;
             m.tipAngle = degToRad(2.0 * taper);
@@ -327,7 +337,7 @@ struct Reader {
             m.threadPitch = length("TP");
             if (m.threadPitch <= 0.0 && (number(g, "TPN") || number(g, "TPX"))) {
                 pitchAsked = true;
-                note(t.name,
+                note(Kind::Needs, t.name,
                      "the file gives the pitches it can cut ({} to {}), not one pitch: set its "
                      "thread pitch",
                      lengthText(length("TPN"), unit), lengthText(length("TPX"), unit));
@@ -337,11 +347,12 @@ struct Reader {
         } else if (type == "lollipop mill") {
             t.type = ToolType::Lollipop;
         } else if (type == "probe") {
-            note(t.name, "the file gives a probe's ball but not its stylus: left out, make it "
-                         "here");
+            note(Kind::LeftOut, t.name,
+                 "the file gives a probe's ball but not its stylus: left out, make it "
+                 "here");
             return std::nullopt;
         } else {
-            note(t.name, "a '{}' has no tool type here: left out", type);
+            note(Kind::LeftOut, t.name, "a '{}' has no tool type here: left out", type);
             return std::nullopt;
         }
 
@@ -383,7 +394,7 @@ struct Reader {
         }
         for (const std::string& issue : t.validate()) {
             if (!pitchAsked || issue.find("thread pitch") == std::string::npos) {
-                note(t.name, "{}", issue);
+                note(Kind::Needs, t.name, "{}", issue);
             }
         }
         return t;
@@ -401,7 +412,7 @@ ImportedTools importFusionTools(const Json& doc, std::string_view sourceName) {
                                 sourceName));
     }
     ImportedTools out;
-    Reader reader{out.notes};
+    Reader reader{out.notes, out.details};
     std::set<Uuid> ids;
     try {
         for (const Json& entry : *data) {
@@ -411,7 +422,8 @@ ImportedTools importFusionTools(const Json& doc, std::string_view sourceName) {
             const std::string name = text(entry, "description");
             const auto unit = unitOf(entry);
             if (!unit) {
-                reader.note(name, "its unit '{}' is not millimeters or inches: left out",
+                reader.note(ImportNote::Kind::LeftOut, name,
+                            "its unit '{}' is not millimeters or inches: left out",
                             text(entry, "unit"));
                 continue;
             }
@@ -419,10 +431,12 @@ ImportedTools importFusionTools(const Json& doc, std::string_view sourceName) {
                 if (auto holder = holderFrom(entry)) {
                     intern(std::move(*holder), out.holders);
                 } else {
-                    reader.note(name, "the holder's outline could not be read: left out");
+                    reader.note(ImportNote::Kind::LeftOut, name,
+                                "the holder's outline could not be read: left out");
                 }
                 continue;
             }
+            const std::size_t firstNote = out.details.size();
             std::optional<Tool> tool = reader.tool(entry, *unit);
             if (!tool) {
                 continue;
@@ -435,9 +449,13 @@ ImportedTools importFusionTools(const Json& doc, std::string_view sourceName) {
                 if (auto holder = holderFrom(*in)) {
                     tool->holderId = intern(std::move(*holder), out.holders);
                 } else {
-                    reader.note(name, "its holder's outline could not be read: imported without "
-                                      "a holder");
+                    reader.note(ImportNote::Kind::Changed, name,
+                                "its holder's outline could not be read: imported without "
+                                "a holder");
                 }
+            }
+            for (std::size_t i = firstNote; i < out.details.size(); ++i) {
+                out.details[i].tool = tool->id; // the notes of this tool, with the id it keeps
             }
             out.tools.push_back(std::move(*tool));
         }
@@ -449,12 +467,14 @@ ImportedTools importFusionTools(const Json& doc, std::string_view sourceName) {
             "{} drill preset(s) give the feed per revolution: imported as that feed per tooth "
             "(divided by the flutes), the same feed rate",
             reader.feedPerRevDrills));
+        out.details.push_back({ImportNote::Kind::Changed, {}, {}, out.notes.back(), Uuid{}});
     }
     if (reader.plungeFeedDrills > 0) {
         out.notes.push_back(fmt::format(
             "{} drill preset(s) give the feed as a plunge feed rate: imported as the feed per "
             "tooth that gives that feed rate",
             reader.plungeFeedDrills));
+        out.details.push_back({ImportNote::Kind::Changed, {}, {}, out.notes.back(), Uuid{}});
     }
     return out;
 }

@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <ocam/tooling/FusionImport.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
 
 #include <QDialog>
@@ -121,12 +122,23 @@ public:
         int present = 0;    ///< Tools the library had already: left as they are.
         QStringList notes;  ///< What was left out or changed, "<file>: <note>".
         QStringList failed; ///< The files that could not be read, with the reason.
+        int files = 0;      ///< The files asked for.
+        /// One of `notes` in its parts.
+        struct Detail {
+            QString file; ///< The file's name without its extension.
+            tooling::ImportNote note;
+        };
+        std::vector<Detail> details; ///< The notes in the order of `notes`.
     };
     /// LibraryFile mode: adds the tools of tool libraries exported from Autodesk Fusion as JSON
     /// (tooling::importFusionTools), each file's in a folder of the file's name.
     ImportSummary importTools(const QStringList& paths);
-    /// LibraryFile mode: importTools(), then a message that says what happened.
+    /// LibraryFile mode: importTools(), then the import report (ImportReportDialog), which stays
+    /// open beside this window until it is closed or the next import.
     void importAndReport(const QStringList& paths);
+    /// Shows the tool with this id: its folder, its row (also when the filters hide it) and its
+    /// editor. False when the library has no such tool.
+    bool showTool(const Uuid& id);
     /// LibraryFile mode: the folder whose tools the list shows; empty for all tools.
     QString currentFolder() const;
     void setCurrentFolder(const QString& path);
@@ -300,7 +312,8 @@ private:
     QPushButton* importButton_ = nullptr;
     QDialogButtonBox* buttonBox_ = nullptr;
     bool embedded_ = false;
-    bool foldersHosted_ = false; ///< The window this is part of shows the folders.
+    bool foldersHosted_ = false;     ///< The window this is part of shows the folders.
+    QPointer<QDialog> importReport_; ///< The last import's report, while it is open.
     FoldSection* presetsBox_ = nullptr;
     QTabWidget* lists_ = nullptr;
     QStackedWidget* editors_ = nullptr;

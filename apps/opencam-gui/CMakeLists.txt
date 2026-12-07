@@ -24,6 +24,8 @@ add_library(oxcam_gui_lib STATIC
     FoldSection.hpp
     HolderImportDialog.cpp
     HolderImportDialog.hpp
+    ImportReportDialog.cpp
+    ImportReportDialog.hpp
     LatheFittingsDialog.cpp
     LatheFittingsDialog.hpp
     MachineLibrary.cpp
