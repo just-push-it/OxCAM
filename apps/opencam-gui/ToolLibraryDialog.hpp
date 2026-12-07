@@ -11,7 +11,7 @@
 // edited together. A tool's cutting presets are edited in their own window (CuttingPresetDialog). A
 // library file's name is edited at the top; closing with unsaved changes asks first. A library
 // file's tools are organized in folders, shown beside the list (a click shows a folder's tools),
-// and may have no tool number, or share one: they get theirs in the project (DL-0110). Import...
+// and may have no tool number, or share one: they get theirs in the project (DL-0110). Import
 // adds the tools of tool libraries exported from Autodesk Fusion as JSON, each file's in a folder.
 
 #pragma once
@@ -20,6 +20,7 @@
 
 #include <QDialog>
 #include <QMap>
+#include <QPointer>
 #include <QStringList>
 #include <filesystem>
 #include <functional>
@@ -28,12 +29,12 @@
 #include <utility>
 #include <vector>
 
+class QBoxLayout;
 class QCheckBox;
 class QComboBox;
 class QDialogButtonBox;
 class QDoubleSpinBox;
 class QFormLayout;
-class QGroupBox;
 class QKeyEvent;
 class QLabel;
 class QLineEdit;
@@ -48,6 +49,7 @@ class QTreeWidget;
 
 namespace ocam::gui {
 
+class FoldSection;
 class LengthSpinBox;
 class ToolProfileView;
 
@@ -63,6 +65,7 @@ public:
     enum class Mode { LibraryFile, ProjectTools };
 
     ToolLibraryDialog(tooling::ToolLibrary library, Mode mode, QWidget* parent = nullptr);
+    ~ToolLibraryDialog() override;
 
     const tooling::ToolLibrary& library() const noexcept { return lib_; }
 
@@ -79,8 +82,12 @@ public:
     std::pair<std::vector<tooling::Tool>, std::vector<tooling::Holder>> selectedTools() const;
 
     /// Shows the editor as a part of another window (the tool libraries window): no window
-    /// frame, no Open... or OK/Cancel/Close buttons, and Escape goes to the window.
-    void setEmbedded();
+    /// frame, no Open, Import or OK/Cancel/Close buttons, and Escape goes to the window. With
+    /// `footer`, the window's row of buttons, the line that says how the library stands goes at
+    /// the start of that row. With `foldersHosted` the window shows the library's folders itself
+    /// (under the library, in its list): the folder list beside the tools stays hidden, and
+    /// foldersChanged() and currentFolderChanged() say when the window's copy is out of date.
+    void setEmbedded(QBoxLayout* footer = nullptr, bool foldersHosted = false);
     /// Takes a library name being typed, then, for a library file with unsaved changes, asks to
     /// save them (Save, Discard or Cancel). False when cancelled.
     bool finishEditing();
@@ -118,6 +125,8 @@ public:
     /// LibraryFile mode: adds the tools of tool libraries exported from Autodesk Fusion as JSON
     /// (tooling::importFusionTools), each file's in a folder of the file's name.
     ImportSummary importTools(const QStringList& paths);
+    /// LibraryFile mode: importTools(), then a message that says what happened.
+    void importAndReport(const QStringList& paths);
     /// LibraryFile mode: the folder whose tools the list shows; empty for all tools.
     QString currentFolder() const;
     void setCurrentFolder(const QString& path);
@@ -125,6 +134,15 @@ public:
     void addFolder(const QString& path);
     /// LibraryFile mode: moves the selected tools into the folder `path`; empty for no folder.
     void moveSelectedTo(const QString& path);
+    /// LibraryFile mode: fills `menu` with what is done to the folder shown and with the selected
+    /// tools' move into a folder.
+    void fillFolderMenu(QMenu* menu);
+
+signals:
+    /// LibraryFile mode: the library's folders, or the count of tools in one, changed.
+    void foldersChanged();
+    /// LibraryFile mode: another folder's tools are shown.
+    void currentFolderChanged();
 
 public slots:
     /// LibraryFile mode: asks to save unsaved changes first (Save, Discard or Cancel).
@@ -134,9 +152,26 @@ protected:
     /// Enter only commits the field it is pressed in: it presses no button (Qt would press the
     /// first one, Duplicate, or OK).
     void keyPressEvent(QKeyEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
+    /// A section of an editor and the form of labelled fields in it.
+    struct FormSection {
+        FoldSection* section = nullptr;
+        QFormLayout* form = nullptr;
+    };
+
     void buildUi();
+    /// Shows or hides the row of `field` in the tool editor.
+    void setRowVisible(QWidget* field, bool on);
+    /// The label of `field`'s row in the tool editor.
+    QLabel* rowLabel(QWidget* field) const;
+    /// Lines up the fields of `parts` in one column; with `hideEmpty`, a section none of whose
+    /// rows shows is hidden.
+    static void tidySections(const std::vector<FormSection>& parts, bool hideEmpty);
+    /// Makes Tab go through `parts` from top to bottom.
+    static void chainTabOrder(const std::vector<FormSection>& parts);
     void rebuildTable();
     /// Orders `rows_` by the sort column (tool number by default), then number, then name.
     void sortRows();
@@ -174,7 +209,6 @@ private:
     /// Fills the folder list from the library, keeping the folder shown; hidden while the library
     /// has no folder.
     void rebuildFolders();
-    void fillFolderMenu(QMenu* menu);
     void newFolder();
     void renameFolder();
     void deleteFolder();
@@ -186,8 +220,8 @@ private:
     QWidget* buildHolderList();
     QWidget* buildHolderEditor();
     void showHolders(bool on);
-    QWidget* buildIsoHolderBox();
-    QWidget* buildStickHolderBox();
+    void buildIsoHolderBox();
+    void buildStickHolderBox(QFormLayout* form);
     void commitStickHolder();
     void loadIsoHolder(const tooling::TurningHolderCode& code);
     void commitIsoHolder();
@@ -221,8 +255,11 @@ private:
     AddToProjectHandler addToProject_;
 
     QTableWidget* table_ = nullptr;
-    QTreeWidget* folders_ = nullptr; ///< LibraryFile mode: the library's folders.
-    QFormLayout* form_ = nullptr;
+    QTreeWidget* folders_ = nullptr;     ///< LibraryFile mode: the library's folders.
+    QWidget* toolEditor_ = nullptr;      ///< The selected tool's fields.
+    std::vector<FormSection> toolForms_; ///< Its sections, top to bottom.
+    FoldSection* holderSection_ = nullptr;
+    QLabel* modified_ = nullptr; ///< LibraryFile mode: says the library has unsaved changes.
     QSpinBox* number_ = nullptr;
     QLineEdit* name_ = nullptr;
     QComboBox* type_ = nullptr;
@@ -256,12 +293,15 @@ private:
     QListWidget* presets_ = nullptr;
     QPushButton* editPresets_ = nullptr;
     ToolProfileView* preview_ = nullptr;
-    QLabel* issues_ = nullptr;
+    QPointer<QLabel> issues_;
+    bool statusHosted_ = false; ///< `issues_` is in the footer of the window this is part of.
     QPushButton* copyToProject_ = nullptr;
     QPushButton* openButton_ = nullptr;
+    QPushButton* importButton_ = nullptr;
     QDialogButtonBox* buttonBox_ = nullptr;
     bool embedded_ = false;
-    QGroupBox* presetsBox_ = nullptr;
+    bool foldersHosted_ = false; ///< The window this is part of shows the folders.
+    FoldSection* presetsBox_ = nullptr;
     QTabWidget* lists_ = nullptr;
     QStackedWidget* editors_ = nullptr;
 
@@ -278,10 +318,11 @@ private:
     QTableWidget* holderPoints_ = nullptr;
     QLabel* holderInfo_ = nullptr;
     QFormLayout* holderForm_ = nullptr;
-    QGroupBox* holderOutline_ = nullptr;
+    std::vector<FormSection> holderForms_; ///< The holder editor's sections with a form.
+    FoldSection* holderOutline_ = nullptr;
     // ISO turning holders: the designation, letter by letter.
-    QGroupBox* isoBox_ = nullptr;
-    QGroupBox* stickBox_ = nullptr;
+    FoldSection* isoBox_ = nullptr;
+    FoldSection* stickBox_ = nullptr;
     QComboBox* stickType_ = nullptr;
     QDoubleSpinBox* stickWidth_ = nullptr;
     QDoubleSpinBox* stickF_ = nullptr;

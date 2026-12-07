@@ -42,7 +42,7 @@ class QToolButton;
 namespace ocam::gui {
 
 class InFlightSimulations;
-class SimulationSection;
+class FoldSection;
 struct StockSourceContext;
 
 namespace test {
@@ -389,8 +389,8 @@ private:
     QLabel* legend_ = nullptr;
     QLabel* stats_ = nullptr;
     QListWidget* collisions_ = nullptr;
-    SimulationSection* collisionsSection_ = nullptr;
-    SimulationSection* machineSection_ = nullptr;
+    FoldSection* collisionsSection_ = nullptr;
+    FoldSection* machineSection_ = nullptr;
     QTimer* playTimer_ = nullptr;
     QTimer* progressTimer_ = nullptr;
     std::optional<Uuid> lastSetup_;

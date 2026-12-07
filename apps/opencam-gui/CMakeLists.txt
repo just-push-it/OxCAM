@@ -20,6 +20,8 @@ add_library(oxcam_gui_lib STATIC
     Commands.hpp
     CuttingPresetDialog.cpp
     CuttingPresetDialog.hpp
+    FoldSection.cpp
+    FoldSection.hpp
     HolderImportDialog.cpp
     HolderImportDialog.hpp
     LatheFittingsDialog.cpp

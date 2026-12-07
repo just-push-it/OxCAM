@@ -4,6 +4,7 @@
 #include "ToolLibraryDialog.hpp"
 
 #include "CuttingPresetDialog.hpp"
+#include "FoldSection.hpp"
 #include "HolderImportDialog.hpp"
 #include "ToolProfileView.hpp"
 #include "Translations.hpp"
@@ -23,7 +24,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -39,6 +39,7 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QToolButton>
@@ -183,6 +184,13 @@ QString typeId(ToolType type) {
     return QString::fromUtf8(id.data(), static_cast<qsizetype>(id.size()));
 }
 
+// The width an editor in a scroll area needs for its fields to show whole, with the bar that
+// scrolls it up and down.
+int editorWidth(const QWidget* editor) {
+    return editor->minimumSizeHint().width() +
+           QApplication::style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 4;
+}
+
 const QString kFilterTypeKey = QStringLiteral("toolLibrary/typeFilter");
 const QString kFilterMinKey = QStringLiteral("toolLibrary/minDiameter");
 const QString kFilterMaxKey = QStringLiteral("toolLibrary/maxDiameter");
@@ -211,6 +219,10 @@ void ToolLibraryDialog::setFile(const std::optional<std::filesystem::path>& file
 }
 
 void ToolLibraryDialog::updateTitle() {
+    if (modified_) {
+        // Embedded in the tool libraries window there is no title to carry the mark.
+        modified_->setVisible(isModified());
+    }
     if (mode_ != Mode::LibraryFile) {
         setWindowTitle(tr("Project Tools"));
         return;
@@ -256,14 +268,45 @@ void ToolLibraryDialog::reject() {
     QDialog::reject();
 }
 
-void ToolLibraryDialog::setEmbedded() {
+ToolLibraryDialog::~ToolLibraryDialog() {
+    if (statusHosted_) {
+        delete issues_.data(); // it is the host window's child
+    }
+}
+
+void ToolLibraryDialog::setEmbedded(QBoxLayout* footer, bool foldersHosted) {
     embedded_ = true;
+    foldersHosted_ = foldersHosted && folders_;
+    if (foldersHosted_) {
+        folders_->hide(); // still what says which folder is shown
+    }
     setWindowFlags(Qt::Widget);
-    for (QWidget* w : std::initializer_list<QWidget*>{openButton_, buttonBox_}) {
+    // The window it is part of opens and imports (ToolLibrariesDialog's Import).
+    for (QWidget* w : std::initializer_list<QWidget*>{openButton_, importButton_, buttonBox_}) {
         if (w) {
             w->hide();
         }
     }
+    layout()->setContentsMargins(0, 0, 0, 0); // the window it is part of has the margins
+    if (footer && issues_) {
+        // How the library stands, on the line of the window's own buttons.
+        footer->insertWidget(0, issues_, 4);
+        statusHosted_ = true;
+    }
+}
+
+void ToolLibraryDialog::hideEvent(QHideEvent* event) {
+    if (statusHosted_ && issues_) {
+        issues_->hide(); // gone with the editor, which the window deletes later
+    }
+    QDialog::hideEvent(event);
+}
+
+void ToolLibraryDialog::showEvent(QShowEvent* event) {
+    if (statusHosted_ && issues_) {
+        issues_->show(); // back with the editor (the window was minimized)
+    }
+    QDialog::showEvent(event);
 }
 
 void ToolLibraryDialog::keyPressEvent(QKeyEvent* event) {
@@ -305,32 +348,109 @@ ToolLibraryDialog::selectedTools() const {
 
 void ToolLibraryDialog::buildUi() {
     auto* root = new QVBoxLayout(this);
+
+    // Top: the library itself, its name and its file.
     if (mode_ == Mode::LibraryFile) {
-        auto* nameRow = new QHBoxLayout;
-        nameRow->addWidget(new QLabel(tr("Library name")));
+        auto* libraryRow = new QHBoxLayout;
+        libraryRow->addWidget(new QLabel(tr("Library name")));
         libraryName_ = new QLineEdit(QString::fromStdString(lib_.name));
         libraryName_->setPlaceholderText(tr("For example Mill 1 aluminium"));
         libraryName_->setToolTip(tr("How the library is listed in the tool libraries and in the "
                                     "tool pickers"));
-        nameRow->addWidget(libraryName_, 1);
-        root->addLayout(nameRow);
+        libraryName_->setMaximumWidth(380);
+        libraryRow->addWidget(libraryName_, 2);
+        libraryRow->addStretch(1);
         connect(libraryName_, &QLineEdit::editingFinished, this, [this] {
             lib_.name = libraryName_->text().trimmed().toStdString();
             updateTitle();
         });
+        modified_ = mutedCaption(tr("Unsaved changes"));
+        modified_->setToolTip(tr("The library differs from its file: Save writes it"));
+        modified_->hide();
+        libraryRow->addWidget(modified_);
+        auto* save = new QPushButton(tr("Save"));
+        auto* saveAs = new QPushButton(tr("Save As"));
+        auto* importTools = new QPushButton(tr("Import"));
+        importTools->setObjectName(QStringLiteral("importTools"));
+        importTools->setToolTip(tr("Adds the tools of tool libraries exported from Autodesk "
+                                   "Fusion as JSON, each file's in a folder of the file's name"));
+        importButton_ = importTools;
+        auto* open = new QPushButton(tr("Open"));
+        openButton_ = open;
+        connect(open, &QPushButton::clicked, this, &ToolLibraryDialog::openFile);
+        connect(save, &QPushButton::clicked, this, [this] { saveFile(false); });
+        connect(saveAs, &QPushButton::clicked, this, [this] { saveFile(true); });
+        connect(importTools, &QPushButton::clicked, this, &ToolLibraryDialog::importFromFiles);
+        libraryRow->addWidget(save);
+        libraryRow->addWidget(saveAs);
+        libraryRow->addWidget(importTools);
+        libraryRow->addWidget(open);
+        root->addLayout(libraryRow);
     }
     auto* splitter = new QSplitter(this);
+    splitter->setChildrenCollapsible(false);
     root->addWidget(splitter, 1);
 
-    // Left: tool list and list actions.
+    // Left: the tool list, what is done to its tools above it and what it shows under that.
     auto* left = new QWidget;
     auto* leftLayout = new QVBoxLayout(left); // the style's margins: padding inside the tab
+
+    auto* listButtons = new QHBoxLayout;
+    auto* addButton = new QPushButton(tr("New Tool"));
+    addButton->setToolTip(tr("Adds a tool of the type you pick"));
+    auto* addMenu = new QMenu(addButton);
+    for (ToolType t : tooling::allToolTypes()) {
+        addMenu->addAction(trToolType(t), this, [this, t] { addTool(t); });
+    }
+    addMenu->addAction(tr("Solid boring bar"), this, &ToolLibraryDialog::addSolidBoringBar)
+        ->setToolTip(tr("One piece of carbide with no insert or holder, such as a micro boring "
+                        "bar, set by the dimensions it is sold by"));
+    addButton->setMenu(addMenu);
+    listButtons->addWidget(addButton);
+    auto* duplicate = new QPushButton(tr("Duplicate"));
+    duplicate->setToolTip(tr("Copies the selected tool"));
+    connect(duplicate, &QPushButton::clicked, this, &ToolLibraryDialog::duplicateTool);
+    listButtons->addWidget(duplicate);
+    auto* remove = new QPushButton(tr("Delete"));
+    remove->setToolTip(tr("Deletes the selected tools"));
+    connect(remove, &QPushButton::clicked, this, &ToolLibraryDialog::deleteTools);
+    listButtons->addWidget(remove);
+    if (mode_ == Mode::LibraryFile) {
+        auto* folderButton = new QPushButton(tr("Folder"));
+        folderButton->setToolTip(tr("Folders organize the library's tools: make, rename and "
+                                    "delete them, and move the selected tools into one"));
+        auto* folderMenu = new QMenu(folderButton);
+        connect(folderMenu, &QMenu::aboutToShow, this, [this, folderMenu] {
+            folderMenu->clear();
+            fillFolderMenu(folderMenu);
+        });
+        folderButton->setMenu(folderMenu);
+        listButtons->addWidget(folderButton);
+    }
+    listButtons->addStretch(1);
+    if (mode_ == Mode::LibraryFile) {
+        copyToProject_ = new QPushButton(tr("Copy to Project"));
+        copyToProject_->setToolTip(tr("Copies the selected tools, with the holders they use, "
+                                      "into the open project"));
+        copyToProject_->setVisible(false);
+        connect(copyToProject_, &QPushButton::clicked, this, [this] {
+            const auto [tools, holders] = selectedTools();
+            if (!tools.empty() && addToProject_) {
+                addToProject_(tools, holders);
+            }
+        });
+        listButtons->addWidget(copyToProject_);
+    }
+    leftLayout->addLayout(listButtons);
+    leftLayout->addSpacing(4);
 
     // Filters: text, type or family, diameter range. The type and diameter are kept per user.
     filterText_ = new QLineEdit;
     filterText_->setPlaceholderText(tr("Search name, number, vendor or part numbers"));
     filterText_->setClearButtonEnabled(true);
-    leftLayout->addWidget(filterText_);
+    auto* searchRow = new QHBoxLayout;
+    searchRow->addWidget(filterText_, 1);
+    leftLayout->addLayout(searchRow);
     auto* filterRow = new QHBoxLayout;
     filterType_ = new QComboBox;
     filterType_->setToolTip(tr("Show one family or one type of tool"));
@@ -343,7 +463,10 @@ void ToolLibraryDialog::buildUi() {
     for (ToolType t : tooling::allToolTypes()) {
         filterType_->addItem(trToolType(t), QStringLiteral("type:") + typeId(t));
     }
-    filterRow->addWidget(filterType_, 1);
+    // The longest type's name does not set the list's width.
+    filterType_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    filterType_->setMinimumContentsLength(12);
+    searchRow->addWidget(filterType_);
     const LengthUnit filterUnit = preferredUnit();
     filterMin_ = new LengthSpinBox(0.0, filterUnit, 0.0, 10000.0);
     filterMax_ = new LengthSpinBox(0.0, filterUnit, 0.0, 10000.0);
@@ -352,12 +475,12 @@ void ToolLibraryDialog::buildUi() {
     for (LengthSpinBox* spin : {filterMin_, filterMax_}) {
         spin->setSpecialValueText(tr("Any"));
     }
-    filterRow->addWidget(new QLabel(tr("Ø")));
+    filterRow->addWidget(mutedCaption(tr("Diameter")));
     filterRow->addWidget(filterMin_);
-    filterRow->addWidget(new QLabel(QStringLiteral("–")));
+    filterRow->addWidget(mutedCaption(tr("to")));
     filterRow->addWidget(filterMax_);
-    auto* clearFilter = new QToolButton;
-    clearFilter->setText(tr("Clear"));
+    filterRow->addStretch(1);
+    auto* clearFilter = new QPushButton(tr("Clear Filters"));
     clearFilter->setToolTip(tr("Show every tool"));
     filterRow->addWidget(clearFilter);
     leftLayout->addLayout(filterRow);
@@ -379,7 +502,7 @@ void ToolLibraryDialog::buildUi() {
     connect(filterType_, &QComboBox::currentIndexChanged, this, saveFilter);
     connect(filterMin_, &LengthSpinBox::mmChanged, this, saveFilter);
     connect(filterMax_, &LengthSpinBox::mmChanged, this, saveFilter);
-    connect(clearFilter, &QToolButton::clicked, this, [this] {
+    connect(clearFilter, &QPushButton::clicked, this, [this] {
         setCurrentFolder(QString());
         setToolFilter({});
     });
@@ -389,6 +512,7 @@ void ToolLibraryDialog::buildUi() {
     table_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     table_->verticalHeader()->hide();
+    table_->setWordWrap(false); // a long name ends in "..." on its one line
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     // Sorted by tool number like a machine's tool table; a header click sorts by its column.
@@ -418,19 +542,23 @@ void ToolLibraryDialog::buildUi() {
         auto* listSplitter = new QSplitter(Qt::Horizontal);
         listSplitter->addWidget(folders_);
         listSplitter->addWidget(table_);
+        listSplitter->setStretchFactor(0, 0);
         listSplitter->setStretchFactor(1, 1);
-        listSplitter->setSizes({250, 390});
+        listSplitter->setSizes({135, 450}); // the tools get the room: their columns show whole
         leftLayout->addWidget(listSplitter, 1);
-        connect(folders_, &QTreeWidget::currentItemChanged, this, [this] { applyFilter(false); });
+        connect(folders_, &QTreeWidget::currentItemChanged, this, [this] {
+            applyFilter(false);
+            emit currentFolderChanged();
+        });
         connect(folders_, &QWidget::customContextMenuRequested, this, [this](const QPoint& at) {
             QMenu menu(this);
             fillFolderMenu(&menu);
             menu.exec(folders_->viewport()->mapToGlobal(at));
         });
     } else {
-        leftLayout->addWidget(table_);
+        leftLayout->addWidget(table_, 1);
     }
-    filterCount_ = new QLabel;
+    filterCount_ = mutedCaption(QString());
     leftLayout->addWidget(filterCount_);
     connect(table_, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
         selectTool(row >= 0 && row < static_cast<int>(rows_.size())
@@ -438,49 +566,32 @@ void ToolLibraryDialog::buildUi() {
                        : -1);
     });
 
-    auto* listButtons = new QHBoxLayout;
-    auto* addButton = new QToolButton;
-    addButton->setText(tr("New tool"));
-    addButton->setPopupMode(QToolButton::InstantPopup);
-    auto* addMenu = new QMenu(addButton);
-    for (ToolType t : tooling::allToolTypes()) {
-        addMenu->addAction(trToolType(t), this, [this, t] { addTool(t); });
-    }
-    addMenu->addAction(tr("Solid boring bar"), this, &ToolLibraryDialog::addSolidBoringBar)
-        ->setToolTip(tr("One piece of carbide with no insert or holder, such as a micro boring "
-                        "bar, set by the dimensions it is sold by"));
-    addButton->setMenu(addMenu);
-    listButtons->addWidget(addButton);
-    auto* duplicate = new QPushButton(tr("Duplicate"));
-    connect(duplicate, &QPushButton::clicked, this, &ToolLibraryDialog::duplicateTool);
-    listButtons->addWidget(duplicate);
-    auto* remove = new QPushButton(tr("Delete"));
-    connect(remove, &QPushButton::clicked, this, &ToolLibraryDialog::deleteTools);
-    listButtons->addWidget(remove);
-    if (mode_ == Mode::LibraryFile) {
-        auto* folderButton = new QToolButton;
-        folderButton->setText(tr("Folder"));
-        folderButton->setToolTip(tr("Folders organize the library's tools: make, rename and "
-                                    "delete them, and move the selected tools into one"));
-        folderButton->setPopupMode(QToolButton::InstantPopup);
-        auto* folderMenu = new QMenu(folderButton);
-        connect(folderMenu, &QMenu::aboutToShow, this, [this, folderMenu] {
-            folderMenu->clear();
-            fillFolderMenu(folderMenu);
-        });
-        folderButton->setMenu(folderMenu);
-        listButtons->addWidget(folderButton);
-    }
-    leftLayout->addLayout(listButtons);
     lists_ = new QTabWidget;
     lists_->addTab(left, tr("Tools"));
     lists_->addTab(buildHolderList(), tr("Holders"));
     splitter->addWidget(lists_);
     connect(lists_, &QTabWidget::currentChanged, this, [this](int tab) { showHolders(tab == 1); });
 
-    // Middle: editor.
-    auto* editor = new QWidget;
-    form_ = new QFormLayout(editor);
+    // Middle: the selected tool, in sections that fold away.
+    toolEditor_ = new QWidget;
+    auto* editorLayout = new QVBoxLayout(toolEditor_);
+    const auto addSection = [&](const char* key, const QString& title) {
+        auto* section =
+            new FoldSection(QStringLiteral("toolLibrary/toolSection/") + QLatin1String(key), title);
+        auto* form = new QFormLayout;
+        form->setContentsMargins(0, 0, 0, 0);
+        section->body()->addLayout(form);
+        editorLayout->addWidget(section);
+        toolForms_.push_back({section, form});
+        return form;
+    };
+    QFormLayout* identity = addSection("tool", tr("Tool"));
+    QFormLayout* geometry = addSection("geometry", tr("Geometry"));
+    QFormLayout* mounting = addSection("holder", tr("Holder"));
+    QFormLayout* catalogue = addSection("catalogue", tr("Material and vendor"));
+    holderSection_ = toolForms_[2].section;
+    editorLayout->addStretch(1);
+
     number_ = new QSpinBox;
     if (mode_ == Mode::LibraryFile) {
         // A library's tool may have no number: it gets one in the project that uses it.
@@ -549,19 +660,22 @@ void ToolLibraryDialog::buildUi() {
     insertShape_->setToolTip(tr("The insert's shape letter (ISO 1832): its corner angle and "
                                 "outline, for the toolpaths and the simulation"));
 
-    form_->addRow(tr("Number"), number_);
-    form_->addRow(tr("Name"), name_);
-    form_->addRow(tr("Type"), type_);
+    // What the tool is.
+    identity->addRow(tr("Number"), number_);
+    identity->addRow(tr("Name"), name_);
+    identity->addRow(tr("Type"), type_);
     unit_ = new QComboBox;
     unit_->addItem(tr("Millimetres"));
     unit_->addItem(tr("Inches"));
     unit_->setToolTip(tr("The unit this tool's dimensions and cutting data are shown in"));
-    form_->addRow(tr("Units"), unit_);
+    identity->addRow(tr("Units"), unit_);
+
+    // Its sizes: the rows its type has.
     for (const auto& f : kMillFields) {
         auto* spin = makeSpin(f.angle);
         lengths_.insert(QString::fromLatin1(f.id), spin);
         spin->setObjectName(QString::fromLatin1(f.id));
-        form_->addRow(tr(f.label), spin);
+        geometry->addRow(tr(f.label), spin);
     }
     threadHand_ = new QComboBox;
     threadHand_->addItem(tr("Right hand"));
@@ -569,23 +683,23 @@ void ToolLibraryDialog::buildUi() {
     threadHand_->setObjectName(QStringLiteral("threadHand"));
     threadHand_->setToolTip(tr("The thread this tap cuts: left hand runs the spindle the other way "
                                "(M04) and on the control's left-hand tap cycle"));
-    form_->addRow(tr("Thread hand"), threadHand_);
+    geometry->addRow(tr("Thread hand"), threadHand_);
     // 0 means the shank is as wide as the cutter (and follows it).
     lengths_["shankDiameter"]->setSpecialValueText(tr("Same as diameter"));
     lengths_["neckDiameter"]->setSpecialValueText(tr("None"));
-    form_->addRow(tr("Flutes"), flutes_);
-    form_->addRow(tr("Insert shape"), insertShape_);
+    geometry->addRow(tr("Flutes"), flutes_);
+    geometry->addRow(tr("Insert shape"), insertShape_);
     for (const auto& f : kInsertFields) {
         auto* spin = makeSpin(f.angle);
         lengths_.insert(QString::fromLatin1(f.id), spin);
         spin->setObjectName(QString::fromLatin1(f.id));
-        form_->addRow(tr(f.label), spin);
+        geometry->addRow(tr(f.label), spin);
     }
     for (const auto& f : kSolidFields) {
         auto* spin = makeSpin(f.angle);
         lengths_.insert(QString::fromLatin1(f.id), spin);
         spin->setObjectName(QString::fromLatin1(f.id));
-        form_->addRow(tr(f.label), spin);
+        geometry->addRow(tr(f.label), spin);
     }
     lengths_["solidOverhang"]->setSpecialValueText(tr("Overall length"));
     lengths_["solidOverhang"]->setToolTip(
@@ -599,8 +713,10 @@ void ToolLibraryDialog::buildUi() {
     lengths_["cuttingEdge"]->setToolTip(
         tr("The angle of the insert's leading edge to the feed towards the chuck, which places "
            "the insert for the toolpaths and the simulation. An ISO holder sets it."));
-    form_->addRow(tr("Hand"), hand_);
-    form_->addRow(tr("Orientation"), orientation_);
+    geometry->addRow(tr("Hand"), hand_);
+    geometry->addRow(tr("Orientation"), orientation_);
+
+    // How it sits in the machine.
     holder_->setToolTip(tr("The holder this tool sits in, among the library's holders for this "
                            "kind of tool that fit its insert: shape, size, clearance and locking "
                            "style (the Holders tab manages them). An ISO turning holder sets the "
@@ -612,11 +728,11 @@ void ToolLibraryDialog::buildUi() {
                           "stickout plus the holder's height (the stickout alone without a "
                           "holder). The machine's tool length, the simulation and the post use "
                           "it; setting it sets the stickout."));
-    form_->addRow(tr("Locking style"), locking_);
-    form_->addRow(tr("Holder"), holder_);
-    form_->addRow(QString(), holderNote_);
-    form_->addRow(tr("Stickout"), stickout_);
-    form_->addRow(tr("Gauge length"), gauge_);
+    mounting->addRow(tr("Locking style"), locking_);
+    mounting->addRow(tr("Holder"), holder_);
+    mounting->addRow(QString(), holderNote_);
+    mounting->addRow(tr("Stickout"), stickout_);
+    mounting->addRow(tr("Gauge length"), gauge_);
     live_ = new QCheckBox(tr("Live tool"));
     live_->setObjectName(QStringLiteral("toolLive"));
     live_->setToolTip(tr("On a lathe: a driven tool in the turret, turning itself while the part "
@@ -624,48 +740,57 @@ void ToolLibraryDialog::buildUi() {
                          "Live tool checked when they take this tool; each operation can change "
                          "it. Changing it here leaves operations that already have the tool as "
                          "they are."));
-    form_->addRow(QString(), live_);
-    form_->addRow(tr("Material"), material_);
-    form_->addRow(tr("Coating"), coating_);
-    form_->addRow(tr("Vendor"), vendor_);
-    form_->addRow(tr("Part number"), partNumber_);
-    form_->addRow(tr("Product URL"), productUrl_);
-    form_->addRow(tr("Insert part number"), insertPartNumber_);
-    form_->addRow(tr("Insert URL"), insertUrl_);
-    form_->addRow(tr("Comment"), comment_);
+    mounting->addRow(QString(), live_);
+
+    // What it is made of and where it comes from.
+    catalogue->addRow(tr("Material"), material_);
+    catalogue->addRow(tr("Coating"), coating_);
+    catalogue->addRow(tr("Vendor"), vendor_);
+    catalogue->addRow(tr("Part number"), partNumber_);
+    catalogue->addRow(tr("Product URL"), productUrl_);
+    catalogue->addRow(tr("Insert part number"), insertPartNumber_);
+    catalogue->addRow(tr("Insert URL"), insertUrl_);
+    catalogue->addRow(tr("Comment"), comment_);
+    chainTabOrder(toolForms_);
 
     auto* scroll = new QScrollArea;
-    scroll->setWidget(editor);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidget(toolEditor_);
     scroll->setWidgetResizable(true);
+    scroll->setMinimumWidth(editorWidth(toolEditor_)); // the fields show whole
     editors_ = new QStackedWidget;
     editors_->addWidget(scroll);
     editors_->addWidget(buildHolderEditor());
     splitter->addWidget(editors_);
 
-    // Right: preview and presets.
+    // Right: the drawing of the tool, and its cutting presets.
     auto* right = new QWidget;
     auto* rightLayout = new QVBoxLayout(right);
     rightLayout->setContentsMargins(0, 0, 0, 0);
     preview_ = new ToolProfileView;
     rightLayout->addWidget(preview_, 2);
-    presetsBox_ = new QGroupBox(tr("Cutting presets"));
-    auto* presetsLayout = new QVBoxLayout(presetsBox_);
+    presetsBox_ =
+        new FoldSection(QStringLiteral("toolLibrary/presetsSection"), tr("Cutting presets"));
     presets_ = new QListWidget;
     presets_->setToolTip(tr("Double-click a preset to edit it"));
     presets_->setTextElideMode(Qt::ElideRight); // one line per preset
     presets_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    presetsLayout->addWidget(presets_);
+    presetsBox_->body()->addWidget(presets_, 1);
     auto* presetButtons = new QHBoxLayout;
-    editPresets_ = new QPushButton(tr("Edit Presets..."));
-    auto* addPreset = new QPushButton(tr("Add Preset..."));
+    editPresets_ = new QPushButton(tr("Edit Presets"));
+    auto* addPreset = new QPushButton(tr("Add Preset"));
     presetButtons->addWidget(editPresets_);
     presetButtons->addWidget(addPreset);
     presetButtons->addStretch();
-    presetsLayout->addLayout(presetButtons);
+    presetsBox_->body()->addLayout(presetButtons);
     rightLayout->addWidget(presetsBox_, 1);
     splitter->addWidget(right);
-    splitter->setSizes(mode_ == Mode::LibraryFile ? QList<int>{640, 330, 350}
-                                                  : QList<int>{400, 340, 360});
+    splitter->setStretchFactor(0, 1); // a wider window gives the room to the lists
+    splitter->setStretchFactor(1, 0);
+    splitter->setStretchFactor(2, 0);
+    // The editor and the drawing start at the width they need; the lists have the rest.
+    right->setMinimumWidth(235);
+    splitter->setSizes({4000, 1, 1});
 
     connect(editPresets_, &QPushButton::clicked, this,
             [this] { editPresets(std::max(0, presets_->currentRow())); });
@@ -673,40 +798,11 @@ void ToolLibraryDialog::buildUi() {
             [this](QListWidgetItem* item) { editPresets(presets_->row(item)); });
     connect(addPreset, &QPushButton::clicked, this, [this] { editPresets(-1); });
 
+    // Bottom: how the library stands, then the window's own buttons.
+    auto* bottom = new QHBoxLayout;
     issues_ = new QLabel;
     issues_->setWordWrap(true);
-    root->addWidget(issues_);
-
-    // Bottom buttons.
-    auto* bottom = new QHBoxLayout;
-    if (mode_ == Mode::LibraryFile) {
-        auto* open = new QPushButton(tr("Open..."));
-        openButton_ = open;
-        auto* save = new QPushButton(tr("Save"));
-        auto* saveAs = new QPushButton(tr("Save As..."));
-        connect(open, &QPushButton::clicked, this, &ToolLibraryDialog::openFile);
-        connect(save, &QPushButton::clicked, this, [this] { saveFile(false); });
-        connect(saveAs, &QPushButton::clicked, this, [this] { saveFile(true); });
-        auto* importTools = new QPushButton(tr("Import..."));
-        importTools->setObjectName(QStringLiteral("importTools"));
-        importTools->setToolTip(tr("Adds the tools of tool libraries exported from Autodesk "
-                                   "Fusion as JSON, each file's in a folder of the file's name"));
-        connect(importTools, &QPushButton::clicked, this, &ToolLibraryDialog::importFromFiles);
-        bottom->addWidget(open);
-        bottom->addWidget(save);
-        bottom->addWidget(saveAs);
-        bottom->addWidget(importTools);
-        copyToProject_ = new QPushButton(tr("Copy selected to project"));
-        copyToProject_->setVisible(false);
-        connect(copyToProject_, &QPushButton::clicked, this, [this] {
-            const auto [tools, holders] = selectedTools();
-            if (!tools.empty() && addToProject_) {
-                addToProject_(tools, holders);
-            }
-        });
-        bottom->addWidget(copyToProject_);
-    }
-    bottom->addStretch();
+    bottom->addWidget(issues_, 1);
     auto* buttons = new QDialogButtonBox(mode_ == Mode::ProjectTools
                                              ? QDialogButtonBox::Ok | QDialogButtonBox::Cancel
                                              : QDialogButtonBox::Close);
@@ -741,6 +837,73 @@ void ToolLibraryDialog::buildUi() {
     connect(gauge_, &QDoubleSpinBox::valueChanged, this, &ToolLibraryDialog::commitGauge);
     for (auto* combo : {type_, holder_, hand_, unit_, insertShape_, locking_}) {
         connect(combo, &QComboBox::currentIndexChanged, this, &ToolLibraryDialog::commitEditor);
+    }
+}
+
+void ToolLibraryDialog::setRowVisible(QWidget* field, bool on) {
+    for (const FormSection& part : toolForms_) {
+        int row = -1;
+        part.form->getWidgetPosition(field, &row, nullptr);
+        if (row >= 0) {
+            part.form->setRowVisible(row, on);
+            return;
+        }
+    }
+}
+
+QLabel* ToolLibraryDialog::rowLabel(QWidget* field) const {
+    for (const FormSection& part : toolForms_) {
+        if (auto* label = qobject_cast<QLabel*>(part.form->labelForField(field))) {
+            return label;
+        }
+    }
+    return nullptr;
+}
+
+void ToolLibraryDialog::tidySections(const std::vector<FormSection>& parts, bool hideEmpty) {
+    // A section with no row left to show goes; the fields of the others start in one column.
+    int width = 0;
+    std::vector<QWidget*> labels;
+    for (const FormSection& part : parts) {
+        bool any = false;
+        for (int r = 0; r < part.form->rowCount(); ++r) {
+            if (!part.form->isRowVisible(r)) {
+                continue;
+            }
+            any = true;
+            const QLayoutItem* item = part.form->itemAt(r, QFormLayout::LabelRole);
+            if (QWidget* label = item ? item->widget() : nullptr) {
+                label->setMinimumWidth(0);
+                if (!part.section->isHidden() || hideEmpty) {
+                    labels.push_back(label);
+                    width = std::max(width, label->sizeHint().width());
+                }
+            }
+        }
+        if (hideEmpty) {
+            part.section->setVisible(any);
+        }
+    }
+    for (QWidget* label : labels) {
+        label->setMinimumWidth(width);
+    }
+}
+
+void ToolLibraryDialog::chainTabOrder(const std::vector<FormSection>& parts) {
+    // Tab goes down the editor as it reads: a section's title, then its fields.
+    QWidget* before = nullptr;
+    const auto next = [&](QWidget* widget) {
+        if (before && widget) {
+            QWidget::setTabOrder(before, widget);
+        }
+        before = widget ? widget : before;
+    };
+    for (const FormSection& part : parts) {
+        next(part.section->header());
+        for (int r = 0; r < part.form->rowCount(); ++r) {
+            const QLayoutItem* item = part.form->itemAt(r, QFormLayout::FieldRole);
+            next(item ? item->widget() : nullptr);
+        }
     }
 }
 
@@ -941,7 +1104,7 @@ void ToolLibraryDialog::selectTool(int index) {
 
 void ToolLibraryDialog::loadEditor() {
     const tooling::Tool* t = currentTool();
-    form_->parentWidget()->setEnabled(t != nullptr);
+    toolEditor_->setEnabled(t != nullptr);
     if (!t) {
         loadPresets();
         return;
@@ -1053,21 +1216,21 @@ void ToolLibraryDialog::updateFieldVisibility() {
         const QString id = QString::fromLatin1(f.id);
         const bool always = id == "diameter" || id == "fluteLength" || id == "overallLength" ||
                             id == "shankDiameter";
-        form_->setRowVisible(lengths_[id], !turning && (always || optional.contains(id)));
+        setRowVisible(lengths_[id], !turning && (always || optional.contains(id)));
     }
     const bool probe = t->type == ToolType::Probe;
     // A bar puller (DL-0091) says what bar it takes and how deep, not what it cuts.
     const bool puller = t->type == ToolType::BarPuller;
     const auto relabel = [&](const char* id, const QString& text) {
-        if (auto* label = qobject_cast<QLabel*>(form_->labelForField(lengths_[id]))) {
+        if (auto* label = rowLabel(lengths_[id])) {
             label->setText(text);
         }
     };
     relabel("diameter", puller ? tr("Body diameter") : tr("Diameter"));
     relabel("fluteLength", puller ? tr("Grip (depth of its jaws)") : tr("Flute length"));
     relabel("tipDiameter", puller ? tr("Largest bar") : tr("Tip diameter"));
-    form_->setRowVisible(flutes_, !turning && !probe && !puller);
-    form_->setRowVisible(threadHand_, t->type == ToolType::Tap);
+    setRowVisible(flutes_, !turning && !probe && !puller);
+    setRowVisible(threadHand_, t->type == ToolType::Tap);
     // A probe's sizes are its stylus's and its body's.
     const std::pair<const char*, QString> probeLabels[] = {
         {"diameter", probe ? tr("Stylus diameter") : tr("Diameter")},
@@ -1076,8 +1239,8 @@ void ToolLibraryDialog::updateFieldVisibility() {
         {"shankDiameter", probe ? tr("Body diameter") : tr("Shank diameter")},
     };
     for (const auto& [id, label] : probeLabels) {
-        if (auto* rowLabel = qobject_cast<QLabel*>(form_->labelForField(lengths_[id]))) {
-            rowLabel->setText(label);
+        if (QLabel* fieldLabel = rowLabel(lengths_[id])) {
+            fieldLabel->setText(label);
         }
     }
     lengths_["triggerOffset"]->setToolTip(
@@ -1085,31 +1248,31 @@ void ToolLibraryDialog::updateFieldVisibility() {
            "its calibration finds it: the ball's effective radius is its radius less this"));
     for (const auto& f : kInsertFields) {
         const QString id = QString::fromLatin1(f.id);
-        form_->setRowVisible(lengths_[id], turning && optional.contains(id));
+        setRowVisible(lengths_[id], turning && optional.contains(id));
     }
-    form_->setRowVisible(insertShape_, t->type == ToolType::TurningInsert);
-    form_->setRowVisible(hand_, turning);
-    form_->setRowVisible(orientation_, turning);
-    form_->setRowVisible(locking_, t->type == ToolType::TurningInsert && !t->solid);
+    setRowVisible(insertShape_, t->type == ToolType::TurningInsert);
+    setRowVisible(hand_, turning);
+    setRowVisible(orientation_, turning);
+    setRowVisible(locking_, t->type == ToolType::TurningInsert && !t->solid);
     // A solid bar has no insert or holder: its tip follows from its dimensions.
     const bool solid = t->solid.has_value();
     for (const auto& f : kSolidFields) {
-        form_->setRowVisible(lengths_[QString::fromLatin1(f.id)], solid);
+        setRowVisible(lengths_[QString::fromLatin1(f.id)], solid);
     }
     if (solid) {
-        form_->setRowVisible(insertShape_, false);
-        form_->setRowVisible(lengths_["inscribedCircle"], false);
-        form_->setRowVisible(lengths_["thickness"], false);
-        form_->setRowVisible(orientation_, false);
-        form_->setRowVisible(holder_, false);
+        setRowVisible(insertShape_, false);
+        setRowVisible(lengths_["inscribedCircle"], false);
+        setRowVisible(lengths_["thickness"], false);
+        setRowVisible(orientation_, false);
+        setRowVisible(holder_, false);
     } else {
-        form_->setRowVisible(holder_, true);
+        setRowVisible(holder_, true);
     }
     // Turning tools sit in their holder by their insert: no stickout or gauge length.
-    form_->setRowVisible(stickout_, !turning);
-    form_->setRowVisible(gauge_, !turning);
+    setRowVisible(stickout_, !turning);
+    setRowVisible(gauge_, !turning);
     // Turning tools stand still; a probe or a bar puller cuts nothing.
-    form_->setRowVisible(live_, !turning && !probe && !puller);
+    setRowVisible(live_, !turning && !probe && !puller);
     // What an ISO holder gives is shown, not edited here.
     const tooling::Holder* holder = t->holderId ? lib_.findHolder(*t->holderId) : nullptr;
     const bool byHolder = holder && holder->iso && t->type == ToolType::TurningInsert;
@@ -1118,6 +1281,7 @@ void ToolLibraryDialog::updateFieldVisibility() {
              lengths_["cuttingEdge"], hand_, orientation_}) {
         w->setEnabled(!byHolder);
     }
+    tidySections(toolForms_, true);
 }
 
 void ToolLibraryDialog::updateGauge() {
@@ -1482,13 +1646,14 @@ void ToolLibraryDialog::rebuildFolders() {
     }
     folders_->expandAll();
     folders_->setCurrentItem(current);
-    folders_->setVisible(!lib_.folders.empty());
+    folders_->setVisible(!foldersHosted_ && !lib_.folders.empty());
+    emit foldersChanged();
 }
 
 void ToolLibraryDialog::fillFolderMenu(QMenu* menu) {
     const bool inFolder = !currentFolder().isEmpty();
-    menu->addAction(tr("New folder..."), this, &ToolLibraryDialog::newFolder);
-    menu->addAction(tr("Rename folder..."), this, &ToolLibraryDialog::renameFolder)
+    menu->addAction(tr("New folder"), this, &ToolLibraryDialog::newFolder);
+    menu->addAction(tr("Rename folder"), this, &ToolLibraryDialog::renameFolder)
         ->setEnabled(inFolder);
     menu->addAction(tr("Delete folder"), this, &ToolLibraryDialog::deleteFolder)
         ->setEnabled(inFolder);
@@ -1625,9 +1790,12 @@ void ToolLibraryDialog::importFromFiles() {
     const QStringList paths =
         QFileDialog::getOpenFileNames(this, tr("Import tools"), QString(),
                                       tr("Tool libraries exported from Autodesk Fusion (*.json)"));
-    if (paths.isEmpty()) {
-        return;
+    if (!paths.isEmpty()) {
+        importAndReport(paths);
     }
+}
+
+void ToolLibraryDialog::importAndReport(const QStringList& paths) {
     const ImportSummary summary = importTools(paths);
     QStringList more;
     if (summary.present > 0) {
@@ -1777,21 +1945,8 @@ QString holderKindText(tooling::HolderKind kind) {
 QWidget* ToolLibraryDialog::buildHolderList() {
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page); // the style's margins: padding inside the tab
-    holderTable_ = new QTableWidget(0, HCount);
-    holderTable_->setHorizontalHeaderLabels(
-        {tr("Name"), tr("Holds"), tr("Ø"), tr("Length"), tr("Tools")});
-    holderTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    holderTable_->horizontalHeader()->setSectionResizeMode(HName, QHeaderView::Stretch);
-    holderTable_->setObjectName(QStringLiteral("holderTable"));
-    holderTable_->verticalHeader()->hide();
-    holderTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    holderTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    layout->addWidget(holderTable_);
-    connect(holderTable_, &QTableWidget::currentCellChanged, this,
-            [this](int row, int, int, int) { selectHolder(row); });
-
     auto* buttons = new QHBoxLayout;
-    auto* add = new QPushButton(tr("New holder"));
+    auto* add = new QPushButton(tr("New Holder"));
     auto* addMenu = new QMenu(add);
     addMenu
         ->addAction(tr("Turning: square shank (ISO 5608)"), this,
@@ -1809,7 +1964,7 @@ QWidget* ToolLibraryDialog::buildHolderList() {
         ->setToolTip(tr("A stepped holder: set its dimensions or edit its points"));
     addMenu->setToolTipsVisible(true);
     add->setMenu(addMenu);
-    auto* import = new QPushButton(tr("Import STEP..."));
+    auto* import = new QPushButton(tr("Import STEP"));
     import->setToolTip(tr("A holder from the vendor's solid model: its outline turned about "
                           "its axis"));
     connect(import, &QPushButton::clicked, this, [this] {
@@ -1821,22 +1976,55 @@ QWidget* ToolLibraryDialog::buildHolderList() {
         }
     });
     auto* duplicate = new QPushButton(tr("Duplicate"));
+    duplicate->setToolTip(tr("Copies the selected holder"));
     connect(duplicate, &QPushButton::clicked, this, &ToolLibraryDialog::duplicateHolder);
     auto* remove = new QPushButton(tr("Delete"));
+    remove->setToolTip(tr("Deletes the selected holders"));
     connect(remove, &QPushButton::clicked, this, &ToolLibraryDialog::deleteHolders);
     buttons->addWidget(add);
     buttons->addWidget(import);
     buttons->addWidget(duplicate);
     buttons->addWidget(remove);
+    buttons->addStretch(1);
     layout->addLayout(buttons);
+    layout->addSpacing(4);
+    holderTable_ = new QTableWidget(0, HCount);
+    holderTable_->setHorizontalHeaderLabels(
+        {tr("Name"), tr("Holds"), tr("Ø"), tr("Length"), tr("Tools")});
+    holderTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    holderTable_->horizontalHeader()->setSectionResizeMode(HName, QHeaderView::Stretch);
+    holderTable_->setObjectName(QStringLiteral("holderTable"));
+    holderTable_->verticalHeader()->hide();
+    holderTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    holderTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    layout->addWidget(holderTable_, 1);
+    connect(holderTable_, &QTableWidget::currentCellChanged, this,
+            [this](int row, int, int, int) { selectHolder(row); });
+
     return page;
 }
 
 QWidget* ToolLibraryDialog::buildHolderEditor() {
+    // The selected holder, in sections that fold away like a tool's; under them, always in
+    // sight, what the holder comes to or what is wrong with it.
+    auto* page = new QWidget;
+    auto* pageLayout = new QVBoxLayout(page);
+    pageLayout->setContentsMargins(0, 0, 0, 0);
     holderEditor_ = new QWidget;
     auto* layout = new QVBoxLayout(holderEditor_);
+    const auto addSection = [&](const char* key, const QString& title, QFormLayout* form) {
+        auto* section = new FoldSection(
+            QStringLiteral("toolLibrary/holderSection/") + QLatin1String(key), title);
+        if (form) {
+            form->setContentsMargins(0, 0, 0, 0);
+            section->body()->addLayout(form);
+            holderForms_.push_back({section, form});
+        }
+        return section;
+    };
     auto* form = new QFormLayout;
     holderForm_ = form;
+    auto* vendorForm = new QFormLayout;
     holderName_ = new QLineEdit;
     holderKind_ = new QComboBox;
     holderKind_->addItem(tr("Milling and drilling tools"),
@@ -1855,12 +2043,18 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     form->addRow(tr("Name"), holderName_);
     form->addRow(tr("Units"), holderUnit_);
     form->addRow(tr("Holds"), holderKind_);
-    form->addRow(tr("Vendor"), holderVendor_);
-    form->addRow(tr("Part number"), holderPartNumber_);
-    form->addRow(tr("Comment"), holderComment_);
-    layout->addLayout(form);
-    layout->addWidget(buildIsoHolderBox(), 1);
-    layout->addWidget(buildStickHolderBox());
+    vendorForm->addRow(tr("Vendor"), holderVendor_);
+    vendorForm->addRow(tr("Part number"), holderPartNumber_);
+    vendorForm->addRow(tr("Comment"), holderComment_);
+    layout->addWidget(addSection("holder", tr("Holder"), form));
+    isoForm_ = new QFormLayout;
+    isoBox_ = addSection("iso", tr("ISO designation"), isoForm_);
+    buildIsoHolderBox();
+    layout->addWidget(isoBox_);
+    auto* stickForm = new QFormLayout;
+    stickBox_ = addSection("plain", tr("Plain holder"), stickForm);
+    buildStickHolderBox(stickForm);
+    layout->addWidget(stickBox_);
     for (auto* line : {holderName_, holderVendor_, holderPartNumber_, holderComment_}) {
         connect(line, &QLineEdit::editingFinished, this, &ToolLibraryDialog::commitHolderEditor);
     }
@@ -1869,9 +2063,8 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     connect(holderUnit_, &QComboBox::currentIndexChanged, this,
             &ToolLibraryDialog::commitHolderEditor);
 
-    auto* outlineBox = new QGroupBox(tr("Outline"));
-    holderOutline_ = outlineBox;
-    auto* outlineLayout = new QVBoxLayout(outlineBox);
+    holderOutline_ = addSection("outline", tr("Outline"), nullptr);
+    QVBoxLayout* outlineLayout = holderOutline_->body();
     auto* help = new QLabel(tr("Radius and height of each point, from the axis at the tool face "
                                "(height 0) out and up to the axis at the gauge line."));
     help->setWordWrap(true);
@@ -1880,24 +2073,35 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
     holderPoints_->setObjectName(QStringLiteral("holderPoints"));
     holderPoints_->verticalHeader()->hide();
     holderPoints_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    holderPoints_->setMinimumHeight(170);
     outlineLayout->addWidget(holderPoints_, 1);
     connect(holderPoints_, &QTableWidget::itemChanged, this,
             &ToolLibraryDialog::commitHolderPoints);
     auto* pointButtons = new QHBoxLayout;
     auto* addPoint = new QPushButton(tr("Add point"));
     auto* removePoint = new QPushButton(tr("Remove point"));
-    auto* dimensions = new QPushButton(tr("From dimensions..."));
+    auto* dimensions = new QPushButton(tr("From dimensions"));
     dimensions->setToolTip(tr("Replaces the outline by a stepped one: nose, body and flange"));
     pointButtons->addWidget(addPoint);
     pointButtons->addWidget(removePoint);
     pointButtons->addStretch();
     pointButtons->addWidget(dimensions);
     outlineLayout->addLayout(pointButtons);
-    layout->addWidget(outlineBox, 1);
+    layout->addWidget(holderOutline_, 8);
+    layout->addWidget(addSection("vendor", tr("Vendor and notes"), vendorForm));
+    layout->addStretch(1);
+    chainTabOrder(holderForms_);
+    auto* scroll = new QScrollArea;
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidget(holderEditor_);
+    scroll->setWidgetResizable(true);
+    // Its fields show whole too, up to a little more than a tool's need: the lists keep theirs.
+    scroll->setMinimumWidth(std::min(editorWidth(holderEditor_), editorWidth(toolEditor_) + 40));
+    pageLayout->addWidget(scroll, 1);
     holderInfo_ = new QLabel;
     holderInfo_->setObjectName(QStringLiteral("holderInfo"));
     holderInfo_->setWordWrap(true);
-    layout->addWidget(holderInfo_);
+    pageLayout->addWidget(holderInfo_);
 
     connect(addPoint, &QPushButton::clicked, this, [this] {
         const int row = std::max(0, holderPoints_->currentRow());
@@ -1921,12 +2125,10 @@ QWidget* ToolLibraryDialog::buildHolderEditor() {
         }
     });
     connect(dimensions, &QPushButton::clicked, this, &ToolLibraryDialog::holderFromDimensions);
-    return holderEditor_;
+    return page;
 }
 
-QWidget* ToolLibraryDialog::buildStickHolderBox() {
-    stickBox_ = new QGroupBox(tr("Plain holder"));
-    auto* form = new QFormLayout(stickBox_);
+void ToolLibraryDialog::buildStickHolderBox(QFormLayout* form) {
     stickType_ = new QComboBox;
     stickType_->setObjectName(QStringLiteral("stickType"));
     stickType_->addItem(tr("Shank, for outside and face cuts"), false);
@@ -1953,7 +2155,6 @@ QWidget* ToolLibraryDialog::buildStickHolderBox() {
         label->setObjectName(QStringLiteral("stickFLabel"));
     }
     form->addRow(tr("Length"), stickLength_);
-    return stickBox_;
 }
 
 void ToolLibraryDialog::commitStickHolder() {
@@ -1971,18 +2172,7 @@ void ToolLibraryDialog::commitStickHolder() {
     updateIssues();
 }
 
-QWidget* ToolLibraryDialog::buildIsoHolderBox() {
-    isoBox_ = new QGroupBox(tr("ISO designation"));
-    auto* scrollContent = new QWidget;
-    isoForm_ = new QFormLayout(scrollContent);
-    auto* outer = new QVBoxLayout(isoBox_);
-    auto* scroll = new QScrollArea;
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scroll->setWidget(scrollContent);
-    scroll->setWidgetResizable(true);
-    outer->addWidget(scroll);
-
+void ToolLibraryDialog::buildIsoHolderBox() {
     isoDesignation_ = new QLineEdit;
     isoDesignation_->setObjectName(QStringLiteral("isoDesignation"));
     isoDesignation_->setToolTip(tr("Type or paste a catalogue code, such as PCLNR 2525M 12 or "
@@ -2088,7 +2278,6 @@ QWidget* ToolLibraryDialog::buildIsoHolderBox() {
         connect(spin, &QDoubleSpinBox::valueChanged, this, &ToolLibraryDialog::commitIsoHolder);
     }
     connect(isoSize_, &QSpinBox::valueChanged, this, &ToolLibraryDialog::commitIsoHolder);
-    return isoBox_;
 }
 
 void ToolLibraryDialog::loadIsoHolder(const tooling::TurningHolderCode& c) {
@@ -2346,7 +2535,10 @@ void ToolLibraryDialog::refreshHolderCombo() {
     holderNote_->setText(note.join(QLatin1Char(' ')));
     holderNote_->setToolTip(hidden.join(QLatin1Char('\n')));
     holderNote_->setStyleSheet(own.isEmpty() ? QString() : QStringLiteral("color: #c0392b;"));
-    form_->setRowVisible(holderNote_, !note.isEmpty());
+    setRowVisible(holderNote_, !note.isEmpty());
+    if (!own.isEmpty()) {
+        holderSection_->reveal(); // a problem is not left folded away
+    }
 }
 
 void ToolLibraryDialog::selectHolder(int row) {
@@ -2414,6 +2606,7 @@ void ToolLibraryDialog::loadHolderEditor() {
     if (h->iso) {
         loadIsoHolder(*h->iso);
     }
+    tidySections(holderForms_, false);
     const auto& v = h->profile.vertices();
     holderPoints_->setRowCount(static_cast<int>(v.size()));
     for (int r = 0; r < holderPoints_->rowCount(); ++r) {
