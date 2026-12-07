@@ -47,6 +47,12 @@ TEST_CASE("every default tool is valid and rotating tools have a profile", "[too
         const Tool tool = makeDefaultTool(type, 7, 8.0);
         CHECK(tool.validate().empty());
         CHECK(tool.number == 7);
+        if (type == ToolType::FaceMill || type == ToolType::Dovetail) {
+            // Wider than their edge is tall: the default step down stays within the edge.
+            REQUIRE(tool.presets.size() == 1);
+            CHECK(tool.presets[0].axialDepth > 0.0);
+            CHECK(tool.presets[0].axialDepth <= tool.mill.fluteLength);
+        }
         if (isTurningTool(type)) {
             CHECK_THROWS_AS(toolProfile(tool), Error);
             continue;

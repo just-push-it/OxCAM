@@ -61,6 +61,10 @@ leaning edge touches is left for later, as an option of the operations.
 With a lead angle of 0 the cutter is a cylinder with a corner radius, and is laid out as a
 bull-nose end mill of its diameter.
 
+A new face mill's default preset steps down by half its diameter, as an end mill's does, but
+not by more than its edge height; a dovetail cutter's likewise by not more than its cutting
+height. It is a value of the preset like any other, shown and changed there.
+
 ### Dovetail cutter
 
 | Value | Meaning |
@@ -99,7 +103,7 @@ angle. The editor converts for the dovetail cutter; the checks' messages use eac
 | In the file | In OxCAM |
 |---|---|
 | `face mill`: `DC`, `LCF`, `TA`, `RE`, `shoulder-length` (where taller than the edge) | face mill: diameter, edge height, lead angle, corner radius, body height |
-| `face mill`: `DCX` | compared with the widest diameter the angle and height give; a note when they differ by more than 0.1 % |
+| `face mill`: `DCX`, `shoulder-diameter` | each compared with the widest diameter the angle and height give, which the cutter body has here; a note when they differ by more than 0.1 % |
 | `dovetail mill`: `DC`, `LCF`, `TA`, `RE` | dovetail cutter: diameter, cutting height, the edge's angle from the axis, corner radius |
 | `probe`: `DC`, `SFDM` | probe: stylus ball and stem diameters |
 

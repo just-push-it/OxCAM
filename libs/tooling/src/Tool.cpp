@@ -778,6 +778,12 @@ CuttingPreset defaultPreset(const Tool& tool) {
         vc(150.0);
         p.feedPerTooth = std::clamp(0.008 * d, 0.01, 0.12);
         p.axialDepth = 0.5 * d;
+        // A face mill and a dovetail cutter are wider than their cutting edge is tall: not
+        // deeper than the edge (DL-0111).
+        if ((tool.type == ToolType::FaceMill || tool.type == ToolType::Dovetail) &&
+            tool.mill.fluteLength > 0.0) {
+            p.axialDepth = std::min(p.axialDepth, tool.mill.fluteLength);
+        }
         p.radialDepth = 0.4 * d;
         break;
     }

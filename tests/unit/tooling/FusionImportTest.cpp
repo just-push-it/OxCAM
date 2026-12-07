@@ -201,7 +201,8 @@ TEST_CASE("tool types: what maps, what is left out", "[tooling][import]") {
        "geometry": {"DC": 50, "DCX": 58, "LCF": 4, "OAL": 40, "SFDM": 22, "NOF": 5, "RE": 0,
                     "TA": 45, "shoulder-diameter": 58, "shoulder-length": 20}},
       {"type": "face mill", "unit": "millimeters", "description": "Odd face mill",
-       "geometry": {"DC": 50, "DCX": 60, "LCF": 4, "OAL": 40, "SFDM": 22, "NOF": 5, "TA": 45}},
+       "geometry": {"DC": 50, "DCX": 60, "LCF": 4, "OAL": 40, "SFDM": 22, "NOF": 5, "TA": 45,
+                    "shoulder-diameter": 50, "shoulder-length": 20}},
       {"type": "dovetail mill", "unit": "millimeters", "description": "Dovetail",
        "geometry": {"DC": 12, "LCF": 4, "OAL": 60, "SFDM": 8, "NOF": 3, "TA": 45}},
       {"type": "probe", "unit": "millimeters", "description": "Probe",
@@ -275,6 +276,8 @@ TEST_CASE("tool types: what maps, what is left out", "[tooling][import]") {
     // A widest diameter that is not what the angle and the height give is said.
     CHECK(find("Odd face mill")->type == ToolType::FaceMill);
     CHECK(hasNote(in, "'Odd face mill': the file's widest diameter (60"));
+    // So is a shoulder that is not as wide as the cutter body here.
+    CHECK(hasNote(in, "'Odd face mill': the file's shoulder diameter (50"));
 
     CHECK(find("Dovetail")->type == ToolType::Dovetail);
     CHECK_THAT(find("Dovetail")->mill.taperAngle, WithinRel(degToRad(45.0), 1e-12));

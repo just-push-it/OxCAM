@@ -385,9 +385,17 @@ struct Reader {
                     ? m.overallLength
                     : shoulderLength;
         } else if (t.type == ToolType::FaceMill) {
-            // The file's shoulder is the cutter body, over its edge.
+            // The file's shoulder is the cutter body, over its edge. The body is at the widest
+            // diameter here: a shoulder of another diameter is said.
             if (shoulderLength > m.fluteLength + kSame) {
                 m.bodyLength = shoulderLength;
+            }
+            const double widest = faceMillWidestDiameter(m);
+            if (shoulder > 0.0 && std::abs(shoulder - widest) > 1e-3 * widest) {
+                note(Kind::Needs, t.name,
+                     "the file's shoulder diameter ({}) is not the widest diameter its lead angle "
+                     "and edge height give ({}), which the cutter body has here: check them",
+                     lengthText(shoulder, unit), lengthText(widest, unit));
             }
         } else if (t.type == ToolType::Probe) {
             // No neck: its stem is set above.
