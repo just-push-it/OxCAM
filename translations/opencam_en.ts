@@ -2404,6 +2404,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Face mill</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Chamfer mill</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2441,6 +2445,10 @@
     </message>
     <message>
         <source>Slot cutter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dovetail cutter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10026,6 +10034,10 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Lead angle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Inscribed circle</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10138,6 +10150,10 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>The diameter at the top of the cutting edge: the diameter, and what the lead angle adds over the edge&apos;s height on each side</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Flutes</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10195,6 +10211,18 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>Add Preset...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dovetail angle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far the cutting edge leans out from a square shoulder: 45° for most face mills, 0° for a square shoulder. Toolpaths are laid out with the diameter, the corner at the bottom: above it a cutter with a lead angle is wider, and cuts into a wall beside it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The angle between the cutter&apos;s bottom and its cutting edge, which it is named by: 60° for a 60° dovetail cutter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10342,6 +10370,14 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Corner chamfer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Body height</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Cutting edge angle</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10463,6 +10499,22 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>The insert&apos;s shape letter (ISO 1832): its corner angle and outline, for the toolpaths and the simulation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A 45° chamfer at the end mill&apos;s corner, of this size along the bottom and up the side. Toolpaths are laid out as for a sharp corner: the chamfer stays in the corner between a floor and a wall</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Same as the edge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The height of the cutter body from its bottom, at its widest diameter: what the simulation and the collision checks take for it above the cutting edge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Widest diameter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10601,6 +10653,14 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>Stylus length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edge height</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cutting height</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

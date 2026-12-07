@@ -298,15 +298,22 @@ struct Reader {
                              "end mill");
             }
         } else if (type == "face mill") {
-            if (taper > 0.0) {
-                note(t.name, "a face mill whose edge leans {:g}° has no tool type here: left out",
-                     taper);
-                return std::nullopt;
-            }
-            t.type = cornerRadius > 0.0 ? ToolType::BullNoseEndMill : ToolType::FlatEndMill;
+            t.type = ToolType::FaceMill;
             m.cornerRadius = cornerRadius;
-            note(t.name, "a face mill with a square shoulder: imported as a {}",
-                 cornerRadius > 0.0 ? "bull nose end mill" : "flat end mill");
+            m.taperAngle = degToRad(taper);
+            // The widest diameter the file states, against the one its edge's angle and height
+            // give here.
+            const double widest = length("DCX");
+            if (widest > 0.0 && std::abs(widest - faceMillWidestDiameter(m)) > 1e-3 * widest) {
+                note(t.name,
+                     "the file's widest diameter ({}) is not what its lead angle and edge height "
+                     "give ({}): check them",
+                     lengthText(widest, unit), lengthText(faceMillWidestDiameter(m), unit));
+            }
+        } else if (type == "dovetail mill") {
+            t.type = ToolType::Dovetail;
+            m.cornerRadius = cornerRadius;
+            m.taperAngle = degToRad(taper);
         } else if (type == "drill") {
             t.type = ToolType::Drill;
             m.tipAngle = degToRad(point);
@@ -337,9 +344,14 @@ struct Reader {
         } else if (type == "lollipop mill") {
             t.type = ToolType::Lollipop;
         } else if (type == "probe") {
-            note(t.name, "the file gives a probe's ball but not its stylus: left out, make it "
-                         "here");
-            return std::nullopt;
+            // The file gives the stylus's ball and stem, and no lengths.
+            t.type = ToolType::Probe;
+            m.neckDiameter = m.shankDiameter;
+            m.shankDiameter = 0.0;
+            m.flutes = 1;
+            note(t.name, "a probe: the file gives its stylus's ball and stem diameters only. "
+                         "Set its stylus length, body diameter, overall length and trigger "
+                         "offset");
         } else {
             note(t.name, "a '{}' has no tool type here: left out", type);
             return std::nullopt;
@@ -358,6 +370,13 @@ struct Reader {
                 shoulderLength <= head + kSame && std::abs(shoulder - m.shankDiameter) < kSame
                     ? m.overallLength
                     : shoulderLength;
+        } else if (t.type == ToolType::FaceMill) {
+            // The file's shoulder is the cutter body, over its edge.
+            if (shoulderLength > m.fluteLength + kSame) {
+                m.bodyLength = shoulderLength;
+            }
+        } else if (t.type == ToolType::Probe) {
+            // No neck: its stem is set above.
         } else if (shoulder > 0.0 && shoulder < m.diameter - kSame &&
                    shoulderLength > m.fluteLength + kSame) {
             m.neckDiameter = shoulder;

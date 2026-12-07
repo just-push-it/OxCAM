@@ -618,6 +618,46 @@ TEST_CASE("folders organize a library's tools", "[tooling][library][folders]") {
     }
 }
 
+TEST_CASE("corner chamfer, edge angle and body height in the file", "[tooling][library]") {
+    // DL-0111. A file without them is written as before.
+    ToolLibrary lib;
+    lib.id = Uuid::generate();
+    lib.tools.push_back(makeFlatEndMill(1, 10.0, 20.0, 60.0));
+    lib.tools.push_back(makeFlatEndMill(2, 10.0, 20.0, 60.0));
+    lib.tools.back().mill.cornerChamfer = 0.5;
+    lib.tools.push_back(makeDefaultTool(ToolType::FaceMill, 3, 10.0));
+    lib.tools.push_back(makeDefaultTool(ToolType::Dovetail, 4, 10.0));
+    lib.tools.push_back(makeDefaultTool(ToolType::FaceMill, 5, 10.0));
+    lib.tools.back().mill.taperAngle = 0.0; // a square shoulder
+    lib.tools.back().mill.bodyLength = 0.0;
+    REQUIRE(lib.validate().empty());
+    const Json doc = toJson(lib);
+    const Json& tools = doc.at("tools");
+    for (const char* key : {"corner_chamfer", "taper_angle_deg", "body_length"}) {
+        CHECK_FALSE(tools.at(0).at("geometry").contains(key));
+        CHECK_FALSE(tools.at(4).at("geometry").contains(key));
+    }
+    CHECK(tools.at(1).at("geometry").at("corner_chamfer") == 0.5);
+    CHECK(tools.at(2).at("type") == "face_mill");
+    CHECK_THAT(tools.at(2).at("geometry").at("taper_angle_deg").get<double>(),
+               WithinRel(45.0, 1e-12));
+    CHECK(tools.at(2).at("geometry").at("body_length") == 40.0);
+    CHECK(tools.at(3).at("type") == "dovetail_cutter");
+    CHECK_THAT(tools.at(3).at("geometry").at("taper_angle_deg").get<double>(),
+               WithinRel(30.0, 1e-12));
+
+    const ToolLibrary back = toolLibraryFromJson(doc);
+    REQUIRE(back.tools.size() == 5);
+    CHECK(back.tools[1].mill.cornerChamfer == 0.5);
+    CHECK(back.tools[2].type == ToolType::FaceMill);
+    CHECK_THAT(back.tools[2].mill.taperAngle, WithinRel(degToRad(45.0), 1e-12));
+    CHECK(back.tools[2].mill.bodyLength == 40.0);
+    CHECK(back.tools[3].type == ToolType::Dovetail);
+    CHECK_THAT(back.tools[3].mill.taperAngle, WithinRel(degToRad(30.0), 1e-12));
+    CHECK(back.tools[4].mill.taperAngle == 0.0);
+    CHECK(toJson(back) == doc);
+}
+
 TEST_CASE("a library file's tools may have no number, or share one", "[tooling][library]") {
     ToolLibrary lib;
     lib.tools = {makeFlatEndMill(1, 6.0, 12.0, 50.0), makeFlatEndMill(1, 8.0, 16.0, 60.0),
