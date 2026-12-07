@@ -90,10 +90,10 @@ struct ToolFilter {
 };
 
 /// File format identity: "oxcam.toollib", current version.
-inline constexpr int kToolLibraryVersion = 3;
+inline constexpr int kToolLibraryVersion = 4;
 const FormatSpec& toolLibraryFormat();
 
-/// The JSON Schema for tool library documents (schemas/toollib.v3.schema.json).
+/// The JSON Schema for tool library documents (schemas/toollib.v4.schema.json).
 const SchemaValidator& toolLibrarySchema();
 
 /// Serializes with lengths in `fileUnit`, angles in degrees, surface speed in m/min (mm files)

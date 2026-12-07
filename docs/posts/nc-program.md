@@ -42,7 +42,8 @@ lowered by `post::lower` and `document::lowerSetup`; the JSON fields are written
 ### Tools
 
 `number`, `name`, `comment`, `type` (`"flat_end_mill"`, `"drill"`, `"tap"`, `"probe"`, ...), `diameter`,
-`corner_radius`, `flutes`, `thread_pitch`, `gauge_length` (tool and holder, tip to gauge line);
+`corner_radius`, `flutes`, `thread_pitch` (0 for a single-point thread mill: the operation gives the
+pitch), `gauge_length` (tool and holder, tip to gauge line);
 turning tools also `insert`: `{ shape, nose_radius, orientation }`.
 
 ### Operations

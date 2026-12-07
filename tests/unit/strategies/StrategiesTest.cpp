@@ -1268,3 +1268,25 @@ TEST_CASE("lead parameters: lengths from the tool, 0 turns a lead off",
     CHECK_FALSE(
         finishLeads(ParamReader(*findStrategy("parallel3d"), Json::object()), false).verticalIn);
 }
+
+TEST_CASE("pocket: a high-feed mill steps down by its flute length, its corner radius larger",
+          "[strategies][pocket][high_feed]") {
+    // DL-0112: a 20 mm high-feed mill, corner radius 3 and flutes 1.5 long.
+    const tooling::Tool tool = tooling::makeBullNoseEndMill(1, 20.0, 3.0, 1.5, 80.0);
+    REQUIRE(tool.validate().empty());
+    Harness h(tool);
+    const geom2d::Regions area{{geom2d::Polyline::rectangle({0, 0}, {80, 60}), {}}};
+    PocketParams p;
+    p.stepDown = tool.mill.fluteLength;
+    const auto tp = pocket(area, 0.0, -3.0, p, h.context());
+    CHECK(tp.warnings.empty());
+    for (const double z : {-1.5, -3.0}) {
+        INFO("z = " << z);
+        CHECK_FALSE(cutPathsAt(tp, z).empty());
+    }
+    double lowest = 0.0;
+    for (const Vec3& q : feedPoints(tp)) {
+        lowest = std::min(lowest, q.z());
+    }
+    CHECK_THAT(lowest, WithinAbs(-3.0, 1e-9));
+}

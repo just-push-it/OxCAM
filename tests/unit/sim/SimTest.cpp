@@ -626,3 +626,24 @@ TEST_CASE("incremental stock display", "[sim][compare]") {
     CHECK(summarize(display) == summarize(fresh));
     CHECK(summarize(display).second > 0);
 }
+
+TEST_CASE("a high-feed mill's corner above its flutes cuts, and is not its shank",
+          "[sim][collision][high_feed]") {
+    // DL-0112: corner radius 3, flutes 1.5 long; a pocket stepping down 1.5 at a time.
+    const tooling::Tool tool = tooling::makeBullNoseEndMill(1, 20.0, 3.0, 1.5, 80.0);
+    const ToolShape shape = ToolShape::fromTool(tool, nullptr);
+    CHECK(shape.cuttingLength() == Approx(3.0));
+    strategies::Feeds feeds;
+    feeds.cut = feeds.plunge = feeds.ramp = feeds.lead = 20.0;
+    feeds.spindle = 100.0;
+    CancelToken cancel;
+    NullProgress progress;
+    const strategies::Context ctx{tool, feeds, {15.0, 5.0, 1.0}, 0.002, cancel, progress};
+    strategies::PocketParams p;
+    p.stepDown = 1.5;
+    const geom2d::Regions area{{geom2d::Polyline::rectangle({0, 0}, {80, 60}), {}}};
+    const auto tp = strategies::pocket(area, 0.0, -3.0, p, ctx);
+    Stock s = Stock::box(box({-5, -5, -20}, {85, 65, 0}), 0.5);
+    const auto r = simulateToolpath(s, shape, tp);
+    CHECK(r.collisions.empty());
+}

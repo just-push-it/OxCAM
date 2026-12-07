@@ -14,7 +14,7 @@
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view toolLibrarySchemaV3;
+extern const std::string_view toolLibrarySchemaV4;
 }
 
 namespace ocam::tooling {
@@ -152,6 +152,11 @@ struct Writer {
             if (t.type == ToolType::Probe) {
                 geometry["trigger_offset"] = len(g.triggerOffset);
             }
+            if (t.type == ToolType::ThreadMill && g.singlePoint) {
+                geometry["single_point"] = true;
+                geometry["min_pitch"] = len(g.minPitch);
+                geometry["max_pitch"] = len(g.maxPitch);
+            }
             j["geometry"] = std::move(geometry);
         }
         Json presets = Json::array();
@@ -279,6 +284,9 @@ struct Reader {
             m.cornerChamfer = len(g, "corner_chamfer");
             m.taperAngle = degToRad(g.value("taper_angle_deg", 0.0));
             m.bodyLength = len(g, "body_length");
+            m.singlePoint = t.type == ToolType::ThreadMill && g.value("single_point", false);
+            m.minPitch = len(g, "min_pitch");
+            m.maxPitch = len(g, "max_pitch");
             if (const auto fp = g.find("form_profile"); fp != g.end()) {
                 for (const Json& p : *fp) {
                     m.formProfile.emplace_back(toMm(p.at(0).get<double>(), unit),
@@ -639,6 +647,10 @@ const FormatSpec& toolLibraryFormat() {
         // none: they are in mm, as before.
         s.migrations[2] = [](Json&) {
         };
+        // Version 4 has single-point thread mills, with a range of pitches (DL-0112). Version 3
+        // thread mills have none: they are multi-form, as before.
+        s.migrations[3] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -646,7 +658,7 @@ const FormatSpec& toolLibraryFormat() {
 
 const SchemaValidator& toolLibrarySchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::toolLibrarySchemaV3, "toollib.v3.schema.json"));
+        parseJson(embedded::toolLibrarySchemaV4, "toollib.v4.schema.json"));
     return validator;
 }
 

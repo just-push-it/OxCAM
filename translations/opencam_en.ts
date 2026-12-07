@@ -561,6 +561,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>0 = the pitch a multi-form thread mill is made for. A single-point thread mill needs it set, within the pitches it cuts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>0 = internal: the hole&apos;s diameter + 1.0825 × pitch (a tap drill hole); external: the boss&apos;s diameter</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1674,10 +1678,6 @@
     </message>
     <message>
         <source>Pitch</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>0 = the thread mill&apos;s pitch</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3282,6 +3282,10 @@ Once allowed, AI agents can read the project open here, change it (each change i
     </message>
     <message>
         <source>Left out of the library (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Usable, with values to check (%1)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10665,6 +10669,14 @@ The offset goes into the range from the reference. Open: the tool runs out past 
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Finest pitch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Coarsest pitch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Unsaved changes</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10802,6 +10814,30 @@ The offset goes into the range from the reference. Open: the tool runs out past 
     </message>
     <message>
         <source>Thread hand</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Multi-form: one pitch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Single point: a range of pitches</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A multi-form thread mill has the whole thread&apos;s forms on its flutes, for one pitch. A single-point one has one tooth form and cuts any pitch in its range, one turn per pitch: the operation gives the pitch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Thread form</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The finest pitch this single-point thread mill cuts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The coarsest pitch this single-point thread mill cuts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

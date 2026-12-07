@@ -8,13 +8,16 @@
 #include <ocam/foundation/Math.hpp>
 #include <ocam/foundation/Units.hpp>
 #include <ocam/tooling/FusionImport.hpp>
+#include <ocam/tooling/Profile.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <iterator>
 #include <string>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::tooling;
@@ -240,12 +243,16 @@ TEST_CASE("tool types: what maps, what is left out", "[tooling][import]") {
     CHECK_FALSE(find("M6")->mill.leftHand);
     CHECK(find("M6")->validate().empty());
 
-    // A thread mill for a range of pitches: no pitch is picked for it.
+    // A thread mill for a range of pitches: a single-point one (DL-0112).
     CHECK(find("Thread mill")->type == ToolType::ThreadMill);
+    CHECK(find("Thread mill")->mill.singlePoint);
+    CHECK(find("Thread mill")->mill.minPitch == 0.5);
+    CHECK(find("Thread mill")->mill.maxPitch == 1.5);
     CHECK(find("Thread mill")->mill.threadPitch == 0.0);
     CHECK(find("Thread mill")->mill.neckDiameter == 3.0);
     CHECK(find("Thread mill")->mill.neckLength == 15.0);
-    CHECK(hasNote(in, "'Thread mill': the file gives the pitches it can cut"));
+    CHECK(find("Thread mill")->validate().empty());
+    CHECK_FALSE(hasNote(in, "'Thread mill'"));
 
     // A saw on its shank: the shank is its neck.
     CHECK(find("Saw")->type == ToolType::SlotCutter);
@@ -285,14 +292,13 @@ TEST_CASE("tool types: what maps, what is left out", "[tooling][import]") {
     CHECK(find("Dovetail")->mill.neckDiameter == 0.0);
     CHECK(find("Dovetail")->validate().empty());
 
-    // A probe comes with what the file gives, its ball and its stem, and is to be completed.
+    // A probe: its ball, stem and stylus length below the holder (DL-0112).
     CHECK(find("Probe")->type == ToolType::Probe);
     CHECK(find("Probe")->mill.diameter == 6.0);
     CHECK(find("Probe")->mill.neckDiameter == 4.0);
-    CHECK(find("Probe")->mill.shankDiameter == 0.0);
-    CHECK(find("Probe")->mill.fluteLength == 0.0);
-    CHECK_FALSE(find("Probe")->validate().empty());
-    CHECK(hasNote(in, "'Probe': a probe: the file gives its stylus's ball and stem"));
+    CHECK(find("Probe")->mill.fluteLength == 100.0);
+    CHECK(find("Probe")->validate().empty());
+    CHECK(hasNote(in, "'Probe': a probe: the file does not give its body diameter"));
 
     CHECK(find("Unknown type") == nullptr);
     CHECK(hasNote(in, "'Unknown type': a 'boring bar' has no tool type here"));
@@ -321,11 +327,11 @@ TEST_CASE("values that disagree in the file are reported, not hidden", "[tooling
 
 TEST_CASE("a tool's problems come with the import", "[tooling][import]") {
     const ImportedTools in = importFusionTools(library(R"({
-      "type": "ball end mill", "unit": "millimeters", "description": "Short ball",
-      "geometry": {"DC": 10, "LCF": 2, "OAL": 60, "SFDM": 10, "NOF": 2}})"),
+      "type": "ball end mill", "unit": "millimeters", "description": "Long flutes",
+      "geometry": {"DC": 10, "LCF": 70, "OAL": 60, "SFDM": 10, "NOF": 2}})"),
                                                "test");
     REQUIRE(in.tools.size() == 1); // imported as it is, for the user to correct
-    CHECK(hasNote(in, "'Short ball': flute length of a ball end mill"));
+    CHECK(hasNote(in, "'Long flutes': flute length must not exceed overall length"));
 }
 
 TEST_CASE("holders: listed alone, shared by tools, the same id with another outline",
@@ -413,8 +419,7 @@ TEST_CASE("the notes in their parts: the kind, the names and the imported tool",
        "geometry": {"DC": 6}},
       {"type": "thread mill", "unit": "millimeters", "description": "Made-up thread mill",
        "guid": "aaaaaaaa-0000-4000-8000-0000000000f1",
-       "geometry": {"DC": 8, "LCF": 15, "OAL": 60, "SFDM": 8, "NOF": 3, "LB": 25,
-                    "TPN": 0.5, "TPX": 1.5}},
+       "geometry": {"DC": 8, "LCF": 15, "OAL": 60, "SFDM": 8, "NOF": 3, "LB": 25}},
       {"type": "flat end mill", "unit": "millimeters", "description": "Made-up end mill",
        "geometry": {"DC": 10, "LCF": 25, "OAL": 75, "SFDM": 10, "NOF": 3, "LB": 35},
        "start-values": {"presets": [{"name": "Steel", "tool-coolant": "fog"}]}},
@@ -439,7 +444,7 @@ TEST_CASE("the notes in their parts: the kind, the names and the imported tool",
     const ImportNote pitch = find("Made-up thread mill", "");
     CHECK(pitch.kind == ImportNote::Kind::Needs);
     CHECK(pitch.tool == in.tools[0].id);
-    CHECK(pitch.text.find("set its thread pitch") != std::string::npos);
+    CHECK(pitch.text == "thread pitch must be positive");
     // A preset's note names the tool and the preset; the whole note is the two with the text.
     const ImportNote coolant = find("Made-up end mill", "Steel");
     CHECK(coolant.kind == ImportNote::Kind::Changed);
@@ -471,4 +476,141 @@ TEST_CASE("notes on a tool or a preset without a name say what they are about",
     CHECK(in.details[1].about == ImportNote::About::Preset);
     CHECK(in.details[1].preset.empty());
     CHECK(hasNote(in, "'Made-up end mill' preset '': its coolant 'fog'"));
+}
+
+TEST_CASE("high-feed and indexable ball mills: a corner or ball above the flutes, no note",
+          "[tooling][import][high_feed]") {
+    // DL-0112. Made-up tools shaped like a high-feed bull nose and an indexable ball mill.
+    const ImportedTools in = importFusionTools(library(R"(
+      {"type": "bull nose end mill", "unit": "inches", "description": "Made-up high feed 1.25",
+       "geometry": {"DC": 1.25, "LCF": 0.06, "OAL": 6, "SFDM": 1, "NOF": 4, "RE": 0.12,
+                    "LB": 3}},
+      {"type": "ball end mill", "unit": "inches", "description": "Made-up indexable ball 0.5",
+       "geometry": {"DC": 0.5, "LCF": 0.15, "OAL": 5, "SFDM": 0.5, "NOF": 2, "LB": 2}})"),
+                                               "test");
+    REQUIRE(in.tools.size() == 2);
+    CHECK(in.notes.empty());
+    const Tool& highFeed = in.tools[0];
+    CHECK(highFeed.type == ToolType::BullNoseEndMill);
+    CHECK_THAT(highFeed.mill.cornerRadius, WithinRel(0.12 * 25.4, 1e-12));
+    CHECK_THAT(highFeed.mill.fluteLength, WithinRel(0.06 * 25.4, 1e-12));
+    CHECK(highFeed.validate().empty());
+    CHECK_THAT(toolProfile(highFeed).cuttingLength, WithinRel(0.12 * 25.4, 1e-12));
+    const Tool& ball = in.tools[1];
+    CHECK(ball.type == ToolType::BallEndMill);
+    CHECK_THAT(ball.mill.fluteLength, WithinRel(0.15 * 25.4, 1e-12));
+    CHECK(ball.validate().empty());
+    CHECK_THAT(toolProfile(ball).cuttingLength, WithinRel(0.25 * 25.4, 1e-12));
+}
+
+TEST_CASE("thread mills for a range of pitches are single point, with that range",
+          "[tooling][import][thread_mill]") {
+    // DL-0112. TPN and TPX are the finest and coarsest pitch, in the file's unit; TP is the one
+    // pitch of a multi-form tool.
+    const ImportedTools in = importFusionTools(library(R"(
+      {"type": "thread mill", "unit": "inches", "description": "Made-up TM 0.18D 20-56TPI",
+       "geometry": {"DC": 0.18, "LB": 0.99, "LCF": 0.1, "NOF": 4, "NT": 1, "OAL": 2.5,
+                    "SFDM": 0.25, "TPN": 0.017857142857142856, "TPX": 0.05,
+                    "shoulder-diameter": 0.0934, "shoulder-length": 0.5}},
+      {"type": "thread mill", "unit": "millimeters", "description": "Made-up TM 0.75-1.75mm",
+       "geometry": {"DC": 7.4, "LB": 30, "LCF": 2, "NOF": 3, "NT": 1, "OAL": 63, "SFDM": 8,
+                    "TPN": 0.75, "TPX": 1.75}},
+      {"type": "thread mill", "unit": "inches", "description": "Made-up NPT 27TPI",
+       "geometry": {"DC": 0.3, "LB": 1.33, "LCF": 0.592, "NOF": 4, "NT": 15, "OAL": 3,
+                    "SFDM": 0.3125, "TP": 0.03704}})"),
+                                               "test");
+    REQUIRE(in.tools.size() == 3);
+    CHECK(in.notes.empty());
+    const Tool& small = in.tools[0];
+    CHECK(isSinglePointThreadMill(small));
+    CHECK_THAT(small.mill.minPitch, WithinRel(25.4 / 56.0, 1e-12));
+    CHECK_THAT(small.mill.maxPitch, WithinRel(25.4 / 20.0, 1e-12));
+    CHECK(small.mill.threadPitch == 0.0);
+    CHECK(small.validate().empty());
+    const Tool& metric = in.tools[1];
+    CHECK(isSinglePointThreadMill(metric));
+    CHECK(metric.mill.minPitch == 0.75);
+    CHECK(metric.mill.maxPitch == 1.75);
+    CHECK(metric.validate().empty());
+    const Tool& npt = in.tools[2];
+    CHECK_FALSE(isSinglePointThreadMill(npt));
+    CHECK_THAT(npt.mill.threadPitch, WithinRel(0.03704 * 25.4, 1e-12));
+    CHECK(npt.validate().empty());
+
+    // A range with one end only: the tool says what is missing, once.
+    const ImportedTools half = importFusionTools(library(R"(
+      {"type": "thread mill", "unit": "millimeters", "description": "Half a range",
+       "geometry": {"DC": 7.4, "LCF": 2, "NOF": 3, "OAL": 63, "SFDM": 8, "TPX": 1.75}})"),
+                                                 "test");
+    REQUIRE(half.tools.size() == 1);
+    CHECK(half.tools[0].mill.singlePoint);
+    REQUIRE(half.details.size() == 1);
+    CHECK(half.details[0].kind == ImportNote::Kind::Needs);
+    CHECK_THAT(half.details[0].text, ContainsSubstring("pitch range"));
+}
+
+TEST_CASE("a probe: its stylus length from the file, one note to check its body",
+          "[tooling][import][probe]") {
+    // DL-0112. The holder is the probe's body, 85.5346 mm from its face to the gauge line.
+    const std::string probeHolder = R"({
+      "description": "Made-up probe body", "guid": "{11111111-2222-4333-8444-666666666666}",
+      "type": "holder", "unit": "millimeters",
+      "segments": [{"height": 45.5346, "lower-diameter": 40, "upper-diameter": 40},
+                   {"height": 40, "lower-diameter": 63, "upper-diameter": 63}]})";
+    const auto entry = [&](const std::string& name, const std::string& geometry) {
+        return R"({"type": "probe", "unit": "millimeters", "description": ")" + name +
+               R"(", "geometry": )" + geometry + R"(, "holder": )" + probeHolder + "}";
+    };
+    const ImportedTools in = importFusionTools(
+        library(entry("Made-up probe 6mm x 100mm",
+                      R"({"DC": 6, "LB": 100, "SFDM": 4.5, "assemblyGaugeLength": 185.5346})") +
+                "," +
+                entry("Made-up probe, odd gauge",
+                      R"({"DC": 6, "LB": 100, "SFDM": 4.5, "assemblyGaugeLength": 190})") +
+                "," + entry("Made-up probe, no LB", R"({"DC": 6, "SFDM": 4.5})")),
+        "test");
+    REQUIRE(in.tools.size() == 3);
+    const auto notesOf = [&](const Tool& t) {
+        std::vector<ImportNote> notes;
+        std::copy_if(in.details.begin(), in.details.end(), std::back_inserter(notes),
+                     [&](const ImportNote& n) { return n.tool == t.id; });
+        return notes;
+    };
+
+    const Tool& probe = in.tools[0];
+    CHECK(probe.type == ToolType::Probe);
+    CHECK(probe.mill.diameter == 6.0);      // the ball
+    CHECK(probe.mill.neckDiameter == 4.5);  // the stem
+    CHECK(probe.mill.fluteLength == 100.0); // the stylus: LB
+    CHECK(probe.stickout == 100.0);
+    CHECK(probe.mill.overallLength >= 100.0);
+    // A new probe's body and trigger offset, as the tool library makes one.
+    const Tool typical = makeDefaultTool(ToolType::Probe, 0, 6.0);
+    CHECK(probe.mill.shankDiameter == typical.mill.shankDiameter);
+    CHECK(probe.mill.triggerOffset == typical.mill.triggerOffset);
+    CHECK(probe.validate().empty());
+    REQUIRE(probe.holderId);
+    const auto holder = std::find_if(in.holders.begin(), in.holders.end(),
+                                     [&](const Holder& h) { return h.id == *probe.holderId; });
+    REQUIRE(holder != in.holders.end());
+    CHECK_THAT(gaugeLength(probe, &*holder), WithinAbs(185.5346, 1e-9));
+    const auto notes = notesOf(probe);
+    REQUIRE(notes.size() == 1); // only the body and trigger offset to check
+    CHECK(notes[0].kind == ImportNote::Kind::Check);
+    CHECK_THAT(notes[0].text, ContainsSubstring("body diameter or trigger offset"));
+
+    // A gauge length the holder and stickout do not give is said.
+    const auto odd = notesOf(in.tools[1]);
+    REQUIRE(odd.size() == 2);
+    CHECK(odd[1].kind == ImportNote::Kind::Check);
+    CHECK_THAT(odd[1].text, ContainsSubstring("assembly gauge length (190"));
+
+    // Without LB: one note asks for the lengths, and validation's sentences about them are not
+    // repeated.
+    const auto missing = notesOf(in.tools[2]);
+    REQUIRE(missing.size() == 2);
+    CHECK(missing[0].kind == ImportNote::Kind::Needs);
+    CHECK_THAT(missing[0].text, ContainsSubstring("(LB)"));
+    CHECK(missing[1].kind == ImportNote::Kind::Check);
+    CHECK_FALSE(in.tools[2].validate().empty());
 }

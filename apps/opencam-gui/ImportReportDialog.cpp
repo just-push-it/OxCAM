@@ -30,7 +30,7 @@ constexpr int kFileColumn = 2;
 constexpr int kRowPadding = 10; // above and below a note's text together [px]
 
 // The groups in the order shown: what the user must act on first.
-constexpr std::array<Kind, 3> kGroups{Kind::Needs, Kind::LeftOut, Kind::Changed};
+constexpr std::array<Kind, 4> kGroups{Kind::Needs, Kind::LeftOut, Kind::Check, Kind::Changed};
 
 // Rows as tall as their wrapped text needs in the column's width.
 class WrappedRows final : public QStyledItemDelegate {
@@ -138,6 +138,8 @@ ImportReportDialog::ImportReportDialog(ToolLibraryDialog::ImportSummary summary,
             return tr("Need a value before they can be used (%1)").arg(count);
         case Kind::LeftOut:
             return tr("Left out of the library (%1)").arg(count);
+        case Kind::Check:
+            return tr("Usable, with values to check (%1)").arg(count);
         case Kind::Changed:
             break;
         }

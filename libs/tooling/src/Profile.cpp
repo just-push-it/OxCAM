@@ -58,16 +58,21 @@ ToolProfile toolProfile(const Tool& tool) {
 
     // Head: everything up to the top of the cutting part.
     switch (tool.type) {
+    // The whole ball or corner, also where the flutes end below its top (an indexable ball mill,
+    // a high-feed mill): the cutting part is drawn up to it (DL-0112). The flute length the
+    // tool states is not changed.
     case ToolType::BallEndMill:
         b.add(0, 0, kQuarterBulge);
         b.add(r, r);
-        b.add(r, fl);
+        b.add(r, std::max(fl, r));
+        profile.cuttingLength = std::max(fl, r);
         break;
     case ToolType::BullNoseEndMill:
         b.add(0, 0);
         b.add(r - g.cornerRadius, 0, kQuarterBulge);
         b.add(r, g.cornerRadius);
-        b.add(r, fl);
+        b.add(r, std::max(fl, g.cornerRadius));
+        profile.cuttingLength = std::max(fl, g.cornerRadius);
         break;
     case ToolType::FlatEndMill:
         b.add(0, 0);

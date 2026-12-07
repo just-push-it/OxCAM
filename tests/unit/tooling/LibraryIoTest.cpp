@@ -455,7 +455,7 @@ TEST_CASE("a holder's unit in tool library files", "[tooling][library][holder_un
     Holder metric = makeHolder("Metric holder", {});
     lib.holders.push_back(metric);
     const Json doc = toJson(lib);
-    CHECK(doc.at("version") == 3);
+    CHECK(doc.at("version") == kToolLibraryVersion);
     CHECK(doc.at("holders").at(0).at("units") == "in");
     CHECK_FALSE(doc.at("holders").at(1).contains("units")); // mm: as before
     // The unit is how the holder is shown: its lengths stay in the file's unit.
@@ -723,4 +723,62 @@ TEST_CASE("a library file's tools may have no number, or share one", "[tooling][
     CHECK_FALSE(filter.matches(lib.tools[2]));
     lib.tools[0].number = -1;
     CHECK_FALSE(lib.validate(ToolNumbers::Optional).empty());
+}
+
+TEST_CASE("single-point thread mills in the file; older files' thread mills are multi-form",
+          "[tooling][library][thread_mill]") {
+    // DL-0112.
+    ToolLibrary lib;
+    lib.id = Uuid::generate();
+    lib.tools.push_back(makeDefaultTool(ToolType::ThreadMill, 1, 8.0));
+    Tool single = makeDefaultTool(ToolType::ThreadMill, 2, 8.0);
+    single.mill.singlePoint = true;
+    single.mill.threadPitch = 0.0;
+    single.mill.minPitch = 0.75;
+    single.mill.maxPitch = 1.75;
+    single.unit = LengthUnit::Inch;
+    lib.tools.push_back(single);
+    REQUIRE(lib.validate().empty());
+    const Json doc = toJson(lib);
+    CHECK(doc.at("version") == kToolLibraryVersion);
+    const Json& multi = doc.at("tools").at(0).at("geometry");
+    for (const char* key : {"single_point", "min_pitch", "max_pitch"}) {
+        CHECK_FALSE(multi.contains(key)); // written as before
+    }
+    const Json& g = doc.at("tools").at(1).at("geometry");
+    CHECK(g.at("single_point") == true);
+    CHECK(g.at("min_pitch") == 0.75);
+    CHECK(g.at("max_pitch") == 1.75);
+    const ToolLibrary back = toolLibraryFromJson(doc);
+    CHECK(back == lib);
+    CHECK(toolLibraryFromJson(toJson(lib, LengthUnit::Inch)).tools[1].mill.singlePoint);
+    CHECK_THAT(toolLibraryFromJson(toJson(lib, LengthUnit::Inch)).tools[1].mill.maxPitch,
+               WithinAbs(1.75, 1e-9));
+
+    // A version 3 file's thread mill opens as it was: multi-form, with its pitch.
+    const Json v3 = Json::parse(R"({
+        "format": "oxcam.toollib", "version": 3, "units": "mm", "holders": [],
+        "tools": [{"id": "00000000-0000-4000-8000-0000000000b1", "number": 4,
+                   "type": "thread_mill", "presets": [],
+                   "geometry": {"diameter": 8, "flute_length": 16, "overall_length": 60,
+                                "thread_pitch": 1.25}}]
+    })");
+    const ToolLibrary old = toolLibraryFromJson(v3);
+    REQUIRE(old.tools.size() == 1);
+    CHECK_FALSE(old.tools[0].mill.singlePoint);
+    CHECK(old.tools[0].mill.threadPitch == 1.25);
+    CHECK(madePitch(old.tools[0]) == 1.25);
+    CHECK(old.tools[0].validate().empty());
+    CHECK(toJson(old).at("version") == kToolLibraryVersion);
+
+    // Only a thread mill is single point.
+    Json tap = v3;
+    tap["version"] = kToolLibraryVersion;
+    tap["tools"][0]["type"] = "tap";
+    tap["tools"][0]["geometry"]["single_point"] = true;
+    CHECK_FALSE(toolLibraryFromJson(tap).tools[0].mill.singlePoint);
+
+    Json badRange = doc;
+    badRange["tools"][1]["geometry"]["min_pitch"] = "fine";
+    CHECK(loadError(badRange) == ErrorCode::Parse);
 }

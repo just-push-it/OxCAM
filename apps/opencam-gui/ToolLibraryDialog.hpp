@@ -297,6 +297,7 @@ private:
     QLabel* filterCount_ = nullptr;
     QSpinBox* flutes_ = nullptr;
     QComboBox* threadHand_ = nullptr;
+    QComboBox* threadForm_ = nullptr; ///< A thread mill's: multi-form or single point.
     QSpinBox* orientation_ = nullptr;
     QComboBox* hand_ = nullptr;
     QComboBox* unit_ = nullptr;
