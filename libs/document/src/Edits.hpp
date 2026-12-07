@@ -45,6 +45,8 @@ Json modelImport(Document& doc, const Json& args);
 Json modelReplace(Document& doc, const Json& args);
 Json modelRemove(Document& doc, const Json& args);
 Json modelSet(Document& doc, const Json& args);
+Json modelAddDovetailBlank(Document& doc, const Json& args);
+Json modelSetDovetailBlank(Document& doc, const Json& args);
 
 Json setupAdd(Document& doc, const Json& args);
 Json setupSet(Document& doc, const Json& args);

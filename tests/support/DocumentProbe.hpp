@@ -36,6 +36,14 @@ public:
     document::ModelReplacement replaceModel(const Uuid& modelId, document::ImportedModel imported) {
         return doc_.replaceModel(modelId, std::move(imported));
     }
+    Uuid addDovetailBlank(const std::string& name, const document::DovetailBlankSpec& spec,
+                          const document::Frame& placement = {}) {
+        return doc_.addDovetailBlank(name, spec, placement);
+    }
+    document::ModelReplacement setDovetailBlank(const Uuid& modelId,
+                                                const document::DovetailBlankSpec& spec) {
+        return doc_.setDovetailBlank(modelId, spec);
+    }
     Uuid importModel(const std::filesystem::path& path, CancelToken& cancel,
                      ProgressSink& progress) {
         return doc_.importModel(path, cancel, progress);

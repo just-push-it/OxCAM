@@ -49,6 +49,37 @@ struct Frame {
     bool operator==(const Frame&) const = default;
 };
 
+/// The tenon a dovetail holding holds (DL-0113): what the stock's bottom must be machined to.
+/// Seen along the dovetail, flank A on the left: the tenon is `width` wide where it meets the
+/// stock's shoulder and widens going down to its bottom, `depth` below.
+struct DovetailTenon {
+    double width = 0.0; ///< At the shoulder [mm].
+    double depth = 0.0; ///< From the shoulder down to the tenon's bottom [mm].
+    /// The dovetail angle of each flank, between the seat's plane and the flank [rad]: 60° for a
+    /// 60° dovetail, the figure a dovetail cutter is named by (DL-0111); 90°: a straight side.
+    double angleA = 0.0;
+    double angleB = 0.0;
+    /// The locating slots (StockHolding): each one's middle from the stock's middle along the
+    /// dovetail [mm]; empty = none.
+    std::vector<double> slotOffsets;
+    double slotWidth = 0.0; ///< Along the dovetail [mm].
+    double slotDepth = 0.0; ///< Up from the tenon's bottom [mm].
+
+    /// The tenon's width at its bottom, its widest.
+    double bottomWidth() const;
+    bool operator==(const DovetailTenon&) const = default;
+};
+
+/// A blank prepared for a dovetail holding, as the values a model is generated from (DL-0113):
+/// `dovetailBlank(tenon, size)` (Workholding.hpp), in its coordinates (X across the dovetail, Y
+/// along it, Z up, the origin at the middle of the tenon's bottom).
+struct DovetailBlankSpec {
+    DovetailTenon tenon;
+    Vec3 size = Vec3::Zero(); ///< The stock's box: across, along, and its height with the tenon.
+
+    bool operator==(const DovetailBlankSpec&) const = default;
+};
+
 /// A STEP model embedded in the project, identified by the SHA-256 of its file content.
 struct ModelEntry {
     Uuid id = Uuid::generate();
@@ -56,6 +87,9 @@ struct ModelEntry {
     std::string sourcePath; ///< Where it was imported from (informational).
     std::string sha256;     ///< Key of the embedded file: models/<sha256>.step
     Frame placement;        ///< Model frame within the project.
+    /// Generated, not imported: the blank this model is made from (DL-0113). Its file is the
+    /// blank written as STEP; Document::setDovetailBlank makes it again from other values.
+    std::optional<DovetailBlankSpec> blank;
 
     bool operator==(const ModelEntry&) const = default;
 };

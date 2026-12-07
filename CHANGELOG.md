@@ -70,6 +70,15 @@ the GitHub release takes its notes from it, so every release needs its section b
   setup's shift along the dovetail. The page shows the tenon, or why it cannot be made on this
   stock (a tenon wider than the stock, a slot off its length). Off by default: existing projects
   are unchanged (DL-0113)
+- The stock prepared for a dovetail fixture can be a model of the project, generated from its
+  sizes instead of read from a file: **Add as a Model** on the setup page (below the tenon)
+  adds it where the stock is. It is the part of the job that cuts the tenon and the locating
+  slots. The model's page has its width, length and height, the tenon's width and depth, the
+  flank angles and the slots; changing one makes the model again, and faces, edges and points
+  picked on it stay picked, so the operations only need generating again. Changing the number
+  of slots gives it other faces: what is picked on those is reported. An operation with a
+  dovetail cutter on such a model warns when the cutter's angle is neither flank's. For agents:
+  `model.add_dovetail_blank` and `model.set_dovetail_blank` (DL-0113)
 - Tools imported from exported tool libraries (#133): a high-feed end mill whose corner radius is
   larger than its flute length, and an indexable ball end mill whose flutes end below the ball,
   import as they are, and their previews and the simulation draw the whole corner or ball. Thread

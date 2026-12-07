@@ -165,6 +165,49 @@ void addEdits(std::vector<Entry>& r) {
             "geometry, heights and start points picked on it).",
             {arg("model", ArgType::String, true, "The model's id or unique name.")},
             e::modelRemove);
+    const std::vector<Arg> blankArgs{
+        arg("size", ArgType::Point, false,
+            "The stock's box: across the dovetail, along it, and its height with the tenon."),
+        arg("tenon_width", ArgType::Number, false, "The tenon's width at the shoulder."),
+        arg("tenon_depth", ArgType::Number, false, "From the shoulder down to the tenon's bottom."),
+        arg("angle_a_deg", ArgType::Number, false,
+            "The dovetail angle of the flank at -X, between the shoulder's plane and the flank: "
+            "60 for a 60 degree dovetail (the figure its cutter is named by), 90 for a straight "
+            "side."),
+        arg("angle_b_deg", ArgType::Number, false,
+            "The same for the flank at +X (model.add_dovetail_blank: as angle_a_deg when not "
+            "given)."),
+        arg("slot_width", ArgType::Number, false, "The locating slots' width along the dovetail."),
+        arg("slot_depth", ArgType::Number, false,
+            "The locating slots' depth, up from the tenon's bottom."),
+        arg("slot_offsets", ArgType::NumberList, false,
+            "Each locating slot's middle from the stock's middle along the dovetail; [] for no "
+            "slots.")};
+    addEdit(r, "model.add_dovetail_blank", "Add dovetail blank",
+            "Adds a model generated from values, not read from a file (DL-0113): a block with "
+            "the tenon and the locating slots a dovetail fixture holds it by, the part of the "
+            "job that prepares stock for the fixture. Its coordinates: X across the dovetail, Y "
+            "along it, Z up, the origin at the middle of the tenon's bottom. With `setup`, the "
+            "values and the placement are those of that setup's stock prepared for its dovetail "
+            "holding, and the values given here replace them; without it, size, tenon_width, "
+            "tenon_depth and angle_a_deg are required. model.set_dovetail_blank changes the "
+            "values later.",
+            with({arg("name", ArgType::String, false, "Its name (default: Dovetail blank)."),
+                  arg("setup", ArgType::String, false,
+                      "A setup (id or unique name) whose box stock is prepared for its dovetail "
+                      "holding.")},
+                 blankArgs),
+            e::modelAddDovetailBlank);
+    addEdit(
+        r, "model.set_dovetail_blank", "Resize dovetail blank",
+        "Makes a generated dovetail blank again from other values (those not given stay). "
+        "While it keeps the same faces (the same number of slots, no step closing up), "
+        "everything picked on it stays picked on the same face, edge or corner, and the "
+        "operations follow after generating. Otherwise references are matched as by "
+        "model.replace: the result lists those that moved and those not found (broken). Ids "
+        "of the old revision are refused afterwards: query again.",
+        with({arg("model", ArgType::String, true, "The blank's id or unique name.")}, blankArgs),
+        e::modelSetDovetailBlank);
     addEdit(r, "model.set", "Edit model",
             "Renames a model or moves it in the project frame: its placement (origin and axes, "
             "mm; axes not unit or square to each other are made so).",
@@ -605,6 +648,8 @@ std::string_view typeName(ArgType type) {
         return "an object";
     case ArgType::StringList:
         return "an array of strings";
+    case ArgType::NumberList:
+        return "an array of numbers";
     case ArgType::ObjectList:
         return "an array of objects";
     }
@@ -644,6 +689,10 @@ bool hasType(const Json& value, ArgType type) {
     case ArgType::StringList:
         return value.is_array() &&
                std::all_of(value.begin(), value.end(), [](const Json& v) { return v.is_string(); });
+    case ArgType::NumberList:
+        return value.is_array() && std::all_of(value.begin(), value.end(), [](const Json& v) {
+                   return v.is_number() && std::isfinite(v.get<double>());
+               });
     case ArgType::ObjectList:
         return value.is_array() &&
                std::all_of(value.begin(), value.end(), [](const Json& v) { return v.is_object(); });
@@ -683,6 +732,10 @@ Json argSchema(const Arg& a) {
     case ArgType::StringList:
         s["type"] = "array";
         s["items"] = Json{{"type", "string"}};
+        break;
+    case ArgType::NumberList:
+        s["type"] = "array";
+        s["items"] = Json{{"type", "number"}};
         break;
     case ArgType::ObjectList:
         s["type"] = "array";

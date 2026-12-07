@@ -27,6 +27,7 @@ ocam_add_library(document
         src/Queries.cpp
         src/Edits.cpp
         src/ItemEdits.cpp
+        src/ResizedModel.cpp
         src/Resolve.cpp
         src/Simulate.cpp
         src/Sketch.cpp

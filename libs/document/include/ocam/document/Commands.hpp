@@ -48,6 +48,7 @@ enum class ArgType {
     Point,      ///< [x, y, z] in mm.
     Object,     ///< A JSON object (another command's arguments, post options).
     StringList, ///< An array of strings (geometry ids).
+    NumberList, ///< An array of numbers (positions in mm).
     ObjectList, ///< An array of objects (a batch's commands).
 };
 

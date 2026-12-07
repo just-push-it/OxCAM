@@ -3581,11 +3581,60 @@ Setup operationSetup(const Setup& setup, const Operation& op) {
     return local;
 }
 
+std::vector<std::string> dovetailCutterWarnings(const Project& project, const Setup& setup,
+                                                const Operation& op) {
+    std::vector<std::string> warnings;
+    const tooling::Tool* tool = op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
+    if (!tool || tool->type != tooling::ToolType::Dovetail) {
+        return warnings;
+    }
+    std::vector<Uuid> models;
+    for (const ShapeRef& g : op.geometry) {
+        if (std::find(models.begin(), models.end(), g.modelId) == models.end()) {
+            models.push_back(g.modelId);
+        }
+    }
+    if (models.empty() && setup.modelId) {
+        models.push_back(*setup.modelId);
+    }
+    // The angle the cutter is named by: its edge's, from the plane across its axis.
+    const double cutter = 90.0 - radToDeg(tool->mill.taperAngle);
+    for (const Uuid& id : models) {
+        const ModelEntry* model = project.findModel(id);
+        if (!model || !model->blank) {
+            continue;
+        }
+        const double a = radToDeg(model->blank->tenon.angleA);
+        const double b = radToDeg(model->blank->tenon.angleB);
+        if (std::abs(cutter - a) > 0.01 && std::abs(cutter - b) > 0.01) {
+            warnings.push_back(fmt::format(
+                "T{} is a {:.4g} degree dovetail cutter, and the flanks of the blank '{}' are at "
+                "{:.4g} and {:.4g} degrees: it does not cut them to the fixture's angle",
+                tool->number, cutter, model->name, a, b));
+        }
+    }
+    return warnings;
+}
+
+namespace {
+
+/// The toolpath with what dovetailCutterWarnings says of its operation.
+toolpath::Toolpath withCutterWarnings(const Document& doc, const Setup& setup, const Operation& op,
+                                      toolpath::Toolpath tp) {
+    for (std::string& w : dovetailCutterWarnings(doc.project(), setup, op)) {
+        tp.warnings.push_back(std::move(w));
+    }
+    return tp;
+}
+
+} // namespace
+
 toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& setup,
                                            const Operation& op, CancelToken& cancel,
                                            ProgressSink& progress) {
     if (!op.orientation) {
-        return generateIn(doc, setup, setup, op, cancel, progress);
+        return withCutterWarnings(doc, setup, op,
+                                  generateIn(doc, setup, setup, op, cancel, progress));
     }
     if (op.type.rfind("turn_", 0) == 0 || op.type == "bar_pull" || op.type == "spindle_transfer") {
         throw userError("turning operations cannot have a tool orientation of their own");
@@ -3601,7 +3650,8 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
         // Refused here already when the machine cannot index to it (throws).
         (void)operationIndex(setup, op, machineFor(doc.project(), setup));
     }
-    return generateIn(doc, setup, operationSetup(setup, op), op, cancel, progress);
+    return withCutterWarnings(
+        doc, setup, op, generateIn(doc, setup, operationSetup(setup, op), op, cancel, progress));
 }
 
 toolpath::Toolpath toolpathInWcs(const toolpath::Toolpath& inFrame, const Operation& op) {

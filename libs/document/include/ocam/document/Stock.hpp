@@ -15,27 +15,6 @@
 
 namespace ocam::document {
 
-/// The tenon a dovetail holding holds (DL-0113): what the stock's bottom must be machined to.
-/// Seen along the dovetail, flank A on the left: the tenon is `width` wide where it meets the
-/// stock's shoulder and widens going down to its bottom, `depth` below.
-struct DovetailTenon {
-    double width = 0.0; ///< At the shoulder [mm].
-    double depth = 0.0; ///< From the shoulder down to the tenon's bottom [mm].
-    /// The dovetail angle of each flank, between the seat's plane and the flank [rad]: 60° for a
-    /// 60° dovetail, the figure a dovetail cutter is named by (DL-0111); 90°: a straight side.
-    double angleA = 0.0;
-    double angleB = 0.0;
-    /// The locating slots (StockHolding): each one's middle from the stock's middle along the
-    /// dovetail [mm]; empty = none.
-    std::vector<double> slotOffsets;
-    double slotWidth = 0.0; ///< Along the dovetail [mm].
-    double slotDepth = 0.0; ///< Up from the tenon's bottom [mm].
-
-    /// The tenon's width at its bottom, its widest.
-    double bottomWidth() const;
-    bool operator==(const DovetailTenon&) const = default;
-};
-
 /// Box stock prepared for the setup's dovetail holding (Stock::prepared, DL-0113): the box with
 /// the holding's tenon and locating slots on the side the workholding is on. `tenon` and `size`
 /// are what dovetailBlank (Workholding.hpp) takes.

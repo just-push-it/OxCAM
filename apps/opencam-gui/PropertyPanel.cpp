@@ -1015,10 +1015,14 @@ void PropertyPanel::buildModel(const document::ModelEntry& model) {
         });
     });
     form->addRow(tr("Name"), name);
-    auto* source = new QLabel(qs(model.sourcePath));
-    source->setWordWrap(true);
-    source->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    form->addRow(tr("Imported from"), source);
+    if (model.blank) {
+        buildDovetailBlank(form, model);
+    } else {
+        auto* source = new QLabel(qs(model.sourcePath));
+        source->setWordWrap(true);
+        source->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        form->addRow(tr("Imported from"), source);
+    }
 
     buildModelPlacement(form, model);
 
@@ -1109,6 +1113,122 @@ void PropertyPanel::buildSketch(const document::Sketch& sketch) {
     open->setObjectName(QStringLiteral("editSketch"));
     connect(open, &QPushButton::clicked, this, [this, id] { emit editSketchRequested(id); });
     form->addRow(QString(), open);
+}
+
+void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelEntry& model) {
+    const Uuid id = model.id;
+    const document::DovetailBlankSpec& spec = *model.blank;
+    auto* made = new QLabel(tr("Generated: a blank prepared for a dovetail fixture. Changing a "
+                               "value makes it again; what is picked on it stays picked."));
+    made->setWordWrap(true);
+    form->addRow(made);
+    // One value changed: the blank is made again (model.set_dovetail_blank), one undo step.
+    const auto set = [this, id](const char* key, const Json& value) {
+        if (!doc_) {
+            return;
+        }
+        try {
+            const Json result = document::commands::run(
+                *doc_, "model.set_dovetail_blank", Json{{"model", id.toString()}, {key, value}},
+                "Resize dovetail blank");
+            const int broken = static_cast<int>(result.value("broken", Json::array()).size());
+            if (broken > 0) {
+                QMessageBox::warning(
+                    this, tr("Dovetail blank"),
+                    tr("The blank has other faces now, and %n face(s), edge(s) or point(s) picked "
+                       "on it could not be found again. Pick them again in the operations and "
+                       "setups that show a problem.",
+                       nullptr, broken));
+            }
+        } catch (const Error& e) {
+            QMessageBox::warning(this, tr("Dovetail blank"), QString::fromUtf8(e.what()));
+            // The project is as it was: so are the fields.
+            refreshLater();
+        }
+    };
+    const auto length = [&](const QString& label, const char* name, double value,
+                            const QString& tip, std::function<void(double)> changed) {
+        auto* spin = new LengthSpinBox(value, unit_);
+        spin->setObjectName(QLatin1String(name));
+        spin->setToolTip(tip);
+        connect(spin, &LengthSpinBox::mmChanged, this, std::move(changed));
+        form->addRow(label, spin);
+    };
+    const char* sizeNames[] = {"blankSizeX", "blankSizeY", "blankSizeZ"};
+    const QString sizeLabels[] = {tr("Width"), tr("Length"), tr("Height")};
+    const QString sizeTips[] = {tr("The stock's size across the dovetail (the blank's X)"),
+                                tr("The stock's size along the dovetail (the blank's Y)"),
+                                tr("The stock's height, the tenon included (the blank's Z)")};
+    for (int a = 0; a < 3; ++a) {
+        length(sizeLabels[a], sizeNames[a], spec.size[a], sizeTips[a],
+               [this, id, a, set](double v) {
+                   const document::ModelEntry* m = doc_ ? doc_->project().findModel(id) : nullptr;
+                   if (!m || !m->blank) {
+                       return;
+                   }
+                   Vec3 size = m->blank->size;
+                   size[a] = v;
+                   set("size", Json::array({size.x(), size.y(), size.z()}));
+               });
+    }
+    length(tr("Tenon width"), "blankTenonWidth", spec.tenon.width,
+           tr("The tenon's width where it meets the shoulder"),
+           [set](double v) { set("tenon_width", v); });
+    length(tr("Tenon depth"), "blankTenonDepth", spec.tenon.depth,
+           tr("From the shoulder down to the tenon's bottom"),
+           [set](double v) { set("tenon_depth", v); });
+    const auto angle = [&](const QString& label, const char* name, const char* key, double value) {
+        auto* spin = new QDoubleSpinBox;
+        spin->setObjectName(QLatin1String(name));
+        spin->setRange(1.0, 90.0);
+        spin->setDecimals(3);
+        spin->setSuffix(QStringLiteral("°"));
+        spin->setKeyboardTracking(false);
+        spin->setValue(radToDeg(value));
+        spin->setToolTip(tr("The dovetail angle of this flank, between the shoulder and the "
+                            "flank: 60° for a 60° dovetail, the figure its cutter is named by; "
+                            "90° for a straight side"));
+        connect(spin, &QDoubleSpinBox::valueChanged, this,
+                [set, key](double degrees) { set(key, degrees); });
+        form->addRow(label, spin);
+    };
+    angle(tr("Angle at −X"), "blankAngleA", "angle_a_deg", spec.tenon.angleA);
+    angle(tr("Angle at +X"), "blankAngleB", "angle_b_deg", spec.tenon.angleB);
+    length(tr("Slot width"), "blankSlotWidth", spec.tenon.slotWidth,
+           tr("The locating slots' width along the dovetail"),
+           [set](double v) { set("slot_width", v); });
+    length(tr("Slot depth"), "blankSlotDepth", spec.tenon.slotDepth,
+           tr("The locating slots' depth, up from the tenon's bottom"),
+           [set](double v) { set("slot_depth", v); });
+    // The slots' positions, in the display unit.
+    const double perUnit = unit_ == LengthUnit::Inch ? 25.4 : 1.0;
+    QStringList at;
+    for (const double offset : spec.tenon.slotOffsets) {
+        at << QString::number(offset / perUnit, 'g', 10);
+    }
+    auto* slotsAt = new QLineEdit(at.join(QStringLiteral(", ")));
+    slotsAt->setObjectName(QStringLiteral("blankSlotOffsets"));
+    slotsAt->setToolTip(tr("Each locating slot's middle from the stock's middle along the "
+                           "dovetail, separated by commas (%1); empty for no slots. Another number "
+                           "of slots gives the blank other faces: what is picked on it is then "
+                           "found again where it can be")
+                            .arg(lengthSuffix(unit_).trimmed()));
+    connect(slotsAt, &QLineEdit::editingFinished, this, [this, slotsAt, set, perUnit] {
+        Json offsets = Json::array();
+        for (const QString& text : slotsAt->text().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            bool ok = false;
+            const double value = text.trimmed().toDouble(&ok);
+            if (!ok) {
+                QMessageBox::warning(this, tr("Dovetail blank"),
+                                     tr("'%1' is not a number.").arg(text.trimmed()));
+                refreshLater();
+                return;
+            }
+            offsets.push_back(value * perUnit);
+        }
+        set("slot_offsets", offsets);
+    });
+    form->addRow(tr("Slot positions"), slotsAt);
 }
 
 void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::ModelEntry& model) {
@@ -1984,6 +2104,29 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                 tenon->setStyleSheet(QStringLiteral("color: #c0392b;"));
             }
             form->addRow(tr("Tenon"), tenon);
+            if (blank->problem.empty()) {
+                // The prepared stock as a model: the part of the job that prepares it (DL-0113).
+                auto* asModel = new QPushButton(tr("Add as a Model"));
+                asModel->setObjectName(QStringLiteral("setupStockAsModel"));
+                asModel->setToolTip(
+                    tr("Adds the prepared stock to the project as a model, where the stock is: "
+                       "the part of the job that cuts the tenon and the locating slots. Its "
+                       "sizes are changed on the model's page"));
+                connect(asModel, &QPushButton::clicked, this, [this, id] {
+                    if (!doc_) {
+                        return;
+                    }
+                    try {
+                        (void)document::commands::run(*doc_, "model.add_dovetail_blank",
+                                                      Json{{"setup", id.toString()}},
+                                                      "Add dovetail blank");
+                    } catch (const Error& e) {
+                        QMessageBox::warning(this, tr("Dovetail blank"),
+                                             QString::fromUtf8(e.what()));
+                    }
+                });
+                form->addRow(QString(), asModel);
+            }
         }
         // Where the part ends up: the stock beyond the part's box on each side.
         const auto around = document::stockAroundPart(

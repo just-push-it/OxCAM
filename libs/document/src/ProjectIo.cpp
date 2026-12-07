@@ -1340,11 +1340,28 @@ Operation operationFromJson(const Json& json) {
 Json toJson(const Project& project) {
     Json models = Json::array();
     for (const auto& m : project.models) {
-        models.push_back({{"id", m.id.toString()},
-                          {"name", m.name},
-                          {"source_path", m.sourcePath},
-                          {"sha256", m.sha256},
-                          {"placement", frameJson(m.placement)}});
+        Json model{{"id", m.id.toString()},
+                   {"name", m.name},
+                   {"source_path", m.sourcePath},
+                   {"sha256", m.sha256},
+                   {"placement", frameJson(m.placement)}};
+        if (m.blank) {
+            // Generated from these values (DL-0113); the file above is what they give.
+            const DovetailTenon& t = m.blank->tenon;
+            Json blank{
+                {"size", Json::array({m.blank->size.x(), m.blank->size.y(), m.blank->size.z()})},
+                {"tenon_width", t.width},
+                {"tenon_depth", t.depth},
+                {"angle_a_deg", radToDeg(t.angleA)},
+                {"angle_b_deg", radToDeg(t.angleB)}};
+            if (!t.slotOffsets.empty()) {
+                blank["slot_width"] = t.slotWidth;
+                blank["slot_depth"] = t.slotDepth;
+                blank["slot_offsets"] = t.slotOffsets;
+            }
+            model["dovetail_blank"] = std::move(blank);
+        }
+        models.push_back(std::move(model));
     }
     Json setups = Json::array();
     for (const auto& s : project.setups) {
@@ -1416,6 +1433,21 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
             e.sha256 = m.at("sha256").get<std::string>();
             if (m.contains("placement")) {
                 e.placement = frameFrom(m.at("placement"));
+            }
+            if (m.contains("dovetail_blank")) {
+                const Json& b = m.at("dovetail_blank");
+                DovetailBlankSpec spec;
+                for (int k = 0; k < 3; ++k) {
+                    spec.size[k] = b.at("size").at(static_cast<std::size_t>(k)).get<double>();
+                }
+                spec.tenon.width = b.at("tenon_width").get<double>();
+                spec.tenon.depth = b.at("tenon_depth").get<double>();
+                spec.tenon.angleA = degToRad(b.at("angle_a_deg").get<double>());
+                spec.tenon.angleB = degToRad(b.at("angle_b_deg").get<double>());
+                spec.tenon.slotWidth = b.value("slot_width", 0.0);
+                spec.tenon.slotDepth = b.value("slot_depth", 0.0);
+                spec.tenon.slotOffsets = b.value("slot_offsets", std::vector<double>{});
+                e.blank = std::move(spec);
             }
             p.models.push_back(std::move(e));
         }

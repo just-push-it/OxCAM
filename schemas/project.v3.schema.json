@@ -68,7 +68,23 @@
         "name": { "type": "string" },
         "source_path": { "type": "string" },
         "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "placement": { "$ref": "#/definitions/frame" }
+        "placement": { "$ref": "#/definitions/frame" },
+        "dovetail_blank": {
+          "description": "The model is generated, not imported (DL-0113): a blank prepared for a dovetail holding, in its own coordinates (X across the dovetail, Y along it, Z up, the origin at the middle of the tenon's bottom). 'size' is the stock's box (across, along, its height with the tenon); the tenon is 'tenon_width' wide at the shoulder and 'tenon_depth' deep, its flanks at 'angle_a_deg' and 'angle_b_deg' from the shoulder's plane (60 for a 60 degree dovetail, 90 for a straight side); the locating slots, 'slot_width' along the dovetail and 'slot_depth' up from the tenon's bottom, have their middles at 'slot_offsets' from the stock's middle. The embedded file is what these values give.",
+          "type": "object",
+          "required": ["size", "tenon_width", "tenon_depth", "angle_a_deg", "angle_b_deg"],
+          "properties": {
+            "size": { "$ref": "#/definitions/vec3" },
+            "tenon_width": { "type": "number", "exclusiveMinimum": 0 },
+            "tenon_depth": { "type": "number", "exclusiveMinimum": 0 },
+            "angle_a_deg": { "type": "number", "exclusiveMinimum": 0, "maximum": 90 },
+            "angle_b_deg": { "type": "number", "exclusiveMinimum": 0, "maximum": 90 },
+            "slot_width": { "type": "number", "minimum": 0 },
+            "slot_depth": { "type": "number", "minimum": 0 },
+            "slot_offsets": { "type": "array", "items": { "type": "number" } }
+          },
+          "additionalProperties": false
+        }
       },
       "additionalProperties": false
     },

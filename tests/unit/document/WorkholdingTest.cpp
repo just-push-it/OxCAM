@@ -10,10 +10,12 @@
 #include <ocam/cad/Datum.hpp>
 #include <ocam/cad/Features.hpp>
 #include <ocam/cad/SubShape.hpp>
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/FixtureHits.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectIo.hpp>
+#include <ocam/document/ResizedModel.hpp>
 #include <ocam/document/Simulate.hpp>
 #include <ocam/document/Wcs.hpp>
 #include <ocam/document/Workholding.hpp>
@@ -735,6 +737,308 @@ TEST_CASE("a setup's box stock prepared for its dovetail holding",
         const auto shape = doc.stockShape(setupId);
         REQUIRE(shape);
         CHECK_FALSE(shape->prepared);
+    }
+}
+
+TEST_CASE("a dovetail blank as a model: made again, what is picked on it follows",
+          "[document][workholding][dovetail]") {
+    using T = cad::SubShapeType;
+    const double deg = std::numbers::pi / 180.0;
+    DovetailBlankSpec spec;
+    spec.size = Vec3(60.0, 100.0, 40.0);
+    spec.tenon.width = 30.0;
+    spec.tenon.depth = 5.0;
+    spec.tenon.angleA = 60.0 * deg;
+    spec.tenon.angleB = 60.0 * deg;
+    spec.tenon.slotWidth = 6.0;
+    spec.tenon.slotDepth = 3.0;
+    spec.tenon.slotOffsets = {-20.0, 20.0};
+    // Another size, tenon, angle and slots: the same faces, every one somewhere else.
+    DovetailBlankSpec resized = spec;
+    resized.size = Vec3(80.0, 150.0, 50.0);
+    resized.tenon.width = 40.0;
+    resized.tenon.depth = 8.0;
+    resized.tenon.angleA = 45.0 * deg;
+    resized.tenon.slotWidth = 8.0;
+    resized.tenon.slotDepth = 4.0;
+    resized.tenon.slotOffsets = {-30.0, 45.0};
+
+    Document doc;
+    const Uuid id = ::ocam::test::edit(doc).addDovetailBlank("Blank", spec);
+    const auto entry = [&]() -> const ModelEntry& {
+        return *doc.project().findModel(id);
+    };
+    REQUIRE(doc.model(id));
+    CHECK(entry().blank == spec);
+    CHECK(entry().name == "Blank");
+    CHECK(doc.model(id)->info().volume ==
+          Approx(dovetailBlank(spec.tenon, spec.size).info().volume).epsilon(1e-9));
+    // The face with this outward normal whose middle is nearest `at`.
+    const auto faceAt = [](const cad::Model& m, const Vec3& normal, const Vec3& at) {
+        int best = 0;
+        double bestDistance = 1e9;
+        for (int i = 1; i <= cad::subShapeCount(m, T::Face); ++i) {
+            const cad::SubShapeGeometry g = cad::subShapeGeometry(m, T::Face, i);
+            if ((g.direction - normal).norm() < 1e-6 && (g.point - at).norm() < bestDistance) {
+                best = i;
+                bestDistance = (g.point - at).norm();
+            }
+        }
+        REQUIRE(best > 0);
+        return best;
+    };
+    const cad::Model before = *doc.model(id);
+    const int top = faceAt(before, Vec3::UnitZ(), Vec3(0.0, 0.0, 40.0));
+    // The floor of the slot at -20 (cut from below: its solid is above it).
+    const int floor = faceAt(before, -Vec3::UnitZ(), Vec3(0.0, -20.0, 3.0));
+    CHECK(cad::subShapeGeometry(before, T::Face, floor).point.z() == Approx(3.0));
+
+    SECTION("every face, edge and corner is found again on the resized blank") {
+        const cad::Model after = dovetailBlank(resized.tenon, resized.size);
+        const auto map = resizedSubShapes(before, after);
+        REQUIRE(map);
+        for (const T type : {T::Face, T::Edge, T::Vertex}) {
+            const int n = cad::subShapeCount(before, type);
+            std::set<int> to;
+            for (int i = 1; i <= n; ++i) {
+                to.insert(map->of(type, i));
+            }
+            CHECK(static_cast<int>(to.size()) == n); // one to one
+            CHECK(*to.begin() == 1);
+            CHECK(*to.rbegin() == n);
+        }
+        const cad::SubShapeGeometry topNow =
+            cad::subShapeGeometry(after, T::Face, map->of(T::Face, top));
+        CHECK(near(topNow.direction, Vec3::UnitZ()));
+        CHECK(topNow.point.z() == Approx(50.0));
+        const cad::SubShapeGeometry floorNow =
+            cad::subShapeGeometry(after, T::Face, map->of(T::Face, floor));
+        CHECK(near(floorNow.direction, -Vec3::UnitZ()));
+        CHECK(floorNow.point.y() == Approx(-30.0));
+        CHECK(floorNow.point.z() == Approx(4.0));
+        // Every other flat face keeps its normal; only the flank whose angle changed turns.
+        int turned = 0;
+        for (int i = 1; i <= cad::subShapeCount(before, T::Face); ++i) {
+            const Vec3 was = cad::subShapeGeometry(before, T::Face, i).direction;
+            const Vec3 now = cad::subShapeGeometry(after, T::Face, map->of(T::Face, i)).direction;
+            if ((was - now).norm() > 1e-6) {
+                ++turned;
+                CHECK(was.x() < 0.0); // flank A, at -X
+                CHECK(now.x() < 0.0);
+            }
+        }
+        CHECK(turned > 0);
+        // The file read back numbers its faces as the blank does: the same map either way.
+        CHECK(map->of(T::Face, top) == top);
+    }
+    SECTION("no match across another number of slots, or a step that closes up") {
+        DovetailBlankSpec other = spec;
+        other.tenon.slotOffsets = {20.0};
+        CHECK_FALSE(resizedSubShapes(before, dovetailBlank(other.tenon, other.size)));
+        other = spec;
+        other.tenon.angleB = 90.0 * deg; // a straight side: its flank's bottom edge closes up
+        CHECK_FALSE(resizedSubShapes(before, dovetailBlank(other.tenon, other.size)));
+        CHECK_FALSE(resizedSubShapes(before, cad::Model()));
+    }
+
+    // An operation with the top, the slot's floor, one of its edges and a corner picked.
+    const auto pick = [&](T type, int index) {
+        ShapeRef r;
+        r.modelId = id;
+        r.type = type;
+        r.index = index;
+        r.signature = cad::signatureOf(before, type, index);
+        return r;
+    };
+    const int floorEdge = cad::faceEdges(before, floor).front();
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(id);
+    ::ocam::test::edit(doc).modify("pick", [&](Project& p) {
+        Operation op;
+        op.name = "Slot";
+        op.type = "pocket2d";
+        op.geometry = {pick(T::Face, top), pick(T::Face, floor), pick(T::Edge, floorEdge)};
+        op.startPoint = pick(T::Vertex, 1);
+        p.findSetup(setupId)->operations.push_back(op);
+    });
+    const auto op = [&]() -> const Operation& {
+        return doc.project().findSetup(setupId)->operations.front();
+    };
+
+    SECTION("a resized blank keeps every pick, on the same face") {
+        const std::string sha = entry().sha256;
+        const ModelReplacement r = ::ocam::test::edit(doc).setDovetailBlank(id, resized);
+        CHECK(r.broken.empty());
+        CHECK(r.kept + static_cast<int>(r.moved.size()) == 4);
+        CHECK(entry().blank == resized);
+        CHECK(entry().sha256 != sha);
+        const cad::Model& now = *doc.model(id);
+        CHECK(now.info().bounds.max.z() == Approx(50.0));
+        for (const ShapeRef& g : op().geometry) {
+            // Each pick has the signature of the face it is on now: found by it, at its index.
+            CHECK(g.signature == cad::signatureOf(now, g.type, g.index));
+        }
+        CHECK(near(op().geometry[0].signature.centroid, Vec3(0.0, 0.0, 50.0)));
+        CHECK(op().geometry[1].signature.centroid.y() == Approx(-30.0));
+        CHECK(op().geometry[1].signature.centroid.z() == Approx(4.0));
+        // The edge is still one of the floor's.
+        const std::vector<int> around = cad::faceEdges(now, op().geometry[1].index);
+        CHECK(std::find(around.begin(), around.end(), op().geometry[2].index) != around.end());
+        REQUIRE(op().startPoint);
+        CHECK(op().startPoint->signature ==
+              cad::signatureOf(now, T::Vertex, op().startPoint->index));
+        // The same values again: nothing to do, nothing to undo.
+        const std::string label = doc.undoLabel();
+        (void)::ocam::test::edit(doc).setDovetailBlank(id, resized);
+        CHECK(doc.undoLabel() == label);
+        // One undo step: the blank and its picks as they were.
+        doc.undo();
+        CHECK(entry().blank == spec);
+        CHECK(entry().sha256 == sha);
+        CHECK(op().geometry[1] == pick(T::Face, floor));
+        doc.redo();
+        CHECK(entry().blank == resized);
+        CHECK(doc.model(id)->info().bounds.max.z() == Approx(50.0));
+    }
+    SECTION("with a slot less, what is still there is found and the rest is reported") {
+        DovetailBlankSpec fewer = spec;
+        fewer.tenon.slotOffsets = {20.0};
+        const ModelReplacement r = ::ocam::test::edit(doc).setDovetailBlank(id, fewer);
+        // The top is where it was; the floor of the slot at -20, its edge and perhaps the corner
+        // are gone.
+        CHECK(r.broken.size() >= 2);
+        const cad::Model& now = *doc.model(id);
+        const auto at =
+            cad::matchSubShape(now, T::Face, op().geometry[0].signature, op().geometry[0].index);
+        REQUIRE(at);
+        CHECK(*at == op().geometry[0].index);
+        CHECK_FALSE(
+            cad::matchSubShape(now, T::Face, op().geometry[1].signature, op().geometry[1].index));
+    }
+    SECTION("a dovetail cutter of another angle than the flanks is told") {
+        tooling::Tool cutter;
+        cutter.number = 7;
+        cutter.type = tooling::ToolType::Dovetail;
+        cutter.mill.taperAngle = 30.0 * deg; // a 60 degree cutter
+        tooling::Tool endMill;
+        ::ocam::test::edit(doc).modify("tools", [&](Project& p) {
+            p.tools.tools.push_back(cutter);
+            p.tools.tools.push_back(endMill);
+            p.findSetup(setupId)->operations.front().toolId = cutter.id;
+        });
+        const auto warnings = [&] {
+            return dovetailCutterWarnings(doc.project(), *doc.project().findSetup(setupId), op());
+        };
+        CHECK(warnings().empty()); // 60 degree flanks
+        DovetailBlankSpec other = spec;
+        other.tenon.angleA = 45.0 * deg;
+        (void)::ocam::test::edit(doc).setDovetailBlank(id, other);
+        CHECK(warnings().empty()); // flank B is still its angle
+        other.tenon.angleB = 45.0 * deg;
+        (void)::ocam::test::edit(doc).setDovetailBlank(id, other);
+        REQUIRE(warnings().size() == 1);
+        CHECK_THAT(warnings().front(), ContainsSubstring("T7 is a 60 degree dovetail cutter"));
+        CHECK_THAT(warnings().front(), ContainsSubstring("'Blank' are at 45 and 45 degrees"));
+        // Any other tool is not a dovetail cutter's business.
+        ::ocam::test::edit(doc).modify("tool", [&](Project& p) {
+            p.findSetup(setupId)->operations.front().toolId = endMill.id;
+        });
+        CHECK(warnings().empty());
+    }
+    SECTION("values that make no blank change nothing") {
+        DovetailBlankSpec bad = spec;
+        bad.tenon.width = 70.0;
+        const std::string label = doc.undoLabel();
+        CHECK_THROWS_WITH(::ocam::test::edit(doc).setDovetailBlank(id, bad),
+                          ContainsSubstring("wider than the stock"));
+        CHECK(entry().blank == spec);
+        CHECK(doc.undoLabel() == label);
+        CHECK_THROWS_WITH(::ocam::test::edit(doc).setDovetailBlank(Uuid::generate(), spec),
+                          ContainsSubstring("no such model"));
+    }
+    SECTION("in the file: the values with the model, read back") {
+        const Json j = toJson(doc.project());
+        const Json& blank = j.at("models").at(0).at("dovetail_blank");
+        CHECK(blank.at("angle_a_deg").get<double>() == Approx(60.0));
+        CHECK(blank.at("slot_offsets").size() == 2);
+        CHECK(projectFromJson(j).models.front().blank == entry().blank);
+        DovetailBlankSpec plain = spec;
+        plain.tenon.slotOffsets.clear();
+        plain.tenon.slotWidth = 0.0;
+        plain.tenon.slotDepth = 0.0;
+        (void)::ocam::test::edit(doc).setDovetailBlank(id, plain);
+        const Json bare = toJson(doc.project()).at("models").at(0).at("dovetail_blank");
+        CHECK_FALSE(bare.contains("slot_offsets"));
+        CHECK(projectFromJson(toJson(doc.project())).models.front().blank == plain);
+    }
+}
+
+TEST_CASE("the dovetail blank's commands", "[document][workholding][dovetail][commands]") {
+    namespace cmd = ocam::document::commands;
+    using namespace fixtures::dovetail;
+    Document doc;
+    const Json values{{"size", {60.0, 100.0, 40.0}},  {"tenon_width", 30.0}, {"tenon_depth", 5.0},
+                      {"angle_a_deg", 60.0},          {"slot_width", 6.0},   {"slot_depth", 3.0},
+                      {"slot_offsets", {-20.0, 20.0}}};
+    const Json added = cmd::run(doc, "model.add_dovetail_blank", values);
+    CHECK(added.at("name") == "Dovetail blank");
+    CHECK(added.at("dovetail_blank").at("angle_b_deg").get<double>() == Approx(60.0)); // as A
+    CHECK(added.at("bounds").at("max")[2].get<double>() == Approx(40.0));
+    CHECK(added.at("bounds").at("min")[0].get<double>() == Approx(-30.0));
+
+    SECTION("resized: a new revision, the values not given kept") {
+        const Json r = cmd::run(doc, "model.set_dovetail_blank",
+                                Json{{"model", added.at("id")}, {"size", {60.0, 120.0, 45.0}}});
+        CHECK(r.at("revision") != r.at("previous_revision"));
+        CHECK(r.at("broken").empty());
+        CHECK(r.at("bounds").at("max")[2].get<double>() == Approx(45.0));
+        CHECK(r.at("dovetail_blank").at("tenon_width").get<double>() == Approx(30.0));
+        CHECK(r.at("dovetail_blank").at("slot_offsets").size() == 2);
+        CHECK(doc.undoLabel() == "Resize Dovetail blank");
+    }
+    SECTION("refused: values missing, values that make no blank") {
+        Json missing = values;
+        missing.erase("tenon_depth");
+        CHECK_THROWS_WITH(cmd::run(doc, "model.add_dovetail_blank", missing),
+                          ContainsSubstring("tenon_depth is required"));
+        CHECK_THROWS_WITH(cmd::run(doc, "model.set_dovetail_blank",
+                                   Json{{"model", added.at("id")}, {"tenon_width", 80.0}}),
+                          ContainsSubstring("wider than the stock"));
+        CHECK(doc.project().models.size() == 1);
+    }
+    SECTION("from a setup's prepared stock: its values, where the stock is") {
+        CancelToken cancel;
+        NullProgress progress;
+        const WorkholdingPackage library = fixture("dovetail.ocamhold");
+        const Uuid setupId = ::ocam::test::edit(doc).addSetup(std::nullopt);
+        ::ocam::test::edit(doc).modify("stock", [&](Project& p) {
+            p.findSetup(setupId)->stock.boxSize = Vec3(60.0, 80.0, 25.0);
+        });
+        // Not prepared yet.
+        CHECK_THROWS_WITH(
+            cmd::run(doc, "model.add_dovetail_blank", Json{{"setup", setupId.toString()}}),
+            ContainsSubstring("is not prepared"));
+        doc.useWorkholding(library, importWorkholdingBodies(library, cancel, progress), setupId);
+        ::ocam::test::edit(doc).modify(
+            "prepared", [&](Project& p) { p.findSetup(setupId)->stock.prepared = true; });
+        const auto stock = doc.stockShape(setupId);
+        REQUIRE(stock);
+        REQUIRE(stock->prepared);
+        REQUIRE(stock->prepared->problem.empty());
+        const Json made = cmd::run(doc, "model.add_dovetail_blank",
+                                   Json{{"setup", setupId.toString()}, {"name", "Prep"}});
+        const ModelEntry& entry = doc.project().models.back();
+        CHECK(entry.name == "Prep");
+        REQUIRE(entry.blank);
+        CHECK(entry.blank->tenon == stock->prepared->tenon);
+        CHECK(near(entry.blank->size, stock->prepared->size));
+        // The model is where the stock is: the same box in the project.
+        const auto bounds = doc.modelBounds(entry.id);
+        REQUIRE(bounds);
+        const geom3d::Aabb3 box = stock->bounds();
+        CHECK(near(bounds->min, box.min));
+        CHECK(near(bounds->max, box.max));
+        CHECK(made.at("dovetail_blank").at("tenon_depth").get<double>() ==
+              Approx(stock->prepared->tenon.depth));
     }
 }
 

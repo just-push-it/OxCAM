@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The faces, edges and corners of a generated model found again on the same model made from
+// other values (DL-0113, step 4). A reference's signature (DL-0005) does not survive a change of
+// size: every centroid and area moves. What survives is the order of the corners along each
+// axis, so two flat-faced solids are matched by that.
+
+#pragma once
+
+#include <ocam/cad/Model.hpp>
+#include <ocam/cad/SubShape.hpp>
+
+#include <optional>
+#include <vector>
+
+namespace ocam::document {
+
+/// Where each sub-shape of one model is on another: `faces[i - 1]` is the 1-based index on the
+/// other model of the face with index `i`, and so on.
+struct SubShapeMap {
+    std::vector<int> faces;
+    std::vector<int> edges;
+    std::vector<int> vertices;
+
+    /// The index on the other model of the sub-shape `index` (1-based); 0 when out of range.
+    int of(cad::SubShapeType type, int index) const noexcept;
+};
+
+/// Matches two solids with straight edges that differ by their sizes only. Along each axis the
+/// corners' coordinates are ranked (the lowest is 0, equal ones share a rank); a corner of
+/// `before` is the corner of `after` with the same three ranks, an edge the edge between the same
+/// two corners, a face the face with the same edges. Returns nullopt when that is not one to one:
+/// another number of faces, edges, corners or distinct coordinates along an axis (a slot more, a
+/// step that closed up), or an edge that is not a line.
+std::optional<SubShapeMap> resizedSubShapes(const cad::Model& before, const cad::Model& after);
+
+} // namespace ocam::document

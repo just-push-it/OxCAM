@@ -121,7 +121,7 @@ Command names are `<object>.<verb>`. The first catalog:
 | Object | Commands |
 |---|---|
 | project | `project.set` (name, units, notes) |
-| model | `model.import`, `model.replace` (a revised STEP; references re-matched), `model.remove`, `model.set` (name, placement) |
+| model | `model.import`, `model.replace` (a revised STEP; references re-matched), `model.remove`, `model.set` (name, placement), `model.add_dovetail_blank`, `model.set_dovetail_blank` (a blank prepared for a dovetail fixture, generated from its sizes; picks kept across a resize, DL-0113) |
 | setup | `setup.add`, `setup.set` (machine, WCS origin and axes, work offset), `setup.stock`, `setup.workholding`, `setup.remove`, `setup.duplicate` |
 | operation | `operation.add`, `operation.set` (name, tool, preset, parameters, heights, preset overrides, enabled), `operation.geometry`, `operation.move`, `operation.duplicate`, `operation.remove` |
 | tool | `tool.add`, `tool.set`, `tool.remove`, `tool.from_library`, `preset.add`, `preset.set` |

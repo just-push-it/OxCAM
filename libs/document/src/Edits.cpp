@@ -12,6 +12,7 @@
 #include "ocam/document/HoleSelection.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/Stock.hpp"
 
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/foundation/Cancel.hpp>
@@ -32,6 +33,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ocam::document::commands {
 
@@ -1119,7 +1121,44 @@ Json modelResult(const Document& doc, const Uuid& id) {
         j["bounds"] = Json{{"min", Json::array({b->min.x(), b->min.y(), b->min.z()})},
                            {"max", Json::array({b->max.x(), b->max.y(), b->max.z()})}};
     }
+    if (m.blank) {
+        const DovetailTenon& t = m.blank->tenon;
+        Json blank{{"size", Json::array({m.blank->size.x(), m.blank->size.y(), m.blank->size.z()})},
+                   {"tenon_width", t.width},
+                   {"tenon_depth", t.depth},
+                   {"angle_a_deg", radToDeg(t.angleA)},
+                   {"angle_b_deg", radToDeg(t.angleB)}};
+        if (!t.slotOffsets.empty()) {
+            blank["slot_width"] = t.slotWidth;
+            blank["slot_depth"] = t.slotDepth;
+            blank["slot_offsets"] = t.slotOffsets;
+        }
+        j["dovetail_blank"] = std::move(blank);
+    }
     return j;
+}
+
+/// The values of a dovetail blank the arguments give, over `spec`.
+void readBlankArgs(DovetailBlankSpec& spec, const Json& args) {
+    if (args.contains("size")) {
+        for (int k = 0; k < 3; ++k) {
+            spec.size[k] = args.at("size").at(static_cast<std::size_t>(k)).get<double>();
+        }
+    }
+    DovetailTenon& t = spec.tenon;
+    t.width = args.value("tenon_width", t.width);
+    t.depth = args.value("tenon_depth", t.depth);
+    if (args.contains("angle_a_deg")) {
+        t.angleA = degToRad(args.at("angle_a_deg").get<double>());
+    }
+    if (args.contains("angle_b_deg")) {
+        t.angleB = degToRad(args.at("angle_b_deg").get<double>());
+    }
+    t.slotWidth = args.value("slot_width", t.slotWidth);
+    t.slotDepth = args.value("slot_depth", t.slotDepth);
+    if (args.contains("slot_offsets")) {
+        t.slotOffsets = args.at("slot_offsets").get<std::vector<double>>();
+    }
 }
 
 ImportedModel readModel(const Json& path, std::string_view command) {
@@ -1202,6 +1241,83 @@ Json modelReplace(Document& doc, const Json& args) {
     }
     Json result = modelResult(doc, id);
     result["previous_revision"] = oldRevision;
+    result["kept"] = report.kept;
+    result["moved"] = moved;
+    result["broken"] = broken;
+    return result;
+}
+
+Json modelAddDovetailBlank(Document& doc, const Json& args) {
+    constexpr std::string_view command = "model.add_dovetail_blank";
+    DovetailBlankSpec spec;
+    Frame placement;
+    if (args.contains("setup")) {
+        const Setup& setup = findSetupArg(doc.project(), args.at("setup"), command, "/setup");
+        const std::optional<StockShape> stock = doc.stockShape(setup.id);
+        if (!stock || !stock->prepared) {
+            refuse(command, "/setup",
+                   fmt::format("the stock of setup '{}' is not prepared for a dovetail holding",
+                               setup.name));
+        }
+        const PreparedStock& prepared = *stock->prepared;
+        if (!prepared.problem.empty()) {
+            refuse(command, "/setup",
+                   fmt::format("the stock of setup '{}' cannot be prepared for its dovetail "
+                               "holding: {}",
+                               setup.name, prepared.problem));
+        }
+        spec.tenon = prepared.tenon;
+        spec.size = prepared.size;
+        placement.origin = prepared.origin;
+        placement.xAxis = prepared.frame.col(0);
+        placement.zAxis = prepared.frame.col(2);
+    } else {
+        for (const char* key : {"size", "tenon_width", "tenon_depth", "angle_a_deg"}) {
+            if (!args.contains(key)) {
+                refuse(command, fmt::format("/{}", key),
+                       fmt::format("{} is required without a setup to take it from", key));
+            }
+        }
+    }
+    readBlankArgs(spec, args);
+    if (!args.contains("setup") && !args.contains("angle_b_deg")) {
+        spec.tenon.angleB = spec.tenon.angleA;
+    }
+    const std::string name =
+        args.contains("name") ? nameArg(args.at("name"), command, "/name") : "Dovetail blank";
+    return modelResult(doc, DocumentEditor::addDovetailBlank(doc, name, spec, placement));
+}
+
+Json modelSetDovetailBlank(Document& doc, const Json& args) {
+    constexpr std::string_view command = "model.set_dovetail_blank";
+    const ModelEntry& entry = findModelArg(doc.project(), args.at("model"), command, "/model");
+    if (!entry.blank) {
+        refuse(command, "/model",
+               fmt::format("the model '{}' is not a generated dovetail blank", entry.name));
+    }
+    const Uuid id = entry.id;
+    const ModelEntry before = entry;
+    DovetailBlankSpec spec = *entry.blank;
+    readBlankArgs(spec, args);
+    const ModelReplacement report = DocumentEditor::setDovetailBlank(doc, id, spec);
+    const Project& p = doc.project();
+    const ModelEntry& now = *p.findModel(id);
+    const auto kindOf = [](cad::SubShapeType t) {
+        return t == cad::SubShapeType::Edge     ? GeometryKind::Edge
+               : t == cad::SubShapeType::Vertex ? GeometryKind::Vertex
+                                                : GeometryKind::Face;
+    };
+    Json moved = Json::array();
+    for (const ModelReplacement::Moved& m : report.moved) {
+        moved.push_back(Json{{"from", geometryId(p, before, kindOf(m.type), m.from)},
+                             {"to", geometryId(p, now, kindOf(m.type), m.to)}});
+    }
+    Json broken = Json::array();
+    for (const ShapeRef& r : report.broken) {
+        broken.push_back(geometryId(p, before, kindOf(r.type), r.index));
+    }
+    Json result = modelResult(doc, id);
+    result["previous_revision"] = modelRevision(before);
     result["kept"] = report.kept;
     result["moved"] = moved;
     result["broken"] = broken;
