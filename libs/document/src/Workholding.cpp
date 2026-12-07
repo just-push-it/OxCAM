@@ -685,6 +685,12 @@ Json toJson(const WorkholdingTemplate& w) {
             j["face_b"] = h.faceB;
             j["depth"] = h.depth;
             j["tenon_width"] = h.tenonWidth;
+            // Written only with a slot: fixtures without one are written as before (DL-0113).
+            if (!h.slotOffsets.empty() || h.slotWidth > 0.0 || h.slotDepth > 0.0) {
+                j["slot_width"] = h.slotWidth;
+                j["slot_depth"] = h.slotDepth;
+                j["slot_offsets"] = h.slotOffsets;
+            }
             break;
         case HoldingKind::Seat:
             j["x_datum"] = h.xDatum;
@@ -790,6 +796,9 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
             h.gripDepth = j.value("grip_depth", h.gripDepth);
             h.depth = j.value("depth", h.depth);
             h.tenonWidth = j.value("tenon_width", h.tenonWidth);
+            h.slotWidth = j.value("slot_width", h.slotWidth);
+            h.slotDepth = j.value("slot_depth", h.slotDepth);
+            h.slotOffsets = j.value("slot_offsets", h.slotOffsets);
             if (j.contains("anchor")) {
                 for (int k = 0; k < 3; ++k) {
                     h.anchor[static_cast<std::size_t>(k)] = j.at("anchor").at(k).get<int>();
@@ -1198,6 +1207,50 @@ DatumValue datumAt(const WorkholdingTemplate& w, std::string_view name,
 double holdingOpening(const WorkholdingTemplate& w, const StockHolding& holding,
                       const std::map<std::string, double>& travel) {
     return openingWith(w, holding, holdingAxis(w, holding, travel), travel);
+}
+
+double DovetailTenon::bottomWidth() const {
+    return width + depth * (1.0 / std::tan(angleA) + 1.0 / std::tan(angleB));
+}
+
+DovetailTenon dovetailTenon(const WorkholdingTemplate& w, const StockHolding& holding,
+                            std::optional<double> width) {
+    if (holding.kind != HoldingKind::Dovetail) {
+        throw userError(
+            fmt::format("the holding '{}' of '{}' is not a dovetail", holding.name, w.name));
+    }
+    const std::map<std::string, double> travel = memberTravels(w, {});
+    const Vec3 up = upOf(w);
+    const Vec3 aT = holdingAxis(w, holding, travel);
+    // A member moves its flank along a line, so the flank's direction is the modelled one at
+    // any opening.
+    const auto angle = [&](const std::string& flank) {
+        const Vec3 n = datumAt(w, flank, travel).direction;
+        const double across = std::abs(aT.dot(n));
+        const double down = -up.dot(n);
+        if (across < kTol) {
+            throw userError(fmt::format("the flank '{}' of '{}' runs across the dovetail: pick a "
+                                        "flank face",
+                                        flank, w.name));
+        }
+        if (down < -kTol) {
+            throw userError(fmt::format("the flank '{}' of '{}' leans away from the tenon: it "
+                                        "would not hold the stock down",
+                                        flank, w.name));
+        }
+        return std::atan2(across, std::max(down, 0.0));
+    };
+    DovetailTenon t;
+    t.angleA = angle(holding.faceA);
+    t.angleB = angle(holding.faceB);
+    t.width = width                      ? *width
+              : holding.tenonWidth > 0.0 ? holding.tenonWidth
+                                         : openingWith(w, holding, aT, travel);
+    t.depth = holding.depth;
+    t.slotWidth = holding.slotWidth;
+    t.slotDepth = holding.slotDepth;
+    t.slotOffsets = holding.slotOffsets;
+    return t;
 }
 
 std::map<std::string, double> travelsForOpening(const WorkholdingTemplate& w,

@@ -9,6 +9,7 @@ ocam_add_library(document
         src/Change.cpp
         src/Commands.cpp
         src/Document.cpp
+        src/DovetailBlank.cpp
         src/FixtureHits.cpp
         src/Generate.cpp
         src/GeometryIds.cpp

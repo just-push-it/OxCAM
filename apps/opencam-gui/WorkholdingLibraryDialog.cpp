@@ -41,6 +41,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <set>
 
 namespace ocam::gui {
@@ -121,6 +122,10 @@ enum HoldingColumn {
     kGrip,
     kDepth,
     kTenon,
+    kFlankAngles,
+    kSlotWidth,
+    kSlotDepth,
+    kSlotAt,
     kMinDiameter,
     kMaxDiameter,
     kAnchor
@@ -459,7 +464,10 @@ void WorkholdingLibraryDialog::buildUi() {
         tr("Where the stock sits. <b>Jaws</b>: face A and face B clamp the stock's width (its "
            "side on face A, centred when both move), its bottom the grip depth below the jaw tops "
            "(seat). <b>Dovetail</b>: the flanks A and B hold a tenon of the tenon width (0 = the "
-           "flanks as modelled) and depth below its shoulder, which sits on the seat. "
+           "flanks as modelled) and depth below its shoulder, which sits on the seat; the dovetail "
+           "angles are read from the flanks. A fixture with locating pins has slots across the "
+           "tenon's bottom, of the slot width and depth, one at each position along the dovetail "
+           "from the stock's middle (separated by commas). "
            "<b>Seat</b>: the stock's chosen point goes to the seat datum, its Z along the seat's "
            "direction and its X along the X datum's. <b>Chuck</b>: a bar centred on the axis "
            "datum, gripped on its diameter by face A (its distance from the axis the radius "
@@ -468,10 +476,11 @@ void WorkholdingLibraryDialog::buildUi() {
            "setup the members close on the stock and the workholding is placed around it."));
     holdingsHelp->setWordWrap(true);
     holdingsLayout->addWidget(holdingsHelp);
-    holdings_ = new QTableWidget(0, 13);
+    holdings_ = new QTableWidget(0, 17);
     holdings_->setHorizontalHeaderLabels(
         {tr("Holding"), tr("Kind"), tr("Face A"), tr("Face B"), tr("Seat / tops"), tr("X datum"),
-         tr("Axis"), tr("Grip depth"), tr("Tenon depth"), tr("Tenon width"), tr("Collet min Ø"),
+         tr("Axis"), tr("Grip depth"), tr("Tenon depth"), tr("Tenon width"), tr("Dovetail angles"),
+         tr("Slot width"), tr("Slot depth"), tr("Slot positions"), tr("Collet min Ø"),
          tr("Collet max Ø"), tr("Stock point")});
     holdings_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     holdings_->verticalHeader()->hide();
@@ -980,6 +989,31 @@ void WorkholdingLibraryDialog::updateIssues() {
         issues << qs(issue);
     }
     issues_->setText(issues.join(QLatin1Char('\n')));
+    // Each dovetail's angles as its flanks give them (DL-0113).
+    {
+        const QSignalBlocker block(holdings_);
+        const auto& holdings = pkg.workholding.holdings;
+        for (int r = 0; r < holdings_->rowCount() && r < static_cast<int>(holdings.size()); ++r) {
+            QString text;
+            const StockHolding& h = holdings[static_cast<std::size_t>(r)];
+            if (h.kind == HoldingKind::Dovetail) {
+                try {
+                    const document::DovetailTenon t = document::dovetailTenon(pkg.workholding, h);
+                    const auto degrees = [](double a) {
+                        return QString::number(a * 180.0 / std::numbers::pi, 'f', 2);
+                    };
+                    text = std::abs(t.angleA - t.angleB) < 1e-9
+                               ? tr("%1°").arg(degrees(t.angleA))
+                               : tr("%1° / %2°").arg(degrees(t.angleA), degrees(t.angleB));
+                } catch (const Error&) {
+                    // Its flanks are not chosen yet, or do not lean over the tenon.
+                }
+            }
+            if (QTableWidgetItem* item = holdings_->item(r, kFlankAngles)) {
+                item->setText(text);
+            }
+        }
+    }
     refreshUpWarning(pkg.workholding);
     save_->setEnabled(dirty_ && issues.isEmpty());
     save_->setText(dirty_ ? tr("Save to library *") : tr("Save to library"));
@@ -1887,6 +1921,17 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
     holdings_->setItem(r, kGrip, numberItem(h.gripDepth));
     holdings_->setItem(r, kDepth, numberItem(h.depth));
     holdings_->setItem(r, kTenon, numberItem(h.tenonWidth));
+    // Read from the flanks (updateIssues), not typed.
+    auto* angles = new QTableWidgetItem;
+    angles->setFlags(Qt::ItemIsEnabled);
+    holdings_->setItem(r, kFlankAngles, angles);
+    holdings_->setItem(r, kSlotWidth, numberItem(h.slotWidth));
+    holdings_->setItem(r, kSlotDepth, numberItem(h.slotDepth));
+    QStringList slotsAt;
+    for (const double at : h.slotOffsets) {
+        slotsAt << QString::number(at, 'g', 10);
+    }
+    holdings_->setItem(r, kSlotAt, new QTableWidgetItem(slotsAt.join(QStringLiteral(", "))));
     holdings_->setItem(r, kMinDiameter, numberItem(h.minDiameter));
     holdings_->setItem(r, kMaxDiameter, numberItem(h.maxDiameter));
     auto* anchor = new QComboBox;
@@ -1921,6 +1966,18 @@ std::vector<StockHolding> WorkholdingLibraryDialog::editedHoldings() const {
         h.gripDepth = cellNumber(holdings_, r, kGrip);
         h.depth = cellNumber(holdings_, r, kDepth);
         h.tenonWidth = cellNumber(holdings_, r, kTenon);
+        h.slotWidth = cellNumber(holdings_, r, kSlotWidth);
+        h.slotDepth = cellNumber(holdings_, r, kSlotDepth);
+        if (const QTableWidgetItem* slotsAt = holdings_->item(r, kSlotAt)) {
+            for (const QString& part :
+                 slotsAt->text().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                bool ok = false;
+                const double at = part.trimmed().toDouble(&ok);
+                if (ok) {
+                    h.slotOffsets.push_back(at);
+                }
+            }
+        }
         h.axis = comboText(holdings_, r, kAxis);
         h.minDiameter = cellNumber(holdings_, r, kMinDiameter);
         h.maxDiameter = cellNumber(holdings_, r, kMaxDiameter);

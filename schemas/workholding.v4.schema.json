@@ -100,6 +100,9 @@
           "grip_depth": { "type": "number", "minimum": 0 },
           "depth": { "type": "number", "minimum": 0 },
           "tenon_width": { "type": "number", "minimum": 0 },
+          "slot_width": { "type": "number", "minimum": 0 },
+          "slot_depth": { "type": "number", "minimum": 0 },
+          "slot_offsets": { "type": "array", "items": { "type": "number" } },
           "anchor": {
             "type": "array",
             "items": { "enum": [0, 1, 2] },

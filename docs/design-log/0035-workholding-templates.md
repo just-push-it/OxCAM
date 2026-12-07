@@ -340,4 +340,5 @@ None.
   stock; a chuck grips its width along the setup's direction as the diameter); V-blocks are not
   modelled.
 - **The tenon is not checked.** A dovetail holding takes the tenon width and depth as given; the
-  stock's tenon is not compared with the flanks' angle.
+  stock's tenon is not compared with the flanks' angle. DL-0113 reads the angles from the flanks
+  and builds the prepared stock from them; a setup does not use it yet.

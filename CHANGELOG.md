@@ -58,6 +58,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- A dovetail fixture's stock holding says more of what the stock must be prepared to: the
+  workholding editor's holdings table shows the **Dovetail angles** read from the flanks, and
+  takes the **Slot width**, **Slot depth** and **Slot positions** of the slots across the tenon
+  that the fixture's locating pins sit in (one position per pin, from the stock's middle along
+  the dovetail). Nothing cuts differently yet: this is the groundwork for stock prepared for a
+  dovetail holding (DL-0113)
 - Tools imported from exported tool libraries (#133): a high-feed end mill whose corner radius is
   larger than its flute length, and an indexable ball end mill whose flutes end below the ball,
   import as they are, and their previews and the simulation draw the whole corner or ball. Thread

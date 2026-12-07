@@ -631,6 +631,20 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
             if (h.depth <= 0.0 || h.tenonWidth < 0.0) {
                 issues.push_back(label + ": the tenon needs a positive depth");
             }
+            if (h.slotWidth < 0.0 || h.slotDepth < 0.0) {
+                issues.push_back(label + ": the slot's width and depth must not be negative");
+            } else if (!h.slotOffsets.empty() && (h.slotWidth <= 0.0 || h.slotDepth <= 0.0)) {
+                issues.push_back(label + ": its locating slots need a width and a depth");
+            } else {
+                std::vector<double> at = h.slotOffsets;
+                std::sort(at.begin(), at.end());
+                for (std::size_t i = 1; i < at.size(); ++i) {
+                    if (at[i] - at[i - 1] < h.slotWidth) {
+                        issues.push_back(label + ": two locating slots overlap");
+                        break;
+                    }
+                }
+            }
             break;
         case HoldingKind::Chuck:
             need(h.axis, "the spindle axis");

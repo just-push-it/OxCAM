@@ -311,6 +311,14 @@ struct StockHolding {
     /// Dovetail: the tenon's width at the shoulder it is made for [mm]; 0 = the flanks as
     /// modelled.
     double tenonWidth = 0.0;
+    /// Dovetail: the slots across the tenon's bottom that the fixture's locating pins or keys
+    /// sit in, so the stock cannot slide along the flanks (DL-0113): one per pin (several
+    /// dovetail vises on one block have one each), all of one size. Each slot's middle from the
+    /// stock's middle along the dovetail (the holding's Y: up × the direction from flank A to
+    /// flank B) [mm]; empty = the fixture locates no slot.
+    std::vector<double> slotOffsets;
+    double slotWidth = 0.0; ///< Dovetail: a slot's width along the dovetail [mm].
+    double slotDepth = 0.0; ///< Dovetail: a slot's depth, up from the tenon's bottom [mm].
     /// Seat: the point of the stock's box at the frame's origin, per stock axis 0 = min,
     /// 1 = middle, 2 = max.
     std::array<int, 3> anchor{1, 1, 0};

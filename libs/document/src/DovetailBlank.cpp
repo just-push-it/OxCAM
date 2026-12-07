@@ -1,0 +1,121 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Stock prepared for a dovetail holding (DL-0113): the stock's box with the tenon and its
+// locating slots, as a solid.
+
+#include "ocam/document/Workholding.hpp"
+
+#include <ocam/cad/Primitives.hpp>
+#include <ocam/foundation/Error.hpp>
+
+#include <fmt/format.h>
+
+#include <cmath>
+#include <numbers>
+#include <vector>
+
+namespace ocam::document {
+namespace {
+
+constexpr double kTol = 1e-6;
+
+Error userError(const std::string& message) {
+    return Error(ErrorCode::InvalidArgument, message);
+}
+
+} // namespace
+
+cad::Model dovetailBlank(const DovetailTenon& t, const Vec3& size) {
+    const double halfPi = std::numbers::pi / 2.0;
+    if (size.x() <= 0.0 || size.y() <= 0.0 || size.z() <= 0.0) {
+        throw userError("the stock needs a size above 0 along every axis");
+    }
+    if (t.width <= 0.0 || t.depth <= 0.0) {
+        throw userError("the dovetail's tenon needs a width and a depth above 0");
+    }
+    for (const double a : {t.angleA, t.angleB}) {
+        if (!(a > 0.0) || a > halfPi + 1e-9) {
+            throw userError("a dovetail flank's angle is above 0 and at most 90 degrees");
+        }
+    }
+    // How far each flank runs outwards from the shoulder down to the tenon's bottom.
+    const auto run = [&](double angle) {
+        return angle >= halfPi - 1e-12 ? 0.0 : t.depth / std::tan(angle);
+    };
+    const double half = size.x() / 2.0;
+    const double shoulderA = -t.width / 2.0;
+    const double shoulderB = t.width / 2.0;
+    const double bottomA = shoulderA - run(t.angleA);
+    const double bottomB = shoulderB + run(t.angleB);
+    if (bottomA < -half - kTol || bottomB > half + kTol) {
+        throw userError(
+            fmt::format("the tenon is {:.3f} mm wide at its bottom, wider than the stock across "
+                        "the dovetail ({:.3f} mm)",
+                        bottomB - bottomA, size.x()));
+    }
+    if (size.z() <= t.depth + kTol) {
+        throw userError(fmt::format("the stock is {:.3f} mm tall, no taller than the tenon's "
+                                    "depth ({:.3f} mm): nothing is left above the shoulder",
+                                    size.z(), t.depth));
+    }
+    if (!t.slotOffsets.empty()) {
+        if (t.slotWidth <= 0.0 || t.slotDepth <= 0.0) {
+            throw userError("the locating slots need a width and a depth above 0");
+        }
+        if (t.slotDepth >= size.z() - kTol) {
+            throw userError(fmt::format("the locating slots are {:.3f} mm deep, as deep as the "
+                                        "stock is tall ({:.3f} mm)",
+                                        t.slotDepth, size.z()));
+        }
+        for (std::size_t i = 0; i < t.slotOffsets.size(); ++i) {
+            const double at = t.slotOffsets[i];
+            if (std::abs(at) + t.slotWidth / 2.0 > size.y() / 2.0 - kTol) {
+                throw userError(fmt::format(
+                    "the locating slot {:.3f} mm from the middle ({:.3f} mm wide) does not fit "
+                    "in the stock's length along the dovetail ({:.3f} mm)",
+                    at, t.slotWidth, size.y()));
+            }
+            for (std::size_t k = i + 1; k < t.slotOffsets.size(); ++k) {
+                if (std::abs(at - t.slotOffsets[k]) < t.slotWidth - kTol) {
+                    throw userError(fmt::format("the locating slots {:.3f} mm and {:.3f} mm "
+                                                "from the middle overlap",
+                                                at, t.slotOffsets[k]));
+                }
+            }
+        }
+    }
+
+    // The section across the dovetail (X, Z), at the stock's -Y end, in the order that puts
+    // its normal along +Y, the way it is swept. Points that fall together (a tenon as wide as
+    // the stock, a straight side) are given once.
+    std::vector<Vec3> section;
+    const auto add = [&](double x, double z) {
+        const Vec3 p(x, -size.y() / 2.0, z);
+        if (section.empty() || (section.back() - p).norm() > kTol) {
+            section.push_back(p);
+        }
+    };
+    add(bottomA, 0.0);
+    add(shoulderA, t.depth);
+    add(-half, t.depth);
+    add(-half, size.z());
+    add(half, size.z());
+    add(half, t.depth);
+    add(shoulderB, t.depth);
+    add(bottomB, 0.0);
+    if ((section.back() - section.front()).norm() <= kTol) {
+        section.pop_back();
+    }
+    cad::Model blank = cad::prismSolid(section, Vec3(0.0, size.y(), 0.0));
+    for (const double at : t.slotOffsets) {
+        // Across the whole stock, and from below its bottom, so no sliver is left.
+        const double over = 1.0;
+        blank = cad::subtracted(
+            blank, cad::boxSolid(Vec3(-half - over, at - t.slotWidth / 2.0, -over),
+                                 Vec3(size.x() + 2.0 * over, t.slotWidth, t.slotDepth + over)));
+    }
+    return blank;
+}
+
+} // namespace ocam::document

@@ -9,6 +9,7 @@
 #include <ocam/cad/Assembly.hpp>
 #include <ocam/cad/Datum.hpp>
 #include <ocam/cad/Features.hpp>
+#include <ocam/cad/SubShape.hpp>
 #include <ocam/document/FixtureHits.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -35,6 +36,7 @@
 #include <numbers>
 #include <set>
 #include <tuple>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -421,6 +423,163 @@ TEST_CASE("a dovetail fixture seats the stock's tenon", "[document][workholding]
     placement.opening = 60.0;
     CHECK_THROWS_WITH(poseWorkholding(w, placement, stock),
                       StartsWith("the flanks can't hold a 60.000 mm tenon"));
+}
+
+TEST_CASE("a dovetail holding's tenon: its angles, width and locating slots",
+          "[document][workholding][dovetail]") {
+    using namespace fixtures::dovetail;
+    WorkholdingTemplate w = fixture("dovetail.ocamhold").workholding;
+    const StockHolding& holding = w.holdings.front();
+    const double angle = degToRad(90.0 - kFlankAngle);
+
+    // The angles are read from the flanks, the width between them as modelled.
+    DovetailTenon t = dovetailTenon(w, holding);
+    CHECK_THAT(t.angleA, WithinAbs(angle, 1e-9));
+    CHECK_THAT(t.angleB, WithinAbs(angle, 1e-9));
+    CHECK_THAT(t.width, WithinAbs(kModelledWidth, 1e-6));
+    CHECK_THAT(t.depth, WithinAbs(kDepth, 1e-12));
+    CHECK(t.slotOffsets.empty());
+    CHECK_THAT(t.bottomWidth(),
+               WithinAbs(kModelledWidth + 2.0 * kDepth * std::tan(degToRad(kFlankAngle)), 1e-6));
+    // The holding's own width, then a setup's typed one.
+    w.holdings.front().tenonWidth = 32.0;
+    CHECK_THAT(dovetailTenon(w, holding).width, WithinAbs(32.0, 1e-12));
+    CHECK_THAT(dovetailTenon(w, holding, 34.0).width, WithinAbs(34.0, 1e-12));
+
+    SECTION("a file without slots is written as before; slots round-trip") {
+        const Json plain = toJson(w);
+        CHECK_FALSE(plain.at("holdings").at(0).contains("slot_width"));
+        CHECK_FALSE(plain.at("holdings").at(0).contains("slot_offsets"));
+        w.holdings.front().slotWidth = 8.0;
+        w.holdings.front().slotDepth = 3.0;
+        w.holdings.front().slotOffsets = {-25.0, 25.0};
+        CHECK(w.validate().empty());
+        const WorkholdingTemplate back = workholdingFromJson(toJson(w), "test");
+        CHECK(back == w);
+        const DovetailTenon slotted = dovetailTenon(back, back.holdings.front());
+        CHECK(slotted.slotOffsets == std::vector<double>{-25.0, 25.0});
+        CHECK_THAT(slotted.slotWidth, WithinAbs(8.0, 1e-12));
+        CHECK_THAT(slotted.slotDepth, WithinAbs(3.0, 1e-12));
+    }
+    SECTION("slots are checked") {
+        w.holdings.front().slotOffsets = {0.0};
+        REQUIRE(w.validate().size() == 1);
+        CHECK_THAT(w.validate().front(), ContainsSubstring("need a width and a depth"));
+        w.holdings.front().slotWidth = 8.0;
+        w.holdings.front().slotDepth = 3.0;
+        CHECK(w.validate().empty());
+        w.holdings.front().slotOffsets = {0.0, 20.0, 5.0};
+        REQUIRE(w.validate().size() == 1);
+        CHECK_THAT(w.validate().front(), ContainsSubstring("two locating slots overlap"));
+    }
+    SECTION("a flank that leans away from the tenon is refused") {
+        for (WorkholdingDatum& d : w.datums) {
+            if (d.name == "Moving flank") {
+                d.direction.z() = -d.direction.z();
+            }
+        }
+        CHECK_THROWS_WITH(dovetailTenon(w, holding),
+                          ContainsSubstring("'Moving flank' of 'Test dovetail' leans away"));
+    }
+    SECTION("only a dovetail has a tenon") {
+        const WorkholdingTemplate vise = fixture("vise.ocamhold").workholding;
+        CHECK_THROWS_WITH(dovetailTenon(vise, vise.holdings.front()),
+                          ContainsSubstring("is not a dovetail"));
+    }
+}
+
+TEST_CASE("stock prepared for a dovetail holding", "[document][workholding][dovetail]") {
+    using namespace fixtures::dovetail;
+    WorkholdingTemplate w = fixture("dovetail.ocamhold").workholding;
+    DovetailTenon t = dovetailTenon(w, w.holdings.front());
+    const Vec3 size(60.0, 80.0, 25.0);
+    const double cot = std::tan(degToRad(kFlankAngle)); // of the dovetail angle
+    const double bottom = t.bottomWidth();
+    const double tenonArea = 0.5 * (t.width + bottom) * kDepth;
+    const double body = size.x() * (size.z() - kDepth);
+    // The faces with a normal, as (normal, a point's height) pairs.
+    const auto planes = [](const cad::Model& m) {
+        std::vector<cad::SubShapeGeometry> out;
+        for (int f = 1; f <= cad::subShapeCount(m, cad::SubShapeType::Face); ++f) {
+            out.push_back(cad::subShapeGeometry(m, cad::SubShapeType::Face, f));
+            CHECK(out.back().kind == cad::SubShapeGeometry::Kind::Plane);
+        }
+        return out;
+    };
+    const auto has = [](const std::vector<cad::SubShapeGeometry>& faces, const Vec3& normal) {
+        return std::any_of(faces.begin(), faces.end(),
+                           [&](const auto& f) { return near(f.direction, normal, 1e-9); });
+    };
+
+    SECTION("the tenon, centred on the stock's bottom middle") {
+        const cad::Model blank = dovetailBlank(t, size);
+        const cad::ModelInfo info = blank.info();
+        CHECK(info.solids == 1);
+        CHECK(info.faces == 10);
+        CHECK_THAT(info.volume, WithinAbs((body + tenonArea) * size.y(), 1e-6));
+        CHECK(near(info.bounds.min, Vec3(-30, -40, 0), 1e-6));
+        CHECK(near(info.bounds.max, Vec3(30, 40, 25), 1e-6));
+        // The tenon's flanks face out and up, against the fixture's flanks.
+        const auto faces = planes(blank);
+        const double a = degToRad(90.0 - kFlankAngle);
+        CHECK(has(faces, Vec3(-std::sin(a), 0, std::cos(a))));
+        CHECK(has(faces, Vec3(std::sin(a), 0, std::cos(a))));
+        // The shoulder is the tenon's depth above the bottom, wider than the tenon's bottom.
+        CHECK(cad::containsPoint(blank, Vec3(bottom / 2.0 - 0.01, 0, 0.01)));
+        CHECK_FALSE(cad::containsPoint(blank, Vec3(bottom / 2.0 + 0.01, 0, 0.01)));
+        CHECK(cad::containsPoint(blank, Vec3(t.width / 2.0 - 0.01, 0, kDepth - 0.01)));
+        CHECK_FALSE(cad::containsPoint(blank, Vec3(t.width / 2.0 + 0.01, 0, kDepth - 0.01)));
+        CHECK(cad::containsPoint(blank, Vec3(29.9, 0, kDepth + 0.01)));
+    }
+    SECTION("flanks of different angles, one straight") {
+        t.angleB = degToRad(90.0);
+        const cad::Model blank = dovetailBlank(t, size);
+        const double area = t.width * kDepth + 0.5 * kDepth * kDepth * cot;
+        CHECK_THAT(blank.info().volume, WithinAbs((body + area) * size.y(), 1e-6));
+        CHECK(has(planes(blank), Vec3(1, 0, 0)));
+    }
+    SECTION("locating slots across the tenon's bottom, one per pin") {
+        t.slotWidth = 8.0;
+        t.slotDepth = 3.0;
+        t.slotOffsets = {-25.0, 25.0};
+        const cad::Model blank = dovetailBlank(t, size);
+        // Each slot takes the tenon's section up to its depth, over its width.
+        const double slotArea = t.slotDepth * bottom - t.slotDepth * t.slotDepth * cot;
+        CHECK(blank.info().solids == 1);
+        CHECK_THAT(blank.info().volume,
+                   WithinAbs((body + tenonArea) * size.y() - 2.0 * t.slotWidth * slotArea, 1e-6));
+        for (const double at : {-25.0, 25.0}) {
+            CHECK_FALSE(cad::containsPoint(blank, Vec3(0, at, 2.9)));
+            CHECK(cad::containsPoint(blank, Vec3(0, at, 3.1)));
+            CHECK(cad::containsPoint(blank, Vec3(0, at + 4.1, 0.1)));
+            CHECK(cad::containsPoint(blank, Vec3(0, at - 4.1, 0.1)));
+        }
+        // Deeper than the tenon: through the shoulder, across the whole stock.
+        t.slotDepth = 7.0;
+        t.slotOffsets = {10.0};
+        CHECK_THAT(
+            dovetailBlank(t, size).info().volume,
+            WithinAbs((body + tenonArea) * size.y() - t.slotWidth * (tenonArea + size.x() * 2.0),
+                      1e-6));
+    }
+    SECTION("what cannot be made is refused, naming the value") {
+        CHECK_THROWS_WITH(dovetailBlank(t, Vec3(35.0, 80.0, 25.0)),
+                          ContainsSubstring("wider than the stock across the dovetail (35.000"));
+        CHECK_THROWS_WITH(dovetailBlank(t, Vec3(60.0, 80.0, 5.0)),
+                          ContainsSubstring("no taller than the tenon's depth (5.000 mm)"));
+        t.slotWidth = 8.0;
+        t.slotDepth = 3.0;
+        t.slotOffsets = {37.0};
+        CHECK_THROWS_WITH(dovetailBlank(t, size),
+                          ContainsSubstring("does not fit in the stock's length"));
+        t.slotOffsets = {0.0, 6.0};
+        CHECK_THROWS_WITH(dovetailBlank(t, size), ContainsSubstring("overlap"));
+        t.slotOffsets = {0.0};
+        t.slotDepth = 25.0;
+        CHECK_THROWS_WITH(dovetailBlank(t, size), ContainsSubstring("as deep as the stock"));
+        t.slotDepth = 0.0;
+        CHECK_THROWS_WITH(dovetailBlank(t, size), ContainsSubstring("need a width and a depth"));
+    }
 }
 
 TEST_CASE("a custom fixture seats the stock's chosen point", "[document][workholding]") {
