@@ -33,8 +33,13 @@ own rules, DL-0090) has two common parameters on its Heights tab (`collisionPara
   Avoid / trim. The default lives only in the `ParamDef`; `strategies::collisionMode` reads it
   through `ParamReader`, so a project saved before reads as Avoid / trim and nothing changes for
   it. Its tooltip says what each choice does, and that the stock is not checked against the holder.
+  Labelled "Collisions" on the page.
 - **Holder clearance** (`holder_clearance`, 1 mm, shown unless Disabled): the closest the shank
-  and holder may come to the part.
+  and holder may come to the part. Labelled "Holder gap" on the page.
+
+The labels are short because the Heights tab must fit the Properties dock at its narrowest
+(`gui.page_width_*`): "Collision detection" widened the label column past it. "Holder gap" also
+keeps it apart from the Clearance height on the same tab.
 
 **Why a holder clearance of its own**, not the setup's fixture clearance: the fixture clearance
 is the setup's margin to the workholding, set once on the setup page, labelled and explained

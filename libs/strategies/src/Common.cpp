@@ -298,19 +298,18 @@ std::vector<ParamDef> collisionParams() {
     const std::string key(kCollisionKey);
     return {
         on(ParamPlace::Heights,
-           choice(key, "Collision detection",
+           choice(key, "Collisions",
                   {{"disabled", "Disabled"}, {"avoid", "Avoid / trim"}, {"fail", "Fail"}}, "avoid",
-                  "What is done where the tool, its shank or its holder would come within the "
-                  "setup's fixture clearance of the fixtures or workholding, or the shank or "
-                  "holder within the holder clearance of the part. Avoid / trim: 3-axis "
-                  "toolpaths leave those stretches out and lift over, with a warning; "
-                  "multi-axis and wrapped toolpaths keep the places, shown on the operation, "
-                  "and a contact is not posted. Fail: any such place refuses the toolpath, "
-                  "naming it. Disabled: nothing is checked. The stock left by earlier operations "
-                  "is not checked against the "
-                  "holder: the simulation checks it")),
+                  "Collision detection: what is done where the tool, its shank or its holder "
+                  "would come within the setup's fixture clearance of the fixtures or "
+                  "workholding, or the shank or holder within the holder gap of the part. Avoid "
+                  "/ trim: 3-axis toolpaths leave those stretches out and lift over, with a "
+                  "warning; multi-axis and wrapped toolpaths keep the places, shown on the "
+                  "operation, and a contact is not posted. Fail: any such place refuses the "
+                  "toolpath, naming it. Disabled: nothing is checked. The stock left by earlier "
+                  "operations is not checked against the holder: the simulation checks it")),
         on(ParamPlace::Heights,
-           when(length(std::string(kHolderClearanceKey), "Holder clearance", 1.0, 0.0, 50.0,
+           when(length(std::string(kHolderClearanceKey), "Holder gap", 1.0, 0.0, 50.0,
                        "The closest the tool's shank (where it is wider than the cutting part) "
                        "and its holder may come to the part. The cutting part is meant to touch "
                        "it and is not checked"),
