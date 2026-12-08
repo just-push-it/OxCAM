@@ -255,6 +255,11 @@ struct FlatFinishParams {
     /// When set, each flat is finished only within reach of that stock, every entry and link
     /// stays there, and flats without any are skipped.
     std::function<geom2d::Regions(double z)> restMaterial;
+    /// With `restMaterial`: the top of the in-process stock under a tool of `radius` centred at
+    /// `centre`, counting only stock standing above `z` by more than the thinnest rest kept;
+    /// -infinity where there is none. Entries from above start over it. Unset: they start over
+    /// the top height, as without rest machining.
+    std::function<double(const Vec2& centre, double radius, double z)> restTop;
     /// Remaining stock narrower than about twice this is ignored (raster slivers) [mm].
     double restOpening = 0.0;
 };
