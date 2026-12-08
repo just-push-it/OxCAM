@@ -58,6 +58,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   where to set it (was the fixed text "Thread pitch × spindle speed", #87)
 - Edges that do not close a loop (a contour's, a chamfer's) are refused naming the gap, from
   where the chain stops to where it began
+
+### UX Improvements
+
 - The Properties panel's **Model** page is in sections: what the model is (size, volume, faces,
   holes, the setups it is stock or a fixture of) in a box under its name; **Position** with the
   origin and rotation; **Turn and align** with one control per row, so the Apply button of an
@@ -66,9 +69,6 @@ the GitHub release takes its notes from it, so every release needs its section b
   like the lengths beside them, with their unit and format under the field. On a setup's page,
   each **Pick** of the stock axes, the WCS axes and the WCS origin point says what is picked
   under its button, and the machine's name is no longer repeated under its list
-
-### UX Improvements
-
 - A dovetail fixture's stock holding says more of what the stock must be prepared to: the
   workholding editor's holdings table shows the dovetail's angles read from the flanks, and
   takes the **Slot width**, **Slot depth** and **Slot positions** of the slots in the tenon that
