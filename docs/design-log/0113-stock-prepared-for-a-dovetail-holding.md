@@ -98,12 +98,15 @@ The work is in four steps.
   position along the dovetail is its axis's from flank A's point, along `up × aT`; across it,
   from the middle between the flanks at the seat (`flankAt` of A and B), along `aT`, so its sign
   says which side the slot opens through. The diameter is the largest pin's, and `top` is how
-  far the highest pin's top is below the seat. Two picks of one pin (its two half faces) are one
+  far the highest pin's top is below the seat: of the whole pin, that is every round face of
+  the part on the picked face's axis, so a stepped pin picked by its lower step is as tall as
+  it is. Two picks of one pin (its two half faces) are one
   pin. `setDovetailSlots(holding, pins, width)` writes them to the holding: the slot is as wide
   as the pin unless a width is typed. A typed width less than the pin's diameter is refused
   with the numbers (the holding keeps the slots, not the pins, so nothing later could tell),
   and so is a pin that stands above the seat: a slot ends at the shoulder, so the stock would
-  not sit over it. The wizard's last
+  not sit over it. A pin whose top is not above the tenon's bottom is refused too: a slot
+  starts there, so the pin would locate nothing. The wizard's last
   page shows the width with what was read, and the tenon and slots the stock is cut to. The
   picks are not kept in the template: the positions and sizes are, as if typed.
 - `dovetailTenon(template, holding, width, travel)` gathers this as a `DovetailTenon`: the width

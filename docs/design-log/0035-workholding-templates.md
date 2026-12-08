@@ -207,13 +207,16 @@ beside the name, the others side by side below:
 - **What holds the stock**: the datums of the first holding, named for the kind (a vise's
   "Fixed jaw face", "Moving jaw face" and "Jaw tops"; a dovetail's "Flank A", "Flank B" and
   "Seat"; a plate's "Seat face", "Stock's X along" and the stock point; a chuck's "Axis",
-  "Gripping face" and "Jaw front"; a collet's "Bore axis" and "Front"). Each is chosen from the
+  "Gripping face" and "Jaw front"; a collet's "Bore axis", "Bore face" and "Front"). Each is chosen from the
   datums or picked with its own **Pick** on the model: a datum that was picked, and that nothing
   else uses (no other holding, the mount, a datum between two others or a jaw), is picked again
   under its name; else a new one named for the row is made. A vise's jaw faces and jaw tops, a
   dovetail's flanks and seat, a plate's seat face and the mount must be flat (a chuck's gripping
   face and jaw front are taken as picked); an axis is a round face's or a circular edge's. A
-  collet's bore axis is its gripping face too. The holding keeps its name when the kind
+  chuck's gripping face or a collet's bore face picked on a round face is a datum at a point on
+  that face (at the radius gripped; the face's own datum would be its axis, where nothing
+  grips). A collet's bore axis is not its gripping face: picking the bore for the axis also
+  makes the bore face on it while none is chosen. The holding keeps its name when the kind
   changes: setups name it. A dovetail shows what its flanks give (the
   angles, the floor).
 - **Opening**, **Grip** or **Tenon**: the opening range (a chuck's diameters) and the grip

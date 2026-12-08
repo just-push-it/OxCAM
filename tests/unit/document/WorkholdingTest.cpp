@@ -1320,6 +1320,16 @@ TEST_CASE("the dovetail blank's commands", "[document][workholding][dovetail][co
         CHECK(opened.project().models.back().blank->tenon.angleB <= std::numbers::pi / 2.0);
         CHECK(opened.project() == doc.project());
     }
+    SECTION("refused: positions across that are not one per slot, zeros too") {
+        CHECK_THROWS(cmd::run(doc, "model.set_dovetail_blank",
+                              Json{{"model", added.at("id")},
+                                   {"slot_offsets", {-20.0, 20.0}},
+                                   {"slot_across", {0.0}}}));
+        CHECK_NOTHROW(cmd::run(doc, "model.set_dovetail_blank",
+                               Json{{"model", added.at("id")},
+                                    {"slot_offsets", {-20.0, 20.0}},
+                                    {"slot_across", {0.0, 0.0}}}));
+    }
     SECTION("refused: values missing, values that make no blank") {
         Json missing = values;
         missing.erase("tenon_depth");
@@ -1940,6 +1950,44 @@ TEST_CASE("the setup wizard's dovetail and seat", "[document][workholding][wizar
         CHECK(dovetailPins(two, h2, twice, in.modelFn()).along.size() == 1);
         CHECK_THROWS_WITH(dovetailPins(two, h2, {*a.top}, in.modelFn()),
                           ContainsSubstring("picked by its round side"));
+        // A pin whose top does not reach the tenon's bottom has no slot to be in: the first
+        // pin's top is 2 mm below the seat, which a 3 mm tenon reaches and a 1.5 mm one does not.
+        a.pins.pop_back();
+        a.tenonDepth = 3.0;
+        CHECK_NOTHROW(buildWorkholding(a, in.package.workholding.parts, in.modelFn()));
+        a.tenonDepth = 1.5;
+        CHECK_THROWS_WITH(buildWorkholding(a, in.package.workholding.parts, in.modelFn()),
+                          ContainsSubstring("the pin does not reach its slot"));
+        a.tenonDepth = 0.0;
+        // A stepped pin is its whole height, whichever of its round faces is picked: a step
+        // 4 mm tall (2 below the seat) with a thinner one on it that ends 2 above the seat.
+        const Vec3 third = middle + 25.0 * along + 5.0 * across;
+        const Vec3 foot(third.x(), third.y(), kBaseTop);
+        const WorkholdingPart stepped =
+            addWorkholdingPart(in.package, "Stepped pin",
+                               cad::compound({cad::cylinderSolid(foot, Vec3::UnitZ(), 3.0, 4.0),
+                                              cad::cylinderSolid(foot + 4.0 * Vec3::UnitZ(),
+                                                                 Vec3::UnitZ(), 2.0, 4.0)}));
+        in.models.emplace(stepped.sha256,
+                          cad::Model::importStepData(in.package.files.at(stepped.sha256),
+                                                     "Stepped pin", cancel, progress));
+        WorkholdingPick lower{stepped.id, cad::SubShapeType::Face, 0, std::nullopt};
+        const cad::Model& both = *in.modelOf(stepped);
+        for (int f = 1; f <= cad::subShapeCount(both, cad::SubShapeType::Face); ++f) {
+            const cad::SubShapeGeometry g = cad::subShapeGeometry(both, cad::SubShapeType::Face, f);
+            if (g.kind == cad::SubShapeGeometry::Kind::Cylinder &&
+                std::abs(g.radius - 3.0) < 1e-6) {
+                lower.index = f;
+            }
+        }
+        REQUIRE(lower.index > 0);
+        const WorkholdingTemplate with =
+            buildWorkholding(a, in.package.workholding.parts, in.modelFn());
+        CHECK_THAT(dovetailPins(with, with.holdings.front(), {lower}, in.modelFn()).top,
+                   WithinAbs(-2.0, 1e-6));
+        a.pins = {lower};
+        CHECK_THROWS_WITH(buildWorkholding(a, in.package.workholding.parts, in.modelFn()),
+                          ContainsSubstring("above the seat"));
     }
     SECTION("seat") {
         using namespace fixtures::plate;

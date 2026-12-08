@@ -30,8 +30,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 ### Fixes
 
 - A generated dovetail blank whose change gives it other faces (a slot more or fewer, a slot
-  opening to the other side) keeps what is picked on the faces, edges and corners that are still
-  there; only picks on what was cut in two or removed are reported. The report no longer
+  opening to the other side) keeps what is picked on the faces, edges and corners that are found
+  again; picks on what was cut in two or removed are reported, and so are picks on a face that
+  is still there but cannot be told from others like it (a shoulder beside the slots: DL-0113). The report no longer
   crashes the program
 - Changing a sized box stock to **From model** or **From earlier setup** no longer fails with
   "the commands did not make this change exactly": the box's size, sides and offsets are left
@@ -83,7 +84,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 - A dovetail fixture's tenon depth is no longer typed by default: it is the depth of the floor
   between the flanks, read from where the flanks end, less a **Floor clearance** (0.5 mm), so
   the stock sits on the seat by its shoulders and stays off the floor. A typed depth is still
-  used; stock is not prepared with one that reaches into the clearance. The floor is taken
+  used; where the floor is found, stock is not prepared with one that reaches into the
+  clearance. Where it is not (the flanks not picked on the model), a typed depth is not checked
+  against the floor: check it yourself. The floor is taken
   where the flank faces end: on a fixture whose flank faces run on below the real floor, check
   the depth shown and type one. The new-workholding wizard no longer
   asks for a dovetail's moving part: it takes the two flanks and the seat as modelled (DL-0113)
@@ -96,9 +99,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   tables are still there under **All parts, members, datums and holdings** (DL-0035)
 - The new-workholding wizard asks for a dovetail fixture's **locating pins**: click each pin's
   round side (click again to take one out). The tenon's slots are then set from them: where
-  each pin is, as wide as the pin, deep enough to clear its top, and open through the side of
-  the stock the pin is nearer. The last page shows the slot's width and depth, which can be
-  typed instead, and what the stock is cut to (DL-0113)
+  each pin is, as wide as the pin, as deep as the tenon, and open through the side of
+  the stock the pin is nearer. The last page shows the slot's width, which can be
+  typed instead, and what the stock is cut to. A pin that stands above the seat, or whose top
+  does not reach the tenon's bottom, is refused (DL-0113)
 - The new-workholding wizard has **Clear** on an answered question, to take back a wrong click
   and pick again (DL-0035)
 - A setup whose box stock is held by a dovetail fixture has **Prepared for the dovetail** on its
@@ -115,8 +119,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   flank angles and the slots (along and across); changing one makes the model again, and faces,
   edges and points picked on it stay picked while it keeps the same faces, so the operations
   only need generating again. Another number of slots, or a slot opening to the other side,
-  gives it other faces: what is picked on those that are still there is kept, and the rest is
-  reported, to be picked again. An operation with a
+  gives it other faces: what is picked on those that are found again is kept, and the rest is
+  reported, to be picked again (also a face that is still there but cannot be told from others
+  like it, such as a shoulder beside the slots). An operation with a
   dovetail cutter on such a model warns when the cutter's angle is neither flank's. For agents:
   `model.add_dovetail_blank` and `model.set_dovetail_blank` (DL-0113)
 - The Properties panel is easier to read: a larger page title, sections under a thin rule that

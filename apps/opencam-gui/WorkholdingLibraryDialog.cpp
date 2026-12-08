@@ -1816,13 +1816,21 @@ void WorkholdingLibraryDialog::pinsEdited() {
             return cell.simplified();
         };
         QString first = kept(along);
-        const QString second = kept(across);
+        QString second = kept(across);
         bool firstNumber = false;
         first.toDouble(&firstNumber);
         bool secondNumber = false;
         second.toDouble(&secondNumber);
-        if (first.isEmpty() || (firstNumber && (second.isEmpty() || secondNumber))) {
-            first = (QStringLiteral("? ") + first).trimmed(); // without its separator, a number
+        if (first.isEmpty()) {
+            first = QStringLiteral("?");
+        } else if (firstNumber && (second.isEmpty() || secondNumber)) {
+            // Without its separator, a number: marked in the cell that had it, so putting that
+            // cell right is all it takes.
+            if (!second.isEmpty() && second != across) {
+                second = QStringLiteral("? ") + second;
+            } else {
+                first = QStringLiteral("? ") + first;
+            }
         }
         entries << (second.isEmpty() ? first : QStringLiteral("%1:%2").arg(first, second));
     }

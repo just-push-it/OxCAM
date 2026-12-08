@@ -1381,6 +1381,23 @@ DovetailPins dovetailPins(const WorkholdingTemplate& w, const StockHolding& hold
         const double along = g.point.dot(bT) - middle;
         const double across = g.point.dot(aT) - centre;
         top = std::max({top, g.axisStart.dot(up), g.axisEnd.dot(up)});
+        // The whole pin: a stepped one has a round face per step, and any of them may be the
+        // one picked. Its top is the highest of the round faces on the picked one's axis.
+        for (int f = 1; f <= cad::subShapeCount(*model, cad::SubShapeType::Face); ++f) {
+            if (f == pick.index) {
+                continue;
+            }
+            const cad::SubShapeGeometry o =
+                cad::subShapeGeometry(*model, cad::SubShapeType::Face, f);
+            if (o.kind != cad::SubShapeGeometry::Kind::Cylinder ||
+                std::abs(o.direction.dot(up)) < 1.0 - 1e-6) {
+                continue;
+            }
+            const Vec3 apart = o.point - g.point;
+            if ((apart - apart.dot(up) * up).norm() < 1e-6) {
+                top = std::max({top, o.axisStart.dot(up), o.axisEnd.dot(up)});
+            }
+        }
         out.diameter = std::max(out.diameter, 2.0 * g.radius);
         bool known = false;
         for (std::size_t i = 0; i < out.along.size(); ++i) {
@@ -1407,6 +1424,13 @@ void setDovetailSlots(StockHolding& holding, const DovetailPins& pins, double wi
         throw userError(fmt::format("a locating pin stands {:.3f} mm above the seat: a slot is "
                                     "as deep as the tenon, so the stock would not sit over it",
                                     -pins.top));
+    }
+    // And it reaches into its slot, which starts at the tenon's bottom.
+    const double depth = holding.tenonDepth();
+    if (depth > 0.0 && pins.top > depth - kTol) {
+        throw userError(fmt::format("a locating pin's top is {:.3f} mm below the seat and the "
+                                    "tenon is {:.3f} mm deep: the pin does not reach its slot",
+                                    pins.top, depth));
     }
     // A width typed is one the pins fit: the slots are all the holding keeps of them.
     if (width > 0.0 && width < pins.diameter - kTol) {
