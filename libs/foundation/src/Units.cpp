@@ -3,12 +3,13 @@
 
 #include "ocam/foundation/Units.hpp"
 
+#include "ocam/foundation/Parse.hpp"
+
 #include <fmt/format.h>
 
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <charconv>
 #include <cmath>
 #include <string>
 
@@ -150,7 +151,7 @@ TypedValue readTypedValue(std::string_view text, Quantity quantity, std::string_
         number.erase(0, 1);
     }
     double value = 0.0;
-    if (std::from_chars(number.data(), number.data() + number.size(), value).ec != std::errc{}) {
+    if (!parseFiniteDouble(number, value)) {
         return {};
     }
     if (!unit.empty()) {
