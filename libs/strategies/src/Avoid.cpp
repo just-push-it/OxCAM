@@ -31,12 +31,13 @@ struct Band {
     double h0 = 0.0;
     double h1 = 0.0;
     double r = 0.0;
+    bool holder = false; ///< Of the holder, else of the tool body (the shank).
 };
 
 /// Bands of a (radius, height) outline's segments within heights [lo, hi], shifted up by
 /// `shift`; each at the larger radius of its ends (the segments are short: the outline is
 /// discretized).
-void addBands(const std::vector<Vec2>& pts, double shift, double lo, double hi,
+void addBands(const std::vector<Vec2>& pts, double shift, double lo, double hi, bool holder,
               std::vector<Band>& out) {
     for (std::size_t k = 0; k + 1 < pts.size(); ++k) {
         Vec2 a = pts[k] + Vec2(0.0, shift);
@@ -52,7 +53,7 @@ void addBands(const std::vector<Vec2>& pts, double shift, double lo, double hi,
         };
         const double h0 = std::max(a.y(), lo);
         const double h1 = std::min(b.y(), hi);
-        out.push_back({h0, h1, std::max(radiusAt(h0), radiusAt(h1))});
+        out.push_back({h0, h1, std::max(radiusAt(h0), radiusAt(h1)), holder});
     }
 }
 
@@ -60,7 +61,8 @@ void addBands(const std::vector<Vec2>& pts, double shift, double lo, double hi,
 
 struct ObstacleField::Impl {
     std::vector<DropCutter> pieces;
-    std::vector<double> bases; ///< Height of each piece's bottom above the tip.
+    std::vector<double> bases;      ///< Height of each piece's bottom above the tip.
+    std::vector<std::string> names; ///< What each piece is.
     geom3d::Aabb3 bounds;
     double ceiling = -kInf;
     double reach = 0.0;
@@ -68,7 +70,7 @@ struct ObstacleField::Impl {
 };
 
 ObstacleField::ObstacleField(const geom3d::Mesh& obstacles, const tooling::Tool& tool,
-                             const tooling::Holder* holder, double clearance)
+                             const tooling::Holder* holder, double clearance, ToolReach reach)
     : impl_(std::make_unique<Impl>()) {
     if (tooling::isTurningTool(tool.type)) {
         throw Error(ErrorCode::InvalidArgument, "obstacle avoidance needs a rotating tool");
@@ -97,9 +99,12 @@ ObstacleField::ObstacleField(const geom3d::Mesh& obstacles, const tooling::Tool&
     if (!cutter) {
         cutter = Cutter::torus(profile.maxRadius + c, 0.0);
     }
-    m.cutterReach = cutter->radius();
-    m.pieces.emplace_back(obstacles, *cutter);
-    m.bases.push_back(-c);
+    if (reach == ToolReach::Whole) {
+        m.cutterReach = cutter->radius();
+        m.pieces.emplace_back(obstacles, *cutter);
+        m.bases.push_back(-c);
+        m.names.emplace_back("tool");
+    }
 
     // Above it: the tool body up to the holder face, then the holder. Every piece reaches up
     // without end, so a slice only matters where the assembly grows wider than everything
@@ -108,49 +113,64 @@ ObstacleField::ObstacleField(const geom3d::Mesh& obstacles, const tooling::Tool&
     const double visible = tooling::visibleLength(tool);
     std::vector<Band> bands;
     addBands(profile.outline.discretize(0.01), 0.0, profile.cuttingLength,
-             std::min(visible, profile.length), bands);
+             std::min(visible, profile.length), false, bands);
     double top = std::min(visible, profile.length);
     if (holder && holder->validate().empty()) {
         // A taper above the gauge line is inside the spindle: it cannot hit anything.
-        addBands(holder->outsideSpindle(0.01), visible, -kInf, kInf, bands);
+        addBands(holder->outsideSpindle(0.01), visible, -kInf, kInf, true, bands);
         top = visible + holder->gaugeHeight();
     }
     std::sort(bands.begin(), bands.end(), [](const Band& a, const Band& b) { return a.h0 < b.h0; });
     const double window = std::max(2.0, top / 16.0);
-    std::vector<std::pair<double, double>> steps; // (bottom height, radius)
+    struct Step {
+        double h0 = 0.0;
+        double r = 0.0;
+        bool holder = false;
+    };
+    std::vector<Step> steps;
     double widest = profile.maxRadius;
     for (const Band& b : bands) {
         if (b.r <= widest + 1e-6) {
             continue;
         }
-        if (!steps.empty() && b.h0 - steps.back().first <= window) {
-            steps.back().second = b.r;
+        if (!steps.empty() && b.h0 - steps.back().h0 <= window) {
+            steps.back().r = b.r;
         } else {
-            steps.emplace_back(b.h0, b.r);
+            steps.push_back({b.h0, b.r, b.holder});
         }
         widest = b.r;
     }
     m.reach = m.cutterReach;
-    for (const auto& [h0, r] : steps) {
-        m.pieces.emplace_back(obstacles, Cutter::torus(r + c, 0.0));
-        m.bases.push_back(h0 - c);
-        m.reach = std::max(m.reach, r + c);
+    for (const Step& s : steps) {
+        m.pieces.emplace_back(obstacles, Cutter::torus(s.r + c, 0.0));
+        m.bases.push_back(s.h0 - c);
+        m.names.emplace_back(s.holder ? "tool holder" : "tool shank");
+        m.reach = std::max(m.reach, s.r + c);
+        if (m.cutterReach <= 0.0) {
+            m.cutterReach = s.r + c; // the narrowest, without the cutting part
+        }
     }
-    // No piece reaches below its bottom, and the lowest bottom is the cutter's.
-    m.ceiling = m.bounds.max.z() + c;
+    // No piece reaches below its bottom: above the obstacles by the lowest bottom, nothing
+    // comes near them (the cutter's bottom is the clearance below the tip).
+    if (!m.bases.empty()) {
+        m.ceiling = m.bounds.max.z() - *std::min_element(m.bases.begin(), m.bases.end());
+    }
 }
 
 ObstacleField::~ObstacleField() = default;
 ObstacleField::ObstacleField(ObstacleField&&) noexcept = default;
 ObstacleField& ObstacleField::operator=(ObstacleField&&) noexcept = default;
 
-double ObstacleField::safeHeight(const Vec2& xy) const {
+double ObstacleField::safeHeight(const Vec2& xy, std::size_t* piece) const {
     const Impl& m = *impl_;
     double best = -kInf;
     for (std::size_t i = 0; i < m.pieces.size(); ++i) {
         const double h = m.pieces[i].drop(xy, -kInf);
-        if (h > -kInf) {
-            best = std::max(best, h - m.bases[i]);
+        if (h > -kInf && h - m.bases[i] > best) {
+            best = h - m.bases[i];
+            if (piece) {
+                *piece = i;
+            }
         }
     }
     return best;
@@ -174,6 +194,10 @@ double ObstacleField::cutterReach() const noexcept {
 
 std::size_t ObstacleField::pieceCount() const noexcept {
     return impl_->pieces.size();
+}
+
+const std::string& ObstacleField::pieceName(std::size_t piece) const {
+    return impl_->names.at(piece);
 }
 
 bool ObstacleField::isEmpty() const noexcept {
@@ -206,6 +230,17 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
     };
     auto isFree = [&](const Vec3& p) {
         return p.z() >= safe(p.head<2>()) - kTol;
+    };
+    // What is left out: how high, and which solid of the tool is in the way there.
+    auto leftOut = [&](const Vec3& p) {
+        result.topLeftOut = std::max(result.topLeftOut, p.z());
+        std::size_t piece = 0;
+        if (field.safeHeight(p.head<2>(), &piece) > -kInf) {
+            const std::string& name = field.pieceName(piece);
+            if (std::find(result.parts.begin(), result.parts.end(), name) == result.parts.end()) {
+                result.parts.push_back(name);
+            }
+        }
     };
     auto outOfReach = [&](const Vec2& a, const Vec2& b) {
         return std::max(a.x(), b.x()) < ob.min.x() - reach ||
@@ -349,9 +384,11 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
                 }
                 lift(true);
                 blockedFrom = tb;
+                leftOut(at(t));
             } else if (lifted && f) {
                 const double tf = boundary(t, prevT);
                 result.trimmedLength += (tf - blockedFrom) * length;
+                result.topLeftOut = std::max({result.topLeftOut, at(blockedFrom).z(), at(tf).z()});
                 linkTo(at(tf), true);
                 lifted = false;
             }
@@ -359,6 +396,7 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
         }
         if (lifted) {
             result.trimmedLength += (1.0 - blockedFrom) * length;
+            result.topLeftOut = std::max({result.topLeftOut, at(blockedFrom).z(), b.z()});
         } else if ((b - cur).norm() > 1e-9) {
             line.end = b;
             push(line);
@@ -418,8 +456,9 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
             throw Error(ErrorCode::Unsupported, "probing moves are not rerouted around obstacles");
         case MoveKind::Cycle: {
             const toolpath::DrillCycle& cycle = path.cycles.at(static_cast<std::size_t>(m.cycle));
-            if (cycle.bottomZ < safe(m.end.head<2>()) - kTol) {
+            if (const double reached = safe(m.end.head<2>()); cycle.bottomZ < reached - kTol) {
                 ++result.skippedHoles;
+                leftOut(Vec3(m.end.x(), m.end.y(), reached));
                 if (!lifted) {
                     lift(false);
                 }
@@ -443,7 +482,9 @@ AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& fi
     }
 
     // Short, to read at a glance (#119); the counts and lengths stay in the result.
-    if (result.trimmedSections > 0) {
+    if (!params.warnings) {
+        // the caller words them
+    } else if (result.trimmedSections > 0) {
         out.warnings.push_back(fmt::format("Toolpath trimmed to avoid {}", params.name));
     }
     if (result.raisedRapids > 0) {

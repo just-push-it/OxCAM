@@ -204,6 +204,19 @@ add_test(NAME gui.lathe_setup_turret
 set_tests_properties(gui.lathe_live_bolt_circle gui.lathe_live_cross_hole gui.lathe_live_panel
     gui.lathe_live_panel_spindle gui.lathe_setup_turret
     PROPERTIES LABELS gui TIMEOUT 300)
+# Collision detection (DL-0114) on the Heights tab, with the holder clearance; Disabled hides the
+# clearance.
+add_test(NAME gui.collision_detection
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/fixture_project.ocam --select-operation 0
+            --expect-params collision_detection@heights,holder_clearance@heights)
+add_test(NAME gui.collision_detection_disabled
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/fixture_project.ocam --select-operation 0
+            --panel-tab heights --set-choice collision_detection=disabled
+            --expect-params collision_detection@heights --expect-no-params holder_clearance)
+set_tests_properties(gui.collision_detection gui.collision_detection_disabled
+    PROPERTIES LABELS gui TIMEOUT 300)
 # A contour's holding tabs: their settings are on its page only once Holding tabs is ticked,
 # the count or the spacing as placed. Redrawn for the change, the page stays on its
 # Settings tab.

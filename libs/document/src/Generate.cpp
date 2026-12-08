@@ -4,6 +4,7 @@
 #include "ocam/document/Generate.hpp"
 
 #include "BreakEdges.hpp"
+#include "ocam/document/FixtureHits.hpp"
 #include "ocam/document/HoleSelection.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/LatheMachine.hpp"
@@ -2013,7 +2014,9 @@ class LatheHole {
 public:
     LatheHole(const Document& doc, const Setup& setup, const Operation& op,
               const tooling::Tool& tool, CancelToken& cancel)
-        : doc_(doc), setup_(setup), tool_(tool), cancel_(cancel) {
+        : doc_(doc), setup_(setup), tool_(tool), cancel_(cancel),
+          checked_(strategies::collisionMode(op.type, op.parameters) !=
+                   strategies::CollisionMode::Disabled) {
         using tooling::ToolType;
         const ToolType t = tool.type;
         if (!op.geometry.empty()) {
@@ -2130,8 +2133,8 @@ public:
                 "to Z{:.3f}",
                 tool_.number, bottom));
         }
-        if (!hasFixtures(setup_)) {
-            return;
+        if (!hasFixtures(setup_) || !checked_) {
+            return; // the chuck is not checked with Collision detection Disabled (DL-0114)
         }
         const toolpath::Toolpath moves = latheMoves(tp, tool_);
         const geom2d::Polyline outline = tooling::holeToolOutline(tool_);
@@ -2194,6 +2197,7 @@ private:
     const Setup& setup_;
     const tooling::Tool& tool_;
     CancelToken& cancel_;
+    bool checked_ = true; ///< Collision detection is not Disabled.
     geom2d::Regions part_;
     std::vector<std::string> warnings_;
     sim::LatheStock before_;
@@ -2701,6 +2705,172 @@ toolpath::Toolpath transferToolpath(const Document& doc, const Setup& owner, con
     tp.spindleSpeed = t.spindle;
     tp.transfer = t;
     return tp;
+}
+
+/// Collision detection (DL-0114) on a finished milling toolpath `tp` (in the operation's frame,
+/// `setup` that frame's setup, `owner` the setup itself): the fixtures and workholding
+/// (DL-0034, DL-0035) against the tool, its shank and its holder at the setup's fixture
+/// clearance, and the part against the shank and holder at the operation's holder clearance.
+/// Avoid / trim keeps a 3-axis toolpath clear (strategies::avoidObstacles, with warnings) and
+/// keeps the places on a multi-axis or wrapped one, which cannot go around them
+/// (Toolpath::fixtureHits, DL-0106). Fail refuses the toolpath at any place, naming it.
+void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup,
+                     const Operation& op, const tooling::Tool& tool,
+                     const OperationHeightValues& hv, const strategies::Context& ctx, bool onLathe,
+                     strategies::CollisionMode mode, toolpath::Toolpath& tp, CancelToken& cancel) {
+    const Project& project = doc.project();
+    if (tp.moves.empty()) {
+        return;
+    }
+    const tooling::Holder* holder =
+        tool.holderId ? project.tools.findHolder(*tool.holderId) : nullptr;
+    const bool fixtures = hasFixtures(setup);
+    const double holderClearance =
+        strategies::ParamReader(*strategies::findStrategy(op.type), op.parameters)
+            .number(strategies::kHolderClearanceKey);
+    const Transform3 frame = operationFrame(op);
+    // With cutter compensation the path is the contour: the tool centre is a radius off.
+    const double offset =
+        tp.compensation != toolpath::Compensation::None ? tool.mill.diameter / 2.0 : 0.0;
+    const bool flagged = toolpath::isMultiAxis(tp) || isWrapped(op.type);
+    const sim::ToolShape shape = sim::ToolShape::fromTool(tool, holder);
+
+    // The part, where anything above the cutting part can reach it: a shank wider than the
+    // cutting part, or the holder; on a 3-axis toolpath, only if it comes down low enough for
+    // that to reach the part's top.
+    const ModelEntry* model = setup.modelId ? project.findModel(*setup.modelId) : nullptr;
+    double above = std::numeric_limits<double>::infinity(); // its lowest height above the tip
+    for (const sim::SolidPiece& p : shape.shankPieces()) {
+        if (std::max(p.r0, p.r1) > shape.cutRadius() + 1e-6) {
+            above = std::min(above, p.h0);
+        }
+    }
+    for (const sim::SolidPiece& p : shape.holderPieces()) {
+        above = std::min(above, p.h0);
+    }
+    if (model && std::isinf(above)) {
+        model = nullptr;
+    } else if (model && !flagged) {
+        const geom3d::Aabb3 local = requireModel(doc, model->id).info().bounds;
+        const Transform3 toFrame = modelToWcs(*model, setup);
+        double top = -std::numeric_limits<double>::infinity();
+        for (int i = 0; i < 8; ++i) {
+            const Vec3 corner((i & 1) ? local.max.x() : local.min.x(),
+                              (i & 2) ? local.max.y() : local.min.y(),
+                              (i & 4) ? local.max.z() : local.min.z());
+            top = std::max(top, (toFrame * corner).z());
+        }
+        if (toolpath::computeStats(tp).bounds.min.z() + above - holderClearance - offset > top) {
+            model = nullptr;
+        }
+    }
+    if (!fixtures && !model) {
+        return;
+    }
+
+    if (flagged || mode == strategies::CollisionMode::Fail) {
+        // The tool is checked at every pose, tilted as the rotary axes turn the work and what
+        // holds it (a chuck on a 4th axis, DL-0100).
+        std::vector<std::size_t> firstOf;
+        const toolpath::Toolpath expanded = toolpath::expandCycles(tp, {}, &firstOf);
+        std::vector<toolpath::FixtureHit> hits;
+        const auto check = [&](const std::vector<sim::FixtureBody>& bodies, double clearance,
+                               bool part) {
+            sim::FixtureCheckOptions options;
+            options.clearance = clearance + offset;
+            options.cutter = !part;
+            for (const sim::FixtureCollision& c :
+                 sim::checkFixtures(expanded, bodies, shape, options, &cancel)) {
+                toolpath::FixtureHit h;
+                h.firstMove = toolpath::moveBeforeExpansion(firstOf, c.firstMove);
+                h.lastMove =
+                    std::max(h.firstMove, toolpath::moveBeforeExpansion(firstOf, c.lastMove));
+                h.toolPart = c.toolPart;
+                h.body = c.body;
+                h.distance = std::max(0.0, c.distance - offset);
+                h.clearance = clearance;
+                h.contact = c.contact || (offset > 0.0 && h.distance <= 0.0);
+                h.part = part;
+                h.position = c.position;
+                const toolpath::Move& m =
+                    expanded.moves.at(std::min(c.firstMove, expanded.moves.size() - 1));
+                h.tip = m.end;
+                if (flagged) {
+                    // The rotary axis's angle there, as the setup's WCS reads it: a 4th axis
+                    // turns the work about WCS X to bring the tool axis up (as
+                    // machine::indexAngles does), a lathe's C turns it about the spindle to
+                    // where the tool is.
+                    const Vec3 axis = (frame.linear() * m.axis).normalized();
+                    const Vec3 at = frame * m.end;
+                    const auto degrees = [](double a) {
+                        const double d = std::fmod(radToDeg(a) + 360.0, 360.0);
+                        return d >= 359.9995 ? 0.0 : d;
+                    };
+                    if (onLathe) {
+                        h.rotary = "C";
+                        h.angle = degrees(std::atan2(at.y(), at.x()));
+                    } else if (std::abs(axis.x()) < 1e-6) {
+                        h.rotary = "A";
+                        h.angle = degrees(std::atan2(axis.y(), axis.z()));
+                    }
+                }
+                hits.push_back(std::move(h));
+            }
+        };
+        if (fixtures) {
+            std::vector<sim::FixtureBody> bodies = fixtureBodiesInWcs(doc, owner);
+            if (!frame.isApprox(Transform3::Identity(), 1e-12)) {
+                for (sim::FixtureBody& body : bodies) {
+                    body.mesh.transform(frame.inverse());
+                }
+            }
+            check(bodies, setup.fixtureClearance, false);
+        }
+        if (model) {
+            check({{model->name, partMeshInWcs(doc, setup, 0.005)}}, holderClearance, true);
+        }
+        if (mode == strategies::CollisionMode::Fail && !hits.empty()) {
+            // Said in the setup's WCS.
+            for (toolpath::FixtureHit& h : hits) {
+                h.position = frame * h.position;
+                h.tip = frame * h.tip;
+            }
+            throw userError(collisionFailure(hits, firstOf));
+        }
+        if (flagged) {
+            // They cannot go around: the toolpath keeps the places (DL-0106), the operation
+            // shows them and posting refuses a contact.
+            tp.fixtureHits = std::move(hits);
+        }
+        return;
+    }
+
+    // 3-axis, Avoid / trim: kept clear of the fixtures, then the shank and holder of the part.
+    strategies::AvoidanceParams ap;
+    ap.retract = hv.retract;
+    ap.plungeFeed = ctx.feeds.plunge;
+    ap.chordTolerance = ctx.chordTolerance;
+    if (fixtures) {
+        // Placed on the setup, moved into the operation's frame.
+        const strategies::ObstacleField field(fixtureMeshInWcs(doc, owner, frame), tool, holder,
+                                              setup.fixtureClearance + offset);
+        ap.clearance = setup.fixtureClearance;
+        ap.name = setup.fixtures.empty() ? "workholding" : "fixtures";
+        strategies::avoidObstacles(tp, field, ap, cancel);
+    }
+    if (model) {
+        const strategies::ObstacleField field(partMeshInWcs(doc, setup, 0.005), tool, holder,
+                                              holderClearance + offset,
+                                              strategies::ToolReach::AboveCutter);
+        ap.clearance = holderClearance;
+        ap.name = "the part";
+        ap.warnings = false;
+        const strategies::AvoidanceResult r = strategies::avoidObstacles(tp, field, ap, cancel);
+        // One short line; raised rapids cut nothing differently and say nothing.
+        if (r.trimmedSections > 0 || r.skippedHoles > 0) {
+            tp.warnings.emplace_back("Toolpath trimmed to avoid the part");
+        }
+    }
 }
 
 /// The toolpath of `op` in its own frame. `setup` is the setup as the operation sees it
@@ -3509,84 +3679,19 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             toolpath::linearizeArcs(tp, ctx.chordTolerance);
         }
     }
-    // Fixtures (DL-0034) and the workholding (DL-0035): the tool, its shank and its holder keep
-    // clear of them.
     if (hasFixtures(setup)) {
-        const std::string what = setup.fixtures.empty() ? "workholding" : "fixtures";
         if (const auto pose = setupWorkholdingPose(doc, owner)) {
             tp.warnings.insert(tp.warnings.end(), pose->warnings.begin(), pose->warnings.end());
         }
-        if (tp.isTurning() || (onLathe && isHoleOperation(op.type))) {
-            // Kept clear above, as the areas they sweep turning with the spindle.
-        } else if (toolpath::isMultiAxis(tp) || isWrapped(op.type)) {
-            // They cannot go around it: the tool is checked at every pose, tilted as the rotary
-            // axes turn the work and what holds it (a chuck on a 4th axis, DL-0100). Where it
-            // comes within the clearance, or touches, the toolpath keeps the places (DL-0106):
-            // the operation shows them and posting refuses a contact.
-            const tooling::Holder* holder =
-                tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;
-            std::vector<sim::FixtureBody> bodies = fixtureBodiesInWcs(doc, owner);
-            const Transform3 frame = operationFrame(op);
-            if (!frame.isApprox(Transform3::Identity(), 1e-12)) {
-                for (sim::FixtureBody& body : bodies) {
-                    body.mesh.transform(frame.inverse());
-                }
-            }
-            sim::FixtureCheckOptions options;
-            options.clearance = setup.fixtureClearance;
-            std::vector<std::size_t> firstOf;
-            const toolpath::Toolpath expanded = toolpath::expandCycles(tp, {}, &firstOf);
-            for (const sim::FixtureCollision& c : sim::checkFixtures(
-                     expanded, bodies, sim::ToolShape::fromTool(*tool, holder), options, &cancel)) {
-                toolpath::FixtureHit h;
-                h.firstMove = toolpath::moveBeforeExpansion(firstOf, c.firstMove);
-                h.lastMove =
-                    std::max(h.firstMove, toolpath::moveBeforeExpansion(firstOf, c.lastMove));
-                h.toolPart = c.toolPart;
-                h.body = c.body;
-                h.distance = c.distance;
-                h.clearance = setup.fixtureClearance;
-                h.contact = c.contact;
-                h.position = c.position;
-                const toolpath::Move& m =
-                    expanded.moves.at(std::min(c.firstMove, expanded.moves.size() - 1));
-                h.tip = m.end;
-                // The rotary axis's angle there, as the setup's WCS reads it: a 4th axis turns
-                // the work about WCS X to bring the tool axis up (as machine::indexAngles does),
-                // a lathe's C turns it about the spindle to where the tool is.
-                const Vec3 axis = (frame.linear() * m.axis).normalized();
-                const Vec3 at = frame * m.end;
-                const auto degrees = [](double a) {
-                    const double d = std::fmod(radToDeg(a) + 360.0, 360.0);
-                    return d >= 359.9995 ? 0.0 : d;
-                };
-                if (onLathe) {
-                    h.rotary = "C";
-                    h.angle = degrees(std::atan2(at.y(), at.x()));
-                } else if (std::abs(axis.x()) < 1e-6) {
-                    h.rotary = "A";
-                    h.angle = degrees(std::atan2(axis.y(), axis.z()));
-                }
-                tp.fixtureHits.push_back(std::move(h));
-            }
-        } else {
-            const tooling::Holder* holder =
-                tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;
-            // With cutter compensation the path is the contour: the tool centre is a radius off.
-            const double clearance =
-                setup.fixtureClearance +
-                (tp.compensation != toolpath::Compensation::None ? tool->mill.diameter / 2.0 : 0.0);
-            // Placed on the setup, moved into the operation's frame.
-            const strategies::ObstacleField field(fixtureMeshInWcs(doc, owner, operationFrame(op)),
-                                                  *tool, holder, clearance);
-            strategies::AvoidanceParams ap;
-            ap.retract = hv.retract;
-            ap.plungeFeed = ctx.feeds.plunge;
-            ap.chordTolerance = ctx.chordTolerance;
-            ap.clearance = setup.fixtureClearance;
-            ap.name = what;
-            strategies::avoidObstacles(tp, field, ap, cancel);
-        }
+    }
+    // Collision detection (DL-0114): the fixtures and workholding (DL-0034, DL-0035), and the
+    // part against the shank and holder. Turning and holes on a lathe's axis keep clear of the
+    // chuck above, as the areas they sweep turning with the spindle.
+    if (const strategies::CollisionMode collisions =
+            strategies::collisionMode(op.type, op.parameters);
+        collisions != strategies::CollisionMode::Disabled && !tp.isTurning() &&
+        !(onLathe && isHoleOperation(op.type))) {
+        checkCollisions(doc, owner, setup, op, *tool, hv, ctx, onLathe, collisions, tp, cancel);
     }
     // Feeds are output exactly as set: a feed move whose feed is zero would stop the machine
     // (or alarm), so the toolpath is refused and the value to set is named.
@@ -3638,6 +3743,18 @@ Setup operationSetup(const Setup& setup, const Operation& op) {
     local.wcs.xAxis = t.linear().col(0);
     local.wcs.zAxis = t.linear().col(2);
     return local;
+}
+
+std::string collisionDetection(const Operation& op) {
+    switch (strategies::collisionMode(op.type, op.parameters)) {
+    case strategies::CollisionMode::Disabled:
+        return "disabled";
+    case strategies::CollisionMode::Fail:
+        return "fail";
+    case strategies::CollisionMode::Avoid:
+        break;
+    }
+    return "avoid";
 }
 
 std::vector<std::string> dovetailCutterWarnings(const Project& project, const Setup& setup,
@@ -4130,8 +4247,9 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
                 if (!subset.tools.findTool(tool->id)) {
                     subset.tools.tools.push_back(*tool);
                 }
-                // Holders matter to the simulation (rest) and to fixture avoidance.
-                if ((rest || hasFixtures(setup)) && tool->holderId) {
+                // Holders matter to the simulation (rest) and to collision detection: the
+                // fixtures, and the part (DL-0114).
+                if (tool->holderId) {
                     if (const auto* holder = p.tools.findHolder(*tool->holderId)) {
                         if (!subset.tools.findHolder(holder->id)) {
                             subset.tools.holders.push_back(*holder);

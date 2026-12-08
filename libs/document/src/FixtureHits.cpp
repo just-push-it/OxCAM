@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <iterator>
+#include <utility>
 
 namespace ocam::document {
 namespace {
@@ -89,11 +90,13 @@ std::string fixtureHitLine(const toolpath::FixtureHit& hit, LengthUnit unit) {
 std::vector<std::string> fixtureHitMessages(const std::vector<toolpath::FixtureHit>& hits,
                                             LengthUnit unit) {
     std::vector<std::string> out;
-    // Contacts first: they are what stops the program from being posted.
-    for (const bool contact : {true, false}) {
+    // Contacts first: they are what stops the program from being posted. The fixtures, then the
+    // part (DL-0114).
+    for (const auto& [contact, onPart] :
+         {std::pair{true, false}, {true, true}, {false, false}, {false, true}}) {
         std::vector<const toolpath::FixtureHit*> group;
         for (const toolpath::FixtureHit& h : hits) {
-            if (h.contact == contact) {
+            if (h.contact == contact && h.part == onPart) {
                 group.push_back(&h);
             }
         }
@@ -111,6 +114,15 @@ std::vector<std::string> fixtureHitMessages(const std::vector<toolpath::FixtureH
                                 : name == "the tool's shank" ? std::string("its shank")
                                                              : std::string("its holder"));
             }
+        }
+        if (onPart) {
+            // The shank or holder on the part (DL-0114): one short line.
+            const bool several = parts.size() > 1;
+            out.push_back(fmt::format("{} {} the part", capitalized(both(parts)),
+                                      contact
+                                          ? (several ? "hit" : "hits")
+                                          : (several ? "are too close to" : "is too close to")));
+            continue;
         }
         std::vector<std::string> bodies;
         for (const auto* h : group) {
@@ -193,8 +205,43 @@ std::string fixtureContactRefusal(const std::string& operationName,
     if (contacts.empty()) {
         return {};
     }
-    return fmt::format("'{}' is not posted: it runs into the workholding or fixtures. {}",
-                       operationName, fmt::join(fixtureHitMessages(contacts, unit), " "));
+    return fmt::format("'{}' is not posted: it runs into {}. {}", operationName,
+                       fixtureHitBodies(contacts, true),
+                       fmt::join(fixtureHitMessages(contacts, unit), " "));
+}
+
+std::string fixtureHitBodies(const std::vector<toolpath::FixtureHit>& hits, bool contactsOnly) {
+    bool part = false;
+    bool fixtures = false;
+    for (const toolpath::FixtureHit& h : hits) {
+        if (h.contact || !contactsOnly) {
+            (h.part ? part : fixtures) = true;
+        }
+    }
+    return part && fixtures ? "the part and the workholding"
+           : part           ? "the part"
+                            : "the workholding";
+}
+
+std::string collisionFailure(const std::vector<toolpath::FixtureHit>& hits,
+                             const std::vector<std::size_t>& firstOf) {
+    // One short line: the first contact along the toolpath, else the first place too close.
+    const auto first = std::min_element(hits.begin(), hits.end(), [](const auto& a, const auto& b) {
+        return std::pair{!a.contact, a.firstMove} < std::pair{!b.contact, b.firstMove};
+    });
+    if (first == hits.end()) {
+        return {};
+    }
+    const std::string part = first->toolPart == "tool holder"  ? "Holder"
+                             : first->toolPart == "tool shank" ? "Shank"
+                                                               : "Tool";
+    std::string text =
+        fmt::format("{} {} {}", part, first->contact ? "collides with" : "is too close to",
+                    first->part ? "the part" : "the workholding");
+    if (first->firstMove < firstOf.size()) {
+        text += fmt::format(" at move {}", firstOf[first->firstMove] + 1);
+    }
+    return text;
 }
 
 } // namespace ocam::document

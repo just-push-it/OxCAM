@@ -103,3 +103,28 @@ TEST_CASE("the tool assembly against fixtures", "[sim][fixtures]") {
         CHECK(checkFixtures(pass(8.0, -5.0), {}, tool).empty());
     }
 }
+
+TEST_CASE("the shank and holder against the part, without the cutting part", "[sim][fixtures]") {
+    // A 6 mm cutter with 8 mm flutes on a 12 mm shank cuts a wall's side 10 mm deep (DL-0114).
+    const std::vector<FixtureBody> part{{"block", boxMesh({Vec3(-50, 3, -30), Vec3(50, 40, 0)})}};
+    tooling::Tool mill = tooling::makeFlatEndMill(1, 6.0, 8.0, 60.0);
+    mill.mill.shankDiameter = 12.0;
+    mill.stickout = 30.0;
+    const ToolShape tool = ToolShape::fromTool(mill, nullptr);
+    FixtureCheckOptions options;
+    options.clearance = 1.0;
+    // The whole tool: the cutter touches the wall it cuts.
+    CHECK(has(checkFixtures(pass(0.0, -10.0), part, tool, options), "block", "tool"));
+    // Without the cutting part: the shank, from 8 mm up, reaches into the wall above -2.
+    options.cutter = false;
+    const auto deep = checkFixtures(pass(0.0, -10.0), part, tool, options);
+    CHECK_FALSE(has(deep, "block", "tool"));
+    REQUIRE(has(deep, "block", "tool shank"));
+    CHECK(deep.front().contact);
+    // Cutting only 5 mm deep the shank stays above the part's top, by 3 mm: clear.
+    CHECK(checkFixtures(pass(0.0, -5.0), part, tool, options).empty());
+    // A shank no wider than the cutter is not checked.
+    mill.mill.shankDiameter = 0.0;
+    CHECK(
+        checkFixtures(pass(0.0, -10.0), part, ToolShape::fromTool(mill, nullptr), options).empty());
+}

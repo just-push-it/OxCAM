@@ -142,7 +142,18 @@ result can be pushed out by exactly the tolerance and stay outside the solid.
   cutters are cylinders.
 - **No re-routing of cuts.** Trimmed areas are left uncut (the warnings say how much); the
   strategies do not plan around the fixtures.
-- **The holder against the part** is not avoided, only reported by the simulation.
+- **The holder against the part** was not avoided, only reported by the simulation. Since
+  DL-0114 (#159) the shank, where wider than the cutting part, and the holder keep the
+  operation's holder clearance from the part, with the same field without its cutting part
+  (`ToolReach::AboveCutter`).
 - **Plunges** back into the cut are straight down at the plunge feed, even where the strategy
   would have ramped.
 - **Fixtures are not in the simulation's collision checks** yet.
+
+## Amendment: the operation's Collision detection (DL-0114, #159)
+
+Fixture avoidance is what an operation's **Collision detection** does under its default, Avoid /
+trim; projects saved before read as that. **Fail** refuses a 3-axis toolpath at any place within
+the clearance instead of trimming it (`sim::checkFixtures` names the body, the tool part, the
+place and the move), and **Disabled** checks and changes nothing. The trim's warnings are unchanged; `AvoidanceParams::warnings` off lets a caller word
+its own (the part's, DL-0114).

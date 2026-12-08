@@ -6370,9 +6370,11 @@ void PropertyPanel::refreshToolpathIssues() {
         if (!issues.fixtureHits.empty()) {
             // Where it reaches the fixtures or workholding (DL-0106): what to do about it, then
             // each place, a link that takes the simulation there.
+            const QString bodies =
+                QString::fromStdString(document::fixtureHitBodies(issues.fixtureHits, contact));
             text += QStringLiteral("<b>%1</b>")
-                        .arg((contact ? tr("Runs into the workholding: not posted")
-                                      : tr("Closer to the workholding than its clearance"))
+                        .arg((contact ? tr("Runs into %1: not posted").arg(bodies)
+                                      : tr("Closer to %1 than its clearance").arg(bodies))
                                  .toHtmlEscaped());
             for (const std::string& m : document::fixtureHitMessages(issues.fixtureHits, unit_)) {
                 text += QStringLiteral("<br>") + QString::fromStdString(m).toHtmlEscaped();
