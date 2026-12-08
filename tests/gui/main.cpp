@@ -3049,6 +3049,10 @@ int flippedWcsSimTest(ocam::gui::MainWindow& window, const QString& png) {
                .arg(vec(OcctViewProbe(*view).viewUp())));
 
     auto* sim = probe.simulationPanel();
+    // The machine shown and fixed as the simulation opens, whatever an earlier run left in the
+    // settings.
+    SimulationPanelProbe(*sim).setMachineShown(true);
+    SimulationPanelProbe(*sim).setMachineFixed(true);
     SimulationPanelProbe(*sim).setResolutionMm(1.0);
     window.simulateCurrentSetup();
     timer.restart();
