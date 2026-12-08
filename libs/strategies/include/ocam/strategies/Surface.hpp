@@ -250,6 +250,13 @@ struct FlatFinishParams {
     /// Tool-centre containment (the machining boundary, DL-0103): the passes and the entries
     /// from the side stay in it; empty = everywhere.
     geom2d::Regions boundary;
+    /// Rest machining (DL-0013): the XY regions where earlier operations left stock standing
+    /// above `z` (a flat's height plus its Z allowance) by more than the minimum thickness.
+    /// When set, each flat is finished only within reach of that stock, every entry and link
+    /// stays there, and flats without any are skipped.
+    std::function<geom2d::Regions(double z)> restMaterial;
+    /// Remaining stock narrower than about twice this is ignored (raster slivers) [mm].
+    double restOpening = 0.0;
 };
 
 /// Finishes every flat area of the part between bottomZ and topZ: at the height of each one,

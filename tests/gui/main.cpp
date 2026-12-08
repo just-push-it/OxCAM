@@ -114,6 +114,10 @@
 //                                   side and direction (the other side moves it), and a
 //                                   double-click or a Shift-click adds the second on its own
 //                                   (#112, #117)
+//   --geometry-tab-test <x,y,z>:<png>  with --smoke-test: add a 2D contour and check its
+//                                   Geometry tab's spacing at rest, picking (the edge at the
+//                                   point, in Open) and with a start point; save the panel to
+//                                   <png> and <png>_start.png (#142)
 //   --hole-pick-test <x,y,z/z/n>    with --smoke-test: add a drilling operation, tick "Select all
 //                                   holes of the same size" (and "Only on the same Z level" when
 //                                   the middle is 1), pick the hole wall at that project point
@@ -421,6 +425,155 @@ bool showOperationTab(ocam::gui::MainWindow& window, const QString& key) {
     tabs->setCurrentWidget(tab);
     QApplication::processEvents();
     return true;
+}
+
+/// --geometry-tab-test: the Geometry tab of a new 2D contour, not cramped (#142). Checks the
+/// tab's spacing (PropertyPanelProbe::geometryTabProblems) at rest, while picking in Closed and
+/// in Open (Finish shows only once an edge of an open contour is clicked: the edge at `first`),
+/// and with a start point set, then reset with the row's reset. Saves the Properties panel, its
+/// dock floated at 360x900, while the open contour is being picked to `png` and with the start
+/// point set to `png` with "_start" before ".png". Prints what is wrong; empty when nothing is.
+QStringList geometryTabCheck(ocam::gui::MainWindow& window, const ocam::Vec3& first,
+                             const QString& png, bool quiet) {
+    using ocam::gui::test::MainWindowProbe;
+    using ocam::gui::test::OcctViewProbe;
+    using ocam::gui::test::PropertyPanelProbe;
+    QStringList problems;
+    const auto wait = [](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+    };
+    MainWindowProbe probe(window);
+    const auto& setup = probe.document()->project().setups.front();
+    if (setup.operations.empty() || setup.operations.back().type != "contour2d") {
+        return {QStringLiteral("no 2D contour was added")};
+    }
+    const ocam::Uuid id = setup.operations.back().id;
+    PropertyPanelProbe panel(*probe.propertyPanel());
+    const auto shown = [&]<typename T>(const QString& name, T*) -> T* {
+        for (T* w : window.findChildren<T*>(name)) {
+            if (w->isVisible()) {
+                return w;
+            }
+        }
+        return nullptr;
+    };
+    // The panel with the room of a tall dock on its own, as --screenshot-properties.
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("propertiesDock"));
+    if (!dock) {
+        return {QStringLiteral("no Properties dock")};
+    }
+    if (quiet) {
+        dock->setAttribute(Qt::WA_ShowWithoutActivating);
+    }
+    dock->setFloating(true);
+    if (quiet) {
+        dock->move(-20000, -20000);
+    }
+    dock->resize(360, 900);
+    wait(500);
+    showOperationTab(window, QStringLiteral("geometry"));
+    wait(200);
+    const auto check = [&](const QString& when) {
+        for (const QString& p : panel.geometryTabProblems()) {
+            problems << when + QStringLiteral(": ") + p;
+        }
+    };
+    const auto save = [&](const QString& path) {
+        if (!path.isEmpty() && !probe.propertyPanel()->grab().save(path)) {
+            problems << QStringLiteral("failed to save %1").arg(path);
+        }
+    };
+    const auto finishShown = [&] {
+        return shown(QStringLiteral("geometryFinishContour"), static_cast<QPushButton*>(nullptr));
+    };
+    check(QStringLiteral("at rest"));
+    if (shown(QStringLiteral("geometryPickModes"), static_cast<QWidget*>(nullptr))) {
+        problems << QStringLiteral("the Contour mode shows while not picking");
+    }
+    // Select (Done while picking): the first of the buttons under the list.
+    const auto selectButton = [&]() -> QPushButton* {
+        auto* row = shown(QStringLiteral("geometryButtons"), static_cast<QWidget*>(nullptr));
+        QList<QPushButton*> buttons =
+            row ? row->findChildren<QPushButton*>() : QList<QPushButton*>{};
+        std::sort(buttons.begin(), buttons.end(),
+                  [](const QPushButton* a, const QPushButton* b) { return a->x() < b->x(); });
+        return buttons.isEmpty() ? nullptr : buttons.front();
+    };
+    QPushButton* select = selectButton();
+    if (!select) {
+        return problems << QStringLiteral("no Select under the geometry list");
+    }
+    select->click();
+    wait(500);
+    check(QStringLiteral("picking in Closed"));
+    QToolButton* open =
+        shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
+    if (!open) {
+        return problems << QStringLiteral("no Closed and Open while picking");
+    }
+    if (finishShown()) {
+        problems << QStringLiteral("Finish shows in Closed");
+    }
+    open->click();
+    wait(300);
+    if (finishShown()) {
+        problems << QStringLiteral("Finish shows in Open before an edge is clicked");
+    }
+    ocam::gui::OcctView* view = probe.view();
+    view->snapView(V3d_Zpos, false);
+    wait(200);
+    emit view->selectionChanged(
+        OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(first)));
+    wait(500);
+    if (!finishShown()) {
+        problems << QStringLiteral("no Finish once an edge of an open contour is clicked");
+    }
+    check(QStringLiteral("building an open contour"));
+    showOperationTab(window, QStringLiteral("geometry"));
+    wait(200);
+    save(png);
+    if (QPushButton* finish = finishShown()) {
+        finish->click();
+        wait(300);
+    }
+    if (QPushButton* done = panel.geometryPicking() ? selectButton() : nullptr) {
+        done->click();
+        wait(300);
+    }
+    // A start point: the value once and a reset, which goes back to automatic.
+    const auto& models = probe.document()->project().models;
+    if (models.empty()) {
+        return problems << QStringLiteral("the project has no model");
+    }
+    ocam::document::ShapeRef vertex;
+    vertex.modelId = models.front().id;
+    vertex.type = ocam::cad::SubShapeType::Vertex;
+    vertex.index = 1;
+    panel.setStartPoint(id, vertex);
+    wait(500);
+    showOperationTab(window, QStringLiteral("geometry"));
+    wait(200);
+    check(QStringLiteral("with a start point"));
+    QString startPng = png;
+    startPng.replace(QStringLiteral(".png"), QStringLiteral("_start.png"));
+    save(png.isEmpty() ? QString() : startPng);
+    auto* reset = shown(QStringLiteral("startPointReset"), static_cast<QToolButton*>(nullptr));
+    if (!reset) {
+        return problems << QStringLiteral("no reset with a start point set");
+    }
+    reset->click();
+    wait(500);
+    const auto* op = probe.document()->project().findOperation(id);
+    if (!op || op->startPoint) {
+        problems << QStringLiteral("the reset did not make the start point automatic");
+    }
+    check(QStringLiteral("after the reset"));
+    return problems;
 }
 
 /// --open-contour-test: the pick bar on a new 2D contour (#112, #117). Its Contour mode offers
@@ -4087,6 +4240,14 @@ int main(int argc, char** argv) {
                        "open contour, and Single edge then adds the second on its own."),
         QStringLiteral("points"));
     parser.addOption(openContourTest);
+    const QCommandLineOption geometryTabTest(
+        QStringLiteral("geometry-tab-test"),
+        QStringLiteral("With --smoke-test: add a 2D contour to the first setup and check its "
+                       "Geometry tab's spacing at rest, while picking (clicking the edge at the "
+                       "project point <x,y,z> in Open) and with a start point; save the panel "
+                       "to <file> and <file>_start.png (#142)."),
+        QStringLiteral("x,y,z>:<file"));
+    parser.addOption(geometryTabTest);
     const QCommandLineOption holePickTest(
         QStringLiteral("hole-pick-test"),
         QStringLiteral("With --smoke-test: add a drilling operation to the first setup, tick "
@@ -6360,6 +6521,33 @@ int main(int argc, char** argv) {
                         if (parser.isSet(screenshotWindow)) {
                             window.grab().save(parser.value(screenshotWindow));
                         }
+                        QApplication::exit(problems.isEmpty() ? 0 : 8);
+                    });
+                    return;
+                }
+                if (parser.isSet(geometryTabTest)) {
+                    const QString value = parser.value(geometryTabTest);
+                    const qsizetype colon = value.indexOf(QLatin1Char(':'));
+                    const QStringList c = value.left(colon).split(QLatin1Char(','));
+                    const auto* add = window.commands().find(QStringLiteral("operation.contour2d"));
+                    if (colon < 0 || c.size() != 3 || !add) {
+                        QApplication::exit(2);
+                        return;
+                    }
+                    const ocam::Vec3 first(c.value(0).toDouble(), c.value(1).toDouble(),
+                                           c.value(2).toDouble());
+                    const QString png = value.mid(colon + 1);
+                    add->action->trigger();
+                    QTimer::singleShot(1000, &app, [&, first, png] {
+                        const QStringList problems =
+                            geometryTabCheck(window, first, png, parser.isSet(quietWindows));
+                        for (const QString& p : problems) {
+                            std::printf("FAIL: %s\n", p.toUtf8().constData());
+                        }
+                        if (problems.isEmpty()) {
+                            std::printf("geometry tab: ok\n");
+                        }
+                        std::fflush(stdout);
                         QApplication::exit(problems.isEmpty() ? 0 : 8);
                     });
                     return;

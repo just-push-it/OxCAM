@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <numbers>
 
 using namespace ocam;
@@ -319,6 +320,117 @@ TEST_CASE("rest pocketing clears what a larger tool left", "[document][simulate]
     REQUIRE(without.comparison);
     CHECK(without.comparison->excessVolume > 10.0);
     CHECK(without.comparison->maxExcess > 1.0);
+}
+
+TEST_CASE("rest flat finishing cuts only what a larger tool left on the floor",
+          "[document][simulate][rest][flat]") {
+    using namespace fixtures::block_pocket;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
+    // The pocket's R5 corners: a Ã˜16 tool leaves stock in them, a Ã˜6 one reaches them.
+    const tooling::Tool big = testing::withPreset(tooling::makeFlatEndMill(1, 16.0, 25.0, 60.0));
+    const tooling::Tool small = testing::withPreset(tooling::makeFlatEndMill(2, 6.0, 15.0, 50.0));
+    const tooling::Tool face = testing::withPreset(tooling::makeFlatEndMill(3, 10.0, 25.0, 60.0));
+    Uuid restId;
+    ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
+        p.tools.tools = {big, small, face};
+        auto add = [&](const std::string& name, const std::string& type, const tooling::Tool& tool,
+                       std::vector<ShapeRef> geometry, Json params, PresetOverrides po = {}) {
+            Operation op;
+            op.name = name;
+            op.type = type;
+            op.toolId = tool.id;
+            op.presetId = tool.presets.front().id;
+            op.geometry = std::move(geometry);
+            op.parameters = std::move(params);
+            op.presetOverrides = po;
+            p.findSetup(setupId)->operations.push_back(op);
+            return op.id;
+        };
+        const ShapeRef floor = faceAtHeight(doc, modelId, kHeight - kPocketDepth);
+        add("Face", "facing", face, {}, Json::object());
+        add("Rough", "pocket2d", big, {floor}, Json{{"multiple_step_downs", true}},
+            testing::stepDown(5.0));
+        add("Flats", "flat3d", big, {}, Json::object());
+        restId = add("Rest flats", "flat3d", small, {},
+                     Json{{"rest_machining", true}, {"rest_resolution", 0.2}});
+    });
+    const Setup& setup = *doc.project().findSetup(setupId);
+    const Operation& restOp = *doc.project().findOperation(restId);
+
+    const auto restPath = generateToolpath(doc, setup, restOp, cancel, progress);
+    Operation fullOp = restOp;
+    fullOp.parameters["rest_machining"] = false;
+    const auto fullPath = generateToolpath(doc, setup, fullOp, cancel, progress);
+    const auto restStats = toolpath::computeStats(restPath);
+    const auto fullStats = toolpath::computeStats(fullPath);
+    INFO("rest " << restStats.cutLength << " mm, full " << fullStats.cutLength << " mm");
+    CAPTURE(restPath.warnings);
+    CHECK(restPath.warnings.empty());
+    CHECK(restStats.cutLength > 0.0);
+    CHECK(restStats.cutLength < 0.3 * fullStats.cutLength);
+
+    // Only the pocket's floor (the top was faced), and there only near the corners: nothing
+    // over the open floor between them (the pocket is 40 mm long; its corners' rest lies within
+    // about 7 mm of each end, the tool's reach of it within about 11).
+    double floorZ = std::numeric_limits<double>::infinity();
+    double minX = std::numeric_limits<double>::infinity();
+    double maxX = -std::numeric_limits<double>::infinity();
+    for (const auto& m : fullPath.moves) {
+        if (m.feedClass == toolpath::FeedClass::Cut) {
+            floorZ = std::min(floorZ, m.end.z());
+        }
+    }
+    for (const auto& m : fullPath.moves) {
+        if (m.feedClass == toolpath::FeedClass::Cut && std::abs(m.end.z() - floorZ) < 1e-6) {
+            minX = std::min(minX, m.end.x());
+            maxX = std::max(maxX, m.end.x());
+        }
+    }
+    const double middle = 0.5 * (minX + maxX);
+    std::size_t floorCuts = 0;
+    for (const auto& run : toolpath::sampleRuns(restPath)) {
+        for (const Vec3& q : run.points) {
+            if (q.z() > floorZ + 0.5) {
+                continue; // above the floor: entries and links
+            }
+            CAPTURE(q.x(), q.y(), q.z(), middle);
+            CHECK(std::abs(q.x() - middle) > 7.0);
+            ++floorCuts;
+        }
+    }
+    CHECK(floorCuts > 0);
+    for (const auto& m : restPath.moves) {
+        if (m.feedClass == toolpath::FeedClass::Cut) {
+            CHECK(m.end.z() == Catch::Approx(floorZ).margin(1e-6));
+        }
+    }
+
+    // Rest machining off (the default) gives the toolpath it always did.
+    Operation plainOp = restOp;
+    plainOp.parameters = Json::object();
+    const auto plainPath = generateToolpath(doc, setup, plainOp, cancel, progress);
+    REQUIRE(plainPath.moves.size() == fullPath.moves.size());
+    for (std::size_t k = 0; k < plainPath.moves.size(); ++k) {
+        CHECK(plainPath.moves[k].end == fullPath.moves[k].end);
+    }
+
+    // Once the corners are done nothing is left: an empty toolpath and a note, not an error.
+    ::ocam::test::edit(doc).modify("again", [&](Project& p) {
+        Operation again = *p.findOperation(restId);
+        again.id = Uuid::generate();
+        again.name = "Rest again";
+        p.findSetup(setupId)->operations.push_back(again);
+    });
+    const Operation& again = doc.project().findSetup(setupId)->operations.back();
+    const auto againPath =
+        generateToolpath(doc, *doc.project().findSetup(setupId), again, cancel, progress);
+    CHECK(toolpath::computeStats(againPath).cutLength == 0.0);
+    CHECK(againPath.warnings == std::vector<std::string>{"No rest material on the flats"});
 }
 
 TEST_CASE("3D roughing, rest roughing and finishing of the dome", "[document][simulate][3d]") {

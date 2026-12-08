@@ -1569,6 +1569,37 @@ QString overflowOf(QScrollArea& area, const QString& where) {
         }
     };
     walk(page);
+    // No widget too wide on its own: the form rows whose label, gap and fields together reach
+    // farthest right (the page's margin then takes it past the edge), the widest first.
+    if (past.isEmpty()) {
+        std::vector<std::pair<int, QString>> rows;
+        for (QFormLayout* form : page->findChildren<QFormLayout*>()) {
+            QWidget* owner = form->parentWidget();
+            if (!owner || !owner->isVisible()) {
+                continue;
+            }
+            for (int row = 0; row < form->rowCount(); ++row) {
+                QLayoutItem* field = form->itemAt(row, QFormLayout::FieldRole);
+                if (!field) {
+                    field = form->itemAt(row, QFormLayout::SpanningRole);
+                }
+                if (!field || field->isEmpty()) {
+                    continue;
+                }
+                const int left = owner->mapTo(page, field->geometry().topLeft()).x();
+                QLayoutItem* label = form->itemAt(row, QFormLayout::LabelRole);
+                QWidget* named = label && label->widget() ? label->widget() : field->widget();
+                rows.emplace_back(left + field->minimumSize().width(),
+                                  named ? describeWidget(named)
+                                        : QStringLiteral("row %1").arg(row));
+            }
+        }
+        std::sort(rows.begin(), rows.end(),
+                  [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (std::size_t k = 0; k < rows.size() && k < 3; ++k) {
+            past << QStringLiteral("row %1 reaches %2").arg(rows[k].second).arg(rows[k].first);
+        }
+    }
     return QStringLiteral("%1: %2 px wide in %3 px; past the edge: %4")
         .arg(where)
         .arg(page->width())
@@ -1635,6 +1666,136 @@ QString PropertyPanelProbe::pendingPick() const {
 
 std::optional<Uuid> PropertyPanelProbe::geometryPicking() const {
     return d_.geometryPick_;
+}
+
+QStringList PropertyPanelProbe::geometryTabProblems() const {
+    // Apart: at least this many pixels between rows and between buttons side by side.
+    constexpr int kApart = 4;
+    QStringList problems;
+    QWidget* page = d_.widget();
+    const auto shown = [page]<typename T>(const QString& name, T*) -> T* {
+        if (!page) {
+            return nullptr;
+        }
+        for (T* w : page->findChildren<T*>(name)) {
+            if (w->isVisible()) {
+                return w;
+            }
+        }
+        return nullptr;
+    };
+    // A widget's rectangle in the page's coordinates.
+    const auto at = [page](const QWidget* w) {
+        return QRect(w->mapTo(page, QPoint(0, 0)), w->size());
+    };
+    auto* list = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+    if (!list) {
+        return {QStringLiteral("no geometry list shown")};
+    }
+    // The rows of the list's form, one under another, apart.
+    QWidget* tab = list->parentWidget();
+    const auto* form = tab ? tab->findChild<QFormLayout*>(QStringLiteral("tabForm")) : nullptr;
+    if (!form) {
+        return {QStringLiteral("the geometry list is not on a tab")};
+    }
+    int above = -1;
+    QString aboveName;
+    for (int row = 0; row < form->rowCount(); ++row) {
+        QRect field;
+        QString name;
+        for (const auto role :
+             {QFormLayout::LabelRole, QFormLayout::FieldRole, QFormLayout::SpanningRole}) {
+            QLayoutItem* item = form->itemAt(row, role);
+            if (!item || item->isEmpty()) {
+                continue;
+            }
+            field = field.united(item->geometry());
+            if (QWidget* w = item->widget(); w && name.isEmpty()) {
+                name = describeWidget(w);
+            }
+        }
+        if (field.isEmpty()) {
+            continue;
+        }
+        if (above >= 0 && field.top() - above < kApart) {
+            problems << QStringLiteral("row %1 (%2) is %3 px under the row above (%4)")
+                            .arg(row)
+                            .arg(name)
+                            .arg(field.top() - above)
+                            .arg(aboveName);
+        }
+        above = field.bottom() + 1;
+        aboveName = name;
+    }
+    // Select, Remove and Clear: under the list, apart from it and from each other.
+    auto* buttons = shown(QStringLiteral("geometryButtons"), static_cast<QWidget*>(nullptr));
+    if (!buttons) {
+        problems << QStringLiteral("no Select, Remove and Clear row");
+    } else {
+        QList<QPushButton*> row = buttons->findChildren<QPushButton*>();
+        std::sort(row.begin(), row.end(),
+                  [](const QPushButton* a, const QPushButton* b) { return a->x() < b->x(); });
+        if (row.size() != 3) {
+            problems << QStringLiteral("%1 buttons under the list, not 3").arg(row.size());
+        }
+        for (int k = 1; k < row.size(); ++k) {
+            const int gap = at(row[k]).left() - at(row[k - 1]).right() - 1;
+            if (gap < kApart) {
+                problems << QStringLiteral("%1 and %2 are %3 px apart")
+                                .arg(row[k - 1]->text(), row[k]->text())
+                                .arg(gap);
+            }
+        }
+        if (!row.isEmpty()) {
+            const int gap = at(row.front()).top() - at(list).bottom() - 1;
+            if (gap < kApart) {
+                problems << QStringLiteral("the buttons are %1 px under the list").arg(gap);
+            }
+        }
+    }
+    // Closed and Open: one segmented control, touching, on one line; Finish under it, apart.
+    auto* closed = shown(QStringLiteral("geometryPickContour"), static_cast<QToolButton*>(nullptr));
+    auto* open = shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
+    if (closed && open) {
+        if (at(open).left() != at(closed).right() + 1 || at(open).top() != at(closed).top()) {
+            problems << QStringLiteral("Closed and Open are not one segmented control");
+        }
+        if (auto* finish = shown(QStringLiteral("geometryFinishContour"),
+                                 static_cast<QPushButton*>(nullptr))) {
+            const int gap = at(finish).top() - at(open).bottom() - 1;
+            if (gap < kApart) {
+                problems << QStringLiteral("Finish is %1 px under Closed and Open").arg(gap);
+            }
+        }
+    }
+    // The start point: its value once, Pick, and a reset only while a point is set.
+    if (auto* value = shown(QStringLiteral("startPointValue"), static_cast<QLabel*>(nullptr))) {
+        const QString automatic =
+            QCoreApplication::translate("ocam::gui::PropertyPanel", "Automatic");
+        const bool set = value->text() != automatic;
+        const QString autoText = QCoreApplication::translate("ocam::gui::PropertyPanel", "Auto");
+        for (auto* b : page->findChildren<QAbstractButton*>()) {
+            if (b->isVisible() && b->text() == autoText) {
+                problems << QStringLiteral("a button still says Auto");
+            }
+        }
+        auto* reset = shown(QStringLiteral("startPointReset"), static_cast<QToolButton*>(nullptr));
+        if (set != (reset != nullptr)) {
+            problems << QStringLiteral("the start point is %1 and its reset is %2")
+                            .arg(value->text(),
+                                 reset ? QStringLiteral("shown") : QStringLiteral("hidden"));
+        }
+    }
+    return problems;
+}
+
+void PropertyPanelProbe::setStartPoint(const Uuid& id,
+                                       const std::optional<document::ShapeRef>& point) {
+    d_.commit(point ? "Set start point" : "Clear start point", [&](document::Project& p) {
+        if (document::Operation* o = p.findOperation(id)) {
+            o->startPoint = point;
+        }
+    });
 }
 
 QString PropertyPanelProbe::tappingFeed() const {
