@@ -52,6 +52,7 @@ namespace ocam::gui {
 
 class FoldSection;
 class LengthSpinBox;
+class UnitSpinBox;
 class ToolProfileView;
 
 namespace test {
@@ -292,8 +293,8 @@ private:
     QLabel* holderNote_ = nullptr;
     QLabel* widest_ = nullptr; ///< A face mill's widest diameter, which follows from its edge.
     QComboBox* locking_ = nullptr;
-    QDoubleSpinBox* stickout_ = nullptr;
-    QDoubleSpinBox* gauge_ = nullptr;
+    UnitSpinBox* stickout_ = nullptr;
+    UnitSpinBox* gauge_ = nullptr;
     QCheckBox* live_ = nullptr;
     QLineEdit* filterText_ = nullptr;
     QComboBox* filterType_ = nullptr;
@@ -307,7 +308,7 @@ private:
     QComboBox* hand_ = nullptr;
     QComboBox* unit_ = nullptr;
     QComboBox* insertShape_ = nullptr;
-    QMap<QString, QDoubleSpinBox*> lengths_; ///< keyed by field id
+    QMap<QString, UnitSpinBox*> lengths_; ///< keyed by field id
     QLineEdit* libraryName_ = nullptr;
     QListWidget* presets_ = nullptr;
     QPushButton* editPresets_ = nullptr;
@@ -347,9 +348,9 @@ private:
     FoldSection* isoBox_ = nullptr;
     FoldSection* stickBox_ = nullptr;
     QComboBox* stickType_ = nullptr;
-    QDoubleSpinBox* stickWidth_ = nullptr;
-    QDoubleSpinBox* stickF_ = nullptr;
-    QDoubleSpinBox* stickLength_ = nullptr;
+    UnitSpinBox* stickWidth_ = nullptr;
+    UnitSpinBox* stickF_ = nullptr;
+    UnitSpinBox* stickLength_ = nullptr;
     QFormLayout* isoForm_ = nullptr;
     QLineEdit* isoDesignation_ = nullptr;
     QComboBox* isoType_ = nullptr;
@@ -357,16 +358,16 @@ private:
     QComboBox* isoClamping_ = nullptr;
     QComboBox* isoShape_ = nullptr;
     QComboBox* isoStyle_ = nullptr;
-    QDoubleSpinBox* isoStyleAngle_ = nullptr;
+    UnitSpinBox* isoStyleAngle_ = nullptr;
     QComboBox* isoClearance_ = nullptr;
-    QDoubleSpinBox* isoClearanceAngle_ = nullptr;
-    QDoubleSpinBox* isoLengthValue_ = nullptr;
+    UnitSpinBox* isoClearanceAngle_ = nullptr;
+    UnitSpinBox* isoLengthValue_ = nullptr;
     QComboBox* isoHand_ = nullptr;
-    QDoubleSpinBox* isoHeight_ = nullptr;
-    QDoubleSpinBox* isoWidth_ = nullptr;
+    UnitSpinBox* isoHeight_ = nullptr;
+    UnitSpinBox* isoWidth_ = nullptr;
     QComboBox* isoLength_ = nullptr;
     QSpinBox* isoSize_ = nullptr;
-    QDoubleSpinBox* isoF_ = nullptr;
+    UnitSpinBox* isoF_ = nullptr;
 };
 
 } // namespace ocam::gui

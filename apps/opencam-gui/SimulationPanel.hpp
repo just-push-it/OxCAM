@@ -42,6 +42,7 @@ class QToolButton;
 namespace ocam::gui {
 
 class InFlightSimulations;
+class UnitSpinBox;
 class FoldSection;
 struct StockSourceContext;
 
@@ -367,7 +368,7 @@ private:
     /// retract, the tool change and the index (kept between sessions).
     QCheckBox* showBetween_ = nullptr;
     QLabel* stopLabel_ = nullptr; ///< The collision playback stopped at.
-    QDoubleSpinBox* resolution_ = nullptr;
+    UnitSpinBox* resolution_ = nullptr;
     double resolutionMm_ = 0.0; ///< Ray spacing for new simulations; 0 = automatic.
     QCheckBox* showTool_ = nullptr;
     QCheckBox* showPart_ = nullptr;
@@ -378,7 +379,7 @@ private:
     PathsShown pathsShown() const;
     /// Trail: how much of the path behind the tool shows [mm along the path]; 0 = all of the
     /// current operation's path done so far.
-    QDoubleSpinBox* trailLength_ = nullptr;
+    UnitSpinBox* trailLength_ = nullptr;
     double trailLengthMm_ = 50.0;
     /// The path the tool has come along in the current operation up to `at`, the last
     /// trailLengthMm_ of it (nullptr when there is none).

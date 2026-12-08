@@ -606,7 +606,7 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     const int savedPaths =
         pathsCombo_->findData(QSettings().value(QStringLiteral("simulationPaths"), 0).toInt());
     pathsCombo_->setCurrentIndex(std::max(0, savedPaths));
-    trailLength_ = new QDoubleSpinBox(this);
+    trailLength_ = new UnitSpinBox(Quantity::Length, lengthUnitText(LengthUnit::Millimeter), this);
     trailLength_->setObjectName(QStringLiteral("simulationTrailLength"));
     trailLength_->setSpecialValueText(tr("All of the operation"));
     trailLength_->setKeyboardTracking(false);
@@ -692,7 +692,7 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     stockSection->body()->addWidget(stats_);
     auto* resolutionRow = new QHBoxLayout;
     resolutionRow->addWidget(mutedCaption(tr("Resolution"), this));
-    resolution_ = new QDoubleSpinBox(this);
+    resolution_ = new UnitSpinBox(Quantity::Length, lengthUnitText(LengthUnit::Millimeter), this);
     resolution_->setObjectName(QStringLiteral("simResolution"));
     resolution_->setSpecialValueText(tr("Auto"));
     resolution_->setKeyboardTracking(false);
@@ -2601,14 +2601,14 @@ void SimulationPanel::setDisplayUnit(LengthUnit unit) {
     resolution_->setDecimals(inch ? 4 : 3);
     resolution_->setRange(0.0, 5.0 / factor);
     resolution_->setSingleStep(inch ? 0.001 : 0.025);
-    resolution_->setSuffix(lengthSuffix(unit));
+    resolution_->setUnitText(lengthUnitText(unit));
     resolution_->setValue(resolutionMm_ / factor);
     if (trailLength_) {
         const QSignalBlocker blockTrail(trailLength_);
         trailLength_->setDecimals(inch ? 3 : 1);
         trailLength_->setRange(0.0, 10000.0 / factor);
         trailLength_->setSingleStep(inch ? 0.5 : 10.0);
-        trailLength_->setSuffix(lengthSuffix(unit));
+        trailLength_->setUnitText(lengthUnitText(unit));
         trailLength_->setValue(trailLengthMm_ / factor);
     }
 }

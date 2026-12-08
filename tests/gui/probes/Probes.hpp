@@ -61,6 +61,7 @@ class ImportReportDialog;
 class ToolLibraryDialog;
 class ToolProfileView;
 class TurretPreview;
+class UnitSpinBox;
 class WorkholdingLibraryDialog;
 class WorkholdingSetupDialog;
 class WorkholdingWizard;
@@ -664,6 +665,16 @@ public:
 
 private:
     PropertyPanel& d_;
+};
+
+/// A field with a unit (issue #158): what is selected in its text.
+class UnitSpinBoxProbe {
+public:
+    explicit UnitSpinBoxProbe(UnitSpinBox& box) : b_(box) {}
+    QString selectedText() const;
+
+private:
+    UnitSpinBox& b_;
 };
 
 } // namespace test

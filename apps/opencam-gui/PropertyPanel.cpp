@@ -839,6 +839,8 @@ void PropertyPanel::compactPage() {
         QString suffix;
         QStringList range;
         if (auto* d = qobject_cast<QDoubleSpinBox*>(spin)) {
+            // A UnitSpinBox's unit is in its text, and so in its minimumSizeHint, unlike a
+            // suffix: it is in `range` and not added again.
             prefix = d->prefix();
             suffix = d->suffix();
             range << d->textFromValue(d->minimum()) << d->textFromValue(d->maximum());
@@ -1540,11 +1542,10 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
            tr("From the shoulder down to the tenon's bottom"),
            [set](double v) { set("tenon_depth", v); });
     const auto angle = [&](const QString& label, const char* name, const char* key, double value) {
-        auto* spin = new QDoubleSpinBox;
+        auto* spin = new UnitSpinBox(Quantity::Angle, degreeText());
         spin->setObjectName(QLatin1String(name));
         spin->setRange(0.001, 90.0); // every angle the blank takes (checkDovetailBlank)
         spin->setDecimals(3);
-        spin->setSuffix(QStringLiteral("°"));
         spin->setKeyboardTracking(false);
         spin->setValue(radToDeg(value));
         spin->setToolTip(tr("The dovetail angle of this flank, between the shoulder and the "
@@ -1703,11 +1704,10 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
         // a degenerate placement: shown as no turn, typing a turn sets it right
     }
     for (int a = 0; a < 3; ++a) {
-        auto* spin = new QDoubleSpinBox;
+        auto* spin = new UnitSpinBox(Quantity::Angle, degreeText());
         spin->setObjectName(QStringLiteral("modelAngle") + QLatin1String(axes[a]));
         spin->setRange(-360.0, 360.0);
         spin->setDecimals(3);
-        spin->setSuffix(QStringLiteral("°"));
         spin->setKeyboardTracking(false);
         spin->setValue(radToDeg(angles[a]));
         spin->setToolTip(tr("The model's turn about the project %1 axis, about its origin (the "
@@ -1738,11 +1738,10 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
     auto* turnButtons = new QWidget;
     turnButtons->setProperty("narrowRow", true); // see compactPage
     auto* turns = fieldRow(turnButtons);
-    auto* angle = new QDoubleSpinBox;
+    auto* angle = new UnitSpinBox(Quantity::Angle, degreeText());
     angle->setObjectName(QStringLiteral("modelTurnAngle"));
     angle->setRange(-360.0, 360.0);
     angle->setDecimals(3);
-    angle->setSuffix(QStringLiteral("°"));
     angle->setValue(turnAngle_);
     angle->setToolTip(tr("The angle the buttons below turn the model by"));
     connect(angle, &QDoubleSpinBox::valueChanged, this, [this](double v) { turnAngle_ = v; });
@@ -3494,13 +3493,22 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                            : std::optional(v);
         });
     };
-    auto spin = [](double value, double min, double max, int decimals, const QString& suffix) {
-        auto* s = new QDoubleSpinBox;
+    auto setUp = [](QDoubleSpinBox* s, double value, double min, double max, int decimals) {
         s->setDecimals(decimals);
         s->setRange(min, max);
-        s->setSuffix(suffix);
         s->setKeyboardTracking(false);
         s->setValue(value);
+        return s;
+    };
+    // A feed or a speed: a value may be typed in any unit of its quantity.
+    auto spin = [setUp](double value, double min, double max, int decimals, Quantity quantity,
+                        const QString& unit) {
+        return setUp(new UnitSpinBox(quantity, unit), value, min, max, decimals);
+    };
+    // The spindle speed (rpm is not a unit fields convert).
+    auto rpmSpin = [setUp](double value, double min, double max) {
+        QDoubleSpinBox* s = setUp(new QDoubleSpinBox, value, min, max, 0);
+        s->setSuffix(tr(" rpm"));
         return s;
     };
 
@@ -3526,16 +3534,18 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     if (tool.type == tooling::ToolType::BarPuller) {
         // A bar pull (DL-0091): the spindle stands still, and its two feeds are the puller's.
         const double perMinute = inch ? 60.0 / 25.4 : 60.0;
-        const QString suffix = inch ? tr(" in/min") : tr(" mm/min");
+        const QString feedUnit = feedUnitText(unit_);
         form->addRow(tr("Spindle"), new QLabel(tr("Stopped (chuck opens)")));
-        auto* onto = spin(effective.plungeFeed * perMinute, 0.0, 1.0e6, inch ? 2 : 0, suffix);
+        auto* onto = spin(effective.plungeFeed * perMinute, 0.0, 1.0e6, inch ? 2 : 0,
+                          Quantity::Feed, feedUnit);
         onto->setToolTip(tr("Feed of the puller onto the bar and off it again (the preset's "
                             "plunge feed)"));
         connect(onto, &QDoubleSpinBox::valueChanged, this, [store, preset, perMinute](double v) {
             store(&document::PresetOverrides::plungeFeed, preset.plungeFeed, v / perMinute);
         });
         form->addRow(tr("Feed onto the bar"), onto);
-        auto* pull = spin(effective.pullFeed * perMinute, 0.0, 1.0e6, inch ? 2 : 0, suffix);
+        auto* pull = spin(effective.pullFeed * perMinute, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
+                          feedUnit);
         pull->setToolTip(tr("Feed of the pull, the chuck open"));
         connect(pull, &QDoubleSpinBox::valueChanged, this, [store, preset, perMinute](double v) {
             store(&document::PresetOverrides::pullFeed, preset.pullFeed, v / perMinute);
@@ -3547,7 +3557,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
 
     // Cutting speed and spindle speed are one value: n = vc / (pi D).
     auto* vc = spin(surfaceSpeedIn(effective.surfaceSpeed, unit_), 0.1, 100000.0, 1,
-                    surfaceSpeedSuffix(unit_));
+                    Quantity::SurfaceSpeed, surfaceSpeedUnitText(unit_));
     connect(vc, &QDoubleSpinBox::valueChanged, this, [store, preset, unit = unit_](double v) {
         store(&document::PresetOverrides::surfaceSpeed, preset.surfaceSpeed,
               surfaceSpeedToMmPerSecond(v, unit));
@@ -3556,7 +3566,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                       "it and the tool diameter"));
     form->addRow(tr("Cutting speed"), vc);
     if (!turning && d > 0.0) {
-        auto* rpm = spin(effective.spindleSpeed(d) * 60.0, 1.0, 200000.0, 0, tr(" rpm"));
+        auto* rpm = rpmSpin(effective.spindleSpeed(d) * 60.0, 1.0, 200000.0);
         connect(rpm, &QDoubleSpinBox::valueChanged, this, [store, preset, d](double v) {
             store(&document::PresetOverrides::surfaceSpeed, preset.surfaceSpeed,
                   v / 60.0 * kPi * d); // rev/min -> mm/s at the cutting diameter
@@ -3623,8 +3633,8 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         });
         fr->setToolTip(tr("How far the tool advances per spindle revolution"));
         form->addRow(tr("Feed per revolution"), fr);
-        auto* vf =
-            spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
+        auto* vf = spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0,
+                        Quantity::Feed, feedUnitText(unit_));
         connect(vf, &QDoubleSpinBox::valueChanged, this,
                 [store, preset, n, divisor, factor](double v) {
                     if (n > 0.0) {
@@ -3663,8 +3673,8 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             form->addRow(tr("Part-off end feed"), end);
         }
         if (!turning && d > 0.0) {
-            auto* vf =
-                spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
+            auto* vf = spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0,
+                            Quantity::Feed, feedUnitText(unit_));
             connect(vf, &QDoubleSpinBox::valueChanged, this,
                     [store, preset, n, divisor, factor](double v) {
                         if (n > 0.0) {
@@ -3704,20 +3714,23 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     }
     if (!turning && !drilling) {
         // Plunges into material feed at their own rate.
-        auto* plunge = spin(effective.plungeFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
+        auto* plunge = spin(effective.plungeFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
+                            feedUnitText(unit_));
         plunge->setToolTip(tr("Feed for plunges straight down into the material"));
         connect(plunge, &QDoubleSpinBox::valueChanged, this, [store, preset, factor](double v) {
             store(&document::PresetOverrides::plungeFeed, preset.plungeFeed, v / factor);
         });
         form->addRow(tr("Plunge feed rate"), plunge);
         // Ramps and helixes into the material, too.
-        auto* ramp = spin(effective.rampFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
+        auto* ramp = spin(effective.rampFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
+                          feedUnitText(unit_));
         ramp->setToolTip(tr("Feed for ramps and helixes into the material"));
         connect(ramp, &QDoubleSpinBox::valueChanged, this, [store, preset, factor](double v) {
             store(&document::PresetOverrides::rampFeed, preset.rampFeed, v / factor);
         });
         form->addRow(tr("Ramp feed rate"), ramp);
-        auto* lead = spin(effective.leadFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
+        auto* lead = spin(effective.leadFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
+                          feedUnitText(unit_));
         lead->setToolTip(tr("Feed for the lead-in and lead-out moves on and off the wall"));
         connect(lead, &QDoubleSpinBox::valueChanged, this, [store, preset, factor](double v) {
             store(&document::PresetOverrides::leadFeed, preset.leadFeed, v / factor);
@@ -5215,11 +5228,10 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
          &document::OrientationAngles::spin},
     };
     for (const Turn& turn : kTurns) {
-        auto* spin = new QDoubleSpinBox;
+        auto* spin = new UnitSpinBox(Quantity::Angle, degreeText());
         spin->setObjectName(QLatin1String(turn.name));
         spin->setRange(-360.0, 360.0);
         spin->setDecimals(3);
-        spin->setSuffix(QStringLiteral("°"));
         spin->setKeyboardTracking(false);
         spin->setValue(radToDeg(angles.*turn.angle));
         spin->setToolTip(tr(turn.tip));

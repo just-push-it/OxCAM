@@ -43,13 +43,25 @@ QWidget* withNote(QWidget* field, QLabel* note) {
     return row;
 }
 
-QDoubleSpinBox* spin(double max, int decimals, const QString& suffix) {
-    auto* s = new QDoubleSpinBox;
+void setUp(QDoubleSpinBox* s, double max, int decimals) {
     s->setRange(0.0, max);
     s->setDecimals(decimals);
-    s->setSuffix(suffix);
     s->setKeyboardTracking(false);
     s->setMinimumWidth(140);
+}
+
+/// A field with a unit: a value may be typed in any unit of its quantity.
+QDoubleSpinBox* spin(double max, int decimals, Quantity quantity, const QString& unit) {
+    auto* s = new UnitSpinBox(quantity, unit);
+    setUp(s, max, decimals);
+    return s;
+}
+
+/// A field with a suffix that is not a unit of a quantity (rpm).
+QDoubleSpinBox* spin(double max, int decimals, const QString& suffix) {
+    auto* s = new QDoubleSpinBox;
+    setUp(s, max, decimals);
+    s->setSuffix(suffix);
     return s;
 }
 
@@ -61,7 +73,8 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
     setWindowTitle(tr("Cutting Presets - %1").arg(toolName));
     resize(860, 560);
     const LengthUnit unit = tool_.unit;
-    const QString len = lengthSuffix(unit);
+    const QString len = lengthUnitText(unit);
+    const QString feed = feedUnitText(unit);
     const int lenDecimals = unit == LengthUnit::Inch ? 5 : 4;
 
     auto* root = new QVBoxLayout(this);
@@ -145,59 +158,59 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
 
     auto* speeds = new QGroupBox(tr("Speed and feed"));
     speedForm_ = new QFormLayout(speeds);
-    surfaceSpeed_ = spin(100000.0, 1, surfaceSpeedSuffix(unit));
+    surfaceSpeed_ = spin(100000.0, 1, Quantity::SurfaceSpeed, surfaceSpeedUnitText(unit));
     surfaceSpeed_->setToolTip(tr("Cutting speed vc at the tool's diameter"));
     speedForm_->addRow(tr("Cutting speed"), surfaceSpeed_);
     spindle_ = spin(1000000.0, 0, tr(" rpm"));
     spindle_->setToolTip(tr("Spindle speed n for this tool's diameter; typing it sets the "
                             "cutting speed"));
     speedForm_->addRow(tr("Spindle speed"), spindle_);
-    feedPerTooth_ = spin(100.0, lenDecimals, len);
+    feedPerTooth_ = spin(100.0, lenDecimals, Quantity::Length, len);
     feedPerTooth_->setToolTip(turning_ ? tr("Feed per revolution f")
                                        : tr("Feed per tooth fz (chip load)"));
     speedForm_->addRow(turning_ ? tr("Feed per revolution") : tr("Feed per tooth"), feedPerTooth_);
-    leadFeedPerRev_ = spin(100.0, lenDecimals, len);
+    leadFeedPerRev_ = spin(100.0, lenDecimals, Quantity::Length, len);
     leadFeedPerRev_->setToolTip(tr("Feed per revolution of the lead-in and lead-out moves on and "
                                    "off the cut"));
     leadPerRevShare_ = new QLabel;
     speedForm_->addRow(tr("Lead feed per revolution"), withNote(leadFeedPerRev_, leadPerRevShare_));
-    partOffEndFeed_ = spin(100.0, lenDecimals, len);
+    partOffEndFeed_ = spin(100.0, lenDecimals, Quantity::Length, len);
     partOffEndFeed_->setToolTip(tr("Feed per revolution over the end of a part-off, as the part "
                                    "comes off; the operation sets over how much"));
     partOffShare_ = new QLabel;
     speedForm_->addRow(tr("Part-off end feed"), withNote(partOffEndFeed_, partOffShare_));
-    feedRate_ = spin(1000000.0, 1, unit == LengthUnit::Inch ? tr(" in/min") : tr(" mm/min"));
+    feedRate_ = spin(1000000.0, 1, Quantity::Feed, feed);
     feedRate_->setToolTip(tr("Feed rate vf = fz × flutes × n; typing it sets the feed per tooth"));
     speedForm_->addRow(tr("Feed rate"), feedRate_);
-    plungeFeed_ = spin(1000000.0, 1, unit == LengthUnit::Inch ? tr(" in/min") : tr(" mm/min"));
+    plungeFeed_ = spin(1000000.0, 1, Quantity::Feed, feed);
     plungeFeed_->setToolTip(tr("Feed rate of plunges straight down into the material"));
     plungeShare_ = new QLabel;
     speedForm_->addRow(tr("Plunge feed"), withNote(plungeFeed_, plungeShare_));
-    rampFeed_ = spin(1000000.0, 1, unit == LengthUnit::Inch ? tr(" in/min") : tr(" mm/min"));
+    rampFeed_ = spin(1000000.0, 1, Quantity::Feed, feed);
     rampFeed_->setToolTip(tr("Feed rate of ramps and helixes into the material"));
     rampShare_ = new QLabel;
     speedForm_->addRow(tr("Ramp feed"), withNote(rampFeed_, rampShare_));
-    leadFeed_ = spin(1000000.0, 1, unit == LengthUnit::Inch ? tr(" in/min") : tr(" mm/min"));
+    leadFeed_ = spin(1000000.0, 1, Quantity::Feed, feed);
     leadFeed_->setToolTip(tr("Feed rate of the lead-in and lead-out moves on and off the wall"));
     leadShare_ = new QLabel;
     speedForm_->addRow(tr("Lead feed"), withNote(leadFeed_, leadShare_));
-    pullFeed_ = spin(1000000.0, 1, unit == LengthUnit::Inch ? tr(" in/min") : tr(" mm/min"));
+    pullFeed_ = spin(1000000.0, 1, Quantity::Feed, feed);
     pullFeed_->setToolTip(tr("Feed rate of a bar pull, the chuck open"));
     speedForm_->addRow(tr("Pull feed"), pullFeed_);
-    rampAngle_ = spin(90.0, 2, QStringLiteral(" °"));
+    rampAngle_ = spin(90.0, 2, Quantity::Angle, degreeText());
     rampAngle_->setToolTip(tr("Steepest ramp or helix entry into material"));
     speedForm_->addRow(tr("Ramp angle"), rampAngle_);
     formLayout->addWidget(speeds);
 
     auto* depths = new QGroupBox(tr("Depths of cut"));
     depthForm_ = new QFormLayout(depths);
-    axialDepth_ = spin(10000.0, lenDecimals, len);
+    axialDepth_ = spin(10000.0, lenDecimals, Quantity::Length, len);
     axialDepth_->setSpecialValueText(tr("Not set"));
     axialDepth_->setToolTip(tr("Axial depth ap: the step down of roughing operations"));
     axialRatio_ = new QLabel;
     depthForm_->addRow(turning_ ? tr("Depth of cut") : tr("Axial (step down)"),
                        withNote(axialDepth_, axialRatio_));
-    radialDepth_ = spin(10000.0, lenDecimals, len);
+    radialDepth_ = spin(10000.0, lenDecimals, Quantity::Length, len);
     radialDepth_->setSpecialValueText(tr("Not set"));
     radialDepth_->setToolTip(tr("Radial depth ae: the stepover of clearing operations"));
     radialRatio_ = new QLabel;

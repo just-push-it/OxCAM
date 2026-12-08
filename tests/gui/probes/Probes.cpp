@@ -20,6 +20,7 @@
 #include "ToolLibraryDialog.hpp"
 #include "ToolProfileView.hpp"
 #include "TurretPreview.hpp"
+#include "Units.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
 #include "WorkholdingWizard.hpp"
@@ -42,6 +43,7 @@
 #include <QGroupBox>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -1985,6 +1987,10 @@ void ProjectTreeProbe::doubleClick(const QPoint& point) {
     QWidget* viewport = t_.viewport();
     sendMouse(viewport, QEvent::MouseButtonDblClick, point, Qt::LeftButton);
     sendMouse(viewport, QEvent::MouseButtonRelease, point, Qt::NoButton);
+}
+
+QString UnitSpinBoxProbe::selectedText() const {
+    return b_.lineEdit()->selectedText();
 }
 
 } // namespace ocam::gui::test
