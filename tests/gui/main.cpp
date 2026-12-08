@@ -5875,7 +5875,7 @@ int main(int argc, char** argv) {
                         auto labels = std::make_shared<std::vector<std::string>>();
                         auto lastTool = std::make_shared<bool>(false);
                         const auto started = std::chrono::steady_clock::now();
-                        QObject::connect(sample, &QTimer::timeout, &app, [=, &app, &opStartStage] {
+                        QObject::connect(sample, &QTimer::timeout, &app, [=, &opStartStage] {
                             SimulationPanelProbe s(*panel);
                             const auto at = s.shown();
                             if (at.op == target && at.between >= 0.0) {
