@@ -176,3 +176,31 @@ posting refuses).
   stock the strategy had not reached yet; as for the fixtures.
 - **Lathes:** turning, and holes on a lathe's axis, keep clear of the chuck their own way; the
   part is not checked against a turning tool.
+
+## Amendment: Shank / neck (2026-12-08)
+
+The first version left out a neck, and a shank no wider than the cutting part, on the grounds that
+such a shank follows where the flutes cut. The maintainer's rule is the other way: nothing but the
+flutes may touch the part. A straight 6 mm shank on a 6 mm cutter with 15 mm flutes, contouring a
+30 mm wall in one pass, rubs the wall above the flutes, and the toolpath must not do that.
+
+- **Shank / neck** (`check_shank`, a checkbox under Collisions, on by default, shown with Avoid /
+  trim and Fail): the neck, and the shank where it is no wider than the cutting part, are checked
+  against the part too.
+- **How close counts:** `strategies::kShankTouch`, 0.05 mm, not the holder gap. Rubbing is what is
+  wrong: a neck relieved 0.2 mm below the cutter's diameter is there to pass a wall the flutes
+  cut, and a 1 mm gap would trim every such tool. Not 0 either: the part is a tessellation, and a
+  shank as wide as the cutter beside a wall the cutter finished is exactly at it. A wider shank and
+  the holder keep the holder gap, as before.
+- **3-axis:** `ObstacleField` with `ToolReach::AboveFlutes` stacks every band of the tool body from
+  the flutes' top, the narrow ones grown by `touch` (kShankTouch, plus the cutter's radius under
+  cutter compensation). A neck's band is never widened into the band above it (which the field
+  does for wider bands within a short window): that would undo the relief.
+- **Multi-axis, wrapped and Fail:** `sim::FixtureCheckOptions::narrowShank`, each solid with its
+  own clearance (`FixtureCollision::clearance` says which), so a hit keeps the clearance it broke.
+- **Off:** as before this amendment.
+
+`kToolpathRevision` 45: the default now trims passes where the shank or neck would rub the part.
+Tests whose tools had flutes shorter than the depth they cut (checks of contour and rest-machining
+geometry) now use flutes long enough; one chamfer of a plate's bottom outline, impossible from
+above, turns Shank / neck off.

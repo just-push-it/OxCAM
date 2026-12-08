@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 using namespace ocam;
 using namespace ocam::strategies;
@@ -268,6 +269,22 @@ TEST_CASE("obstacle field: only the shank and holder, against the part", "[strat
     CHECK(holderOnly.pieceName(0) == "tool holder");
     // Without a holder, nothing is.
     CHECK(ObstacleField(wall, straight, nullptr, 1.0, ToolReach::AboveCutter).isEmpty());
+
+    // Shank / neck: the straight shank too, from the flutes' top, kShankTouch clear of the wall
+    // (not the 1 mm clearance). 3 mm from the wall it is just within reach; 3.1 mm, not.
+    const ObstacleField rub(wall, straight, nullptr, 1.0, ToolReach::AboveFlutes);
+    REQUIRE(rub.pieceCount() == 1);
+    CHECK(rub.pieceName(0) == "tool shank");
+    CHECK(rub.safeHeight({50, 17.0}) == Approx(10.0 - 8.0 + kShankTouch).margin(1e-6));
+    CHECK(rub.safeHeight({50, 16.9}) == -std::numeric_limits<double>::infinity());
+    // A neck relieved to 5.6 mm up to 14 mm from the tip: 3 mm from the wall it is clear, and
+    // the shank above it rests on the wall's top from 14 mm up.
+    tooling::Tool necked = straight;
+    necked.mill.neckDiameter = 5.6;
+    necked.mill.neckLength = 14.0;
+    const ObstacleField relieved(wall, necked, nullptr, 1.0, ToolReach::AboveFlutes);
+    CHECK(relieved.pieceCount() == 2);
+    CHECK(relieved.safeHeight({50, 17.0}) == Approx(10.0 - 14.0 + kShankTouch).margin(1e-6));
 }
 
 TEST_CASE("avoidance: the holder keeps out of a deep pocket in the part", "[strategies][avoid]") {

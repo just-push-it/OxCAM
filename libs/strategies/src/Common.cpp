@@ -313,6 +313,13 @@ std::vector<ParamDef> collisionParams() {
                        "The closest the tool's shank (where it is wider than the cutting part) "
                        "and its holder may come to the part. The cutting part is meant to touch "
                        "it and is not checked"),
+                key, {"avoid", "fail"})),
+        on(ParamPlace::Heights,
+           when(flag(std::string(kCheckShankKey), "Shank / neck", true,
+                     "Also keep the tool's neck, and its shank where it is no wider than the "
+                     "cutting part, off the part: nothing but the flutes may touch it. Off: only "
+                     "a shank wider than the cutting part and the holder are checked, at the "
+                     "holder gap"),
                 key, {"avoid", "fail"}))};
 }
 
