@@ -249,7 +249,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Stock to leave (XY)</source>
+        <source>Radial stock to leave</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Axial stock to leave</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -789,7 +793,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Where the tool may go, seen along the tool axis. None: everywhere. Selected faces: their outline (none selected: everywhere). Selected contours: closed chains of edges, or faces by their outer outline, on the part or a fixture. Sketch: the closed profiles of a boundary sketch. Part silhouette: the part&apos;s outline. Part bounding box: the rectangle around the part</source>
+        <source>Where the tool may go, seen along the tool axis. None: everywhere. Selected faces: their outline (none selected: everywhere); the faces are picked on this tab once it is chosen. Selected contours: closed chains of edges, or faces by their outer outline, on the part or a fixture. Sketch: the closed profiles of a boundary sketch. Part silhouette: the part&apos;s outline. Part bounding box: the rectangle around the part</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1106,10 +1110,6 @@
     </message>
     <message>
         <source>How far below the selected edges or floor the tool goes; 0 = to them</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Stock to leave (floor)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1773,19 +1773,15 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Finish only the flat areas where earlier operations left stock (simulated)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>3D flat area finishing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Finishes only the flat areas of a 3D part (floors, ledges, tops) to their exact heights, leaving the walls alone.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Stock to leave (walls)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Stock to leave (floors)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
