@@ -12,6 +12,9 @@
 #include <QCoreApplication>
 #include <QFocusEvent>
 #include <QKeyEvent>
+#include <QLineEdit>
+#include <QLocale>
+#include <QMouseEvent>
 #include <QWidget>
 #include <cstdio>
 #include <memory>
@@ -72,6 +75,10 @@ std::unique_ptr<Editor> inchEditor(strategies::ParamKind kind, double value) {
     if (!editor->field) {
         editor->field = editor->widget->findChild<UnitSpinBox*>();
     }
+    if (editor->field) {
+        // The texts below are written with a decimal point, whatever the system's locale.
+        editor->field->setLocale(QLocale::c());
+    }
     return editor;
 }
 
@@ -116,6 +123,16 @@ int checkUnitFields() {
     check.expect(
         lengthProbe.selectedText() == QStringLiteral("2.0000 in"),
         QStringLiteral("Ctrl+A selects all of it (\"%1\")").arg(lengthProbe.selectedText()));
+    // A double-click selects all of it, not the word under the pointer.
+    QLineEdit* lengthEdit = length->field->findChild<QLineEdit*>();
+    lengthEdit->setSelection(0, 0);
+    const QPointF onUnit(lengthEdit->width() - 4.0, lengthEdit->height() / 2.0);
+    QMouseEvent doubleClick(QEvent::MouseButtonDblClick, onUnit, lengthEdit->mapToGlobal(onUnit),
+                            Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(lengthEdit, &doubleClick);
+    check.expect(lengthProbe.selectedText() == QStringLiteral("2.0000 in"),
+                 QStringLiteral("a double-click selects all of it (\"%1\")")
+                     .arg(lengthProbe.selectedText()));
     // Arrows step in the field's unit.
     QFocusEvent tabAgain(QEvent::FocusIn, Qt::TabFocusReason);
     QCoreApplication::sendEvent(length->field, &tabAgain);
@@ -154,6 +171,26 @@ int checkUnitFields() {
     typeAndEnter(feed->field, QStringLiteral("5 furlongs/min"));
     check.expect(feed->field->text() == QStringLiteral("20.00 in/min"),
                  QStringLiteral("5 furlongs/min is refused (%1)").arg(feed->field->text()));
+
+    // In a locale whose signs or digits are not ASCII (Swedish writes a minus as U+2212), Tab
+    // selects the number shown, and a number typed as the locale writes it is read.
+    UnitSpinBox angle(Quantity::Angle, degreeText());
+    const QLocale swedish(QLocale::Swedish, QLocale::Sweden);
+    angle.setLocale(swedish);
+    angle.setRange(-360.0, 360.0);
+    angle.setDecimals(2);
+    angle.setValue(-10.0);
+    const QString shownNumber = swedish.toString(-10.0, 'f', 2);
+    QFocusEvent tabAngle(QEvent::FocusIn, Qt::TabFocusReason);
+    QCoreApplication::sendEvent(&angle, &tabAngle);
+    test::UnitSpinBoxProbe angleProbe(angle);
+    check.expect(angleProbe.selectedText() == shownNumber,
+                 QStringLiteral("Tab selects a Swedish number (\"%1\" in \"%2\")")
+                     .arg(angleProbe.selectedText(), angle.text()));
+    typeAndEnter(&angle, swedish.toString(-5.5, 'f', 1));
+    check.expect(
+        angle.value() == -5.5,
+        QStringLiteral("a number typed as Swedish writes it is read (%1)").arg(angle.text()));
 
     std::printf("unit fields check: %s\n", check.failed() == 0 ? "all ok" : "FAILED");
     return check.failed();
