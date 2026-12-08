@@ -838,12 +838,9 @@ void PropertyPanel::compactPage() {
         QString prefix;
         QString suffix;
         QStringList range;
-        if (auto* u = qobject_cast<UnitSpinBox*>(spin)) {
-            // Its unit is in its text: the numbers alone, and the unit as a suffix.
-            suffix = u->unitSuffix();
-            range << u->QDoubleSpinBox::textFromValue(u->minimum())
-                  << u->QDoubleSpinBox::textFromValue(u->maximum());
-        } else if (auto* d = qobject_cast<QDoubleSpinBox*>(spin)) {
+        if (auto* d = qobject_cast<QDoubleSpinBox*>(spin)) {
+            // A UnitSpinBox's unit is in its text, and so in its minimumSizeHint, unlike a
+            // suffix: it is in `range` and not added again.
             prefix = d->prefix();
             suffix = d->suffix();
             range << d->textFromValue(d->minimum()) << d->textFromValue(d->maximum());
