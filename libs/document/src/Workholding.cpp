@@ -1361,7 +1361,7 @@ DovetailPins dovetailPins(const WorkholdingTemplate& w, const StockHolding& hold
     const double middle = datumAt(w, holding.faceA, travel).point.dot(bT);
     const double seat = datumAt(w, holding.seat, travel).point.dot(up);
     DovetailPins out;
-    double top = -std::numeric_limits<double>::infinity();
+    std::vector<double> tops; // per pin, the highest of what is picked of it
     for (const WorkholdingPick& pick : picks) {
         const WorkholdingPart* part = w.findPart(pick.part);
         const cad::Model* model = part ? modelOf(*part) : nullptr;
@@ -1380,7 +1380,7 @@ DovetailPins dovetailPins(const WorkholdingTemplate& w, const StockHolding& hold
         }
         const double along = g.point.dot(bT) - middle;
         const double across = g.point.dot(aT) - centre;
-        top = std::max({top, g.axisStart.dot(up), g.axisEnd.dot(up)});
+        double top = std::max(g.axisStart.dot(up), g.axisEnd.dot(up));
         // The whole pin: a stepped one has a round face per step, and any of them may be the
         // one picked. Its top is the highest of the round faces on the picked one's axis.
         for (int f = 1; f <= cad::subShapeCount(*model, cad::SubShapeType::Face); ++f) {
@@ -1401,15 +1401,21 @@ DovetailPins dovetailPins(const WorkholdingTemplate& w, const StockHolding& hold
         out.diameter = std::max(out.diameter, 2.0 * g.radius);
         bool known = false;
         for (std::size_t i = 0; i < out.along.size(); ++i) {
-            known = known || (std::abs(out.along[i] - along) < 1e-6 &&
-                              std::abs(out.across[i] - across) < 1e-6);
+            if (std::abs(out.along[i] - along) < 1e-6 && std::abs(out.across[i] - across) < 1e-6) {
+                known = true;
+                tops[i] = std::max(tops[i], top);
+            }
         }
         if (!known) {
             out.along.push_back(along);
             out.across.push_back(across);
+            tops.push_back(top);
         }
     }
-    out.top = out.along.empty() ? 0.0 : seat - top;
+    if (!tops.empty()) {
+        out.top = seat - *std::max_element(tops.begin(), tops.end());
+        out.lowest = seat - *std::min_element(tops.begin(), tops.end());
+    }
     return out;
 }
 
@@ -1425,12 +1431,13 @@ void setDovetailSlots(StockHolding& holding, const DovetailPins& pins, double wi
                                     "as deep as the tenon, so the stock would not sit over it",
                                     -pins.top));
     }
-    // And it reaches into its slot, which starts at the tenon's bottom.
+    // And every pin reaches into its slot, which starts at the tenon's bottom: the lowest too.
     const double depth = holding.tenonDepth();
-    if (depth > 0.0 && pins.top > depth - kTol) {
+    const double lowest = std::max(pins.top, pins.lowest);
+    if (depth > 0.0 && lowest > depth - kTol) {
         throw userError(fmt::format("a locating pin's top is {:.3f} mm below the seat and the "
                                     "tenon is {:.3f} mm deep: the pin does not reach its slot",
-                                    pins.top, depth));
+                                    lowest, depth));
     }
     // A width typed is one the pins fit: the slots are all the holding keeps of them.
     if (width > 0.0 && width < pins.diameter - kTol) {

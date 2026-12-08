@@ -413,7 +413,8 @@ struct DovetailPins {
     std::vector<double> along;  ///< Each pin's axis along the dovetail (StockHolding::slotOffsets).
     std::vector<double> across; ///< And across it, towards flank B (StockHolding::slotAcross).
     double diameter = 0.0;      ///< The thickest pin's [mm].
-    double top = 0.0; ///< The highest pin's top, below the seat (negative: above it) [mm].
+    double top = 0.0;    ///< The highest pin's top, below the seat (negative: above it) [mm].
+    double lowest = 0.0; ///< The lowest pin's top, below the seat likewise [mm].
 };
 
 /// Reads a dovetail holding's locating pins from the round faces picked on its parts: each one a
@@ -425,7 +426,8 @@ DovetailPins dovetailPins(const WorkholdingTemplate& workholding, const StockHol
 
 /// Gives a dovetail holding a slot per pin: their positions and the width `width` (0 = the
 /// thickest pin's diameter). A slot is as deep as the tenon. Throws Error(InvalidArgument) for a
-/// typed width less than the thickest pin, and for a pin that stands above the seat.
+/// typed width less than the thickest pin, for a pin that stands above the seat, and for one
+/// whose top does not reach the tenon's bottom (where a tenon depth is known).
 void setDovetailSlots(StockHolding& holding, const DovetailPins& pins, double width);
 
 /// How far below the seat a dovetail holding's flanks end: the fixture's floor between them, as

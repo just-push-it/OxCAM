@@ -106,7 +106,7 @@ The work is in four steps.
   with the numbers (the holding keeps the slots, not the pins, so nothing later could tell),
   and so is a pin that stands above the seat: a slot ends at the shoulder, so the stock would
   not sit over it. A pin whose top is not above the tenon's bottom is refused too: a slot
-  starts there, so the pin would locate nothing. The wizard's last
+  starts there, so the pin would locate nothing (each pin: `lowest` is the lowest pin's top). The wizard's last
   page shows the width with what was read, and the tenon and slots the stock is cut to. The
   picks are not kept in the template: the positions and sizes are, as if typed.
 - `dovetailTenon(template, holding, width, travel)` gathers this as a `DovetailTenon`: the width

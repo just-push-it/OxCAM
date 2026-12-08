@@ -1958,6 +1958,15 @@ TEST_CASE("the setup wizard's dovetail and seat", "[document][workholding][wizar
         a.tenonDepth = 1.5;
         CHECK_THROWS_WITH(buildWorkholding(a, in.package.workholding.parts, in.modelFn()),
                           ContainsSubstring("the pin does not reach its slot"));
+        // Each pin is checked, not only the tallest: a second one 1 mm tall (5 below the seat)
+        // beside the first does not reach a 3 mm tenon's bottom.
+        a.tenonDepth = 3.0;
+        const Vec3 low = middle - 25.0 * along + 5.0 * across;
+        const std::size_t shortPin = addPin(Vec3(low.x(), low.y(), kBaseTop), 3.0, 1.0);
+        a.pins.push_back(in.face(shortPin, round));
+        CHECK_THROWS_WITH(buildWorkholding(a, in.package.workholding.parts, in.modelFn()),
+                          ContainsSubstring("top is 5.000 mm below the seat"));
+        a.pins.pop_back();
         a.tenonDepth = 0.0;
         // A stepped pin is its whole height, whichever of its round faces is picked: a step
         // 4 mm tall (2 below the seat) with a thinner one on it that ends 2 above the seat.
