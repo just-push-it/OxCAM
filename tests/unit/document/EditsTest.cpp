@@ -15,6 +15,7 @@
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Progress.hpp>
+#include <ocam/machine/Machine.hpp>
 #include <ocam/strategies/Common.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -619,15 +620,25 @@ TEST_CASE("a change elsewhere leaves a stock that holds more than its kind write
     CHECK_NOTHROW(cmd::applyChange(doc, "Rename", [&](Project& p) { p.name = "Other name"; }));
     CHECK(doc.project().name == "Other name");
     CHECK(doc.project().findSetup(setupId)->stock == was);
-    // Nor where the document changes the setup itself (its stock axes), with no command on it.
-    ::ocam::test::edit(doc).modify("no axes",
-                                   [&](Project& p) { p.findSetup(setupId)->stockAxes.reset(); });
-    if (!doc.project().findSetup(setupId)->stockAxes) {
-        const Stock kept = doc.project().findSetup(setupId)->stock;
-        CHECK_NOTHROW(cmd::applyChange(doc, "Rename", [&](Project& p) { p.name = "Third"; }));
-        CHECK(doc.project().name == "Third");
-        CHECK(doc.project().findSetup(setupId)->stock == kept);
-    }
+    // Nor where the document changes the setup itself, with no command on it: its machine made
+    // a lathe, which takes the setup's stock axes away.
+    ::ocam::test::edit(doc).modify("a mill", [&](Project& p) {
+        machine::Machine mill = machine::genericMill3();
+        mill.id = "the-machine";
+        p.machines.push_back(mill);
+        p.findSetup(setupId)->machine = mill.id;
+    });
+    REQUIRE(doc.project().findSetup(setupId)->stockAxes);
+    const Stock kept = doc.project().findSetup(setupId)->stock;
+    REQUIRE_FALSE(setupFromJson(setupToJson(*doc.project().findSetup(setupId))).stock == kept);
+    CHECK_NOTHROW(cmd::applyChange(doc, "Lathe", [&](Project& p) {
+        machine::Machine lathe = machine::genericLathe2();
+        lathe.id = "the-machine";
+        p.machines.back() = lathe;
+    }));
+    CHECK(doc.project().machines.back().isLathe());
+    CHECK_FALSE(doc.project().findSetup(setupId)->stockAxes);
+    CHECK(doc.project().findSetup(setupId)->stock == kept);
     // One that sets the setup: the commands take it as the file has it, the stock too.
     CHECK_NOTHROW(cmd::applyChange(
         doc, "Rename", [&](Project& p) { p.findSetup(setupId)->name = "Other setup"; }));
