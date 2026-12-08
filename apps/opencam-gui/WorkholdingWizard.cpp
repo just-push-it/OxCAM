@@ -183,14 +183,9 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
     slotWidth_->setObjectName(QStringLiteral("wizardSlotWidth"));
     slotWidth_->setSpecialValueText(tr("The pin's diameter"));
     slotWidth_->setToolTip(tr("The width of the slot cut in the tenon for each locating pin. 0: "
-                              "the thickest pin's diameter; type more for clearance"));
+                              "the thickest pin's diameter; type more for clearance. A slot is "
+                              "as deep as the tenon"));
     form->addRow(tr("Slot width"), slotWidth_);
-    slotDepth_ = length(0, 1e4, 0);
-    slotDepth_->setObjectName(QStringLiteral("wizardSlotDepth"));
-    slotDepth_->setSpecialValueText(tr("Over the pins"));
-    slotDepth_->setToolTip(tr("The slots' depth, up from the tenon's bottom. 0: up to the top of "
-                              "the highest pin and the floor clearance above it"));
-    form->addRow(tr("Slot depth"), slotDepth_);
     asRead_ = new QLabel;
     asRead_->setObjectName(QStringLiteral("wizardDovetailAsRead"));
     asRead_->setWordWrap(true);
@@ -305,8 +300,8 @@ WorkholdingWizard::WorkholdingWizard(document::WorkholdingPackage start,
         }
         showStep(row);
     });
-    for (QDoubleSpinBox* s : {minOpening_, maxOpening_, gripDepth_, tenonDepth_, floorClearance_,
-                              slotWidth_, slotDepth_}) {
+    for (QDoubleSpinBox* s :
+         {minOpening_, maxOpening_, gripDepth_, tenonDepth_, floorClearance_, slotWidth_}) {
         connect(s, &QDoubleSpinBox::valueChanged, this, [this] { rebuild(); });
     }
     for (QLineEdit* e : {name_, description_}) {
@@ -753,7 +748,6 @@ void WorkholdingWizard::showStep(int index) {
         floorClearance_->setVisible(answers_.type == FixtureType::Dovetail);
         const bool pins = answers_.type == FixtureType::Dovetail && !answers_.pins.empty();
         slotWidth_->setVisible(pins);
-        slotDepth_->setVisible(pins);
         asRead_->setVisible(answers_.type == FixtureType::Dovetail);
         anchor_->setVisible(seat);
         trial_->setText(chuck() ? tr("Grip a trial round stock") : tr("Close on a trial stock"));
@@ -764,7 +758,7 @@ void WorkholdingWizard::showStep(int index) {
         auto* form = qobject_cast<QFormLayout*>(finishPage_->layout());
         for (QWidget* w :
              std::initializer_list<QWidget*>{openingRow_, gripDepth_, tenonDepth_, floorClearance_,
-                                             slotWidth_, slotDepth_, asRead_, anchor_}) {
+                                             slotWidth_, asRead_, anchor_}) {
             if (QWidget* label = form->labelForField(w)) {
                 label->setVisible(w->isVisibleTo(finishPage_));
             }
@@ -949,6 +943,22 @@ void WorkholdingWizard::answerShape(const WorkholdingPart& part, cad::SubShapeTy
                 problem_->setText(tr("Click the round side of a pin (a cylinder)."));
                 return;
             }
+            // Standing up from the fixture, as dovetailPins reads it: up is the seat's normal.
+            const WorkholdingPart* seatPart = answers_.top ? partById(answers_.top->part) : nullptr;
+            const cad::Model* seatModel = seatPart ? modelOf(*seatPart) : nullptr;
+            try {
+                if (seatModel) {
+                    const cad::SubShapeGeometry seat =
+                        cad::subShapeGeometry(*seatModel, answers_.top->type, answers_.top->index);
+                    if (seat.kind == cad::SubShapeGeometry::Kind::Plane &&
+                        std::abs(clicked->direction.dot(seat.direction)) < 1.0 - 1e-6) {
+                        problem_->setText(tr("A locating pin stands up from the fixture: click "
+                                             "the round side of an upright pin."));
+                        return;
+                    }
+                }
+            } catch (const Error&) {
+            }
             answers_.pins.push_back(pick);
         }
         problem_->clear();
@@ -1086,7 +1096,6 @@ void WorkholdingWizard::rebuild() {
     answers_.tenonDepth = tenonDepth_->value();
     answers_.floorClearance = floorClearance_->value();
     answers_.slotWidth = slotWidth_->value();
-    answers_.slotDepth = slotDepth_->value();
     asRead_->clear();
     const QStringList anchor = anchor_->currentData().toString().split(QLatin1Char(','));
     for (int k = 0; k < 3 && k < anchor.size(); ++k) {
@@ -1101,7 +1110,6 @@ void WorkholdingWizard::rebuild() {
             clicks.minOpening = 0.0;
             clicks.maxOpening = 1.0;
             clicks.slotWidth = 0.0; // typed on this page: set, and checked, below
-            clicks.slotDepth = 0.0;
             const auto models = [this](const WorkholdingPart& p) {
                 return modelOf(p);
             };
@@ -1125,7 +1133,7 @@ void WorkholdingWizard::rebuild() {
             h.floorClearance = answers_.floorClearance;
             if (pins_) {
                 // The slots follow the tenon's depth and the clearance typed here.
-                document::setDovetailSlots(h, *pins_, answers_.slotWidth, answers_.slotDepth);
+                document::setDovetailSlots(h, *pins_, answers_.slotWidth);
             }
             break;
         case document::HoldingKind::Chuck:
@@ -1176,8 +1184,8 @@ void WorkholdingWizard::rebuild() {
                                                              ? tr("flank B's side")
                                                              : tr("flank A's side"));
                 }
-                text += tr(". Slots for the pins, %1 mm wide and %2 mm deep: %3")
-                            .arg(mm(t.slotWidth), mm(t.slotDepth), at.join(QStringLiteral("; ")));
+                text += tr(". Slots for the pins, %1 mm wide and as deep as the tenon: %2")
+                            .arg(mm(t.slotWidth), at.join(QStringLiteral("; ")));
             }
             asRead_->setText(text);
         }

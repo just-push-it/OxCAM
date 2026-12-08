@@ -728,9 +728,8 @@ Json toJson(const WorkholdingTemplate& w) {
             if (h.floorClearance != StockHolding().floorClearance) {
                 j["floor_clearance"] = h.floorClearance;
             }
-            if (!h.slotOffsets.empty() || h.slotWidth > 0.0 || h.slotDepth > 0.0) {
+            if (!h.slotOffsets.empty() || h.slotWidth > 0.0) {
                 j["slot_width"] = h.slotWidth;
-                j["slot_depth"] = h.slotDepth;
                 j["slot_offsets"] = h.slotOffsets;
                 if (std::any_of(h.slotAcross.begin(), h.slotAcross.end(),
                                 [](double v) { return v != 0.0; })) {
@@ -847,7 +846,7 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
             h.depth = j.value("depth", j.contains("floor_depth") ? 0.0 : h.depth);
             h.tenonWidth = j.value("tenon_width", h.tenonWidth);
             h.slotWidth = j.value("slot_width", h.slotWidth);
-            h.slotDepth = j.value("slot_depth", h.slotDepth);
+            // "slot_depth" of files from before a slot was always as deep as the tenon: not used.
             h.slotOffsets = j.value("slot_offsets", h.slotOffsets);
             h.slotAcross = j.value("slot_across", h.slotAcross);
             h.floorDepth = j.value("floor_depth", h.floorDepth);
@@ -1320,7 +1319,6 @@ DovetailTenon dovetailTenon(const WorkholdingTemplate& w, const StockHolding& ho
             holding.name, w.name, t.depth, holding.floorDepth, holding.floorClearance));
     }
     t.slotWidth = holding.slotWidth;
-    t.slotDepth = holding.slotDepth;
     t.slotOffsets = holding.slotOffsets;
     t.slotAcross = holding.slotAcross;
     // The pins stay where they are and the stock is centred between the flanks as this width
@@ -1398,29 +1396,26 @@ DovetailPins dovetailPins(const WorkholdingTemplate& w, const StockHolding& hold
     return out;
 }
 
-void setDovetailSlots(StockHolding& holding, const DovetailPins& pins, double width, double depth) {
+void setDovetailSlots(StockHolding& holding, const DovetailPins& pins, double width) {
     holding.slotOffsets = pins.along;
     holding.slotAcross = pins.across;
     if (pins.along.empty()) {
         return;
     }
-    // From the tenon's bottom up over the highest pin, and the clearance above it.
-    const double over = std::max(holding.tenonDepth() - pins.top, 0.0);
-    // A size typed is one the pins fit: the slots are all the holding keeps of them.
+    // A slot is as deep as the tenon, so a pin stays below the seat (the stock's shoulder).
+    if (pins.top < -kTol) {
+        throw userError(fmt::format("a locating pin stands {:.3f} mm above the seat: a slot is "
+                                    "as deep as the tenon, so the stock would not sit over it",
+                                    -pins.top));
+    }
+    // A width typed is one the pins fit: the slots are all the holding keeps of them.
     if (width > 0.0 && width < pins.diameter - kTol) {
         throw userError(fmt::format("the slot width {:.3f} mm is less than the locating pin's "
                                     "diameter of {:.3f} mm: type a wider one, or 0 for the "
                                     "pin's diameter",
                                     width, pins.diameter));
     }
-    if (depth > 0.0 && depth < over - kTol) {
-        throw userError(fmt::format("the slot depth {:.3f} mm does not reach over the locating "
-                                    "pin, {:.3f} mm above the tenon's bottom: type a deeper one, "
-                                    "or 0 for over the pin and the floor clearance",
-                                    depth, over));
-    }
     holding.slotWidth = width > 0.0 ? width : pins.diameter;
-    holding.slotDepth = depth > 0.0 ? depth : over + holding.floorClearance;
 }
 
 std::optional<double> dovetailFloorDepth(const WorkholdingTemplate& w, const StockHolding& holding,
@@ -1844,8 +1839,7 @@ WorkholdingTemplate buildWorkholding(const WorkholdingAnswers& a,
             w.holdings.back().floorClearance = a.floorClearance;
             if (!a.pins.empty()) {
                 setDovetailSlots(w.holdings.back(),
-                                 dovetailPins(w, w.holdings.back(), a.pins, modelOf), a.slotWidth,
-                                 a.slotDepth);
+                                 dovetailPins(w, w.holdings.back(), a.pins, modelOf), a.slotWidth);
             }
         }
         if (!w.members.empty()) {

@@ -498,7 +498,6 @@ TEST_CASE("a dovetail holding's tenon: its angles, width and locating slots",
         CHECK_FALSE(plain.at("holdings").at(0).contains("slot_width"));
         CHECK_FALSE(plain.at("holdings").at(0).contains("slot_offsets"));
         w.holdings.front().slotWidth = 8.0;
-        w.holdings.front().slotDepth = 3.0;
         w.holdings.front().slotOffsets = {-25.0, 25.0};
         CHECK(w.validate().empty());
         const WorkholdingTemplate back = workholdingFromJson(toJson(w), "test");
@@ -506,14 +505,12 @@ TEST_CASE("a dovetail holding's tenon: its angles, width and locating slots",
         const DovetailTenon slotted = dovetailTenon(back, back.holdings.front());
         CHECK(slotted.slotOffsets == std::vector<double>{-25.0, 25.0});
         CHECK_THAT(slotted.slotWidth, WithinAbs(8.0, 1e-12));
-        CHECK_THAT(slotted.slotDepth, WithinAbs(3.0, 1e-12));
     }
     SECTION("a slot stays at its pin when one flank moves") {
         // The pin 3 mm towards flank B from the middle as modelled. A 34 mm tenon opens the
         // moving flank 4 mm and the stock sits 2 mm towards it: the slot is 2 mm the other way
         // in the stock.
         w.holdings.front().slotWidth = 6.0;
-        w.holdings.front().slotDepth = 3.0;
         w.holdings.front().slotOffsets = {10.0};
         w.holdings.front().slotAcross = {3.0};
         w.holdings.front().tenonWidth = 0.0;
@@ -537,9 +534,8 @@ TEST_CASE("a dovetail holding's tenon: its angles, width and locating slots",
     SECTION("slots are checked") {
         w.holdings.front().slotOffsets = {0.0};
         REQUIRE(w.validate().size() == 1);
-        CHECK_THAT(w.validate().front(), ContainsSubstring("need a width and a depth"));
+        CHECK_THAT(w.validate().front(), ContainsSubstring("need a width"));
         w.holdings.front().slotWidth = 8.0;
-        w.holdings.front().slotDepth = 3.0;
         CHECK(w.validate().empty());
         w.holdings.front().slotOffsets = {0.0, 20.0, 5.0};
         REQUIRE(w.validate().size() == 1);
@@ -624,7 +620,6 @@ TEST_CASE("a dovetail's tenon stays clear of the fixture's floor",
         CHECK_THAT(j.at("holdings").at(0).at("floor_depth").get<double>(), WithinAbs(floor, 1e-9));
         CHECK(j.at("holdings").at(0).at("floor_clearance") == 1.5);
         h.slotWidth = 6.0;
-        h.slotDepth = 3.0;
         h.slotOffsets = {-20.0, 20.0};
         h.slotAcross = {10.0, -10.0};
         CHECK(w.validate().empty());
@@ -714,7 +709,6 @@ TEST_CASE("stock prepared for a dovetail holding", "[document][workholding][dove
     }
     SECTION("locating slots: a half circle about each pin, open through the nearer side") {
         t.slotWidth = 8.0;
-        t.slotDepth = 3.0;
         t.slotOffsets = {-25.0, 25.0};
         t.slotAcross = {6.0, -6.0};
         const cad::Model blank = dovetailBlank(t, size);
@@ -728,7 +722,7 @@ TEST_CASE("stock prepared for a dovetail holding", "[document][workholding][dove
         };
         CHECK(blank.info().solids == 1);
         CHECK_THAT(blank.info().volume,
-                   WithinAbs((body + tenonArea) * size.y() - 2.0 * taken(6.0, 3.0), 1e-6));
+                   WithinAbs((body + tenonArea) * size.y() - 2.0 * taken(6.0, kDepth), 1e-6));
         int round = 0;
         for (int f = 1; f <= cad::subShapeCount(blank, cad::SubShapeType::Face); ++f) {
             round += cad::subShapeGeometry(blank, cad::SubShapeType::Face, f).kind ==
@@ -738,8 +732,9 @@ TEST_CASE("stock prepared for a dovetail holding", "[document][workholding][dove
         }
         CHECK(round == 2); // one round end each
         // The slot at -25, its pin 6 mm towards +X: open on that side, closed on the other.
-        CHECK_FALSE(cad::containsPoint(blank, Vec3(7.0, -25.0, 2.9)));
-        CHECK(cad::containsPoint(blank, Vec3(7.0, -25.0, 3.1)));
+        // As deep as the tenon: up to the shoulder, and no further.
+        CHECK_FALSE(cad::containsPoint(blank, Vec3(7.0, -25.0, kDepth - 0.1)));
+        CHECK(cad::containsPoint(blank, Vec3(7.0, -25.0, kDepth + 0.1)));
         CHECK_FALSE(cad::containsPoint(blank, Vec3(14.0, -25.0, 0.1)));
         CHECK_FALSE(cad::containsPoint(blank, Vec3(6.0 - 3.9, -25.0, 0.1)));
         CHECK(cad::containsPoint(blank, Vec3(6.0 - 4.1, -25.0, 0.1)));
@@ -751,35 +746,18 @@ TEST_CASE("stock prepared for a dovetail holding", "[document][workholding][dove
         // The one at 25, its pin towards -X, opens there.
         CHECK_FALSE(cad::containsPoint(blank, Vec3(-12.0, 25.0, 0.1)));
         CHECK(cad::containsPoint(blank, Vec3(12.0, 25.0, 0.1)));
-        // Deeper than the tenon, its pin on the middle: out through flank B, the shoulder
-        // above it and the stock's side.
-        t.slotDepth = 7.0;
-        t.slotOffsets = {10.0};
-        t.slotAcross.clear();
-        const double above = (t.slotDepth - kDepth) *
-                             (std::numbers::pi * r * r / 2.0 + t.slotWidth * size.x() / 2.0);
-        const cad::Model deep = dovetailBlank(t, size);
-        CHECK_THAT(deep.info().volume,
-                   WithinAbs((body + tenonArea) * size.y() - taken(0.0, kDepth) - above, 1e-6));
-        CHECK_FALSE(cad::containsPoint(deep, Vec3(29.0, 10.0, 6.9)));
-        CHECK(cad::containsPoint(deep, Vec3(-29.0, 10.0, 6.9)));
     }
     SECTION("what cannot be made is refused, naming the value") {
-        // A negative slot size is refused with no slot to use it too: the file takes none.
+        // A negative slot width is refused with no slot to use it too: the file takes none.
         t.slotWidth = -1.0;
         CHECK_THROWS_WITH(checkDovetailBlank(t, Vec3(60.0, 80.0, 25.0)),
-                          ContainsSubstring("width and depth are 0 or more"));
+                          ContainsSubstring("width is 0 or more"));
         t.slotWidth = 0.0;
-        t.slotDepth = -1.0;
-        CHECK_THROWS_WITH(checkDovetailBlank(t, Vec3(60.0, 80.0, 25.0)),
-                          ContainsSubstring("width and depth are 0 or more"));
-        t.slotDepth = 0.0;
         CHECK_THROWS_WITH(dovetailBlank(t, Vec3(35.0, 80.0, 25.0)),
                           ContainsSubstring("wider than the stock across the dovetail (35.000"));
         CHECK_THROWS_WITH(dovetailBlank(t, Vec3(60.0, 80.0, 5.0)),
                           ContainsSubstring("no taller than the tenon's depth (5.000 mm)"));
         t.slotWidth = 8.0;
-        t.slotDepth = 3.0;
         t.slotOffsets = {37.0};
         CHECK_THROWS_WITH(dovetailBlank(t, size),
                           ContainsSubstring("does not fit in the stock's length"));
@@ -851,10 +829,8 @@ TEST_CASE("stock prepared for a dovetail holding", "[document][workholding][dove
         CHECK_THROWS_WITH(dovetailBlank(t, size), ContainsSubstring("or none"));
         t.slotAcross.clear();
         t.slotOffsets = {0.0};
-        t.slotDepth = 25.0;
-        CHECK_THROWS_WITH(dovetailBlank(t, size), ContainsSubstring("as deep as the stock"));
-        t.slotDepth = 0.0;
-        CHECK_THROWS_WITH(dovetailBlank(t, size), ContainsSubstring("need a width and a depth"));
+        t.slotWidth = 0.0;
+        CHECK_THROWS_WITH(dovetailBlank(t, size), ContainsSubstring("need a width above 0"));
     }
 }
 
@@ -867,7 +843,6 @@ TEST_CASE("a setup's box stock prepared for its dovetail holding",
     {
         StockHolding& h = library.workholding.holdings.front();
         h.slotWidth = 6.0;
-        h.slotDepth = 4.0;
         h.slotOffsets = {-20.0, 20.0};
     }
     Document doc;
@@ -1051,7 +1026,6 @@ TEST_CASE("a dovetail blank as a model: made again, what is picked on it follows
     spec.tenon.angleA = 60.0 * deg;
     spec.tenon.angleB = 60.0 * deg;
     spec.tenon.slotWidth = 6.0;
-    spec.tenon.slotDepth = 3.0;
     spec.tenon.slotOffsets = {-20.0, 20.0};
     spec.tenon.slotAcross = {8.0, 8.0};
     // Another size, tenon, angle and slots: the same faces, every one somewhere else.
@@ -1061,7 +1035,6 @@ TEST_CASE("a dovetail blank as a model: made again, what is picked on it follows
     resized.tenon.depth = 8.0;
     resized.tenon.angleA = 45.0 * deg;
     resized.tenon.slotWidth = 8.0;
-    resized.tenon.slotDepth = 4.0;
     resized.tenon.slotOffsets = {-30.0, 45.0};
     resized.tenon.slotAcross = {5.0, 17.0}; // the second pin now past where the first was
 
@@ -1092,9 +1065,10 @@ TEST_CASE("a dovetail blank as a model: made again, what is picked on it follows
     };
     const cad::Model before = *doc.model(id);
     const int top = faceAt(before, Vec3::UnitZ(), Vec3(0.0, 0.0, 40.0));
-    // The floor of the slot at -20 (cut from below: its solid is above it).
-    const int floor = faceAt(before, -Vec3::UnitZ(), Vec3(0.0, -20.0, 3.0));
-    CHECK(cad::subShapeGeometry(before, T::Face, floor).point.z() == Approx(3.0));
+    // The top of the slot at -20 (cut from below, as deep as the tenon: its solid is above it).
+    const int floor = faceAt(before, -Vec3::UnitZ(), Vec3(8.0, -20.0, 5.0));
+    CHECK(cad::subShapeGeometry(before, T::Face, floor).point.z() == Approx(5.0));
+    CHECK(std::abs(cad::subShapeGeometry(before, T::Face, floor).point.y() + 20.0) < 4.0);
 
     SECTION("every face, edge and corner is found again on the resized blank") {
         const cad::Model after = dovetailBlank(resized.tenon, resized.size);
@@ -1118,7 +1092,7 @@ TEST_CASE("a dovetail blank as a model: made again, what is picked on it follows
             cad::subShapeGeometry(after, T::Face, map->of(T::Face, floor));
         CHECK(near(floorNow.direction, -Vec3::UnitZ()));
         CHECK(floorNow.point.y() == Approx(-30.0));
-        CHECK(floorNow.point.z() == Approx(4.0));
+        CHECK(floorNow.point.z() == Approx(8.0));
         // Every other face keeps its normal (a round end its axis); only the flank whose angle
         // changed turns.
         int turned = 0;
@@ -1136,8 +1110,6 @@ TEST_CASE("a dovetail blank as a model: made again, what is picked on it follows
             }
         }
         CHECK(turned > 0);
-        // The file read back numbers its faces as the blank does: the same map either way.
-        CHECK(map->of(T::Face, top) == top);
     }
     SECTION("no match across another number of slots, or a step that closes up") {
         DovetailBlankSpec other = spec;
@@ -1203,7 +1175,7 @@ TEST_CASE("a dovetail blank as a model: made again, what is picked on it follows
         CHECK(sketch.faceIndex == op().geometry[0].index);
         CHECK(sketch.faceSignature == op().geometry[0].signature);
         CHECK(op().geometry[1].signature.centroid.y() == Approx(-30.0));
-        CHECK(op().geometry[1].signature.centroid.z() == Approx(4.0));
+        CHECK(op().geometry[1].signature.centroid.z() == Approx(8.0));
         // The edge is still one of the floor's.
         const std::vector<int> around = cad::faceEdges(now, op().geometry[1].index);
         CHECK(std::find(around.begin(), around.end(), op().geometry[2].index) != around.end());
@@ -1290,7 +1262,6 @@ TEST_CASE("a dovetail blank as a model: made again, what is picked on it follows
         plain.tenon.slotOffsets.clear();
         plain.tenon.slotAcross.clear();
         plain.tenon.slotWidth = 0.0;
-        plain.tenon.slotDepth = 0.0;
         (void)::ocam::test::edit(doc).setDovetailBlank(id, plain);
         const Json bare = toJson(doc.project()).at("models").at(0).at("dovetail_blank");
         CHECK_FALSE(bare.contains("slot_offsets"));
@@ -1298,7 +1269,6 @@ TEST_CASE("a dovetail blank as a model: made again, what is picked on it follows
         CHECK(projectFromJson(toJson(doc.project())).models.front().blank == plain);
         // The slots' size without slots is kept: it is there when a slot is added again.
         plain.tenon.slotWidth = 6.0;
-        plain.tenon.slotDepth = 3.0;
         (void)::ocam::test::edit(doc).setDovetailBlank(id, plain);
         CHECK(projectFromJson(toJson(doc.project())).models.front().blank == plain);
     }
@@ -1308,9 +1278,9 @@ TEST_CASE("the dovetail blank's commands", "[document][workholding][dovetail][co
     namespace cmd = ocam::document::commands;
     using namespace fixtures::dovetail;
     Document doc;
-    const Json values{{"size", {60.0, 100.0, 40.0}},  {"tenon_width", 30.0}, {"tenon_depth", 5.0},
-                      {"angle_a_deg", 60.0},          {"slot_width", 6.0},   {"slot_depth", 3.0},
-                      {"slot_offsets", {-20.0, 20.0}}};
+    const Json values{{"size", {60.0, 100.0, 40.0}}, {"tenon_width", 30.0},
+                      {"tenon_depth", 5.0},          {"angle_a_deg", 60.0},
+                      {"slot_width", 6.0},           {"slot_offsets", {-20.0, 20.0}}};
     const Json added = cmd::run(doc, "model.add_dovetail_blank", values);
     CHECK(added.at("name") == "Dovetail blank");
     CHECK(added.at("dovetail_blank").at("angle_b_deg").get<double>() == Approx(60.0)); // as A
@@ -1326,6 +1296,13 @@ TEST_CASE("the dovetail blank's commands", "[document][workholding][dovetail][co
         CHECK(r.at("dovetail_blank").at("tenon_width").get<double>() == Approx(30.0));
         CHECK(r.at("dovetail_blank").at("slot_offsets").size() == 2);
         CHECK(doc.undoLabel() == "Resize Dovetail blank");
+    }
+    SECTION("a flank a hair over 90 degrees is kept as 90, which the file takes") {
+        const Json r = cmd::run(doc, "model.set_dovetail_blank",
+                                Json{{"model", added.at("id")}, {"angle_a_deg", 90.0 + 1e-8}});
+        CHECK(r.at("dovetail_blank").at("angle_a_deg").get<double>() <= 90.0);
+        REQUIRE(doc.project().models.front().blank);
+        CHECK(doc.project().models.front().blank->tenon.angleA <= std::numbers::pi / 2.0);
     }
     SECTION("refused: values missing, values that make no blank") {
         Json missing = values;
@@ -1918,11 +1895,9 @@ TEST_CASE("the setup wizard's dovetail and seat", "[document][workholding][wizar
         REQUIRE(h.slotAcross.size() == 1);
         CHECK_THAT(h.slotAcross[0], WithinAbs(8.0, 1e-6)); // opens to flank B's side
         CHECK_THAT(h.slotWidth, WithinAbs(6.0, 1e-9));
-        // The tenon reaches the floor less the clearance; the slot covers the pin and the
-        // clearance above it.
+        // The tenon reaches the floor less the clearance; the slot is as deep as it.
         const double tenon = (kSeat - kBaseTop) - 0.5;
         CHECK_THAT(h.tenonDepth(), WithinAbs(tenon, 1e-6));
-        CHECK_THAT(h.slotDepth, WithinAbs(tenon - 2.0 + 0.5, 1e-6));
         const DovetailTenon t = dovetailTenon(w, h);
         CHECK_NOTHROW(checkDovetailBlank(t, Vec3(60.0, 80.0, 25.0)));
         // A typed size the pin does not fit is refused: the holding keeps no pin to tell by.
@@ -1930,13 +1905,8 @@ TEST_CASE("the setup wizard's dovetail and seat", "[document][workholding][wizar
         CHECK_THROWS_WITH(buildWorkholding(a, in.package.workholding.parts, in.modelFn()),
                           ContainsSubstring("slot width 5.000 mm is less than the locating "
                                             "pin's diameter of 6.000 mm"));
-        a.slotWidth = 0.0;
-        a.slotDepth = tenon - 2.0 - 0.1;
-        CHECK_THROWS_WITH(buildWorkholding(a, in.package.workholding.parts, in.modelFn()),
-                          ContainsSubstring("does not reach over the locating pin"));
-        // Typed sizes are used; a second pin on the other side, thicker and taller.
+        // A typed width is used; a second pin on the other side, thicker and taller.
         a.slotWidth = 9.0;
-        a.slotDepth = 5.0;
         const Vec3 other = middle - 20.0 * along - 9.0 * across;
         const std::size_t second = addPin(Vec3(other.x(), other.y(), kBaseTop), 4.0, 5.0);
         a.pins.push_back(in.face(second, round));
@@ -1946,7 +1916,6 @@ TEST_CASE("the setup wizard's dovetail and seat", "[document][workholding][wizar
         CHECK(h2.slotOffsets.size() == 2);
         CHECK_THAT(h2.slotAcross[1], WithinAbs(-9.0, 1e-6));
         CHECK_THAT(h2.slotWidth, WithinAbs(9.0, 1e-9));
-        CHECK_THAT(h2.slotDepth, WithinAbs(5.0, 1e-9));
         const DovetailPins read = dovetailPins(two, h2, a.pins, in.modelFn());
         CHECK_THAT(read.diameter, WithinAbs(8.0, 1e-9));
         CHECK_THAT(read.top, WithinAbs(1.0, 1e-6));
@@ -3314,22 +3283,21 @@ TEST_CASE("a chuck on a 4th axis turns with A, and wrapped toolpaths keep clear 
     REQUIRE(standing);
     CHECK(standing->warnings.empty());
 }
-TEST_CASE("a blank whose slot crosses the tenon's depth keeps what is still the same",
+TEST_CASE("a blank with a slot fewer keeps what is still the same",
           "[document][workholding][dovetail]") {
     using T = cad::SubShapeType;
     using Kind = cad::SubShapeGeometry::Kind;
     DovetailTenon t;
     t.width = 30.0;
-    t.depth = 8.0;
+    t.depth = 5.0;
     t.angleA = t.angleB = degToRad(60.0);
     t.slotWidth = 8.0;
-    t.slotDepth = 7.0;
-    t.slotOffsets = {10.0};
-    t.slotAcross = {8.0};
+    t.slotOffsets = {10.0, -20.0};
+    t.slotAcross = {8.0, 8.0};
     const Vec3 size(60.0, 80.0, 25.0);
     const cad::Model before = dovetailBlank(t, size);
-    // A shallower tenon: the slot now reaches above the shoulder, into the stock's side.
-    t.depth = 5.0;
+    t.slotOffsets = {10.0};
+    t.slotAcross = {8.0};
     const cad::Model after = dovetailBlank(t, size);
     REQUIRE(cad::subShapeCount(before, T::Face) != cad::subShapeCount(after, T::Face));
     CHECK_FALSE(resizedSubShapes(before, after));
@@ -3345,21 +3313,16 @@ TEST_CASE("a blank whose slot crosses the tenon's depth keeps what is still the 
             CHECK((i == 0 || seen.insert(i).second));
         }
     }
-    // Each face found is the same kind and faces the same way; the top, the bottom, the slot's
-    // floor and its round end are found, and the shoulder the slot now cuts in two is not.
+    // Each face found is the same kind and faces the same way. The top, the flank the slots do
+    // not open through and the round end of the slot that stays are found; of the two round
+    // ends only that one.
     int found = 0;
+    int rounds = 0;
     bool top = false;
-    bool bottom = false;
-    bool floor = false;
-    bool round = false;
+    bool flankA = false;
     for (int i = 1; i <= cad::subShapeCount(before, T::Face); ++i) {
         const cad::SubShapeGeometry from = cad::subShapeGeometry(before, T::Face, i);
         const int to = map.of(T::Face, i);
-        const bool shoulder = from.kind == Kind::Plane && near(from.direction, -Vec3::UnitZ()) &&
-                              std::abs(from.point.z() - 8.0) < 1e-6;
-        if (shoulder) {
-            CHECK(to == 0); // one of them is in two pieces now: neither is told apart
-        }
         if (to == 0) {
             continue;
         }
@@ -3368,21 +3331,19 @@ TEST_CASE("a blank whose slot crosses the tenon's depth keeps what is still the 
         CHECK(from.kind == now.kind);
         if (from.kind == Kind::Plane) {
             CHECK(near(from.direction, now.direction));
+            // The same plane (the blank did not move), not another that faces the same way.
+            CHECK(from.point.dot(from.direction) == Approx(now.point.dot(now.direction)));
             top = top || (near(from.direction, Vec3::UnitZ()) && now.point.z() == Approx(25.0));
-            bottom = bottom || (near(from.direction, -Vec3::UnitZ()) &&
-                                std::abs(from.point.z()) < 1e-6 && std::abs(now.point.z()) < 1e-6);
-            floor = floor || (near(from.direction, -Vec3::UnitZ()) &&
-                              from.point.z() == Approx(7.0) && now.point.z() == Approx(7.0));
+            flankA = flankA || (from.direction.x() < -0.1 && std::abs(from.direction.z()) > 0.1);
         } else {
-            round = round || now.kind == Kind::Cylinder;
+            ++rounds;
+            CHECK(from.point.y() == Approx(10.0)); // the slot that stays
         }
     }
     CHECK(top);
-    CHECK(bottom);
-    CHECK(floor);
-    CHECK(round);
-    CHECK(found >= 8);
-    // An edge found lies between the faces its faces went to; some edges and corners are found.
+    CHECK(flankA);
+    CHECK(rounds == 1);
+    CHECK(found >= 6);
     CHECK(std::count_if(map.edges.begin(), map.edges.end(), [](int i) { return i > 0; }) > 0);
     CHECK(std::count_if(map.vertices.begin(), map.vertices.end(), [](int i) { return i > 0; }) > 0);
     // The same solid: every face and corner is found where it is.
@@ -3397,4 +3358,15 @@ TEST_CASE("a blank whose slot crosses the tenon's depth keeps what is still the 
     for (int i = 1; i <= cad::subShapeCount(before, T::Vertex); ++i) {
         CHECK(self.of(T::Vertex, i) == i);
     }
+}
+
+TEST_CASE("a slot depth in a file from before slots were the tenon's depth is read past",
+          "[document][workholding][dovetail][io]") {
+    WorkholdingTemplate w = fixture("dovetail.ocamhold").workholding;
+    w.holdings.front().slotWidth = 8.0;
+    w.holdings.front().slotOffsets = {10.0};
+    Json doc = toJson(w);
+    CHECK_FALSE(doc.at("holdings").at(0).contains("slot_depth"));
+    doc.at("holdings").at(0)["slot_depth"] = 3.0;
+    CHECK(workholdingFromJson(doc, "test") == w);
 }

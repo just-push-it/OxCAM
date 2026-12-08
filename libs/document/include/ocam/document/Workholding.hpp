@@ -166,8 +166,8 @@ DovetailTenon dovetailTenon(const WorkholdingTemplate& workholding, const StockH
 
 /// Stock prepared for a dovetail holding (DL-0113): a box `size` (across the dovetail, along it,
 /// and its height, the tenon included) with the tenon and its locating slots machined on its
-/// bottom, as an exact solid. A slot is `slotWidth` wide and `slotDepth` deep from below: a half
-/// circle about its pin, and from it straight out through the nearer side of the stock. Its
+/// bottom, as an exact solid. A slot is `slotWidth` wide and as deep as the tenon, from below: a
+/// half circle about its pin, and from it straight out through the nearer side of the stock. Its
 /// coordinates are the holding's: X from flank A to flank B, Y along the dovetail, Z up, the origin
 /// at the middle of the tenon's bottom (where the stock's bottom middle is: the point the holding
 /// places). The tenon is centred across the stock. Throws Error(InvalidArgument), naming the value,
@@ -398,8 +398,6 @@ struct WorkholdingAnswers {
     /// tenon gets a slot per pin (dovetailPins, setDovetailSlots).
     std::vector<WorkholdingPick> pins;
     double slotWidth = 0.0; ///< Dovetail: the slots' width typed; 0 = the thickest pin's diameter.
-    /// Dovetail: the slots' depth typed; 0 = up to the highest pin's top and the floor clearance.
-    double slotDepth = 0.0;
     std::array<int, 3> anchor{1, 1, 0}; ///< Seat: the stock's point on it (StockHolding::anchor).
 };
 
@@ -425,11 +423,10 @@ struct DovetailPins {
 DovetailPins dovetailPins(const WorkholdingTemplate& workholding, const StockHolding& holding,
                           const std::vector<WorkholdingPick>& picks, const PartModelFn& modelOf);
 
-/// Gives a dovetail holding a slot per pin: their positions, the width `width` (0 = the thickest
-/// pin's diameter) and the depth `depth` (0 = from the tenon's bottom up to the highest pin's
-/// top, and the holding's floor clearance above it). The holding's tenon depth and floor
-/// clearance are read as they are: set them first.
-void setDovetailSlots(StockHolding& holding, const DovetailPins& pins, double width, double depth);
+/// Gives a dovetail holding a slot per pin: their positions and the width `width` (0 = the
+/// thickest pin's diameter). A slot is as deep as the tenon. Throws Error(InvalidArgument) for a
+/// typed width less than the thickest pin, and for a pin that stands above the seat.
+void setDovetailSlots(StockHolding& holding, const DovetailPins& pins, double width);
 
 /// How far below the seat a dovetail holding's flanks end: the fixture's floor between them, as
 /// StockHolding::floorDepth keeps it (DL-0113). Each flank datum's face is measured along the

@@ -221,8 +221,8 @@ beside the name, the others side by side below:
   and floor clearance, a 0 shown as what it stands for ("As modelled", "To the floor").
 - **Locating pins** (a dovetail): a row per pin (along, across, which side its slot opens to),
   **Pick pins** (each click on a pin's round side adds its slot, and makes the slots as wide
-  and as deep as that pin needs where they are less: `dovetailPins`, `setDovetailSlots`,
-  DL-0113), a pin added by position, and the slot's width and depth. A row without a position
+  as that pin needs where they are narrower: `dovetailPins`, `setDovetailSlots`,
+  DL-0113), a pin added by position, and the slots' width (a slot is as deep as the tenon). A row without a position
   along, and a size in the holdings table that is not a number, are issues: nothing is saved
   with them.
 - **On the machine**: the model axis pointing up, and the datum it stands on.

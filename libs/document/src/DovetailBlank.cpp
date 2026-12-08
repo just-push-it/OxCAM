@@ -67,18 +67,13 @@ void checkDovetailBlank(const DovetailTenon& t, const Vec3& size) {
     if (!t.slotAcross.empty() && t.slotAcross.size() != t.slotOffsets.size()) {
         throw userError("each locating slot needs its position across the dovetail, or none");
     }
-    // Also with no slot to use them: the project's file takes no negative size.
-    if (t.slotWidth < 0.0 || t.slotDepth < 0.0) {
-        throw userError("the locating slots' width and depth are 0 or more");
+    // Also with no slot to use it: the project's file takes no negative size.
+    if (t.slotWidth < 0.0) {
+        throw userError("the locating slots' width is 0 or more");
     }
     if (!t.slotOffsets.empty()) {
-        if (t.slotWidth <= 0.0 || t.slotDepth <= 0.0) {
-            throw userError("the locating slots need a width and a depth above 0");
-        }
-        if (t.slotDepth >= size.z() - kTol) {
-            throw userError(fmt::format("the locating slots are {:.3f} mm deep, as deep as the "
-                                        "stock is tall ({:.3f} mm)",
-                                        t.slotDepth, size.z()));
+        if (t.slotWidth <= 0.0) {
+            throw userError("the locating slots need a width above 0");
         }
         for (std::size_t i = 0; i < t.slotOffsets.size(); ++i) {
             const double at = t.slotOffsets[i];
@@ -97,9 +92,9 @@ void checkDovetailBlank(const DovetailTenon& t, const Vec3& size) {
                     "not fit in the stock's width across the dovetail ({:.3f} mm)",
                     across, t.slotWidth, size.x()));
             }
-            // Its round end stays inside the tenon where it cuts it: narrowest at the slot's
-            // top (or the shoulder), on the side the slot does not open to.
-            const double top = std::min(t.slotDepth, t.depth);
+            // Its round end stays inside the tenon where it cuts it: narrowest at the
+            // shoulder (the slot's top), on the side the slot does not open to.
+            const double top = t.depth;
             const bool towardsB = across >= 0.0;
             const double farSide =
                 t.width / 2.0 + flankRun(t, towardsB ? t.angleA : t.angleB) * (1.0 - top / t.depth);
@@ -151,14 +146,15 @@ cad::Model dovetailBlank(const DovetailTenon& t, const Vec3& size) {
     cad::Model blank = cad::prismSolid(section, Vec3(0.0, size.y(), 0.0));
     for (std::size_t i = 0; i < t.slotOffsets.size(); ++i) {
         // From a half circle about the pin out through the nearer side (flank B's from the
-        // middle), past the stock's side and from below its bottom, so no sliver is left.
+        // middle), past the stock's side and from below its bottom, so no sliver is left; up
+        // to the shoulder: a slot is as deep as the tenon.
         const double over = 1.0;
         const double across = t.slotAcrossAt(i);
         const double toward = across >= 0.0 ? 1.0 : -1.0;
         blank = cad::subtracted(blank, cad::slotSolid(Vec3(across, t.slotOffsets[i], -over),
                                                       Vec3(toward, 0.0, 0.0), t.slotWidth,
                                                       half - toward * across + over,
-                                                      Vec3(0.0, 0.0, t.slotDepth + over)));
+                                                      Vec3(0.0, 0.0, t.depth + over)));
     }
     return blank;
 }

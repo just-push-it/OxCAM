@@ -32,6 +32,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <vector>
@@ -1131,7 +1132,6 @@ Json modelResult(const Document& doc, const Uuid& id) {
                    {"angle_b_deg", radToDeg(t.angleB)}};
         if (!t.slotOffsets.empty()) {
             blank["slot_width"] = t.slotWidth;
-            blank["slot_depth"] = t.slotDepth;
             blank["slot_offsets"] = t.slotOffsets;
             std::vector<double> across;
             for (std::size_t i = 0; i < t.slotOffsets.size(); ++i) {
@@ -1161,7 +1161,6 @@ void readBlankArgs(DovetailBlankSpec& spec, const Json& args) {
         t.angleB = degToRad(args.at("angle_b_deg").get<double>());
     }
     t.slotWidth = args.value("slot_width", t.slotWidth);
-    t.slotDepth = args.value("slot_depth", t.slotDepth);
     if (args.contains("slot_offsets")) {
         t.slotOffsets = args.at("slot_offsets").get<std::vector<double>>();
         if (!args.contains("slot_across")) {
@@ -1171,6 +1170,14 @@ void readBlankArgs(DovetailBlankSpec& spec, const Json& args) {
     }
     if (args.contains("slot_across")) {
         t.slotAcross = args.at("slot_across").get<std::vector<double>>();
+    }
+    // A flank the blank takes as straight (within its tolerance over 90 degrees) is kept as 90:
+    // the project's file takes no more.
+    const double straight = std::numbers::pi / 2.0;
+    for (double* angle : {&t.angleA, &t.angleB}) {
+        if (*angle > straight && *angle <= straight + 1e-9) {
+            *angle = straight;
+        }
     }
 }
 

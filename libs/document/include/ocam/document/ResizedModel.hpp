@@ -38,12 +38,13 @@ struct SubShapeMap {
 std::optional<SubShapeMap> resizedSubShapes(const cad::Model& before, const cad::Model& after);
 
 /// What can still be told apart when the solids do not have the same faces (resizedSubShapes
-/// finds no match): a slot that now reaches above the tenon, a slot more. The index is 0 for
+/// finds no match): a slot more or fewer. The index is 0 for
 /// what is not found. A face is the face of the same kind and direction (a plane's outward
 /// normal; a cylinder's axis and radius) whose middle is nearest, when each is the other's
-/// nearest and the solids have as many faces in that face's plane (a face cut in two, or two
-/// grown into one, is not found). An edge is the one edge between the same two faces, a corner
-/// the one corner on the same faces, when all of those are found.
+/// nearest, both are a plane their solid ends at or neither is (the bottom is not a slot's floor)
+/// and the solids have as many faces in that plane (a face cut in two, or two
+/// grown into one, is not found, nor the others in its plane). An edge is the one edge between the
+/// same two faces, a corner the one corner on the same faces, when all of those are found.
 SubShapeMap sharedSubShapes(const cad::Model& before, const cad::Model& after);
 
 } // namespace ocam::document

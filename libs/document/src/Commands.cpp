@@ -178,8 +178,6 @@ void addEdits(std::vector<Entry>& r) {
             "The same for the flank at +X (model.add_dovetail_blank: as angle_a_deg when not "
             "given)."),
         arg("slot_width", ArgType::Number, false, "The locating slots' width along the dovetail."),
-        arg("slot_depth", ArgType::Number, false,
-            "The locating slots' depth, up from the tenon's bottom."),
         arg("slot_offsets", ArgType::NumberList, false,
             "Each locating pin's centre from the stock's middle along the dovetail; [] for no "
             "slots. A slot is a half circle of slot_width about its pin, running straight out "

@@ -1538,18 +1538,19 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
     addHeading(form, tr("Locating slots"));
     length(tr("Width"), "blankSlotWidth", spec.tenon.slotWidth,
            tr("The locating slots' width along the dovetail: the pin's diameter and its "
-              "clearance"),
+              "clearance. A slot is as deep as the tenon"),
            [set](double v) { set("slot_width", v); });
-    length(tr("Depth"), "blankSlotDepth", spec.tenon.slotDepth,
-           tr("The locating slots' depth, up from the tenon's bottom"),
-           [set](double v) { set("slot_depth", v); });
     // The slots' positions, in the display unit: "along" or "along:across".
     const double perUnit = unit_ == LengthUnit::Inch ? 25.4 : 1.0;
-    // Shown to the digits the length fields beside show; an entry left as shown keeps its
-    // exact value (see below), so the rounding never reaches the blank.
+    // Shown to the digits the length fields beside show, where that reads back as the value;
+    // else in full, so a pin a hair off the middle does not show as on it (the side its slot
+    // opens to is that sign). An entry left as shown keeps its exact value (see below).
     const int digits = lengthDecimals(unit_) + 1;
     const auto shown = [perUnit, digits](double mm) {
         QString text = QString::number(mm / perUnit, 'f', digits);
+        if (std::abs(text.toDouble() - mm / perUnit) > 1e-9) {
+            return QString::number(mm / perUnit, 'g', QLocale::FloatingPointShortest);
+        }
         while (text.contains(QLatin1Char('.')) &&
                (text.endsWith(QLatin1Char('0')) || text.endsWith(QLatin1Char('.')))) {
             const bool point = text.endsWith(QLatin1Char('.'));
@@ -1589,12 +1590,27 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
             }
             const QStringList entries =
                 typed.isEmpty() ? QStringList() : typed.split(QLatin1Char(','));
+            // An entry that says what a slot was shown as is that slot, wherever it is in the
+            // list now (one before it may have been deleted): the one at its place first.
+            std::vector<bool> taken(static_cast<std::size_t>(at.size()), false);
+            const auto shownAs = [&](qsizetype i, const QString& text) -> qsizetype {
+                if (i < at.size() && !taken[static_cast<std::size_t>(i)] && at[i] == text) {
+                    return i;
+                }
+                for (qsizetype k = 0; k < at.size(); ++k) {
+                    if (!taken[static_cast<std::size_t>(k)] && at[k] == text) {
+                        return k;
+                    }
+                }
+                return -1;
+            };
             for (qsizetype i = 0; i < entries.size(); ++i) {
                 const QString& text = entries[i];
-                if (i < at.size() && text.trimmed() == at[i]) {
+                if (const qsizetype k = shownAs(i, text.trimmed()); k >= 0) {
                     // Not retyped: the slot's own position, not the rounded one shown.
-                    offsets.push_back(exact[static_cast<std::size_t>(i)].first);
-                    acrosses.push_back(exact[static_cast<std::size_t>(i)].second);
+                    taken[static_cast<std::size_t>(k)] = true;
+                    offsets.push_back(exact[static_cast<std::size_t>(k)].first);
+                    acrosses.push_back(exact[static_cast<std::size_t>(k)].second);
                     continue;
                 }
                 const QStringList pair = text.split(QLatin1Char(':'));

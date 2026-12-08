@@ -229,7 +229,6 @@ private:
     QDoubleSpinBox* tenonDepth_ = nullptr;
     QDoubleSpinBox* floorClearance_ = nullptr;
     QDoubleSpinBox* slotWidth_ = nullptr;
-    QDoubleSpinBox* slotDepth_ = nullptr;
     QTableWidget* pins_ = nullptr;
     QPushButton* pickPins_ = nullptr;
     QLabel* openingLabel_ = nullptr;

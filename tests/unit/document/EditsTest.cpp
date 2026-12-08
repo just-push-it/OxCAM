@@ -602,6 +602,29 @@ TEST_CASE("a sized, prepared box stock changed to stock from a model",
     CHECK(doc.project().findSetup(setupId)->stock.kind == StockKind::FromSetup);
 }
 
+TEST_CASE("a change elsewhere leaves a stock that holds more than its kind writes",
+          "[document][commands][edits]") {
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
+    REQUIRE_FALSE(doc.project().setups.empty());
+    const Uuid setupId = doc.project().setups.front().id;
+    // A stock from an earlier setup that still has a box's size: not what the file keeps for it.
+    ::ocam::test::edit(doc).modify("left over", [&](Project& p) {
+        Stock& stock = p.findSetup(setupId)->stock;
+        stock.kind = StockKind::FromSetup;
+        stock.boxSize = Vec3(50, 60, 70);
+    });
+    const Stock was = doc.project().findSetup(setupId)->stock;
+    REQUIRE_FALSE(setupFromJson(setupToJson(*doc.project().findSetup(setupId))).stock == was);
+    // A change that leaves the setup alone: its stock is not compared as the file would keep it.
+    CHECK_NOTHROW(cmd::applyChange(doc, "Rename", [&](Project& p) { p.name = "Other name"; }));
+    CHECK(doc.project().name == "Other name");
+    CHECK(doc.project().findSetup(setupId)->stock == was);
+    // One that sets the setup: the commands take it as the file has it, the stock too.
+    CHECK_NOTHROW(cmd::applyChange(
+        doc, "Rename", [&](Project& p) { p.findSetup(setupId)->name = "Other setup"; }));
+    CHECK(doc.project().findSetup(setupId)->name == "Other setup");
+}
+
 TEST_CASE("integer arguments fit an int, and a batch's args are objects",
           "[document][commands][edits]") {
     Built f;

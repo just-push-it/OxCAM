@@ -29,8 +29,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
-- A generated dovetail blank whose change gives it other faces (a slot that now reaches above
-  the tenon, a slot more) keeps what is picked on the faces, edges and corners that are still
+- A generated dovetail blank whose change gives it other faces (a slot more or fewer, a slot
+  opening to the other side) keeps what is picked on the faces, edges and corners that are still
   there; only picks on what was cut in two or removed are reported. The report no longer
   crashes the program
 - Changing a sized box stock to **From model** or **From earlier setup** no longer fails with
@@ -75,15 +75,17 @@ the GitHub release takes its notes from it, so every release needs its section b
   under its button, and the machine's name is no longer repeated under its list
 - A dovetail fixture's stock holding says more of what the stock must be prepared to: the
   workholding editor's holdings table shows the dovetail's angles read from the flanks, and
-  takes the **Slot width**, **Slot depth** and **Slot positions** of the slots in the tenon that
+  takes the **Slot width** and **Slot positions** of the slots in the tenon that
   the fixture's round locating pins sit in. A position is where the pin is from the middle of
   the dovetail, along it and across it (`20:12`): the slot is round about the pin and runs out
   through the nearer side of the stock, so an end mill cuts it in from that side and it does not
-  cross the stock (DL-0113)
+  cross the stock. A slot is as deep as the tenon (DL-0113)
 - A dovetail fixture's tenon depth is no longer typed by default: it is the depth of the floor
   between the flanks, read from where the flanks end, less a **Floor clearance** (0.5 mm), so
   the stock sits on the seat by its shoulders and stays off the floor. A typed depth is still
-  used; stock is not prepared with one that reaches into the clearance. The new-workholding wizard no longer
+  used; stock is not prepared with one that reaches into the clearance. The floor is taken
+  where the flank faces end: on a fixture whose flank faces run on below the real floor, check
+  the depth shown and type one. The new-workholding wizard no longer
   asks for a dovetail's moving part: it takes the two flanks and the seat as modelled (DL-0113)
 - The workholding editor shows the settings of the fixture's **kind** (standard vise,
   self-centring vise, dovetail fixture, plate, chuck, collet chuck) instead of one table for
@@ -111,8 +113,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   adds it where the stock is. It is the part of the job that cuts the tenon and the locating
   slots. The model's page has its width, length and height, the tenon's width and depth, the
   flank angles and the slots (along and across); changing one makes the model again, and faces,
-  edges and points picked on it stay picked, so the operations only need generating again.
-  Changing the number of slots gives it other faces: what is picked on those is reported. An operation with a
+  edges and points picked on it stay picked while it keeps the same faces, so the operations
+  only need generating again. Another number of slots, or a slot opening to the other side,
+  gives it other faces: what is picked on those that are still there is kept, and the rest is
+  reported, to be picked again. An operation with a
   dovetail cutter on such a model warns when the cutter's angle is neither flank's. For agents:
   `model.add_dovetail_blank` and `model.set_dovetail_blank` (DL-0113)
 - The Properties panel is easier to read: a larger page title, sections under a thin rule that

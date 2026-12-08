@@ -68,8 +68,9 @@ struct DovetailTenon {
     /// its pin out through the tenon's nearer side (flank B's for a pin on the middle), so an end
     /// mill runs in from that side and out again.
     std::vector<double> slotAcross;
-    double slotWidth = 0.0; ///< Along the dovetail, the half circle's diameter [mm].
-    double slotDepth = 0.0; ///< Up from the tenon's bottom [mm].
+    /// Along the dovetail, the half circle's diameter [mm]. A slot is as deep as the tenon: from
+    /// its bottom up to the shoulder.
+    double slotWidth = 0.0;
 
     /// Slot `i`'s pin centre across the dovetail.
     double slotAcrossAt(std::size_t i) const noexcept {
@@ -388,8 +389,8 @@ struct StockHolding {
     /// towards flank B [mm]; as long as `slotOffsets`, or empty = all on the middle
     /// (DovetailTenon::slotAcross).
     std::vector<double> slotAcross;
-    double slotWidth = 0.0; ///< Dovetail: a slot's width along the dovetail [mm].
-    double slotDepth = 0.0; ///< Dovetail: a slot's depth, up from the tenon's bottom [mm].
+    /// Dovetail: a slot's width along the dovetail [mm]. A slot is as deep as the tenon.
+    double slotWidth = 0.0;
     /// Dovetail: the tenon's height below the shoulder: `depth` when typed, else the floor's
     /// depth less the clearance (0 when neither is known).
     double tenonDepth() const noexcept {

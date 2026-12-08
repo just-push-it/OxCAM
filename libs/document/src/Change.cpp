@@ -365,8 +365,13 @@ void applyChange(Document& doc, const std::string& label,
             // A stock as its kind keeps it: stock from a model or from an earlier setup has no
             // box size, sides or offsets of its own, so a box changed to one of them leaves
             // those behind (the file would not bring them back either).
+            // Only in a setup the commands set (setup.set takes the setup as the file has it):
+            // one they leave alone keeps what it has.
             for (Setup& s : expected.setups) {
-                s.stock = setupFromJson(setupToJson(s)).stock;
+                const Setup* was = before.findSetup(s.id);
+                if (!was || setupFields(*was) != setupFields(s)) {
+                    s.stock = setupFromJson(setupToJson(s)).stock;
+                }
             }
             for (Setup& s : expected.setups) {
                 if (s.originFrom) {

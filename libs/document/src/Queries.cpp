@@ -846,7 +846,6 @@ Json setupGet(const Document& doc, const Json& args) {
                                {"angle_b_deg", num(radToDeg(blank->tenon.angleB))}};
                     if (!blank->tenon.slotOffsets.empty()) {
                         tenon["slot_width"] = num(blank->tenon.slotWidth);
-                        tenon["slot_depth"] = num(blank->tenon.slotDepth);
                         tenon["slot_offsets"] = blank->tenon.slotOffsets;
                         std::vector<double> across;
                         for (std::size_t i = 0; i < blank->tenon.slotOffsets.size(); ++i) {

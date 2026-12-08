@@ -143,7 +143,6 @@ private:
     QDoubleSpinBox* tenonDepth_ = nullptr;
     QDoubleSpinBox* floorClearance_ = nullptr;
     QDoubleSpinBox* slotWidth_ = nullptr;
-    QDoubleSpinBox* slotDepth_ = nullptr;
     QLabel* asRead_ = nullptr; ///< A dovetail's tenon and slots as they come out.
     QPushButton* clear_ = nullptr;
     QComboBox* anchor_ = nullptr;

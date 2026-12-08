@@ -237,6 +237,18 @@ bool alike(const cad::SubShapeGeometry& a, const cad::SubShapeGeometry& b) {
     }
 }
 
+/// Whether the plane face `g` is the outermost of the faces that face its way: one the solid
+/// ends at (its bottom, an end), not one inside it (a slot's floor, a shoulder).
+bool outermost(const Surfaces& s, const cad::SubShapeGeometry& g) {
+    const double own = g.point.dot(g.direction);
+    for (const cad::SubShapeGeometry& o : s.faces) {
+        if (alike(g, o) && o.point.dot(g.direction) > own + kTol) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// How many faces lie in the plane of the plane face `g` (itself included).
 int inPlane(const Surfaces& s, const cad::SubShapeGeometry& g) {
     int n = 0;
@@ -315,8 +327,11 @@ SubShapeMap sharedSubShapes(const cad::Model& before, const cad::Model& after) {
         if (to > 0) {
             const cad::SubShapeGeometry& h = b.faces[static_cast<std::size_t>(to) - 1];
             const bool mutual = nearest(h, a) == static_cast<int>(i) + 1;
+            // A plane the solid ends at is one it ends at still (the bottom is not a slot's
+            // floor, however near their middles), with as many faces in it.
             const bool whole =
-                g.kind != cad::SubShapeGeometry::Kind::Plane || inPlane(a, g) == inPlane(b, h);
+                g.kind != cad::SubShapeGeometry::Kind::Plane ||
+                (outermost(a, g) == outermost(b, h) && inPlane(a, g) == inPlane(b, h));
             if (!mutual || !whole) {
                 to = 0;
             }

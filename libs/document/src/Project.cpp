@@ -671,10 +671,10 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
                 issues.push_back(label + ": each locating slot needs its position across the "
                                          "dovetail, or none");
             }
-            if (h.slotWidth < 0.0 || h.slotDepth < 0.0) {
-                issues.push_back(label + ": the slot's width and depth must not be negative");
-            } else if (!h.slotOffsets.empty() && (h.slotWidth <= 0.0 || h.slotDepth <= 0.0)) {
-                issues.push_back(label + ": its locating slots need a width and a depth");
+            if (h.slotWidth < 0.0) {
+                issues.push_back(label + ": the slot's width must not be negative");
+            } else if (!h.slotOffsets.empty() && h.slotWidth <= 0.0) {
+                issues.push_back(label + ": its locating slots need a width");
             } else if (h.slotAcross.empty() || h.slotAcross.size() == h.slotOffsets.size()) {
                 if (overlappingDovetailSlots(h.slotWidth, h.slotOffsets, h.slotAcross)) {
                     issues.push_back(label + ": two locating slots overlap");

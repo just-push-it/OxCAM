@@ -1288,7 +1288,6 @@ int main(int argc, char** argv) {
                 document::loadWorkholdingFile(out / "dovetail.ocamhold");
             document::StockHolding& h = pinned.workholding.holdings.front();
             h.slotWidth = 6.0;
-            h.slotDepth = 4.0;
             h.slotOffsets = {-20.0, 20.0};
             h.slotAcross = {12.0, 12.0}; // near flank B: the slots open there
             document::Document onDovetail;

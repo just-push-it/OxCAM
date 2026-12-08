@@ -3572,8 +3572,7 @@ int workholdingEditorTest(QApplication& app, const QString& step, const QString&
             check(std::abs(std::abs(h.slotOffsets[0]) - 25.0) < 1e-6 &&
                       std::abs(h.slotAcross[0] - 10.0) < 1e-6,
                   "the slot is where the pin is");
-            check(std::abs(h.slotWidth - 6.0) < 1e-9 && std::abs(h.slotDepth - 4.0) < 1e-6,
-                  "as wide as the pin, and over its top");
+            check(std::abs(h.slotWidth - 6.0) < 1e-9, "as wide as the pin");
         }
         check(w.validate().empty() && probe.issuesText().isEmpty(), "nothing is wrong with it");
     }
@@ -3707,7 +3706,7 @@ int wizardDovetailTest(QApplication& app, const QString& step, const QString& sh
         check(one, "the dovetail has one slot");
         if (one) {
             // dovetail_pins_assembly.step (tests/fixtures/gen/FixtureSpecs.hpp).
-            const double kPinX = 25, kPinY = 10, kPinDiameter = 6, kPinHeight = 4;
+            const double kPinX = 25, kPinY = 10, kPinDiameter = 6;
             const double kSeat = 26, kBaseTop = 20;
             const document::StockHolding& h = w.holdings.front();
             check(w.members.empty(), "no moving member");
@@ -3718,8 +3717,6 @@ int wizardDovetailTest(QApplication& app, const QString& step, const QString& sh
             check(std::abs(h.slotWidth - kPinDiameter) < 1e-9, "as wide as the pin");
             const double tenon = (kSeat - kBaseTop) - 0.5;
             check(std::abs(h.tenonDepth() - tenon) < 1e-6, "the tenon stays off the floor");
-            check(std::abs(h.slotDepth - (kPinHeight - 0.5 + 0.5)) < 1e-6,
-                  "the slot clears the pin's top");
         }
         std::printf("wizard dovetail test: %s\n", failed == 0 ? "all ok" : "FAILED");
         code = failed == 0 ? 0 : 17;
@@ -3823,7 +3820,7 @@ int dovetailBlankTest(ocam::gui::MainWindow& window, const QString& prefix) {
     check(namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSizeZ")) != nullptr,
           "the page still shows the blank after the changes");
     settle();
-    // Every face of the blank picked in an operation, then the slots made deeper than the tenon:
+    // Every face of the blank picked in an operation, then one of its two slots taken out:
     // the blank has other faces, the picks that are lost are told in a message, and the page
     // (made again while the message is up) is still there after it.
     {
@@ -3851,17 +3848,20 @@ int dovetailBlankTest(ocam::gui::MainWindow& window, const QString& prefix) {
             settle();
             bool told = false;
             QTimer::singleShot(300, qApp, [&told] {
-                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
-                    told = box->text().contains(QStringLiteral("could not be found again"));
-                    std::printf("message: %s\n", box->text().toUtf8().constData());
-                    box->accept();
+                if (auto* asked = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    told = asked->text().contains(QStringLiteral("could not be found again"));
+                    std::printf("message: %s\n", asked->text().toUtf8().constData());
+                    asked->accept();
                 }
             });
-            auto* slotDepth =
-                namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSlotDepth"));
-            check(slotDepth != nullptr, "the model page shows the slots' depth");
-            if (slotDepth) {
-                slotDepth->setMm(entry->blank->tenon.depth + 3.0);
+            check(namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSlotDepth")) ==
+                      nullptr,
+                  "the model page has no slot depth: a slot is as deep as the tenon");
+            auto* fewer = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+            check(fewer != nullptr, "the model page lists the slots");
+            if (fewer) {
+                fewer->setText(QStringLiteral("-25:12"));
+                emit fewer->editingFinished();
                 for (int i = 0; i < 60 && !told; ++i) {
                     QApplication::processEvents(QEventLoop::AllEvents, 20);
                 }
@@ -3870,8 +3870,8 @@ int dovetailBlankTest(ocam::gui::MainWindow& window, const QString& prefix) {
             check(told, "the picks that are lost with the blank's other faces are told");
             const document::ModelEntry* now = doc.project().findModel(blankId);
             const auto& geometry = doc.project().findSetup(setupId)->operations.back().geometry;
-            check(now && now->blank && now->blank->tenon.slotDepth > now->blank->tenon.depth,
-                  "the slots are deeper than the tenon");
+            check(now && now->blank && now->blank->tenon.slotOffsets.size() == 1,
+                  "the blank has one slot");
             int found = 0;
             const cad::Model* after = doc.model(blankId);
             for (const document::ShapeRef& g : geometry) {
@@ -3881,9 +3881,8 @@ int dovetailBlankTest(ocam::gui::MainWindow& window, const QString& prefix) {
                              : 0;
             }
             std::printf("picks found again: %d of %d\n", found, faces);
-            check(found >= faces / 2, "the picks on the faces that are still there are kept");
-            check(namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSlotDepth")) !=
-                      nullptr,
+            check(found >= 6, "the picks on the faces that are still there are kept");
+            check(namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets")) != nullptr,
                   "the page shows the blank after the message");
         }
     }
@@ -6580,10 +6579,11 @@ int main(int argc, char** argv) {
                         QApplication::processEvents();
                     }
                     const auto& models = probe.document()->project().models;
+                    bool number = true;
                     const std::size_t n = which == QStringLiteral("blank")
                                               ? models.size() - 1
-                                              : static_cast<std::size_t>(which.toUInt());
-                    if (n >= models.size()) {
+                                              : static_cast<std::size_t>(which.toUInt(&number));
+                    if (!number || n >= models.size()) {
                         std::fprintf(stderr, "no model %s\n", qPrintable(which));
                         QApplication::exit(2);
                         return;

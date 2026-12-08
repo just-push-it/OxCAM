@@ -1390,12 +1390,9 @@ Json toJson(const Project& project) {
                 {"tenon_depth", t.depth},
                 {"angle_a_deg", radToDeg(t.angleA)},
                 {"angle_b_deg", radToDeg(t.angleB)}};
-            // The slots' size is kept without slots too: it is there when one is added again.
+            // The slots' width is kept without slots too: it is there when one is added again.
             if (t.slotWidth != 0.0) {
                 blank["slot_width"] = t.slotWidth;
-            }
-            if (t.slotDepth != 0.0) {
-                blank["slot_depth"] = t.slotDepth;
             }
             if (!t.slotOffsets.empty()) {
                 blank["slot_offsets"] = t.slotOffsets;
@@ -1490,7 +1487,7 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
                 spec.tenon.angleA = degToRad(b.at("angle_a_deg").get<double>());
                 spec.tenon.angleB = degToRad(b.at("angle_b_deg").get<double>());
                 spec.tenon.slotWidth = b.value("slot_width", 0.0);
-                spec.tenon.slotDepth = b.value("slot_depth", 0.0);
+                // "slot_depth" of earlier files is not used: a slot is as deep as the tenon.
                 spec.tenon.slotOffsets = b.value("slot_offsets", std::vector<double>{});
                 spec.tenon.slotAcross = b.value("slot_across", std::vector<double>{});
                 e.blank = std::move(spec);

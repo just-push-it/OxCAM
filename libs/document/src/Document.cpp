@@ -566,7 +566,7 @@ ModelReplacement Document::setDovetailBlank(const Uuid& modelId, const DovetailB
     const cad::Model* now = modelData(cached.sha256);
     const std::optional<SubShapeMap> same =
         now && !before.isNull() ? resizedSubShapes(before, *now) : std::nullopt;
-    // Other faces now (a slot that crosses the tenon's depth, a slot more): what is still the
+    // Other faces now (a slot more or fewer, a slot opening to the other side): what is still the
     // same face, edge or corner all the same.
     const SubShapeMap shared =
         now && !before.isNull() && !same ? sharedSubShapes(before, *now) : SubShapeMap{};
