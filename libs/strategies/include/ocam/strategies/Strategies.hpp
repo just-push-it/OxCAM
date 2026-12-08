@@ -172,6 +172,25 @@ bool runsForward(const OpenContour& open, CutDirection direction);
 /// tool starts (runsForward), extendEnd where it stops.
 geom2d::Polyline extendedPath(const OpenContour& open, CutDirection direction);
 
+/// Open contours cut as one (#151), and which of the given ones it is made of, in cutting order.
+struct JoinedOpenContour {
+    OpenContour contour;
+    std::vector<std::size_t> members;
+};
+
+/// The open contours `open` (at heights `z`, as many) as they are cut: those in line joined into
+/// one where an extension reaches across the gap between them (#151). In line: at the same height
+/// (within `tolerance`), the tool on the same side and running the same way, the end of one and
+/// the start of the next pointing the same way, the gap along that line; how far they are off it
+/// within `tolerance`. Reaching: the extension past the end of the first and before the start of
+/// the next are together at least the gap. The joined contour runs along the first, straight across
+/// the gap at the cut feed and along the next (A, B, C: all three), with the first's extension at
+/// its start and the last's at its end. The others stay as they are. In the order of each one's
+/// member given first.
+std::vector<JoinedOpenContour> joinInLine(const std::vector<OpenContour>& open,
+                                          const std::vector<double>& z, CutDirection direction,
+                                          double tolerance);
+
 /// Profiles beside an open contour on its side, from `topZ` down to `bottomZ`: each pass runs from
 /// one end to the other, on at its start and off at its end by the leads, from and back to the
 /// clearance height, past its ends by its extensions. Stock to leave, passes, levels, leads,

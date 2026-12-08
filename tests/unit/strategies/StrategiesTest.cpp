@@ -578,6 +578,131 @@ TEST_CASE("open contour: runs past its ends by its extensions (#117)",
     }
 }
 
+TEST_CASE("open contour: in line and reaching across the gap, cut as one (#151)",
+          "[strategies][contour][open]") {
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const double r = 5.0;
+    // Two edges on y = 0 either side of a 10 mm slot, the tool on their left (+Y): climb runs
+    // them along +X.
+    OpenContour a{geom2d::Polyline::fromPoints({{0, 0}, {20, 0}}, false), true, false};
+    OpenContour b{geom2d::Polyline::fromPoints({{30, 0}, {50, 0}}, false), true, false};
+    a.extendStart = 2.0;
+    b.extendEnd = 4.0;
+    ContourParams p;
+    p.stepDown = 10.0;
+    p.verticalLeadIn = 0.0;
+    p.verticalLeadOut = 0.0;
+    const auto leadIns = [](const toolpath::Toolpath& tp) {
+        int n = 0;
+        for (std::size_t i = 0; i + 1 < tp.moves.size(); ++i) {
+            n += tp.moves[i].feedClass == FeedClass::LeadIn &&
+                 tp.moves[i + 1].feedClass == FeedClass::Cut;
+        }
+        return n;
+    };
+    const auto cutsOf = [&](const std::vector<OpenContour>& open) {
+        std::vector<toolpath::Toolpath> out;
+        for (const auto& joined :
+             joinInLine(open, std::vector<double>(open.size(), 0.0), p.direction, 1e-3)) {
+            out.push_back(openContour(joined.contour, 0.0, -4.0, p, h.context()));
+        }
+        return out;
+    };
+    SECTION("bridged: one lead-in, one cut across the gap, one lead-out") {
+        a.extendEnd = 10.0;
+        const auto joined = joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3);
+        REQUIRE(joined.size() == 1);
+        CHECK(joined.front().members == std::vector<std::size_t>{0, 1});
+        const auto tp = openContour(joined.front().contour, 0.0, -4.0, p, h.context());
+        CHECK(tp.warnings.empty());
+        CHECK(leadIns(tp) == 1);
+        const auto cuts = cutPassesAt(tp, -4.0);
+        REQUIRE(cuts.size() == 1);
+        // From before the first's start by its extension to past the second's end by its own.
+        CHECK((cuts.front().front() - Vec2(-2.0, r)).norm() < 1e-3);
+        CHECK((cuts.front().back() - Vec2(54.0, r)).norm() < 1e-3);
+        for (const Vec2& q : cuts.front()) {
+            CHECK_THAT(q.y(), WithinAbs(r, 1e-3));
+        }
+        SECTION("the extension may come from the second, or overlap it") {
+            a.extendEnd = 0.0;
+            b.extendStart = 12.0;
+            CHECK(joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3).size() == 1);
+        }
+        SECTION("given the other way round, or the second drawn backwards: the same") {
+            OpenContour back{geom2d::Polyline::fromPoints({{50, 0}, {30, 0}}, false), false, false};
+            back.extendStart = 4.0; // where the tool starts along it: x = 30 here, unused
+            const auto two = joinInLine({back, a}, {0.0, 0.0}, p.direction, 1e-3);
+            REQUIRE(two.size() == 1);
+            CHECK(two.front().members == std::vector<std::size_t>{1, 0});
+            const auto cut =
+                cutPassesAt(openContour(two.front().contour, 0.0, -4.0, p, h.context()), -4.0);
+            REQUIRE(cut.size() == 1);
+            CHECK((cut.front().front() - Vec2(-2.0, r)).norm() < 1e-3);
+            CHECK((cut.front().back() - Vec2(50.0, r)).norm() < 1e-3);
+        }
+        SECTION("conventional: the other way along, from the second") {
+            p.direction = CutDirection::Conventional;
+            // Each runs along -X: b stops at x = 30 and reaches across, a stops at x = 0.
+            b.extendStart = 0.0;
+            b.extendEnd = 10.0;
+            a.extendStart = 0.0;
+            a.extendEnd = 3.0;
+            const auto con = joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3);
+            REQUIRE(con.size() == 1);
+            CHECK(con.front().members == std::vector<std::size_t>{1, 0});
+            const auto cut =
+                cutPassesAt(openContour(con.front().contour, 0.0, -4.0, p, h.context()), -4.0);
+            REQUIRE(cut.size() == 1);
+            CHECK((cut.front().front() - Vec2(50.0, r)).norm() < 1e-3);
+            CHECK((cut.front().back() - Vec2(-3.0, r)).norm() < 1e-3);
+        }
+        SECTION("the preview shows the joined run") {
+            const auto preview = openContourPreview(joined.front().contour, p, r, 1e-3);
+            REQUIRE(preview.size() == 1);
+            CHECK((preview.front().vertices().front().p - Vec2(-2.0, r)).norm() < 1e-3);
+            CHECK((preview.front().vertices().back().p - Vec2(54.0, r)).norm() < 1e-3);
+        }
+        SECTION("joins chain: A reaches B, B reaches C") {
+            OpenContour c{geom2d::Polyline::fromPoints({{60, 0}, {70, 0}}, false), true, false};
+            b.extendEnd = 10.0;
+            const auto three = joinInLine({c, a, b}, {0.0, 0.0, 0.0}, p.direction, 1e-3);
+            REQUIRE(three.size() == 1);
+            CHECK(three.front().members == std::vector<std::size_t>{1, 2, 0});
+            const auto tp3 = openContour(three.front().contour, 0.0, -4.0, p, h.context());
+            CHECK(leadIns(tp3) == 1);
+            REQUIRE(cutPassesAt(tp3, -4.0).size() == 1);
+        }
+    }
+    SECTION("an extension shorter than the gap: two cuts, as before") {
+        a.extendEnd = 6.0;
+        const auto cuts = cutsOf({a, b});
+        REQUIRE(cuts.size() == 2);
+        for (const auto& tp : cuts) {
+            CHECK(leadIns(tp) == 1);
+        }
+    }
+    SECTION("parallel but off the line: not joined") {
+        a.extendEnd = 10.0;
+        b.path = geom2d::Polyline::fromPoints({{30, 3}, {50, 3}}, false);
+        CHECK(joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3).size() == 2);
+        b.path = geom2d::Polyline::fromPoints({{30, 0}, {50, 0.5}}, false); // at an angle
+        CHECK(joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3).size() == 2);
+    }
+    SECTION("on opposite sides: not joined") {
+        a.extendEnd = 10.0;
+        b.left = false;
+        CHECK(joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3).size() == 2);
+        b.left = true;
+        b.path = geom2d::Polyline::fromPoints({{50, 0}, {30, 0}}, false); // running towards a
+        CHECK(joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3).size() == 2);
+    }
+    SECTION("at another height: not joined") {
+        a.extendEnd = 10.0;
+        CHECK(joinInLine({a, b}, {0.0, -1.0}, p.direction, 1e-3).size() == 2);
+    }
+}
+
 TEST_CASE("contour: a top at or below the floor cuts one level at the floor (#117)",
           "[strategies][contour]") {
     Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
