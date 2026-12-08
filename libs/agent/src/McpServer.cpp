@@ -170,6 +170,10 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
          {projectArg(), arg("setup", T::String, false, "The setup (default: the first)."),
           arg("post", T::String, false, "A built-in post id or a post file (*.js)."),
           arg("options", T::Object, false, "Post option values for the program, {name: value}."),
+          arg("operations", T::StringList, false,
+              "Post only these operations of the setup (ids or names): a complete program of "
+              "them, in program order. Those turned off are not posted. Default: every enabled "
+              "operation."),
           arg("machine", T::String, false, "A machine definition file (default: the setup's)."),
           arg("output", T::String, false,
               attached ? "Write the G-code to this file (with the post's extension) instead of "
@@ -210,7 +214,8 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
     if (attached) {
         tool("get_selection",
              "What the user has selected in OxCAM's window: the item of the project tree "
-             "(kind, id, name) and the faces, edges and vertices picked in the 3D view, as "
+             "(kind, id, name; with several operations selected, items lists them all) and the "
+             "faces, edges and vertices picked in the 3D view, as "
              "geometry ids.",
              {});
         tool("select",
@@ -908,6 +913,7 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             readArg(args, "setup", p.setup);
             readArg(args, "post", p.post);
             readArg(args, "options", p.optionValues);
+            readArg(args, "operations", p.operations);
             readArg(args, "machine", p.machine);
             readArg(args, "output", p.output);
             p.outputOfPost = args.value("output_of_post", false);
@@ -979,6 +985,13 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             }
             item["name"] = itemName;
         }
+        // Several operations selected (#140): all of them, `item` the current one.
+        Json items = Json::array();
+        for (const Uuid& id : s.ids) {
+            const auto* op = p.findOperation(id);
+            items.push_back(
+                Json{{"kind", s.kind}, {"id", id.toString()}, {"name", op ? op->name : ""}});
+        }
         Json geometry = Json::array();
         for (const WindowShape& shape : s.shapes) {
             if (const document::ModelEntry* model = p.findModel(shape.model)) {
@@ -989,7 +1002,11 @@ struct McpServer::State : std::enable_shared_from_this<State> {
                 geometry.push_back(document::geometryId(p, *model, kind, shape.index));
             }
         }
-        return Json{{"item", item}, {"geometry", geometry}};
+        Json answer{{"item", item}, {"geometry", geometry}};
+        if (items.size() > 1) {
+            answer["items"] = items;
+        }
+        return answer;
     }
 
     /// A tool result with a PNG after it, as image content.

@@ -341,6 +341,10 @@ int main(int argc, char** argv) {
                         "A post option, name=value (repeat for more)");
     postCmd->add_option("--machine", postArgs.machine,
                         "Machine definition (*.json; default: the setup's machine)");
+    postCmd->add_option("--operation", postArgs.operations,
+                        "Post only this operation of the setup (name or id; repeat for more): a "
+                        "complete program of them, in program order; those turned off are not "
+                        "posted");
     postCmd->add_option("-o,--output", postArgs.output, "Output file (default: standard output)");
     postCmd->add_option("--ir", postArgs.ir,
                         "Also write the NC program (post API JSON) for external post processors");

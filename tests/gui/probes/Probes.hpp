@@ -226,10 +226,17 @@ public:
     /// The lines of the Tools group ("T1  Flat drill"), top to bottom, found from one of its
     /// tools; empty when the tree has no line for that tool.
     QStringList toolLines(const Uuid& anyTool) const;
+    /// Where an item's line shows (viewport pixels, on its name), scrolled into view; nullopt
+    /// when the tree has no line for it.
+    std::optional<QPoint> itemPoint(int kind, const Uuid& id);
     /// A left click, and a double-click (its press, release, double-click and release), at a
-    /// viewport point, as the mouse sends them.
-    void click(const QPoint& point);
+    /// viewport point, as the mouse sends them; the click with keys held (Ctrl, Shift).
+    void click(const QPoint& point, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
     void doubleClick(const QPoint& point);
+    /// Drops what is selected at a viewport point, above (0) or below (1) the line there, or on
+    /// it (2), as a drag ending there does: false where the tree takes no drop (it shows no
+    /// drop indicator there), else the move is asked for (#140).
+    bool dropAt(const QPoint& point, int where);
 
 private:
     ProjectTree& t_;
