@@ -392,9 +392,7 @@ void WorkholdingLibraryDialog::buildUi() {
             if (loading_) {
                 return;
             }
-            if (auto* cell = qobject_cast<QComboBox*>(holdings_->cellWidget(0, column))) {
-                cell->setCurrentIndex(std::max(0, cell->findData(combo->currentData())));
-            }
+            setRoleDatum(column, combo->currentData().toString());
         });
     };
     auto* sections = new QHBoxLayout;
@@ -1008,6 +1006,8 @@ void WorkholdingLibraryDialog::buildUi() {
         if (loading_) {
             return;
         }
+        // A pick in progress was for the kind left behind: its row may be gone.
+        startPick(Pick::None);
         // The kind's holding: made when the fixture has none, and the only holding made that
         // kind's when it is another's (a kind chosen is what the fixture is). Several holdings
         // are left as they are.
@@ -1037,12 +1037,7 @@ void WorkholdingLibraryDialog::buildUi() {
                        cell && cell->currentData().toInt() != static_cast<int>(kind)) {
                 const QSignalBlocker block(holdings_);
                 const QSignalBlocker blockCell(cell);
-                // Its name follows while it is still the one it was made with.
-                QTableWidgetItem* name = holdings_->item(0, kHoldingName);
-                const auto was = static_cast<HoldingKind>(cell->currentData().toInt());
-                if (name && name->text() == named(was)) {
-                    name->setText(named(kind));
-                }
+                // It keeps its name: setups that use the fixture name the holding.
                 cell->setCurrentIndex(cell->findData(static_cast<int>(kind)));
                 if (kind == HoldingKind::Dovetail) {
                     // Not another kind's depth: down to the floor, until one is typed.
@@ -1265,7 +1260,17 @@ document::WorkholdingPackage WorkholdingLibraryDialog::editedPackage() const {
         if (floor) {
             h.floorDepth = *floor; // as measured, 0 included: the flanks end at the seat
         } else if (const Item* item = currentItem()) {
-            if (const StockHolding* was = item->package.workholding.findHolding(h.name)) {
+            // Not measured (a flank's model is not loaded): the floor as it was read stays
+            // while the flanks are the ones it was read from, and is unknown (0) otherwise.
+            const document::WorkholdingTemplate& before = item->package.workholding;
+            const StockHolding* was = before.findHolding(h.name);
+            const auto same = [&](const std::string& now, const std::string& then) {
+                const WorkholdingDatum* a = w.findDatum(now);
+                const WorkholdingDatum* b = before.findDatum(then);
+                return a && b && *a == *b;
+            };
+            if (was && was->kind == HoldingKind::Dovetail && same(h.faceA, was->faceA) &&
+                same(h.faceB, was->faceB)) {
                 h.floorDepth = was->floorDepth;
             }
         }
@@ -1741,6 +1746,19 @@ void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTempla
     updateSectionVisibility();
 }
 
+void WorkholdingLibraryDialog::setRoleDatum(int column, const QString& datum) {
+    const auto set = [&](int c) {
+        if (auto* cell = qobject_cast<QComboBox*>(holdings_->cellWidget(0, c))) {
+            cell->setCurrentIndex(std::max(0, cell->findData(datum)));
+        }
+    };
+    set(column);
+    // A collet grips by its bore: the axis is its gripping face too (as the wizard sets it).
+    if (column == kAxis && shownType() == document::FixtureType::Collet) {
+        set(kFaceA);
+    }
+}
+
 void WorkholdingLibraryDialog::showPins(const QString& positions) {
     const QSignalBlocker block(pins_);
     const QStringList entries = slotPositionEntries(positions);
@@ -1779,9 +1797,12 @@ void WorkholdingLibraryDialog::pinsEdited() {
         const QString across = pins_->item(r, 1) ? pins_->item(r, 1)->text().trimmed() : QString();
         bool number = false;
         const double value = across.toDouble(&number);
+        // A row with no position along is kept as one that cannot be read, so the issues name
+        // it: left empty it would be saved as no pin.
+        const QString at = along.isEmpty() ? QStringLiteral("?") : along;
         entries << (across.isEmpty() || (number && value == 0.0)
-                        ? along
-                        : QStringLiteral("%1:%2").arg(along, across));
+                        ? at
+                        : QStringLiteral("%1:%2").arg(at, across));
     }
     // The holding's cell is what is saved (and what says a position is not one).
     holdings_->setItem(0, kSlotAt, new QTableWidgetItem(entries.join(QStringLiteral(", "))));
@@ -1817,12 +1838,43 @@ QString WorkholdingLibraryDialog::pickedForRole(const WorkholdingPart& part,
     if (pickRole_ == kXDatum && d.direction.isZero()) {
         return tr("Click a straight edge or a flat face: the stock's X runs along it.");
     }
-    // The datum the row has, when it was picked too, is picked again; else a new one.
+    // The datum the row has, when it was picked too and nothing else uses it, is picked again;
+    // else a new one (a datum another holding, the mount, a datum or a jaw stands on stays).
     const std::string chosen = row->combo->currentData().toString().toStdString();
     const auto existing = std::find_if(datums_.begin(), datums_.end(), [&](const auto& x) {
         return !chosen.empty() && x.name == chosen && x.kind == DatumKind::Picked;
     });
+    int uses = 0;
     if (existing != datums_.end()) {
+        const document::WorkholdingTemplate w = editedPackage().workholding;
+        const auto count = [&](const std::string& name) {
+            uses += name == chosen ? 1 : 0;
+        };
+        for (const StockHolding& h : w.holdings) {
+            for (const std::string* name : {&h.faceA, &h.faceB, &h.seat, &h.xDatum, &h.axis}) {
+                count(*name);
+            }
+        }
+        count(w.mount);
+        for (const WorkholdingDatum& x : w.datums) {
+            count(x.from);
+            count(x.to);
+        }
+        if (w.jawMount) {
+            count(w.jawMount->seat);
+        }
+        if (w.jawSet) {
+            count(w.jawSet->front);
+            for (const auto& option : w.jawSet->options) {
+                count(option.seat);
+                for (const auto& step : option.steps) {
+                    count(step.grip);
+                    count(step.stop);
+                }
+            }
+        }
+    }
+    if (existing != datums_.end() && uses <= 1) {
         d.name = existing->name;
         *existing = d;
     } else {
@@ -1834,8 +1886,8 @@ QString WorkholdingLibraryDialog::pickedForRole(const WorkholdingPart& part,
     refreshDatumChoices();
     if (pickRole_ == kMountRole) {
         mount_->setCurrentIndex(std::max(0, mount_->findData(qs(d.name))));
-    } else if (auto* cell = qobject_cast<QComboBox*>(holdings_->cellWidget(0, pickRole_))) {
-        cell->setCurrentIndex(std::max(0, cell->findData(qs(d.name))));
+    } else {
+        setRoleDatum(pickRole_, qs(d.name));
     }
     markDirty();
     updatePreview();
@@ -1867,9 +1919,12 @@ QString WorkholdingLibraryDialog::pickedPin(const WorkholdingPart& part, cad::Su
                 return tr("That pin has its slot already.");
             }
         }
-        // The sizes left at 0 are the pin's: its diameter, and over its top.
+        // The slots are one size: what this pin needs (its diameter, and over its top) where
+        // that is more than they have, so a pin picked later never narrows them for the others.
         StockHolding sized = h;
-        document::setDovetailSlots(sized, pins, h.slotWidth, h.slotDepth);
+        document::setDovetailSlots(sized, pins, 0.0, 0.0);
+        sized.slotWidth = std::max(sized.slotWidth, h.slotWidth);
+        sized.slotDepth = std::max(sized.slotDepth, h.slotDepth);
         const auto text = [](double v) {
             const double r = std::round(v * 1e6) / 1e6;
             return QString::number(r == 0.0 ? 0.0 : r, 'g', 10);
@@ -2620,6 +2675,22 @@ QStringList WorkholdingLibraryDialog::unreadSlotPositions() const {
                 out << tr("holding '%1': '%2' is not a slot position: a number, or two with a "
                           "colon between them")
                            .arg(name ? name->text() : QString(), part.trimmed());
+            }
+        }
+        // A size that is not a number would be saved as 0: a tenon to the floor, no clearance.
+        for (const int c : {kGrip, kDepth, kTenon, kFloorClearance, kSlotWidth, kSlotDepth,
+                            kMinDiameter, kMaxDiameter}) {
+            const QTableWidgetItem* cell = holdings_->item(r, c);
+            const QString text = cell ? cell->text().trimmed() : QString();
+            bool number = true;
+            if (!text.isEmpty()) {
+                text.toDouble(&number);
+            }
+            if (!number) {
+                const QTableWidgetItem* header = holdings_->horizontalHeaderItem(c);
+                out << tr("holding '%1': %2 '%3' is not a number")
+                           .arg(name ? name->text() : QString(),
+                                header ? header->text() : QString(), text);
             }
         }
     }

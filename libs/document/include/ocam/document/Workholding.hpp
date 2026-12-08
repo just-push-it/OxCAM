@@ -149,7 +149,9 @@ DatumValue datumAt(const WorkholdingTemplate& workholding, std::string_view name
 double holdingOpening(const WorkholdingTemplate& workholding, const StockHolding& holding,
                       const std::map<std::string, double>& travel);
 
-/// The tenon of a dovetail holding: its slots as the holding has them, the angles read from the
+/// The tenon of a dovetail holding: its slots as the holding has them (across the dovetail they
+/// are from the middle of the tenon as this width closes the flanks: where only one flank moves,
+/// that is not the middle as modelled the holding measures its pins from), the angles read from the
 /// flank datums' directions against the seat's plane (the template's up), its width `width` when
 /// given (a setup's typed tenon width), else the holding's, else between the flanks at the seat
 /// with the members at `travel` (a setup's typed travels; none = as modelled), as the pose

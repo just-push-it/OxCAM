@@ -99,13 +99,19 @@ The work is in four steps.
   pin. `setDovetailSlots(holding, pins, width, depth)` writes them to the holding: the slot is
   as wide as the pin unless a width is typed, and `tenonDepth() - top + floorClearance` deep
   unless a depth is typed, so the slot's floor is the floor clearance above the pin's top (a
-  pin that stops below the tenon's bottom gets a slot of the clearance alone). The wizard's last
+  pin that stops below the tenon's bottom gets a slot of the clearance alone). A typed width
+  less than the pin's diameter, and a typed depth that does not reach the pin's top, are
+  refused with the numbers: the holding keeps the slots, not the pins, so nothing later could
+  tell. The wizard's last
   page shows both sizes with what was read, and the tenon and slots the stock is cut to. The
   picks are not kept in the template: the positions and sizes are, as if typed.
 - `dovetailTenon(template, holding, width, travel)` gathers this as a `DovetailTenon`: the width
   a setup types, else the holding's tenon width, else between the flanks with the members where
   the setup has them (the same order and the same opening `poseWorkholding` uses); the depth
-  above; the two angles; the slots.
+  above; the two angles; the slots. A pin's position across is kept from the middle between
+  the flanks as modelled, and the stock is centred between the flanks as the width closes
+  them: where only one flank moves, the tenon's slots are moved across by how far that middle
+  moved (`centre(travel for the width) − centre(as modelled)`), so they stay at the pins.
 
 In the file a dovetail holding has `slot_width`, `slot_depth`, `slot_offsets` and `slot_across`
 (the last only when a pin is off the middle), `floor_depth` when a floor was read and
@@ -363,6 +369,9 @@ None.
 - **Round pins, slots all of one size**, each opening square to the dovetail through the nearer
   side. A key, a blind hole for a pin, a slot along the dovetail and slots of different sizes on
   one fixture are not described.
+- **A floor measured at the seat reads as no floor known.** `floorDepth` 0 is both "not
+  measured" and "the flanks end at the seat"; flanks that do not reach below the seat hold no
+  tenon, so such a fixture is not a dovetail, and a typed depth is taken as typed there.
 - **A pin is read when it is picked**, in the wizard or with the editor's Pick pins (DL-0035):
   its position, and the slot's sizes while they are not typed. A pin is a cylinder
   standing up: a pin with a chamfer or a dome is picked by its straight side, and its top is the

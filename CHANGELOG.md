@@ -29,6 +29,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Changing a sized box stock to **From model** or **From earlier setup** no longer fails with
+  "the commands did not make this change exactly": the box's size, sides and offsets are left
+  behind, as the project file has them
 - While simulating an operation indexed on a rotary axis (for example a 2D contour turned over,
   A at 180°), Alt+7, the other standard views and the view cube follow the machine as it stands,
   with the work turned on it, not the setup's WCS turned with the work: the machine no longer

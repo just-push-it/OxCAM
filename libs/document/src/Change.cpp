@@ -362,6 +362,12 @@ void applyChange(Document& doc, const std::string& label,
             // Exactly the change, but for what the document keeps itself: the stock axes and
             // what follows them (DL-0103), a WCS origin where its Origin from puts it.
             keepStockAxes(expected, &before);
+            // A stock as its kind keeps it: stock from a model or from an earlier setup has no
+            // box size, sides or offsets of its own, so a box changed to one of them leaves
+            // those behind (the file would not bring them back either).
+            for (Setup& s : expected.setups) {
+                s.stock = setupFromJson(setupToJson(s)).stock;
+            }
             for (Setup& s : expected.setups) {
                 if (s.originFrom) {
                     s.wcs.origin = doc.project().findSetup(s.id)->wcs.origin;

@@ -138,8 +138,9 @@ private:
     // Holdings.
     void addHoldingRow(const document::StockHolding& holding);
     std::vector<document::StockHolding> editedHoldings() const;
-    /// The holdings' slot positions that are not numbers, as issues (they are not in the
-    /// edited holdings).
+    /// What is typed in the holdings table and cannot be read, as issues: slot positions that
+    /// are not numbers (they are not in the edited holdings) and sizes that are not (they would
+    /// be 0 there).
     QStringList unreadSlotPositions() const;
 
     // The simple part: the wizard, the opening range, the slider and the trial stock.
@@ -163,6 +164,9 @@ private:
     /// A face, edge or vertex clicked for the datum row being picked; the note to show.
     QString pickedForRole(const document::WorkholdingPart& part, const cad::Model& model,
                           cad::SubShapeType type, int index);
+    /// Chooses the first holding's datum for a role (a collet's bore axis is its gripping face
+    /// too).
+    void setRoleDatum(int column, const QString& datum);
     /// A locating pin clicked: its slot added to the first holding; the note to show.
     QString pickedPin(const document::WorkholdingPart& part, cad::SubShapeType type, int index);
     /// The pins table from the first holding's slot positions as typed.

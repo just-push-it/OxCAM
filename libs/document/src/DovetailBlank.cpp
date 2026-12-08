@@ -67,6 +67,10 @@ void checkDovetailBlank(const DovetailTenon& t, const Vec3& size) {
     if (!t.slotAcross.empty() && t.slotAcross.size() != t.slotOffsets.size()) {
         throw userError("each locating slot needs its position across the dovetail, or none");
     }
+    // Also with no slot to use them: the project's file takes no negative size.
+    if (t.slotWidth < 0.0 || t.slotDepth < 0.0) {
+        throw userError("the locating slots' width and depth are 0 or more");
+    }
     if (!t.slotOffsets.empty()) {
         if (t.slotWidth <= 0.0 || t.slotDepth <= 0.0) {
             throw userError("the locating slots need a width and a depth above 0");

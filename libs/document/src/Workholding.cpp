@@ -1323,6 +1323,21 @@ DovetailTenon dovetailTenon(const WorkholdingTemplate& w, const StockHolding& ho
     t.slotDepth = holding.slotDepth;
     t.slotOffsets = holding.slotOffsets;
     t.slotAcross = holding.slotAcross;
+    // The pins stay where they are and the stock is centred between the flanks as this width
+    // closes them (poseWorkholding). The holding keeps each pin across the dovetail from the
+    // middle between the flanks as modelled (dovetailPins): where one flank stays and the
+    // other moves, that middle moves by half the change in width, and the slots with it.
+    if (!t.slotAcross.empty() && !w.members.empty()) {
+        const auto centre = [&](const std::map<std::string, double>& at) {
+            return 0.5 * (flankAt(w, holding, aT, holding.faceA, at) +
+                          flankAt(w, holding, aT, holding.faceB, at));
+        };
+        const double moved =
+            centre(travelsForOpening(w, holding, t.width, own)) - centre(memberTravels(w, {}));
+        for (double& across : t.slotAcross) {
+            across -= moved;
+        }
+    }
     return t;
 }
 
@@ -1384,11 +1399,23 @@ void setDovetailSlots(StockHolding& holding, const DovetailPins& pins, double wi
     if (pins.along.empty()) {
         return;
     }
-    holding.slotWidth = width > 0.0 ? width : pins.diameter;
     // From the tenon's bottom up over the highest pin, and the clearance above it.
-    holding.slotDepth =
-        depth > 0.0 ? depth
-                    : std::max(holding.tenonDepth() - pins.top, 0.0) + holding.floorClearance;
+    const double over = std::max(holding.tenonDepth() - pins.top, 0.0);
+    // A size typed is one the pins fit: the slots are all the holding keeps of them.
+    if (width > 0.0 && width < pins.diameter - kTol) {
+        throw userError(fmt::format("the slot width {:.3f} mm is less than the locating pin's "
+                                    "diameter of {:.3f} mm: type a wider one, or 0 for the "
+                                    "pin's diameter",
+                                    width, pins.diameter));
+    }
+    if (depth > 0.0 && depth < over - kTol) {
+        throw userError(fmt::format("the slot depth {:.3f} mm does not reach over the locating "
+                                    "pin, {:.3f} mm above the tenon's bottom: type a deeper one, "
+                                    "or 0 for over the pin and the floor clearance",
+                                    depth, over));
+    }
+    holding.slotWidth = width > 0.0 ? width : pins.diameter;
+    holding.slotDepth = depth > 0.0 ? depth : over + holding.floorClearance;
 }
 
 std::optional<double> dovetailFloorDepth(const WorkholdingTemplate& w, const StockHolding& holding,

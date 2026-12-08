@@ -90,8 +90,9 @@ A template is:
    is face A's point along `aT`, face A's point plus the shift across (`bT = up × aT`), and the
    seat's height minus the grip depth along up; in the WCS it is `a0` along `aW`, the middle of
    `[b0, b1]` and `z0`.
-3. **Dovetail.** As for jaws, with `aT` square to flank A's plane (and to up), not along the
-   line between the flanks' middles (DL-0113), and the opening measured between the flank
+3. **Dovetail.** As for jaws, with `aT` flank A's normal projected onto the plane square to up
+   (a flank leans, so its normal is not square to up itself), pointing towards flank B, not
+   along the line between the flanks' middles (DL-0113), and the opening measured between the flank
    planes where they cross the seat plane: for a flank through `p` with normal `n`,
    `s = (p·n − (p·bT)(bT·n) − zs (up·n)) / (aT·n)`. The target is the tenon width. The anchor is
    midway between the flank lines at the seat, the seat's height minus the tenon depth; in the
@@ -207,17 +208,23 @@ beside the name, the others side by side below:
   "Fixed jaw face", "Moving jaw face" and "Jaw tops"; a dovetail's "Flank A", "Flank B" and
   "Seat"; a plate's "Seat face", "Stock's X along" and the stock point; a chuck's "Axis",
   "Gripping face" and "Jaw front"; a collet's "Bore axis" and "Front"). Each is chosen from the
-  datums or picked with its own **Pick** on the model: a datum that was picked is picked again
-  under its name, else a new one named for the row is made. A face that clamps or seats must be
-  flat, an axis a round face's or a circular edge's. A dovetail shows what its flanks give (the
+  datums or picked with its own **Pick** on the model: a datum that was picked, and that nothing
+  else uses (no other holding, the mount, a datum between two others or a jaw), is picked again
+  under its name; else a new one named for the row is made. A vise's jaw faces and jaw tops, a
+  dovetail's flanks and seat, a plate's seat face and the mount must be flat (a chuck's gripping
+  face and jaw front are taken as picked); an axis is a round face's or a circular edge's. A
+  collet's bore axis is its gripping face too. The holding keeps its name when the kind
+  changes: setups name it. A dovetail shows what its flanks give (the
   angles, the floor).
 - **Opening**, **Grip** or **Tenon**: the opening range (a chuck's diameters) and the grip
   depth, with a line saying which member moves along what; or a dovetail's tenon width, depth
   and floor clearance, a 0 shown as what it stands for ("As modelled", "To the floor").
 - **Locating pins** (a dovetail): a row per pin (along, across, which side its slot opens to),
-  **Pick pins** (each click on a pin's round side adds its slot, and gives the slot its width
-  and depth from the pin while they are 0: `dovetailPins`, `setDovetailSlots`, DL-0113), a pin
-  added by position, and the slot's width and depth.
+  **Pick pins** (each click on a pin's round side adds its slot, and makes the slots as wide
+  and as deep as that pin needs where they are less: `dovetailPins`, `setDovetailSlots`,
+  DL-0113), a pin added by position, and the slot's width and depth. A row without a position
+  along, and a size in the holdings table that is not a number, are issues: nothing is saved
+  with them.
 - **On the machine**: the model axis pointing up, and the datum it stands on.
 
 Under them a dovetail says what the stock is cut to. These controls write the first holding's

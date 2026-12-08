@@ -508,6 +508,23 @@ TEST_CASE("a dovetail holding's tenon: its angles, width and locating slots",
         CHECK_THAT(slotted.slotWidth, WithinAbs(8.0, 1e-12));
         CHECK_THAT(slotted.slotDepth, WithinAbs(3.0, 1e-12));
     }
+    SECTION("a slot stays at its pin when one flank moves") {
+        // The pin 3 mm towards flank B from the middle as modelled. A 34 mm tenon opens the
+        // moving flank 4 mm and the stock sits 2 mm towards it: the slot is 2 mm the other way
+        // in the stock.
+        w.holdings.front().slotWidth = 6.0;
+        w.holdings.front().slotDepth = 3.0;
+        w.holdings.front().slotOffsets = {10.0};
+        w.holdings.front().slotAcross = {3.0};
+        w.holdings.front().tenonWidth = 0.0;
+        CHECK_THAT(dovetailTenon(w, holding).slotAcross.at(0), WithinAbs(3.0, 1e-9));
+        const double towards = holding.faceB == "Moving flank" ? 2.0 : -2.0;
+        CHECK_THAT(dovetailTenon(w, holding, 34.0).slotAcross.at(0),
+                   WithinAbs(3.0 - towards, 1e-6));
+        // The setup's own travels are where the closing starts, not where the slot is.
+        CHECK_THAT(dovetailTenon(w, holding, 34.0, {{"Moving jaw", 1.0}}).slotAcross.at(0),
+                   WithinAbs(3.0 - towards, 1e-6));
+    }
     SECTION("slots are checked") {
         w.holdings.front().slotOffsets = {0.0};
         REQUIRE(w.validate().size() == 1);
@@ -739,6 +756,15 @@ TEST_CASE("stock prepared for a dovetail holding", "[document][workholding][dove
         CHECK(cad::containsPoint(deep, Vec3(-29.0, 10.0, 6.9)));
     }
     SECTION("what cannot be made is refused, naming the value") {
+        // A negative slot size is refused with no slot to use it too: the file takes none.
+        t.slotWidth = -1.0;
+        CHECK_THROWS_WITH(checkDovetailBlank(t, Vec3(60.0, 80.0, 25.0)),
+                          ContainsSubstring("width and depth are 0 or more"));
+        t.slotWidth = 0.0;
+        t.slotDepth = -1.0;
+        CHECK_THROWS_WITH(checkDovetailBlank(t, Vec3(60.0, 80.0, 25.0)),
+                          ContainsSubstring("width and depth are 0 or more"));
+        t.slotDepth = 0.0;
         CHECK_THROWS_WITH(dovetailBlank(t, Vec3(35.0, 80.0, 25.0)),
                           ContainsSubstring("wider than the stock across the dovetail (35.000"));
         CHECK_THROWS_WITH(dovetailBlank(t, Vec3(60.0, 80.0, 5.0)),
@@ -1890,8 +1916,17 @@ TEST_CASE("the setup wizard's dovetail and seat", "[document][workholding][wizar
         CHECK_THAT(h.slotDepth, WithinAbs(tenon - 2.0 + 0.5, 1e-6));
         const DovetailTenon t = dovetailTenon(w, h);
         CHECK_NOTHROW(checkDovetailBlank(t, Vec3(60.0, 80.0, 25.0)));
+        // A typed size the pin does not fit is refused: the holding keeps no pin to tell by.
+        a.slotWidth = 5.0;
+        CHECK_THROWS_WITH(buildWorkholding(a, in.package.workholding.parts, in.modelFn()),
+                          ContainsSubstring("slot width 5.000 mm is less than the locating "
+                                            "pin's diameter of 6.000 mm"));
+        a.slotWidth = 0.0;
+        a.slotDepth = tenon - 2.0 - 0.1;
+        CHECK_THROWS_WITH(buildWorkholding(a, in.package.workholding.parts, in.modelFn()),
+                          ContainsSubstring("does not reach over the locating pin"));
         // Typed sizes are used; a second pin on the other side, thicker and taller.
-        a.slotWidth = 7.0;
+        a.slotWidth = 9.0;
         a.slotDepth = 5.0;
         const Vec3 other = middle - 20.0 * along - 9.0 * across;
         const std::size_t second = addPin(Vec3(other.x(), other.y(), kBaseTop), 4.0, 5.0);
@@ -1901,7 +1936,7 @@ TEST_CASE("the setup wizard's dovetail and seat", "[document][workholding][wizar
         const StockHolding& h2 = two.holdings.front();
         CHECK(h2.slotOffsets.size() == 2);
         CHECK_THAT(h2.slotAcross[1], WithinAbs(-9.0, 1e-6));
-        CHECK_THAT(h2.slotWidth, WithinAbs(7.0, 1e-9));
+        CHECK_THAT(h2.slotWidth, WithinAbs(9.0, 1e-9));
         CHECK_THAT(h2.slotDepth, WithinAbs(5.0, 1e-9));
         const DovetailPins read = dovetailPins(two, h2, a.pins, in.modelFn());
         CHECK_THAT(read.diameter, WithinAbs(8.0, 1e-9));

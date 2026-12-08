@@ -561,6 +561,37 @@ TEST_CASE("the property panel may leave a problem it shows; an agent's edit may 
     CHECK_FALSE(doc.project().validate().empty()); // shown as a problem, as before
 }
 
+TEST_CASE("a sized, prepared box stock changed to stock from a model",
+          "[document][commands][edits]") {
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
+    REQUIRE_FALSE(doc.project().setups.empty());
+    const Uuid setupId = doc.project().setups.front().id;
+    // A box of its own size, placed and prepared: values the file keeps for a box only.
+    cmd::applyChange(doc, "Box", [&](Project& p) {
+        Stock& stock = p.findSetup(setupId)->stock;
+        stock.kind = StockKind::Box;
+        stock.size = StockSize::Fixed;
+        stock.boxSize = Vec3(50, 60, 70);
+        stock.position[0] = {StockSide::Min, 2.5};
+        stock.prepared = true;
+    });
+    REQUIRE(doc.project().findSetup(setupId)->stock.boxSize == Vec3(50, 60, 70));
+    // From model, as the setup page's Shape list does it: the box's values are not a model
+    // stock's, and are not in the change.
+    CHECK_NOTHROW(cmd::applyChange(doc, "Change stock shape", [&](Project& p) {
+        Stock& stock = p.findSetup(setupId)->stock;
+        stock.kind = StockKind::Model;
+        stock.prepared = false;
+    }));
+    CHECK(doc.project().findSetup(setupId)->stock.kind == StockKind::Model);
+    // And from an earlier setup's.
+    doc.undo();
+    CHECK_NOTHROW(cmd::applyChange(doc, "Change stock shape", [&](Project& p) {
+        p.findSetup(setupId)->stock.kind = StockKind::FromSetup;
+    }));
+    CHECK(doc.project().findSetup(setupId)->stock.kind == StockKind::FromSetup);
+}
+
 TEST_CASE("integer arguments fit an int, and a batch's args are objects",
           "[document][commands][edits]") {
     Built f;

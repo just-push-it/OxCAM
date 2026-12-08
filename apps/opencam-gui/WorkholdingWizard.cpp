@@ -912,22 +912,40 @@ void WorkholdingWizard::answerShape(const WorkholdingPart& part, cad::SubShapeTy
     const WorkholdingPick pick{part.id, type, index, std::nullopt};
     if (step.slot == Slot::Pins) {
         // Several: a click adds a pin or takes it out again, and the question stays.
-        const auto same = [&](const WorkholdingPick& p) {
-            return p.part == pick.part && p.type == pick.type && p.index == pick.index;
-        };
         {
             const QSignalBlocker block(view_);
             view_->selectShapes({});
         }
-        if (std::erase_if(answers_.pins, same) == 0) {
-            const cad::Model* model = modelOf(part);
-            bool round = false;
+        const cad::Model* model = modelOf(part);
+        const auto cylinder = [&](int face) -> std::optional<cad::SubShapeGeometry> {
             try {
-                round = model && cad::subShapeGeometry(*model, type, index).kind ==
-                                     cad::SubShapeGeometry::Kind::Cylinder;
+                if (model) {
+                    const cad::SubShapeGeometry g = cad::subShapeGeometry(*model, type, face);
+                    if (g.kind == cad::SubShapeGeometry::Kind::Cylinder) {
+                        return g;
+                    }
+                }
             } catch (const Error&) {
             }
-            if (!round) {
+            return std::nullopt;
+        };
+        const auto clicked = cylinder(index);
+        // The pin, not the face: a pin modelled as two half cylinders is one pin (as
+        // dovetailPins reads it), so a click on either half takes it out again.
+        const auto same = [&](const WorkholdingPick& p) {
+            if (p.part != pick.part || p.type != pick.type) {
+                return false;
+            }
+            if (p.index == pick.index) {
+                return true;
+            }
+            const auto other = clicked ? cylinder(p.index) : std::nullopt;
+            return other && std::abs(other->radius - clicked->radius) < 1e-6 &&
+                   std::abs(other->direction.dot(clicked->direction)) > 1.0 - 1e-9 &&
+                   (other->point - clicked->point).cross(clicked->direction).norm() < 1e-6;
+        };
+        if (std::erase_if(answers_.pins, same) == 0) {
+            if (!clicked) {
                 problem_->setText(tr("Click the round side of a pin (a cylinder)."));
                 return;
             }
@@ -1082,6 +1100,8 @@ void WorkholdingWizard::rebuild() {
             document::WorkholdingAnswers clicks = answers_;
             clicks.minOpening = 0.0;
             clicks.maxOpening = 1.0;
+            clicks.slotWidth = 0.0; // typed on this page: set, and checked, below
+            clicks.slotDepth = 0.0;
             const auto models = [this](const WorkholdingPart& p) {
                 return modelOf(p);
             };
