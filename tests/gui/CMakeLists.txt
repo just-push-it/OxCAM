@@ -225,9 +225,10 @@ add_test(NAME gui.contour_tabs_by_spacing
             --expect-params tab_spacing --expect-no-params tab_count)
 set_tests_properties(gui.contour_tabs_off gui.contour_tabs_on gui.contour_tabs_by_spacing
     PROPERTIES LABELS gui TIMEOUT 300)
-# The machining boundary (DL-0103) on the Geometry tab: 3D roughing has none, so nothing else of
-# it shows; the part's silhouette shows its side, tool containment and offset but no faces;
-# selected contours show their list; finishing keeps its selected faces.
+# The machining boundary (DL-0103) on the Geometry tab: 3D roughing and finishing have none by
+# default (#141), so nothing else of it shows; the part's silhouette shows its side, tool
+# containment and offset but no faces; selected contours show their list; finishing with
+# Selected faces shows the face list.
 add_test(NAME gui.boundary_rough_none
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
@@ -244,9 +245,15 @@ add_test(NAME gui.boundary_rough_contours
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
             --panel-tab geometry --set-choice boundary=contours
             --expect-params boundary@geometry,boundary_tool@geometry,operationGeometryList@geometry)
+add_test(NAME gui.boundary_finish_none
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
+            --expect-params boundary@geometry
+            --expect-no-params boundary_side,boundary_tool,boundary_offset,operationGeometryList)
 add_test(NAME gui.boundary_finish_faces
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
+            --panel-tab geometry --set-choice boundary=faces
             --expect-params boundary@geometry,operationGeometryList@geometry,boundary_tool@geometry
             --screenshot-window ${PROJECT_BINARY_DIR}/boundary_finish_faces.png)
 add_test(NAME gui.boundary_rough_sketch
@@ -261,7 +268,8 @@ add_test(NAME gui.sketch_mode
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam
             --sketch-test ${PROJECT_BINARY_DIR}/sketch_mode.png)
 set_tests_properties(gui.boundary_rough_none gui.boundary_rough_silhouette
-    gui.boundary_rough_contours gui.boundary_finish_faces gui.boundary_rough_sketch
+    gui.boundary_rough_contours gui.boundary_finish_none gui.boundary_finish_faces
+    gui.boundary_rough_sketch
     gui.sketch_mode PROPERTIES LABELS gui TIMEOUT 300)
 # The hole operations (issue #20): the cycle, its peck depth and dwell on the Cutting tab; the
 # Bottom height measured per hole, the drill's depth mode and the breakthrough on Heights; no
