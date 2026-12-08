@@ -175,10 +175,12 @@ std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, con
 // below its floor cuts one level at the floor (was nothing), and open contours run past their
 // ends by their Extend start and Extend end (#117); 41: open contours in line whose extensions
 // reach across the gap between them are cut as one, with one lead-in and one lead-out (#151); 42:
-// collision detection (DL-0114, #159): the shank and holder keep the operation's holder clearance
-// from the part (3-axis toolpaths trimmed where they cannot, multi-axis and wrapped ones flagged),
-// and the operation's Collision detection can fail or skip the checks
-inline constexpr int kToolpathRevision = 42;
+// flat area finishing enters from above over the top height, or over the in-process stock with
+// rest machining, and ramps down the whole depth (was just above the flat) (#157); 43: collision
+// detection (DL-0114, #159): the shank and holder keep the operation's holder clearance from the
+// part (3-axis toolpaths trimmed where they cannot, multi-axis and wrapped ones flagged), and the
+// operation's Collision detection can fail or skip the checks
+inline constexpr int kToolpathRevision = 43;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

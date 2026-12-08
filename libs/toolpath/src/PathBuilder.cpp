@@ -133,12 +133,15 @@ void PathBuilder::rampAlong(const geom2d::Polyline& path, double zEnd, double ra
     feed(Vec3(v[0].p.x(), v[0].p.y(), zStart), FeedClass::Ramp, feedRate);
 
     // Walk whole laps, lowering z in proportion to distance travelled. Once at depth, the rest of
-    // the lap is cut flat, so the builder always finishes at the first vertex.
+    // the lap is cut flat, so the builder always finishes at the first vertex. As many laps as
+    // the run takes (and one to spare for rounding): a long descent around a short loop is
+    // ramped all the way, never left for the next move to plunge.
     const std::size_t n = v.size();
     double travelled = 0.0;
     bool atDepth = false;
-    int guard = 0;
-    while (!atDepth && guard++ < 10000) {
+    const double laps = std::ceil(run / lap) + 1.0;
+    double lapsDone = 0.0;
+    while (!atDepth && lapsDone++ < laps) {
         for (std::size_t i = 0; i < path.segmentCount(); ++i) {
             const geom2d::Vertex& a = v[i];
             const Vec2& b = v[(i + 1) % n].p;

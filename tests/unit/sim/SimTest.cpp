@@ -485,6 +485,22 @@ TEST_CASE("remaining material regions follow the stock", "[sim][rest]") {
     CHECK(materialRegions(s, 11.0, 20.0).empty());
 }
 
+TEST_CASE("the material's top under a tool", "[sim][rest]") {
+    Stock s = Stock::box(box({0, 0, 0}, {40, 20, 10}), 0.25, false);
+    // A slot to z = 4, 6 wide along x = 20.
+    PathWriter w({20, -10, 20});
+    w.line({20, -10, 4}).line({20, 30, 4}).rapid({20, 30, 20});
+    simulateToolpath(s, flat(6), w.path);
+    // Over the slot a tool narrower than it meets its floor; one wider reaches the walls.
+    CHECK(materialTop(s, {20, 10}, 2.0, 0.0) == Approx(4.0));
+    CHECK(materialTop(s, {20, 10}, 4.0, 0.0) == Approx(10.0));
+    // Only material standing above the height asked for (by more than the length given).
+    CHECK(materialTop(s, {20, 10}, 2.0, 4.0) == -std::numeric_limits<double>::infinity());
+    CHECK(materialTop(s, {20, 10}, 4.0, 9.5, 1.0) == -std::numeric_limits<double>::infinity());
+    // Beside the stock nothing.
+    CHECK(materialTop(s, {-10, 10}, 3.0, 0.0) == -std::numeric_limits<double>::infinity());
+}
+
 TEST_CASE("chamfer and helical bore remove their analytic volumes", "[sim][removal]") {
     CancelToken cancel;
     NullProgress progress;

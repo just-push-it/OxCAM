@@ -208,7 +208,7 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
             ais->SetDisplayMode(AIS_Shaded);
             context_->Display(ais, AIS_Shaded, -1, false);
             context_->Deactivate(ais); // not selectable
-            if (simActive_) {
+            if (simActive_ || !stockShown_) {
                 context_->Erase(ais, false);
             }
             stock_ = ais;
@@ -414,7 +414,7 @@ void Scene::setSimulation(const std::optional<SimulationScene>& scene) {
         simInsert_.reset();
         simTrail_.reset();
         simCollisions_.clear();
-        if (simActive_ && stock_) {
+        if (simActive_ && stock_ && stockShown_) {
             context_->Display(stock_, false);
             context_->Deactivate(stock_);
         }
@@ -934,7 +934,8 @@ void Scene::applyModelVisibility() {
         }
     }
     const bool hideFixtures = simActive_ && !sceneShowsFixtures_;
-    const bool hideStock = simActive_; // the simulated stock takes its place
+    // While simulating, the simulated stock takes its place; View > Show Stock off hides it.
+    const bool hideStock = simActive_ || !stockShown_;
     if (hideModels == modelsHidden_ && hideFixtures == fixturesHidden_ &&
         hideStock == stockModelsHidden_) {
         return;
@@ -955,6 +956,26 @@ void Scene::applyModelVisibility() {
             }
         }
     }
+}
+
+void Scene::setStockShown(bool on) {
+    if (on == stockShown_) {
+        return;
+    }
+    stockShown_ = on;
+    if (stock_ && !simActive_) {
+        if (on) {
+            context_->Display(stock_, false);
+            context_->Deactivate(stock_); // not selectable
+        } else {
+            context_->Erase(stock_, false);
+        }
+    }
+    applyModelVisibility();
+}
+
+bool Scene::stockOverlayShown() const {
+    return stock_ && context_->IsDisplayed(stock_);
 }
 
 void Scene::ghostModel(const occ::handle<AIS_InteractiveObject>& ais) {

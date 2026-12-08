@@ -121,7 +121,7 @@ program is posted: nothing is known that would refuse it. The simulation still f
 
 `FixtureHit::part` is saved in the toolpath JSON (`"part": true`, written only when set). The
 toolpath key now includes the operation's tool holder whenever it has one (it mattered only with
-rest machining or fixtures before). `kToolpathRevision` 42: the default now trims places it used
+rest machining or fixtures before). `kToolpathRevision` 43: the default now trims places it used
 to cut. The generate report (CLI and MCP) gives each operation's `collision_detection`, each hit's
 `part`, `part_contact` (a contact on the part) next to `fixture_contact` (any contact: what
 posting refuses).

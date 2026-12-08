@@ -776,6 +776,21 @@ void MainWindow::createActions() {
     connect(previewAction_, &QAction::toggled, this,
             [](bool on) { QSettings().setValue(QStringLiteral("stockPreview"), on); });
     command("view.inProcessStock", viewCategory, tr("In-Process Stock"), previewAction_);
+    // View only: hidden stock is still generated against and simulated.
+    showStockAction_ = viewMenu->addAction(tr("Show Stoc&k"));
+    showStockAction_->setCheckable(true);
+    showStockAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+K")));
+    showStockAction_->setToolTip(
+        formatToolTip(tr("Show the setup's stock. Hidden, it takes no picks: they reach the part "
+                         "inside a stock model"),
+                      tr("Show Stock")));
+    showStockAction_->setChecked(QSettings().value(QStringLiteral("showStock"), true).toBool());
+    view_->setStockShown(showStockAction_->isChecked());
+    connect(showStockAction_, &QAction::toggled, this, [this](bool on) {
+        QSettings().setValue(QStringLiteral("showStock"), on);
+        view_->setStockShown(on);
+    });
+    command("view.showStock", viewCategory, tr("Show Stock"), showStockAction_);
     transparentStockAction_ = viewMenu->addAction(tr("&Transparent Stock"));
     transparentStockAction_->setCheckable(true);
     transparentStockAction_->setToolTip(
@@ -1103,8 +1118,10 @@ void MainWindow::createToolBar() {
     section(tr("Toolpaths"), toolpathButtons);
     section(tr("Simulation"), {actionButton(simulateAction_)});
     previewAction_->setIconText(tr("In-Process"));
+    showStockAction_->setIconText(tr("Show"));
     transparentStockAction_->setIconText(tr("Transparent"));
-    section(tr("Stock"), {actionButton(previewAction_), actionButton(transparentStockAction_)});
+    section(tr("Stock"), {actionButton(previewAction_), actionButton(showStockAction_),
+                          actionButton(transparentStockAction_)});
     // The View > Toolpaths modes: which operations' toolpaths the view draws.
     const char* const modeNames[] = {QT_TR_NOOP("All"), QT_TR_NOOP("Selected"),
                                      QT_TR_NOOP("Hidden")};

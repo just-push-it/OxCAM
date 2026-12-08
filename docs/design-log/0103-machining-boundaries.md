@@ -25,7 +25,7 @@ strategies (parallel, waterline, contour, flat area, pencil, steep and shallow) 
 parameters, with their defaults in their `ParamDef`s (`ParamPlace::Geometry`):
 
 - **Machining boundary** (`boundary`): None, Selected faces, Selected contours, Sketch, Part
-  silhouette, Part bounding box.
+  silhouette, Part bounding box, Stock bounding box (#162).
   Every one defaults to None (#141). Finishing first defaulted to Selected faces, which with no
   face selected is everywhere (what finishing did before boundaries), but a new operation then
   showed the boundary's rows for a boundary that did not exist. Files keep only the values set,
@@ -66,6 +66,12 @@ orientation of its own gets the boundary along its own tool axis):
   needs), united, hairline gaps closed, and only the outer loops kept. The silhouette is the
   part's outline, so a hole through the part is inside it.
 - Part bounding box: the rectangle of the part's bounds in the frame.
+- Stock bounding box (#162): the rectangle of the stock's bounds in the frame (`stockMeshInWcs`
+  in the operation's frame, as the part is): round or hex stock gives its box, not its outline,
+  and stock prepared for a dovetail holding its box. With the tool outside, the tool's edge
+  covers the stock's full width. A setup whose stock cannot be had is refused: "the setup has no
+  stock: set one, or choose another machining boundary". A new choice: the defaults do not
+  change, so `kToolpathRevision` stays.
 
 Then it is offset by the boundary offset and the tool containment. An outside boundary is cut out
 of "everywhere": the strategy's extent without a boundary (around the stock for roughing, grown
@@ -108,6 +114,12 @@ None.
   outside it with the tool outside (no point within the radius of it); in the silhouette with the
   tool's centre on it; a finishing boundary that leaves nothing warns; flat area finishing outside
   the pocket finishes the top face only, the tool out of the boundary.
+- `[document][generate][boundary]`, the stock's box (#162), a block in stock 10 mm larger: with
+  the tool's centre on it roughing reaches past the part's box out to the stock's; with the tool
+  outside the tool's edge reaches the stock's edge; machining outside it cuts nothing; a round
+  bar gives its box (roughing reaches past the bar's outline offset in, within its box offset
+  in); an operation turned to cut from the front gets the box along its tool axis (the stock's
+  X and Z extent); a setup without stock is refused with the message.
 - `[strategies][params]`: the catalogue's defaults, places and `selectsGeometry`.
 - `[document][generate][boundary]`, selected contours: the pocket's rim edges, or its floor
   face by its outer outline, keep roughing with the tool inside to the pocket, which it roughs to

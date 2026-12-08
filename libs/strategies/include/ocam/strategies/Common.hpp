@@ -160,9 +160,9 @@ inline constexpr std::string_view kMultipleStepDownsKey = "multiple_step_downs";
 inline constexpr std::string_view kLiveToolKey = "live_tool";
 
 /// The machining boundary of the 3D roughing and finishing operations (DL-0103): what it is
-/// ("none", "faces", "contours", "silhouette", "box"), which side is machined ("inside",
-/// "outside"), where the tool stands to it ("inside", "center", "outside") and how far it is
-/// offset.
+/// ("none", "faces", "contours", "sketch", "silhouette", "box", "stock_box"), which side is
+/// machined ("inside", "outside"), where the tool stands to it ("inside", "center", "outside") and
+/// how far it is offset.
 inline constexpr std::string_view kBoundaryKey = "boundary";
 inline constexpr std::string_view kBoundarySideKey = "boundary_side";
 inline constexpr std::string_view kBoundaryToolKey = "boundary_tool";

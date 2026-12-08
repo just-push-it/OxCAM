@@ -235,7 +235,8 @@ std::vector<ParamDef> smoothingParams() {
 /// The machining boundary of a 3D operation (DL-0103), on the Geometry tab.
 std::vector<ParamDef> boundaryParams(std::string defaultKind) {
     const std::string key(kBoundaryKey);
-    const std::vector<std::string> set{"faces", "contours", "sketch", "silhouette", "box"};
+    const std::vector<std::string> set{"faces",      "contours", "sketch",
+                                       "silhouette", "box",      "stock_box"};
     return {
         on(ParamPlace::Geometry,
            choice(key, "Machining boundary",
@@ -244,7 +245,8 @@ std::vector<ParamDef> boundaryParams(std::string defaultKind) {
                    {"contours", "Selected contours"},
                    {"sketch", "Sketch"},
                    {"silhouette", "Part silhouette"},
-                   {"box", "Part bounding box"}},
+                   {"box", "Part bounding box"},
+                   {"stock_box", "Stock bounding box"}},
                   std::move(defaultKind),
                   "Where the tool may go, seen along the tool axis. None: everywhere. Selected "
                   "faces: their outline (none selected: everywhere); the faces are picked on "
@@ -252,7 +254,7 @@ std::vector<ParamDef> boundaryParams(std::string defaultKind) {
                   "chains of edges, or faces by their outer outline, on the part or a fixture. "
                   "Sketch: the closed profiles of a boundary sketch. Part silhouette: the part's "
                   "outline. Part bounding box: the rectangle around "
-                  "the part")),
+                  "the part. Stock bounding box: the rectangle around the stock")),
         on(ParamPlace::Geometry,
            when(choice(std::string(kBoundarySideKey), "Machine",
                        {{"inside", "Inside the boundary"}, {"outside", "Outside the boundary"}},

@@ -118,6 +118,10 @@ public:
     /// Whether the view shows a model, and shows it as a setup's stock (a stock model).
     bool showsModel(const Uuid& id) const;
     bool showsAsStock(const Uuid& id) const;
+    /// Whether a shown model is drawn now (not hidden, as hidden stock is: View > Show Stock).
+    bool drawsModel(const Uuid& id) const;
+    /// Whether the stock overlay (a box, cylinder or hex stock) is drawn now.
+    bool drawsStockOverlay() const;
 
 private:
     OcctView& v_;

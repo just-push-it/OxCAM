@@ -103,6 +103,10 @@
 //                                   is then on a face
 //   --wcs-axis-test <x,y,z>         with --select-setup: WCS X and Z from picks, press X's Pick,
 //                                   click that point (an edge) from the top, print WCS X
+//   --wcs-flip-unpicked-test        with --select-setup: WCS X and Z from picks with none made,
+//                                   then stock axes the same: fail unless Z's Flip is enabled,
+//                                   reverses Z and Y and keeps X, and unflipped restores them
+//                                   (#161)
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
 //   --select-adds-test <x,y,z/x,y,z>  with --smoke-test: add a 2D trace, select the edge at the
@@ -192,6 +196,10 @@
 //                                   a height pick hides the stock while it waits; Esc, a pick or
 //                                   another operation shows it again; an error alone does not
 //                                   hide it (#150)
+//   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
+//                                   hides its box stock, and a stock model imported from <step>
+//                                   above the part, so a height pick lands on the part; on shows
+//                                   and picks it again; the setting is remembered (#163)
 //   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
 //                                   the turret window's station comes round past the last
 //                                   station and below 1; a number out of range is refused (#47)
@@ -1315,6 +1323,93 @@ bool chooseInPopup(QComboBox* box, const QString& text) {
 }
 
 /// Lets the window work (a refresh, then its toolpath jobs) until no toolpath is being generated.
+/// Flip on an axis with no pick (#161), on the setup selected (--select-setup): with the WCS
+/// axes, then the stock axes, from X and Z picks and none made, Z's Flip is enabled, reverses Z
+/// and Y and keeps X, and unflipped puts them back. The problems found, none when it works.
+QStringList wcsFlipUnpickedCheck(ocam::gui::MainWindow& window) {
+    using ocam::gui::test::MainWindowProbe;
+    QStringList problems;
+    const auto wait = [](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+    };
+    MainWindowProbe probe(window);
+    const ocam::Uuid id = probe.document()->project().setups.front().id;
+    const auto setup = [&]() -> const ocam::document::Setup& {
+        return *probe.document()->project().findSetup(id);
+    };
+    const QString xz =
+        QCoreApplication::translate("ocam::gui::PropertyPanel", "X and Z from picks");
+    struct Case {
+        const char* what;
+        QString combo, flip;
+        std::function<ocam::Mat3()> axes;
+        std::function<const std::optional<ocam::document::AxisPick>&()> z;
+    };
+    const auto wcsAxes = [&] {
+        const ocam::document::Frame f = setup().wcs.normalized();
+        ocam::Mat3 m;
+        m << f.xAxis, f.yAxis(), f.zAxis;
+        return m;
+    };
+    static const std::optional<ocam::document::AxisPick> none;
+    const Case cases[] = {
+        {"WCS", QStringLiteral("setupWcsAxes"), QStringLiteral("setupWcsFlipZ"), wcsAxes,
+         [&]() -> const std::optional<ocam::document::AxisPick>& {
+             return setup().orientation ? setup().orientation->z : none;
+         }},
+        {"stock", QStringLiteral("setupStockAxes"), QStringLiteral("setupStockAxisFlipZ"),
+         [&] { return ocam::document::stockAxesOf(setup()); },
+         [&]() -> const std::optional<ocam::document::AxisPick>& {
+             return setup().stockAxes && setup().stockAxes->from ? setup().stockAxes->from->z
+                                                                 : none;
+         }},
+    };
+    for (const Case& c : cases) {
+        auto* combo = window.findChild<QComboBox*>(c.combo);
+        if (!combo) {
+            problems << QStringLiteral("%1: no axes choice").arg(c.what);
+            continue;
+        }
+        combo->setCurrentIndex(combo->findText(xz));
+        wait(800);
+        const ocam::Mat3 before = c.axes();
+        auto* flip = window.findChild<QCheckBox*>(c.flip);
+        if (!flip || !flip->isEnabled() || c.z()) {
+            problems << QStringLiteral("%1: no enabled Flip for Z without a pick").arg(c.what);
+            continue;
+        }
+        flip->click();
+        wait(800);
+        const ocam::Mat3 flipped = c.axes();
+        std::printf("%s flipped: X %.3f %.3f %.3f, Z %.3f %.3f %.3f\n", c.what, flipped(0, 0),
+                    flipped(1, 0), flipped(2, 0), flipped(0, 2), flipped(1, 2), flipped(2, 2));
+        if (!flipped.col(0).isApprox(before.col(0), 1e-9) ||
+            !flipped.col(1).isApprox(-before.col(1), 1e-9) ||
+            !flipped.col(2).isApprox(-before.col(2), 1e-9)) {
+            problems << QStringLiteral("%1: Flip did not reverse Z and Y and keep X").arg(c.what);
+        }
+        if (!c.z() || !c.z()->current || !c.z()->flip) {
+            problems << QStringLiteral("%1: the flipped axis is not stored").arg(c.what);
+        }
+        flip = window.findChild<QCheckBox*>(c.flip); // the page was built again
+        if (!flip || !flip->isChecked()) {
+            problems << QStringLiteral("%1: Flip is not shown checked").arg(c.what);
+            continue;
+        }
+        flip->click();
+        wait(800);
+        if (!c.axes().isApprox(before, 1e-9) || c.z()) {
+            problems << QStringLiteral("%1: unflipping did not restore the axes").arg(c.what);
+        }
+    }
+    return problems;
+}
+
 void settleToolpaths(ocam::gui::MainWindow& window) {
     do {
         for (int i = 0; i < 5; ++i) {
@@ -3863,6 +3958,130 @@ int pickHidesStockTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// View > Show Stock (#163), on the dome project (a box stock): off hides the box; a model
+/// imported from `step` and placed above the part as the setup's stock is hidden too, so a height
+/// pick from the top lands on the part's face, not on the stock; on shows the stock, and picks
+/// hit it, again. The toggle changes nothing in the project, and the setting is remembered. The
+/// exit code of the test: 0 when all hold, 6 otherwise.
+int showStockTest(ocam::gui::MainWindow& window, const QString& step) {
+    namespace doc = ocam::document;
+    using doc::HeightRef;
+    using ocam::Uuid;
+    using ocam::Vec3;
+    MainWindowProbe probe(window);
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const ocam::gui::Command* command = window.commands().find(QStringLiteral("view.showStock"));
+    QAction* show = command ? command->action : nullptr;
+    const doc::Document& d = *probe.document();
+    if (!panel || !show || d.project().setups.empty() || !d.project().setups.front().modelId ||
+        d.project().setups.front().stock.kind != doc::StockKind::Box) {
+        std::fprintf(stderr, "needs the view.showStock command and the dome project\n");
+        return 2;
+    }
+    const Uuid partId = *d.project().setups.front().modelId;
+    const auto remembered = [] {
+        return QSettings().value(QStringLiteral("showStock"));
+    };
+    expect(show->isCheckable() && show->isChecked(), "Show Stock is on by default");
+    expect(!show->shortcut().isEmpty(), "Show Stock has a shortcut");
+
+    // The box stock.
+    probe.selectOperation(0);
+    waitFor(500);
+    expect(OcctViewProbe(*view).drawsStockOverlay(), "on: the box stock is drawn");
+    const doc::Project before = d.project();
+    show->setChecked(false);
+    waitFor(200);
+    expect(!OcctViewProbe(*view).drawsStockOverlay(), "off: the box stock is hidden");
+    expect(d.project() == before, "off: the project is unchanged");
+    expect(remembered() == QVariant(false), "off: remembered in the settings");
+    probe.selectFirstSetup(); // the view built again: still hidden
+    waitFor(300);
+    expect(!OcctViewProbe(*view).drawsStockOverlay(), "off: still hidden after a refresh");
+    show->setChecked(true);
+    waitFor(200);
+    expect(OcctViewProbe(*view).drawsStockOverlay(), "on again: the box stock is drawn");
+    expect(remembered() == QVariant(true), "on again: remembered in the settings");
+
+    // A stock model above the part: a pick from the top hits it while it shows.
+    if (!probe.importInBackground(step)) {
+        std::fprintf(stderr, "the import of %s failed\n", step.toUtf8().constData());
+        return 2;
+    }
+    const Uuid stockId = d.project().models.back().id;
+    probe.modify("Stock from a model", [&](doc::Project& p) {
+        for (doc::ModelEntry& m : p.models) {
+            if (m.id == stockId) {
+                m.placement.origin = Vec3(-10.0, 10.0, 35.0); // over the dome's top
+            }
+        }
+        doc::Setup& s = p.setups.front();
+        s.stock.kind = doc::StockKind::Model;
+        s.stock.model = stockId;
+    });
+    probe.selectOperation(0);
+    waitFor(500);
+    expect(OcctViewProbe(*view).showsAsStock(stockId), "the model is the setup's stock");
+    expect(OcctViewProbe(*view).drawsModel(stockId), "on: the stock model is drawn");
+    view->snapView(V3d_Zpos, false);
+    waitFor(200);
+    // Beside the view's centre: the dome's apex there is a degenerate edge. Over the dome, and
+    // under the floor of the stock model's pocket.
+    const QPoint at = view->rect().center() + QPoint(15, 10);
+    const auto pickedModel = [&]() -> std::optional<Uuid> {
+        const QString picked = OcctViewProbe(*view).pickAt(at);
+        std::printf("picked: %s\n", picked.toUtf8().constData());
+        const auto shapes = view->selectedShapes();
+        return shapes.empty() ? std::nullopt : std::optional<Uuid>(shapes.front().model);
+    };
+    expect(pickedModel() == stockId, "on: a pick from the top hits the stock model");
+    view->selectShapes({});
+    waitFor(200);
+
+    // Off: hidden, and a height pick lands on the part.
+    show->setChecked(false);
+    waitFor(200);
+    expect(!OcctViewProbe(*view).drawsModel(stockId), "off: the stock model is hidden");
+    expect(OcctViewProbe(*view).drawsModel(partId), "off: the part is drawn");
+    QComboBox* bottom = PropertyPanelProbe(*panel).heightFrom(QStringLiteral("bottom"));
+    expect(bottom != nullptr, "the 3D roughing has a Bottom row");
+    if (bottom) {
+        bottom->setCurrentIndex(bottom->findData(static_cast<int>(HeightRef::Picked)));
+    }
+    waitFor(500);
+    expect(PropertyPanelProbe(*panel).pendingPick() == QStringLiteral("height4"),
+           "off: a height pick waits");
+    const QString picked = OcctViewProbe(*view).pickAt(at);
+    std::printf("picked: %s\n", picked.toUtf8().constData());
+    emit view->selectionChanged(picked); // as a click in the view does
+    waitFor(1000);
+    const doc::HeightSetting set =
+        doc::effectiveHeights(d.project().setups.front().operations.front()).bottom;
+    expect(set.from == HeightRef::Picked && set.shape && set.shape->modelId == partId,
+           "off: the height pick lands on the part");
+    expect(set.shape && set.shape->type == ocam::cad::SubShapeType::Face,
+           "off: on the part's face");
+    view->selectShapes({});
+    waitFor(200);
+
+    // On again: the stock model shows and takes picks.
+    show->setChecked(true);
+    waitFor(200);
+    expect(OcctViewProbe(*view).drawsModel(stockId), "on again: the stock model is drawn");
+    expect(pickedModel() == stockId, "on again: a pick from the top hits the stock model");
+    view->selectShapes({});
+    std::printf("show stock test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
     using namespace ocam;
     MainWindowProbe probe(window);
@@ -5145,6 +5364,13 @@ int main(int argc, char** argv) {
                        "height pick hides it while it waits; Esc, a pick or another operation "
                        "shows it again; an error alone does not hide it (#150)."));
     parser.addOption(pickHidesStockTestOption);
+    const QCommandLineOption showStockTestOption(
+        QStringLiteral("show-stock-test"),
+        QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
+                       "box stock and a stock model imported from <step> above the part, so a "
+                       "height pick lands on the part; on shows it again; remembered (#163)."),
+        QStringLiteral("step"));
+    parser.addOption(showStockTestOption);
     const QCommandLineOption toolOrderTestOption(
         QStringLiteral("tool-order-test"),
         QStringLiteral("With --smoke-test of the sample project and --select-setup: add T2 before "
@@ -5248,6 +5474,13 @@ int main(int argc, char** argv) {
                        "view and print the WCS X axis then."),
         QStringLiteral("x,y,z"));
     parser.addOption(wcsAxisTest);
+    const QCommandLineOption wcsFlipUnpickedTest(
+        QStringLiteral("wcs-flip-unpicked-test"),
+        QStringLiteral("With --smoke-test and --select-setup: orient the WCS, then the stock "
+                       "axes, by X and Z picks with none made, click Z's Flip and fail unless it "
+                       "was enabled, Z and Y reversed and X stayed; click it again and fail "
+                       "unless the axes are back (#161)."));
+    parser.addOption(wcsFlipUnpickedTest);
     const QCommandLineOption tracePickTest(
         QStringLiteral("trace-pick-test"),
         QStringLiteral("With --smoke-test: add a 2D trace to the first setup, press its geometry's "
@@ -7492,6 +7725,10 @@ int main(int argc, char** argv) {
                     QApplication::exit(pickHidesStockTest(window));
                     return;
                 }
+                if (parser.isSet(showStockTestOption)) {
+                    QApplication::exit(showStockTest(window, parser.value(showStockTestOption)));
+                    return;
+                }
                 if (parser.isSet(toolpathDataLong)) {
                     QApplication::exit(
                         toolpathDataLongTest(window, parser.value(toolpathDataLong)));
@@ -7982,6 +8219,18 @@ int main(int argc, char** argv) {
                                 });
                             });
                         });
+                        return;
+                    }
+                    if (parser.isSet(wcsFlipUnpickedTest)) {
+                        const QStringList problems = wcsFlipUnpickedCheck(window);
+                        for (const QString& problem : problems) {
+                            std::printf("FLIP WITHOUT A PICK FAILED: %s\n", qPrintable(problem));
+                        }
+                        if (problems.isEmpty()) {
+                            std::printf("flip without a pick: ok\n");
+                        }
+                        std::fflush(stdout);
+                        QApplication::exit(problems.isEmpty() ? 0 : 9);
                         return;
                     }
                     if (parser.isSet(wcsPickTest)) {

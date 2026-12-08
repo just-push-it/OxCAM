@@ -410,6 +410,10 @@ geom2d::Regions sketchBoundary(const Document& doc, const Setup& setup, const Op
     return geom2d::buildRegions(std::move(loops), tol);
 }
 
+/// The refusal of a stock bounding box boundary on a setup whose stock cannot be had.
+constexpr const char* kNoStockForBoundary =
+    "the setup has no stock: set one, or choose another machining boundary";
+
 /// The machining boundary of a 3D operation (DL-0103), in the operation's frame: where the tool
 /// centre may go. None (`centres` unset) means everywhere.
 struct MachiningBoundary {
@@ -447,6 +451,15 @@ MachiningBoundary machiningBoundary(const Document& doc, const Setup& setup, con
             shape.push_back({std::move(piece.outer), {}});
         }
         shape = geom2d::unite(shape, {}, {tol});
+    } else if (out.kind == "stock_box") {
+        // The rectangle around the stock along the tool axis (round or hex stock: its box, a
+        // prepared box: the box), in the operation's frame as the part is.
+        const std::optional<geom3d::Mesh> stockMesh = stockMeshInWcs(doc, setup, false);
+        if (!stockMesh || stockMesh->isEmpty()) {
+            throw userError(kNoStockForBoundary);
+        }
+        const geom3d::Aabb3 b = stockMesh->bounds();
+        shape = {{geom2d::Polyline::rectangle(b.min.head<2>(), b.max.head<2>()), {}}};
     } else {
         const geom3d::Aabb3 b = part.bounds();
         shape = {{geom2d::Polyline::rectangle(b.min.head<2>(), b.max.head<2>()), {}}};
@@ -2911,6 +2924,15 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                     tooling::isTurningTool(tool->type) ? "revolution" : "tooth"));
     }
 
+    if (!doc.stockShape(setup.id)) {
+        // A stock bounding box says why it needs the stock, before the stock's own refusal.
+        const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+        if (info && info->geometry == strategies::GeometryUse::Containment &&
+            strategies::ParamReader(*info, op.parameters).choice(strategies::kBoundaryKey) ==
+                "stock_box") {
+            throw userError(kNoStockForBoundary);
+        }
+    }
     const StockInWcs stock = stockInWcs(doc, setup);
     const OperationHeightValues hv = heightsIn(doc, setup, op);
     strategies::Heights heights;
@@ -3331,6 +3353,9 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 fp.restMaterial = [st, minThickness](double z) {
                     return sim::materialRegions(*st, z, std::numeric_limits<double>::infinity(),
                                                 minThickness);
+                };
+                fp.restTop = [st, minThickness](const Vec2& centre, double radius, double z) {
+                    return sim::materialTop(*st, centre, radius, z, minThickness);
                 };
                 fp.restOpening = 0.6 * st->resolution();
             }

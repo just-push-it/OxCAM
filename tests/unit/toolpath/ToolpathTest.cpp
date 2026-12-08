@@ -109,6 +109,24 @@ TEST_CASE("ramp along a loop ends at the first vertex at depth", "[toolpath]") {
     CHECK_THAT(rampRun, WithinRel(3.0 / std::tan(degToRad(2.0)), 1e-9));
 }
 
+TEST_CASE("a long ramp around a short loop is ramped all the way down", "[toolpath]") {
+    // 61 mm down at 0.1 degrees around a 2 mm loop: about 17500 laps (more than the 10000 the
+    // ramp once stopped at).
+    Toolpath tp;
+    tp.start = Vec3(0, 0, 61);
+    PathBuilder b(tp);
+    const auto loop = geom2d::Polyline::rectangle({0, 0}, {0.5, 0.5});
+    b.rampAlong(loop, 0.0, degToRad(0.1), 10.0);
+    CHECK(b.position() == Vec3(0, 0, 0));
+    Vec3 pos = tp.start;
+    for (const Move& m : tp.moves) {
+        // Never steeper than the ramp, so nothing is left to plunge.
+        const double run = (m.end - pos).head<2>().norm();
+        CHECK(pos.z() - m.end.z() <= run * std::tan(degToRad(0.1)) + 1e-9);
+        pos = m.end;
+    }
+}
+
 TEST_CASE("canned cycles expand into explicit moves", "[toolpath]") {
     Toolpath tp;
     tp.start = Vec3(0, 0, 20);
