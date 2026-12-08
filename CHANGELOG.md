@@ -65,6 +65,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- The Properties panel's **Model** page is in sections: what the model is (size, volume, faces,
+  holes, the setups it is stock or a fixture of) in a box under its name; **Position** with the
+  origin and rotation; **Turn and align** with one control per row, so the Apply button of an
+  offset from another model's side no longer falls off the panel. A generated dovetail blank has
+  a **Shape** section (block, tenon, locating slots), and its slot positions are shown rounded
+  like the lengths beside them, with their unit and format under the field. On a setup's page,
+  each **Pick** of the stock axes, the WCS axes and the WCS origin point says what is picked
+  under its button, and the machine's name is no longer repeated under its list
 - A dovetail fixture's stock holding says more of what the stock must be prepared to: the
   workholding editor's holdings table shows the dovetail's angles read from the flanks, and
   takes the **Slot width**, **Slot depth** and **Slot positions** of the slots in the tenon that
