@@ -91,6 +91,15 @@ QDoubleSpinBox* spin(double min, double max, double value, int decimals, const Q
     return s;
 }
 
+/// A time: a value may be typed in any unit of time ("1500 ms", "0.5 min").
+QDoubleSpinBox* seconds(double min, double max, double value, int decimals) {
+    auto* s = new UnitSpinBox(Quantity::Time, QStringLiteral("s"));
+    s->setRange(min, max);
+    s->setDecimals(decimals);
+    s->setValue(value);
+    return s;
+}
+
 double cellNumber(const QTableWidget* t, int row, int col) {
     const QTableWidgetItem* item = t->item(row, col);
     return item ? item->text().toDouble() : 0.0;
@@ -429,7 +438,7 @@ void MachineLibraryDialog::buildUi() {
         const QSignalBlocker block(stations_);
         stations_->setValue(std::max(n, 1));
     });
-    toolChangeTime_ = spin(0, 600, 5, 1, tr(" s"));
+    toolChangeTime_ = seconds(0, 600, 5, 1);
     workOffsets_ = new QSpinBox;
     workOffsets_->setRange(1, 999);
     pivot_ = lengthBox(0, 5000);

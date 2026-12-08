@@ -4,6 +4,7 @@
 #include "WorkholdingWizard.hpp"
 
 #include "OcctView.hpp"
+#include "Units.hpp"
 
 #include <ocam/cad/Datum.hpp>
 #include <ocam/foundation/Cancel.hpp>
@@ -48,11 +49,11 @@ QString qs(const std::string& s) {
     return QString::fromStdString(s);
 }
 
+/// A length in mm: a value may be typed in any unit of length.
 QDoubleSpinBox* length(double min, double max, double value) {
-    auto* s = new QDoubleSpinBox;
+    auto* s = new UnitSpinBox(Quantity::Length, lengthUnitText(LengthUnit::Millimeter));
     s->setRange(min, max);
     s->setDecimals(2);
-    s->setSuffix(QStringLiteral(" mm"));
     s->setValue(value);
     s->setKeyboardTracking(false);
     return s;

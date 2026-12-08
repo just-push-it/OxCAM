@@ -266,10 +266,9 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
     }
     form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Rotation"))));
     for (std::size_t k = 0; k < 3; ++k) {
-        rotation_[k] = new QDoubleSpinBox;
+        rotation_[k] = new UnitSpinBox(Quantity::Angle, degreeText());
         rotation_[k]->setRange(-360.0, 360.0);
         rotation_[k]->setDecimals(3);
-        rotation_[k]->setSuffix(QStringLiteral("°"));
         rotation_[k]->setKeyboardTracking(false);
         rotation_[k]->setToolTip(tr("Turns the work about its own %1 axis, before it is seated "
                                     "on what it is mounted on (Z: spins it on the face)")

@@ -5,6 +5,7 @@
 
 #include "OcctView.hpp"
 #include "ShowBuiltins.hpp"
+#include "Units.hpp"
 
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/LatheMachine.hpp>
@@ -45,11 +46,18 @@ std::string ss(const QString& text) {
     return text.toStdString();
 }
 
-QDoubleSpinBox* number(double lo, double hi, const QString& suffix = {}) {
+QDoubleSpinBox* number(double lo, double hi) {
     auto* box = new QDoubleSpinBox;
     box->setRange(lo, hi);
     box->setDecimals(3);
-    box->setSuffix(suffix);
+    return box;
+}
+
+/// A number with a unit: a value may be typed in any unit of its quantity.
+QDoubleSpinBox* number(double lo, double hi, Quantity quantity, const QString& unit) {
+    auto* box = new UnitSpinBox(quantity, unit);
+    box->setRange(lo, hi);
+    box->setDecimals(3);
     return box;
 }
 
@@ -142,10 +150,10 @@ LatheFittingsDialog::LatheFittingsDialog(QWidget* parent) : QDialog(parent) {
     blockOnly_ = new QWidget;
     auto* blockForm = new QFormLayout(blockOnly_);
     blockForm->setContentsMargins(0, 0, 0, 0);
-    seatTurn_ = number(-360.0, 360.0, tr("°"));
+    seatTurn_ = number(-360.0, 360.0, Quantity::Angle, degreeText());
     seatTurn_->setToolTip(tr("Turns the block about its seat, when the points do not say which way "
                              "is towards the work"));
-    overhang_ = number(0.0, 2000.0, tr(" mm"));
+    overhang_ = number(0.0, 2000.0, Quantity::Length, lengthUnitText(LengthUnit::Millimeter));
     overhang_->setToolTip(tr("How far a tool's tip stands beyond the tool mount, unless a setup "
                              "says otherwise"));
     takes_ = new QComboBox;
@@ -158,7 +166,7 @@ LatheFittingsDialog::LatheFittingsDialog(QWidget* parent) : QDialog(parent) {
     // A size is either stated or not: never a 0 that means anything.
     const auto sizeRow = [&](QCheckBox*& stated, QDoubleSpinBox*& size, const QString& tip) {
         stated = new QCheckBox(tr("States its size"));
-        size = number(0.1, 500.0, tr(" mm"));
+        size = number(0.1, 500.0, Quantity::Length, lengthUnitText(LengthUnit::Millimeter));
         size->setToolTip(tip);
         auto* row = new QWidget;
         auto* layout = new QHBoxLayout(row);

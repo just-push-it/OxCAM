@@ -13,6 +13,8 @@ ocam_add_executable(oxcam-gui-test
         HolderEditorCheck.hpp
         ToolFoldersCheck.cpp
         ToolFoldersCheck.hpp
+        UnitFieldsCheck.cpp
+        UnitFieldsCheck.hpp
         probes/Probes.cpp
         probes/Probes.hpp
     DEPS
@@ -1219,6 +1221,12 @@ add_test(NAME gui.tool_folders
             --quiet-windows --check-tool-folders ${PROJECT_BINARY_DIR}/tool_folders)
 set_tests_properties(gui.tool_folders PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "tool folders check: all ok")
+# Values typed with units in fields (issue #158): what the checks do is in UnitFieldsCheck.cpp.
+add_test(NAME gui.unit_fields
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-unit_fields
+            --quiet-windows --check-unit-fields)
+set_tests_properties(gui.unit_fields PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "unit fields check: all ok")
 add_test(NAME gui.turning_holder_plain
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --screenshot-tools ${PROJECT_BINARY_DIR}/turning_holder_plain.png

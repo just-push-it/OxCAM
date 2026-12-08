@@ -63,6 +63,9 @@
 //   --check-tool-folders <dir> [<json>...]  drive the tool library window's Import and folders,
 //                                   check the lists and the library, then exit (ToolFoldersCheck);
 //                                   with files, import those and save screenshots instead
+//   --check-unit-fields             type values with units into fields: other units of the same
+//                                   quantity convert, others are refused, focus selects the
+//                                   number; then exit (UnitFieldsCheck)
 //   --screenshot-presets <png>      with --screenshot-tools: also save the cutting preset
 //                                   editor of the first tool
 //   --screenshot-holder-import <png> <step>  save the holder import dialog for <step>, then exit
@@ -299,6 +302,7 @@
 #include "Translations.hpp"
 #include "TurretPreview.hpp"
 #include "TurretWindow.hpp"
+#include "UnitFieldsCheck.hpp"
 #include "Units.hpp"
 #include "WheelGuard.hpp"
 #include "WorkholdingLibrary.hpp"
@@ -5513,6 +5517,10 @@ int main(int argc, char** argv) {
                        "then exit. With files, import those and save screenshots instead."),
         QStringLiteral("dir"));
     parser.addOption(checkToolFolders);
+    const QCommandLineOption checkUnitFields(
+        QStringLiteral("check-unit-fields"),
+        QStringLiteral("Type values with units into fields, check how they read, then exit"));
+    parser.addOption(checkUnitFields);
     parser.addPositionalArgument(QStringLiteral("file"),
                                  QStringLiteral("Project (.ocam) or STEP file."));
     parser.process(app);
@@ -5541,6 +5549,9 @@ int main(int argc, char** argv) {
     }
     if (parser.isSet(checkToolFolders)) {
         return ocam::gui::checkToolFolders(parser.value(checkToolFolders), files);
+    }
+    if (parser.isSet(checkUnitFields)) {
+        return ocam::gui::checkUnitFields();
     }
     if (parser.isSet(screenshotTools)) {
         if (files.isEmpty()) {

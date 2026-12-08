@@ -8,7 +8,6 @@
 
 #include "Units.hpp"
 
-#include <QDoubleSpinBox>
 #include <QSignalBlocker>
 #include <QString>
 
@@ -16,11 +15,12 @@ namespace ocam::gui {
 
 /// A length or a rate per minute kept in mm, shown and entered in a unit. It keeps the value in
 /// mm as it is until another number is entered, so showing it in another unit changes nothing.
-class MachineLengthBox : public QDoubleSpinBox {
+/// A value may be typed in any unit of its quantity (UnitSpinBox).
+class MachineLengthBox : public UnitSpinBox {
 public:
     MachineLengthBox(double minMm, double maxMm, bool rate)
-        : minMm_(minMm), maxMm_(maxMm), rate_(rate) {
-        setKeyboardTracking(false);
+        : UnitSpinBox(rate ? Quantity::Feed : Quantity::Length, QString()), minMm_(minMm),
+          maxMm_(maxMm), rate_(rate) {
         setUnit(LengthUnit::Millimeter);
         connect(this, &QDoubleSpinBox::valueChanged, this,
                 [this](double v) { mm_ = toMm(v, unit_); }); // typed in (setMm blocks it)
@@ -40,7 +40,7 @@ public:
         setDecimals(rate_ ? (inch ? 1 : 0) : lengthDecimals(unit));
         setRange(fromMm(minMm_, unit), fromMm(maxMm_, unit));
         setSingleStep(rate_ ? (inch ? 10.0 : 100.0) : (inch ? 0.01 : 0.1));
-        setSuffix(lengthSuffix(unit) + (rate_ ? QStringLiteral("/min") : QString()));
+        setUnitText(rate_ ? feedUnitText(unit) : lengthUnitText(unit));
         setValue(fromMm(mm_, unit));
     }
 

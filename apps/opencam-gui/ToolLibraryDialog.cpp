@@ -155,12 +155,13 @@ std::set<QString> fieldsFor(ToolType t) {
     }
 }
 
-QDoubleSpinBox* makeSpin(bool angle) {
-    auto* s = new QDoubleSpinBox;
+/// An angle or a length (in mm until the tool's unit is applied): a value may be typed in any
+/// unit of its quantity.
+UnitSpinBox* makeSpin(bool angle) {
+    auto* s = angle ? new UnitSpinBox(Quantity::Angle, degreeText())
+                    : new UnitSpinBox(Quantity::Length, lengthUnitText(LengthUnit::Millimeter));
     s->setDecimals(angle ? 2 : 4);
     s->setRange(0.0, angle ? 180.0 : 10000.0);
-    s->setSuffix(angle ? QStringLiteral(" °") : QStringLiteral(" mm"));
-    s->setKeyboardTracking(false);
     return s;
 }
 
@@ -1240,8 +1241,8 @@ void ToolLibraryDialog::loadEditor() {
 
 void ToolLibraryDialog::applyUnitSuffixes(LengthUnit unit) {
     const bool inch = unit == LengthUnit::Inch;
-    auto apply = [&](QDoubleSpinBox* spin) {
-        spin->setSuffix(lengthSuffix(unit));
+    auto apply = [&](UnitSpinBox* spin) {
+        spin->setUnitText(lengthUnitText(unit));
         spin->setDecimals(inch ? 5 : 4);
         spin->setMaximum(inch ? 400.0 : 10000.0);
     };
@@ -2289,7 +2290,7 @@ void ToolLibraryDialog::buildStickHolderBox(QFormLayout* form) {
     stickType_->addItem(tr("Shank, for outside and face cuts"), false);
     stickType_->addItem(tr("Bar, for inside cuts"), true);
     const auto makeLength = [&](const QString& tip) {
-        auto* spin = new QDoubleSpinBox;
+        auto* spin = new UnitSpinBox(Quantity::Length, lengthUnitText(LengthUnit::Millimeter));
         spin->setDecimals(3);
         spin->setRange(0.0, 10000.0);
         spin->setToolTip(tip);
@@ -2450,8 +2451,8 @@ void ToolLibraryDialog::loadIsoHolder(const tooling::TurningHolderCode& c) {
     choose(isoClearance_, c.clearance);
     choose(isoHand_, c.hand);
     choose(isoLength_, c.length);
-    for (QDoubleSpinBox* spin : {isoHeight_, isoWidth_, isoF_, isoLengthValue_}) {
-        spin->setSuffix(lengthSuffix(unit));
+    for (UnitSpinBox* spin : {isoHeight_, isoWidth_, isoF_, isoLengthValue_}) {
+        spin->setUnitText(lengthUnitText(unit));
     }
     isoStyleAngle_->setValue(c.customStyle.value_or(0.0));
     isoClearanceAngle_->setValue(c.customClearance.value_or(0.0));
@@ -2745,8 +2746,8 @@ void ToolLibraryDialog::loadHolderEditor() {
     stickBox_->setVisible(h->stick.has_value());
     if (h->stick) {
         const double unitSize = unitFactor(unit);
-        for (QDoubleSpinBox* spin : {stickWidth_, stickF_, stickLength_}) {
-            spin->setSuffix(lengthSuffix(unit));
+        for (UnitSpinBox* spin : {stickWidth_, stickF_, stickLength_}) {
+            spin->setUnitText(lengthUnitText(unit));
             spin->setDecimals(lengthDecimals(unit));
         }
         stickType_->setCurrentIndex(h->stick->bar ? 1 : 0);

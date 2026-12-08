@@ -66,6 +66,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Fields with a unit (lengths, feeds, cutting speeds, angles, times) take a value in any unit of
+  the same kind and convert it when it is entered: `12mm` in an inch field shows `0.4724 in`,
+  `100 mm/min` in an in/min field converts, `90deg` is 90°. The unit is plain text in the field;
+  a number alone is in the field's unit, and anything else (`mm` in a feed field, an unknown
+  unit) is refused and the field keeps its value. The converted value is rounded to the field's
+  decimals, and that shown value is the one kept. Tabbing or clicking into a field selects only
+  the number (#158)
 - The Properties panel's **Model** page is in sections: what the model is (size, volume, faces,
   holes, the setups it is stock or a fixture of) in a box under its name; **Position** with the
   origin and rotation; **Turn and align** with one control per row, so the Apply button of an

@@ -7,6 +7,7 @@
 #include "MachinePartsImportDialog.hpp"
 #include "OcctView.hpp"
 #include "PartTable.hpp"
+#include "Units.hpp"
 #include "WorkholdingLibrary.hpp"
 #include "WorkholdingWizard.hpp"
 
@@ -65,12 +66,23 @@ std::string ss(const QString& s) {
     return s.trimmed().toStdString();
 }
 
-QDoubleSpinBox* number(double min, double max, int decimals = 3) {
-    auto* s = new QDoubleSpinBox;
+void setUpNumber(QDoubleSpinBox* s, double min, double max, int decimals) {
     s->setRange(min, max);
     s->setDecimals(decimals);
     s->setKeyboardTracking(false);
     s->setMinimumWidth(80);
+}
+
+QDoubleSpinBox* number(double min, double max, int decimals = 3) {
+    auto* s = new QDoubleSpinBox;
+    setUpNumber(s, min, max, decimals);
+    return s;
+}
+
+/// A length in mm: a value may be typed in any unit of length.
+QDoubleSpinBox* mmNumber(double min, double max, int decimals = 3) {
+    auto* s = new UnitSpinBox(Quantity::Length, lengthUnitText(LengthUnit::Millimeter));
+    setUpNumber(s, min, max, decimals);
     return s;
 }
 
@@ -262,9 +274,8 @@ void WorkholdingLibraryDialog::buildUi() {
                               QT_TR_NOOP("From the stock's bottom to its top")};
     const double sizeValues[] = {60, 100, 40};
     for (int k = 0; k < 3; ++k) {
-        trialSize_[k] = number(1, 1e5, 1);
+        trialSize_[k] = mmNumber(1, 1e5, 1);
         trialSize_[k]->setValue(sizeValues[k]);
-        trialSize_[k]->setSuffix(QStringLiteral(" mm"));
         trialSize_[k]->setToolTip(tr(sizeTips[k]));
         trialLabel_[k] = new QLabel(tr(sizes[k]));
         openingLayout->addWidget(trialLabel_[k]);
@@ -432,8 +443,7 @@ void WorkholdingLibraryDialog::buildUi() {
 
     // A value of the first holding, kept in its table cell (the table is what is saved).
     auto holdingValue = [this](int column, const QString& tip, const QString& zero = QString()) {
-        QDoubleSpinBox* spin = number(0, 1e5);
-        spin->setSuffix(QStringLiteral(" mm"));
+        QDoubleSpinBox* spin = mmNumber(0, 1e5);
         spin->setToolTip(tip);
         spin->setMinimumWidth(120); // room for what a 0 says
         if (!zero.isEmpty()) {
@@ -452,11 +462,8 @@ void WorkholdingLibraryDialog::buildUi() {
     rangeRow_ = new QWidget;
     auto* rangeLayout = new QHBoxLayout(rangeRow_);
     rangeLayout->setContentsMargins(0, 0, 0, 0);
-    minOpening_ = number(0, 1e5);
-    maxOpening_ = number(0, 1e5);
-    for (QDoubleSpinBox* s : {minOpening_, maxOpening_}) {
-        s->setSuffix(QStringLiteral(" mm"));
-    }
+    minOpening_ = mmNumber(0, 1e5);
+    maxOpening_ = mmNumber(0, 1e5);
     rangeLayout->addWidget(minOpening_);
     rangeLayout->addWidget(new QLabel(tr("to")));
     rangeLayout->addWidget(maxOpening_);

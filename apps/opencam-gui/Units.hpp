@@ -14,6 +14,10 @@
 
 namespace ocam::gui {
 
+namespace test {
+class UnitSpinBoxProbe;
+}
+
 /// The preferred unit for new projects and tools (settings "defaultUnit", "mm" or "in").
 LengthUnit preferredUnit();
 void setPreferredUnit(LengthUnit unit);
@@ -38,8 +42,56 @@ double surfaceSpeedIn(double mmPerSecond, LengthUnit unit);
 double surfaceSpeedToMmPerSecond(double value, LengthUnit unit);
 QString surfaceSpeedSuffix(LengthUnit unit);
 
+/// The unit a field of a quantity shows, as typed: "mm" / "in", "mm/min" / "in/min", "m/min" /
+/// "ft/min" (surface speed), and the degree sign.
+QString lengthUnitText(LengthUnit unit);
+QString feedUnitText(LengthUnit unit);
+QString surfaceSpeedUnitText(LengthUnit unit);
+QString degreeText();
+
+/// A spin box for a value with a unit (issue #158). The unit is plain text in the field after the
+/// number: a number alone is in the field's unit, and a number with another unit of the same
+/// quantity ("12mm" in an inch field) is converted when it is entered (Enter, or leaving the
+/// field) and shown in the field's unit, rounded to its decimals. That shown value is the value
+/// (ADR-0004). Any other text is refused. Focusing the field selects the number alone.
+class UnitSpinBox : public QDoubleSpinBox {
+    Q_OBJECT
+    friend class test::UnitSpinBoxProbe;
+
+public:
+    /// `unit` is one of `quantity`'s spellings (Units.cpp in the foundation library).
+    UnitSpinBox(Quantity quantity, const QString& unit, QWidget* parent = nullptr);
+
+    Quantity quantity() const { return quantity_; }
+    /// The field's unit, as shown after the number.
+    const QString& unitText() const { return unit_; }
+    /// The unit as it follows the number: " mm", or the degree sign alone.
+    QString unitSuffix() const;
+    /// Shows the value in `unit`, as a suffix: the number stays as it is.
+    void setUnitText(const QString& unit);
+
+    QValidator::State validate(QString& text, int& pos) const override;
+    double valueFromText(const QString& text) const override;
+    QString textFromValue(double value) const override;
+    void fixup(QString& input) const override;
+
+protected:
+    void focusInEvent(QFocusEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    TypedValue read(const QString& text) const;
+    /// Selects the number in the field (all of a special value's text).
+    void selectNumber();
+
+    Quantity quantity_;
+    QString unit_;
+    /// Focused with a click: the number is selected when the button is released.
+    bool selectOnRelease_ = false;
+};
+
 /// A spin box editing a length stored in mm, shown in `unit`; mmChanged() reports mm.
-class LengthSpinBox : public QDoubleSpinBox {
+class LengthSpinBox : public UnitSpinBox {
     Q_OBJECT
 
 public:
