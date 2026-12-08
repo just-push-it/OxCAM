@@ -259,6 +259,13 @@ bool hasStepDownsFlag(const std::string& type) {
     return info && info->find(strategies::kMultipleStepDownsKey);
 }
 
+/// Whether operations of `type` had their machining boundary default to the selected faces
+/// (3D finishing, until #141); it is none now.
+bool hadFacesBoundary(const std::string& type) {
+    return type == "parallel3d" || type == "waterline3d" || type == "contour3d" ||
+           type == "flat3d" || type == "pencil3d" || type == "steep_shallow3d";
+}
+
 Json operationJson(const Operation& op) {
     Json geometry = Json::array();
     for (const auto& r : op.geometry) {
@@ -270,6 +277,12 @@ Json operationJson(const Operation& op) {
     const std::string stepDowns(strategies::kMultipleStepDownsKey);
     if (hasStepDownsFlag(op.type) && parameters.is_object() && !parameters.contains(stepDowns)) {
         parameters[stepDowns] = false;
+    }
+    // Written even while unset (none): a file without it is older, where the boundary was the
+    // selected faces (adoptFaceBoundaries).
+    const std::string boundary(strategies::kBoundaryKey);
+    if (hadFacesBoundary(op.type) && parameters.is_object() && !parameters.contains(boundary)) {
+        parameters[boundary] = "none";
     }
     Json j{{"id", op.id.toString()},
            {"name", op.name},
@@ -923,6 +936,29 @@ void adoptStepDowns(Project& p) {
     }
 }
 
+// 3D finishing's machining boundary is none by default now; it was the selected faces. Files
+// written since always have it, so a finishing operation without it is an older one: with faces
+// selected it keeps them as its boundary (without, the faces meant everywhere, as none does).
+// None as written is unset again (as it was before saving).
+void adoptFaceBoundaries(Project& p) {
+    const std::string key(strategies::kBoundaryKey);
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            if (!hadFacesBoundary(op.type) || !op.parameters.is_object()) {
+                continue;
+            }
+            const auto it = op.parameters.find(key);
+            if (it == op.parameters.end()) {
+                if (!op.geometry.empty()) {
+                    op.parameters[key] = "faces";
+                }
+            } else if (it->is_string() && it->get<std::string>() == "none") {
+                op.parameters.erase(it);
+            }
+        }
+    }
+}
+
 // Version 1 to 2: drilling and boring went down to a "hole_depth" below each hole's top, tapping
 // to a "thread_depth" and thread milling for a "thread_depth" (its thread length), 0 meaning as
 // deep as each hole goes (a boss's length); the Bottom height they had was not used. Each
@@ -1440,6 +1476,7 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
         }
         adoptStepParameters(p);
         adoptStepDowns(p);
+        adoptFaceBoundaries(p);
         mergeRoughingTypes(p);
         adoptExplicitFeeds(p, doc);
         adoptToolLengths(p);

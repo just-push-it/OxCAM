@@ -26,9 +26,15 @@ parameters, with their defaults in their `ParamDef`s (`ParamPlace::Geometry`):
 
 - **Machining boundary** (`boundary`): None, Selected faces, Selected contours, Sketch, Part
   silhouette, Part bounding box.
-  Finishing defaults to Selected faces, which with no face selected is everywhere: that is what
-  finishing did before boundaries, so old projects open and generate unchanged. Roughing defaults
-  to None.
+  Every one defaults to None (#141). Finishing first defaulted to Selected faces, which with no
+  face selected is everywhere (what finishing did before boundaries), but a new operation then
+  showed the boundary's rows for a boundary that did not exist. Files keep only the values set,
+  so since then 3D finishing writes its boundary even while unset (`"none"`), and a finishing
+  operation read without one is older: with faces selected its boundary is Selected faces, so it
+  generates unchanged; without, it stays unset (None, everywhere, as before)
+  (`adoptFaceBoundaries` in `ProjectIo.cpp`). Faces are picked on the Geometry tab only once
+  the boundary is Selected faces (or Selected contours): with None the tab shows no face list,
+  and the boundary never changes by itself.
 - **Machine** (`boundary_side`): inside the boundary, or outside it (everywhere else).
 - **Tool containment** (`boundary_tool`): tool inside, its centre on the boundary, or tool
   outside. "Tool outside" grows the boundary by the radius plus max(0.05 mm, 5% of it), so the

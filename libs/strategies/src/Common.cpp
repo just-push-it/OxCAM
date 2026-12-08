@@ -232,8 +232,7 @@ std::vector<ParamDef> smoothingParams() {
              "smoothing", {"on"})};
 }
 
-/// The machining boundary of a 3D operation (DL-0103), on the Geometry tab: the selected faces
-/// by default where they already contained the tool (finishing), else none.
+/// The machining boundary of a 3D operation (DL-0103), on the Geometry tab.
 std::vector<ParamDef> boundaryParams(std::string defaultKind) {
     const std::string key(kBoundaryKey);
     const std::vector<std::string> set{"faces", "contours", "sketch", "silhouette", "box"};
@@ -248,7 +247,8 @@ std::vector<ParamDef> boundaryParams(std::string defaultKind) {
                    {"box", "Part bounding box"}},
                   std::move(defaultKind),
                   "Where the tool may go, seen along the tool axis. None: everywhere. Selected "
-                  "faces: their outline (none selected: everywhere). Selected contours: closed "
+                  "faces: their outline (none selected: everywhere); the faces are picked on "
+                  "this tab once it is chosen. Selected contours: closed "
                   "chains of edges, or faces by their outer outline, on the part or a fixture. "
                   "Sketch: the closed profiles of a boundary sketch. Part silhouette: the part's "
                   "outline. Part bounding box: the rectangle around "
@@ -328,13 +328,13 @@ std::vector<StrategyInfo> buildStrategies() {
            {},
            {},
            "Finish with plunges along the boundary"},
-          length("stock_to_leave_xy", "Stock to leave (XY)", 0.0, 0.0, 100.0, kLeaveWalls),
-          length("stock_to_leave_z", "Stock to leave (Z)", 0.0, 0.0, 100.0, kLeaveFloors)}});
+          length("stock_to_leave_xy", "Radial stock to leave", 0.0, 0.0, 100.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 100.0, kLeaveFloors)}});
     all.push_back(
         {"pocket2d",
          "2D pocket",
-         {length("stock_to_leave_xy", "Stock to leave (XY)", 0.0, 0.0, 100.0, kLeaveWalls),
-          length("stock_to_leave_z", "Stock to leave (Z)", 0.0, 0.0, 100.0, kLeaveFloors),
+         {length("stock_to_leave_xy", "Radial stock to leave", 0.0, 0.0, 100.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 100.0, kLeaveFloors),
           multipleStepDowns(),
           choice("entry", "Entry",
                  {{"helix", "Helix (circular)"}, {"ramp", "Ramp along path"}, {"plunge", "Plunge"}},
@@ -365,9 +365,9 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"contour2d",
          "2D contour",
-         {length("stock_to_leave_xy", "Stock to leave (XY)", 0.0, -10.0, 100.0,
+         {length("stock_to_leave_xy", "Radial stock to leave", 0.0, -10.0, 100.0,
                  "Material left on the wall; negative cuts past the outline"),
-          length("stock_to_leave_z", "Stock to leave (Z)", 0.0, 0.0, 100.0, kLeaveFloors),
+          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 100.0, kLeaveFloors),
           multipleStepDowns(),
           {"passes",
            "Radial passes",
@@ -619,8 +619,8 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"zlevel_rough",
          "3D roughing",
-         {length("stock_to_leave_xy", "Stock to leave (XY)", 0.3, 0.0, 20.0, kLeaveWalls),
-          length("stock_to_leave_z", "Stock to leave (Z)", 0.3, 0.0, 20.0, kLeaveFloors),
+         {length("stock_to_leave_xy", "Radial stock to leave", 0.3, 0.0, 20.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.3, 0.0, 20.0, kLeaveFloors),
           length("resolution", "Surface resolution", 0.0, 0.0, 5.0, kResolution),
           choice("entry", "Entry",
                  {{"helix", "Helix (circular)"}, {"ramp", "Ramp along path"}, {"plunge", "Plunge"}},
@@ -708,8 +708,8 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"flat3d",
          "3D flat area finishing",
-         {length("stock_to_leave_xy", "Stock to leave (walls)", 0.0, 0.0, 20.0, kLeaveWalls),
-          length("stock_to_leave_z", "Stock to leave (floors)", 0.0, 0.0, 20.0, kLeaveFloors),
+         {length("stock_to_leave_xy", "Radial stock to leave", 0.0, 0.0, 20.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 20.0, kLeaveFloors),
           angle("max_slope", "Flat within", 0.5, 0.0, 10.0,
                 "Faces tilted at most this much from horizontal are flat"),
           length("resolution", "Surface resolution", 0.0, 0.0, 5.0, kResolution),
@@ -733,22 +733,7 @@ std::vector<StrategyInfo> buildStrategies() {
               length("bridge_max", "Max empty travel", 12.7, 0.0, 1000.0,
                      "With machining over openings: the widest opening crossed (the largest circle "
                      "that fits in it)"),
-              "bridge_openings", {"on"}),
-          {"rest_machining",
-           "Rest machining",
-           ParamKind::Boolean,
-           0.0,
-           0.0,
-           1.0,
-           {},
-           {},
-           "Finish only the flat areas where earlier operations left stock (simulated)"},
-          when(length("rest_resolution", "Rest detection resolution", 0.0, 0.0, 5.0,
-                      "Ray spacing of the simulated in-process stock that finds the rest material: "
-                      "smaller finds thinner rest and takes longer; 0 = from the stock size"),
-               "rest_machining", {"on"}),
-          when(length("rest_min_thickness", "Ignore rest thinner than", 0.05, 0.0, 10.0, kRestThin),
-               "rest_machining", {"on"})}});
+              "bridge_openings", {"on"})}});
     all.push_back({"waterline3d",
                    "3D waterline finishing",
                    {length("stock_to_leave", "Stock to leave", 0.0, -1.0, 20.0, kLeaveSurface),
@@ -1087,8 +1072,8 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"rotary_pocket",
          "Wrapped pocket",
-         {length("stock_to_leave_xy", "Stock to leave (walls)", 0.0, 0.0, 20.0, kLeaveWalls),
-          length("stock_to_leave_z", "Stock to leave (floors)", 0.0, 0.0, 20.0, kLeaveFloors),
+         {length("stock_to_leave_xy", "Radial stock to leave", 0.0, 0.0, 20.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 20.0, kLeaveFloors),
           length("resolution", "Height map resolution", 0.0, 0.0, 5.0, "0 = from the tool size"),
           choice("entry", "Entry",
                  {{"ramp", "Ramp along path"}, {"helix", "Helix (circular)"}, {"plunge", "Plunge"}},
@@ -1112,8 +1097,8 @@ std::vector<StrategyInfo> buildStrategies() {
                  "angle. A slot's floor (a face) is cut inside its walls whatever this is"),
           length("depth", "Depth", 0.0, 0.0, 100.0,
                  "How far below the selected edges or floor the tool goes; 0 = to them"),
-          length("stock_to_leave_xy", "Stock to leave (walls)", 0.0, -1.0, 20.0, kLeaveWalls),
-          length("stock_to_leave_z", "Stock to leave (floor)", 0.0, 0.0, 20.0, kLeaveFloors),
+          length("stock_to_leave_xy", "Radial stock to leave", 0.0, -1.0, 20.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 20.0, kLeaveFloors),
           choice("entry", "Entry", {{"plunge", "Plunge"}, {"ramp", "Ramp along the path"}},
                  "plunge",
                  "How the tool gets down to each level: a plunge, beside the wall at the start of "
@@ -1271,18 +1256,24 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
                            "pencil3d", "steep_shallow3d"}) {
         StrategyInfo& s = find(id);
         s.geometry = GeometryUse::Containment;
-        // Finishing contained the tool to the selected faces before it had a boundary.
-        auto boundary = boundaryParams(s.id == "zlevel_rough" ? "none" : "faces");
+        // None by default. Finishing defaulted to the selected faces (which contained the tool
+        // before it had a boundary) until #141; projects saved before then keep that
+        // (document::adoptFaceBoundaries).
+        auto boundary = boundaryParams("none");
         s.params.insert(s.params.end(), boundary.begin(), boundary.end());
     }
-    // Rest machining of contour, pencil and steep and shallow finishing (parallel finishing has
-    // the same group inline).
+    // Rest machining of contour, pencil, steep and shallow and flat area finishing (parallel
+    // finishing has the same group inline).
     {
         auto rest = restParams("Finish only where earlier operations left stock (simulated)");
         for (const char* id : {"contour3d", "pencil3d", "steep_shallow3d"}) {
             auto& params = find(id).params;
             params.insert(params.end(), rest.begin(), rest.end());
         }
+        auto flatRest = restParams(
+            "Finish only the flat areas where earlier operations left stock (simulated)");
+        auto& flat = find("flat3d").params;
+        flat.insert(flat.end(), flatRest.begin(), flatRest.end());
     }
     // Arc output on the milling operations whose paths it changes. Not on facing (straight
     // rasters), plunge roughing (plunges), the hole operations (circles by nature), turning

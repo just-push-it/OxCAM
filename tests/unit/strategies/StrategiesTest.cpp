@@ -979,9 +979,15 @@ TEST_CASE("parameters show only where they do something", "[strategies][params]"
     CHECK(findStrategy("facing")->geometry == GeometryUse::None);
     CHECK(findStrategy("zlevel_rough")->geometry == GeometryUse::Containment);
     CHECK(findStrategy("zlevel_rough")->find("boundary")->defaultChoice == "none");
-    CHECK(findStrategy("parallel3d")->find("boundary")->defaultChoice == "faces");
+    // 3D finishing starts with no boundary, as roughing does (#141).
+    for (const char* id :
+         {"parallel3d", "waterline3d", "contour3d", "flat3d", "pencil3d", "steep_shallow3d"}) {
+        INFO(id);
+        CHECK(findStrategy(id)->find("boundary")->defaultChoice == "none");
+        CHECK_FALSE(selectsGeometry(*findStrategy(id), Json::object()));
+        CHECK(selectsGeometry(*findStrategy(id), Json{{"boundary", "faces"}}));
+    }
     CHECK(findStrategy("parallel3d")->find("boundary")->place == ParamPlace::Geometry);
-    CHECK(selectsGeometry(*findStrategy("parallel3d"), Json::object()));
     CHECK_FALSE(selectsGeometry(*findStrategy("zlevel_rough"), Json::object()));
     CHECK_FALSE(selectsGeometry(*findStrategy("parallel3d"), Json{{"boundary", "silhouette"}}));
     CHECK(selectsGeometry(*findStrategy("zlevel_rough"), Json{{"boundary", "contours"}}));
