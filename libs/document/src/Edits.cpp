@@ -22,6 +22,7 @@
 #include <ocam/tooling/ToolLibrary.hpp>
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
 #include <algorithm>
 #include <cmath>
@@ -1657,22 +1658,292 @@ Json operationGeometry(Document& doc, const Json& args) {
     return operationResult(doc, id);
 }
 
+namespace {
+
+/// Every face, edge or vertex an operation refers to: its geometry, start point and picked
+/// heights and limits.
+std::vector<ShapeRef*> shapeRefsOf(Operation& op) {
+    std::vector<ShapeRef*> refs;
+    for (ShapeRef& r : op.geometry) {
+        refs.push_back(&r);
+    }
+    if (op.startPoint) {
+        refs.push_back(&*op.startPoint);
+    }
+    for (HeightSetting* h : {&op.heights.clearance, &op.heights.retract, &op.heights.feed,
+                             &op.heights.top, &op.heights.bottom}) {
+        if (h->shape) {
+            refs.push_back(&*h->shape);
+        }
+    }
+    for (LimitSetting* l : {&op.limits.front, &op.limits.back}) {
+        if (l->shape) {
+            refs.push_back(&*l->shape);
+        }
+    }
+    return refs;
+}
+
+/// Whether the setup holds the model: its part, a fixture or its stock.
+bool holdsModel(const Setup& setup, const Uuid& model) {
+    return setup.modelId == model ||
+           std::find(setup.fixtures.begin(), setup.fixtures.end(), model) != setup.fixtures.end() ||
+           (setup.stock.kind == StockKind::Model && setup.stock.model == model);
+}
+
+bool sameAxes(const Frame& a, const Frame& b) {
+    try {
+        return (a.toParent().linear() - b.toParent().linear()).cwiseAbs().maxCoeff() < 1e-9;
+    } catch (const Error&) {
+        return false;
+    }
+}
+
+/// Fits an operation that comes from setup `from` (nullptr: unknown, such as a setup deleted
+/// since it was copied) into setup `to` (#140). What it refers to on the models (geometry, picked
+/// heights and limits, a sketch) stays where it is on the part, and what is measured from the
+/// setup (stock and part heights, the WCS origin, limits) is measured in `to`: the operation is
+/// computed in `to`'s frame, never in `from`'s.
+/// - A tool orientation of its own is given in the setup's WCS: it is turned so that it keeps its
+///   direction on the part.
+/// - When the tool axis would change on the part (the setups' WCS axes differ and it has no
+///   orientation of its own), when it refers to a model `to` does not hold, or when where it came
+///   from is unknown, it is turned off, and a note says why: it is not computed or posted until
+///   the user has checked it and turns it on.
+/// Returns the notes.
+std::vector<std::string> fitToSetup(const Project& p, const Setup* from, const Setup& to,
+                                    Operation& op) {
+    std::vector<std::string> notes;
+    if (from && from->id == to.id) {
+        return notes;
+    }
+    std::vector<std::string> why;
+    if (!from) {
+        why.emplace_back("the setup it was copied from is no longer in the project");
+    } else if (!sameAxes(from->wcs, to.wcs)) {
+        if (op.orientation) {
+            try {
+                const Mat3 fromWcs = from->wcs.toParent().linear();
+                const Mat3 toWcs = to.wcs.toParent().linear();
+                const Mat3 turn = toWcs.transpose() * fromWcs;
+                op.orientation->xAxis = turn * op.orientation->xAxis;
+                op.orientation->zAxis = turn * op.orientation->zAxis;
+            } catch (const Error&) {
+                why.emplace_back("its tool orientation could not be turned into the WCS of '" +
+                                 to.name + "'");
+            }
+        } else {
+            why.push_back(fmt::format("the WCS of '{}' is turned on the part from that of '{}', "
+                                      "so its tool axis would change on the part",
+                                      to.name, from->name));
+        }
+    }
+    std::vector<Uuid> missing;
+    for (ShapeRef* r : shapeRefsOf(op)) {
+        if (!holdsModel(to, r->modelId) &&
+            std::find(missing.begin(), missing.end(), r->modelId) == missing.end()) {
+            missing.push_back(r->modelId);
+        }
+    }
+    for (const Uuid& m : missing) {
+        const ModelEntry* model = p.findModel(m);
+        why.push_back(fmt::format("it refers to faces or edges of '{}', which '{}' does not hold",
+                                  model ? model->name : m.toString(), to.name));
+    }
+    if (!why.empty() && op.enabled) {
+        op.enabled = false;
+        notes.push_back(fmt::format("'{}' is turned off: {}. Check its geometry and heights in "
+                                    "'{}', then turn it on.",
+                                    op.name, fmt::join(why, "; "), to.name));
+    }
+    return notes;
+}
+
+/// Whether the two setups post with the same post and machine (an operation's post option values
+/// are the post's).
+bool samePost(const Setup& a, const Setup& b) {
+    return a.machine == b.machine && a.post == b.post;
+}
+
+/// Moves an operation's post option values from setup `from` to `to` (#140); when they post
+/// with another post they are dropped, and a note says so.
+void movePostOptions(Setup& from, Setup& to, const Operation& op, std::vector<std::string>& notes) {
+    if (&from == &to || !from.postOptions.is_object() || !from.postOptions.contains("operations")) {
+        return;
+    }
+    Json& ops = from.postOptions["operations"];
+    const std::string key = op.id.toString();
+    if (!ops.is_object() || !ops.contains(key)) {
+        return;
+    }
+    Json values = ops.at(key);
+    ops.erase(key);
+    if (samePost(from, to)) {
+        if (!to.postOptions.is_object()) {
+            to.postOptions = Json::object();
+        }
+        to.postOptions["operations"][key] = std::move(values);
+    } else if (!values.empty()) {
+        notes.push_back(fmt::format("'{}': its post option values are not kept, as '{}' posts "
+                                    "with another post or machine than '{}'",
+                                    op.name, to.name, from.name));
+    }
+}
+
+/// Where operation.move and operation.paste put operations in `to`: in front of `before` (an
+/// operation of `to`), else at `index`, else at the end.
+std::size_t placeArg(const Project& p, const Setup& to, const Json& args,
+                     std::string_view command) {
+    if (args.contains("before")) {
+        const OperationIn before = findOperationArg(p, args.at("before"), command, "/before");
+        if (before.setup->id != to.id) {
+            refuse(command, "/before",
+                   fmt::format("'{}' is not an operation of setup '{}'", before.op->name, to.name));
+        }
+        return static_cast<std::size_t>(before.op - to.operations.data());
+    }
+    if (args.contains("index")) {
+        const int index = args.at("index").get<int>();
+        if (index < 0) {
+            refuse(command, "/index", "index is 0 (first) or more");
+        }
+        return static_cast<std::size_t>(index);
+    }
+    return to.operations.size();
+}
+
+Json withNotes(Json result, const std::vector<std::string>& notes) {
+    if (!notes.empty()) {
+        result["notes"] = notes;
+    }
+    return result;
+}
+
+} // namespace
+
 Json operationMove(Document& doc, const Json& args) {
     constexpr std::string_view command = "operation.move";
     const Project& p = doc.project();
     const OperationIn in = findOperationArg(p, args.at("operation"), command, "/operation");
     const Setup& to =
         args.contains("setup") ? findSetupArg(p, args.at("setup"), command, "/setup") : *in.setup;
-    const int index = args.at("index").get<int>();
-    if (index < 0) {
-        refuse(command, "/index", "index is 0 (first) or more");
+    if (!args.contains("index") && !args.contains("before")) {
+        refuse(command, "/index", "give index or before");
     }
+    const std::size_t index = placeArg(p, to, args, command);
     const Uuid id = in.op->id;
+    const Uuid fromId = in.setup->id;
     const Uuid setupId = to.id;
+    std::vector<std::string> notes;
     DocumentEditor::modify(doc, "Move " + in.op->name, [&](Project& pr) {
-        (void)pr.moveOperation(id, setupId, static_cast<std::size_t>(index));
+        if (!pr.moveOperation(id, setupId, index) || fromId == setupId) {
+            return;
+        }
+        Setup* from = pr.findSetup(fromId);
+        Setup* target = pr.findSetup(setupId);
+        Operation* moved = pr.findOperation(id);
+        if (from && target && moved) {
+            notes = fitToSetup(pr, from, *target, *moved);
+            movePostOptions(*from, *target, *moved, notes);
+        }
     });
-    return setupResult(doc, setupId);
+    return withNotes(setupResult(doc, setupId), notes);
+}
+
+Json operationPaste(Document& doc, const Json& args) {
+    constexpr std::string_view command = "operation.paste";
+    const Project& p = doc.project();
+    const Setup& to = findSetupArg(p, args.at("setup"), command, "/setup");
+    const std::size_t index = std::min(placeArg(p, to, args, command), to.operations.size());
+    // The setup they were copied from; none when it has gone since (they are turned off).
+    const Setup* from = nullptr;
+    if (const auto fromId = Uuid::parse(args.at("from_setup").get<std::string>())) {
+        from = p.findSetup(*fromId);
+    }
+    const Json& given = args.at("operations");
+    if (given.empty()) {
+        refuse(command, "/operations", "no operations to paste");
+    }
+    // Faces, edges and points are what the models have now, or what an operation of the project
+    // has (ADR-0010 section 2: no reference is made up).
+    std::vector<ShapeRef> known;
+    for (const Setup& s : p.setups) {
+        for (Operation op : s.operations) {
+            for (const ShapeRef* r : shapeRefsOf(op)) {
+                known.push_back(*r);
+            }
+        }
+    }
+    const Json postOptions =
+        args.contains("post_options") ? args.at("post_options") : Json::object();
+    std::vector<Operation> ops;
+    std::vector<Json> optionValues;
+    for (std::size_t i = 0; i < given.size(); ++i) {
+        const std::string path = fmt::format("/operations/{}", i);
+        Operation op;
+        try {
+            op = operationFromJson(given[i]);
+        } catch (const std::exception& e) {
+            refuse(command, path, fmt::format("not an operation: {}", e.what()));
+        }
+        for (const ShapeRef* r : shapeRefsOf(op)) {
+            const bool ok = std::any_of(known.begin(), known.end(),
+                                        [&](const ShapeRef& k) {
+                                            return k.sameShape(*r) && k.signature == r->signature;
+                                        }) ||
+                            (p.findModel(r->modelId) && stillFound(doc, *r));
+            if (!ok) {
+                refuse(command, path,
+                       fmt::format("'{}' refers to a face, edge or point that is not on the "
+                                   "project's models",
+                                   op.name));
+            }
+        }
+        const std::string was = op.id.toString();
+        optionValues.push_back(
+            postOptions.is_object() && postOptions.contains(was) ? postOptions.at(was) : Json());
+        op.id = Uuid::generate();
+        ops.push_back(std::move(op));
+    }
+    const Uuid setupId = to.id;
+    const std::optional<Uuid> fromId = from ? std::optional<Uuid>(from->id) : std::nullopt;
+    std::vector<std::string> notes;
+    const std::string label = ops.size() == 1 ? "Paste " + ops.front().name
+                                              : fmt::format("Paste {} operations", ops.size());
+    DocumentEditor::modify(doc, label, [&](Project& pr) {
+        Setup* target = pr.findSetup(setupId);
+        if (!target) {
+            return;
+        }
+        std::size_t at = index;
+        for (std::size_t i = 0; i < ops.size(); ++i) {
+            Operation op = ops[i];
+            // Named as Duplicate names a copy, after the ones pasted before it.
+            op.name = copyName(pr, false, op.name);
+            const Setup* source = fromId ? pr.findSetup(*fromId) : nullptr;
+            const std::vector<std::string> fit = fitToSetup(pr, source, *target, op);
+            notes.insert(notes.end(), fit.begin(), fit.end());
+            if (optionValues[i].is_object() && !optionValues[i].empty()) {
+                if (source && samePost(*source, *target)) {
+                    if (!target->postOptions.is_object()) {
+                        target->postOptions = Json::object();
+                    }
+                    target->postOptions["operations"][op.id.toString()] = optionValues[i];
+                } else {
+                    notes.push_back(fmt::format("'{}': its post option values are not kept, as "
+                                                "'{}' posts with another post or machine",
+                                                op.name, target->name));
+                }
+            }
+            target->operations.insert(
+                target->operations.begin() + static_cast<std::ptrdiff_t>(at++), std::move(op));
+        }
+    });
+    Json pasted = Json::array();
+    for (const Operation& op : ops) {
+        pasted.push_back(operationResult(doc, op.id));
+    }
+    return withNotes(Json{{"operations", pasted}}, notes);
 }
 
 Json operationDuplicate(Document& doc, const Json& args) {

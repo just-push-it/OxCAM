@@ -55,6 +55,14 @@ QString toolDetail(const tooling::Tool& t) {
     return parts.join(QStringLiteral(", "));
 }
 
+Selection::Kind kindOf(const QTreeWidgetItem* item) {
+    return static_cast<Selection::Kind>(item->data(0, kKindRole).toInt());
+}
+
+std::optional<Uuid> idOf(const QTreeWidgetItem* item) {
+    return Uuid::parse(item->data(0, kIdRole).toString().toStdString());
+}
+
 QString itemKey(const QTreeWidgetItem* item) {
     const QString group = item->data(0, kGroupRole).toString();
     return group.isEmpty() ? item->data(0, kIdRole).toString() : group;
@@ -77,9 +85,12 @@ QString formatRunTime(double seconds) {
 ProjectTree::ProjectTree(QWidget* parent) : QTreeWidget(parent) {
     setHeaderLabels({tr("Item"), tr("Details")});
     header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    setSelectionMode(QAbstractItemView::SingleSelection);
-    // Operations drag between operations or onto a setup (its end); the item flags set in
-    // addItem() and rebuild() decide what can be dragged and where it can go.
+    // Several operations can be selected, in one setup or across setups (#140); other items one
+    // at a time (trimSelection).
+    setSelectionMode(QAbstractItemView::ExtendedSelection);
+    // Operations drag between operations or onto a setup (its end), setups between setups; the
+    // item flags set in addItem() and rebuild() decide what can be dragged, dropTarget() where it
+    // can go.
     setDragDropMode(QAbstractItemView::InternalMove);
     setDefaultDropAction(Qt::MoveAction);
     setDropIndicatorShown(true);
@@ -92,14 +103,29 @@ ProjectTree::ProjectTree(QWidget* parent) : QTreeWidget(parent) {
         }
         const QString group = item->data(0, kGroupRole).toString();
         if (group.isEmpty()) {
-            setCurrentItem(item);
+            // On one of several selected items the menu is for all of them.
+            if (item->isSelected()) {
+                setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
+            } else {
+                setCurrentItem(item);
+            }
         }
         emit contextMenuRequested(group.isEmpty() ? selection() : Selection{}, group,
                                   viewport()->mapToGlobal(pos));
     });
-    connect(
-        this, &QTreeWidget::currentItemChanged, this,
-        [this](QTreeWidgetItem*, QTreeWidgetItem*) { emit currentSelectionChanged(selection()); });
+    const auto announce = [this] {
+        if (trimming_) {
+            return;
+        }
+        trimSelection();
+        const Selection now = selection();
+        if (now != emitted_) {
+            emitted_ = now;
+            emit currentSelectionChanged(now);
+        }
+    };
+    connect(this, &QTreeWidget::currentItemChanged, this, announce);
+    connect(this, &QTreeWidget::itemSelectionChanged, this, announce);
     spin_ = new QTimer(this);
     spin_->setInterval(90);
     connect(spin_, &QTimer::timeout, this, [this] {
@@ -231,7 +257,7 @@ QTreeWidgetItem* ProjectTree::addItem(QTreeWidgetItem* parent, const QString& te
     if (kind == Selection::Kind::Operation) {
         flags |= Qt::ItemIsDragEnabled;
     } else if (kind == Selection::Kind::Setup) {
-        flags |= Qt::ItemIsDropEnabled;
+        flags |= Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled;
     }
     item->setFlags(flags);
     item->setData(0, kKindRole, static_cast<int>(kind));
@@ -306,6 +332,7 @@ void ProjectTree::rebuild(const document::Project& project) {
     }
 
     auto* setups = group(tr("Setups"), QStringLiteral("setups"), project.setups.size());
+    setups->setFlags(Qt::ItemIsEnabled | Qt::ItemIsDropEnabled); // setups go between setups
     for (const auto& s : project.setups) {
         auto* setupItem = addItem(setups, qs(s.name), Selection::Kind::Setup, s.id,
                                   qs(document::workOffsetName(project, s, s.workOffset)));
@@ -350,6 +377,7 @@ void ProjectTree::rebuild(const document::Project& project) {
     }
     refreshStates();
     select(previous);
+    emitted_ = selection();
 }
 
 void ProjectTree::setReorderEnabled(bool enabled) {
@@ -362,44 +390,98 @@ void ProjectTree::startDrag(Qt::DropActions actions) {
     QTreeWidget::startDrag(actions);
 }
 
+std::optional<ProjectTree::DropTarget> ProjectTree::dropTarget(const QPoint& pos,
+                                                               DropIndicatorPosition where) const {
+    QTreeWidgetItem* target = itemAt(pos);
+    const Selection dragged = selection();
+    if (!target || dragged.kind == Selection::Kind::None ||
+        !target->data(0, kGroupRole).toString().isEmpty()) {
+        return std::nullopt;
+    }
+    DropTarget t;
+    t.kind = dragged.kind;
+    t.items = dragged.all();
+    if (dragged.kind == Selection::Kind::Operation) {
+        // Above or below an operation, or onto a setup (its end); never among the setups.
+        QTreeWidgetItem* setupItem = nullptr;
+        int row = 0;
+        if (kindOf(target) == Selection::Kind::Operation &&
+            (where == AboveItem || where == BelowItem)) {
+            setupItem = target->parent();
+            row = setupItem->indexOfChild(target) + (where == BelowItem ? 1 : 0);
+        } else if (kindOf(target) == Selection::Kind::Setup && where == OnItem) {
+            setupItem = target;
+            row = target->childCount();
+        } else {
+            return std::nullopt;
+        }
+        const auto setup = idOf(setupItem);
+        if (!setup) {
+            return std::nullopt;
+        }
+        t.setup = *setup;
+        // In front of the first operation from there on that does not move itself.
+        for (int i = row; i < setupItem->childCount(); ++i) {
+            if (!setupItem->child(i)->isSelected()) {
+                t.before = idOf(setupItem->child(i));
+                break;
+            }
+        }
+        return t;
+    }
+    if (dragged.kind == Selection::Kind::Setup) {
+        // Above or below another setup; never into one.
+        if (kindOf(target) != Selection::Kind::Setup ||
+            (where != AboveItem && where != BelowItem)) {
+            return std::nullopt;
+        }
+        t.index = target->parent()->indexOfChild(target) + (where == BelowItem ? 1 : 0);
+        return t;
+    }
+    return std::nullopt;
+}
+
+void ProjectTree::dragMoveEvent(QDragMoveEvent* event) {
+    // The view works out the place under the pointer; the indicator shows only where
+    // dropTarget() says what is dragged can go.
+    setDropIndicatorShown(true);
+    QTreeWidget::dragMoveEvent(event);
+    if (event->isAccepted() &&
+        dropTarget(event->position().toPoint(), dropIndicatorPosition()).has_value()) {
+        return;
+    }
+    event->ignore();
+    setDropIndicatorShown(false);
+    viewport()->update();
+}
+
 void ProjectTree::dropEvent(QDropEvent* event) {
-    // The document moves the operation (one undo step) and the tree is rebuilt from it, so the
+    // The document moves what was dropped (one undo step) and the tree is rebuilt from it, so the
     // view does not move any items itself.
-    QTreeWidgetItem* dragged = currentItem();
-    QTreeWidgetItem* target = itemAt(event->position().toPoint());
-    const DropIndicatorPosition where = dropIndicatorPosition();
+    const std::optional<DropTarget> target =
+        dropTarget(event->position().toPoint(), dropIndicatorPosition());
     event->setDropAction(Qt::IgnoreAction);
     event->accept();
     stopAutoScroll();
     setState(NoState);
+    setDropIndicatorShown(true);
     viewport()->update();
-    auto kindOf = [](const QTreeWidgetItem* item) {
-        return static_cast<Selection::Kind>(item->data(0, kKindRole).toInt());
-    };
-    if (!dragged || !target || kindOf(dragged) != Selection::Kind::Operation) {
-        return;
+    if (target) {
+        requestDrop(*target);
     }
-    QTreeWidgetItem* setupItem = nullptr;
-    int index = 0;
-    if (kindOf(target) == Selection::Kind::Operation &&
-        (where == AboveItem || where == BelowItem)) {
-        setupItem = target->parent();
-        index = setupItem->indexOfChild(target) + (where == BelowItem ? 1 : 0);
-    } else if (kindOf(target) == Selection::Kind::Setup && where == OnItem) {
-        setupItem = target;
-        index = target->childCount();
-    } else {
-        return;
-    }
-    const auto op = Uuid::parse(dragged->data(0, kIdRole).toString().toStdString());
-    const auto setup = Uuid::parse(setupItem->data(0, kIdRole).toString().toStdString());
-    if (!op || !setup) {
-        return;
-    }
+}
+
+void ProjectTree::requestDrop(const DropTarget& target) {
     // Emitted after the drop has finished: the document change rebuilds this tree.
     QMetaObject::invokeMethod(
         this,
-        [this, op = *op, setup = *setup, index] { emit operationMoveRequested(op, setup, index); },
+        [this, t = target] {
+            if (t.kind == Selection::Kind::Operation) {
+                emit operationsMoveRequested(t.items, t.setup, t.before);
+            } else if (!t.items.empty()) {
+                emit setupMoveRequested(t.items.front(), t.index);
+            }
+        },
         Qt::QueuedConnection);
 }
 
@@ -429,16 +511,58 @@ void ProjectTree::mouseDoubleClickEvent(QMouseEvent* event) {
 }
 
 Selection ProjectTree::selection() const {
-    const QTreeWidgetItem* item = currentItem();
-    if (!item) {
+    std::vector<QTreeWidgetItem*> selected;
+    for (QTreeWidgetItemIterator it(const_cast<ProjectTree*>(this),
+                                    QTreeWidgetItemIterator::Selected);
+         *it; ++it) {
+        if ((*it)->data(0, kGroupRole).toString().isEmpty() &&
+            kindOf(*it) != Selection::Kind::None) {
+            selected.push_back(*it);
+        }
+    }
+    if (selected.empty()) {
         return {};
     }
-    const auto kind = static_cast<Selection::Kind>(item->data(0, kKindRole).toInt());
-    const auto id = Uuid::parse(item->data(0, kIdRole).toString().toStdString());
-    if (kind == Selection::Kind::None || !id) {
+    QTreeWidgetItem* current = currentItem();
+    QTreeWidgetItem* main = current && std::ranges::find(selected, current) != selected.end()
+                                ? current
+                                : selected.front();
+    Selection s;
+    s.kind = kindOf(main);
+    const auto id = idOf(main);
+    if (!id) {
         return {};
     }
-    return {kind, *id};
+    s.id = *id;
+    std::vector<Uuid> ids;
+    for (QTreeWidgetItem* item : selected) {
+        if (kindOf(item) == s.kind) {
+            if (const auto other = idOf(item)) {
+                ids.push_back(*other);
+            }
+        }
+    }
+    if (ids.size() > 1) {
+        s.ids = std::move(ids);
+    }
+    return s;
+}
+
+void ProjectTree::trimSelection() {
+    QTreeWidgetItem* current = currentItem();
+    const QList<QTreeWidgetItem*> selected = selectedItems();
+    if (selected.size() < 2) {
+        return;
+    }
+    QTreeWidgetItem* main = current && current->isSelected() ? current : selected.front();
+    const bool operations = kindOf(main) == Selection::Kind::Operation;
+    trimming_ = true;
+    for (QTreeWidgetItem* item : selected) {
+        if (item != main && (!operations || kindOf(item) != Selection::Kind::Operation)) {
+            item->setSelected(false);
+        }
+    }
+    trimming_ = false;
 }
 
 QTreeWidgetItem* ProjectTree::findItem(const Selection& wanted) const {
@@ -456,8 +580,38 @@ QTreeWidgetItem* ProjectTree::findItem(const Selection& wanted) const {
 }
 
 void ProjectTree::select(const Selection& wanted) {
-    if (QTreeWidgetItem* item = findItem(wanted)) {
-        setCurrentItem(item);
+    QTreeWidgetItem* item = findItem(wanted);
+    if (wanted.ids.size() < 2) {
+        if (item) {
+            setCurrentItem(item);
+        }
+        return;
+    }
+    std::vector<QTreeWidgetItem*> items;
+    for (const Uuid& id : wanted.ids) {
+        if (QTreeWidgetItem* other = findItem({wanted.kind, id, {}})) {
+            items.push_back(other);
+        }
+    }
+    if (!item && !items.empty()) {
+        item = items.front();
+    }
+    if (!item) {
+        return;
+    }
+    {
+        const QSignalBlocker block(this);
+        clearSelection();
+        setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
+        for (QTreeWidgetItem* other : items) {
+            other->setSelected(true);
+        }
+        item->setSelected(true);
+    }
+    const Selection now = selection();
+    if (now != emitted_ && !signalsBlocked()) {
+        emitted_ = now;
+        emit currentSelectionChanged(now);
     }
 }
 

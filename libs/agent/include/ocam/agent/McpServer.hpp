@@ -44,7 +44,10 @@ struct WindowShape {
 /// or "operation" with its id) and faces, edges and vertices in its 3D view.
 struct WindowSelection {
     std::string kind; ///< Empty: nothing in the tree.
-    Uuid id;
+    Uuid id;          ///< The current item.
+    /// With several items of `kind` selected (operations, #140): all of them, in the tree's
+    /// order; else empty.
+    std::vector<Uuid> ids;
     std::vector<WindowShape> shapes;
 };
 

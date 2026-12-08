@@ -17,6 +17,7 @@ ocam_add_test(document
         MachineImportTest.cpp
         MachineStepTest.cpp
         MillLinkTest.cpp
+        MoveCopyTest.cpp
         ModelPlacementTest.cpp
         PlacementTest.cpp
         ProbingTest.cpp

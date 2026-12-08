@@ -583,6 +583,14 @@ add_test(NAME gui.setup_double_click
             --setup-double-click-test)
 set_tests_properties(gui.setup_double_click PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "setup double-click test: all ok")
+# Organizing the program in the project tree (#140): several toolpaths selected, dragged, copied,
+# pasted and deleted together; setups dragged.
+add_test(NAME gui.tree_organize
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tree_organize
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam
+            --tree-organize-test)
+set_tests_properties(gui.tree_organize PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "tree organize test: all ok")
 # The Properties dock at the default window size fits every page, with no horizontal scroll bar
 # (#85): a 4th-axis setup with a WCS of an earlier version, and a second setup keeping the vise
 # of the first ("Workholding: same as source setup").

@@ -420,8 +420,41 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
     for (const auto& [name, value] : args.optionValues.items()) {
         options["program"][name] = value;
     }
+    // The operations to post, by id or name (#140).
+    std::vector<Uuid> only;
+    for (const std::string& ref : args.operations) {
+        const auto id = Uuid::parse(ref);
+        const document::Operation* found = nullptr;
+        int named = 0;
+        for (const auto& s : doc.project().setups) {
+            for (const auto& o : s.operations) {
+                if (id ? o.id == *id : o.name == ref) {
+                    found = &o;
+                    ++named;
+                }
+            }
+        }
+        if (!found) {
+            return refused(fmt::format("no operation named '{}'", ref));
+        }
+        if (named > 1) {
+            return refused(fmt::format("more than one operation is named '{}': use its id", ref));
+        }
+        if (std::ranges::find(only, found->id) == only.end()) {
+            only.push_back(found->id);
+        }
+    }
     r.json =
         Json{{"setup", setup->name}, {"machine", machine.name}, {"post", script.manifest().name}};
+    if (!only.empty()) {
+        Json names = Json::array();
+        for (const auto& o : setup->operations) {
+            if (std::ranges::find(only, o.id) != only.end() && o.enabled) {
+                names.push_back(o.name);
+            }
+        }
+        r.json["operations"] = names;
+    }
     // What the post receives (NC program JSON), with each operation's option values: from the
     // post's own run, or lowered alone when nothing is posted.
     const auto giveProgram = [&](const post::NcProgram& lowered) {
@@ -437,8 +470,9 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
     };
     if (!args.ir.empty() && args.output.empty() && !args.verify) {
         // The program alone, not posted (the same with --json: it changes only the printing).
-        const auto lowered = document::lowerSetup(
-            doc, setup->id, machine, post::lowerOptionsFor(script.manifest()), cancel, progress);
+        const auto lowered =
+            document::lowerSetup(doc, setup->id, machine, post::lowerOptionsFor(script.manifest()),
+                                 cancel, progress, only);
         if (!lowered.ok()) {
             for (const auto& e : lowered.errors) {
                 logError("{}", e);
@@ -451,7 +485,7 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
         return r;
     }
     const auto out =
-        document::postSetup(doc, setup->id, machine, script, cancel, progress, options);
+        document::postSetup(doc, setup->id, machine, script, cancel, progress, options, only);
     if ((!args.ir.empty() || args.includeProgram) && !out.program.operations.empty()) {
         giveProgram(out.program);
     }
