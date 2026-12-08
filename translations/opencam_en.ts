@@ -793,7 +793,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Where the tool may go, seen along the tool axis. None: everywhere. Selected faces: their outline (none selected: everywhere); the faces are picked on this tab once it is chosen. Selected contours: closed chains of edges, or faces by their outer outline, on the part or a fixture. Sketch: the closed profiles of a boundary sketch. Part silhouette: the part&apos;s outline. Part bounding box: the rectangle around the part</source>
+        <source>Where the tool may go, seen along the tool axis. None: everywhere. Selected faces: their outline (none selected: everywhere); the faces are picked on this tab once it is chosen. Selected contours: closed chains of edges, or faces by their outer outline, on the part or a fixture. Sketch: the closed profiles of a boundary sketch. Part silhouette: the part&apos;s outline. Part bounding box: the rectangle around the part. Stock bounding box: the rectangle around the stock</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -818,6 +818,10 @@
     </message>
     <message>
         <source>Part bounding box</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stock bounding box</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
