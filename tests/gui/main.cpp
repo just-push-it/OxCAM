@@ -22,6 +22,11 @@
 //                                   collision, pressing play at each stop, and check it stops at
 //                                   every collision from there on in order, with all of a stop's
 //                                   collisions selected in the list (exit 13 when not)
+//   --sim-play-op-start             with --sim-position <op>:0 (op > 0): play from there and check
+//                                   it starts at the operation's first move, as paused, with its
+//                                   tool; then play into it from the operation before and check
+//                                   the machine's moves between them show, with the last tool and
+//                                   labelled (exit 15 when not)
 //   --sim-keys                      with --sim-position: press the playback keys in the 3D view
 //                                   (Right, Left, Up, Down, Space) and check where each one goes
 //                                   (exit 14 when one does not)
@@ -349,6 +354,7 @@
 #include <QWheelEvent>
 #include <V3d.hxx>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -3720,6 +3726,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --screenshot-sim, play to the end with Stop on collision, playing on "
                        "at each stop, and check that it stops at every collision in order."));
     parser.addOption(simStopOnCollision);
+    const QCommandLineOption simPlayOpStart(
+        QStringLiteral("sim-play-op-start"),
+        QStringLiteral("With --sim-position <op>:0, play from the operation's start and check it "
+                       "starts at its first move; then play into it from the operation before and "
+                       "check the moves between them show, labelled."));
+    parser.addOption(simPlayOpStart);
     const QCommandLineOption simKeys(
         QStringLiteral("sim-keys"),
         QStringLiteral("With --sim-position, press the playback keys in the 3D view and check "
@@ -5763,6 +5775,7 @@ int main(int argc, char** argv) {
     std::vector<std::pair<int, std::size_t>> collisionStops;
     std::vector<std::size_t> collisionsAt; // the collisions at each stop
     std::size_t stopsSeen = 0;
+    int opStartStage = 0; // --sim-play-op-start: 1 playing from the start, 2 playing into it
     if (parser.isSet(smokeTest)) {
         if (files.isEmpty()) {
             std::fprintf(stderr, "--smoke-test requires a file\n");
@@ -5963,6 +5976,113 @@ int main(int argc, char** argv) {
                         SimulationPanelProbe(*panel).play();
                         return;
                     }
+                }
+                if (parser.isSet(simPlayOpStart) && opStartStage == 0) {
+                    opStartStage = 1;
+                    const auto fail = [&](const char* why) {
+                        std::fprintf(stderr, "play from an operation's start: %s\n", why);
+                        poll->stop();
+                        QApplication::exit(15);
+                    };
+                    SimulationPanelProbe probe(*panel);
+                    const auto paused = probe.shown();
+                    if (paused.op < 1 || paused.move != 0) {
+                        fail("give --sim-position <op>:0 with an operation before it");
+                        return;
+                    }
+                    // Paused at the start and the first frame played: the same, the first move's.
+                    probe.setSpeed(1.0);
+                    probe.play();
+                    const auto first = probe.shown();
+                    std::printf("op start: paused %d:%zu %s tool %d \"%s\", played %d:%zu "
+                                "%s tool %d \"%s\"\n",
+                                paused.op, paused.move, paused.between >= 0.0 ? "between" : "at",
+                                paused.toolOp, paused.label.c_str(), first.op, first.move,
+                                first.between >= 0.0 ? "between" : "at", first.toolOp,
+                                first.label.c_str());
+                    std::fflush(stdout);
+                    if (first.op != paused.op || first.move != 0 || first.fraction != 0.0 ||
+                        first.between >= 0.0 || paused.between >= 0.0 ||
+                        first.toolOp != paused.toolOp || first.label != paused.label ||
+                        first.label.rfind("Move 0 of", 0) != 0) {
+                        fail("playback does not start at the operation's first move as shown");
+                        return;
+                    }
+                    // A mill's spindle tool (a lathe's tools are all on the turret).
+                    const bool spindle = paused.toolOp >= 0;
+                    if (spindle && paused.toolOp != paused.op) {
+                        fail("the tool shown at the start is not the operation's");
+                        return;
+                    }
+                    const int target = paused.op;
+                    QTimer::singleShot(400, &app, [&, panel, target, spindle, fail] {
+                        SimulationPanelProbe p(*panel);
+                        const auto later = p.shown();
+                        p.pause();
+                        std::printf("op start: after 0.4 s at %d:%zu %s tool %d \"%s\"\n", later.op,
+                                    later.move, later.between >= 0.0 ? "between" : "at",
+                                    later.toolOp, later.label.c_str());
+                        std::fflush(stdout);
+                        if (later.op != target || later.between >= 0.0 ||
+                            (spindle && later.toolOp != target)) {
+                            fail("playback from the start went through the moves before it");
+                            return;
+                        }
+                        // Into it from the last move of the operation before.
+                        opStartStage = 2;
+                        panel->showPosition(target - 1, p.moves(target - 1) - 1);
+                        p.play();
+                        auto* sample = new QTimer(&app);
+                        auto labels = std::make_shared<std::vector<std::string>>();
+                        auto lastTool = std::make_shared<bool>(false);
+                        const auto started = std::chrono::steady_clock::now();
+                        QObject::connect(sample, &QTimer::timeout, &app, [=, &opStartStage] {
+                            SimulationPanelProbe s(*panel);
+                            const auto at = s.shown();
+                            if (at.op == target && at.between >= 0.0) {
+                                const std::string text =
+                                    at.label + (at.toolOp == target - 1 ? " (last tool)"
+                                                : at.toolOp == target   ? " (next tool)"
+                                                                        : " (no tool)");
+                                if (labels->empty() || labels->back() != text) {
+                                    labels->push_back(text);
+                                }
+                                *lastTool = *lastTool || at.toolOp == target - 1;
+                                return;
+                            }
+                            const bool timedOut = std::chrono::steady_clock::now() - started >
+                                                  std::chrono::seconds(60);
+                            if (at.op < target && !timedOut && s.playing()) {
+                                return;
+                            }
+                            sample->stop();
+                            s.pause();
+                            std::string seen;
+                            for (const std::string& l : *labels) {
+                                seen += (seen.empty() ? "" : ", ") + l;
+                            }
+                            std::printf("across: into %d:%zu, between: %s\n", at.op, at.move,
+                                        seen.c_str());
+                            std::fflush(stdout);
+                            if (at.op != target || labels->empty() || (spindle && !*lastTool)) {
+                                fail("playing into the operation did not show the moves before it");
+                                return;
+                            }
+                            for (const std::string& l : *labels) {
+                                if (l.find("first move") != std::string::npos ||
+                                    l.rfind("Move ", 0) == 0) {
+                                    fail("the moves between operations are not named");
+                                    return;
+                                }
+                            }
+                            opStartStage = 3;
+                        });
+                        sample->start(2);
+                    });
+                    return;
+                }
+                if (opStartStage == 1 || opStartStage == 2) {
+                    return; // still playing
                 }
                 if (parser.isSet(simPlay) && !played) {
                     // Play from the position shown, then pause where playback got to.

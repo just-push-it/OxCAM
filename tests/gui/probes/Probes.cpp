@@ -1324,6 +1324,45 @@ SimulationPanelProbe::collisionPositions() const {
     return at;
 }
 
+SimulationPanelProbe::Shown SimulationPanelProbe::shown() const {
+    Shown out;
+    if (!d_.sim_ || d_.sim_->operations.empty()) {
+        return out;
+    }
+    const SimulationPanel::Position at =
+        d_.playTimer_->isActive() ? d_.playAt_ : d_.shownPosition();
+    out.op = at.op;
+    out.move = at.move;
+    out.fraction = at.fraction;
+    out.between = at.between;
+    if (const auto tool = d_.toolAt(at)) {
+        for (std::size_t k = 0; k < d_.sim_->operations.size(); ++k) {
+            if (d_.sim_->operations[k].tool == tool) {
+                out.toolOp = static_cast<int>(k);
+                break;
+            }
+        }
+    }
+    out.label = d_.moveLabel_->text().toStdString();
+    return out;
+}
+
+std::size_t SimulationPanelProbe::moves(int op) const {
+    return d_.movesOf(op);
+}
+
+void SimulationPanelProbe::setSpeed(double speed) {
+    int best = 0;
+    for (int i = 1; i < d_.speedCombo_->count(); ++i) {
+        if (std::abs(d_.speedCombo_->itemData(i).toDouble() - speed) <
+            std::abs(d_.speedCombo_->itemData(best).toDouble() - speed)) {
+            best = i;
+        }
+    }
+    const QSignalBlocker block(d_.speedCombo_);
+    d_.speedCombo_->setCurrentIndex(best);
+}
+
 bool SimulationPanelProbe::hasSimulation() const {
     return static_cast<bool>(d_.sim_);
 }
