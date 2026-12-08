@@ -173,8 +173,9 @@ std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, con
 // origin dropped (#90); 39: flat area finishing on selected faces enters from the side only within
 // the tool's reach of them (the machining boundary, DL-0103); 40: a 2D contour whose top is at or
 // below its floor cuts one level at the floor (was nothing), and open contours run past their
-// ends by their Extend start and Extend end (#117)
-inline constexpr int kToolpathRevision = 40;
+// ends by their Extend start and Extend end (#117); 41: open contours in line whose extensions
+// reach across the gap between them are cut as one, with one lead-in and one lead-out (#151)
+inline constexpr int kToolpathRevision = 41;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

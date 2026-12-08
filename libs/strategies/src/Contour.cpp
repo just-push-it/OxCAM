@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace ocam::strategies {
 namespace {
@@ -713,6 +714,130 @@ Polyline extendedPath(const OpenContour& open, CutDirection direction) {
         path.vertices().insert(path.vertices().begin(), {p0 - atFront * t, 0.0});
     }
     return path;
+}
+
+std::vector<JoinedOpenContour> joinInLine(const std::vector<OpenContour>& open,
+                                          const std::vector<double>& z, CutDirection direction,
+                                          double tolerance) {
+    const std::size_t n = open.size();
+    if (z.size() != n) {
+        throw Error(ErrorCode::InvalidArgument, "an open contour needs its height");
+    }
+    const double tol = std::max(tolerance, 1e-9);
+    // Each as the tool runs along it.
+    std::vector<Polyline> run(n);
+    std::vector<bool> usable(n, false);
+    std::vector<bool> toolOnLeft(n, false);
+    for (std::size_t i = 0; i < n; ++i) {
+        run[i] = open[i].path;
+        usable[i] = !run[i].isClosed() && run[i].segmentCount() > 0;
+        const bool forward = runsForward(open[i], direction);
+        toolOnLeft[i] = open[i].left == forward;
+        if (usable[i] && !forward) {
+            run[i].reverse();
+        }
+    }
+    // How far the end of i is from the start of j along their line, when j carries on from i in
+    // line and their extensions reach across.
+    const auto gapTo = [&](std::size_t i, std::size_t j) -> std::optional<double> {
+        if (i == j || !usable[i] || !usable[j] || toolOnLeft[i] != toolOnLeft[j] ||
+            std::abs(z[i] - z[j]) > tol) {
+            return std::nullopt;
+        }
+        const Vec2 e = run[i].vertices().back().p;
+        const Vec2 s = run[j].vertices().front().p;
+        const Vec2 te = detail::endTangent(run[i]);
+        const Vec2 ts = detail::startTangentOf(run[j]);
+        const Vec2 g = s - e;
+        const double along = g.dot(te);
+        const auto off = [](const Vec2& v, const Vec2& t) {
+            return std::abs(t.x() * v.y() - t.y() * v.x());
+        };
+        // The same way, the start of j on the line out of i and the end of i on the line into j,
+        // and the two lines apart by no more than the tolerance across the gap.
+        if (te.dot(ts) <= 0.0 || along < -tol || off(g, te) > tol || off(g, ts) > tol ||
+            off(te, ts) * std::max(along, 1.0) > tol) {
+            return std::nullopt;
+        }
+        const double reach = std::max(0.0, open[i].extendEnd) + std::max(0.0, open[j].extendStart);
+        if (reach < along - tol) {
+            return std::nullopt;
+        }
+        return std::max(along, 0.0);
+    };
+    // Each contour carries on into the nearest one it reaches, and each is reached from one only.
+    std::vector<std::optional<std::size_t>> next(n);
+    std::vector<std::optional<std::size_t>> prev(n);
+    std::vector<double> nextGap(n, std::numeric_limits<double>::infinity());
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < n; ++j) {
+            if (const auto g = gapTo(i, j); g && *g < nextGap[i]) {
+                nextGap[i] = *g;
+                next[i] = j;
+            }
+        }
+    }
+    std::vector<double> prevGap(n, std::numeric_limits<double>::infinity());
+    for (std::size_t i = 0; i < n; ++i) {
+        if (next[i] && nextGap[i] < prevGap[*next[i]]) {
+            if (const auto earlier = prev[*next[i]]) {
+                next[*earlier].reset();
+            }
+            prevGap[*next[i]] = nextGap[i];
+            prev[*next[i]] = i;
+        } else {
+            next[i].reset();
+        }
+    }
+    std::vector<JoinedOpenContour> out;
+    std::vector<bool> done(n, false);
+    const auto chainFrom = [&](std::size_t first) {
+        JoinedOpenContour joined;
+        for (std::optional<std::size_t> k = first; k && !done[*k]; k = next[*k]) {
+            done[*k] = true;
+            joined.members.push_back(*k);
+        }
+        if (joined.members.size() == 1) {
+            joined.contour = open[first];
+            return joined;
+        }
+        Polyline path = run[joined.members.front()];
+        for (std::size_t m = 1; m < joined.members.size(); ++m) {
+            const auto& more = run[joined.members[m]].vertices();
+            auto& v = path.vertices();
+            // Straight across the gap, unless there is none.
+            v.back().bulge = 0.0;
+            std::size_t from = 0;
+            if ((more.front().p - v.back().p).norm() <= 1e-9) {
+                v.back().bulge = more.front().bulge;
+                from = 1;
+            }
+            v.insert(v.end(), more.begin() + static_cast<std::ptrdiff_t>(from), more.end());
+        }
+        const OpenContour& head = open[joined.members.front()];
+        if (!runsForward(head, direction)) {
+            path.reverse(); // the first one's way round, so it runs as it does
+        }
+        joined.contour = head;
+        joined.contour.path = std::move(path);
+        joined.contour.extendEnd = open[joined.members.back()].extendEnd;
+        return joined;
+    };
+    for (std::size_t i = 0; i < n; ++i) {
+        if (done[i]) {
+            continue;
+        }
+        // The start of the chain i is in (a chain back into itself starts at i).
+        std::size_t first = i;
+        for (std::size_t steps = 0; prev[first] && *prev[first] != i && steps < n; ++steps) {
+            first = *prev[first];
+        }
+        out.push_back(chainFrom(first));
+        if (!done[i]) {
+            out.push_back(chainFrom(i));
+        }
+    }
+    return out;
 }
 
 std::vector<Polyline> contourPreview(const geom2d::Regions& shape, const ContourParams& p,
