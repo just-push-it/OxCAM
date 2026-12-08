@@ -1136,6 +1136,15 @@ add_test(NAME gui.wcs_axis_pick
 set_tests_properties(gui.wcs_axis_pick PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "WCS X: [-]?0\\.000000 [-]?1\\.000000 [-]?0\\.000000"
     FAIL_REGULAR_EXPRESSION "FLIP MOVED THE STOCK")
+# Flip on an axis with no pick (#161): with X and Z from picks and none made, the WCS's and then
+# the stock's Z Flip is enabled, reverses Z and Y and keeps X, and unflipped puts them back.
+add_test(NAME gui.wcs_flip_unpicked
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
+            --wcs-flip-unpicked-test)
+set_tests_properties(gui.wcs_flip_unpicked PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "flip without a pick: ok"
+    FAIL_REGULAR_EXPRESSION "FLIP WITHOUT A PICK FAILED")
 # Settings of their own: the preferences of whoever runs the tests stay untouched.
 add_test(NAME gui.preferences
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings

@@ -103,6 +103,10 @@
 //                                   is then on a face
 //   --wcs-axis-test <x,y,z>         with --select-setup: WCS X and Z from picks, press X's Pick,
 //                                   click that point (an edge) from the top, print WCS X
+//   --wcs-flip-unpicked-test        with --select-setup: WCS X and Z from picks with none made,
+//                                   then stock axes the same: fail unless Z's Flip is enabled,
+//                                   reverses Z and Y and keeps X, and unflipped restores them
+//                                   (#161)
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
 //   --select-adds-test <x,y,z/x,y,z>  with --smoke-test: add a 2D trace, select the edge at the
@@ -1319,6 +1323,93 @@ bool chooseInPopup(QComboBox* box, const QString& text) {
 }
 
 /// Lets the window work (a refresh, then its toolpath jobs) until no toolpath is being generated.
+/// Flip on an axis with no pick (#161), on the setup selected (--select-setup): with the WCS
+/// axes, then the stock axes, from X and Z picks and none made, Z's Flip is enabled, reverses Z
+/// and Y and keeps X, and unflipped puts them back. The problems found, none when it works.
+QStringList wcsFlipUnpickedCheck(ocam::gui::MainWindow& window) {
+    using ocam::gui::test::MainWindowProbe;
+    QStringList problems;
+    const auto wait = [](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+    };
+    MainWindowProbe probe(window);
+    const ocam::Uuid id = probe.document()->project().setups.front().id;
+    const auto setup = [&]() -> const ocam::document::Setup& {
+        return *probe.document()->project().findSetup(id);
+    };
+    const QString xz =
+        QCoreApplication::translate("ocam::gui::PropertyPanel", "X and Z from picks");
+    struct Case {
+        const char* what;
+        QString combo, flip;
+        std::function<ocam::Mat3()> axes;
+        std::function<const std::optional<ocam::document::AxisPick>&()> z;
+    };
+    const auto wcsAxes = [&] {
+        const ocam::document::Frame f = setup().wcs.normalized();
+        ocam::Mat3 m;
+        m << f.xAxis, f.yAxis(), f.zAxis;
+        return m;
+    };
+    static const std::optional<ocam::document::AxisPick> none;
+    const Case cases[] = {
+        {"WCS", QStringLiteral("setupWcsAxes"), QStringLiteral("setupWcsFlipZ"), wcsAxes,
+         [&]() -> const std::optional<ocam::document::AxisPick>& {
+             return setup().orientation ? setup().orientation->z : none;
+         }},
+        {"stock", QStringLiteral("setupStockAxes"), QStringLiteral("setupStockAxisFlipZ"),
+         [&] { return ocam::document::stockAxesOf(setup()); },
+         [&]() -> const std::optional<ocam::document::AxisPick>& {
+             return setup().stockAxes && setup().stockAxes->from ? setup().stockAxes->from->z
+                                                                 : none;
+         }},
+    };
+    for (const Case& c : cases) {
+        auto* combo = window.findChild<QComboBox*>(c.combo);
+        if (!combo) {
+            problems << QStringLiteral("%1: no axes choice").arg(c.what);
+            continue;
+        }
+        combo->setCurrentIndex(combo->findText(xz));
+        wait(800);
+        const ocam::Mat3 before = c.axes();
+        auto* flip = window.findChild<QCheckBox*>(c.flip);
+        if (!flip || !flip->isEnabled() || c.z()) {
+            problems << QStringLiteral("%1: no enabled Flip for Z without a pick").arg(c.what);
+            continue;
+        }
+        flip->click();
+        wait(800);
+        const ocam::Mat3 flipped = c.axes();
+        std::printf("%s flipped: X %.3f %.3f %.3f, Z %.3f %.3f %.3f\n", c.what, flipped(0, 0),
+                    flipped(1, 0), flipped(2, 0), flipped(0, 2), flipped(1, 2), flipped(2, 2));
+        if (!flipped.col(0).isApprox(before.col(0), 1e-9) ||
+            !flipped.col(1).isApprox(-before.col(1), 1e-9) ||
+            !flipped.col(2).isApprox(-before.col(2), 1e-9)) {
+            problems << QStringLiteral("%1: Flip did not reverse Z and Y and keep X").arg(c.what);
+        }
+        if (!c.z() || !c.z()->current || !c.z()->flip) {
+            problems << QStringLiteral("%1: the flipped axis is not stored").arg(c.what);
+        }
+        flip = window.findChild<QCheckBox*>(c.flip); // the page was built again
+        if (!flip || !flip->isChecked()) {
+            problems << QStringLiteral("%1: Flip is not shown checked").arg(c.what);
+            continue;
+        }
+        flip->click();
+        wait(800);
+        if (!c.axes().isApprox(before, 1e-9) || c.z()) {
+            problems << QStringLiteral("%1: unflipping did not restore the axes").arg(c.what);
+        }
+    }
+    return problems;
+}
+
 void settleToolpaths(ocam::gui::MainWindow& window) {
     do {
         for (int i = 0; i < 5; ++i) {
@@ -5383,6 +5474,13 @@ int main(int argc, char** argv) {
                        "view and print the WCS X axis then."),
         QStringLiteral("x,y,z"));
     parser.addOption(wcsAxisTest);
+    const QCommandLineOption wcsFlipUnpickedTest(
+        QStringLiteral("wcs-flip-unpicked-test"),
+        QStringLiteral("With --smoke-test and --select-setup: orient the WCS, then the stock "
+                       "axes, by X and Z picks with none made, click Z's Flip and fail unless it "
+                       "was enabled, Z and Y reversed and X stayed; click it again and fail "
+                       "unless the axes are back (#161)."));
+    parser.addOption(wcsFlipUnpickedTest);
     const QCommandLineOption tracePickTest(
         QStringLiteral("trace-pick-test"),
         QStringLiteral("With --smoke-test: add a 2D trace to the first setup, press its geometry's "
@@ -8121,6 +8219,18 @@ int main(int argc, char** argv) {
                                 });
                             });
                         });
+                        return;
+                    }
+                    if (parser.isSet(wcsFlipUnpickedTest)) {
+                        const QStringList problems = wcsFlipUnpickedCheck(window);
+                        for (const QString& problem : problems) {
+                            std::printf("FLIP WITHOUT A PICK FAILED: %s\n", qPrintable(problem));
+                        }
+                        if (problems.isEmpty()) {
+                            std::printf("flip without a pick: ok\n");
+                        }
+                        std::fflush(stdout);
+                        QApplication::exit(problems.isEmpty() ? 0 : 9);
                         return;
                     }
                     if (parser.isSet(wcsPickTest)) {

@@ -35,7 +35,17 @@ fixture model or the workholding: a flat face gives its outward normal, a round 
 edge its axis, a straight edge its direction (`axisOfShape`); each has a Flip box.
 `orientedAxes` takes Z from its pick and makes X (or Y) square to it; a pick not made yet keeps
 the current axis; parallel picks are refused with a message. The picks are worked out when made
-and stored with their direction and label. The workholding is placed along the WCS axes
+and stored with their direction and label.
+
+Flip also works on an axis with no pick (#161), which often only runs the wrong way. A flip
+applied by `orientedAxes` itself would reverse the axis again every time the axes are worked out,
+so `flipAxis` stores the axis once, as `orientedAxes` gives it at that moment, as a pick with no
+shape marked `current` ("Current Z (flipped)") and flipped. The axis keeps its line from then on.
+Unflipping turns the axes back with it (its stored axis, not flipped) and then drops it, so the
+axis has no pick again; a pick made later keeps the flip. Flipping Z alone
+keeps X (or Y), so the third axis reverses too; flipping X or Y alone keeps Z. The stock axes'
+Flip works the same; `setStockOrientation` takes these, as it refuses a workholding pick, which
+has no shape either. The workholding is placed along the WCS axes
 (DL-0035: its rotation is measured from WCS X), so every edge of it already runs along a WCS
 axis and turning the WCS onto one would turn the workholding with it: X never seemed to move.
 A pick on the workholding therefore turns the WCS about Z by the quarter turns it asks and the
@@ -117,7 +127,7 @@ size and position from the centre, or the same bar on the nearest WCS axis.
 ### Files
 
 The project's setup gains `orientation` (`mode`, `first`, `z`: label, direction, flip, the
-model face or edge) and `origin_from` (`from`, `box`, `point` or `workholding_point`, `label`,
+model face or edge, `current` for an axis flipped with no pick) and `origin_from` (`from`, `box`, `point` or `workholding_point`, `label`,
 `offset`); files without them read and write as before. The stock is `shape` (`box`, `cylinder`,
 `tube`, `from_setup`) and `size` (`fixed`, `offset_from_part`, `part`) with `axis`, `box_size`,
 `diameter`, `length`, `inner_diameter`, the offsets, `round_to` and `position` (three objects,
@@ -177,7 +187,8 @@ None.
   with its Stock settings.
 - GUI: `gui.smoke_test_workholding_origin` shows the setup page of `vise_origin_project.ocam`
   (the fixture box's bottom centre); `gui.wcs_pick` picks the origin on a face of the part in the
-  view; `gui.wcs_axis_pick` picks X on an edge of the part in the view (X along it).
+  view; `gui.wcs_axis_pick` picks X on an edge of the part in the view (X along it);
+  `gui.wcs_flip_unpicked` flips the WCS's, then the stock's, Z with no pick (#161).
 
 ## Known limitations
 

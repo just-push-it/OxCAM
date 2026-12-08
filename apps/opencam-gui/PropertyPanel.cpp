@@ -3152,17 +3152,33 @@ void PropertyPanel::buildStockAxes(QFormLayout* form, const Setup& setup) {
         connect(pick, &QPushButton::clicked, this,
                 [this, id, target] { startWcsPick(id, target); });
         auto* flip = new QCheckBox(tr("Flip"));
+        flip->setObjectName(a.target == WcsTarget::StockZAxis
+                                ? QStringLiteral("setupStockAxisFlipZ")
+                                : QStringLiteral("setupStockAxisFlipFirst"));
         flip->setChecked(a.pick && a.pick->flip);
-        flip->setEnabled(a.pick.has_value());
         flip->setToolTip(tr("The stock's axis runs the other way: the stock and its workholding "
-                            "turn round on the part"));
-        connect(flip, &QCheckBox::toggled, this, [edit, target, o = *from](bool on) mutable {
-            auto& slot = target == WcsTarget::StockZAxis ? o.z : o.first;
-            if (!slot) {
-                return;
-            }
-            slot->flip = on;
-            edit("Flip stock axis", o);
+                            "turn round on the part. Without a pick, the axis keeps its line."));
+        connect(flip, &QCheckBox::toggled, this, [this, id, target](bool on) {
+            commit("Flip stock axis", [&](Project& pr) {
+                Setup* s = pr.findSetup(id);
+                if (!s || !s->stockAxes || !s->stockAxes->from) {
+                    return;
+                }
+                try {
+                    document::Frame current;
+                    const Mat3 now = document::stockAxesOf(*s);
+                    current.xAxis = now.col(0);
+                    current.zAxis = now.col(2);
+                    document::setStockOrientation(
+                        *s, document::flipAxis(*s->stockAxes->from,
+                                               target == WcsTarget::StockZAxis
+                                                   ? document::OrientationAxis::Z
+                                                   : document::OrientationAxis::First,
+                                               on, current));
+                } catch (const Error& e) {
+                    emit pickPrompt(QString::fromUtf8(e.what()));
+                }
+            });
         });
         // A share of the row: the page's buttons take the width they are given (compactPage).
         row->addWidget(pick, 2);
@@ -3279,22 +3295,21 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
             flip->setObjectName(a.target == WcsTarget::ZAxis ? QStringLiteral("setupWcsFlipZ")
                                                              : QStringLiteral("setupWcsFlipFirst"));
             flip->setChecked(a.pick && a.pick->flip);
-            flip->setEnabled(a.pick.has_value());
-            flip->setToolTip(tr("The WCS axis runs the other way. Nothing else moves."));
+            flip->setToolTip(tr("The WCS axis runs the other way. Nothing else moves. Without a "
+                                "pick, the axis keeps its line."));
             const WcsTarget target = a.target;
             connect(flip, &QCheckBox::toggled, this, [this, edit, target](bool on) {
                 edit("Flip WCS axis", [&](Setup& s) {
                     if (!s.orientation) {
                         return;
                     }
-                    document::WcsOrientation o = *s.orientation;
-                    auto& pick = target == WcsTarget::ZAxis ? o.z : o.first;
-                    if (!pick) {
-                        return;
-                    }
-                    pick->flip = on;
                     try {
-                        document::setOrientation(s, o);
+                        document::setOrientation(
+                            s, document::flipAxis(*s.orientation,
+                                                  target == WcsTarget::ZAxis
+                                                      ? document::OrientationAxis::Z
+                                                      : document::OrientationAxis::First,
+                                                  on, s.wcs));
                     } catch (const Error& e) {
                         emit pickPrompt(QString::fromUtf8(e.what()));
                     }

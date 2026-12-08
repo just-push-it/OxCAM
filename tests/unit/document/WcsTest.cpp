@@ -20,6 +20,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <array>
 #include <filesystem>
 
 using namespace ocam;
@@ -430,4 +431,235 @@ TEST_CASE("a WCS origin on the workholding written before origin_from opens",
     CHECK(p.setups.front().originFrom->from == OriginFrom::Point);
     REQUIRE(p.setups.front().originFrom->workholdingPoint);
     CHECK(p.setups.front().originFrom->workholdingPoint->from == mount.from);
+}
+
+TEST_CASE("Flip on an axis with no pick keeps its line, reversed, once (#161)",
+          "[document][wcs][wcs-change]") {
+    Setup setup;
+    const Frame& current = setup.wcs;
+    auto axesOf = [](const Frame& f) {
+        const Frame n = f.normalized();
+        return std::array<Vec3, 3>{n.xAxis, n.yAxis(), n.zAxis};
+    };
+    // The axes as setOrientation works them out from the WCS as it is; `o` as it stores it.
+    auto apply = [&](WcsOrientation& o) {
+        setOrientation(setup, o);
+        o = *setup.orientation;
+        return axesOf(setup.wcs);
+    };
+
+    SECTION("XZ with only X picked: Flip Z reverses Z and Y and keeps X") {
+        WcsOrientation o;
+        o.mode = OrientationMode::XZ;
+        o.first = pickAlong(Vec3::UnitY());
+        const auto before = apply(o);
+        CHECK(near(before[0], Vec3::UnitY()));
+        o = flipAxis(o, OrientationAxis::Z, true, current);
+        REQUIRE(o.z);
+        CHECK(o.z->current);
+        CHECK(o.z->flip);
+        CHECK_FALSE(o.z->shape);
+        CHECK(o.z->label == "Current Z (flipped)");
+        auto flipped = apply(o);
+        CHECK(near(flipped[0], before[0]));
+        CHECK(near(flipped[1], -before[1]));
+        CHECK(near(flipped[2], -before[2]));
+        // Worked out again (another edit), it is not flipped again.
+        CHECK(apply(o) == flipped);
+        CHECK(apply(o) == flipped);
+        // Setting the same flip again changes nothing.
+        CHECK(flipAxis(o, OrientationAxis::Z, true, current) == o);
+
+        SECTION("unflipping restores the axes") {
+            o = flipAxis(o, OrientationAxis::Z, false, current);
+            CHECK(apply(o) == before);
+            CHECK_FALSE(o.z); // no pick again
+            CHECK(apply(o) == before);
+        }
+        SECTION("picking Z afterwards keeps the flip") {
+            // As the setup page's pick does: the flip box's state goes to the new pick.
+            const bool flip = o.z && o.z->flip;
+            o.z = pickAlong(Vec3::UnitX(), flip);
+            const auto picked = apply(o);
+            CHECK(near(picked[2], -Vec3::UnitX()));
+            CHECK_FALSE(o.z->current);
+            // Unflipping a picked axis clears only its flip.
+            o = flipAxis(o, OrientationAxis::Z, false, current);
+            REQUIRE(o.z);
+            CHECK_FALSE(o.z->flip);
+            CHECK(near(apply(o)[2], Vec3::UnitX()));
+        }
+        SECTION("picking X again keeps Z flipped") {
+            o.first = pickAlong(Vec3(1, 1, 0));
+            const auto again = apply(o);
+            CHECK(near(again[2], -Vec3::UnitZ()));
+            CHECK(near(again[0], Vec3(1, 1, 0).normalized()));
+        }
+    }
+    SECTION("YZ with only Z picked: Flip Y reverses Y and keeps Z") {
+        WcsOrientation o;
+        o.mode = OrientationMode::YZ;
+        o.z = pickAlong(Vec3::UnitX());
+        const auto before = apply(o);
+        o = flipAxis(o, OrientationAxis::First, true, current);
+        REQUIRE(o.first);
+        CHECK(o.first->label == "Current Y (flipped)");
+        const auto flipped = apply(o);
+        CHECK(near(flipped[1], -before[1]));
+        CHECK(near(flipped[2], before[2]));
+        CHECK(near(flipped[0], -before[0]));
+        CHECK(apply(o) == flipped);
+    }
+    SECTION("XZ with nothing picked: Flip X keeps Z") {
+        WcsOrientation o;
+        o.mode = OrientationMode::XZ;
+        const auto before = apply(o);
+        o = flipAxis(o, OrientationAxis::First, true, current);
+        const auto flipped = apply(o);
+        CHECK(near(flipped[0], -before[0]));
+        CHECK(near(flipped[2], before[2]));
+        CHECK(apply(o) == flipped);
+    }
+    SECTION("the part's own axes have nothing to flip") {
+        const WcsOrientation o;
+        CHECK(flipAxis(o, OrientationAxis::Z, true, current) == o);
+    }
+}
+
+TEST_CASE("an axis flipped with no pick stays flipped through other edits and saving (#161)",
+          "[document][wcs][wcs-change]") {
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid model =
+        ::ocam::test::edit(doc).importModel(kFixtures / "block_pocket.step", cancel, progress);
+    const Uuid id = ::ocam::test::edit(doc).addSetup(model);
+    auto setup = [&]() -> const Setup& {
+        return *doc.project().findSetup(id);
+    };
+    auto axes = [&](const Frame& frame) {
+        const Frame f = frame.normalized();
+        return std::array<Vec3, 3>{f.xAxis, f.yAxis(), f.zAxis};
+    };
+
+    SECTION("WCS axes") {
+        ::ocam::test::edit(doc).modify("XZ", [&](Project& p) {
+            WcsOrientation o;
+            o.mode = OrientationMode::XZ;
+            o.first = pickAlong(Vec3::UnitY());
+            setOrientation(*p.findSetup(id), o);
+        });
+        const auto before = axes(setup().wcs);
+        ::ocam::test::edit(doc).modify("flip Z", [&](Project& p) {
+            Setup& s = *p.findSetup(id);
+            setOrientation(s, flipAxis(*s.orientation, OrientationAxis::Z, true, s.wcs));
+        });
+        const auto flipped = axes(setup().wcs);
+        CHECK(near(flipped[0], before[0]));
+        CHECK(near(flipped[1], -before[1]));
+        CHECK(near(flipped[2], -before[2]));
+
+        // The origin, the stock and the other pick: Z stays flipped.
+        ::ocam::test::edit(doc).modify(
+            "origin", [&](Project& p) { p.findSetup(id)->originFrom->offset = Vec3(1, 2, 3); });
+        ::ocam::test::edit(doc).modify(
+            "stock", [&](Project& p) { p.findSetup(id)->stock.offsetSide += 5.0; });
+        CHECK(axes(setup().wcs) == flipped);
+        ::ocam::test::edit(doc).modify("X again", [&](Project& p) {
+            Setup& s = *p.findSetup(id);
+            WcsOrientation o = *s.orientation;
+            o.first = pickAlong(Vec3::UnitY());
+            setOrientation(s, o);
+        });
+        CHECK(near(axes(setup().wcs)[2], flipped[2]));
+        CHECK(near(axes(setup().wcs)[0], flipped[0]));
+
+        // Saved and read again (the schema checked): the same.
+        const Project back = projectFromJson(toJson(doc.project()));
+        CHECK(back.findSetup(id)->orientation == setup().orientation);
+        REQUIRE(back.findSetup(id)->orientation->z);
+        CHECK(back.findSetup(id)->orientation->z->current);
+
+        // Unflipped: the axes are back.
+        ::ocam::test::edit(doc).modify("unflip Z", [&](Project& p) {
+            Setup& s = *p.findSetup(id);
+            setOrientation(s, flipAxis(*s.orientation, OrientationAxis::Z, false, s.wcs));
+        });
+        CHECK_FALSE(setup().orientation->z);
+        for (std::size_t k = 0; k < 3; ++k) {
+            CHECK(near(axes(setup().wcs)[k], before[k]));
+        }
+    }
+    SECTION("stock axes") {
+        REQUIRE(setup().stockAxes);
+        auto stockFrame = [&] {
+            const Mat3 m = stockAxesOf(setup());
+            Frame f;
+            f.xAxis = m.col(0);
+            f.zAxis = m.col(2);
+            return f;
+        };
+        ::ocam::test::edit(doc).modify("XZ", [&](Project& p) {
+            WcsOrientation o;
+            o.mode = OrientationMode::XZ;
+            setStockOrientation(*p.findSetup(id), o);
+        });
+        const auto before = axes(stockFrame());
+        ::ocam::test::edit(doc).modify("flip Z", [&](Project& p) {
+            Setup& s = *p.findSetup(id);
+            Frame current;
+            current.xAxis = s.stockAxes->x;
+            current.zAxis = s.stockAxes->z;
+            setStockOrientation(s, flipAxis(*s.stockAxes->from, OrientationAxis::Z, true, current));
+        });
+        const auto flipped = axes(stockFrame());
+        CHECK(near(flipped[0], before[0]));
+        CHECK(near(flipped[1], -before[1]));
+        CHECK(near(flipped[2], -before[2]));
+        REQUIRE(setup().stockAxes->from->z);
+        CHECK(setup().stockAxes->from->z->current);
+        ::ocam::test::edit(doc).modify(
+            "stock", [&](Project& p) { p.findSetup(id)->stock.offsetSide += 5.0; });
+        ::ocam::test::edit(doc).modify(
+            "origin", [&](Project& p) { p.findSetup(id)->originFrom->offset = Vec3(1, 2, 3); });
+        CHECK(axes(stockFrame()) == flipped);
+        ::ocam::test::edit(doc).modify("unflip Z", [&](Project& p) {
+            Setup& s = *p.findSetup(id);
+            setStockOrientation(s,
+                                flipAxis(*s.stockAxes->from, OrientationAxis::Z, false, Frame{}));
+        });
+        CHECK_FALSE(setup().stockAxes->from->z);
+        for (std::size_t k = 0; k < 3; ++k) {
+            CHECK(near(axes(stockFrame())[k], before[k]));
+        }
+        // A pick with no shape that is not a flip of the current axis (on the workholding) is
+        // still refused.
+        Setup s = setup();
+        WcsOrientation o = *s.stockAxes->from;
+        o.z = pickAlong(Vec3::UnitZ());
+        CHECK_THROWS_WITH(setStockOrientation(s, o), ContainsSubstring("part or a fixture"));
+    }
+}
+
+TEST_CASE("axis picks written before Flip without a pick open as picks (#161)",
+          "[document][wcs][io]") {
+    const Json j = Json::parse(R"({"label": "Face of 'part'", "direction": [0, 0, 1],
+                                   "flip": true})");
+    WcsOrientation o;
+    o.mode = OrientationMode::XZ;
+    o.z = AxisPick{"Face of 'part'", std::nullopt, Vec3::UnitZ(), true};
+    Json oj = {{"mode", "xz"}, {"z", j}};
+    // Round trip through a setup: no "current" written for a pick, none read.
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid model =
+        ::ocam::test::edit(doc).importModel(kFixtures / "block_pocket.step", cancel, progress);
+    ::ocam::test::edit(doc).addSetup(model);
+    Json pj = toJson(doc.project());
+    pj.at("setups").at(0)["orientation"] = oj;
+    const Project p = projectFromJson(pj);
+    REQUIRE(p.setups.front().orientation);
+    CHECK(*p.setups.front().orientation == o);
+    CHECK_FALSE(toJson(p).at("setups").at(0).at("orientation").at("z").contains("current"));
 }

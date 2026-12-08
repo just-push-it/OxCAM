@@ -818,12 +818,17 @@ struct Setup;
 /// of the stock, stopping at the tool's edge. Default limits for types without them.
 OperationLimits newOperationLimits(const Setup& setup, std::string_view type);
 
-/// A face or edge picked to give a WCS axis (WcsOrientation).
+/// A face or edge picked to give a WCS axis (WcsOrientation), or the axis as it was when it was
+/// flipped without a pick (`current`, flipAxis).
 struct AxisPick {
     std::string label;              ///< What was picked, as shown.
     std::optional<ShapeRef> shape;  ///< On the part or a fixture model (shown selected).
     Vec3 direction = Vec3::UnitZ(); ///< The direction it gave, project frame (unit).
     bool flip = false;              ///< The axis runs the other way.
+    /// Nothing was picked: `direction` is the axis as it was when Flip was set (flipAxis), kept so
+    /// that working the axes out again does not flip it again. Not a workholding pick, which has
+    /// no `shape` either.
+    bool current = false;
 
     bool operator==(const AxisPick&) const = default;
 };
