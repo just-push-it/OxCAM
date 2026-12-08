@@ -10,6 +10,8 @@
 #include <QSignalBlocker>
 #include <QTimer>
 #include <cmath>
+#include <string>
+#include <vector>
 
 namespace ocam::gui {
 namespace {
@@ -19,6 +21,62 @@ constexpr double kMmPerFoot = 304.8;
 
 double factor(LengthUnit unit) {
     return unit == LengthUnit::Inch ? kMmPerInch : 1.0;
+}
+
+/// The locale's decimal point as the character readTypedValue reads.
+char asciiDecimalPoint(const QLocale& locale) {
+    const QString point = locale.decimalPoint();
+    return point.size() == 1 && point.at(0).unicode() < 0x80
+               ? static_cast<char>(point.at(0).unicode())
+               : '.';
+}
+
+/// A field's text as UTF-8, with the locale's digits, signs and decimal point written as the
+/// ASCII ones readTypedValue reads, and for each of its bytes the position in the text of the
+/// character it came from (one more at the end: the text's length).
+struct AsciiNumber {
+    std::string text;
+    std::vector<int> from;
+};
+
+AsciiNumber asciiNumber(const QString& text, const QLocale& locale) {
+    struct Form {
+        QString local;
+        char ascii;
+    };
+    std::vector<Form> forms;
+    for (int digit = 0; digit <= 9; ++digit) {
+        forms.push_back({locale.toString(digit), static_cast<char>('0' + digit)});
+    }
+    forms.push_back({locale.negativeSign(), '-'});
+    forms.push_back({locale.positiveSign(), '+'});
+    forms.push_back({locale.decimalPoint(), asciiDecimalPoint(locale)});
+
+    AsciiNumber out;
+    int i = 0;
+    while (i < text.size()) {
+        bool mapped = false;
+        for (const Form& form : forms) {
+            if (!form.local.isEmpty() && QStringView(text).mid(i).startsWith(form.local)) {
+                out.text.push_back(form.ascii);
+                out.from.push_back(i);
+                i += static_cast<int>(form.local.size());
+                mapped = true;
+                break;
+            }
+        }
+        if (mapped) {
+            continue;
+        }
+        // Anything else (the unit) is kept as it is.
+        const int length = text.at(i).isHighSurrogate() && i + 1 < text.size() ? 2 : 1;
+        const QByteArray utf8 = text.mid(i, length).toUtf8();
+        out.text.append(utf8.constData(), static_cast<std::size_t>(utf8.size()));
+        out.from.insert(out.from.end(), static_cast<std::size_t>(utf8.size()), i);
+        i += length;
+    }
+    out.from.push_back(static_cast<int>(text.size()));
+    return out;
 }
 
 } // namespace
@@ -126,12 +184,9 @@ void UnitSpinBox::setUnitText(const QString& unit) {
 }
 
 TypedValue UnitSpinBox::read(const QString& text) const {
-    const QString point = locale().decimalPoint();
-    const char decimalPoint = point.size() == 1 && point.at(0).unicode() < 0x80
-                                  ? static_cast<char>(point.at(0).unicode())
-                                  : '.';
-    return readTypedValue(text.toStdString(), quantity_, unit_.toStdString(), decimals(),
-                          decimalPoint);
+    const QLocale loc = locale();
+    return readTypedValue(asciiNumber(text, loc).text, quantity_, unit_.toStdString(), decimals(),
+                          asciiDecimalPoint(loc));
 }
 
 QValidator::State UnitSpinBox::validate(QString& text, int& /*pos*/) const {
@@ -194,6 +249,12 @@ void UnitSpinBox::focusInEvent(QFocusEvent* event) {
 }
 
 bool UnitSpinBox::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == lineEdit() && event->type() == QEvent::MouseButtonDblClick) {
+        // All of it, unit included, not the word under the pointer.
+        selectOnRelease_ = false;
+        lineEdit()->selectAll();
+        return true;
+    }
     if (watched == lineEdit() && event->type() == QEvent::MouseButtonRelease && selectOnRelease_) {
         selectOnRelease_ = false;
         // After the line edit has had the release.
@@ -216,13 +277,10 @@ void UnitSpinBox::selectNumber() {
         edit->selectAll();
         return;
     }
-    const QString point = locale().decimalPoint();
-    const std::string utf8 = text.toStdString();
-    const char decimalPoint = point.size() == 1 && point.at(0).unicode() < 0x80
-                                  ? static_cast<char>(point.at(0).unicode())
-                                  : '.';
-    // The number is ASCII, so its bytes are its characters.
-    const auto length = static_cast<int>(numberLength(utf8, decimalPoint));
+    const QLocale loc = locale();
+    const AsciiNumber ascii = asciiNumber(text, loc);
+    const std::size_t bytes = numberLength(ascii.text, asciiDecimalPoint(loc));
+    const int length = ascii.from[bytes];
     edit->setSelection(0, length);
 }
 
