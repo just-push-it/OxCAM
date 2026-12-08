@@ -201,8 +201,15 @@ private:
     /// The tool in the spindle at a position: the operation's, or the one before it's until the
     /// tool change between them.
     std::shared_ptr<const sim::ToolShape> toolAt(const Position& at) const;
-    /// Puts the playback clock at the slider position.
+    /// Puts the playback clock at the slider position. At an operation's start that is its first
+    /// move: the machine's moves before it show when playback runs into it from the one before.
     void syncPlayTime();
+    /// The position shown with playback paused: where playback paused in the machine's moves
+    /// between operations, else the slider's.
+    Position shownPosition() const;
+    /// What the machine does at a position in its moves between operations (`between` set): the
+    /// tool change, the index or the approach.
+    QString betweenText(const Position& at) const;
     void updateMoveLabel();
     void updateStatus();
     /// A status that is one plain text (updateStatus writes the simulation's).
@@ -333,6 +340,9 @@ private:
     /// is the operation's duration) and the tool tip before each move.
     std::vector<std::vector<double>> startTimes_;
     std::vector<std::vector<Vec3>> startTips_;
+    /// Per operation: its tool's number in the project when simulated (-1 without one), for
+    /// naming the tool change before it.
+    std::vector<int> toolNumbers_;
     double playTime_ = 0.0; ///< Machine time into the current operation [s].
     Position playAt_;
     QElapsedTimer playClock_;
@@ -352,6 +362,9 @@ private:
     QPushButton* playButton_ = nullptr;
     QComboBox* speedCombo_ = nullptr;
     QCheckBox* stopOnCollision_ = nullptr;
+    /// Playback running into the next operation shows the machine's moves between them: the
+    /// retract, the tool change and the index (kept between sessions).
+    QCheckBox* showBetween_ = nullptr;
     QLabel* stopLabel_ = nullptr; ///< The collision playback stopped at.
     QDoubleSpinBox* resolution_ = nullptr;
     double resolutionMm_ = 0.0; ///< Ray spacing for new simulations; 0 = automatic.

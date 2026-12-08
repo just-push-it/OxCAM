@@ -22,6 +22,11 @@
 //                                   collision, pressing play at each stop, and check it stops at
 //                                   every collision from there on in order, with all of a stop's
 //                                   collisions selected in the list (exit 13 when not)
+//   --sim-play-op-start             with --sim-position <op>:0 (op > 0): play from there and check
+//                                   it starts at the operation's first move, as paused, with its
+//                                   tool; then play into it from the operation before and check
+//                                   the machine's moves between them show, with the last tool and
+//                                   labelled (exit 15 when not)
 //   --sim-keys                      with --sim-position: press the playback keys in the 3D view
 //                                   (Right, Left, Up, Down, Space) and check where each one goes
 //                                   (exit 14 when one does not)
@@ -175,6 +180,10 @@
 //                                   edge…" in its 3D roughing's Bottom height, Esc, choose it
 //                                   again and pick a face from the top; then once more with the
 //                                   face selected (#89)
+//   --pick-hides-stock-test         with --smoke-test of the dome project: In-Process Stock on,
+//                                   a height pick hides the stock while it waits; Esc, a pick or
+//                                   another operation shows it again; an error alone does not
+//                                   hide it (#150)
 //   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
 //                                   the turret window's station comes round past the last
 //                                   station and below 1; a number out of range is refused (#47)
@@ -356,6 +365,7 @@
 #include <QWheelEvent>
 #include <V3d.hxx>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -3534,6 +3544,128 @@ int heightPickTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// The in-process stock while a pick waits (#150), on the dome project's 3D roughing (operation
+/// 0) with View > In-Process Stock on: a height pick started from the Bottom row's Pick button
+/// or its "Picked face / edge…" option hides the stock for as long as it waits; Esc, a face
+/// picked in the view or another operation selected shows it again; a prompt that is only a
+/// message (an error, no pick waiting) leaves it shown. The exit code of the test.
+int pickHidesStockTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using doc::HeightRef;
+    MainWindowProbe probe(window);
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    auto* sim = window.findChild<ocam::gui::SimulationPanel*>();
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    // Shown: in the view. Held off: the panel suppresses it, as it must while a pick waits.
+    const auto stockShown = [&] {
+        return OcctViewProbe(*view).simulationShown();
+    };
+    const auto heldOff = [&] {
+        return SimulationPanelProbe(*sim).suppressed();
+    };
+    // Until the stock is shown (it may be simulated first), or `ms` pass.
+    const auto waitShown = [&](int ms) {
+        QElapsedTimer t;
+        t.start();
+        while (!stockShown() && t.elapsed() < ms) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return stockShown();
+    };
+    if (!panel || !sim || probe.document()->project().setups.front().operations.size() < 2) {
+        std::fprintf(stderr, "the dome project has two operations\n");
+        return 2;
+    }
+    window.commands().find(QStringLiteral("view.inProcessStock"))->action->setChecked(true);
+    probe.selectOperation(0);
+    if (!waitShown(240000)) {
+        std::fprintf(stderr, "the in-process stock of operation 0 is not shown\n");
+        return 2;
+    }
+    waitFor(300);
+    const auto bottom = [&] {
+        return PropertyPanelProbe(*panel).heightFrom(QStringLiteral("bottom"));
+    };
+    const auto choose = [&] {
+        if (QComboBox* list = bottom()) {
+            list->setCurrentIndex(list->findData(static_cast<int>(HeightRef::Picked)));
+        }
+    };
+    const auto pickButton = [&] {
+        return PropertyPanelProbe(*panel).heightPick(QStringLiteral("bottom"));
+    };
+    QAction* escape = nullptr;
+    for (QAction* a : window.actions()) {
+        if (a->shortcut() == QKeySequence(Qt::Key_Escape)) {
+            escape = a;
+        }
+    }
+    if (!escape) {
+        std::fprintf(stderr, "no Esc action\n");
+        return 2;
+    }
+    view->selectShapes({}); // nothing selected: a pick waits
+    waitFor(200);
+
+    // The Pick button: hidden while it waits (the page rebuilt and all), Esc shows it again.
+    QToolButton* pick = pickButton();
+    expect(pick != nullptr, "the Bottom row has a Pick button");
+    if (pick) {
+        pick->click();
+    }
+    expect(!stockShown() && heldOff() && panel->picking(),
+           "Pick button: the stock is hidden at once");
+    waitFor(1500);
+    expect(PropertyPanelProbe(*panel).pendingPick() == QStringLiteral("height4"),
+           "Pick button: a pick waits");
+    expect(!stockShown() && heldOff(), "Pick button: still hidden while the pick waits");
+    escape->trigger();
+    expect(!heldOff() && !panel->picking(), "Esc: no pick waits, the stock is not held off");
+    expect(waitShown(10000), "Esc: the stock is shown again");
+
+    // The list's option: hidden while it waits; a face picked in the view shows it again.
+    choose();
+    waitFor(1500);
+    expect(PropertyPanelProbe(*panel).pendingPick() == QStringLiteral("height4"),
+           "Picked face / edge…: a pick waits");
+    expect(!stockShown() && heldOff(), "Picked face / edge…: hidden while the pick waits");
+    view->snapView(V3d_Zpos, false);
+    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    emit view->selectionChanged(picked); // as a click in the view does
+    std::printf("picked: %s\n", picked.toUtf8().constData());
+    expect(waitShown(240000), "picked: the stock is shown again");
+    expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(), "picked: no pick waits");
+    expect(doc::effectiveHeights(probe.document()->project().setups.front().operations.front())
+                   .bottom.from == HeightRef::Picked,
+           "picked: the height is measured from the face");
+
+    // Another operation selected while a pick waits: the pick ends, its stock is shown.
+    view->selectShapes({});
+    waitFor(200);
+    if ((pick = pickButton())) {
+        pick->click();
+    }
+    waitFor(500);
+    expect(!PropertyPanelProbe(*panel).pendingPick().isEmpty() && !stockShown(),
+           "picking again: hidden");
+    probe.selectOperation(1);
+    expect(waitShown(240000), "another operation selected: the stock is shown again");
+    expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(),
+           "another operation selected: no pick waits");
+
+    // A message with no pick waiting (an error): the stock stays.
+    emit panel->pickPrompt(QStringLiteral("Something went wrong"));
+    waitFor(500);
+    expect(stockShown() && !heldOff(), "an error with no pick waiting: the stock stays shown");
+    return failed == 0 ? 0 : 6;
+}
+
 int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
     using namespace ocam;
     MainWindowProbe probe(window);
@@ -3864,6 +3996,12 @@ int main(int argc, char** argv) {
         QStringLiteral("With --screenshot-sim, play to the end with Stop on collision, playing on "
                        "at each stop, and check that it stops at every collision in order."));
     parser.addOption(simStopOnCollision);
+    const QCommandLineOption simPlayOpStart(
+        QStringLiteral("sim-play-op-start"),
+        QStringLiteral("With --sim-position <op>:0, play from the operation's start and check it "
+                       "starts at its first move; then play into it from the operation before and "
+                       "check the moves between them show, labelled."));
+    parser.addOption(simPlayOpStart);
     const QCommandLineOption simKeys(
         QStringLiteral("sim-keys"),
         QStringLiteral("With --sim-position, press the playback keys in the 3D view and check "
@@ -4250,6 +4388,12 @@ int main(int argc, char** argv) {
                        "its 3D roughing's Bottom height, cancel the pick, choose it again and "
                        "pick a face; then with the face selected (#89)."));
     parser.addOption(heightPickTestOption);
+    const QCommandLineOption pickHidesStockTestOption(
+        QStringLiteral("pick-hides-stock-test"),
+        QStringLiteral("With --smoke-test of the dome project: with the in-process stock on, a "
+                       "height pick hides it while it waits; Esc, a pick or another operation "
+                       "shows it again; an error alone does not hide it (#150)."));
+    parser.addOption(pickHidesStockTestOption);
     const QCommandLineOption toolOrderTestOption(
         QStringLiteral("tool-order-test"),
         QStringLiteral("With --smoke-test of the sample project and --select-setup: add T2 before "
@@ -5915,6 +6059,7 @@ int main(int argc, char** argv) {
     std::vector<std::pair<int, std::size_t>> collisionStops;
     std::vector<std::size_t> collisionsAt; // the collisions at each stop
     std::size_t stopsSeen = 0;
+    int opStartStage = 0; // --sim-play-op-start: 1 playing from the start, 2 playing into it
     if (parser.isSet(smokeTest)) {
         if (files.isEmpty()) {
             std::fprintf(stderr, "--smoke-test requires a file\n");
@@ -6115,6 +6260,113 @@ int main(int argc, char** argv) {
                         SimulationPanelProbe(*panel).play();
                         return;
                     }
+                }
+                if (parser.isSet(simPlayOpStart) && opStartStage == 0) {
+                    opStartStage = 1;
+                    const auto fail = [&](const char* why) {
+                        std::fprintf(stderr, "play from an operation's start: %s\n", why);
+                        poll->stop();
+                        QApplication::exit(15);
+                    };
+                    SimulationPanelProbe probe(*panel);
+                    const auto paused = probe.shown();
+                    if (paused.op < 1 || paused.move != 0) {
+                        fail("give --sim-position <op>:0 with an operation before it");
+                        return;
+                    }
+                    // Paused at the start and the first frame played: the same, the first move's.
+                    probe.setSpeed(1.0);
+                    probe.play();
+                    const auto first = probe.shown();
+                    std::printf("op start: paused %d:%zu %s tool %d \"%s\", played %d:%zu "
+                                "%s tool %d \"%s\"\n",
+                                paused.op, paused.move, paused.between >= 0.0 ? "between" : "at",
+                                paused.toolOp, paused.label.c_str(), first.op, first.move,
+                                first.between >= 0.0 ? "between" : "at", first.toolOp,
+                                first.label.c_str());
+                    std::fflush(stdout);
+                    if (first.op != paused.op || first.move != 0 || first.fraction != 0.0 ||
+                        first.between >= 0.0 || paused.between >= 0.0 ||
+                        first.toolOp != paused.toolOp || first.label != paused.label ||
+                        first.label.rfind("Move 0 of", 0) != 0) {
+                        fail("playback does not start at the operation's first move as shown");
+                        return;
+                    }
+                    // A mill's spindle tool (a lathe's tools are all on the turret).
+                    const bool spindle = paused.toolOp >= 0;
+                    if (spindle && paused.toolOp != paused.op) {
+                        fail("the tool shown at the start is not the operation's");
+                        return;
+                    }
+                    const int target = paused.op;
+                    QTimer::singleShot(400, &app, [&, panel, target, spindle, fail] {
+                        SimulationPanelProbe p(*panel);
+                        const auto later = p.shown();
+                        p.pause();
+                        std::printf("op start: after 0.4 s at %d:%zu %s tool %d \"%s\"\n", later.op,
+                                    later.move, later.between >= 0.0 ? "between" : "at",
+                                    later.toolOp, later.label.c_str());
+                        std::fflush(stdout);
+                        if (later.op != target || later.between >= 0.0 ||
+                            (spindle && later.toolOp != target)) {
+                            fail("playback from the start went through the moves before it");
+                            return;
+                        }
+                        // Into it from the last move of the operation before.
+                        opStartStage = 2;
+                        panel->showPosition(target - 1, p.moves(target - 1) - 1);
+                        p.play();
+                        auto* sample = new QTimer(&app);
+                        auto labels = std::make_shared<std::vector<std::string>>();
+                        auto lastTool = std::make_shared<bool>(false);
+                        const auto started = std::chrono::steady_clock::now();
+                        QObject::connect(sample, &QTimer::timeout, &app, [=, &opStartStage] {
+                            SimulationPanelProbe s(*panel);
+                            const auto at = s.shown();
+                            if (at.op == target && at.between >= 0.0) {
+                                const std::string text =
+                                    at.label + (at.toolOp == target - 1 ? " (last tool)"
+                                                : at.toolOp == target   ? " (next tool)"
+                                                                        : " (no tool)");
+                                if (labels->empty() || labels->back() != text) {
+                                    labels->push_back(text);
+                                }
+                                *lastTool = *lastTool || at.toolOp == target - 1;
+                                return;
+                            }
+                            const bool timedOut = std::chrono::steady_clock::now() - started >
+                                                  std::chrono::seconds(60);
+                            if (at.op < target && !timedOut && s.playing()) {
+                                return;
+                            }
+                            sample->stop();
+                            s.pause();
+                            std::string seen;
+                            for (const std::string& l : *labels) {
+                                seen += (seen.empty() ? "" : ", ") + l;
+                            }
+                            std::printf("across: into %d:%zu, between: %s\n", at.op, at.move,
+                                        seen.c_str());
+                            std::fflush(stdout);
+                            if (at.op != target || labels->empty() || (spindle && !*lastTool)) {
+                                fail("playing into the operation did not show the moves before it");
+                                return;
+                            }
+                            for (const std::string& l : *labels) {
+                                if (l.find("first move") != std::string::npos ||
+                                    l.rfind("Move ", 0) == 0) {
+                                    fail("the moves between operations are not named");
+                                    return;
+                                }
+                            }
+                            opStartStage = 3;
+                        });
+                        sample->start(2);
+                    });
+                    return;
+                }
+                if (opStartStage == 1 || opStartStage == 2) {
+                    return; // still playing
                 }
                 if (parser.isSet(simPlay) && !played) {
                     // Play from the position shown, then pause where playback got to.
@@ -6416,6 +6668,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(heightPickTestOption)) {
                     QApplication::exit(heightPickTest(window));
+                    return;
+                }
+                if (parser.isSet(pickHidesStockTestOption)) {
+                    QApplication::exit(pickHidesStockTest(window));
                     return;
                 }
                 if (parser.isSet(toolpathDataLong)) {

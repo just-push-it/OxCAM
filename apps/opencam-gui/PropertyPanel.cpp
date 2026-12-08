@@ -493,6 +493,7 @@ void PropertyPanel::withPick(const QString& id, std::optional<cad::SubShapeType>
     stopAlignPick();
     stopGeometryPick();
     pending_ = PendingPick{id, type, std::move(apply)};
+    updatePicking();
     emit pickPrompt(prompt + tr(" (Esc cancels)"));
     refreshLater(); // shows the button as waiting
 }
@@ -504,6 +505,7 @@ void PropertyPanel::startWcsPick(const Uuid& setupId, WcsTarget target) {
     }
     cancelPick();
     wcsPick_ = WcsPick{setupId, target};
+    updatePicking();
     emit workholdingPickingRequested(true);
     emit vertexPickingRequested(target == WcsTarget::Origin);
     const bool stockAxis = target == WcsTarget::StockFirstAxis || target == WcsTarget::StockZAxis;
@@ -521,6 +523,7 @@ void PropertyPanel::startWcsPick(const Uuid& setupId, WcsTarget target) {
 void PropertyPanel::stopWcsPick() {
     if (wcsPick_) {
         wcsPick_.reset();
+        updatePicking();
         emit workholdingPickingRequested(false);
         emit vertexPickingRequested(false);
         emit pickPrompt(QString());
@@ -638,8 +641,16 @@ void PropertyPanel::cancelPick() {
     emit vertexPickingRequested(false);
     if (pending_) {
         pending_.reset();
+        updatePicking();
         emit pickPrompt(QString());
         refreshLater();
+    }
+}
+
+void PropertyPanel::updatePicking() {
+    if (picking() != pickingSent_) {
+        pickingSent_ = picking();
+        emit pickingChanged(pickingSent_);
     }
 }
 
@@ -757,6 +768,7 @@ void PropertyPanel::viewSelectionChanged(bool individual, bool second) {
     }
     const auto apply = std::move(pending_->apply);
     pending_.reset();
+    updatePicking();
     emit pickPrompt(QString());
     apply(refs.front()); // commits, which rebuilds the page
     refreshLater();
@@ -1163,6 +1175,7 @@ void PropertyPanel::showSelection(const Selection& selection) {
     }
     if (pending_ && !(selection == selection_)) {
         pending_.reset();
+        updatePicking();
         emit pickPrompt(QString());
     }
     // A contour's settings belong to their operation: another item shown closes them.
@@ -1175,6 +1188,7 @@ void PropertyPanel::showSelection(const Selection& selection) {
         openChain_.clear();
         emit openContourPicking(false);
         geometryPick_.reset();
+        updatePicking();
         emit geometryPickingRequested(false);
         emit pickPrompt(QString());
     }
@@ -1610,6 +1624,7 @@ void PropertyPanel::startAlignPick(const Uuid& modelId) {
     }
     cancelPick();
     alignPick_ = AlignPick{modelId, std::nullopt};
+    updatePicking();
     emit vertexPickingRequested(true);
     const document::ModelEntry* entry = doc_->project().findModel(modelId);
     emit pickPrompt(tr("Click the face, edge or corner of '%1' to align (Esc cancels)")
@@ -1620,6 +1635,7 @@ void PropertyPanel::startAlignPick(const Uuid& modelId) {
 void PropertyPanel::stopAlignPick() {
     if (alignPick_) {
         alignPick_.reset();
+        updatePicking();
         emit vertexPickingRequested(false);
         emit pickPrompt(QString());
         refreshLater();
@@ -3759,6 +3775,7 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         }
         cancelPick();
         geometryPick_ = id;
+        updatePicking();
         // Faces and edges already selected in the view are added to the list (each once) and no
         // longer selected: from here on each click adds an item or takes one out.
         std::vector<document::ShapeRef> already =
@@ -4262,6 +4279,7 @@ void PropertyPanel::stopGeometryPick() {
     if (geometryPick_) {
         finishOpenContour(); // Done ends an open contour being picked
         geometryPick_.reset();
+        updatePicking();
         emit geometryPickingRequested(false);
         emit pickPrompt(QString());
         refreshLater();
@@ -4422,6 +4440,8 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                            row.name.toLower().section(QLatin1Char(' '), 0, 0));
         offset->setObjectName(QStringLiteral("heightOffset_") +
                               row.name.toLower().section(QLatin1Char(' '), 0, 0));
+        pick->setObjectName(QStringLiteral("heightPick_") +
+                            row.name.toLower().section(QLatin1Char(' '), 0, 0));
         if (QWidget* rowLabel = form->labelForField(line)) {
             rowLabel->setToolTip(
                 formatToolTip(row.help + tr("\n\nThe offset is added to the reference along the "

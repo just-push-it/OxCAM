@@ -656,7 +656,7 @@ set_tests_properties(gui.lathe_machine_rough gui.lathe_machine_collisions
     gui.lathe_machine_tailstock gui.lathe_machine_sub_spindle gui.lathe_machine_setup_turret
     gui.lathe_machine_live
     PROPERTIES LABELS gui TIMEOUT 300)
-# Playback from the start of the part-off: the index, the rapid and the cut, and frames coming.
+# Playback from the start of the part-off: its cut, and frames coming.
 add_test(NAME gui.lathe_machine_play
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/turret_project.ocam --sim-position 3:0
@@ -669,6 +669,24 @@ add_test(NAME gui.lathe_simulation_play
             --sim-play 3 --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_simulation_play.png)
 set_tests_properties(gui.lathe_simulation_play PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "playback: from 1:0 to [1-4]:[0-9]+, [0-9]+ frames")
+# Play from an operation's start begins at its first move, as the paused frame shows it, with its
+# tool (#146); playing into it from the operation before shows the machine's moves between them,
+# named: the facing tool's retract and the tool change, then the pocket's tool coming down.
+add_test(NAME gui.simulation_play_op_start
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --sim-position 1:0
+            --sim-play-op-start
+            --screenshot-sim ${PROJECT_BINARY_DIR}/simulation_play_op_start.png)
+set_tests_properties(gui.simulation_play_op_start PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "across: into 1:[0-9]+, between: Tool change: T[0-9]+ .+ T[0-9]+ \\(last tool\\), .*Moving to the first cut \\(next tool\\)")
+# The same on the lathe: the part-off from its start, then the turret's index into it.
+add_test(NAME gui.lathe_play_op_start
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/turret_project.ocam --sim-position 3:0
+            --sim-play-op-start
+            --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_play_op_start.png)
+set_tests_properties(gui.lathe_play_op_start PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "across: into 3:[0-9]+, between: .*Tool change")
 # Stop on collision: playback pauses at each of the turret's collisions in turn, naming it.
 add_test(NAME gui.simulation_stop_on_collision
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
@@ -1057,6 +1075,12 @@ add_test(NAME gui.height_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --height-pick-test)
 set_tests_properties(gui.height_pick PROPERTIES LABELS gui TIMEOUT 300)
+# The in-process stock while a pick waits (#150): a height pick hides it; Esc, a picked face or
+# another operation shows it again; an error prompt with no pick waiting leaves it shown.
+add_test(NAME gui.pick_hides_stock
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/pick-stock-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --pick-hides-stock-test)
+set_tests_properties(gui.pick_hides_stock PROPERTIES LABELS gui TIMEOUT 600)
 # X from a picked edge of the part (its top edge along Y at X 0): X along the edge. Flipped, it
 # runs the other way and the stock stays as it was (DL-0103).
 add_test(NAME gui.wcs_axis_pick

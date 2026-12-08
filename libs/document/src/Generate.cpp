@@ -521,6 +521,27 @@ struct OpenOutline {
     double z = 0.0; ///< Its lowest point.
 };
 
+/// The open contours of a 2D contour as it cuts them: those in line whose extensions reach across
+/// the gap between them joined into one (#151), at the lowest of their heights.
+std::vector<OpenOutline> joinedOpen(const std::vector<OpenOutline>& open,
+                                    strategies::CutDirection direction, double tol) {
+    std::vector<strategies::OpenContour> contours;
+    std::vector<double> z;
+    for (const OpenOutline& o : open) {
+        contours.push_back(o.contour);
+        z.push_back(o.z);
+    }
+    std::vector<OpenOutline> out;
+    for (auto& joined : strategies::joinInLine(contours, z, direction, tol)) {
+        double lowest = z[joined.members.front()];
+        for (const std::size_t k : joined.members) {
+            lowest = std::min(lowest, z[k]);
+        }
+        out.push_back({std::move(joined.contour), lowest});
+    }
+    return out;
+}
+
 std::vector<NumberedContour> numberedContours(const Document& doc, const Setup& setup,
                                               const Operation& op, double tol) {
     std::vector<std::pair<int, NumberedContour>> found;
@@ -2825,8 +2846,10 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                            hv.bottom.value_or(closed[k].outline.z), cp, ctx),
                        k == 0);
         }
-        for (std::size_t k = 0; k < outlines.open.size(); ++k) {
-            const OpenOutline& o = outlines.open[k];
+        const std::vector<OpenOutline> open =
+            joinedOpen(outlines.open, cp.direction, ctx.chordTolerance);
+        for (std::size_t k = 0; k < open.size(); ++k) {
+            const OpenOutline& o = open[k];
             appendPass(tp,
                        strategies::openContour(o.contour, hv.top.value_or(stock.top),
                                                hv.bottom.value_or(o.z), cp, ctx),
@@ -3780,7 +3803,10 @@ std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, con
             cp.side = sideOf(o.side, operationSide);
             add(strategies::contourPreview(o.outline.regions, cp, radius, tol), o.outline.z);
         }
-        for (const OpenOutline& o : selection.open) {
+        // A contour cuts open contours in line as one (#151); a chamfer each on its own.
+        const std::vector<OpenOutline> open =
+            chamfer ? selection.open : joinedOpen(selection.open, cp.direction, tol);
+        for (const OpenOutline& o : open) {
             add(strategies::openContourPreview(o.contour, cp, radius, tol), o.z);
         }
         return runs;

@@ -35,6 +35,7 @@
 class QComboBox;
 class QDialog;
 class QMessageBox;
+class QToolButton;
 class QTreeWidgetItem;
 class QWidget;
 
@@ -487,6 +488,8 @@ public:
     /// How far the simulation running has got, 0 to 1 (0 when none runs).
     double simulationProgress() const;
     bool hasSimulation() const;
+    /// The in-process stock is held off the view while a pick waits (#150).
+    bool suppressed() const;
     /// Shows or hides a part of the simulated machine, as its check box in the list does.
     void setMachinePartShown(const std::string& name, bool shown);
     /// Machine fixed (the part turns with the table) or not (the machine turns around the part),
@@ -513,6 +516,22 @@ public:
     /// operation's start for a collision in the machine's moves before it; with the number of
     /// collisions at each.
     std::map<std::pair<int, std::size_t>, std::size_t> collisionPositions() const;
+    /// What playback shows, playing or paused: the position (`between` not negative in the
+    /// machine's moves before the operation's first), the operation whose tool is in the spindle
+    /// (-1: none of theirs) and the text under the slider.
+    struct Shown {
+        int op = 0;
+        std::size_t move = 0;
+        double fraction = 0.0;
+        double between = -1.0;
+        int toolOp = -1;
+        std::string label;
+    };
+    Shown shown() const;
+    /// The number of moves of an operation.
+    std::size_t moves(int op) const;
+    /// Plays at the speed the speed box offers nearest to `speed`, not saved in the settings.
+    void setSpeed(double speed);
 
 private:
     SimulationPanel& d_;
@@ -602,6 +621,8 @@ public:
     /// The "from" list of an operation page's height row (clearance, retract, feed, top,
     /// bottom); nullptr when the page has none.
     QComboBox* heightFrom(const QString& row) const;
+    /// The Pick button of an operation page's height row; nullptr when the page has none.
+    QToolButton* heightPick(const QString& row) const;
     /// The id of the pick that waits for a face or edge in the view ("height4": the fifth
     /// height row's); empty when none waits.
     QString pendingPick() const;
