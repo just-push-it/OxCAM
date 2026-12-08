@@ -935,6 +935,15 @@ Operation patchedOperation(const Operation& op, const Json& patch, std::string_v
     if (!patched && !op.parameters.contains(stepDowns) && next.parameters.is_object()) {
         next.parameters.erase(stepDowns);
     }
+    // Likewise the machining boundary, written as none while unset.
+    const std::string boundary(strategies::kBoundaryKey);
+    const bool boundaryPatched = patch.contains("parameters") &&
+                                 patch.at("parameters").is_object() &&
+                                 patch.at("parameters").contains(boundary);
+    if (!boundaryPatched && !op.parameters.contains(boundary) && next.parameters.is_object() &&
+        next.parameters.value(boundary, Json()) == Json("none")) {
+        next.parameters.erase(boundary);
+    }
     Json changed = Json::object();
     if (next.parameters.is_object()) {
         for (const auto& [key, value] : next.parameters.items()) {

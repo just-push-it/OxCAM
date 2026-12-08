@@ -993,3 +993,25 @@ TEST_CASE("an operation's orientation by command turns the WCS, never moves it",
                    Json{{"operation", "Front"}, {"tool_orientation", Json::object()}});
     CHECK_FALSE(op().orientation);
 }
+
+TEST_CASE("a 3D finishing operation's heights change with its boundary left unset",
+          "[document][commands][edits]") {
+    Built f;
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"}, {"type", "flat3d"}, {"name", "Flats"}});
+    const Uuid id = f.doc.project().setups.front().operations.back().id;
+    REQUIRE_FALSE(f.doc.project().findOperation(id)->parameters.contains("boundary"));
+    // The file writes the boundary while unset ("none"): set through its fields, the operation
+    // keeps it unset, so the change is exactly the heights.
+    CHECK_NOTHROW(cmd::applyChange(f.doc, "Change operation heights", [&](Project& p) {
+        Operation* o = p.findOperation(id);
+        o->heights = effectiveHeights(*o);
+        o->heights.top.offset += 1.0;
+    }));
+    CHECK_FALSE(f.doc.project().findOperation(id)->parameters.contains("boundary"));
+    // Set in the patch, it is kept.
+    (void)cmd::run(
+        f.doc, "operation.set",
+        Json{{"operation", "Flats"}, {"fields", {{"parameters", {{"boundary", "none"}}}}}});
+    CHECK(f.doc.project().findOperation(id)->parameters.value("boundary", "") == "none");
+}
