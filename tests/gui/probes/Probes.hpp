@@ -33,6 +33,7 @@
 #include <vector>
 
 class QComboBox;
+class QDialog;
 class QMessageBox;
 class QToolButton;
 class QTreeWidgetItem;
@@ -621,6 +622,11 @@ private:
 class PropertyPanelProbe {
 public:
     explicit PropertyPanelProbe(PropertyPanel& panel) : d_(panel) {}
+
+    /// The contour settings open now, or nullptr; and where the user last moved them, if they
+    /// did this session (#149).
+    QDialog* contourSettings() const;
+    std::optional<QPoint> contourSettingsPos() const;
 
     /// The station chosen in the setup's turret table.
     int turretStation() const;

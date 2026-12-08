@@ -110,6 +110,11 @@
 //                                   space, the second and the first again; fail unless Select
 //                                   added the first once and deselected it, and each click
 //                                   added or removed one edge and left nothing selected (#112)
+//   --contour-settings-place-test <x,y,z>  with --smoke-test: add a 2D contour, make the edge
+//                                   at the point an open contour and open its settings; fail
+//                                   unless they open against the 3D view's left edge, inside it,
+//                                   not modal, reopen where they were moved to while that is on a
+//                                   screen, and close when the setup is selected (#149)
 //   --open-contour-test <x,y,z/x,y,z/x,y,z>  with --smoke-test: add a 2D contour, press Select
 //                                   and the pick bar's Open contour, click the edges at the
 //                                   first point, the second (refused: it does not join) and the
@@ -335,6 +340,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
@@ -349,6 +355,7 @@
 #include <QProxyStyle>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
@@ -871,6 +878,189 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     }
     if (PropertyPanelProbe(*probe.propertyPanel()).geometryPicking() != id) {
         problems << QStringLiteral("picking stopped");
+    }
+    return problems;
+}
+
+/// --contour-settings-place-test: where a contour's settings open (#149). The open contour of
+/// the edge at `edge` (Open contour, a click and a double-click on it): its settings open against
+/// the 3D view's left edge, inside it, and not modal; moved by the user, the next open where they
+/// were left, while that is on a screen, and at the view's left edge again when it is not; and
+/// they close when another item is selected.
+QStringList contourSettingsPlaceCheck(ocam::gui::MainWindow& window, const ocam::Vec3& edge) {
+    using ocam::gui::test::MainWindowProbe;
+    using ocam::gui::test::OcctViewProbe;
+    using ocam::gui::test::PropertyPanelProbe;
+    QStringList problems;
+    const auto wait = [](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+    };
+    // Waits for `done`, up to `ms` (a loaded machine runs tests side by side): whether it came.
+    const auto waitUntil = [](const std::function<bool()>& done, int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (!done()) {
+            if (clock.elapsed() > ms) {
+                return false;
+            }
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+        return true;
+    };
+    MainWindowProbe probe(window);
+    const auto& setup = probe.document()->project().setups.front();
+    if (setup.operations.empty() || setup.operations.back().type != "contour2d") {
+        return {QStringLiteral("no 2D contour was added")};
+    }
+    const ocam::Uuid id = setup.operations.back().id;
+    const auto geometryCount = [&] {
+        const auto* op = probe.document()->project().findOperation(id);
+        return op ? op->geometry.size() : std::size_t(0);
+    };
+    const auto shown = [&]<typename T>(const QString& name, T*) -> T* {
+        for (T* w : window.findChildren<T*>(name)) {
+            if (w->isVisible()) {
+                return w;
+            }
+        }
+        return nullptr;
+    };
+    ocam::gui::OcctView* view = probe.view();
+    view->snapView(V3d_Zpos, false);
+    wait(500);
+    const auto click = [&](const ocam::Vec3& p, bool second) {
+        const QString picked = OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(p));
+        std::printf("clicked (%g, %g, %g)%s: %s\n", p.x(), p.y(), p.z(),
+                    second ? " (double-click)" : "", qPrintable(picked));
+        OcctViewProbe(*view).setLastClick(false, second);
+        emit view->selectionChanged(picked); // as a click in the view does
+        OcctViewProbe(*view).setLastClick(false, false);
+        wait(300);
+    };
+    const QString selectText = QCoreApplication::translate("ocam::gui::PropertyPanel", "Select");
+    for (QPushButton* b : window.findChildren<QPushButton*>()) {
+        if (b->text() == selectText && b->isVisible()) {
+            b->click();
+            break;
+        }
+    }
+    QToolButton* open = nullptr;
+    if (!waitUntil(
+            [&] {
+                return (open = shown(QStringLiteral("geometryPickOpen"),
+                                     static_cast<QToolButton*>(nullptr))) != nullptr;
+            },
+            5000)) {
+        return {QStringLiteral("no Open contour on the pick bar")};
+    }
+    open->click();
+    wait(300);
+    click(edge, false);
+    click(edge, true); // the double-click finishes it: an open contour of one edge
+    if (!waitUntil([&] { return geometryCount() == 1; }, 5000)) {
+        return {QStringLiteral("the edge did not become an open contour (%1 items)")
+                    .arg(geometryCount())};
+    }
+    PropertyPanelProbe panel(*probe.propertyPanel());
+    // The settings button of the list's one row, on the page shown now (the page is rebuilt
+    // after an edit, later on a loaded machine).
+    const auto settingsButton = [&]() -> QToolButton* {
+        auto* rows =
+            shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+        QWidget* row = rows && rows->count() == 1 ? rows->itemWidget(rows->item(0)) : nullptr;
+        return row ? row->findChild<QToolButton*>(QStringLiteral("geometryContourSettings"))
+                   : nullptr;
+    };
+    const auto openSettings = [&]() -> QDialog* {
+        QToolButton* settings = nullptr;
+        if (!waitUntil([&] { return (settings = settingsButton()) != nullptr; }, 5000)) {
+            auto* rows =
+                shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+            std::printf("no settings button: list %s, %d row(s)\n", rows ? "shown" : "not shown",
+                        rows ? rows->count() : -1);
+            return nullptr;
+        }
+        settings->click();
+        QDialog* dialog = nullptr;
+        waitUntil(
+            [&] {
+                dialog = panel.contourSettings();
+                return dialog && dialog->isVisible();
+            },
+            5000);
+        if (dialog && dialog->isVisible()) {
+            wait(200); // the position it was shown at is taken once it is placed
+            return dialog;
+        }
+        std::printf("the settings button opened %s\n", dialog ? "a hidden dialog" : "no dialog");
+        return nullptr;
+    };
+    const QRect viewRect(view->mapToGlobal(QPoint(0, 0)), view->size());
+    // At the view's left edge: the corner inside the view, a small margin from its left side.
+    const auto atLeftEdge = [&](QDialog* dialog, const char* when) {
+        const QPoint corner = dialog->frameGeometry().topLeft();
+        std::printf("%s: settings at (%d, %d), view (%d, %d) %dx%d\n", when, corner.x(), corner.y(),
+                    viewRect.x(), viewRect.y(), viewRect.width(), viewRect.height());
+        if (!viewRect.contains(corner) || corner.x() - viewRect.left() > 40 ||
+            corner.y() - viewRect.top() > 60) {
+            problems << QStringLiteral("%1: the settings are not at the view's left edge, inside "
+                                       "it ((%2, %3) for the view at (%4, %5))")
+                            .arg(QString::fromLatin1(when))
+                            .arg(corner.x())
+                            .arg(corner.y())
+                            .arg(viewRect.x())
+                            .arg(viewRect.y());
+        }
+    };
+    QDialog* dialog = openSettings();
+    if (!dialog) {
+        return problems << QStringLiteral("the open contour's settings did not open");
+    }
+    atLeftEdge(dialog, "first");
+    if (dialog->isModal() || QApplication::activeModalWidget()) {
+        problems << QStringLiteral("the settings are modal: the view cannot be turned");
+    }
+    // Moved by the user to a place on a screen: the next settings open there.
+    QScreen* screen = QGuiApplication::primaryScreen();
+    const QPoint spot = screen->availableGeometry().topLeft() + QPoint(150, 120);
+    dialog->move(spot);
+    wait(300);
+    const QPoint movedTo = dialog->pos();
+    dialog->reject();
+    wait(300);
+    if (!panel.contourSettingsPos() || *panel.contourSettingsPos() != movedTo) {
+        problems << QStringLiteral("the place the settings were moved to was not kept");
+    }
+    if ((dialog = openSettings())) {
+        std::printf("moved: (%d, %d), reopened at (%d, %d)\n", movedTo.x(), movedTo.y(),
+                    dialog->pos().x(), dialog->pos().y());
+        if ((dialog->pos() - movedTo).manhattanLength() > 2) {
+            problems << QStringLiteral("the settings did not open where they were moved to");
+        }
+        // Moved off every screen: the next open at the view's left edge again.
+        dialog->move(-30000, -30000);
+        wait(300);
+        dialog->reject();
+        wait(300);
+    } else {
+        problems << QStringLiteral("the settings did not open a second time");
+    }
+    if ((dialog = openSettings())) {
+        atLeftEdge(dialog, "off the screens");
+    } else {
+        problems << QStringLiteral("the settings did not open a third time");
+    }
+    // Another item selected: the settings of the contour close.
+    probe.selectFirstSetup();
+    wait(400);
+    if (panel.contourSettings()) {
+        problems << QStringLiteral("the settings stayed open when the setup was selected");
     }
     return problems;
 }
@@ -4939,6 +5129,14 @@ int main(int argc, char** argv) {
                        "open contour, and Single edge then adds the second on its own."),
         QStringLiteral("points"));
     parser.addOption(openContourTest);
+    const QCommandLineOption contourSettingsPlaceTest(
+        QStringLiteral("contour-settings-place-test"),
+        QStringLiteral("With --smoke-test: add a 2D contour to the first setup, make the edge at "
+                       "the project point <x,y,z> (top view) an open contour and open its "
+                       "settings; fail unless they open at the 3D view's left edge, inside it, "
+                       "not modal, and reopen where they were moved to (#149)."),
+        QStringLiteral("point"));
+    parser.addOption(contourSettingsPlaceTest);
     const QCommandLineOption geometryTabTest(
         QStringLiteral("geometry-tab-test"),
         QStringLiteral("With --smoke-test: add a 2D contour to the first setup and check its "
@@ -7309,6 +7507,34 @@ int main(int argc, char** argv) {
                             std::printf("geometry tab: ok\n");
                         }
                         std::fflush(stdout);
+                        QApplication::exit(problems.isEmpty() ? 0 : 8);
+                    });
+                    return;
+                }
+                if (parser.isSet(contourSettingsPlaceTest)) {
+                    const QStringList c =
+                        parser.value(contourSettingsPlaceTest).split(QLatin1Char(','));
+                    const ocam::Vec3 edge(c.value(0).toDouble(), c.value(1).toDouble(),
+                                          c.value(2).toDouble());
+                    const auto* add = window.commands().find(QStringLiteral("operation.contour2d"));
+                    if (c.size() != 3 || !add) {
+                        QApplication::exit(2);
+                        return;
+                    }
+                    add->action->trigger();
+                    QTimer::singleShot(1000, &app, [&, edge] {
+                        showOperationTab(window, QStringLiteral("geometry"));
+                        const QStringList problems = contourSettingsPlaceCheck(window, edge);
+                        for (const QString& p : problems) {
+                            std::printf("FAIL: %s\n", p.toUtf8().constData());
+                        }
+                        if (problems.isEmpty()) {
+                            std::printf("contour settings place: ok\n");
+                        }
+                        std::fflush(stdout);
+                        if (parser.isSet(screenshotWindow)) {
+                            window.grab().save(parser.value(screenshotWindow));
+                        }
                         QApplication::exit(problems.isEmpty() ? 0 : 8);
                     });
                     return;
