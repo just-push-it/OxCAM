@@ -58,6 +58,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <mutex>
+#include <numbers>
 #include <set>
 #include <tuple>
 
@@ -531,6 +532,16 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     connect(stopOnCollision_, &QCheckBox::toggled, this,
             [](bool on) { QSettings().setValue(QStringLiteral("simulationStopOnCollision"), on); });
     layout->addWidget(stopOnCollision_);
+    showBetween_ = new QCheckBox(tr("Show tool changes and indexing between operations"), this);
+    showBetween_->setObjectName(QStringLiteral("simulationShowBetween"));
+    showBetween_->setToolTip(tr("Playback running from one operation into the next shows the "
+                                "retract, the tool change and the index between them. Play from "
+                                "an operation's start begins at its first move"));
+    showBetween_->setChecked(
+        QSettings().value(QStringLiteral("simulationShowBetween"), true).toBool());
+    connect(showBetween_, &QCheckBox::toggled, this,
+            [](bool on) { QSettings().setValue(QStringLiteral("simulationShowBetween"), on); });
+    layout->addWidget(showBetween_);
     stopLabel_ = new QLabel(this);
     stopLabel_->setWordWrap(true);
     stopLabel_->hide();
@@ -1173,6 +1184,22 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
     startTimes_.clear();
     startTips_.clear();
     startLengths_.clear();
+    // The tool numbers, for naming the tool changes between operations.
+    toolNumbers_.assign(sim_->operations.size(), -1);
+    if (const auto doc = snapshot_ ? snapshot_() : nullptr) {
+        if (const document::Setup* setup = doc->project().findSetup(sim_->setupId)) {
+            for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
+                for (const document::Operation& o : setup->operations) {
+                    if (o.id != sim_->operations[i].operationId || !o.toolId) {
+                        continue;
+                    }
+                    if (const tooling::Tool* tool = doc->project().tools.findTool(*o.toolId)) {
+                        toolNumbers_[i] = tool->number;
+                    }
+                }
+            }
+        }
+    }
     for (const auto& op : sim_->operations) {
         // How far along the path each move starts, for the trail.
         std::vector<double> lengths{0.0};
@@ -1380,6 +1407,7 @@ void SimulationPanel::showFinal() {
         slider_->setRange(0, static_cast<int>(movesOf(last)));
         slider_->setValue(static_cast<int>(movesOf(last)));
     }
+    syncPlayTime();
     updateMoveLabel();
     requestFrame();
 }
@@ -1398,6 +1426,7 @@ void SimulationPanel::showPosition(int op, std::size_t move) {
         slider_->setRange(0, static_cast<int>(movesOf(op)));
         slider_->setValue(static_cast<int>(std::min(move, movesOf(op))));
     }
+    syncPlayTime();
     updateMoveLabel();
     requestFrame();
 }
@@ -1431,11 +1460,20 @@ void SimulationPanel::syncPlayTime() {
         return;
     }
     const auto& times = startTimes_[static_cast<std::size_t>(op)];
-    // From an operation's start, playing shows what the machine does before its first move.
-    playTime_ = slider_->value() <= 0
-                    ? 0.0
-                    : times[std::min(static_cast<std::size_t>(slider_->value()), times.size() - 1)];
-    playAt_ = {op, static_cast<std::size_t>(std::max(0, slider_->value())), 0.0};
+    // From an operation's start, playing starts at its first move, as the paused frame shows it:
+    // the machine's moves before it (the last tool's retract, the tool change, the index) show
+    // when playback runs into the operation from the one before.
+    const auto move = static_cast<std::size_t>(std::max(0, slider_->value()));
+    playTime_ = times[std::min(move, times.size() - 1)];
+    playAt_ = {op, move, 0.0};
+}
+
+SimulationPanel::Position SimulationPanel::shownPosition() const {
+    const int op = std::max(0, opCombo_->currentIndex());
+    if (playAt_.between >= 0.0 && playAt_.op == op && slider_->value() <= 0) {
+        return playAt_; // paused (or playing) in the machine's moves before the first move
+    }
+    return Position{op, static_cast<std::size_t>(std::max(0, slider_->value())), 0.0};
 }
 
 double SimulationPanel::durationOf(int op) const {
@@ -1806,11 +1844,104 @@ std::shared_ptr<const toolpath::Toolpath> SimulationPanel::trailAt(const Positio
     return trail;
 }
 
+QString SimulationPanel::betweenText(const Position& at) const {
+    if (!sim_ || at.between < 0.0 || at.op < 0 ||
+        at.op >= static_cast<int>(sim_->operations.size())) {
+        return {};
+    }
+    const auto& op = sim_->operations[static_cast<std::size_t>(at.op)];
+    const QString moving = tr("Moving to the first cut");
+    const auto toolChange = [&] {
+        // The operation before it that the machine comes from (as the simulation found it).
+        int from = -1;
+        for (int k = at.op - 1; k >= 0; --k) {
+            const auto& before = sim_->operations[static_cast<std::size_t>(k)];
+            if (before.error.empty() && !before.toolpath.moves.empty()) {
+                from = k < static_cast<int>(toolNumbers_.size())
+                           ? toolNumbers_[static_cast<std::size_t>(k)]
+                           : -1;
+                break;
+            }
+        }
+        const int to = at.op < static_cast<int>(toolNumbers_.size())
+                           ? toolNumbers_[static_cast<std::size_t>(at.op)]
+                           : -1;
+        if (to < 0) {
+            return tr("Tool change");
+        }
+        return from >= 0 && from != to ? tr("Tool change: T%1 → T%2").arg(from).arg(to)
+                                       : tr("Tool change: T%1").arg(to);
+    };
+    if (op.millMotion) {
+        const machine::MillMotion& motion = *op.millMotion;
+        std::size_t step = 0;
+        motion.at(at.between, &step);
+        // A Z return belongs to the index it clears the part for.
+        using Kind = machine::LinkStep::Kind;
+        for (std::size_t k = step; k < motion.steps.size(); ++k) {
+            const Kind kind = motion.steps[k].kind;
+            if (kind == Kind::ToolChange) {
+                return toolChange();
+            }
+            if (kind == Kind::Index) {
+                const machine::IndexAngles& from =
+                    k > 0 ? motion.steps[k - 1].to.rotary : motion.start.rotary;
+                const machine::IndexAngles& to = motion.steps[k].to.rotary;
+                QStringList axes;
+                const auto add = [&](const QString& name, double a, double b) {
+                    if (std::abs(b - a) > 1e-9) {
+                        const double degrees = std::round(b * 180.0 / std::numbers::pi * 1000.0);
+                        axes << tr("%1 to %2°").arg(name).arg(degrees / 1000.0 + 0.0);
+                    }
+                };
+                add(QStringLiteral("A"), from.a, to.a);
+                add(QStringLiteral("B"), from.b, to.b);
+                add(QStringLiteral("C"), from.c, to.c);
+                return axes.isEmpty() ? tr("Indexing")
+                                      : tr("Indexing %1").arg(axes.join(QStringLiteral(", ")));
+            }
+            if (kind != Kind::HomeZ) {
+                break;
+            }
+        }
+        return moving;
+    }
+    if (op.latheMotion) {
+        const std::vector<machine::LatheStep>& steps = op.latheMotion->steps;
+        std::size_t step = steps.size();
+        double left = at.between;
+        for (std::size_t k = 0; k < steps.size(); ++k) {
+            if (left < steps[k].duration) {
+                step = k;
+                break;
+            }
+            left -= steps[k].duration;
+        }
+        // The rapids out of the way belong to what they clear the way for.
+        for (std::size_t k = step; k < steps.size(); ++k) {
+            switch (steps[k].kind) {
+            case machine::LatheStep::Kind::Index:
+                return toolChange();
+            case machine::LatheStep::Kind::Tailstock:
+                return tr("Moving the tailstock");
+            case machine::LatheStep::Kind::Transfer:
+                return tr("Transferring the part");
+            case machine::LatheStep::Kind::Rapid:
+                break;
+            }
+        }
+    }
+    return moving;
+}
+
 void SimulationPanel::updateMoveLabel() {
     const int op = opCombo_->currentIndex();
-    if (sim_ && playTimer_->isActive() && playAt_.op == op && playAt_.between >= 0.0) {
-        moveLabel_->setText(tr("Before the first move"));
-        return;
+    if (sim_) {
+        // Playback running into the operation (or paused on its way there): what the machine does.
+        if (const Position at = shownPosition(); at.between >= 0.0) {
+            moveLabel_->setText(betweenText(at));
+            return;
+        }
     }
     moveLabel_->setText(sim_ ? tr("Move %1 of %2").arg(slider_->value()).arg(movesOf(op))
                              : QString());
@@ -1898,7 +2029,10 @@ void SimulationPanel::togglePlay() {
         slider_->setRange(0, static_cast<int>(movesOf(0)));
         slider_->setValue(0);
     }
-    syncPlayTime();
+    // Paused in the machine's moves before an operation's first move, playing goes on from there.
+    if (shownPosition().between < 0.0) {
+        syncPlayTime();
+    }
     // Playing on from the collision stop playback paused at, or from after a colliding move (a
     // collision picked in the list), passes that stop. From an operation's start, a collision in
     // the moves before it still stops playback.
@@ -1989,6 +2123,9 @@ void SimulationPanel::playTick() {
         }
         t -= durationOf(op);
         ++op;
+        if (!showBetween_->isChecked()) {
+            t += betweenDuration(op); // straight to its first move
+        }
     }
     if (stopOnCollision_->isChecked()) {
         if (const auto stop = nextStop(fromOp, fromTime, op, t)) {
@@ -2147,10 +2284,7 @@ void SimulationPanel::requestFrame(std::optional<Position> at) {
     if (!sim_) {
         return;
     }
-    const Position target =
-        at ? *at
-           : Position{std::max(0, opCombo_->currentIndex()),
-                      static_cast<std::size_t>(std::max(0, slider_->value())), 0.0};
+    const Position target = at ? *at : shownPosition();
     if (frameRunning_) {
         pending_ = target;
         return;

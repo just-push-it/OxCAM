@@ -505,6 +505,22 @@ public:
     /// operation's start for a collision in the machine's moves before it; with the number of
     /// collisions at each.
     std::map<std::pair<int, std::size_t>, std::size_t> collisionPositions() const;
+    /// What playback shows, playing or paused: the position (`between` not negative in the
+    /// machine's moves before the operation's first), the operation whose tool is in the spindle
+    /// (-1: none of theirs) and the text under the slider.
+    struct Shown {
+        int op = 0;
+        std::size_t move = 0;
+        double fraction = 0.0;
+        double between = -1.0;
+        int toolOp = -1;
+        std::string label;
+    };
+    Shown shown() const;
+    /// The number of moves of an operation.
+    std::size_t moves(int op) const;
+    /// Plays at the speed the speed box offers nearest to `speed`, not saved in the settings.
+    void setSpeed(double speed);
 
 private:
     SimulationPanel& d_;
