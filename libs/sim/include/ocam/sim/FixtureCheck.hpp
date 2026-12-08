@@ -44,6 +44,9 @@ struct FixtureCheckOptions {
     double clearance = 0.0; ///< Distances below this count [mm]; 0 = touching only.
     double step = 1.0;      ///< Largest tip travel between checked poses [mm].
     std::size_t maxCollisions = 200;
+    /// Check the cutting part too. Off: only what is above it, the shank where it is wider
+    /// than the cutting part and the holder (the part model, DL-0114).
+    bool cutter = true;
 };
 
 /// Checks a toolpath (CL, WCS; canned cycles expanded) against the bodies. Consecutive poses

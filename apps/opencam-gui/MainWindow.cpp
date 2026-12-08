@@ -458,6 +458,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
             return issues;
         }
         issues.error = it->second.error;
+        if (const document::Operation* op = doc_->project().findOperation(id);
+            op && strategies::collisionMode(op->type, op->parameters) ==
+                      strategies::CollisionMode::Disabled) {
+            issues.notes << QString::fromStdString(document::collisionsNotChecked());
+        }
         if (it->second.path) {
             for (const auto& w : it->second.path->warnings) {
                 issues.warnings << QString::fromStdString(w);
@@ -1528,11 +1533,15 @@ ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) co
             notes += QStringLiteral("</ul>");
         }
         if (!path->fixtureHits.empty()) {
-            // Where it reaches the workholding (DL-0106): the places are listed in its page.
-            notes += QStringLiteral("<p><b>%1</b></p><ul style='margin-left:-20px'>")
-                         .arg((path->hasFixtureContact() ? tr("Runs into the workholding")
-                                                         : tr("Close to the workholding"))
-                                  .toHtmlEscaped());
+            // Where it reaches the workholding or the part (DL-0106, DL-0114): the places are
+            // listed in its page.
+            const bool contact = path->hasFixtureContact();
+            const QString bodies =
+                QString::fromStdString(document::fixtureHitBodies(path->fixtureHits, contact));
+            notes +=
+                QStringLiteral("<p><b>%1</b></p><ul style='margin-left:-20px'>")
+                    .arg((contact ? tr("Runs into %1").arg(bodies) : tr("Close to %1").arg(bodies))
+                             .toHtmlEscaped());
             for (const std::string& m :
                  document::fixtureHitMessages(path->fixtureHits, p.displayUnit)) {
                 notes +=
@@ -1540,6 +1549,11 @@ ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) co
             }
             notes += QStringLiteral("</ul>");
         }
+    }
+    if (op->enabled && strategies::collisionMode(op->type, op->parameters) ==
+                           strategies::CollisionMode::Disabled) {
+        notes += QStringLiteral("<p>ⓘ %1</p>")
+                     .arg(QString::fromStdString(document::collisionsNotChecked()).toHtmlEscaped());
     }
     info.tooltip = QStringLiteral("<p><b>%1</b></p><table>%2</table>%3")
                        .arg(QString::fromStdString(op->name).toHtmlEscaped(), rows, notes);

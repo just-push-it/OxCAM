@@ -235,3 +235,82 @@ TEST_CASE("avoidance: nothing changes far from the obstacles", "[strategies][avo
     CHECK_FALSE(r.changed());
     CHECK(tp == before);
 }
+
+TEST_CASE("obstacle field: only the shank and holder, against the part", "[strategies][avoid]") {
+    // A 6 mm cutter with 8 mm flutes on a 12 mm shank, 20 mm out of the holder (DL-0114).
+    tooling::Tool tool = tooling::makeFlatEndMill(1, 6.0, 8.0, 60.0);
+    tool.mill.shankDiameter = 12.0;
+    tool.stickout = 20.0;
+    const tooling::Holder holder = testHolder();
+    const geom3d::Mesh wall = boxMesh({45, 20, -20}, {55, 40, 10});
+    const ObstacleField whole(wall, tool, &holder, 1.0);
+    const ObstacleField above(wall, tool, &holder, 1.0, ToolReach::AboveCutter);
+    // The cutter is left out: the shank (from the flutes' top) and the nose remain.
+    CHECK(whole.pieceCount() == above.pieceCount() + 1);
+    CHECK(whole.pieceName(0) == "tool");
+    CHECK(above.pieceName(0) == "tool shank");
+    CHECK(above.pieceName(above.pieceCount() - 1) == "tool holder");
+    CHECK(above.cutterReach() == Approx(7.0)); // the shank's radius and the clearance
+    // 2 mm beside the wall: the cutter (3 + 1) rests on it, the shank (6 + 1) from 8 mm up.
+    std::size_t piece = 99;
+    CHECK(whole.safeHeight({50, 42}, &piece) == Approx(11.0));
+    CHECK(piece == 0);
+    CHECK(above.safeHeight({50, 42}, &piece) == Approx(10.0 - 8.0 + 1.0).margin(1e-6));
+    CHECK(above.pieceName(piece) == "tool shank");
+    // Above the wall by the shank's bottom less the clearance, nothing comes near it.
+    CHECK(above.ceiling() == Approx(10.0 - 7.0));
+
+    // A shank no wider than the cutter follows where it cut: only the holder is left.
+    tooling::Tool straight = tool;
+    straight.mill.shankDiameter = 0.0;
+    const ObstacleField holderOnly(wall, straight, &holder, 1.0, ToolReach::AboveCutter);
+    CHECK(holderOnly.pieceCount() == 2); // the nose and the flange
+    CHECK(holderOnly.pieceName(0) == "tool holder");
+    // Without a holder, nothing is.
+    CHECK(ObstacleField(wall, straight, nullptr, 1.0, ToolReach::AboveCutter).isEmpty());
+}
+
+TEST_CASE("avoidance: the holder keeps out of a deep pocket in the part", "[strategies][avoid]") {
+    // Levels down a 20 mm wide slot 20 deep (its walls: the part either side), with a 6 mm tool
+    // 12 mm out of a holder of radius 15 (DL-0114).
+    tooling::Tool tool = tooling::makeFlatEndMill(1, 6.0, 10.0, 60.0);
+    tool.stickout = 12.0;
+    const tooling::Holder holder = testHolder();
+    Harness h(tool);
+    PocketParams pp;
+    pp.stepDown = 4.0;
+    const toolpath::Toolpath original = pocket({rect(0, 0, 60, 20)}, 0.0, -20.0, pp, h.context());
+    geom3d::Mesh part = boxMesh({-20, -30, -40}, {80, 0, 0});
+    part.append(boxMesh({-20, 20, -40}, {80, 50, 0}));
+    part.append(boxMesh({-20, -30, -40}, {80, 50, -20})); // the floor
+    AvoidanceParams ap;
+    ap.retract = h.heights.retract;
+    ap.warnings = false;
+
+    toolpath::Toolpath tp = original;
+    const AvoidanceResult r = avoidObstacles(
+        tp, ObstacleField(part, tool, &holder, 1.0, ToolReach::AboveCutter), ap, h.cancel);
+    CHECK(r.trimmedSections > 0);
+    CHECK(r.trimmedLength > 0.0);
+    CHECK(tp.warnings == original.warnings); // the caller words them
+    REQUIRE(r.parts == std::vector<std::string>{"tool holder"});
+    // The nose's bottom (12 mm up, less the clearance) stays above the part's top: the tip goes
+    // no lower than -11, and the levels from -12 down are what is left out.
+    CHECK(r.topLeftOut <= -11.0);
+    CHECK(r.topLeftOut >= -12.0 - 1e-6);
+    const auto cuts = feedPoints(tp);
+    REQUIRE_FALSE(cuts.empty());
+    for (const Vec3& q : cuts) {
+        CHECK(q.z() >= -11.0 - 1e-3);
+    }
+    CHECK(std::any_of(cuts.begin(), cuts.end(),
+                      [](const Vec3& q) { return std::abs(q.z() + 8.0) < 1e-6; }));
+
+    // A tool long enough: the same toolpath.
+    tool.stickout = 25.0;
+    toolpath::Toolpath free = original;
+    const AvoidanceResult none = avoidObstacles(
+        free, ObstacleField(part, tool, &holder, 1.0, ToolReach::AboveCutter), ap, h.cancel);
+    CHECK_FALSE(none.changed());
+    CHECK(free == original);
+}

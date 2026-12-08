@@ -136,3 +136,18 @@ reports the refusal like any other error.
 - `oxcam-gui-test --fixture-hits-test` (gui.fixture_hits): the chuck on the 4th axis over the
   pocket, the toolpath kept with its hits, an error in the tree, the page's box red with links,
   and a link showing the simulation at the hit's move.
+
+## Amendment: Collision detection and the part (DL-0114, #159)
+
+Keeping the places is what an operation's **Collision detection** does under its default, Avoid /
+trim. **Fail** refuses the toolpath at any place, contact or within the clearance, as before this
+record, but with the sentences of `fixtureHitMessages` and each place's move (`collisionFailure`).
+**Disabled** checks nothing: no places, posted with a warning that the operation's collisions
+were not checked.
+
+The shank (where wider than the cutting part) and the holder are now checked against the part
+model too, at the operation's holder clearance. Those places are `FixtureHit`s with `part` set and
+the part model's name as the body; they are said apart ("the part '<name>'", "the operation's
+holder clearance", fixes of their own), and a contact is not posted, as for the fixtures. The
+page's box and the tree say what is reached: "the workholding", "the part" or "the part and the
+workholding" (`fixtureHitBodies`).

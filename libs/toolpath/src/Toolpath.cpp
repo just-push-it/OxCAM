@@ -783,6 +783,9 @@ Json toJson(const Toolpath& path) {
                 j["rotary"] = h.rotary;
                 j["angle_deg"] = round6(h.angle);
             }
+            if (h.part) {
+                j["part"] = true;
+            }
             hits.push_back(std::move(j));
         }
         doc["fixture_hits"] = std::move(hits);
@@ -936,6 +939,7 @@ Toolpath toolpathFromJson(const Json& doc) {
             h.distance = j.value("distance", 0.0);
             h.clearance = j.value("clearance", 0.0);
             h.contact = j.value("contact", false);
+            h.part = j.value("part", false);
             if (j.contains("position")) {
                 h.position = vec3From(j.at("position"));
             }

@@ -1559,6 +1559,33 @@ TEST_CASE("the vise template holds the stock and keeps toolpaths clear",
     }
     CHECK(cutBelowTops);
 
+    // Collision detection (DL-0114). The default is Avoid / trim, as set.
+    const auto collisions = [&](const char* mode) {
+        ::ocam::test::edit(doc).modify("mode", [&](Project& p) {
+            p.findSetup(setupId)->operations.front().parameters["collision_detection"] = mode;
+        });
+    };
+    collisions("avoid");
+    CHECK(generate().moves == held.moves);
+    // Fail: refused, naming the jaw, the tool, the place in the WCS and the move.
+    collisions("fail");
+    CHECK_THROWS_WITH(generate(), ContainsSubstring("Collision detection is Fail") &&
+                                      ContainsSubstring("reaches the workholding") &&
+                                      ContainsSubstring(" into '") && ContainsSubstring(" jaw'") &&
+                                      ContainsSubstring("at X ") &&
+                                      ContainsSubstring(" mm, move "));
+    // Disabled: the toolpath as without the vise, nothing said but that it is not checked.
+    collisions("disabled");
+    const toolpath::Toolpath unchecked = generate();
+    CHECK(unchecked.moves == free.moves);
+    CHECK(unchecked.fixtureHits.empty());
+    CHECK(std::none_of(unchecked.warnings.begin(), unchecked.warnings.end(),
+                       [](const std::string& w) { return w.find("workholding") != w.npos; }));
+    ::ocam::test::edit(doc).modify("default", [&](Project& p) {
+        p.findSetup(setupId)->operations.front().parameters.erase("collision_detection");
+    });
+    CHECK(generate().moves == held.moves);
+
     // A part that does not collide is left out of the clearance.
     ::ocam::test::edit(doc).modify("no collide", [&](Project& p) {
         for (auto& w : p.workholdings) {
@@ -3292,6 +3319,33 @@ TEST_CASE("a chuck on a 4th axis turns with A, and wrapped toolpaths keep clear 
         CHECK_THAT(out.errors.front(), ContainsSubstring("'" + op.name + "' is not posted") &&
                                            ContainsSubstring("touch") &&
                                            ContainsSubstring(" into '"));
+
+        // Collision detection (DL-0114). Fail: refused, as before the places were kept.
+        Operation failing = op;
+        failing.parameters["collision_detection"] = "fail";
+        CHECK_THROWS_WITH(generateToolpath(doc, setup, failing, cancel, progress),
+                          ContainsSubstring("Collision detection is Fail") &&
+                              ContainsSubstring("reaches the workholding") &&
+                              ContainsSubstring("at A ") && ContainsSubstring(", move "));
+        // Disabled: the same moves, no places; it says nothing was checked when posted.
+        Operation unchecked = op;
+        unchecked.parameters["collision_detection"] = "disabled";
+        const toolpath::Toolpath free = generateToolpath(doc, setup, unchecked, cancel, progress);
+        CHECK(free.moves == into.moves);
+        CHECK(free.fixtureHits.empty());
+        ::ocam::test::edit(doc).modify("disabled", [&](Project& p) {
+            p.findSetup(setupId)->operations.front().parameters["collision_detection"] = "disabled";
+        });
+        const PostOutput posted =
+            postSetup(doc, setupId, machineFor(doc.project(), setup), cancel, progress);
+        CHECK(posted.ok());
+        CHECK(
+            std::any_of(posted.warnings.begin(), posted.warnings.end(), [&](const std::string& w) {
+                return w.rfind(op.name + ": Collisions are not checked", 0) == 0;
+            }));
+        ::ocam::test::edit(doc).modify("default", [&](Project& p) {
+            p.findSetup(setupId)->operations.front().parameters.erase("collision_detection");
+        });
     }
 
     // A bar 60 mm longer, held by the extra: the jaw front 45 mm behind the part. The pocket

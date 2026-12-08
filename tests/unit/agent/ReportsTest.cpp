@@ -45,4 +45,20 @@ TEST_CASE("the toolpath report gives the places a wrapped toolpath runs into the
     CHECK(hit.at("last_move").get<std::size_t>() >= hit.at("first_move").get<std::size_t>());
     REQUIRE_FALSE(op.at("fixture_messages").empty());
     CHECK(op.at("fixture_messages").at(0).get<std::string>().find(" into '") != std::string::npos);
+    // Collision detection (DL-0114): the default, the jaws not the part.
+    CHECK(op.at("collision_detection") == "avoid");
+    CHECK_FALSE(hit.at("part").get<bool>());
+    CHECK_FALSE(op.at("part_contact").get<bool>());
+    CHECK_FALSE(op.contains("collision_note"));
+
+    // Disabled: no places, and a note that nothing was checked.
+    ::ocam::test::edit(doc).modify("Disabled", [&](document::Project& p) {
+        p.findSetup(setupId)->operations.front().parameters["collision_detection"] = "disabled";
+    });
+    const agent::Report unchecked = agent::projectToolpaths(doc, {});
+    const Json& off = unchecked.json.at("setups").at(0).at("operations").at(0);
+    REQUIRE(off.at("ok").get<bool>());
+    CHECK(off.at("collision_detection") == "disabled");
+    CHECK_FALSE(off.contains("fixture_hits"));
+    CHECK(off.at("collision_note").get<std::string>().find("not checked") != std::string::npos);
 }

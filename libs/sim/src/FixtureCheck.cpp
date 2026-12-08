@@ -80,6 +80,25 @@ checkFixtures(const toolpath::Toolpath& path, const std::vector<FixtureBody>& bo
     if (path.moves.empty()) {
         return out;
     }
+    std::vector<ToolSolid> solids;
+    if (options.cutter) {
+        for (const SolidPiece& p : tool.cutterPieces()) {
+            solids.push_back({"tool", pieceShape(p)});
+        }
+    }
+    for (const SolidPiece& p : tool.shankPieces()) {
+        // Without the cutting part, a shank no wider than it follows where it cut.
+        if (options.cutter || std::max(p.r0, p.r1) > tool.cutRadius() + 1e-6) {
+            solids.push_back({"tool shank", pieceShape(p)});
+        }
+    }
+    for (const SolidPiece& p : mergeBands(tool.holderPieces())) {
+        solids.push_back({"tool holder", pieceShape(p)});
+    }
+    if (solids.empty()) {
+        return out; // nothing to check (no holder, and a shank no wider than the cutter)
+    }
+
     struct Body {
         const std::string* name;
         geom3d::TriangleBvh bvh;
@@ -94,17 +113,6 @@ checkFixtures(const toolpath::Toolpath& path, const std::vector<FixtureBody>& bo
     }
     if (obstacles.empty()) {
         return out;
-    }
-
-    std::vector<ToolSolid> solids;
-    for (const SolidPiece& p : tool.cutterPieces()) {
-        solids.push_back({"tool", pieceShape(p)});
-    }
-    for (const SolidPiece& p : tool.shankPieces()) {
-        solids.push_back({"tool shank", pieceShape(p)});
-    }
-    for (const SolidPiece& p : mergeBands(tool.holderPieces())) {
-        solids.push_back({"tool holder", pieceShape(p)});
     }
     // The whole assembly's reach from the tip, for a quick rejection of far poses.
     double reach = 0.0;

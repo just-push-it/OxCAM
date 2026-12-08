@@ -305,8 +305,15 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                 for (const auto& w : tp.warnings) {
                     say("      warning: {}\n", w);
                 }
-                // Where it reaches the fixtures or workholding (DL-0106): a contact is an error
-                // (it is not posted), closer than the clearance a warning.
+                // Collision detection (DL-0114): Disabled is said, as a note.
+                const std::string collisions = document::collisionDetection(op);
+                entry["collision_detection"] = collisions;
+                if (collisions == "disabled") {
+                    say("      note: {}\n", document::collisionsNotChecked());
+                    entry["collision_note"] = document::collisionsNotChecked();
+                }
+                // Where it reaches the fixtures, workholding or part (DL-0106, DL-0114): a
+                // contact is an error (it is not posted), closer than the clearance a warning.
                 const LengthUnit unit = doc.project().displayUnit;
                 const std::vector<std::string> fixtureMessages =
                     document::fixtureHitMessages(tp.fixtureHits, unit);
@@ -323,6 +330,7 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                                {"distance", h.distance},
                                {"clearance", h.clearance},
                                {"contact", h.contact},
+                               {"part", h.part},
                                {"position", vec(h.position)},
                                {"tip", vec(h.tip)},
                                {"place", document::fixtureHitPlace(h, unit)}};
@@ -335,6 +343,10 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                     entry["fixture_hits"] = std::move(hits);
                     entry["fixture_messages"] = fixtureMessages;
                     entry["fixture_contact"] = tp.hasFixtureContact();
+                    // The shank or holder on the part (DL-0114), apart from the fixtures.
+                    entry["part_contact"] = std::any_of(
+                        tp.fixtureHits.begin(), tp.fixtureHits.end(),
+                        [](const toolpath::FixtureHit& h) { return h.contact && h.part; });
                 }
                 entry["tool_number"] = tp.toolNumber;
                 entry["moves"] = stats.moveCount;
