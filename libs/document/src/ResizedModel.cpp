@@ -308,13 +308,26 @@ SubShapeMap sharedSubShapes(const cad::Model& before, const cad::Model& after) {
     }
     const Surfaces a = surfacesOf(before);
     const Surfaces b = surfacesOf(after);
-    // The nearest face alike, each way; 0: none.
-    const auto nearest = [](const cad::SubShapeGeometry& g, const Surfaces& in) {
+    // A plane the solid ends at is one it ends at still (the bottom is not a slot's floor,
+    // however near their middles), with as many faces in it: what a plane is compared by.
+    const auto planes = [](const Surfaces& s) {
+        std::vector<std::pair<bool, int>> out;
+        for (const cad::SubShapeGeometry& g : s.faces) {
+            const bool plane = g.kind == cad::SubShapeGeometry::Kind::Plane;
+            out.emplace_back(plane && outermost(s, g), plane ? inPlane(s, g) : 0);
+        }
+        return out;
+    };
+    const std::vector<std::pair<bool, int>> planesA = planes(a);
+    const std::vector<std::pair<bool, int>> planesB = planes(b);
+    // The nearest face alike that may be this one, each way; 0: none.
+    const auto nearest = [](const cad::SubShapeGeometry& g, const std::pair<bool, int>& as,
+                            const Surfaces& in, const std::vector<std::pair<bool, int>>& inAs) {
         int best = 0;
         double bestDistance = 0.0;
         for (std::size_t i = 0; i < in.faces.size(); ++i) {
             const double d = (in.faces[i].point - g.point).norm();
-            if (alike(g, in.faces[i]) && (best == 0 || d < bestDistance)) {
+            if (alike(g, in.faces[i]) && as == inAs[i] && (best == 0 || d < bestDistance)) {
                 best = static_cast<int>(i) + 1;
                 bestDistance = d;
             }
@@ -323,17 +336,11 @@ SubShapeMap sharedSubShapes(const cad::Model& before, const cad::Model& after) {
     };
     for (std::size_t i = 0; i < a.faces.size(); ++i) {
         const cad::SubShapeGeometry& g = a.faces[i];
-        int to = nearest(g, b);
+        int to = nearest(g, planesA[i], b, planesB);
         if (to > 0) {
-            const cad::SubShapeGeometry& h = b.faces[static_cast<std::size_t>(to) - 1];
-            const bool mutual = nearest(h, a) == static_cast<int>(i) + 1;
-            // A plane the solid ends at is one it ends at still (the bottom is not a slot's
-            // floor, however near their middles), with as many faces in it.
-            const bool whole =
-                g.kind != cad::SubShapeGeometry::Kind::Plane ||
-                (outermost(a, g) == outermost(b, h) && inPlane(a, g) == inPlane(b, h));
-            if (!mutual || !whole) {
-                to = 0;
+            const std::size_t j = static_cast<std::size_t>(to) - 1;
+            if (nearest(b.faces[j], planesB[j], a, planesA) != static_cast<int>(i) + 1) {
+                to = 0; // each is the other's nearest, or neither is the other
             }
         }
         map.faces.push_back(to);

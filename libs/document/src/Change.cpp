@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -293,11 +294,13 @@ void applyChange(Document& doc, const std::string& label,
                     exec("setup.remove", Json{{"setup", s.id.toString()}});
                 }
             }
+            std::set<Uuid> rebuilt; // the setups setup.set ran on
             for (const Setup& a : after.setups) {
                 const Setup& b = *byId(before.setups, a.id);
                 const Json setupPatch = edits::mergePatch(setupFields(b), setupFields(a));
                 if (!setupPatch.empty()) {
                     exec("setup.set", Json{{"setup", a.id.toString()}, {"fields", setupPatch}});
+                    rebuilt.insert(a.id);
                 }
                 for (const Operation& op : b.operations) {
                     if (!byId(a.operations, op.id)) {
@@ -366,10 +369,10 @@ void applyChange(Document& doc, const std::string& label,
             // box size, sides or offsets of its own, so a box changed to one of them leaves
             // those behind (the file would not bring them back either).
             // Only in a setup the commands set (setup.set takes the setup as the file has it):
-            // one they leave alone keeps what it has.
+            // one they leave alone keeps what it has, also where the document changes it
+            // itself (its stock axes).
             for (Setup& s : expected.setups) {
-                const Setup* was = before.findSetup(s.id);
-                if (!was || setupFields(*was) != setupFields(s)) {
+                if (rebuilt.contains(s.id)) {
                     s.stock = setupFromJson(setupToJson(s)).stock;
                 }
             }

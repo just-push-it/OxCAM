@@ -3283,6 +3283,46 @@ TEST_CASE("a chuck on a 4th axis turns with A, and wrapped toolpaths keep clear 
     REQUIRE(standing);
     CHECK(standing->warnings.empty());
 }
+TEST_CASE("a blank without its slot: the bottom is the bottom, the slot's floor is gone",
+          "[document][workholding][dovetail]") {
+    using T = cad::SubShapeType;
+    using Kind = cad::SubShapeGeometry::Kind;
+    // A straight tenon as wide as the stock: the slot has a floor of its own, nearer the
+    // middle of the new bottom than the old bottom's own middle is.
+    DovetailTenon t;
+    t.width = 60.0;
+    t.depth = 5.0;
+    t.angleA = t.angleB = degToRad(90.0);
+    t.slotWidth = 18.0;
+    t.slotOffsets = {0.0};
+    const Vec3 size(60.0, 20.0, 25.0);
+    const cad::Model before = dovetailBlank(t, size);
+    t.slotOffsets.clear();
+    const cad::Model after = dovetailBlank(t, size);
+    const SubShapeMap map = sharedSubShapes(before, after);
+    int bottoms = 0;
+    int floors = 0;
+    for (int i = 1; i <= cad::subShapeCount(before, T::Face); ++i) {
+        const cad::SubShapeGeometry g = cad::subShapeGeometry(before, T::Face, i);
+        if (g.kind != Kind::Plane || !near(g.direction, -Vec3::UnitZ())) {
+            continue;
+        }
+        const int to = map.of(T::Face, i);
+        if (std::abs(g.point.z()) < 1e-9) {
+            ++bottoms;
+            REQUIRE(to > 0);
+            const cad::SubShapeGeometry now = cad::subShapeGeometry(after, T::Face, to);
+            CHECK(near(now.direction, -Vec3::UnitZ()));
+            CHECK(std::abs(now.point.z()) < 1e-9);
+        } else {
+            ++floors;
+            CHECK(to == 0);
+        }
+    }
+    CHECK(bottoms == 1);
+    CHECK(floors == 1);
+}
+
 TEST_CASE("a blank with a slot fewer keeps what is still the same",
           "[document][workholding][dovetail]") {
     using T = cad::SubShapeType;

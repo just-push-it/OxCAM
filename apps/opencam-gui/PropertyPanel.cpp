@@ -1548,7 +1548,9 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
     const int digits = lengthDecimals(unit_) + 1;
     const auto shown = [perUnit, digits](double mm) {
         QString text = QString::number(mm / perUnit, 'f', digits);
-        if (std::abs(text.toDouble() - mm / perUnit) > 1e-9) {
+        // And never as 0 what is not: across, the sign is the side the slot opens to.
+        const double read = text.toDouble();
+        if (std::abs(read - mm / perUnit) > 1e-9 || (mm != 0.0 && read == 0.0)) {
             return QString::number(mm / perUnit, 'g', QLocale::FloatingPointShortest);
         }
         while (text.contains(QLatin1Char('.')) &&

@@ -3817,6 +3817,42 @@ int dovetailBlankTest(ocam::gui::MainWindow& window, const QString& prefix) {
                   entry->blank->tenon.slotAcross == std::vector<double>{12.0, 0.0},
               "typed positions move the slots, along and across");
     }
+    // Across, the sign is the side the slot opens to: a position a hair off the middle is not
+    // shown as 0, so typed with another position along it keeps its side.
+    if (slotsAt) {
+        auto* tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        if (tiny) {
+            tiny->setText(QStringLiteral("-25:12, 10:-0.0000000001"));
+            emit tiny->editingFinished();
+            settle();
+        }
+        tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        const document::ModelEntry* entry = doc.project().findModel(blankId);
+        check(entry && entry->blank && entry->blank->tenon.slotAcross.size() == 2 &&
+                  entry->blank->tenon.slotAcross[1] < 0.0,
+              "a position a hair off the middle is taken");
+        check(tiny && tiny->text().startsWith(QStringLiteral("-25:12, 10:-")),
+              "and is not shown as on the middle");
+        if (tiny) {
+            std::printf("shown: %s\n", tiny->text().toUtf8().constData());
+            QString moved = tiny->text();
+            moved.replace(QStringLiteral(", 10:"), QStringLiteral(", 11:"));
+            tiny->setText(moved);
+            emit tiny->editingFinished();
+            settle();
+        }
+        entry = doc.project().findModel(blankId);
+        check(entry && entry->blank && entry->blank->tenon.slotAcross.size() == 2 &&
+                  entry->blank->tenon.slotAcross[1] < 0.0 &&
+                  entry->blank->tenon.slotOffsets[1] == 11.0,
+              "moved along as shown, it still opens to the same side");
+        tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        if (tiny) {
+            tiny->setText(QStringLiteral("-25:12, 10"));
+            emit tiny->editingFinished();
+            settle();
+        }
+    }
     check(namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSizeZ")) != nullptr,
           "the page still shows the blank after the changes");
     settle();
