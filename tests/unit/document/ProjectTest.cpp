@@ -1542,3 +1542,59 @@ TEST_CASE("version 1 hole depths open as the operations' Bottom heights",
     CHECK(saved.at("version") == kProjectVersion);
     CHECK(toJson(projectFromJson(saved, "saved")) == saved);
 }
+
+TEST_CASE("a setup's estimate counts its program's tool changes", "[document][estimate]") {
+    // Three operations with tools T1, T1, T2, on a machine taking 15 s for a tool change (#172).
+    Project p = testing::sampleProject();
+    machine::Machine vmc = machine::genericMill3();
+    vmc.id = "vmc-15s";
+    vmc.toolChangeTime = 15.0;
+    p.machines.push_back(vmc);
+    Setup& setup = p.setups[0];
+    setup.machine = vmc.id;
+    const Uuid t1 = p.tools.tools[0].id;
+    const Uuid t2 = p.tools.tools[1].id;
+    setup.operations[1].enabled = true;
+    Operation drill = p.setups[1].operations[0];
+    drill.id = Uuid::generate();
+    REQUIRE(drill.toolId == t2);
+    setup.operations.push_back(drill);
+    REQUIRE(setup.operations[0].toolId == t1);
+    REQUIRE(setup.operations[1].toolId == t1);
+
+    SECTION("one change for each new tool, the first one's load included") {
+        const ToolChangeEstimate e = toolChangeEstimate(p, setup);
+        CHECK(e.count == 2);
+        CHECK(e.each == 15.0);
+        CHECK(e.total() == 30.0);
+    }
+    SECTION("an operation turned off is not in the program") {
+        // T1, (T2 off), T1: one change.
+        setup.operations.insert(setup.operations.begin() + 1, drill);
+        setup.operations[1].id = Uuid::generate();
+        setup.operations[1].enabled = false;
+        setup.operations.pop_back();
+        REQUIRE(setup.operations.size() == 3);
+        CHECK(toolChangeEstimate(p, setup).count == 1);
+        // Turned on, T1, T2, T1: three.
+        setup.operations[1].enabled = true;
+        CHECK(toolChangeEstimate(p, setup).count == 3);
+    }
+    SECTION("only the operations counted") {
+        const Uuid first = setup.operations[0].id;
+        const ToolChangeEstimate e =
+            toolChangeEstimate(p, setup, [&](const Operation& op) { return op.id != first; });
+        CHECK(e.count == 2); // T1 is still loaded for the second operation
+        CHECK(toolChangeEstimate(p, setup, [](const Operation&) { return false; }).count == 0);
+    }
+    SECTION("a machine without a tool change time adds nothing") {
+        p.machines[0].toolChangeTime = 0.0;
+        const ToolChangeEstimate e = toolChangeEstimate(p, setup);
+        CHECK(e.count == 2);
+        CHECK(e.total() == 0.0);
+    }
+    SECTION("an unknown machine adds nothing") {
+        setup.machine = "no-such-machine";
+        CHECK(toolChangeEstimate(p, setup).total() == 0.0);
+    }
+}

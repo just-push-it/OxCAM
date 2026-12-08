@@ -315,6 +315,30 @@ toolpath::MachineLimits machineLimitsFor(const Project& project, const Setup& se
     return limits;
 }
 
+ToolChangeEstimate toolChangeEstimate(const Project& project, const Setup& setup,
+                                      const std::function<bool(const Operation&)>& counted) {
+    ToolChangeEstimate estimate;
+    if (const machine::Machine* m = findMachineFor(project, setup)) {
+        estimate.each = std::max(m->toolChangeTime, 0.0);
+    }
+    const Operation* transfer = transferOperation(setup);
+    std::optional<int> current;
+    for (const Operation& op : setup.operations) {
+        if (!op.enabled || &op == transfer || (counted && !counted(op))) {
+            continue;
+        }
+        const tooling::Tool* tool = op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
+        if (!tool) {
+            continue;
+        }
+        if (current != tool->number) {
+            ++estimate.count;
+            current = tool->number;
+        }
+    }
+    return estimate;
+}
+
 const post::PostScript& defaultPostFor(const machine::Machine& machine) {
     if (machine.isLathe()) {
         return post::builtinPost("fanuc-generic-lathe");

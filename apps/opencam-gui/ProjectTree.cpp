@@ -142,6 +142,10 @@ void ProjectTree::setOperationInfo(std::function<OperationInfo(const Uuid&)> inf
     info_ = std::move(info);
 }
 
+void ProjectTree::setSetupInfo(std::function<SetupInfo(const Uuid&)> info) {
+    setupInfo_ = std::move(info);
+}
+
 QIcon ProjectTree::stateIcon(OperationState state) const {
     constexpr int kSize = 16;
     QPixmap pixmap(kSize, kSize);
@@ -220,7 +224,7 @@ void ProjectTree::updateStates(bool withInfo) {
     }
     if (withInfo) {
         // A setup: the total of its operations' times ("OP1 - In Vise (1:39)"), of those that
-        // have a toolpath.
+        // have a toolpath, and of its program's tool changes (#172).
         for (QTreeWidgetItemIterator it(this); *it; ++it) {
             if (static_cast<Selection::Kind>((*it)->data(0, kKindRole).toInt()) !=
                 Selection::Kind::Setup) {
@@ -235,12 +239,32 @@ void ProjectTree::updateStates(bool withInfo) {
                     any = true;
                 }
             }
+            const double operations = total;
+            SetupInfo setup;
+            if (const auto id = idOf(*it); id && setupInfo_ && any) {
+                setup = setupInfo_(*id);
+            }
+            const double changes = setup.toolChanges * setup.toolChangeTime;
+            const bool withChanges = setup.toolChanges > 0 && setup.toolChangeTime > 0.0;
+            if (withChanges) {
+                total += changes;
+            }
             const QString name = (*it)->data(0, kNameRole).toString();
             (*it)->setText(0,
                            any ? QStringLiteral("%1 (%2)").arg(name, formatRunTime(total)) : name);
-            (*it)->setToolTip(0, any ? tr("Estimated run time of the setup's operations: %1")
-                                           .arg(formatRunTime(total))
-                                     : QString());
+            QString tip;
+            if (any && withChanges) {
+                tip = tr("Estimated run time of the setup: %1").arg(formatRunTime(total)) +
+                      QLatin1Char('\n') + tr("Operations: %1").arg(formatRunTime(operations)) +
+                      QLatin1Char('\n') +
+                      tr("Tool changes: %1 × %2 = %3")
+                          .arg(setup.toolChanges)
+                          .arg(formatRunTime(setup.toolChangeTime), formatRunTime(changes));
+            } else if (any) {
+                tip = tr("Estimated run time of the setup's operations: %1")
+                          .arg(formatRunTime(total));
+            }
+            (*it)->setToolTip(0, tip);
         }
     }
     if (generating && !spin_->isActive()) {

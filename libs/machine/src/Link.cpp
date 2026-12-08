@@ -217,11 +217,13 @@ MillMotion millMotion(const Machine& machine, const MillLinkInput& input) {
             break;
         }
         case Kind::ToolChange: {
-            // M06 takes Z to the tool change position, then the tools swap.
+            // M06 takes Z to the tool change position, then the tools swap there at once: the
+            // machine's tool change time is for cycle time estimates (toolChangeEstimate), not
+            // a wait in the playback (#172).
             AxisPosition next = at;
             next.linear.z() = home;
             step(s.kind, next);
-            motion.steps.push_back({s.kind, at, machine.toolChangeTime});
+            motion.steps.push_back({s.kind, at, 0.0});
             motion.toolFrom = motion.steps.size();
             // The new tool at the same Z: its tip stands where its own length puts it.
             break;

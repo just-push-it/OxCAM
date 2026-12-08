@@ -91,7 +91,8 @@ bool changesTool(const std::vector<LinkStep>& link) noexcept;
 struct MillStep {
     LinkStep::Kind kind = LinkStep::Kind::Rapid;
     AxisPosition to;
-    double duration = 0.0; ///< [s], from the machine's rapid rates and tool change time.
+    /// [s], from the machine's rapid rates; the tool swap itself takes none (#172).
+    double duration = 0.0;
     bool operator==(const MillStep&) const = default;
 };
 

@@ -188,8 +188,8 @@ TEST_CASE("a mill's moves between operations are the program's", "[document][sim
         if (change) {
             CHECK(motion.steps[motion.toolFrom - 1].to.linear.z() ==
                   Catch::Approx(machine::homeZ(machine)));
-            CHECK(motion.steps[motion.toolFrom - 1].duration ==
-                  Catch::Approx(machine.toolChangeTime));
+            // The tools swap at once (#172).
+            CHECK(motion.steps[motion.toolFrom - 1].duration == 0.0);
         }
         CHECK(motion.duration() > 0.0);
         // Nothing is in the way of these.

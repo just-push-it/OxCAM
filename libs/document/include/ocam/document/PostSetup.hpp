@@ -14,6 +14,7 @@
 #include <ocam/post/Post.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -50,6 +51,22 @@ const machine::Machine& machineFor(const Project& project, const Setup& setup);
 /// rate of the setup's machine where it has one that says it, else the default assumed. Only
 /// for estimating time: nothing in a toolpath or a program comes from it.
 toolpath::MachineLimits machineLimitsFor(const Project& project, const Setup& setup);
+
+/// What the tool changes of a setup's program add to a time estimate of it (#172).
+struct ToolChangeEstimate {
+    int count = 0;     ///< Tool changes, the first tool's load included.
+    double each = 0.0; ///< [s] The machine's tool change time (Machine::toolChangeTime).
+    double total() const noexcept { return count * each; }
+};
+
+/// The tool changes of the setup's program, as posting has them: its operations in their order,
+/// those turned off and the transfer left out, one change for each whose tool number differs
+/// from the one before it, the first one counted (its tool is loaded with M06). `counted`, when
+/// given, leaves out the operations it returns false for too (those without a toolpath). Each
+/// takes the tool change time of the setup's machine (findMachineFor), 0 without one. Only for
+/// estimating time.
+ToolChangeEstimate toolChangeEstimate(const Project& project, const Setup& setup,
+                                      const std::function<bool(const Operation&)>& counted = {});
 
 /// Where a setup without a placement sits on the machine, as setups sat before placements
 /// existed and as the setup's properties show it: the work on the end of the table chain
