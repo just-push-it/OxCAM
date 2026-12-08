@@ -3503,6 +3503,70 @@ int dovetailBlankTest(ocam::gui::MainWindow& window, const QString& prefix) {
     check(namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSizeZ")) != nullptr,
           "the page still shows the blank after the changes");
     settle();
+    // Every face of the blank picked in an operation, then the slots made deeper than the tenon:
+    // the blank has other faces, the picks that are lost are told in a message, and the page
+    // (made again while the message is up) is still there after it.
+    {
+        const cad::Model* solid = doc.model(blankId);
+        const document::ModelEntry* entry = doc.project().findModel(blankId);
+        auto* changing = const_cast<document::Document*>(probe.document());
+        if (solid && entry && entry->blank) {
+            const int faces = cad::subShapeCount(*solid, cad::SubShapeType::Face);
+            ::ocam::test::edit(*changing).modify("Pick the blank", [&](document::Project& p) {
+                document::Operation op;
+                op.name = "Every face";
+                op.type = "pocket2d";
+                for (int i = 1; i <= faces; ++i) {
+                    document::ShapeRef ref;
+                    ref.modelId = blankId;
+                    ref.type = cad::SubShapeType::Face;
+                    ref.index = i;
+                    ref.signature = cad::signatureOf(*solid, ref.type, i);
+                    op.geometry.push_back(ref);
+                }
+                p.findSetup(setupId)->operations.push_back(op);
+            });
+            settle();
+            probe.selectModel(blankId);
+            settle();
+            bool told = false;
+            QTimer::singleShot(300, qApp, [&told] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    told = box->text().contains(QStringLiteral("could not be found again"));
+                    std::printf("message: %s\n", box->text().toUtf8().constData());
+                    box->accept();
+                }
+            });
+            auto* slotDepth =
+                namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSlotDepth"));
+            check(slotDepth != nullptr, "the model page shows the slots' depth");
+            if (slotDepth) {
+                slotDepth->setMm(entry->blank->tenon.depth + 3.0);
+                for (int i = 0; i < 60 && !told; ++i) {
+                    QApplication::processEvents(QEventLoop::AllEvents, 20);
+                }
+                settle();
+            }
+            check(told, "the picks that are lost with the blank's other faces are told");
+            const document::ModelEntry* now = doc.project().findModel(blankId);
+            const auto& geometry = doc.project().findSetup(setupId)->operations.back().geometry;
+            check(now && now->blank && now->blank->tenon.slotDepth > now->blank->tenon.depth,
+                  "the slots are deeper than the tenon");
+            int found = 0;
+            const cad::Model* after = doc.model(blankId);
+            for (const document::ShapeRef& g : geometry) {
+                found += after && g.index >= 1 && g.index <= cad::subShapeCount(*after, g.type) &&
+                                 g.signature == cad::signatureOf(*after, g.type, g.index)
+                             ? 1
+                             : 0;
+            }
+            std::printf("picks found again: %d of %d\n", found, faces);
+            check(found >= faces / 2, "the picks on the faces that are still there are kept");
+            check(namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSlotDepth")) !=
+                      nullptr,
+                  "the page shows the blank after the message");
+        }
+    }
     check(window.grab().save(prefix + QStringLiteral("_model.png")),
           "the model page's screenshot is saved");
     std::printf("dovetail blank test: %s\n", failed == 0 ? "all ok" : "FAILED");

@@ -29,6 +29,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- A generated dovetail blank whose change gives it other faces (a slot that now reaches above
+  the tenon, a slot more) keeps what is picked on the faces, edges and corners that are still
+  there; only picks on what was cut in two or removed are reported. The report no longer
+  crashes the program
 - Changing a sized box stock to **From model** or **From earlier setup** no longer fails with
   "the commands did not make this change exactly": the box's size, sides and offsets are left
   behind, as the project file has them

@@ -566,6 +566,10 @@ ModelReplacement Document::setDovetailBlank(const Uuid& modelId, const DovetailB
     const cad::Model* now = modelData(cached.sha256);
     const std::optional<SubShapeMap> same =
         now && !before.isNull() ? resizedSubShapes(before, *now) : std::nullopt;
+    // Other faces now (a slot that crosses the tenon's depth, a slot more): what is still the
+    // same face, edge or corner all the same.
+    const SubShapeMap shared =
+        now && !before.isNull() && !same ? sharedSubShapes(before, *now) : SubShapeMap{};
     modify("Resize " + name, [&](Project& p) {
         for (ModelEntry& m : p.models) {
             if (m.id == modelId) {
@@ -588,7 +592,14 @@ ModelReplacement Document::setDovetailBlank(const Uuid& modelId, const DovetailB
                     }
                 }
             } else if (now) {
-                index = cad::matchSubShape(*now, ref.type, ref.signature, ref.index);
+                const auto was = cad::matchSubShape(before, ref.type, ref.signature, ref.index);
+                if (const int to = was ? shared.of(ref.type, *was) : 0; to > 0) {
+                    index = to;
+                    ref.signature = cad::signatureOf(*now, ref.type, to);
+                } else {
+                    // Not told apart by the faces about it: found only where it did not move.
+                    index = cad::matchSubShape(*now, ref.type, ref.signature, ref.index);
+                }
             }
             if (!index) {
                 report.broken.push_back(ref);

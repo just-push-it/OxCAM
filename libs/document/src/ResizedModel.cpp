@@ -177,6 +177,157 @@ int SubShapeMap::of(cad::SubShapeType type, int index) const noexcept {
                : 0;
 }
 
+namespace {
+
+/// A face as sharedSubShapes compares it, and the faces at each edge and corner.
+struct Surfaces {
+    std::vector<cad::SubShapeGeometry> faces;
+    std::vector<std::vector<int>> edgeFaces;   ///< Per edge, the 1-based faces at it, sorted.
+    std::vector<std::vector<int>> cornerFaces; ///< Per corner, likewise.
+};
+
+Surfaces surfacesOf(const cad::Model& model) {
+    using T = cad::SubShapeType;
+    Surfaces s;
+    const int faces = cad::subShapeCount(model, T::Face);
+    const int edges = cad::subShapeCount(model, T::Edge);
+    s.edgeFaces.assign(static_cast<std::size_t>(edges), {});
+    s.cornerFaces.assign(static_cast<std::size_t>(cad::subShapeCount(model, T::Vertex)), {});
+    std::vector<std::pair<int, int>> ends;
+    for (int e = 1; e <= edges; ++e) {
+        ends.push_back(cad::edgeVertices(model, e));
+    }
+    const auto add = [](std::vector<int>& to, int face) {
+        if (std::find(to.begin(), to.end(), face) == to.end()) {
+            to.push_back(face);
+        }
+    };
+    for (int f = 1; f <= faces; ++f) {
+        s.faces.push_back(cad::subShapeGeometry(model, T::Face, f));
+        for (const int e : cad::faceEdges(model, f)) {
+            if (e < 1 || e > edges) {
+                continue;
+            }
+            add(s.edgeFaces[static_cast<std::size_t>(e) - 1], f);
+            for (const int v : {ends[static_cast<std::size_t>(e) - 1].first,
+                                ends[static_cast<std::size_t>(e) - 1].second}) {
+                if (v >= 1 && v <= static_cast<int>(s.cornerFaces.size())) {
+                    add(s.cornerFaces[static_cast<std::size_t>(v) - 1], f);
+                }
+            }
+        }
+    }
+    return s;
+}
+
+/// Faces that may be one another: the same kind, and the same direction.
+bool alike(const cad::SubShapeGeometry& a, const cad::SubShapeGeometry& b) {
+    using Kind = cad::SubShapeGeometry::Kind;
+    if (a.kind != b.kind) {
+        return false;
+    }
+    switch (a.kind) {
+    case Kind::Plane:
+        return (a.direction - b.direction).norm() < kTol;
+    case Kind::Cylinder:
+        return std::abs(std::abs(a.direction.dot(b.direction)) - 1.0) < kTol &&
+               std::abs(a.radius - b.radius) < kTol;
+    default:
+        return false; // nothing else is on a blank
+    }
+}
+
+/// How many faces lie in the plane of the plane face `g` (itself included).
+int inPlane(const Surfaces& s, const cad::SubShapeGeometry& g) {
+    int n = 0;
+    for (const cad::SubShapeGeometry& o : s.faces) {
+        n += alike(g, o) && std::abs((o.point - g.point).dot(g.direction)) < kTol ? 1 : 0;
+    }
+    return n;
+}
+
+/// Per item of `from` (its faces, sorted), the one item of `to` with the same faces once
+/// mapped; 0 when a face is not mapped or either side has more than one such item.
+std::vector<int> byFaces(const std::vector<std::vector<int>>& from,
+                         const std::vector<std::vector<int>>& to, const std::vector<int>& faces,
+                         std::size_t least) {
+    std::map<std::vector<int>, std::vector<int>> at;
+    for (std::size_t i = 0; i < to.size(); ++i) {
+        std::vector<int> key = to[i];
+        std::sort(key.begin(), key.end());
+        at[key].push_back(static_cast<int>(i) + 1);
+    }
+    std::map<std::vector<int>, int> count;
+    std::vector<std::vector<int>> keys;
+    for (const std::vector<int>& around : from) {
+        std::vector<int> key;
+        for (const int f : around) {
+            const int moved = faces[static_cast<std::size_t>(f) - 1];
+            if (moved == 0) {
+                key.clear();
+                break;
+            }
+            key.push_back(moved);
+        }
+        std::sort(key.begin(), key.end());
+        if (key.size() < least || key.size() != around.size()) {
+            key.clear();
+        }
+        ++count[key];
+        keys.push_back(std::move(key));
+    }
+    std::vector<int> out;
+    for (const std::vector<int>& key : keys) {
+        const auto found = at.find(key);
+        out.push_back(!key.empty() && count[key] == 1 && found != at.end() &&
+                              found->second.size() == 1
+                          ? found->second.front()
+                          : 0);
+    }
+    return out;
+}
+
+} // namespace
+
+SubShapeMap sharedSubShapes(const cad::Model& before, const cad::Model& after) {
+    SubShapeMap map;
+    if (before.isNull() || after.isNull()) {
+        return map;
+    }
+    const Surfaces a = surfacesOf(before);
+    const Surfaces b = surfacesOf(after);
+    // The nearest face alike, each way; 0: none.
+    const auto nearest = [](const cad::SubShapeGeometry& g, const Surfaces& in) {
+        int best = 0;
+        double bestDistance = 0.0;
+        for (std::size_t i = 0; i < in.faces.size(); ++i) {
+            const double d = (in.faces[i].point - g.point).norm();
+            if (alike(g, in.faces[i]) && (best == 0 || d < bestDistance)) {
+                best = static_cast<int>(i) + 1;
+                bestDistance = d;
+            }
+        }
+        return best;
+    };
+    for (std::size_t i = 0; i < a.faces.size(); ++i) {
+        const cad::SubShapeGeometry& g = a.faces[i];
+        int to = nearest(g, b);
+        if (to > 0) {
+            const cad::SubShapeGeometry& h = b.faces[static_cast<std::size_t>(to) - 1];
+            const bool mutual = nearest(h, a) == static_cast<int>(i) + 1;
+            const bool whole =
+                g.kind != cad::SubShapeGeometry::Kind::Plane || inPlane(a, g) == inPlane(b, h);
+            if (!mutual || !whole) {
+                to = 0;
+            }
+        }
+        map.faces.push_back(to);
+    }
+    map.edges = byFaces(a.edgeFaces, b.edgeFaces, map.faces, 2);
+    map.vertices = byFaces(a.cornerFaces, b.cornerFaces, map.faces, 3);
+    return map;
+}
+
 std::optional<SubShapeMap> resizedSubShapes(const cad::Model& before, const cad::Model& after) {
     if (before.isNull() || after.isNull()) {
         return std::nullopt;

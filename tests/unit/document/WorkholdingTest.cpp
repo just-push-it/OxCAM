@@ -3314,3 +3314,87 @@ TEST_CASE("a chuck on a 4th axis turns with A, and wrapped toolpaths keep clear 
     REQUIRE(standing);
     CHECK(standing->warnings.empty());
 }
+TEST_CASE("a blank whose slot crosses the tenon's depth keeps what is still the same",
+          "[document][workholding][dovetail]") {
+    using T = cad::SubShapeType;
+    using Kind = cad::SubShapeGeometry::Kind;
+    DovetailTenon t;
+    t.width = 30.0;
+    t.depth = 8.0;
+    t.angleA = t.angleB = degToRad(60.0);
+    t.slotWidth = 8.0;
+    t.slotDepth = 7.0;
+    t.slotOffsets = {10.0};
+    t.slotAcross = {8.0};
+    const Vec3 size(60.0, 80.0, 25.0);
+    const cad::Model before = dovetailBlank(t, size);
+    // A shallower tenon: the slot now reaches above the shoulder, into the stock's side.
+    t.depth = 5.0;
+    const cad::Model after = dovetailBlank(t, size);
+    REQUIRE(cad::subShapeCount(before, T::Face) != cad::subShapeCount(after, T::Face));
+    CHECK_FALSE(resizedSubShapes(before, after));
+    const SubShapeMap map = sharedSubShapes(before, after);
+    REQUIRE(static_cast<int>(map.faces.size()) == cad::subShapeCount(before, T::Face));
+    REQUIRE(static_cast<int>(map.edges.size()) == cad::subShapeCount(before, T::Edge));
+    REQUIRE(static_cast<int>(map.vertices.size()) == cad::subShapeCount(before, T::Vertex));
+
+    // No two faces, edges or corners go to the same one.
+    for (const std::vector<int>* to : {&map.faces, &map.edges, &map.vertices}) {
+        std::set<int> seen;
+        for (const int i : *to) {
+            CHECK((i == 0 || seen.insert(i).second));
+        }
+    }
+    // Each face found is the same kind and faces the same way; the top, the bottom, the slot's
+    // floor and its round end are found, and the shoulder the slot now cuts in two is not.
+    int found = 0;
+    bool top = false;
+    bool bottom = false;
+    bool floor = false;
+    bool round = false;
+    for (int i = 1; i <= cad::subShapeCount(before, T::Face); ++i) {
+        const cad::SubShapeGeometry from = cad::subShapeGeometry(before, T::Face, i);
+        const int to = map.of(T::Face, i);
+        const bool shoulder = from.kind == Kind::Plane && near(from.direction, -Vec3::UnitZ()) &&
+                              std::abs(from.point.z() - 8.0) < 1e-6;
+        if (shoulder) {
+            CHECK(to == 0); // one of them is in two pieces now: neither is told apart
+        }
+        if (to == 0) {
+            continue;
+        }
+        ++found;
+        const cad::SubShapeGeometry now = cad::subShapeGeometry(after, T::Face, to);
+        CHECK(from.kind == now.kind);
+        if (from.kind == Kind::Plane) {
+            CHECK(near(from.direction, now.direction));
+            top = top || (near(from.direction, Vec3::UnitZ()) && now.point.z() == Approx(25.0));
+            bottom = bottom || (near(from.direction, -Vec3::UnitZ()) &&
+                                std::abs(from.point.z()) < 1e-6 && std::abs(now.point.z()) < 1e-6);
+            floor = floor || (near(from.direction, -Vec3::UnitZ()) &&
+                              from.point.z() == Approx(7.0) && now.point.z() == Approx(7.0));
+        } else {
+            round = round || now.kind == Kind::Cylinder;
+        }
+    }
+    CHECK(top);
+    CHECK(bottom);
+    CHECK(floor);
+    CHECK(round);
+    CHECK(found >= 8);
+    // An edge found lies between the faces its faces went to; some edges and corners are found.
+    CHECK(std::count_if(map.edges.begin(), map.edges.end(), [](int i) { return i > 0; }) > 0);
+    CHECK(std::count_if(map.vertices.begin(), map.vertices.end(), [](int i) { return i > 0; }) > 0);
+    // The same solid: every face and corner is found where it is.
+    const SubShapeMap self = sharedSubShapes(before, before);
+    for (int i = 1; i <= cad::subShapeCount(before, T::Face); ++i) {
+        CHECK(self.of(T::Face, i) == i);
+    }
+    for (int i = 1; i <= cad::subShapeCount(before, T::Edge); ++i) {
+        // Two edges between the same two faces are not told apart.
+        CHECK((self.of(T::Edge, i) == i || self.of(T::Edge, i) == 0));
+    }
+    for (int i = 1; i <= cad::subShapeCount(before, T::Vertex); ++i) {
+        CHECK(self.of(T::Vertex, i) == i);
+    }
+}

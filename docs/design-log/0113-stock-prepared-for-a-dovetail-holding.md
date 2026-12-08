@@ -344,8 +344,14 @@ None.
 - **The blank's values are copied from the fixture, not linked.** A fixture whose holding is
   edited afterwards does not change blanks already made from it.
 - **A change of shape breaks picks on what changed.** Another number of slots, a slot opening
-  to the other side or a slot depth crossing the tenon's depth gives the blank other faces:
-  references are then matched by signature, which finds only what did not move.
+  to the other side or a slot depth crossing the tenon's depth gives the blank other faces.
+  `sharedSubShapes(before, after)` then keeps what is still the same: a face is the face of
+  the same kind and direction (a plane's outward normal; a cylinder's axis and radius) whose
+  middle is nearest, when each is the other's nearest and both solids have as many faces in
+  that plane (a shoulder or a flank the slot now cuts in two is not found, nor its
+  neighbour in the same plane); an edge is the one edge between the same two faces and a
+  corner the one corner on the same faces, when those are found. What that does not find is
+  matched by signature, which finds only what did not move; the rest is reported as broken.
 - **The cutter's angle is checked on generated blanks only**, and by a warning: no operation
   lays its toolpath out for a dovetail cutter's undercut yet (DL-0111).
 - GUI checks: the setup page's tenon and button and the model page's values

@@ -1330,17 +1330,24 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
                                                         "Resize dovetail blank");
             const int broken = static_cast<int>(result.value("broken", Json::array()).size());
             if (broken > 0) {
-                QMessageBox::warning(
-                    this, tr("Dovetail blank"),
-                    tr("The blank has other faces now, and %n face(s), edge(s) or point(s) picked "
-                       "on it could not be found again. Pick them again in the operations and "
-                       "setups that show a problem.",
-                       nullptr, broken));
+                // Not from here: this runs in the changed field's own signal, and the page (the
+                // field with it) is made again while the message is up.
+                QTimer::singleShot(0, this, [this, broken] {
+                    QMessageBox::warning(
+                        this, tr("Dovetail blank"),
+                        tr("The blank has other faces now, and %n face(s), edge(s) or point(s) "
+                           "picked on it could not be found again. Pick them again in the "
+                           "operations and setups that show a problem.",
+                           nullptr, broken));
+                });
             }
         } catch (const Error& e) {
-            QMessageBox::warning(this, tr("Dovetail blank"), QString::fromUtf8(e.what()));
-            // The project is as it was: so are the fields.
-            refreshLater();
+            const QString why = QString::fromUtf8(e.what());
+            QTimer::singleShot(0, this, [this, why] {
+                QMessageBox::warning(this, tr("Dovetail blank"), why);
+                // The project is as it was: so are the fields.
+                showSelection(selection_);
+            });
         }
     };
     const auto set = [setAll](const char* key, const Json& value) {
