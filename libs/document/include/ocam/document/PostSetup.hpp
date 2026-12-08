@@ -164,23 +164,30 @@ struct LoweredSetup {
     bool ok() const noexcept { return errors.empty(); }
 };
 
-/// Generates, solves and lowers all enabled operations of a setup, in order.
+/// Generates, solves and lowers all enabled operations of a setup, in order. With `only`, the
+/// program has just those of them (#140), still in program order and otherwise as the whole
+/// setup's: operations of the setup, or of the sub-spindle setup a transfer of its program
+/// hands the part to (then with the transfer). Of those, the ones turned off are not posted (a
+/// warning names them); when all are turned off, or one is not in the setup's program, `errors`
+/// says so. Empty: every enabled operation.
 LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine::Machine& machine,
                         const post::LowerOptions& options, CancelToken& cancel,
-                        ProgressSink& progress);
+                        ProgressSink& progress, const std::vector<Uuid>& only = {});
 
 /// Posts all enabled operations of a setup, in order, with a JavaScript post (DL-0039) and the
 /// values of its options, given as Setup::postOptions is: {"program": {id: value},
 /// "operations": {operation id: {id: value}}}; the post's defaults for the rest. No partial
 /// program is produced: if any operation fails, or the post refuses or fails, `errors` lists why
 /// and `gcode` stays empty. Throws OperationCancelled when cancelled.
+/// With `only`, a complete program of just those operations, as lowerSetup takes them.
 PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Machine& machine,
                      const post::PostScript& post, CancelToken& cancel, ProgressSink& progress,
-                     const Json& options = Json::object());
+                     const Json& options = Json::object(), const std::vector<Uuid>& only = {});
 
 /// The same with the setup's own post (postFor) and option values (postOptionsFor). Work
 /// offsets the post does not declare or beyond the machine's count are errors.
 PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Machine& machine,
-                     CancelToken& cancel, ProgressSink& progress);
+                     CancelToken& cancel, ProgressSink& progress,
+                     const std::vector<Uuid>& only = {});
 
 } // namespace ocam::document

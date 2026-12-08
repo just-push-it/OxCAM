@@ -91,6 +91,31 @@ foreach(expected "(DRILL 6)" "T1 M06" "G83" "M30")
     endif()
 endforeach()
 
+# Only some operations (#140): a complete program of just those, in program order; one turned off
+# is not posted, and when all are, nothing is.
+cli(0 out edit "${project}" operation.duplicate [=[{"operation": "Drill 6", "name": "Again"}]=])
+cli(0 out project post "${project}" --operation Again -o "${WORK_DIR}/again.nc")
+expect("${out}" "result/operations/0" "Again")
+file(READ "${WORK_DIR}/again.nc" gcode)
+foreach(expected "(AGAIN)" "T1 M06" "G83" "M30")
+    string(FIND "${gcode}" "${expected}" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "the partial program has no '${expected}':\n${gcode}")
+    endif()
+endforeach()
+string(FIND "${gcode}" "(DRILL 6)" at)
+if(NOT at EQUAL -1)
+    message(FATAL_ERROR "the partial program posts an operation not asked for:\n${gcode}")
+endif()
+cli(0 out edit "${project}" operation.set [=[{"operation": "Again", "enabled": false}]=])
+cli(1 out project post "${project}" --operation Again)
+string(JSON message GET "${out}" result errors 0)
+if(NOT message MATCHES "turned off")
+    message(FATAL_ERROR "posting only operations turned off was not refused as such: ${message}")
+endif()
+cli(2 out project post "${project}" --operation "No such")
+cli(0 out edit "${project}" operation.remove [=[{"operation": "Again"}]=])
+
 # A stale id: refused, naming the argument.
 cli(2 out edit "${project}" operation.geometry
     "{\"operation\": \"Drill 6\", \"add\": [\"${ref}@000000:f1\"]}")
