@@ -458,11 +458,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
             return issues;
         }
         issues.error = it->second.error;
-        if (const document::Operation* op = doc_->project().findOperation(id);
-            op && strategies::collisionMode(op->type, op->parameters) ==
-                      strategies::CollisionMode::Disabled) {
-            issues.notes << QString::fromStdString(document::collisionsNotChecked());
-        }
         if (it->second.path) {
             for (const auto& w : it->second.path->warnings) {
                 issues.warnings << QString::fromStdString(w);
@@ -1549,11 +1544,6 @@ ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) co
             }
             notes += QStringLiteral("</ul>");
         }
-    }
-    if (op->enabled && strategies::collisionMode(op->type, op->parameters) ==
-                           strategies::CollisionMode::Disabled) {
-        notes += QStringLiteral("<p>ⓘ %1</p>")
-                     .arg(QString::fromStdString(document::collisionsNotChecked()).toHtmlEscaped());
     }
     info.tooltip = QStringLiteral("<p><b>%1</b></p><table>%2</table>%3")
                        .arg(QString::fromStdString(op->name).toHtmlEscaped(), rows, notes);

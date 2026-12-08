@@ -141,13 +141,12 @@ reports the refusal like any other error.
 
 Keeping the places is what an operation's **Collision detection** does under its default, Avoid /
 trim. **Fail** refuses the toolpath at any place, contact or within the clearance, as before this
-record, but with the sentences of `fixtureHitMessages` and each place's move (`collisionFailure`).
-**Disabled** checks nothing: no places, posted with a warning that the operation's collisions
-were not checked.
+record, in one short line naming the first place's move (`collisionFailure`). **Disabled**
+checks nothing: no places, and nothing said.
 
 The shank (where wider than the cutting part) and the holder are now checked against the part
 model too, at the operation's holder clearance. Those places are `FixtureHit`s with `part` set and
-the part model's name as the body; they are said apart ("the part '<name>'", "the operation's
-holder clearance", fixes of their own), and a contact is not posted, as for the fixtures. The
+the part model's name as the body; their message is one short line ("The tool's shank hits the
+part"), and a contact is not posted, as for the fixtures. The
 page's box and the tree say what is reached: "the workholding", "the part" or "the part and the
 workholding" (`fixtureHitBodies`).

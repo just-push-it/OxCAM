@@ -5,7 +5,7 @@
 // holder comes within the setup's fixture clearance of the fixtures or workholding, or touches
 // them, or its shank or holder comes within the operation's holder clearance of the part
 // (DL-0114), in the project's display unit, by the rotary angle and the position along the axis.
-// And what collision detection (DL-0114) says when it refuses a toolpath or checks nothing.
+// And what collision detection (DL-0114) says when it refuses a toolpath.
 
 #pragma once
 
@@ -31,13 +31,10 @@ std::string fixtureHitLine(const toolpath::FixtureHit& hit, LengthUnit unit);
 /// example "The holder comes within 0.026 in of 'SC96-ER40' (the setup's fixture clearance is
 /// 0.039 in) in 3 places, the closest at A 112°, X -3.012 in. To fix it: use a longer stick-out
 /// or a slimmer holder; keep the operation's selection or its range along the rotary axis clear
-/// of it; or lower the setup's fixture clearance." Hits on the part are said apart, against
-/// "the part '<name>'" and the operation's holder clearance. With `firstOf` (the first move of
-/// each of the toolpath's moves with its cycles expanded, toolpath::expandCycles), the place
-/// shown also names its move as the simulation counts them: "..., move 12".
+/// of it; or lower the setup's fixture clearance." Hits on the part get one short line each
+/// (DL-0114): "The holder hits the part", "The holder is too close to the part".
 std::vector<std::string> fixtureHitMessages(const std::vector<toolpath::FixtureHit>& hits,
-                                            LengthUnit unit,
-                                            const std::vector<std::size_t>* firstOf = nullptr);
+                                            LengthUnit unit);
 
 /// What the hits (all of them, or the contacts only) reach: "the workholding", "the part" or
 /// "the part and the workholding".
@@ -47,13 +44,11 @@ std::string fixtureHitBodies(const std::vector<toolpath::FixtureHit>& hits, bool
 std::string fixtureContactRefusal(const std::string& operationName,
                                   const std::vector<toolpath::FixtureHit>& hits, LengthUnit unit);
 
-/// Why an operation whose collision detection is Fail gets no toolpath: the places, each with
-/// its move (`firstOf` as for fixtureHitMessages).
+/// Why an operation whose collision detection is Fail gets no toolpath, in one short line: the
+/// first place along the toolpath, "The holder collides with the part at move 68". `firstOf` is
+/// the first move of each of the toolpath's moves with its cycles expanded
+/// (toolpath::expandCycles), so the move is counted as the simulation counts them.
 std::string collisionFailure(const std::vector<toolpath::FixtureHit>& hits,
-                             const std::vector<std::size_t>& firstOf, LengthUnit unit);
-
-/// What an operation whose collision detection is Disabled says (on its page, in the generate
-/// report, with the post's warnings): its collisions are not checked.
-std::string collisionsNotChecked();
+                             const std::vector<std::size_t>& firstOf);
 
 } // namespace ocam::document

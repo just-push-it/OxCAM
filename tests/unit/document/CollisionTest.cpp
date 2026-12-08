@@ -26,6 +26,7 @@
 using namespace ocam;
 using namespace ocam::document;
 using Catch::Matchers::ContainsSubstring;
+using Catch::Matchers::StartsWith;
 
 namespace {
 
@@ -112,15 +113,15 @@ TEST_CASE("collision detection: the holder kept out of a deep narrow pocket",
     CHECK(collisionDetection(setup().operations.front()) == "avoid");
 
     // Avoid / trim: the nose (from 8 mm up, less the 1 mm holder clearance) keeps above the part's
-    // top at -1, so the tip goes no lower than -8. The levels below are left out, and it says how
-    // deep the tool reaches.
+    // top at -1, so the tip goes no lower than -8. The levels below are left out, and it says so
+    // in one short line.
     const toolpath::Toolpath trimmed = generate();
     CHECK(lowestCut(trimmed) >= -8.0 - 1e-3);
     // Four levels from the stock's top at 0: -2.75 and -5.5 are cut, -8.25 and -11 are not.
     CHECK(std::abs(lowestCut(trimmed) + 5.5) < 1e-3);
     CHECK(trimmed.fixtureHits.empty());
-    CHECK(anyWarning(trimmed, "T1: the holder would reach the part below Z -"));
-    CHECK(anyWarning(trimmed, "of the toolpath left out. Use a longer tool or holder"));
+    CHECK(std::count(trimmed.warnings.begin(), trimmed.warnings.end(),
+                     "Toolpath trimmed to avoid the part") == 1);
     // The same as Avoid / trim set.
     set("collision_detection", "avoid");
     CHECK(generate().moves == trimmed.moves);
@@ -130,13 +131,9 @@ TEST_CASE("collision detection: the holder kept out of a deep narrow pocket",
     CHECK(lowestCut(generate()) >= -6.0 - 1e-3);
     set("holder_clearance", 1.0);
 
-    // Fail: refused, naming the tool part, the part, the place and the move.
+    // Fail: refused in one short line, naming the tool part, the part and the move.
     set("collision_detection", "fail");
-    CHECK_THROWS_WITH(generate(), ContainsSubstring("Collision detection is Fail") &&
-                                      ContainsSubstring("The holder") &&
-                                      ContainsSubstring("the part '") &&
-                                      ContainsSubstring(" mm, move ") &&
-                                      ContainsSubstring("use a longer stick-out"));
+    CHECK_THROWS_WITH(generate(), StartsWith("Holder collides with the part at move "));
 
     // Disabled: the strategy's own toolpath, down to the floor, with nothing said of the part.
     set("collision_detection", "disabled");
@@ -144,13 +141,13 @@ TEST_CASE("collision detection: the holder kept out of a deep narrow pocket",
     CHECK(std::abs(lowestCut(unchecked) - kFloor) < 1e-3);
     CHECK_FALSE(anyWarning(unchecked, "the part"));
     CHECK(unchecked.fixtureHits.empty());
-    // Posted, with a warning that nothing was checked.
+    // Posted, with nothing said of collisions.
     {
         const PostOutput out =
             postSetup(doc, setupId, machineFor(doc.project(), setup()), cancel, progress);
         REQUIRE(out.ok());
-        CHECK(std::any_of(out.warnings.begin(), out.warnings.end(), [](const std::string& w) {
-            return w.rfind("Pocket: Collisions are not checked", 0) == 0;
+        CHECK(std::none_of(out.warnings.begin(), out.warnings.end(), [](const std::string& w) {
+            return w.find("ollision") != std::string::npos;
         }));
     }
 
@@ -212,9 +209,7 @@ TEST_CASE("collision detection: the shank on a 4th axis is flagged against the p
     CHECK(flagged.hasFixtureContact());
     const std::vector<std::string> said = fixtureHitMessages(flagged.fixtureHits, LengthUnit::Inch);
     REQUIRE_FALSE(said.empty());
-    CHECK_THAT(said.front(),
-               ContainsSubstring("The tool's shank touches or cuts into the part '" + name + "'") &&
-                   ContainsSubstring("at A ") && ContainsSubstring("deeper than the tool reaches"));
+    CHECK(said.front() == "The tool's shank hits the part");
     CHECK(fixtureHitBodies(flagged.fixtureHits, true) == "the part");
     // The cache keeps them, and that they are on the part.
     const toolpath::Toolpath read = toolpath::toolpathFromJson(toolpath::toJson(flagged));
@@ -229,15 +224,13 @@ TEST_CASE("collision detection: the shank on a 4th axis is flagged against the p
         CHECK_THAT(out.errors.front(), ContainsSubstring("is not posted: it runs into the part"));
     }
 
-    // Fail: refused, naming the shank, the part, the angle and the move.
+    // Fail: refused in one short line, naming the shank, the part and the move.
     ::ocam::test::edit(doc).modify("fail", [&](Project& p) {
         p.findSetup(setupId)->operations.front().parameters["collision_detection"] = "fail";
     });
-    CHECK_THROWS_WITH(generate(), ContainsSubstring("Collision detection is Fail") &&
-                                      ContainsSubstring("shank") && ContainsSubstring("at A ") &&
-                                      ContainsSubstring(", move "));
+    CHECK_THROWS_WITH(generate(), StartsWith("Shank collides with the part at move "));
 
-    // Disabled: no check, no places; posted with the warning.
+    // Disabled: no check, no places; posted with nothing said of collisions.
     ::ocam::test::edit(doc).modify("disabled", [&](Project& p) {
         p.findSetup(setupId)->operations.front().parameters["collision_detection"] = "disabled";
     });
@@ -247,7 +240,7 @@ TEST_CASE("collision detection: the shank on a 4th axis is flagged against the p
     const PostOutput out =
         postSetup(doc, setupId, machineFor(doc.project(), setup()), cancel, progress);
     REQUIRE(out.ok());
-    CHECK(std::any_of(out.warnings.begin(), out.warnings.end(), [](const std::string& w) {
-        return w.find("Collisions are not checked") != std::string::npos;
+    CHECK(std::none_of(out.warnings.begin(), out.warnings.end(), [](const std::string& w) {
+        return w.find("ollision") != std::string::npos;
     }));
 }

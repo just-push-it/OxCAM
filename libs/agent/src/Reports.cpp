@@ -305,13 +305,8 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                 for (const auto& w : tp.warnings) {
                     say("      warning: {}\n", w);
                 }
-                // Collision detection (DL-0114): Disabled is said, as a note.
-                const std::string collisions = document::collisionDetection(op);
-                entry["collision_detection"] = collisions;
-                if (collisions == "disabled") {
-                    say("      note: {}\n", document::collisionsNotChecked());
-                    entry["collision_note"] = document::collisionsNotChecked();
-                }
+                // Collision detection (DL-0114).
+                entry["collision_detection"] = document::collisionDetection(op);
                 // Where it reaches the fixtures, workholding or part (DL-0106, DL-0114): a
                 // contact is an error (it is not posted), closer than the clearance a warning.
                 const LengthUnit unit = doc.project().displayUnit;

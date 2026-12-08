@@ -155,6 +155,5 @@ result can be pushed out by exactly the tolerance and stay outside the solid.
 Fixture avoidance is what an operation's **Collision detection** does under its default, Avoid /
 trim; projects saved before read as that. **Fail** refuses a 3-axis toolpath at any place within
 the clearance instead of trimming it (`sim::checkFixtures` names the body, the tool part, the
-place and the move), and **Disabled** checks and changes nothing, saying so on the operation and
-when posted. The trim's warnings are unchanged; `AvoidanceParams::warnings` off lets a caller word
+place and the move), and **Disabled** checks and changes nothing. The trim's warnings are unchanged; `AvoidanceParams::warnings` off lets a caller word
 its own (the part's, DL-0114).

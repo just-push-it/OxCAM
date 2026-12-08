@@ -304,8 +304,8 @@ std::vector<ParamDef> collisionParams() {
                   "toolpaths leave those stretches out and lift over, with a warning; "
                   "multi-axis and wrapped toolpaths keep the places, shown on the operation, "
                   "and a contact is not posted. Fail: any such place refuses the toolpath, "
-                  "naming it. Disabled: nothing is checked, the operation says so and posting "
-                  "warns. The stock left by earlier operations is not checked against the "
+                  "naming it. Disabled: nothing is checked. The stock left by earlier operations "
+                  "is not checked against the "
                   "holder: the simulation checks it")),
         on(ParamPlace::Heights,
            when(length(std::string(kHolderClearanceKey), "Holder clearance", 1.0, 0.0, 50.0,

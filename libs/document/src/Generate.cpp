@@ -2694,26 +2694,6 @@ toolpath::Toolpath transferToolpath(const Document& doc, const Setup& owner, con
     return tp;
 }
 
-/// The toolpath of `op` in its own frame. `setup` is the setup as the operation sees it
-/// (operationSetup); `owner` the setup itself, whose earlier operations rest machining
-/// simulates.
-/// "the holder", "the shank and the holder": the solids an avoidance found in the way
-/// (ObstacleField::pieceName).
-std::string toolPartsText(const std::vector<std::string>& parts) {
-    std::vector<std::string> names;
-    for (const char* part : {"tool", "tool shank", "tool holder"}) {
-        if (std::find(parts.begin(), parts.end(), part) != parts.end()) {
-            names.emplace_back(std::string_view(part) == "tool holder"  ? "the holder"
-                               : std::string_view(part) == "tool shank" ? "the shank"
-                                                                        : "the tool");
-        }
-    }
-    if (names.empty()) {
-        names.emplace_back("the shank or holder");
-    }
-    return fmt::format("{}", fmt::join(names, " and "));
-}
-
 /// Collision detection (DL-0114) on a finished milling toolpath `tp` (in the operation's frame,
 /// `setup` that frame's setup, `owner` the setup itself): the fixtures and workholding
 /// (DL-0034, DL-0035) against the tool, its shank and its holder at the setup's fixture
@@ -2842,7 +2822,7 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
                 h.position = frame * h.position;
                 h.tip = frame * h.tip;
             }
-            throw userError(collisionFailure(hits, firstOf, project.displayUnit));
+            throw userError(collisionFailure(hits, firstOf));
         }
         if (flagged) {
             // They cannot go around: the toolpath keeps the places (DL-0106), the operation
@@ -2873,26 +2853,16 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
         ap.name = "the part";
         ap.warnings = false;
         const strategies::AvoidanceResult r = strategies::avoidObstacles(tp, field, ap, cancel);
-        const LengthUnit unit = project.displayUnit;
-        const std::string who = toolPartsText(r.parts);
-        if (r.trimmedSections > 0) {
-            tp.warnings.push_back(fmt::format(
-                "T{}: {} would reach the part below Z {}, {} of the toolpath left out. Use a "
-                "longer tool or holder",
-                tool.number, who, lengthText(r.topLeftOut, unit),
-                lengthText(r.trimmedLength, unit)));
-        }
-        if (r.skippedHoles > 0) {
-            tp.warnings.push_back(
-                fmt::format("{} hole{} skipped: {} would reach the part below Z {}", r.skippedHoles,
-                            r.skippedHoles == 1 ? "" : "s", who, lengthText(r.topLeftOut, unit)));
-        }
-        if (r.raisedRapids > 0) {
-            tp.warnings.push_back(fmt::format("Rapids raised to keep {} clear of the part", who));
+        // One short line; raised rapids cut nothing differently and say nothing.
+        if (r.trimmedSections > 0 || r.skippedHoles > 0) {
+            tp.warnings.emplace_back("Toolpath trimmed to avoid the part");
         }
     }
 }
 
+/// The toolpath of `op` in its own frame. `setup` is the setup as the operation sees it
+/// (operationSetup); `owner` the setup itself, whose earlier operations rest machining
+/// simulates.
 toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Setup& setup,
                               const Operation& op, CancelToken& cancel, ProgressSink& progress) {
     const Project& project = doc.project();

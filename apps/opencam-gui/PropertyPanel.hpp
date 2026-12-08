@@ -99,8 +99,6 @@ public:
     struct ToolpathIssues {
         QString error;
         QStringList warnings;
-        /// What the user should know but is not wrong: collisions not checked (DL-0114).
-        QStringList notes;
         /// Where the toolpath reaches the fixtures or workholding (DL-0106), in the setup's WCS:
         /// listed with links that take the simulation there (fixtureHitRequested).
         std::vector<toolpath::FixtureHit> fixtureHits;

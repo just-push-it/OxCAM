@@ -64,8 +64,7 @@ shank. A neck narrower than the cutter is not checked either.
   the cutting part's solid; the stack starts with the first band of the shank (from the flutes'
   top) or holder wider than the cutting part. Its ceiling is the part's top less the lowest
   solid's bottom, so tip positions higher than that (most of most toolpaths) are not sampled.
-  Each solid has a name (`pieceName`), and `safeHeight(xy, &piece)` says which sets the height,
-  so the warning names the shank or the holder.
+  Each solid has a name (`pieceName`), and `safeHeight(xy, &piece)` says which sets the height.
 - **Multi-axis, wrapped and Fail:** `sim::checkFixtures` with `FixtureCheckOptions::cutter`
   off, against one body: the part model, by its name.
 
@@ -76,36 +75,34 @@ tool at the setup's fixture clearance), then on the part (above the cutter, at t
 clearance). Feed moves where the shank or holder would come too close are left out; the tool
 lifts to the retract height (or what the part needs) and comes down at the plunge feed where the
 cut can go on, as fixture avoidance does. Holes whose bottom is deeper than the holder lets the
-tool go are skipped. The warning is worded by the document layer
-(`AvoidanceParams::warnings` off), from the result:
+tool go are skipped. The document layer says it in one short warning
+(`AvoidanceParams::warnings` off), whether moves were left out or holes skipped:
 
-> T1: the holder would reach the part below Z -9.000 mm, 222.756 mm of the toolpath left out. Use
-> a longer tool or holder
+> Toolpath trimmed to avoid the part
 
-`AvoidanceResult::topLeftOut` is the highest tip height of what was left out (the "below Z");
-`parts` the solids found in the way there. A tool long enough changes nothing: no sample is in
+Raised rapids cut nothing differently and say nothing. The user asked for one short line
+(2026-12-08): the operation's page is no place for paragraphs, and the toolpath shows where it was
+trimmed. `AvoidanceResult::topLeftOut` (the highest tip height of what was left out) and `parts`
+(the solids found in the way there) stay in the result for callers that want them. A tool long enough changes nothing: no sample is in
 the way, and every move is pushed as it was.
 
 **Multi-axis and wrapped:** they cannot go around, so the places are kept as `FixtureHit`s with
 `part` set, `body` the part model's name and `clearance` the holder clearance (DL-0106). The tree,
 the page, the view, the simulation's links and posting's refusal of a contact treat them as the
-fixtures' hits. The messages say them apart: "the part '<name>'", "the operation's holder
-clearance", and the fixes "use a longer stick-out or a slimmer holder", "use a tool with longer
-flutes or a slimmer shank", "keep the operation out of what is deeper than the tool reaches" and
-"lower the operation's holder clearance" (only when nothing touches).
+fixtures' hits. Their message is one short line per group: "The tool's shank hits the part",
+"The holder is too close to the part"; the places are listed under it, as for the fixtures.
 
 ### Fail
 
 Generation is refused at the first check that finds a place: the toolpath (its cycles expanded)
 is checked with `sim::checkFixtures`, the whole tool against the fixtures and the shank and holder
-against the part, 3-axis and multi-axis alike. The message is the hits' sentences
-(`collisionFailure`), in the setup's WCS and the display unit, each place with its move as the
-simulation counts them:
+against the part, 3-axis and multi-axis alike. The message is one short line
+(`collisionFailure`): the tool part, what it reaches and the move of the first contact along
+the toolpath (else of the first place too close), counted as the simulation counts them:
 
-> Collision detection is Fail, and the toolpath reaches the part: The holder touches or cuts into
-> the part 'block_pocket' at X 47.000 Y 31.000 Z -9.056 mm, move 68. To fix it: use a longer
-> stick-out or a slimmer holder; or keep the operation out of what is deeper than the tool
-> reaches. Or set Collision detection to Avoid / trim.
+> Holder collides with the part at move 68
+
+("is too close to" where nothing touches; "the workholding" for the fixtures.)
 
 Under Fail the exact convex check decides, while Avoid / trim uses the field, whose solids reach
 up without end: a place the field trims may pass under Fail (an overhang it treats as solid).
@@ -114,10 +111,10 @@ clearance and take it off the distances.
 
 ### Disabled
 
-Nothing is checked, nothing is changed: the toolpath is the strategy's own, with no places. It is
-never silent: the operation's page shows an info line in a blue box ("Collisions are not checked
-(Collision detection is Disabled): ..."), the tree's tooltip says it, the generate report adds a
-`collision_note`, and posting adds the same as a warning, prefixed by the operation's name. The
+Nothing is checked, nothing is changed: the toolpath is the strategy's own, with no places. No
+message says so: the setting is on the operation's page, where the user chose it, and the generate
+report gives each operation's `collision_detection`. A first version showed an info line on the
+page and warned when posting; the user found it noise and asked for it to go (2026-12-08). The
 program is posted: nothing is known that would refuse it. The simulation still finds collisions.
 
 ### The cache, the report
@@ -127,7 +124,7 @@ toolpath key now includes the operation's tool holder whenever it has one (it ma
 rest machining or fixtures before). `kToolpathRevision` 42: the default now trims places it used
 to cut. The generate report (CLI and MCP) gives each operation's `collision_detection`, each hit's
 `part`, `part_contact` (a contact on the part) next to `fixture_contact` (any contact: what
-posting refuses), and the note under Disabled.
+posting refuses).
 
 ## Alternatives considered
 
@@ -150,20 +147,20 @@ posting refuses), and the note under Disabled.
   reaches into a wall cut deeper than the flutes, not shallower; a straight shank is not checked.
 - `test_document` "collision detection: the holder kept out of a deep narrow pocket" (block
   pocket, a 6 mm tool 8 mm out of a Ø30 chuck): a project without the value reads Avoid / trim;
-  the levels below the holder's reach are left out with the warning; a larger holder clearance
-  reaches less deep; Fail refuses naming the holder, the part, the place and the move; Disabled
-  cuts to the floor and posts with the warning; a tool long enough changes nothing under Avoid /
+  the levels below the holder's reach are left out with the one short warning; a larger holder
+  clearance reaches less deep; Fail refuses in one line naming the holder, the part and the move;
+  Disabled cuts to the floor and posts without a word about collisions; a tool long enough changes nothing under Avoid /
   trim or Fail and posts without a word about collisions. "the shank on a 4th axis is flagged
   against the part" (the rotary project, a 12 mm shank 2 mm above the tip): the same moves with
   the places kept on the part, their messages and JSON, posting refused ("it runs into the
-  part"), Fail refused, Disabled with no places and posted with the warning.
+  part"), Fail refused, Disabled with no places and posted without a word about collisions.
 - `test_document` "the vise template holds the stock and keeps toolpaths clear" (3-axis): Fail
-  refuses naming a jaw, the place and the move; Disabled gives the toolpath without the vise;
+  refuses naming the workholding and the move; Disabled gives the toolpath without the vise;
   back to the default, trimmed again. "a chuck on a 4th axis turns with A, and wrapped toolpaths
   keep clear of it": Fail refuses the pocket into the jaws; Disabled has the same moves and no
-  places, and posts with the warning.
+  places, and posts without a word about collisions.
 - `test_agent` "the toolpath report gives the places a wrapped toolpath runs into the
-  workholding": `collision_detection`, `part`, `part_contact`, and the note under Disabled.
+  workholding": `collision_detection`, `part`, and `part_contact`.
 
 ## Known limitations
 

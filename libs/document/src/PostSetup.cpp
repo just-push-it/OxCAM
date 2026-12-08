@@ -13,7 +13,6 @@
 #include <ocam/foundation/Units.hpp>
 #include <ocam/machine/Kinematics.hpp>
 #include <ocam/machine/Model.hpp>
-#include <ocam/strategies/Common.hpp>
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -580,13 +579,8 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                 for (const auto& w : tp.warnings) {
                     out.warnings.push_back(fmt::format("{}: {}", op.name, w));
                 }
-                // Nothing is known of its collisions (DL-0114): posted, and said.
-                if (strategies::collisionMode(op.type, op.parameters) ==
-                    strategies::CollisionMode::Disabled) {
-                    out.warnings.push_back(fmt::format("{}: {}", op.name, collisionsNotChecked()));
-                }
-                // Where it reaches the fixtures, workholding or part (DL-0106, DL-0114): a
-                // contact is not posted; closer than the clearance is said and posted.
+                // Where it reaches the fixtures or workholding (DL-0106): a contact is not
+                // posted; closer than the clearance is said and posted.
                 if (!tp.fixtureHits.empty()) {
                     // Said in the setup's WCS (a positional toolpath is still in its own frame).
                     const std::vector<toolpath::FixtureHit> hits =

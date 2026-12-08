@@ -6343,8 +6343,7 @@ void PropertyPanel::refreshToolpathIssues() {
     const bool error = !issues.error.isEmpty();
     const bool contact = std::any_of(issues.fixtureHits.begin(), issues.fixtureHits.end(),
                                      [](const toolpath::FixtureHit& h) { return h.contact; });
-    if (!error && issues.warnings.isEmpty() && issues.fixtureHits.empty() &&
-        issues.notes.isEmpty()) {
+    if (!error && issues.warnings.isEmpty() && issues.fixtureHits.empty()) {
         issuesBox_->hide();
         return;
     }
@@ -6393,26 +6392,14 @@ void PropertyPanel::refreshToolpathIssues() {
             }
         }
     }
-    // Notes last: collisions not checked (DL-0114), never silent.
-    for (const QString& n : issues.notes) {
-        if (!text.isEmpty()) {
-            text += QStringLiteral("<br><br>");
-        }
-        text += QStringLiteral("ⓘ ") + n.toHtmlEscaped();
-    }
-    const bool noteOnly = !error && issues.warnings.isEmpty() && issues.fixtureHits.empty();
     issuesBox_->setText(text);
-    issuesBox_->setProperty("severity", error || contact ? QStringLiteral("error")
-                                        : noteOnly       ? QStringLiteral("info")
-                                                         : QStringLiteral("warning"));
+    issuesBox_->setProperty("severity",
+                            error || contact ? QStringLiteral("error") : QStringLiteral("warning"));
     // Light and dark themes alike: a tinted box with a strong border, text in the theme's colour.
     issuesBox_->setStyleSheet(
         error || contact
             ? QStringLiteral("QLabel { background: rgba(215, 60, 50, 40); border: 1px solid "
                              "rgb(215, 60, 50); border-radius: 4px; padding: 6px; }")
-        : noteOnly
-            ? QStringLiteral("QLabel { background: rgba(60, 130, 220, 35); border: 1px solid "
-                             "rgb(60, 130, 220); border-radius: 4px; padding: 6px; }")
             : QStringLiteral("QLabel { background: rgba(240, 170, 40, 45); border: 1px solid "
                              "rgb(225, 150, 20); border-radius: 4px; padding: 6px; }"));
     issuesBox_->show();

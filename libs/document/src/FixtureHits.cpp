@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <iterator>
+#include <utility>
 
 namespace ocam::document {
 namespace {
@@ -87,8 +88,7 @@ std::string fixtureHitLine(const toolpath::FixtureHit& hit, LengthUnit unit) {
 }
 
 std::vector<std::string> fixtureHitMessages(const std::vector<toolpath::FixtureHit>& hits,
-                                            LengthUnit unit,
-                                            const std::vector<std::size_t>* firstOf) {
+                                            LengthUnit unit) {
     std::vector<std::string> out;
     // Contacts first: they are what stops the program from being posted. The fixtures, then the
     // part (DL-0114).
@@ -115,10 +115,18 @@ std::vector<std::string> fixtureHitMessages(const std::vector<toolpath::FixtureH
                                                              : std::string("its holder"));
             }
         }
+        if (onPart) {
+            // The shank or holder on the part (DL-0114): one short line.
+            const bool several = parts.size() > 1;
+            out.push_back(fmt::format("{} {} the part", capitalized(both(parts)),
+                                      contact
+                                          ? (several ? "hit" : "hits")
+                                          : (several ? "are too close to" : "is too close to")));
+            continue;
+        }
         std::vector<std::string> bodies;
         for (const auto* h : group) {
-            const std::string quoted =
-                onPart ? fmt::format("the part '{}'", h->body) : fmt::format("'{}'", h->body);
+            const std::string quoted = fmt::format("'{}'", h->body);
             if (std::find(bodies.begin(), bodies.end(), quoted) == bodies.end()) {
                 bodies.push_back(quoted);
             }
@@ -148,24 +156,19 @@ std::vector<std::string> fixtureHitMessages(const std::vector<toolpath::FixtureH
                 return a->distance < b->distance;
             });
         const toolpath::FixtureHit& shown = contact ? first : closest;
-        std::string place = fixtureHitPlace(shown, unit);
-        if (firstOf && shown.firstMove < firstOf->size()) {
-            place += fmt::format(", move {}", (*firstOf)[shown.firstMove] + 1);
-        }
-        const std::string where = places == 1 ? fmt::format("at {}", place)
-                                              : fmt::format("in {} places, the {} at {}", places,
-                                                            contact ? "first" : "closest", place);
+        const std::string where =
+            places == 1 ? fmt::format("at {}", fixtureHitPlace(shown, unit))
+                        : fmt::format("in {} places, the {} at {}", places,
+                                      contact ? "first" : "closest", fixtureHitPlace(shown, unit));
         const bool several = parts.size() > 1;
         const std::string who = capitalized(both(parts));
         std::string text =
             contact
                 ? fmt::format("{} {} into {} {}.", who,
                               several ? "touch or cut" : "touches or cuts", both(bodies), where)
-                : fmt::format("{} {} within {} of {} (the {} is {}) {}.", who,
-                              several ? "come" : "comes", lengthText(closest.distance, unit),
-                              both(bodies),
-                              onPart ? "operation's holder clearance" : "setup's fixture clearance",
-                              lengthText(closest.clearance, unit), where);
+                : fmt::format("{} {} within {} of {} (the setup's fixture clearance is {}) {}.",
+                              who, several ? "come" : "comes", lengthText(closest.distance, unit),
+                              both(bodies), lengthText(closest.clearance, unit), where);
         // Only the fixes that apply: the tool's own reach for its holder and shank, the
         // operation's extent always, the clearance only where nothing touches.
         const auto has = [&](const char* part) {
@@ -180,19 +183,13 @@ std::vector<std::string> fixtureHitMessages(const std::vector<toolpath::FixtureH
         if (has("tool shank")) {
             fixes.emplace_back("use a tool with longer flutes or a slimmer shank");
         }
-        if (onPart) {
-            // Too deep for the tool's reach there.
-            fixes.emplace_back("keep the operation out of what is deeper than the tool reaches");
-        } else {
-            fixes.push_back(first.rotary.empty()
-                                ? fmt::format("keep the operation's selection clear of {}", them)
-                                : fmt::format("keep the operation's selection or its range along "
-                                              "the rotary axis clear of {}",
-                                              them));
-        }
+        fixes.push_back(first.rotary.empty()
+                            ? fmt::format("keep the operation's selection clear of {}", them)
+                            : fmt::format("keep the operation's selection or its range along the "
+                                          "rotary axis clear of {}",
+                                          them));
         if (!contact) {
-            fixes.emplace_back(onPart ? "lower the operation's holder clearance"
-                                      : "lower the setup's fixture clearance");
+            fixes.emplace_back("lower the setup's fixture clearance");
         }
         text += fmt::format(" To fix it: {}.", alternatives(fixes));
         out.push_back(std::move(text));
@@ -227,17 +224,24 @@ std::string fixtureHitBodies(const std::vector<toolpath::FixtureHit>& hits, bool
 }
 
 std::string collisionFailure(const std::vector<toolpath::FixtureHit>& hits,
-                             const std::vector<std::size_t>& firstOf, LengthUnit unit) {
-    return fmt::format("Collision detection is Fail, and the toolpath reaches {}: {} Or set "
-                       "Collision detection to Avoid / trim.",
-                       fixtureHitBodies(hits, false),
-                       fmt::join(fixtureHitMessages(hits, unit, &firstOf), " "));
-}
-
-std::string collisionsNotChecked() {
-    return "Collisions are not checked (Collision detection is Disabled): nothing keeps the "
-           "tool, its shank or its holder clear of the fixtures, the workholding or the part. "
-           "The simulation still finds collisions.";
+                             const std::vector<std::size_t>& firstOf) {
+    // One short line: the first contact along the toolpath, else the first place too close.
+    const auto first = std::min_element(hits.begin(), hits.end(), [](const auto& a, const auto& b) {
+        return std::pair{!a.contact, a.firstMove} < std::pair{!b.contact, b.firstMove};
+    });
+    if (first == hits.end()) {
+        return {};
+    }
+    const std::string part = first->toolPart == "tool holder"  ? "Holder"
+                             : first->toolPart == "tool shank" ? "Shank"
+                                                               : "Tool";
+    std::string text =
+        fmt::format("{} {} {}", part, first->contact ? "collides with" : "is too close to",
+                    first->part ? "the part" : "the workholding");
+    if (first->firstMove < firstOf.size()) {
+        text += fmt::format(" at move {}", firstOf[first->firstMove] + 1);
+    }
+    return text;
 }
 
 } // namespace ocam::document
