@@ -1350,8 +1350,57 @@ TEST_CASE("flat area finishing on selected faces", "[document][generate][flat]")
         return z;
     };
     CHECK(levels(f.generate(f.addOperation("flat3d"))) == std::set<double>{-11.0, -1.0});
-    CHECK(levels(f.generate(f.addOperation("flat3d", {f.faceAtHeight(20.0)}))) ==
+    CHECK(levels(f.generate(
+              f.addOperation("flat3d", {f.faceAtHeight(20.0)}, Json{{"boundary", "faces"}}))) ==
           std::set<double>{-11.0});
+}
+
+TEST_CASE("older files' 3D finishing keeps its selected faces as the boundary",
+          "[document][generate][boundary][io]") {
+    // Before #141 3D finishing's boundary defaulted to the selected faces, and files kept only
+    // values set: an operation of such a file with faces and no boundary loads with the faces as
+    // its boundary, and cuts as it did.
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    const ShapeRef floor = f.faceAtHeight(20.0);
+    const Uuid faces = f.addOperation("flat3d", {floor}, Json{{"boundary", "faces"}});
+    const Uuid none = f.addOperation("flat3d", {floor});
+    const Uuid everywhere = f.addOperation("flat3d");
+    const toolpath::Toolpath onFaces = f.generate(faces);
+    const toolpath::Toolpath unbounded = f.generate(none);
+    CHECK(toolpath::computeStats(unbounded).cutLength >
+          1.5 * toolpath::computeStats(onFaces).cutLength); // the top too
+
+    // Written now, the boundary is there even while unset (none).
+    Json doc = toJson(f.doc.project());
+    Json& ops = doc.at("setups").at(0).at("operations");
+    REQUIRE(ops.size() == 3);
+    CHECK(ops.at(0).at("parameters").at("boundary") == "faces");
+    CHECK(ops.at(1).at("parameters").at("boundary") == "none");
+    CHECK(ops.at(2).at("parameters").at("boundary") == "none");
+    {
+        const Project back = projectFromJson(doc);
+        CHECK(back == f.doc.project()); // none as written is unset again
+    }
+
+    // An older file: no boundary in any of them.
+    for (Json& op : ops) {
+        op.at("parameters").erase("boundary");
+    }
+    const Project older = projectFromJson(doc);
+    const auto& read = older.setups.front().operations;
+    CHECK(read.at(0).parameters.at("boundary") == "faces");
+    CHECK(read.at(1).parameters.at("boundary") == "faces"); // it relied on the old default
+    // Without faces the old default meant everywhere, as none does: left unset.
+    CHECK_FALSE(read.at(2).parameters.contains("boundary"));
+    for (const Operation& op : read) {
+        CAPTURE(op.name);
+        const toolpath::Toolpath expected = op.geometry.empty() ? f.generate(everywhere) : onFaces;
+        const toolpath::Toolpath tp = generateToolpath(f.doc, f.setup(), op, f.cancel, f.progress);
+        REQUIRE(tp.moves.size() == expected.moves.size());
+        for (std::size_t k = 0; k < tp.moves.size(); ++k) {
+            CHECK(tp.moves[k].end == expected.moves[k].end);
+        }
+    }
 }
 
 TEST_CASE("3D operations keep to their machining boundary", "[document][generate][boundary]") {
