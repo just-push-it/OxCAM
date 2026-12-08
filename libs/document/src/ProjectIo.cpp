@@ -464,6 +464,9 @@ Json axisPickJson(const AxisPick& a) {
     if (a.shape) {
         j["shape"] = shapeRefJson(*a.shape);
     }
+    if (a.current) {
+        j["current"] = true;
+    }
     return j;
 }
 
@@ -472,6 +475,7 @@ AxisPick axisPickFrom(const Json& j) {
     a.label = j.value("label", "");
     a.direction = vecFrom(j.at("direction"));
     a.flip = j.value("flip", false);
+    a.current = j.value("current", false);
     if (j.contains("shape")) {
         a.shape = shapeRefFrom(j.at("shape"));
     }

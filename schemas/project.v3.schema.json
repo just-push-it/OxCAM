@@ -436,14 +436,15 @@
       "additionalProperties": false
     },
     "axisPick": {
-      "description": "A face or edge picked for a WCS axis: what it was ('label'), the model face or edge ('shape', absent for one on the workholding), the direction it gave in the project frame and whether the axis runs the other way ('flip').",
+      "description": "A face or edge picked for a WCS axis: what it was ('label'), the model face or edge ('shape', absent for one on the workholding), the direction it gave in the project frame and whether the axis runs the other way ('flip'). With 'current' true nothing was picked: 'direction' is the axis as it was when it was flipped without a pick.",
       "type": "object",
       "required": ["direction"],
       "properties": {
         "label": { "type": "string" },
         "shape": { "$ref": "#/definitions/shapeRef" },
         "direction": { "$ref": "#/definitions/vec3" },
-        "flip": { "type": "boolean" }
+        "flip": { "type": "boolean" },
+        "current": { "type": "boolean" }
       },
       "additionalProperties": false
     },
