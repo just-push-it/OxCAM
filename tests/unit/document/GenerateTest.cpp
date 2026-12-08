@@ -1500,6 +1500,180 @@ TEST_CASE("3D operations keep to their machining boundary", "[document][generate
     }
 }
 
+TEST_CASE("a machining boundary of the stock's box", "[document][generate][boundary]") {
+    using namespace fixtures::block_pocket;
+    const double r = 3.0;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 2.0 * r, 15.0, 50.0));
+    // The block in stock 10 mm larger on every side, 1 mm over its top and 5 mm under it.
+    const auto setStock = [&](const Stock& stock) {
+        ::ocam::test::edit(f.doc).modify(
+            "stock", [&](Project& p) { p.findSetup(f.setupId)->stock = stock; });
+    };
+    Stock larger;
+    larger.offsetSide = 10.0;
+    larger.offsetTop = 1.0;
+    larger.offsetBottom = 5.0;
+    setStock(larger);
+    const Vec3 origin = f.setup().wcs.origin; // model = WCS + origin
+    {
+        const auto mesh = stockMeshInWcs(f.doc, f.setup());
+        REQUIRE(mesh);
+        const geom3d::Aabb3 b = mesh->bounds();
+        CHECK(b.min.isApprox(Vec3(-10.0, -10.0, -5.0) - origin, 1e-9));
+        CHECK(b.max.isApprox(Vec3(kLength + 10.0, kWidth + 10.0, kHeight + 1.0) - origin, 1e-9));
+    }
+    const double stockTop = kHeight + 1.0;
+    // Every point of the toolpath under the stock's top, in model coordinates.
+    const auto below = [&](const toolpath::Toolpath& tp) {
+        std::vector<Vec3> out;
+        for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+            for (const Vec3& q : run.points) {
+                const Vec3 at = q + origin;
+                if (at.z() < stockTop - 1e-6) {
+                    out.push_back(at);
+                }
+            }
+        }
+        return out;
+    };
+    const auto rough = [&](Json boundary) {
+        Json params{{"fine_step_down", 0.0}, {"flat_levels", false}};
+        params.update(boundary);
+        return f.addOperation("zlevel_rough", {}, params, testing::stepDown(12.0));
+    };
+    // The extent of the points in X and Y.
+    const auto extent = [](const std::vector<Vec3>& points) {
+        geom2d::Aabb2 b;
+        for (const Vec3& q : points) {
+            b.extend(q.head<2>());
+        }
+        return b;
+    };
+    SECTION("inside, the tool's centre on it: past the part's box out to the stock's") {
+        const auto points =
+            below(f.generate(rough(Json{{"boundary", "stock_box"}, {"boundary_tool", "center"}})));
+        REQUIRE(points.size() > 100);
+        const geom2d::Aabb2 b = extent(points);
+        CHECK(b.min.x() >= -10.0 - 1e-3);
+        CHECK(b.min.y() >= -10.0 - 1e-3);
+        CHECK(b.max.x() <= kLength + 10.0 + 1e-3);
+        CHECK(b.max.y() <= kWidth + 10.0 + 1e-3);
+        // Out to the stock's sides, well past the part's.
+        CHECK(b.min.x() < -9.0);
+        CHECK(b.min.y() < -9.0);
+        CHECK(b.max.x() > kLength + 9.0);
+        CHECK(b.max.y() > kWidth + 9.0);
+    }
+    SECTION("the tool outside it: its edge reaches the stock's edge") {
+        const auto points =
+            below(f.generate(rough(Json{{"boundary", "stock_box"}, {"boundary_tool", "outside"}})));
+        REQUIRE(points.size() > 100);
+        const geom2d::Aabb2 b = extent(points);
+        // The tool's centre goes past the stock's edge (its centre on the box never does), and
+        // stays within the box grown by a little more than the radius.
+        const double grown = 10.0 + r + 0.05 * r + 1e-3;
+        CHECK(b.min.x() < -10.5);
+        CHECK(b.min.y() < -10.5);
+        CHECK(b.max.x() > kLength + 10.5);
+        CHECK(b.max.y() > kWidth + 10.5);
+        CHECK(b.min.x() >= -grown);
+        CHECK(b.min.y() >= -grown);
+        CHECK(b.max.x() <= kLength + grown);
+        CHECK(b.max.y() <= kWidth + grown);
+    }
+    SECTION("machining outside it cuts nothing: all of the stock is inside") {
+        const auto tp =
+            f.generate(rough(Json{{"boundary", "stock_box"}, {"boundary_side", "outside"}}));
+        CHECK(below(tp).empty());
+        for (const toolpath::Move& m : tp.moves) {
+            CHECK(m.feedClass != toolpath::FeedClass::Cut);
+        }
+    }
+    SECTION("round stock: its box, not its outline") {
+        // A bar of 140 mm along Z, its top 1 mm over the part's.
+        Stock bar;
+        bar.kind = StockKind::Cylinder;
+        bar.size = StockSize::Fixed;
+        bar.axis = 2;
+        bar.diameter = 140.0;
+        bar.length = kHeight + 1.0;
+        bar.position = {StockPosition{}, StockPosition{}, StockPosition{StockSide::Max, 1.0}};
+        setStock(bar);
+        const auto mesh = stockMeshInWcs(f.doc, f.setup());
+        REQUIRE(mesh);
+        const geom3d::Aabb3 b = mesh->bounds();
+        const Vec2 centre = (b.center() + origin).head<2>();
+        CHECK_THAT(b.max.x() - b.min.x(), WithinAbs(140.0, 0.1));
+        CHECK_THAT(b.max.y() - b.min.y(), WithinAbs(140.0, 0.1));
+        // 20 mm in from its box: the corners of that are beyond the bar's outline 20 mm in (a
+        // radius of 50), but still in the bar.
+        const Vec2 lo = (b.min + origin).head<2>() + Vec2::Constant(20.0);
+        const Vec2 hi = (b.max + origin).head<2>() - Vec2::Constant(20.0);
+        const auto points = below(f.generate(rough(Json{
+            {"boundary", "stock_box"}, {"boundary_tool", "center"}, {"boundary_offset", -20.0}})));
+        REQUIRE(points.size() > 100);
+        double farthest = 0.0;
+        for (const Vec3& q : points) {
+            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
+            CHECK(q.x() >= lo.x() - 1e-3);
+            CHECK(q.x() <= hi.x() + 1e-3);
+            CHECK(q.y() >= lo.y() - 1e-3);
+            CHECK(q.y() <= hi.y() + 1e-3);
+            farthest = std::max(farthest, (q.head<2>() - centre).norm());
+        }
+        CHECK(farthest > 60.0);
+    }
+    SECTION("an operation with its own orientation: the box along its tool axis") {
+        // From the front (Tilt 90 about X, on a 4th axis): seen along -Y the stock's box is
+        // x -10..110 and z -5..31, where the part's is x 0..100 and z 0..30.
+        ::ocam::test::edit(f.doc).modify(
+            "4th axis", [&](Project& p) { p.findSetup(f.setupId)->machine = "generic-4axis-vmc"; });
+        const Uuid id = rough(Json{{"boundary", "stock_box"}, {"boundary_tool", "center"}});
+        ::ocam::test::edit(f.doc).modify("from the front", [&](Project& p) {
+            p.findOperation(id)->orientation =
+                ToolOrientation::fromAngles({degToRad(90.0), 0.0, 0.0});
+        });
+        const Operation& op = *f.doc.project().findOperation(id);
+        CHECK(operationSetup(f.setup(), op).wcs.zAxis.normalized().isApprox(-Vec3::UnitY(), 1e-9));
+        const toolpath::Toolpath tp = f.generate(id);
+        // In front of the part's front face, cut into the stock.
+        std::vector<Vec3> points;
+        for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+            for (const Vec3& q : run.points) {
+                const Vec3 at = q + origin;
+                if (at.y() > -10.0 + 1e-6) {
+                    points.push_back(at);
+                }
+            }
+        }
+        REQUIRE(points.size() > 100);
+        double minX = 1e9;
+        double maxX = -1e9;
+        double minZ = 1e9;
+        for (const Vec3& q : points) {
+            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
+            CHECK(q.x() >= -10.0 - 1e-3);
+            CHECK(q.x() <= kLength + 10.0 + 1e-3);
+            CHECK(q.z() >= -5.0 - 1e-3);
+            CHECK(q.z() <= stockTop + 1e-3);
+            minX = std::min(minX, q.x());
+            maxX = std::max(maxX, q.x());
+            minZ = std::min(minZ, q.z());
+        }
+        CHECK(minX < -9.0);
+        CHECK(maxX > kLength + 9.0);
+        CHECK(minZ < -4.0); // under the part: the stock's box, not the part's
+    }
+    SECTION("a setup without stock is refused, saying so") {
+        Stock none;
+        none.kind = StockKind::Model; // no model: nothing to resolve
+        setStock(none);
+        CHECK_THROWS_WITH(
+            f.generate(f.addOperation("parallel3d", {}, Json{{"boundary", "stock_box"}})),
+            "the setup has no stock: set one, or choose another machining boundary");
+    }
+}
+
 TEST_CASE("a machining boundary of selected contours", "[document][generate][boundary]") {
     using namespace fixtures::block_pocket;
     const double r = 3.0;
