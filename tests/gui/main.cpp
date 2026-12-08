@@ -887,11 +887,29 @@ QStringList contourSettingsPlaceCheck(ocam::gui::MainWindow& window, const ocam:
             QThread::msleep(5);
         }
     };
+    // Waits for `done`, up to `ms` (a loaded machine runs tests side by side): whether it came.
+    const auto waitUntil = [](const std::function<bool()>& done, int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (!done()) {
+            if (clock.elapsed() > ms) {
+                return false;
+            }
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+        return true;
+    };
     MainWindowProbe probe(window);
     const auto& setup = probe.document()->project().setups.front();
     if (setup.operations.empty() || setup.operations.back().type != "contour2d") {
         return {QStringLiteral("no 2D contour was added")};
     }
+    const ocam::Uuid id = setup.operations.back().id;
+    const auto geometryCount = [&] {
+        const auto* op = probe.document()->project().findOperation(id);
+        return op ? op->geometry.size() : std::size_t(0);
+    };
     const auto shown = [&]<typename T>(const QString& name, T*) -> T* {
         for (T* w : window.findChildren<T*>(name)) {
             if (w->isVisible()) {
@@ -902,9 +920,11 @@ QStringList contourSettingsPlaceCheck(ocam::gui::MainWindow& window, const ocam:
     };
     ocam::gui::OcctView* view = probe.view();
     view->snapView(V3d_Zpos, false);
-    wait(200);
+    wait(500);
     const auto click = [&](const ocam::Vec3& p, bool second) {
         const QString picked = OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(p));
+        std::printf("clicked (%g, %g, %g)%s: %s\n", p.x(), p.y(), p.z(),
+                    second ? " (double-click)" : "", qPrintable(picked));
         OcctViewProbe(*view).setLastClick(false, second);
         emit view->selectionChanged(picked); // as a click in the view does
         OcctViewProbe(*view).setLastClick(false, false);
@@ -917,30 +937,56 @@ QStringList contourSettingsPlaceCheck(ocam::gui::MainWindow& window, const ocam:
             break;
         }
     }
-    wait(500);
-    QToolButton* open =
-        shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
-    if (!open) {
+    QToolButton* open = nullptr;
+    if (!waitUntil(
+            [&] {
+                return (open = shown(QStringLiteral("geometryPickOpen"),
+                                     static_cast<QToolButton*>(nullptr))) != nullptr;
+            },
+            5000)) {
         return {QStringLiteral("no Open contour on the pick bar")};
     }
     open->click();
     wait(300);
     click(edge, false);
     click(edge, true); // the double-click finishes it: an open contour of one edge
+    if (!waitUntil([&] { return geometryCount() == 1; }, 5000)) {
+        return {QStringLiteral("the edge did not become an open contour (%1 items)")
+                    .arg(geometryCount())};
+    }
     PropertyPanelProbe panel(*probe.propertyPanel());
-    const auto openSettings = [&]() -> QDialog* {
+    // The settings button of the list's one row, on the page shown now (the page is rebuilt
+    // after an edit, later on a loaded machine).
+    const auto settingsButton = [&]() -> QToolButton* {
         auto* rows =
             shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
         QWidget* row = rows && rows->count() == 1 ? rows->itemWidget(rows->item(0)) : nullptr;
-        auto* settings =
-            row ? row->findChild<QToolButton*>(QStringLiteral("geometryContourSettings")) : nullptr;
-        if (!settings) {
+        return row ? row->findChild<QToolButton*>(QStringLiteral("geometryContourSettings"))
+                   : nullptr;
+    };
+    const auto openSettings = [&]() -> QDialog* {
+        QToolButton* settings = nullptr;
+        if (!waitUntil([&] { return (settings = settingsButton()) != nullptr; }, 5000)) {
+            auto* rows =
+                shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+            std::printf("no settings button: list %s, %d row(s)\n", rows ? "shown" : "not shown",
+                        rows ? rows->count() : -1);
             return nullptr;
         }
         settings->click();
-        wait(400);
-        QDialog* dialog = panel.contourSettings();
-        return dialog && dialog->isVisible() ? dialog : nullptr;
+        QDialog* dialog = nullptr;
+        waitUntil(
+            [&] {
+                dialog = panel.contourSettings();
+                return dialog && dialog->isVisible();
+            },
+            5000);
+        if (dialog && dialog->isVisible()) {
+            wait(200); // the position it was shown at is taken once it is placed
+            return dialog;
+        }
+        std::printf("the settings button opened %s\n", dialog ? "a hidden dialog" : "no dialog");
+        return nullptr;
     };
     const QRect viewRect(view->mapToGlobal(QPoint(0, 0)), view->size());
     // At the view's left edge: the corner inside the view, a small margin from its left side.
