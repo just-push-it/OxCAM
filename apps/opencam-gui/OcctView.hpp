@@ -203,6 +203,10 @@ private:
     /// The scene (made with the viewer); context_ is its context.
     std::unique_ptr<view::Scene> scene_;
     bool simulating_ = false; ///< The scene shows a simulation.
+    /// The simulation shown draws in the machine's frame (SimulationScene::machineFixed), and its
+    /// project frame in the view: what the camera is carried back through when that changes.
+    bool machineFixed_ = false;
+    Transform3 simViewFromProject_ = Transform3::Identity();
     occ::handle<AIS_InteractiveContext> context_;
     occ::handle<Aspect_NeutralWindow> window_;
     ViewColors colors_;

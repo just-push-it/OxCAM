@@ -512,6 +512,8 @@ public:
     /// Machine fixed (the part turns with the table) or not (the machine turns around the part),
     /// as its check box sets it, not saved in the settings.
     void setMachineFixed(bool fixed);
+    /// Shows or hides the machine, as its check box does (saved in the settings).
+    void setMachineShown(bool shown);
     /// Shows the operation chosen `seconds` into the machine's moves before its first one
     /// (DL-0099), as playback passes it, and says what is there: the time those moves take, the
     /// tool tip (WCS), whether the tool is the operation before it's and the machine's axes.

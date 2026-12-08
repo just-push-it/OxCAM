@@ -160,6 +160,10 @@
 //   --turned-over-sim-test <png>    with --smoke-test of the rotary project and --select-setup:
 //                                   simulate a facing turned over (A 180°), Alt+7 keeps the
 //                                   machine upright and the view cube's top its top (#118)
+//   --flipped-wcs-sim-test <png>    with --smoke-test of sample_project and --select-setup: a
+//                                   setup's WCS Z the model's -Z; the simulation opens with the
+//                                   machine upright and Machine fixed, Machine shown and closing
+//                                   carry the camera with the view's frame (#152)
 //   --toolpath-orient-test <prefix>  with --smoke-test of the rotary project and --select-setup:
 //                                   selecting a facing turned over (Tilt 180°) looks with its tool
 //                                   axis up with Orient the view to the selected toolpath on, and
@@ -3198,6 +3202,140 @@ int turnedOverSimTest(ocam::gui::MainWindow& window, const QString& png) {
     return failed == 0 ? 0 : 6;
 }
 
+/// A mill setup whose WCS Z is the model's -Z (the part modelled upside down to how it is held,
+/// #152), on sample_project with --select-setup: its WCS turned over about X on the generic 4-axis
+/// VMC, its facing alone. With Machine fixed (the default) the simulation opens on the machine
+/// upright, the camera's up along the machine's +Z. Machine fixed off and on, the machine hidden
+/// and shown again, and the simulation closed, carry the camera with the frame of the view: it
+/// looks along the same direction on the machine and the machine's +Z stays up. Saves the window
+/// as the simulation opens to `png`. The exit code of the test.
+int flippedWcsSimTest(ocam::gui::MainWindow& window, const QString& png) {
+    namespace doc = ocam::document;
+    using ocam::Mat3;
+    using ocam::Vec3;
+    MainWindowProbe probe(window);
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const auto vec = [](const Vec3& v) {
+        return QStringLiteral("(%1, %2, %3)")
+            .arg(v.x(), 0, 'f', 3)
+            .arg(v.y(), 0, 'f', 3)
+            .arg(v.z(), 0, 'f', 3);
+    };
+    const doc::Project& project = probe.document()->project();
+    if (project.setups.size() != 1 || project.setups.front().operations.empty() ||
+        project.setups.front().operations.front().type != "facing") {
+        std::fprintf(stderr, "the sample project has one setup, its facing first\n");
+        return 2;
+    }
+    const ocam::Uuid setupId = project.setups.front().id;
+    probe.modify("Turn the WCS over", [&](doc::Project& p) {
+        doc::Setup& s = *p.findSetup(setupId);
+        s.machine = "generic-4axis-vmc"; // the generic 3-axis VMC has no parts to show
+        s.wcs.xAxis = Vec3::UnitX();
+        s.wcs.zAxis = -Vec3::UnitZ();
+        s.stock.offsetTop = 2.0; // stock to face on either end of the model's Z
+        s.stock.offsetBottom = 2.0;
+        s.operations.resize(1);
+    });
+    const ocam::Uuid opId = probe.document()->project().setups.front().operations.front().id;
+    QElapsedTimer timer;
+    timer.start();
+    waitFor(200);
+    while ((probe.toolpathsBusy() || !probe.toolpath(opId)) && timer.elapsed() < 240000) {
+        waitFor(50);
+    }
+    const auto path = probe.toolpath(opId);
+    expect(path && !path->moves.empty(), QStringLiteral("the facing generated"));
+    if (!path || path->moves.empty()) {
+        return 3;
+    }
+    // Selected, the main view looks with the tool axis up: the model's -Z.
+    probe.selectOperationById(opId);
+    waitFor(1000);
+    expect(OcctViewProbe(*view).viewUp().z() < -0.5,
+           QStringLiteral("selected, up %1 is the model's -Z")
+               .arg(vec(OcctViewProbe(*view).viewUp())));
+
+    auto* sim = probe.simulationPanel();
+    // The machine shown and fixed as the simulation opens, whatever an earlier run left in the
+    // settings.
+    SimulationPanelProbe(*sim).setMachineShown(true);
+    SimulationPanelProbe(*sim).setMachineFixed(true);
+    SimulationPanelProbe(*sim).setResolutionMm(1.0);
+    window.simulateCurrentSetup();
+    timer.restart();
+    waitFor(200);
+    while ((probe.simulationBusy() || !SimulationPanelProbe(*sim).hasSimulation()) &&
+           timer.elapsed() < 300000) {
+        waitFor(50);
+    }
+    sim->showPosition(0, path->moves.size() / 2);
+    waitFor(1000);
+
+    // The view cube stands as the machine does (generic VMC: Z up, front at -Y): its columns are
+    // the machine's axes in the view. The camera in those axes must not change when the frame of
+    // the view does.
+    const auto inMachine = [&] {
+        const Mat3 machine = OcctViewProbe(*view).cubeAxesInView();
+        return std::pair{Vec3(machine.transpose() * OcctViewProbe(*view).viewDirection()),
+                         Vec3(machine.transpose() * OcctViewProbe(*view).viewUp())};
+    };
+    const auto upright = [&](const QString& how) {
+        const Mat3 machine = OcctViewProbe(*view).cubeAxesInView();
+        const Vec3 up = OcctViewProbe(*view).viewUp();
+        expect(up.dot(machine.col(2)) > 0.5, QStringLiteral("%1: up %2, the machine's +Z %3")
+                                                 .arg(how, vec(up), vec(machine.col(2))));
+    };
+    upright(QStringLiteral("simulation opens, machine fixed"));
+    expect((OcctViewProbe(*view).cubeAxesInView() - Mat3::Identity()).norm() < 1e-6,
+           QStringLiteral("machine fixed: the view is the machine's frame"));
+    if (!png.isEmpty()) {
+        expect(grabWithView(window, *view).save(png), QStringLiteral("saved %1").arg(png));
+    }
+    const auto [direction, up] = inMachine();
+    Mat3 machineInProject = Mat3::Identity();
+    const auto carried = [&](const QString& how) {
+        upright(how);
+        const auto [d, u] = inMachine();
+        expect((d - direction).norm() < 1e-3 && (u - up).norm() < 1e-3,
+               QStringLiteral("%1: looks along %2 on the machine, up %3 (was %4, up %5)")
+                   .arg(how, vec(d), vec(u), vec(direction), vec(up)));
+    };
+    SimulationPanelProbe(*sim).setMachineFixed(false);
+    waitFor(1000);
+    machineInProject = OcctViewProbe(*view).cubeAxesInView();
+    expect(machineInProject.col(2).z() < -0.5,
+           QStringLiteral("part still: the machine's +Z is the model's -Z"));
+    carried(QStringLiteral("machine fixed off"));
+    SimulationPanelProbe(*sim).setMachineFixed(true);
+    waitFor(1000);
+    carried(QStringLiteral("machine fixed on again"));
+    SimulationPanelProbe(*sim).setMachineShown(false);
+    waitFor(1000);
+    carried(QStringLiteral("machine hidden"));
+    SimulationPanelProbe(*sim).setMachineShown(true);
+    waitFor(1000);
+    carried(QStringLiteral("machine shown again"));
+
+    // Closed, the main view is the project's frame again, the camera carried back to it.
+    sim->closeSimulation();
+    waitFor(1000);
+    const Vec3 d = OcctViewProbe(*view).viewDirection();
+    const Vec3 u = OcctViewProbe(*view).viewUp();
+    expect((d - machineInProject * direction).norm() < 1e-3 &&
+               (u - machineInProject * up).norm() < 1e-3,
+           QStringLiteral("closed: looks along %1, up %2 (want %3, up %4)")
+               .arg(vec(d), vec(u), vec(machineInProject * direction), vec(machineInProject * up)));
+    std::printf("flipped WCS simulation test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 /// Selecting an operation orients the view to its tool axis (#129), on the rotary project with
 /// --select-setup: its operations become a facing ("Top") and the same facing turned over (Tilt
 /// 180°, "Under"). With "Orient the view to the selected toolpath" on, selecting Under looks from
@@ -5027,6 +5165,15 @@ int main(int argc, char** argv) {
                        "is its top (#118); save the window to <png>."),
         QStringLiteral("png"));
     parser.addOption(turnedOverSimTestOption);
+    const QCommandLineOption flippedWcsSimTestOption(
+        QStringLiteral("flipped-wcs-sim-test"),
+        QStringLiteral("With --smoke-test of sample_project and --select-setup: turn the setup's "
+                       "WCS Z to the model's -Z, simulate its facing and check the machine is "
+                       "upright as it opens, and that Machine fixed, showing the machine and "
+                       "closing the simulation carry the camera with the view's frame (#152); "
+                       "save the window as it opens to <png>."),
+        QStringLiteral("png"));
+    parser.addOption(flippedWcsSimTestOption);
     const QCommandLineOption toolpathOrientTestOption(
         QStringLiteral("toolpath-orient-test"),
         QStringLiteral("With --smoke-test of the rotary project and --select-setup: a facing and "
@@ -7918,6 +8065,11 @@ int main(int argc, char** argv) {
                     if (parser.isSet(turnedOverSimTestOption)) {
                         QApplication::exit(
                             turnedOverSimTest(window, parser.value(turnedOverSimTestOption)));
+                        return;
+                    }
+                    if (parser.isSet(flippedWcsSimTestOption)) {
+                        QApplication::exit(
+                            flippedWcsSimTest(window, parser.value(flippedWcsSimTestOption)));
                         return;
                     }
                     if (parser.isSet(toolOrderTestOption)) {

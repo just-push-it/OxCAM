@@ -1159,6 +1159,7 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
         return;
     }
     fitMachine_ = !sim_ || sim_->setupId != sim->setupId;
+    standMachine_ = fitMachine_;
     sim_ = std::move(sim);
     machineModel_ = {};
     machineParts_.reset();
@@ -1621,6 +1622,7 @@ std::optional<SimulationPanel::MachineAt> SimulationPanel::latheMachineAt(const 
     const Transform3 viewFromMachine =
         fixed ? Transform3::Identity() : Transform3(machineFromProject.inverse());
     MachineAt out;
+    out.fixed = fixed;
     out.viewFromProject = fixed ? machineFromProject : Transform3::Identity();
     out.viewFromMachine = viewFromMachine;
     if (!shown) {
@@ -1708,6 +1710,7 @@ std::optional<SimulationPanel::MachineAt> SimulationPanel::machineAt(const Posit
     const Transform3 viewFromMachine =
         fixed ? Transform3::Identity() : Transform3(machineFromProject.inverse());
     MachineAt out;
+    out.fixed = fixed;
     out.viewFromProject = fixed ? machineFromProject : Transform3::Identity();
     out.viewFromMachine = viewFromMachine;
     if (!shown) {
@@ -2439,6 +2442,7 @@ void SimulationPanel::startFrame(Position target) {
                     if (m->shown) {
                         scene.machine = m->scene;
                         scene.viewFromProject = m->viewFromProject;
+                        scene.machineFixed = m->fixed;
                         scene.modelMoves = m->modelMoves;
                         if (sim->machine && sim->machine->lathe) {
                             // Every tool is on the turret, the one cutting too.
@@ -2453,15 +2457,20 @@ void SimulationPanel::startFrame(Position target) {
                     const bool fit = fitMachine_ && scene.machine;
                     view_->setSimulation(scene);
                     if (fit) {
-                        // The machine came into the view: show all of it once. A lathe from
-                        // its door, the spindle on the left (DL-0077: as the machine stands).
-                        if (sim->machine && sim->machine->lathe) {
+                        // The machine came into the view: show all of it once. A new simulation
+                        // starts on the machine upright as it stands (DL-0077, #152): a lathe
+                        // from its door, the spindle on the left; a mill from its isometric
+                        // side. Shown again, it stays seen from where the camera was.
+                        if (standMachine_ && sim->machine && sim->machine->lathe) {
                             const Mat3 world =
                                 viewFromMachine.linear() * sim->machine->standing().worldAxes();
                             view_->lookFrom(world * Vec3(-0.3, -1.0, 0.45), world.col(2));
+                        } else if (standMachine_) {
+                            view_->snapView(view_->isometricView(), false);
                         }
                         view_->fitAll();
                         fitMachine_ = false;
+                        standMachine_ = false;
                     }
                 }
 

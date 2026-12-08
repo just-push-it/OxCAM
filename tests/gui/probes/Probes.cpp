@@ -1360,6 +1360,10 @@ void SimulationPanelProbe::setMachineFixed(bool fixed) {
     d_.requestFrame();
 }
 
+void SimulationPanelProbe::setMachineShown(bool shown) {
+    d_.showMachine_->setChecked(shown);
+}
+
 void SimulationPanelProbe::setStopOnCollision(bool on) {
     const QSignalBlocker block(d_.stopOnCollision_);
     d_.stopOnCollision_->setChecked(on);

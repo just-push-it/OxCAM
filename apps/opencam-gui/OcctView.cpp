@@ -298,6 +298,17 @@ void OcctView::setSimulation(const std::optional<SimulationScene>& scene) {
     ensureViewer();
     scene_->setSimulation(scene);
     simulating_ = scene.has_value();
+    // Outside the simulation and with the part still the view is the project's frame; with the
+    // machine fixed it is the machine's. Changing between them, the camera goes with the frame so
+    // the picture stays as it was (#152).
+    const bool fixed = scene && scene->machineFixed;
+    const Transform3 viewFromProject = fixed ? scene->viewFromProject : Transform3::Identity();
+    if (fixed != machineFixed_) {
+        AbortViewAnimation();
+        view_->Camera()->Transform(view::toTrsf(viewFromProject * simViewFromProject_.inverse()));
+        machineFixed_ = fixed;
+    }
+    simViewFromProject_ = viewFromProject;
     // Standard views as the simulated machine stands, whatever its rotary axes are at (#118).
     const std::optional<Mat3> machineAxes = scene ? scene->machineAxes : std::nullopt;
     if (machineAxes.has_value() != machineAxes_.has_value() ||
