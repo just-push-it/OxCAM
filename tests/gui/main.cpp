@@ -3846,6 +3846,29 @@ int dovetailBlankTest(ocam::gui::MainWindow& window, const QString& prefix) {
                   entry->blank->tenon.slotAcross[1] < 0.0 &&
                   entry->blank->tenon.slotOffsets[1] == 11.0,
               "moved along as shown, it still opens to the same side");
+        // The slot before it deleted: it is still itself, by what it was shown as.
+        tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        if (tiny) {
+            tiny->setText(tiny->text().section(QLatin1Char(','), 1).trimmed());
+            emit tiny->editingFinished();
+            settle();
+        }
+        entry = doc.project().findModel(blankId);
+        check(entry && entry->blank && entry->blank->tenon.slotOffsets.size() == 1 &&
+                  entry->blank->tenon.slotOffsets[0] == 11.0 &&
+                  entry->blank->tenon.slotAcrossAt(0) < 0.0,
+              "with the slot before it deleted, it keeps its place and its side");
+        // And a typed 0 across is 0: on the middle.
+        tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        if (tiny) {
+            tiny->setText(QStringLiteral("11:0"));
+            emit tiny->editingFinished();
+            settle();
+        }
+        entry = doc.project().findModel(blankId);
+        check(entry && entry->blank && entry->blank->tenon.slotOffsets.size() == 1 &&
+                  entry->blank->tenon.slotAcrossAt(0) == 0.0,
+              "a typed 0 across puts the slot on the middle");
         tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
         if (tiny) {
             tiny->setText(QStringLiteral("-25:12, 10"));
