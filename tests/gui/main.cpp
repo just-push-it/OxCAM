@@ -62,9 +62,13 @@
 //                                   editor of the first tool
 //   --screenshot-holder-import <png> <step>  save the holder import dialog for <step>, then exit
 //   --select-setup                  with --smoke-test: select the first setup before screenshots
+//   --select-model <n|blank>        with --smoke-test: select the project's n-th model (from 0)
+//                                   before screenshots; "blank" adds the first setup's prepared
+//                                   stock as a model (its Add as a Model button) and selects it
 //   --screenshot-properties <png>   with --smoke-test: save the Properties panel for what
-//                                   --select-setup or --select-operation chose (after --panel-tab,
-//                                   --set-flag and --set-choice), its dock floated at
+//                                   --select-setup, --select-model or --select-operation chose
+//                                   (after --panel-tab, --set-flag and --set-choice), its dock
+//                                   floated at
 //                                   --properties-size <w>x<h> (default 360x1100), then exit
 //   --screenshot-placement <png>    with --smoke-test: place the first setup on its machine
 //                                   (--place-work <x,y,z> clicks that WCS point of the work,
@@ -3885,6 +3889,13 @@ int main(int argc, char** argv) {
         QStringLiteral("select-setup"),
         QStringLiteral("With --smoke-test, select the first setup before taking screenshots."));
     parser.addOption(selectSetup);
+    const QCommandLineOption selectModel(
+        QStringLiteral("select-model"),
+        QStringLiteral("With --smoke-test, select the n-th model (from 0) before taking "
+                       "screenshots; 'blank' adds the first setup's prepared stock as a model "
+                       "and selects it."),
+        QStringLiteral("n|blank"));
+    parser.addOption(selectModel);
     const QCommandLineOption screenshotProperties(
         QStringLiteral("screenshot-properties"),
         QStringLiteral("With --smoke-test, save the Properties panel to <file>, its dock floated "
@@ -6157,6 +6168,33 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(selectOperation)) {
                     MainWindowProbe(window).selectOperation(parser.value(selectOperation).toInt());
+                }
+                if (parser.isSet(selectModel)) {
+                    MainWindowProbe probe(window);
+                    const QString which = parser.value(selectModel);
+                    if (which == QStringLiteral("blank")) {
+                        probe.selectFirstSetup();
+                        QApplication::processEvents();
+                        auto* add =
+                            window.findChild<QPushButton*>(QStringLiteral("setupStockAsModel"));
+                        if (!add) {
+                            std::fprintf(stderr, "the setup's stock is not a prepared one\n");
+                            QApplication::exit(2);
+                            return;
+                        }
+                        add->click();
+                        QApplication::processEvents();
+                    }
+                    const auto& models = probe.document()->project().models;
+                    const std::size_t n = which == QStringLiteral("blank")
+                                              ? models.size() - 1
+                                              : static_cast<std::size_t>(which.toUInt());
+                    if (n >= models.size()) {
+                        std::fprintf(stderr, "no model %s\n", qPrintable(which));
+                        QApplication::exit(2);
+                        return;
+                    }
+                    probe.selectModel(models[n].id);
                 }
                 if (parser.isSet(panelTab) && !showOperationTab(window, parser.value(panelTab))) {
                     std::fprintf(stderr, "no tab %s\n", qPrintable(parser.value(panelTab)));
