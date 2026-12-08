@@ -3162,6 +3162,9 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                     return sim::materialRegions(*st, z, std::numeric_limits<double>::infinity(),
                                                 minThickness);
                 };
+                fp.restTop = [st, minThickness](const Vec2& centre, double radius, double z) {
+                    return sim::materialTop(*st, centre, radius, z, minThickness);
+                };
                 fp.restOpening = 0.6 * st->resolution();
             }
             tp = strategies::flatFinish(part, hv.top.value_or(pb.max.z()),

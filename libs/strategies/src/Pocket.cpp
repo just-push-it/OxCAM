@@ -187,6 +187,12 @@ public:
         std::function<std::optional<std::pair<Vec2, Vec2>>(const Polyline& loop)> sideEntry;
         /// Clean-up loops (`uncut` false) enter by a plunge: the floor around them is cut.
         bool plungeCleanup = false;
+        /// Material that may stand above the level: the height an entry from above (helix, ramp
+        /// or plunge) with the tool centre at a point starts from, clear of it. Entries start
+        /// at the highest such height over their path (and at least the approach height), and
+        /// ramp down from there; low hops pass above it. Unset: entries start at the approach
+        /// height. Entries from the side, in air or into a slot already cut, do not use it.
+        std::function<double(const Vec2& centre)> entryHeight;
     };
     void setOptions(Options options) { opt_ = std::move(options); }
 
@@ -216,9 +222,10 @@ public:
             const bool outsideIn = step.outsideIn;
             const Node& node = tree.nodes[static_cast<std::size_t>(id)];
             const bool leaf = node.children.empty();
-            // Above an entry point: within the same connected area a low hop just above this
-            // level (with lowHops), otherwise over the retract height.
-            const auto approach = [&](const Vec2& xy) {
+            // Above an entry point, at `entryZ` (the approach height unless the entry starts above
+            // material): within the same connected area a low hop just above this level and the
+            // material on the way (with lowHops), otherwise over the retract height.
+            const auto approach = [&](const Vec2& xy, double entryZ) {
                 const Vec3 here = b_.position();
                 if (opt_.lowHops && here.z() <= approachZ + 1e-9) {
                     int top = id;
@@ -229,12 +236,16 @@ public:
                         geom2d::offset(Regions{tree.nodes[static_cast<std::size_t>(top)].region},
                                        4.0 * tol, {tol});
                     if (geom2d::segmentInside(hopArea, here.head<2>(), xy, tol)) {
-                        b_.retractTo(approachZ);
-                        b_.rapid(Vec3(xy.x(), xy.y(), approachZ));
+                        const double hopZ =
+                            std::max(entryZ, entryHeightOver(densify({here.head<2>(), xy}, false),
+                                                             approachZ));
+                        b_.retractTo(hopZ);
+                        b_.rapid(Vec3(xy.x(), xy.y(), hopZ));
+                        b_.rapid(Vec3(xy.x(), xy.y(), entryZ));
                         return;
                     }
                 }
-                b_.rapidAbove(xy, retract_, approachZ);
+                b_.rapidAbove(xy, retract_, entryZ);
             };
             {
                 const Polyline loop =
@@ -279,7 +290,7 @@ public:
                     if (const auto side = !plungeForbidden && opt_.sideEntry && rootOuter
                                               ? opt_.sideEntry(node.loops[loopIndex])
                                               : std::nullopt) {
-                        approach(side->first);
+                        approach(side->first, approachZ);
                         b_.feed(Vec3(side->first.x(), side->first.y(), z), FeedClass::Plunge,
                                 ctx_.feeds.plunge);
                         const Polyline fromSide =
@@ -301,7 +312,7 @@ public:
                             // by a plunge onto this loop (outside the stock) next to its start.
                             continue;
                         }
-                        approach(s);
+                        approach(s, approachZ);
                         b_.feed(Vec3(s.x(), s.y(), z), FeedClass::Plunge, ctx_.feeds.plunge);
                         b_.follow(fromAir, z, FeedClass::Cut, ctx_.feeds.cut);
                         lastNode = id;
@@ -318,7 +329,7 @@ public:
                         const Vec2 q =
                             geom2d::restartAtNearest(cutLoop, start).vertices().front().p;
                         if (geom2d::segmentInside(linkArea, q, start, tol)) {
-                            approach(q);
+                            approach(q, approachZ);
                             b_.feed(Vec3(q.x(), q.y(), z), FeedClass::Plunge, ctx_.feeds.plunge);
                             b_.feed(Vec3(start.x(), start.y(), z), FeedClass::Cut, ctx_.feeds.cut);
                             b_.follow(loop, z, FeedClass::Cut, ctx_.feeds.cut);
@@ -329,7 +340,7 @@ public:
                 }
 
                 if (!uncut && opt_.plungeCleanup) {
-                    approach(start);
+                    approach(start, entryHeightOver({start}, approachZ));
                     b_.feed(Vec3(start.x(), start.y(), z), FeedClass::Plunge, ctx_.feeds.plunge);
                     b_.follow(loop, z, FeedClass::Cut, ctx_.feeds.cut);
                     lastNode = id;
@@ -340,7 +351,10 @@ public:
                 const double rh = p_.helixRadius.value_or(kHelixRadiusShare * r_);
                 if (freshInside && p_.entry == EntryKind::Helix && rh > 0.05 * r_) {
                     if (const auto c = helixCentre(tree, id, rh)) {
-                        approach(*c + Vec2(rh, 0.0));
+                        approach(
+                            *c + Vec2(rh, 0.0),
+                            entryHeightOver(densify(Polyline::circle(*c, rh).discretize(tol), true),
+                                            approachZ));
                         b_.helix(*c, rh, z, 2.0 * kPi * rh * rampTan, !climb, ctx_.feeds.ramp);
                         const Polyline fromHelix = geom2d::restartAtNearest(
                             node.loops[loopIndex], b_.position().head<2>());
@@ -351,7 +365,10 @@ public:
                     }
                 }
                 if (!entered && p_.entry != EntryKind::Plunge && loop.length() >= 0.5 * d) {
-                    approach(start);
+                    // From above the material over the loop, around it as many times as the ramp
+                    // angle takes.
+                    approach(start,
+                             entryHeightOver(densify(loop.discretize(tol), true), approachZ));
                     b_.rampAlong(loop, z, p_.rampAngle, ctx_.feeds.ramp);
                     b_.follow(loop, z, FeedClass::Cut, ctx_.feeds.cut);
                     entered = true;
@@ -362,7 +379,7 @@ public:
                             "plunge entry used where a helix or ramp does not fit");
                         warnedPlunge_ = true;
                     }
-                    approach(start);
+                    approach(start, entryHeightOver({start}, approachZ));
                     b_.feed(Vec3(start.x(), start.y(), z), FeedClass::Plunge, ctx_.feeds.plunge);
                     b_.follow(loop, z, FeedClass::Cut, ctx_.feeds.cut);
                 }
@@ -372,6 +389,40 @@ public:
     }
 
 private:
+    /// The highest entry height over the tool positions `pts`, at least `floorZ`.
+    double entryHeightOver(const std::vector<Vec2>& pts, double floorZ) const {
+        double h = floorZ;
+        if (opt_.entryHeight) {
+            for (const Vec2& p : pts) {
+                h = std::max(h, opt_.entryHeight(p));
+            }
+        }
+        return h;
+    }
+
+    /// `pts` with points added so that none is more than a quarter of the tool radius from the
+    /// next (`closed`: the last back to the first too); unchanged without `entryHeight`.
+    std::vector<Vec2> densify(const std::vector<Vec2>& pts, bool closed) const {
+        if (!opt_.entryHeight || pts.size() < 2) {
+            return pts;
+        }
+        const double step = std::max(0.25 * r_, ctx_.chordTolerance);
+        std::vector<Vec2> out;
+        const std::size_t n = closed ? pts.size() : pts.size() - 1;
+        for (std::size_t k = 0; k < n; ++k) {
+            const Vec2& a = pts[k];
+            const Vec2& c = pts[(k + 1) % pts.size()];
+            const int steps = std::max(1, static_cast<int>(std::ceil((c - a).norm() / step)));
+            for (int t = 0; t < steps; ++t) {
+                out.push_back(a + (c - a) * (static_cast<double>(t) / steps));
+            }
+        }
+        if (!closed) {
+            out.push_back(pts.back());
+        }
+        return out;
+    }
+
     struct Step {
         int node = -1;
         std::size_t loop = 0;   ///< Index into the node's loops.
@@ -1533,15 +1584,30 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
             continue;
         }
         const double approachZ = z + ctx.heights.feedClearance;
+        // Material may stand above the flat: entries from above start over it, at the top of the
+        // in-process stock with rest machining, otherwise at the top height (nothing is known of
+        // what earlier operations removed), and ramp down the whole depth.
+        std::function<double(const Vec2&)> entryHeight;
+        if (fp.restMaterial && fp.restTop) {
+            entryHeight = [&, z](const Vec2& c) {
+                return fp.restTop(c, r, z) + ctx.heights.feedClearance;
+            };
+        } else if (topZ > z + zTolerance) {
+            entryHeight = [&](const Vec2&) {
+                return topZ + ctx.heights.feedClearance;
+            };
+        }
         const std::size_t levelFirstMove = tp.moves.size();
         const Vec3 levelStart = b.position();
-        // Long links lift; hops within a flat stay just above it.
+        // Long links lift; hops within a flat stay just above it (and the material over it).
         PocketCutter::Options options;
         options.maxLink = 2.0 * stepover + tol;
         options.lowHops = true;
+        options.entryHeight = entryHeight;
         PocketCutter cleanupCutter(tp, b, pp, ctx, centres, retract);
         options.plungeCleanup = true;
         cleanupCutter.setOptions(options);
+        const PocketCutter::Options cleanupBase = options;
         // Open flats start outside the stock: a plunge in air, then a feed in to the outer
         // loop that crosses no part of the part (none of the forbidden area).
         // Flats with air beside them start there and are cut from the outside in, each loop
@@ -1594,6 +1660,20 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
             }
             const LoopTree cleanup =
                 buildLoopTree(cleanupArea, std::min(stepover, 0.9 * flatR), climb, tol, ctx.cancel);
+            if (entryHeight) {
+                // The passes so far cleared everything above the flat within the tool's radius
+                // of them: a clean-up entry with the whole tool over that starts just above it.
+                const Regions cleared =
+                    geom2d::offset(geom2d::sweep(paths, r, clip), -(r + tol), clip);
+                PocketCutter::Options cleanupOptions = cleanupBase;
+                cleanupOptions.entryHeight = [&, cleared](const Vec2& c) {
+                    const bool clear =
+                        std::any_of(cleared.begin(), cleared.end(),
+                                    [&](const Region& f) { return f.contains(c, tol); });
+                    return clear ? -std::numeric_limits<double>::infinity() : entryHeight(c);
+                };
+                cleanupCutter.setOptions(std::move(cleanupOptions));
+            }
             cleanupCutter.cut(cleanup, z, approachZ, false);
         }
         b.retractTo(retract);

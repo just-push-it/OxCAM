@@ -1113,6 +1113,188 @@ TEST_CASE("flat area finishing closes bands without clean-up loops",
     }
 }
 
+namespace {
+
+/// The entries of a toolpath: a run of ramp moves, or a plunge, right after a rapid. From where
+/// it starts down to where it ends, along how much of a path, and its steepest move.
+struct Entry {
+    Vec3 start = Vec3::Zero();
+    Vec3 end = Vec3::Zero();
+    bool ramp = false;
+    double length = 0.0;   ///< Horizontal length of the path down.
+    double steepest = 0.0; ///< Largest drop over horizontal length of one move.
+};
+
+std::vector<Entry> entriesOf(const toolpath::Toolpath& tp) {
+    std::vector<Entry> entries;
+    Vec3 from = Vec3::Zero();
+    bool afterRapid = false;
+    bool inEntry = false;
+    for (const auto& m : tp.moves) {
+        const bool ramp = m.feedClass == FeedClass::Ramp;
+        if (afterRapid && (ramp || m.feedClass == FeedClass::Plunge)) {
+            entries.push_back({from, from, ramp, 0.0, 0.0});
+            inEntry = true;
+        }
+        // A ramp entry goes on over its ramp moves; a plunge is one move.
+        inEntry = inEntry && (ramp ? entries.back().ramp : afterRapid);
+        if (inEntry) {
+            double run = (m.end.head<2>() - from.head<2>()).norm();
+            if (m.isArc()) {
+                const Vec2 c = m.center.head<2>();
+                const double a0 = std::atan2(from.y() - c.y(), from.x() - c.x());
+                double a1 = std::atan2(m.end.y() - c.y(), m.end.x() - c.x());
+                if (m.kind == MoveKind::ArcCCW && a1 <= a0) {
+                    a1 += 2.0 * kPi;
+                } else if (m.kind == MoveKind::ArcCW && a1 >= a0) {
+                    a1 -= 2.0 * kPi;
+                }
+                run = (from.head<2>() - c).norm() * std::abs(a1 - a0);
+            }
+            Entry& e = entries.back();
+            e.end = m.end;
+            e.length += run;
+            if (run > 1e-9) {
+                e.steepest = std::max(e.steepest, (from.z() - m.end.z()) / run);
+            }
+        }
+        afterRapid = m.kind == MoveKind::Rapid;
+        from = m.end;
+    }
+    return entries;
+}
+
+/// A block (top at 10, 40 square) with a closed pocket (16 square, floor at 4): the pocket's
+/// floor is a flat below the top, entered from above.
+geom3d::Mesh pocketBlock() {
+    return heightMesh(
+        [](double x, double y) {
+            const double m = std::max(std::abs(x), std::abs(y));
+            return m <= 8.0 ? 4.0 : m <= 20.0 ? 10.0 : 0.0;
+        },
+        -26, 26, -26, 26, 260, -1);
+}
+
+} // namespace
+
+TEST_CASE("flat area finishing enters from above the material over the flat (#157)",
+          "[strategies][surface][flat]") {
+    const auto part = pocketBlock();
+    Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    const double fc = h.heights.feedClearance;
+    FlatFinishParams p;
+    p.entry = EntryKind::Ramp;
+    const double tanRamp = std::tan(p.rampAngle);
+    // The pocket floor's entries from above: the ramps that end at its height. (Clean-up loops
+    // over ground the passes cleared enter by a plunge from just above it.)
+    const auto floorEntries = [](const toolpath::Toolpath& tp) {
+        std::vector<Entry> out;
+        for (const Entry& e : entriesOf(tp)) {
+            if (e.ramp && std::abs(e.end.z() - 4.0) < 1e-6) {
+                out.push_back(e);
+            }
+        }
+        return out;
+    };
+
+    SECTION("without rest machining: from the top height, down at the ramp angle") {
+        // The stock's top at 12: nothing is known of what was removed above the flats.
+        const auto tp = flatFinish(part, 12.0, 3.0, p, h.context());
+        CAPTURE(tp.warnings);
+        REQUIRE_FALSE(floorEntries(tp).empty());
+        for (const Entry& e : entriesOf(tp)) {
+            if (e.ramp) { // the top's too
+                INFO("entry from " << e.start.transpose() << " to " << e.end.transpose());
+                CHECK(e.start.z() == Approx(12.0 + fc));
+            }
+        }
+        for (const Entry& e : floorEntries(tp)) {
+            INFO("entry from " << e.start.transpose());
+            // Around the loop as many times as it takes, never steeper than the ramp angle.
+            CHECK(e.steepest <= tanRamp * (1.0 + 1e-6));
+            CHECK(e.length >= (e.start.z() - 4.0) / tanRamp * (1.0 - 1e-6));
+        }
+    }
+
+    SECTION("with rest machining: from the in-process stock's top over the entry") {
+        // A facing down to 11 ran before: the stock stands at 11 over the whole block.
+        p.restMaterial = [](double z) {
+            return z < 11.0 - 0.01 ? geom2d::Regions{rect(-21, -21, 21, 21)} : geom2d::Regions{};
+        };
+        p.restTop = [](const Vec2& c, double radius, double z) {
+            const bool over = std::abs(c.x()) <= 21.0 + radius && std::abs(c.y()) <= 21.0 + radius;
+            return over && z < 11.0 - 0.01 ? 11.0 : -std::numeric_limits<double>::infinity();
+        };
+        const auto tp = flatFinish(part, 14.0, 3.0, p, h.context());
+        CAPTURE(tp.warnings);
+        const auto entries = floorEntries(tp);
+        REQUIRE_FALSE(entries.empty());
+        for (const Entry& e : entries) {
+            INFO("entry from " << e.start.transpose());
+            CHECK(e.start.z() == Approx(11.0 + fc)); // not the top height, nor the flat
+            CHECK(e.steepest <= tanRamp * (1.0 + 1e-6));
+        }
+    }
+
+    SECTION("with rest machining where the stock above the flat is gone: just above it") {
+        // Roughing left only the pocket's corners standing, 2 square.
+        const auto corners = [] {
+            geom2d::Regions out;
+            for (const double sx : {-1.0, 1.0}) {
+                for (const double sy : {-1.0, 1.0}) {
+                    out.push_back(rect(std::min(6.0 * sx, 8.0 * sx), std::min(6.0 * sy, 8.0 * sy),
+                                       std::max(6.0 * sx, 8.0 * sx), std::max(6.0 * sy, 8.0 * sy)));
+                }
+            }
+            return out;
+        };
+        p.restMaterial = [&](double z) {
+            return z < 10.0 - 0.01 ? corners() : geom2d::Regions{};
+        };
+        p.restTop = [](const Vec2& c, double radius, double z) {
+            const Vec2 out(std::max(std::abs(c.x()) - 8.0, 6.0 - std::abs(c.x())),
+                           std::max(std::abs(c.y()) - 8.0, 6.0 - std::abs(c.y())));
+            const bool near = Vec2(std::max(out.x(), 0.0), std::max(out.y(), 0.0)).norm() <= radius;
+            return near && z < 10.0 - 0.01 ? 10.0 : -std::numeric_limits<double>::infinity();
+        };
+        const auto tp = flatFinish(part, 14.0, 3.0, p, h.context());
+        CAPTURE(tp.warnings);
+        const auto entries = entriesOf(tp);
+        REQUIRE_FALSE(entries.empty());
+        for (const Entry& e : entries) {
+            // In the air beside the corners' stock, from just above the flat as before.
+            INFO("entry from " << e.start.transpose());
+            CHECK(e.start.z() == Approx(4.0 + fc));
+        }
+    }
+}
+
+TEST_CASE("flat area finishing still enters open flats from the air beside them (#157)",
+          "[strategies][surface][flat]") {
+    // The boss on a step on a base, the stock's top above all three flats.
+    const auto part = heightMesh(
+        [](double x, double y) {
+            const double m = std::max(std::abs(x), std::abs(y));
+            return m <= 6.0 ? 10.0 : m <= 11.0 ? 4.0 : 0.0;
+        },
+        -16, 16, -16, 16, 160, -1);
+    Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    FlatFinishParams p;
+    p.stockOutline = {rect(-17, -17, 17, 17)};
+    const auto tp = flatFinish(part, 14.0, 0.0, p, h.context());
+    CAPTURE(tp.warnings);
+    const auto entries = entriesOf(tp);
+    std::set<double> levels;
+    for (const Entry& e : entries) {
+        // A plunge from just above the flat, in the air beside it.
+        INFO("entry from " << e.start.transpose() << " to " << e.end.transpose());
+        CHECK_FALSE(e.ramp);
+        CHECK(e.start.z() == Approx(e.end.z() + h.heights.feedClearance));
+        levels.insert(std::round(e.end.z() * 1000.0) / 1000.0);
+    }
+    CHECK(levels == std::set<double>{0.0, 4.0, 10.0});
+}
+
 TEST_CASE("plunge roughing covers the area with overlapping plunges", "[strategies][plunge]") {
     Harness h(tooling::makeFlatEndMill(1, 10.0, 30.0, 70.0));
     const geom2d::Regions area{{geom2d::Polyline::rectangle({0, 0}, {60, 40}), {}}};
