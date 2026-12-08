@@ -176,8 +176,11 @@ std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, con
 // ends by their Extend start and Extend end (#117); 41: open contours in line whose extensions
 // reach across the gap between them are cut as one, with one lead-in and one lead-out (#151); 42:
 // flat area finishing enters from above over the top height, or over the in-process stock with
-// rest machining, and ramps down the whole depth (was just above the flat) (#157)
-inline constexpr int kToolpathRevision = 42;
+// rest machining, and ramps down the whole depth (was just above the flat) (#157); 43: pockets
+// and flat area finishing enter uncut material only by the chosen entry: an area a ramp or helix
+// does not fit is left (was a plunge), a helix no longer falls back to a ramp, and an area with
+// an island takes the helix too (#169)
+inline constexpr int kToolpathRevision = 43;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

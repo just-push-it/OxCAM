@@ -6,15 +6,18 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/geom2d/PathOps.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 using namespace ocam;
 using namespace ocam::strategies;
 using namespace ocam::strategies::testing;
+using Catch::Approx;
 using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinRel;
 using toolpath::FeedClass;
@@ -249,6 +252,74 @@ TEST_CASE("pocket entries: helix, ramp and plunge", "[strategies][pocket]") {
             }
             pos = m.end;
         }
+    }
+}
+
+TEST_CASE("pocket: only the chosen entry goes into material (#169)", "[strategies][pocket]") {
+    Harness h(tooling::makeFlatEndMill(1, 6, 15, 50));
+    const auto count = [](const toolpath::Toolpath& tp, FeedClass c) {
+        return std::count_if(tp.moves.begin(), tp.moves.end(),
+                             [&](const auto& m) { return m.feedClass == c; });
+    };
+    const auto deepest = [](const toolpath::Toolpath& tp) {
+        double z = std::numeric_limits<double>::infinity();
+        for (const Vec3& q : feedPoints(tp)) {
+            z = std::min(z, q.z());
+        }
+        return z;
+    };
+    // 6.4 square: the tool centres have a 0.4 square, its loop 1.6 long (a ramp needs half the
+    // diameter, a helix of 2.4 radius room for its circle).
+    const geom2d::Regions small{rect(0, 0, 6.4, 6.4)};
+    PocketParams p;
+    p.stepDown = 3.0;
+
+    SECTION("a ramp too short for the area: left uncut, no plunge, no warning") {
+        p.entry = EntryKind::Ramp;
+        const auto tp = pocket(small, 0.0, -3.0, p, h.context());
+        CAPTURE(tp.warnings);
+        CHECK(tp.warnings.empty());
+        CHECK(count(tp, FeedClass::Plunge) == 0);
+        CHECK(count(tp, FeedClass::Ramp) == 0);
+        CHECK(deepest(tp) >= -1e-9);
+    }
+    SECTION("a helix with no room: left uncut, no ramp and no plunge") {
+        p.entry = EntryKind::Helix;
+        for (const geom2d::Regions& area :
+             {small,
+              // A 40 x 8 slot: the tool centres have a strip 2 wide, too narrow for the helix,
+              // and 68 long, where a ramp would fit.
+              geom2d::Regions{rect(0, 0, 40, 8)}}) {
+            const auto tp = pocket(area, 0.0, -3.0, p, h.context());
+            CAPTURE(tp.warnings);
+            CHECK(tp.warnings.empty());
+            CHECK(count(tp, FeedClass::Plunge) == 0);
+            CHECK(count(tp, FeedClass::Ramp) == 0);
+            CHECK(deepest(tp) >= -1e-9);
+        }
+    }
+    SECTION("Entry: Plunge still plunges") {
+        p.entry = EntryKind::Plunge;
+        const auto tp = pocket(small, 0.0, -3.0, p, h.context());
+        CAPTURE(tp.warnings);
+        CHECK(tp.warnings.empty());
+        CHECK(count(tp, FeedClass::Plunge) >= 1);
+        CHECK(deepest(tp) == Approx(-3.0));
+    }
+    SECTION("a ramp too short for an inner area: the loops around it are cut") {
+        // 12.4 square: the centres have a 6.4 square, its innermost loop (0.4 square after one
+        // 3 mm stepover) too short to ramp; the outer loop ramps, and the clean-up over the cut
+        // floor takes what it leaves in the middle.
+        p.entry = EntryKind::Ramp;
+        p.stepoverRatio = 0.5;
+        const geom2d::Regions area{rect(0, 0, 12.4, 12.4)};
+        const auto tp = pocket(area, 0.0, -3.0, p, h.context());
+        CAPTURE(tp.warnings);
+        CHECK(tp.warnings.empty());
+        CHECK(count(tp, FeedClass::Ramp) > 0);
+        const geom2d::ClipOptions clip{0.002};
+        CHECK(uncoveredArea(geom2d::offset(geom2d::offset(area, -3.0, clip), 3.0, clip),
+                            cutPathsAt(tp, -3.0), 3.0) < 1e-3);
     }
 }
 

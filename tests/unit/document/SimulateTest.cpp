@@ -271,8 +271,9 @@ TEST_CASE("rest pocketing clears what a larger tool left", "[document][simulate]
         };
         const ShapeRef floor = faceAtHeight(doc, modelId, kHeight - kPocketDepth);
         add("Face", "facing", face, {}, Json::object());
-        add("Rough", "pocket2d", big, {floor}, Json{{"multiple_step_downs", true}},
-            testing::stepDown(5.0));
+        // A ramp: the strip of the big tool's centres in the pocket has no room for a helix.
+        add("Rough", "pocket2d", big, {floor},
+            Json{{"multiple_step_downs", true}, {"entry", "ramp"}}, testing::stepDown(5.0));
         restId = add(
             "Rest", "pocket2d", small, {floor},
             Json{{"rest_machining", true}, {"rest_resolution", 0.2}, {"multiple_step_downs", true}},
@@ -353,8 +354,9 @@ TEST_CASE("rest flat finishing cuts only what a larger tool left on the floor",
         };
         const ShapeRef floor = faceAtHeight(doc, modelId, kHeight - kPocketDepth);
         add("Face", "facing", face, {}, Json::object());
-        add("Rough", "pocket2d", big, {floor}, Json{{"multiple_step_downs", true}},
-            testing::stepDown(5.0));
+        // A ramp: the strip of the big tool's centres in the pocket has no room for a helix.
+        add("Rough", "pocket2d", big, {floor},
+            Json{{"multiple_step_downs", true}, {"entry", "ramp"}}, testing::stepDown(5.0));
         add("Flats", "flat3d", big, {}, Json::object());
         restId = add("Rest flats", "flat3d", small, {},
                      Json{{"rest_machining", true}, {"rest_resolution", 0.2}});
