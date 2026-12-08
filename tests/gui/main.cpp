@@ -3941,8 +3941,11 @@ int showStockTest(ocam::gui::MainWindow& window, const QString& step) {
     expect(OcctViewProbe(*view).drawsModel(stockId), "on: the stock model is drawn");
     view->snapView(V3d_Zpos, false);
     waitFor(200);
+    // Beside the view's centre: the dome's apex there is a degenerate edge. Over the dome, and
+    // under the floor of the stock model's pocket.
+    const QPoint at = view->rect().center() + QPoint(15, 10);
     const auto pickedModel = [&]() -> std::optional<Uuid> {
-        const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+        const QString picked = OcctViewProbe(*view).pickAt(at);
         std::printf("picked: %s\n", picked.toUtf8().constData());
         const auto shapes = view->selectedShapes();
         return shapes.empty() ? std::nullopt : std::optional<Uuid>(shapes.front().model);
@@ -3964,15 +3967,16 @@ int showStockTest(ocam::gui::MainWindow& window, const QString& step) {
     waitFor(500);
     expect(PropertyPanelProbe(*panel).pendingPick() == QStringLiteral("height4"),
            "off: a height pick waits");
-    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    const QString picked = OcctViewProbe(*view).pickAt(at);
     std::printf("picked: %s\n", picked.toUtf8().constData());
     emit view->selectionChanged(picked); // as a click in the view does
     waitFor(1000);
     const doc::HeightSetting set =
         doc::effectiveHeights(d.project().setups.front().operations.front()).bottom;
-    expect(set.from == HeightRef::Picked && set.shape && set.shape->modelId == partId &&
-               set.shape->type == ocam::cad::SubShapeType::Face,
-           "off: the height pick lands on the part's face");
+    expect(set.from == HeightRef::Picked && set.shape && set.shape->modelId == partId,
+           "off: the height pick lands on the part");
+    expect(set.shape && set.shape->type == ocam::cad::SubShapeType::Face,
+           "off: on the part's face");
     view->selectShapes({});
     waitFor(200);
 
