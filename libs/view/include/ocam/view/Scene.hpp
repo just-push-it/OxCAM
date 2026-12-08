@@ -184,6 +184,11 @@ public:
     bool setModels(const std::vector<SceneModel>& models);
     /// Translucent stock overlay, or none.
     void setStock(const std::optional<document::StockShape>& stock);
+    /// Whether the stock shows (View > Show Stock): off, the stock overlay and the stock models
+    /// are not drawn, so they take no picks. The simulated stock is not affected.
+    void setStockShown(bool on);
+    /// Whether the stock overlay (a box, cylinder or hex stock) is drawn now.
+    bool stockOverlayShown() const;
     /// Work coordinate system triad, or none.
     void setWcs(const std::optional<document::Frame>& wcs);
     /// An operation's own tool axis (#118): an arrow from `frame`'s origin along its Z, with
@@ -286,7 +291,8 @@ private:
     bool simActive_ = false;
     bool modelsHidden_ = false;
     bool fixturesHidden_ = false;
-    bool stockModelsHidden_ = false; ///< Stock models are hidden (while simulating).
+    bool stockModelsHidden_ = false; ///< Stock models are hidden (simulating, or stock off).
+    bool stockShown_ = true;         ///< View > Show Stock.
     bool toolpathsHidden_ = false;
     std::vector<std::shared_ptr<const sim::DisplayMesh>> simMeshes_;
     Transform3 simXf_ = Transform3::Identity();

@@ -53,6 +53,9 @@ public:
 
     /// Translucent stock overlay, or none.
     void setStock(const std::optional<document::StockShape>& stock);
+    /// Whether the stock shows (View > Show Stock): off, neither the stock overlay nor a stock
+    /// model is drawn or picked. The simulated stock is not affected.
+    void setStockShown(bool on);
 
     /// Work coordinate system triad, or none.
     void setWcs(const std::optional<document::Frame>& wcs);
@@ -212,6 +215,7 @@ private:
     ViewColors colors_;
     /// The scene's settings given before the viewer is made.
     double stockTransparency_ = 0.0;
+    bool stockShown_ = true;
     bool vertexPicking_ = false;
     /// The background in colors_.
     void applyViewColors();

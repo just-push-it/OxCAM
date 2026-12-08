@@ -366,6 +366,18 @@ bool OcctViewProbe::showsAsStock(const Uuid& id) const {
     return it != v_.scene_->models().end() && it->second.stock;
 }
 
+bool OcctViewProbe::drawsModel(const Uuid& id) const {
+    if (!v_.scene_) {
+        return false;
+    }
+    const auto it = v_.scene_->models().find(id);
+    return it != v_.scene_->models().end() && v_.context_->IsDisplayed(it->second.ais);
+}
+
+bool OcctViewProbe::drawsStockOverlay() const {
+    return v_.scene_ && v_.scene_->stockOverlayShown();
+}
+
 // -- MainWindow -------------------------------------------------------------------------------
 
 OcctView* MainWindowProbe::view() const {

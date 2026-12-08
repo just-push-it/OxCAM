@@ -192,6 +192,10 @@
 //                                   a height pick hides the stock while it waits; Esc, a pick or
 //                                   another operation shows it again; an error alone does not
 //                                   hide it (#150)
+//   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
+//                                   hides its box stock, and a stock model imported from <step>
+//                                   above the part, so a height pick lands on the part; on shows
+//                                   and picks it again; the setting is remembered (#163)
 //   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
 //                                   the turret window's station comes round past the last
 //                                   station and below 1; a number out of range is refused (#47)
@@ -3863,6 +3867,126 @@ int pickHidesStockTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// View > Show Stock (#163), on the dome project (a box stock): off hides the box; a model
+/// imported from `step` and placed above the part as the setup's stock is hidden too, so a height
+/// pick from the top lands on the part's face, not on the stock; on shows the stock, and picks
+/// hit it, again. The toggle changes nothing in the project, and the setting is remembered. The
+/// exit code of the test: 0 when all hold, 6 otherwise.
+int showStockTest(ocam::gui::MainWindow& window, const QString& step) {
+    namespace doc = ocam::document;
+    using doc::HeightRef;
+    using ocam::Uuid;
+    using ocam::Vec3;
+    MainWindowProbe probe(window);
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const ocam::gui::Command* command = window.commands().find(QStringLiteral("view.showStock"));
+    QAction* show = command ? command->action : nullptr;
+    const doc::Document& d = *probe.document();
+    if (!panel || !show || d.project().setups.empty() || !d.project().setups.front().modelId ||
+        d.project().setups.front().stock.kind != doc::StockKind::Box) {
+        std::fprintf(stderr, "needs the view.showStock command and the dome project\n");
+        return 2;
+    }
+    const Uuid partId = *d.project().setups.front().modelId;
+    const auto remembered = [] {
+        return QSettings().value(QStringLiteral("showStock"));
+    };
+    expect(show->isCheckable() && show->isChecked(), "Show Stock is on by default");
+    expect(!show->shortcut().isEmpty(), "Show Stock has a shortcut");
+
+    // The box stock.
+    probe.selectOperation(0);
+    waitFor(500);
+    expect(OcctViewProbe(*view).drawsStockOverlay(), "on: the box stock is drawn");
+    const doc::Project before = d.project();
+    show->setChecked(false);
+    waitFor(200);
+    expect(!OcctViewProbe(*view).drawsStockOverlay(), "off: the box stock is hidden");
+    expect(d.project() == before, "off: the project is unchanged");
+    expect(remembered() == QVariant(false), "off: remembered in the settings");
+    probe.selectFirstSetup(); // the view built again: still hidden
+    waitFor(300);
+    expect(!OcctViewProbe(*view).drawsStockOverlay(), "off: still hidden after a refresh");
+    show->setChecked(true);
+    waitFor(200);
+    expect(OcctViewProbe(*view).drawsStockOverlay(), "on again: the box stock is drawn");
+    expect(remembered() == QVariant(true), "on again: remembered in the settings");
+
+    // A stock model above the part: a pick from the top hits it while it shows.
+    if (!probe.importInBackground(step)) {
+        std::fprintf(stderr, "the import of %s failed\n", step.toUtf8().constData());
+        return 2;
+    }
+    const Uuid stockId = d.project().models.back().id;
+    probe.modify("Stock from a model", [&](doc::Project& p) {
+        for (doc::ModelEntry& m : p.models) {
+            if (m.id == stockId) {
+                m.placement.origin = Vec3(-10.0, 10.0, 35.0); // over the dome's top
+            }
+        }
+        doc::Setup& s = p.setups.front();
+        s.stock.kind = doc::StockKind::Model;
+        s.stock.model = stockId;
+    });
+    probe.selectOperation(0);
+    waitFor(500);
+    expect(OcctViewProbe(*view).showsAsStock(stockId), "the model is the setup's stock");
+    expect(OcctViewProbe(*view).drawsModel(stockId), "on: the stock model is drawn");
+    view->snapView(V3d_Zpos, false);
+    waitFor(200);
+    const auto pickedModel = [&]() -> std::optional<Uuid> {
+        const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+        std::printf("picked: %s\n", picked.toUtf8().constData());
+        const auto shapes = view->selectedShapes();
+        return shapes.empty() ? std::nullopt : std::optional<Uuid>(shapes.front().model);
+    };
+    expect(pickedModel() == stockId, "on: a pick from the top hits the stock model");
+    view->selectShapes({});
+    waitFor(200);
+
+    // Off: hidden, and a height pick lands on the part.
+    show->setChecked(false);
+    waitFor(200);
+    expect(!OcctViewProbe(*view).drawsModel(stockId), "off: the stock model is hidden");
+    expect(OcctViewProbe(*view).drawsModel(partId), "off: the part is drawn");
+    QComboBox* bottom = PropertyPanelProbe(*panel).heightFrom(QStringLiteral("bottom"));
+    expect(bottom != nullptr, "the 3D roughing has a Bottom row");
+    if (bottom) {
+        bottom->setCurrentIndex(bottom->findData(static_cast<int>(HeightRef::Picked)));
+    }
+    waitFor(500);
+    expect(PropertyPanelProbe(*panel).pendingPick() == QStringLiteral("height4"),
+           "off: a height pick waits");
+    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    std::printf("picked: %s\n", picked.toUtf8().constData());
+    emit view->selectionChanged(picked); // as a click in the view does
+    waitFor(1000);
+    const doc::HeightSetting set =
+        doc::effectiveHeights(d.project().setups.front().operations.front()).bottom;
+    expect(set.from == HeightRef::Picked && set.shape && set.shape->modelId == partId &&
+               set.shape->type == ocam::cad::SubShapeType::Face,
+           "off: the height pick lands on the part's face");
+    view->selectShapes({});
+    waitFor(200);
+
+    // On again: the stock model shows and takes picks.
+    show->setChecked(true);
+    waitFor(200);
+    expect(OcctViewProbe(*view).drawsModel(stockId), "on again: the stock model is drawn");
+    expect(pickedModel() == stockId, "on again: a pick from the top hits the stock model");
+    view->selectShapes({});
+    std::printf("show stock test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
     using namespace ocam;
     MainWindowProbe probe(window);
@@ -5145,6 +5269,13 @@ int main(int argc, char** argv) {
                        "height pick hides it while it waits; Esc, a pick or another operation "
                        "shows it again; an error alone does not hide it (#150)."));
     parser.addOption(pickHidesStockTestOption);
+    const QCommandLineOption showStockTestOption(
+        QStringLiteral("show-stock-test"),
+        QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
+                       "box stock and a stock model imported from <step> above the part, so a "
+                       "height pick lands on the part; on shows it again; remembered (#163)."),
+        QStringLiteral("step"));
+    parser.addOption(showStockTestOption);
     const QCommandLineOption toolOrderTestOption(
         QStringLiteral("tool-order-test"),
         QStringLiteral("With --smoke-test of the sample project and --select-setup: add T2 before "
@@ -7490,6 +7621,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(pickHidesStockTestOption)) {
                     QApplication::exit(pickHidesStockTest(window));
+                    return;
+                }
+                if (parser.isSet(showStockTestOption)) {
+                    QApplication::exit(showStockTest(window, parser.value(showStockTestOption)));
                     return;
                 }
                 if (parser.isSet(toolpathDataLong)) {

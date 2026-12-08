@@ -214,6 +214,7 @@ void OcctView::ensureViewer() {
     context_ = scene_->context();
     scene_->setColors(colors_.sceneColors());
     scene_->setStockTransparency(stockTransparency_);
+    scene_->setStockShown(stockShown_);
     scene_->setVertexPicking(vertexPicking_);
 
     window_ = new Aspect_NeutralWindow();
@@ -267,6 +268,15 @@ void OcctView::setModels(const std::vector<ViewModel>& models) {
 void OcctView::setStock(const std::optional<document::StockShape>& stock) {
     ensureViewer();
     scene_->setStock(stock);
+    requestRedraw();
+}
+
+void OcctView::setStockShown(bool on) {
+    stockShown_ = on;
+    if (!scene_) {
+        return;
+    }
+    scene_->setStockShown(on);
     requestRedraw();
 }
 
