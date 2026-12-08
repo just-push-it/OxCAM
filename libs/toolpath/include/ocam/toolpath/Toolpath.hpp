@@ -230,9 +230,11 @@ struct SpindleTransfer {
 };
 
 /// A place where the tool, its shank or its holder reaches the fixtures or the workholding
-/// (DL-0106): within the setup's fixture clearance, or touching or cutting into them. Multi-axis
-/// and wrapped toolpaths cannot go around them, so they keep these instead of being refused: the
-/// operation shows them, the simulation goes to them, and posting refuses a contact.
+/// (DL-0106): within the setup's fixture clearance, or touching or cutting into them; or where
+/// the shank or holder reaches the part (`part`, DL-0114): within the operation's holder
+/// clearance of it. Multi-axis and wrapped toolpaths cannot go around them, so they keep these
+/// instead of being refused: the operation shows them, the simulation goes to them, and posting
+/// refuses a contact.
 struct FixtureHit {
     std::size_t firstMove = 0; ///< Index into Toolpath::moves.
     std::size_t lastMove = 0;
@@ -240,7 +242,10 @@ struct FixtureHit {
     std::string body;       ///< The fixture or workholding part, by the name the user gave it.
     double distance = 0.0;  ///< Closest the part comes [mm]; 0 when it touches or cuts in.
     double clearance = 0.0; ///< The setup's fixture clearance it was checked with [mm].
-    bool contact = false;   ///< Touches or cuts into it (else only within the clearance).
+    /// The body is the part model (`body` its name), checked against the shank and holder at the
+    /// operation's holder clearance (`clearance`), not a fixture.
+    bool part = false;
+    bool contact = false;         ///< Touches or cuts into it (else only within the clearance).
     Vec3 position = Vec3::Zero(); ///< A point of it on the body (the toolpath's frame).
     Vec3 tip = Vec3::Zero();      ///< The tool tip at the end of firstMove (the toolpath's frame).
     /// Where it is as the machine turns: the rotary axis ("A" about the WCS X axis on a 4th
@@ -268,7 +273,8 @@ struct Toolpath {
     std::vector<DrillCycle> cycles;
     std::vector<ProbeCycle> probes; ///< Probing cycles (MoveKind::Probe moves index them).
     std::vector<std::string> warnings;
-    /// Where it reaches the fixtures or workholding (multi-axis and wrapped toolpaths, DL-0106).
+    /// Where it reaches the fixtures or workholding, or the shank or holder the part (multi-axis
+    /// and wrapped toolpaths, DL-0106, DL-0114).
     std::vector<FixtureHit> fixtureHits;
 
     // Turning (phase 8). Coordinates are then (x = radius, y = 0, z = axial position) in the
@@ -292,7 +298,8 @@ struct Toolpath {
     bool isTurning() const noexcept { return tipQuadrant != 0; }
     /// A spindle probe's toolpath: it has probing cycles.
     bool isProbing() const noexcept { return !probes.empty(); }
-    /// A fixture hit touches or cuts into the fixtures or workholding: it is not posted.
+    /// A fixture hit touches or cuts into the fixtures, workholding or (the holder or shank) the
+    /// part: it is not posted.
     bool hasFixtureContact() const noexcept {
         return std::any_of(fixtureHits.begin(), fixtureHits.end(),
                            [](const FixtureHit& h) { return h.contact; });

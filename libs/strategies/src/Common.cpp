@@ -292,6 +292,30 @@ std::vector<ParamDef> restParams(std::string what) {
              "rest_machining", {"on"})};
 }
 
+/// Collision detection (DL-0114), shown with the heights: the fixtures and workholding, and the
+/// shank and holder against the part.
+std::vector<ParamDef> collisionParams() {
+    const std::string key(kCollisionKey);
+    return {
+        on(ParamPlace::Heights,
+           choice(key, "Collisions",
+                  {{"disabled", "Disabled"}, {"avoid", "Avoid / trim"}, {"fail", "Fail"}}, "avoid",
+                  "Collision detection: what is done where the tool, its shank or its holder "
+                  "would come within the setup's fixture clearance of the fixtures or "
+                  "workholding, or the shank or holder within the holder gap of the part. Avoid "
+                  "/ trim: 3-axis toolpaths leave those stretches out and lift over, with a "
+                  "warning; multi-axis and wrapped toolpaths keep the places, shown on the "
+                  "operation, and a contact is not posted. Fail: any such place refuses the "
+                  "toolpath, naming it. Disabled: nothing is checked. The stock left by earlier "
+                  "operations is not checked against the holder: the simulation checks it")),
+        on(ParamPlace::Heights,
+           when(length(std::string(kHolderClearanceKey), "Holder gap", 1.0, 0.0, 50.0,
+                       "The closest the tool's shank (where it is wider than the cutting part) "
+                       "and its holder may come to the part. The cutting part is meant to touch "
+                       "it and is not checked"),
+                key, {"avoid", "fail"}))};
+}
+
 std::vector<StrategyInfo> buildStrategies() {
     std::vector<StrategyInfo> all;
     all.push_back(
@@ -1298,6 +1322,15 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
             d.onlyWhen = {"cycle", {"auto", "dwell"}, -1e300};
         }
     }
+    // Collision detection on every milling operation (DL-0114); turning keeps clear of the chuck
+    // as it always has.
+    for (StrategyInfo& s : all) {
+        if (s.id.starts_with("turn_") || s.id == "bar_pull" || s.id == "spindle_transfer") {
+            continue;
+        }
+        auto collision = collisionParams();
+        s.params.insert(s.params.end(), collision.begin(), collision.end());
+    }
     // What each strategy is for (tooltips where operations are added and chosen).
     const std::pair<const char*, const char*> descriptions[] = {
         {"facing", "Flattens the top of the stock with parallel passes across the whole face, "
@@ -1457,6 +1490,17 @@ const StrategyInfo* findStrategy(std::string_view id) {
         }
     }
     return nullptr;
+}
+
+CollisionMode collisionMode(std::string_view strategy, const Json& parameters) {
+    const StrategyInfo* info = findStrategy(strategy);
+    if (!info || !info->find(kCollisionKey)) {
+        return CollisionMode::Avoid;
+    }
+    const std::string mode = ParamReader(*info, parameters).choice(kCollisionKey);
+    return mode == "disabled" ? CollisionMode::Disabled
+           : mode == "fail"   ? CollisionMode::Fail
+                              : CollisionMode::Avoid;
 }
 
 ParamReader::ParamReader(const StrategyInfo& info, const Json& values)

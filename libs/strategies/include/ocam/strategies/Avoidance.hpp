@@ -12,10 +12,22 @@
 
 #include <ocam/geom3d/Mesh.hpp>
 
+#include <limits>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace ocam::strategies {
+
+/// What of the tool assembly an ObstacleField keeps clear of its obstacles.
+enum class ToolReach {
+    /// The cutting part, the shank and the holder: fixtures and workholding (DL-0034).
+    Whole,
+    /// Only what is above the cutting part: the shank where it is wider than the cutting part,
+    /// and the holder. The part model (DL-0114): the cutting part is meant to touch it, and a
+    /// shank no wider than it follows where it cut.
+    AboveCutter,
+};
 
 /// The lowest tool tip height at an XY position that keeps a rotating tool and its holder a
 /// clearance away from an obstacle mesh (tool axis +Z). The tool assembly is a stack of solids
@@ -27,13 +39,15 @@ public:
     /// `holder` may be null (the tool's own length only). Throws Error(InvalidArgument) for
     /// turning tools and tools whose geometry is invalid.
     ObstacleField(const geom3d::Mesh& obstacles, const tooling::Tool& tool,
-                  const tooling::Holder* holder, double clearance);
+                  const tooling::Holder* holder, double clearance,
+                  ToolReach reach = ToolReach::Whole);
     ~ObstacleField();
     ObstacleField(ObstacleField&&) noexcept;
     ObstacleField& operator=(ObstacleField&&) noexcept;
 
-    /// Lowest safe tip height at `xy`; -infinity where nothing is within reach.
-    double safeHeight(const Vec2& xy) const;
+    /// Lowest safe tip height at `xy`; -infinity where nothing is within reach. `piece`, when
+    /// given, is set to the solid that sets it (pieceName), where something is within reach.
+    double safeHeight(const Vec2& xy, std::size_t* piece = nullptr) const;
     /// No tip position above this height comes near the obstacles.
     double ceiling() const noexcept;
     /// Largest radius of the assembly with the clearance: obstacles farther away in XY than
@@ -41,10 +55,13 @@ public:
     double reach() const noexcept;
     /// Bounds of the obstacle mesh.
     const geom3d::Aabb3& bounds() const noexcept;
-    /// Radius of the cutting part plus the clearance.
+    /// Radius of the narrowest solid plus the clearance: the cutting part's, when it is one.
     double cutterReach() const noexcept;
     /// Number of solids the assembly is modelled with.
     std::size_t pieceCount() const noexcept;
+    /// What a solid is: "tool", "tool shank" or "tool holder" (as sim::FixtureCollision names
+    /// the tool's parts).
+    const std::string& pieceName(std::size_t piece) const;
     bool isEmpty() const noexcept;
 
 private:
@@ -58,6 +75,7 @@ struct AvoidanceParams {
     double chordTolerance = 0.002;
     std::string name = "fixtures"; ///< What the obstacles are, for the warnings.
     double clearance = 0.0;        ///< The field's clearance, for the warnings [mm].
+    bool warnings = true; ///< Add the warnings to the toolpath (else the caller words them).
 };
 
 struct AvoidanceResult {
@@ -65,6 +83,12 @@ struct AvoidanceResult {
     double trimmedLength = 0.0;      ///< Their length [mm].
     std::size_t raisedRapids = 0;    ///< Rapids routed over the obstacles.
     std::size_t skippedHoles = 0;    ///< Drilling cycles left out.
+    /// The highest tool tip height of what was left out (feed moves and holes): below it the
+    /// tool did not reach; -infinity when nothing was.
+    double topLeftOut = -std::numeric_limits<double>::infinity();
+    /// The solids that set the heights where something was left out (ObstacleField::pieceName),
+    /// from the tip up.
+    std::vector<std::string> parts;
 
     bool changed() const noexcept {
         return trimmedSections > 0 || raisedRapids > 0 || skippedHoles > 0;

@@ -6,6 +6,7 @@ ocam_add_test(document
         AxialLimitsTest.cpp
         BackEdgeDocTest.cpp
         BarPullTest.cpp
+        CollisionTest.cpp
         CommandsTest.cpp
         DocumentTest.cpp
         EditsTest.cpp

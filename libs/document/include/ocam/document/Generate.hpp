@@ -176,11 +176,14 @@ std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, con
 // ends by their Extend start and Extend end (#117); 41: open contours in line whose extensions
 // reach across the gap between them are cut as one, with one lead-in and one lead-out (#151); 42:
 // flat area finishing enters from above over the top height, or over the in-process stock with
-// rest machining, and ramps down the whole depth (was just above the flat) (#157); 43: pockets
-// and flat area finishing enter uncut material only by the chosen entry: an area a ramp or helix
-// does not fit is left (was a plunge), a helix no longer falls back to a ramp, and an area with
-// an island takes the helix too (#169)
-inline constexpr int kToolpathRevision = 43;
+// rest machining, and ramps down the whole depth (was just above the flat) (#157); 43: collision
+// detection (DL-0114, #159): the shank and holder keep the operation's holder clearance from the
+// part (3-axis toolpaths trimmed where they cannot, multi-axis and wrapped ones flagged), and the
+// operation's Collision detection can fail or skip the checks; 44: pockets and flat area
+// finishing enter uncut material only by the chosen entry: an area a ramp or helix does not fit
+// is left (was a plunge), a helix no longer falls back to a ramp, and an area with an island
+// takes the helix too (#169)
+inline constexpr int kToolpathRevision = 44;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
@@ -258,6 +261,10 @@ SoftJawBoring softJawBoring(const Document& doc, const Setup& setup);
 
 /// Transform from model coordinates to the setup WCS.
 Transform3 modelToWcs(const ModelEntry& model, const Setup& setup);
+
+/// An operation's Collision detection (DL-0114): "disabled", "avoid" or "fail"; its ParamDef's
+/// default where the operation does not set it, "avoid" for operations without it (turning).
+std::string collisionDetection(const Operation& op);
 
 /// A dovetail cutter working on a generated dovetail blank (DL-0113) whose flanks it does not
 /// match: one sentence per blank, naming the cutter's angle (DL-0111) and the flanks'. The blanks

@@ -168,6 +168,19 @@ inline constexpr std::string_view kBoundarySideKey = "boundary_side";
 inline constexpr std::string_view kBoundaryToolKey = "boundary_tool";
 inline constexpr std::string_view kBoundaryOffsetKey = "boundary_offset";
 
+/// How a milling operation deals with collisions of the tool assembly with the fixtures and
+/// workholding, and of its shank and holder with the part (DL-0114): "disabled", "avoid"
+/// (avoid or trim, flag where it cannot) or "fail". The holder clearance is the closest the
+/// shank and holder may come to the part.
+inline constexpr std::string_view kCollisionKey = "collision_detection";
+inline constexpr std::string_view kHolderClearanceKey = "holder_clearance";
+
+enum class CollisionMode { Disabled, Avoid, Fail };
+
+/// An operation's collision detection, read through ParamReader: its ParamDef's default
+/// (Avoid) where the operation does not set it; Avoid for strategies without it (turning).
+CollisionMode collisionMode(std::string_view strategy, const Json& parameters);
+
 const std::vector<StrategyInfo>& strategies();
 const StrategyInfo* findStrategy(std::string_view id);
 

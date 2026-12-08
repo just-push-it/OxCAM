@@ -1545,11 +1545,15 @@ ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) co
             notes += QStringLiteral("</ul>");
         }
         if (!path->fixtureHits.empty()) {
-            // Where it reaches the workholding (DL-0106): the places are listed in its page.
-            notes += QStringLiteral("<p><b>%1</b></p><ul style='margin-left:-20px'>")
-                         .arg((path->hasFixtureContact() ? tr("Runs into the workholding")
-                                                         : tr("Close to the workholding"))
-                                  .toHtmlEscaped());
+            // Where it reaches the workholding or the part (DL-0106, DL-0114): the places are
+            // listed in its page.
+            const bool contact = path->hasFixtureContact();
+            const QString bodies =
+                QString::fromStdString(document::fixtureHitBodies(path->fixtureHits, contact));
+            notes +=
+                QStringLiteral("<p><b>%1</b></p><ul style='margin-left:-20px'>")
+                    .arg((contact ? tr("Runs into %1").arg(bodies) : tr("Close to %1").arg(bodies))
+                             .toHtmlEscaped());
             for (const std::string& m :
                  document::fixtureHitMessages(path->fixtureHits, p.displayUnit)) {
                 notes +=
