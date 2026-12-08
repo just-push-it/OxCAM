@@ -442,7 +442,7 @@ post::PostScript postFor(const Project& project, const Setup& setup,
 
 LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine::Machine& machine,
                         const post::LowerOptions& options, CancelToken& cancel,
-                        ProgressSink& progress) {
+                        ProgressSink& progress, const std::vector<Uuid>& only) {
     LoweredSetup out;
     const Project& project = doc.project();
     const Setup* setup = project.findSetup(setupId);
@@ -485,6 +485,62 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
             inProgram.push_back(target);
         }
     }
+    // The operations chosen (#140): every one in this program, and not all turned off.
+    const auto chosen = [&](const Operation& op) {
+        return only.empty() || std::ranges::find(only, op.id) != only.end();
+    };
+    if (!only.empty()) {
+        std::vector<std::string> off;
+        bool anyOn = false;
+        bool subSpindle = false;
+        bool transfer = false;
+        for (const Uuid& id : only) {
+            const Setup* in = nullptr;
+            for (const Setup* s : inProgram) {
+                if (std::ranges::any_of(s->operations,
+                                        [&](const Operation& o) { return o.id == id; })) {
+                    in = s;
+                }
+            }
+            if (!in) {
+                const Setup* other = nullptr;
+                const Operation* op = project.findOperation(id, &other);
+                out.errors.push_back(
+                    op ? fmt::format("operation '{}' is in setup '{}', not in the program of "
+                                     "setup '{}'",
+                                     op->name, other->name, setup->name)
+                       : fmt::format("no operation {} in the project", id.toString()));
+                continue;
+            }
+            const Operation& op = *project.findOperation(id);
+            subSpindle = subSpindle || in != setup;
+            transfer = transfer || (in == setup && transferOperation(*setup) == &op);
+            if (op.enabled) {
+                anyOn = true;
+            } else {
+                off.push_back(op.name);
+            }
+        }
+        if (!out.errors.empty()) {
+            return out;
+        }
+        if (!anyOn) {
+            out.errors.push_back(fmt::format(
+                "the selected operations are turned off, and operations turned off are not "
+                "posted: turn on the ones to post ({})",
+                fmt::join(off, ", ")));
+            return out;
+        }
+        if (subSpindle && !transfer && inProgram.size() > 1) {
+            out.errors.push_back(
+                "operations of the sub-spindle's setup are posted with the transfer that hands "
+                "it the part: select the transfer too");
+            return out;
+        }
+        for (const std::string& name : off) {
+            out.warnings.push_back(fmt::format("{}: turned off; not posted", name));
+        }
+    }
     const Setup* const programSetup = setup;
     std::vector<post::PostJob> jobs;
     for (const Setup* inSetup : inProgram) {
@@ -502,7 +558,7 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
         const auto count = static_cast<double>(std::max<std::size_t>(1, setup->operations.size()));
         for (std::size_t i = 0; i < setup->operations.size(); ++i) {
             const Operation& op = setup->operations[i];
-            if (!op.enabled) {
+            if (!op.enabled || !chosen(op)) {
                 continue;
             }
             cancel.throwIfCancelled();
@@ -651,7 +707,7 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
 
 PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Machine& machine,
                      const post::PostScript& post, CancelToken& cancel, ProgressSink& progress,
-                     const Json& options) {
+                     const Json& options, const std::vector<Uuid>& only) {
     PostOutput out;
     out.extension = post.manifest().extension;
     // A post says which machines it writes for.
@@ -663,8 +719,8 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
                                          fmt::join(post.manifest().machines, ", ")));
         return out;
     }
-    LoweredSetup lowered =
-        lowerSetup(doc, setupId, machine, post::lowerOptionsFor(post.manifest()), cancel, progress);
+    LoweredSetup lowered = lowerSetup(doc, setupId, machine, post::lowerOptionsFor(post.manifest()),
+                                      cancel, progress, only);
     out.warnings = std::move(lowered.warnings);
     out.errors = std::move(lowered.errors);
     if (!out.errors.empty()) {
@@ -738,7 +794,7 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
 }
 
 PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Machine& machine,
-                     CancelToken& cancel, ProgressSink& progress) {
+                     CancelToken& cancel, ProgressSink& progress, const std::vector<Uuid>& only) {
     const Setup* setup = doc.project().findSetup(setupId);
     if (!setup) {
         throw Error(ErrorCode::InvalidArgument, "unknown setup");
@@ -754,7 +810,7 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
         return out;
     }
     return postSetup(doc, setupId, machine, *post, cancel, progress,
-                     postOptionsFor(doc.project(), *setup, machine, *post));
+                     postOptionsFor(doc.project(), *setup, machine, *post), only);
 }
 
 } // namespace ocam::document

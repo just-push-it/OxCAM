@@ -28,6 +28,7 @@
 #include <filesystem>
 #include <iterator>
 #include <numbers>
+#include <regex>
 #include <set>
 #include <thread>
 
@@ -2242,6 +2243,72 @@ TEST_CASE("lowerSetup gives the NC program its project, tools, operations and ma
     CHECK(program.operations[0].tool == 1);
     CHECK(program.operations[0].orientation == post::NcOrientation::ThreeAxis);
     CHECK(program.operations[0].boundsMax.z() > program.operations[0].boundsMin.z());
+}
+
+TEST_CASE("a program of some operations: only those turned on, in program order, a complete "
+          "program (#140)",
+          "[document][post]") {
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    const Uuid first = f.addOperation("facing");
+    const Uuid second = f.addOperation("facing");
+    const Uuid third = f.addOperation("facing");
+    ::ocam::test::edit(f.doc).modify("names", [&](Project& p) {
+        p.findOperation(first)->name = "First";
+        p.findOperation(second)->name = "Second";
+        p.findOperation(third)->name = "Third";
+    });
+    const machine::Machine& machine = machineFor(f.doc.project(), f.setup());
+    const PostOutput full = postSetup(f.doc, f.setupId, machine, f.cancel, f.progress);
+    REQUIRE(full.ok());
+    // Asked for out of order: posted in the program's.
+    const PostOutput some =
+        postSetup(f.doc, f.setupId, machine, f.cancel, f.progress, {third, first});
+    REQUIRE(some.ok());
+    REQUIRE(some.program.operations.size() == 2);
+    CHECK(some.program.operations[0].name == "First");
+    CHECK(some.program.operations[1].name == "Third");
+    CHECK(some.toolpaths.size() == 2);
+    CHECK(some.gcode.find("(SECOND)") == std::string::npos);
+    CHECK(some.gcode.find("(THIRD)") != std::string::npos);
+    // Otherwise the whole program's: its name, number and ending.
+    CHECK(some.program.name == full.program.name);
+    // Its last lines, without their block numbers (a shorter program numbers fewer blocks).
+    const auto tail = [](const std::string& text) {
+        static const std::regex number("(^|\n)N[0-9]+ ");
+        const std::string plain = std::regex_replace(text, number, "$1");
+        return plain.substr(plain.size() - 30);
+    };
+    CHECK(tail(some.gcode) == tail(full.gcode));
+
+    // One turned off is not posted (a warning says so); all turned off: nothing is.
+    ::ocam::test::edit(f.doc).modify("off",
+                                     [&](Project& p) { p.findOperation(third)->enabled = false; });
+    const PostOutput withOff =
+        postSetup(f.doc, f.setupId, machine, f.cancel, f.progress, {first, third});
+    REQUIRE(withOff.ok());
+    REQUIRE(withOff.program.operations.size() == 1);
+    CHECK(withOff.program.operations[0].name == "First");
+    CHECK(std::ranges::any_of(withOff.warnings, [](const std::string& w) {
+        return w.find("Third: turned off; not posted") != std::string::npos;
+    }));
+    const PostOutput allOff = postSetup(f.doc, f.setupId, machine, f.cancel, f.progress, {third});
+    REQUIRE_FALSE(allOff.ok());
+    CHECK_THAT(allOff.errors.front(), ContainsSubstring("turned off"));
+    CHECK(allOff.gcode.empty());
+
+    // An operation of another setup is not in this setup's program.
+    const Uuid other = ::ocam::test::edit(f.doc).addSetup(f.modelId);
+    Operation elsewhere;
+    elsewhere.name = "Elsewhere";
+    elsewhere.type = "facing";
+    elsewhere.toolId = f.toolId;
+    elsewhere.presetId = f.presetId;
+    ::ocam::test::edit(f.doc).modify(
+        "op", [&](Project& p) { p.findSetup(other)->operations.push_back(elsewhere); });
+    const PostOutput foreign =
+        postSetup(f.doc, f.setupId, machine, f.cancel, f.progress, {first, elsewhere.id});
+    REQUIRE_FALSE(foreign.ok());
+    CHECK_THAT(foreign.errors.front(), ContainsSubstring("'Elsewhere' is in setup"));
 }
 
 TEST_CASE("a post is refused for machines it does not declare", "[document][post]") {

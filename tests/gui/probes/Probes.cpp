@@ -1604,7 +1604,7 @@ QString PropertyPanelProbe::tappingFeed() const {
 }
 
 std::optional<QPoint> ProjectTreeProbe::setupPoint(const Uuid& id) {
-    QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id});
+    QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id, {}});
     if (!item) {
         return std::nullopt;
     }
@@ -1614,30 +1614,51 @@ std::optional<QPoint> ProjectTreeProbe::setupPoint(const Uuid& id) {
 }
 
 bool ProjectTreeProbe::setupExpanded(const Uuid& id) const {
-    const QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id});
+    const QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id, {}});
     return item && item->isExpanded();
 }
 
 namespace {
 
-void sendMouse(QWidget* target, QEvent::Type type, const QPoint& point, Qt::MouseButtons buttons) {
+void sendMouse(QWidget* target, QEvent::Type type, const QPoint& point, Qt::MouseButtons buttons,
+               Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
     const QPointF local(point);
-    QMouseEvent event(type, local, target->mapToGlobal(local), Qt::LeftButton, buttons,
-                      Qt::NoModifier);
+    QMouseEvent event(type, local, target->mapToGlobal(local), Qt::LeftButton, buttons, modifiers);
     QCoreApplication::sendEvent(target, &event);
 }
 
 } // namespace
 
-void ProjectTreeProbe::click(const QPoint& point) {
+std::optional<QPoint> ProjectTreeProbe::itemPoint(int kind, const Uuid& id) {
+    QTreeWidgetItem* item = t_.findItem({static_cast<Selection::Kind>(kind), id, {}});
+    if (!item) {
+        return std::nullopt;
+    }
+    t_.scrollToItem(item);
+    const QRect line = t_.visualItemRect(item);
+    return QPoint(line.left() + 12, line.center().y());
+}
+
+void ProjectTreeProbe::click(const QPoint& point, Qt::KeyboardModifiers modifiers) {
     QWidget* viewport = t_.viewport();
-    sendMouse(viewport, QEvent::MouseButtonPress, point, Qt::LeftButton);
-    sendMouse(viewport, QEvent::MouseButtonRelease, point, Qt::NoButton);
+    sendMouse(viewport, QEvent::MouseButtonPress, point, Qt::LeftButton, modifiers);
+    sendMouse(viewport, QEvent::MouseButtonRelease, point, Qt::NoButton, modifiers);
+}
+
+bool ProjectTreeProbe::dropAt(const QPoint& point, int where) {
+    const ProjectTree::DropIndicatorPosition position = where == 0   ? ProjectTree::AboveItem
+                                                        : where == 1 ? ProjectTree::BelowItem
+                                                                     : ProjectTree::OnItem;
+    const auto target = t_.dropTarget(point, position);
+    if (target) {
+        t_.requestDrop(*target);
+    }
+    return target.has_value();
 }
 
 QStringList ProjectTreeProbe::toolLines(const Uuid& anyTool) const {
     QStringList lines;
-    const QTreeWidgetItem* tool = t_.findItem({Selection::Kind::Tool, anyTool});
+    const QTreeWidgetItem* tool = t_.findItem({Selection::Kind::Tool, anyTool, {}});
     if (const QTreeWidgetItem* group = tool ? tool->parent() : nullptr) {
         for (int i = 0; i < group->childCount(); ++i) {
             lines << group->child(i)->text(0);
