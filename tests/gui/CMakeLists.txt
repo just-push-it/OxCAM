@@ -1120,6 +1120,13 @@ add_test(NAME gui.pick_hides_stock
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/pick-stock-settings --quiet-windows
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --pick-hides-stock-test)
 set_tests_properties(gui.pick_hides_stock PROPERTIES LABELS gui TIMEOUT 600)
+# View > Show Stock (#163): off hides the box stock and a stock model above the part, so a height
+# pick lands on the part; on shows the stock again; the setting is remembered.
+add_test(NAME gui.show_stock
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/show-stock-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam
+            --show-stock-test ${OCAM_FIXTURE_DIR}/block_pocket.step)
+set_tests_properties(gui.show_stock PROPERTIES LABELS gui TIMEOUT 300)
 # X from a picked edge of the part (its top edge along Y at X 0): X along the edge. Flipped, it
 # runs the other way and the stock stays as it was (DL-0103).
 add_test(NAME gui.wcs_axis_pick

@@ -320,6 +320,7 @@ private:
     /// The View > Toolpaths modes, also shown as the toolbar's Toolpath Display section.
     std::array<QAction*, 3> toolpathModeActions_{};
     QAction* previewAction_ = nullptr;
+    QAction* showStockAction_ = nullptr;
     QAction* transparentStockAction_ = nullptr;
     QTimer* previewTimer_ = nullptr;
 };
