@@ -175,6 +175,10 @@
 //                                   edge…" in its 3D roughing's Bottom height, Esc, choose it
 //                                   again and pick a face from the top; then once more with the
 //                                   face selected (#89)
+//   --pick-hides-stock-test         with --smoke-test of the dome project: In-Process Stock on,
+//                                   a height pick hides the stock while it waits; Esc, a pick or
+//                                   another operation shows it again; an error alone does not
+//                                   hide it (#150)
 //   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
 //                                   the turret window's station comes round past the last
 //                                   station and below 1; a number out of range is refused (#47)
@@ -3396,6 +3400,128 @@ int heightPickTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// The in-process stock while a pick waits (#150), on the dome project's 3D roughing (operation
+/// 0) with View > In-Process Stock on: a height pick started from the Bottom row's Pick button
+/// or its "Picked face / edge…" option hides the stock for as long as it waits; Esc, a face
+/// picked in the view or another operation selected shows it again; a prompt that is only a
+/// message (an error, no pick waiting) leaves it shown. The exit code of the test.
+int pickHidesStockTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using doc::HeightRef;
+    MainWindowProbe probe(window);
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    auto* sim = window.findChild<ocam::gui::SimulationPanel*>();
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    // Shown: in the view. Held off: the panel suppresses it, as it must while a pick waits.
+    const auto stockShown = [&] {
+        return OcctViewProbe(*view).simulationShown();
+    };
+    const auto heldOff = [&] {
+        return SimulationPanelProbe(*sim).suppressed();
+    };
+    // Until the stock is shown (it may be simulated first), or `ms` pass.
+    const auto waitShown = [&](int ms) {
+        QElapsedTimer t;
+        t.start();
+        while (!stockShown() && t.elapsed() < ms) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return stockShown();
+    };
+    if (!panel || !sim || probe.document()->project().setups.front().operations.size() < 2) {
+        std::fprintf(stderr, "the dome project has two operations\n");
+        return 2;
+    }
+    window.commands().find(QStringLiteral("view.inProcessStock"))->action->setChecked(true);
+    probe.selectOperation(0);
+    if (!waitShown(240000)) {
+        std::fprintf(stderr, "the in-process stock of operation 0 is not shown\n");
+        return 2;
+    }
+    waitFor(300);
+    const auto bottom = [&] {
+        return PropertyPanelProbe(*panel).heightFrom(QStringLiteral("bottom"));
+    };
+    const auto choose = [&] {
+        if (QComboBox* list = bottom()) {
+            list->setCurrentIndex(list->findData(static_cast<int>(HeightRef::Picked)));
+        }
+    };
+    const auto pickButton = [&] {
+        return PropertyPanelProbe(*panel).heightPick(QStringLiteral("bottom"));
+    };
+    QAction* escape = nullptr;
+    for (QAction* a : window.actions()) {
+        if (a->shortcut() == QKeySequence(Qt::Key_Escape)) {
+            escape = a;
+        }
+    }
+    if (!escape) {
+        std::fprintf(stderr, "no Esc action\n");
+        return 2;
+    }
+    view->selectShapes({}); // nothing selected: a pick waits
+    waitFor(200);
+
+    // The Pick button: hidden while it waits (the page rebuilt and all), Esc shows it again.
+    QToolButton* pick = pickButton();
+    expect(pick != nullptr, "the Bottom row has a Pick button");
+    if (pick) {
+        pick->click();
+    }
+    expect(!stockShown() && heldOff() && panel->picking(),
+           "Pick button: the stock is hidden at once");
+    waitFor(1500);
+    expect(PropertyPanelProbe(*panel).pendingPick() == QStringLiteral("height4"),
+           "Pick button: a pick waits");
+    expect(!stockShown() && heldOff(), "Pick button: still hidden while the pick waits");
+    escape->trigger();
+    expect(!heldOff() && !panel->picking(), "Esc: no pick waits, the stock is not held off");
+    expect(waitShown(10000), "Esc: the stock is shown again");
+
+    // The list's option: hidden while it waits; a face picked in the view shows it again.
+    choose();
+    waitFor(1500);
+    expect(PropertyPanelProbe(*panel).pendingPick() == QStringLiteral("height4"),
+           "Picked face / edge…: a pick waits");
+    expect(!stockShown() && heldOff(), "Picked face / edge…: hidden while the pick waits");
+    view->snapView(V3d_Zpos, false);
+    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    emit view->selectionChanged(picked); // as a click in the view does
+    std::printf("picked: %s\n", picked.toUtf8().constData());
+    expect(waitShown(240000), "picked: the stock is shown again");
+    expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(), "picked: no pick waits");
+    expect(doc::effectiveHeights(probe.document()->project().setups.front().operations.front())
+                   .bottom.from == HeightRef::Picked,
+           "picked: the height is measured from the face");
+
+    // Another operation selected while a pick waits: the pick ends, its stock is shown.
+    view->selectShapes({});
+    waitFor(200);
+    if ((pick = pickButton())) {
+        pick->click();
+    }
+    waitFor(500);
+    expect(!PropertyPanelProbe(*panel).pendingPick().isEmpty() && !stockShown(),
+           "picking again: hidden");
+    probe.selectOperation(1);
+    expect(waitShown(240000), "another operation selected: the stock is shown again");
+    expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(),
+           "another operation selected: no pick waits");
+
+    // A message with no pick waiting (an error): the stock stays.
+    emit panel->pickPrompt(QStringLiteral("Something went wrong"));
+    waitFor(500);
+    expect(stockShown() && !heldOff(), "an error with no pick waiting: the stock stays shown");
+    return failed == 0 ? 0 : 6;
+}
+
 int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
     using namespace ocam;
     MainWindowProbe probe(window);
@@ -4118,6 +4244,12 @@ int main(int argc, char** argv) {
                        "its 3D roughing's Bottom height, cancel the pick, choose it again and "
                        "pick a face; then with the face selected (#89)."));
     parser.addOption(heightPickTestOption);
+    const QCommandLineOption pickHidesStockTestOption(
+        QStringLiteral("pick-hides-stock-test"),
+        QStringLiteral("With --smoke-test of the dome project: with the in-process stock on, a "
+                       "height pick hides it while it waits; Esc, a pick or another operation "
+                       "shows it again; an error alone does not hide it (#150)."));
+    parser.addOption(pickHidesStockTestOption);
     const QCommandLineOption toolOrderTestOption(
         QStringLiteral("tool-order-test"),
         QStringLiteral("With --smoke-test of the sample project and --select-setup: add T2 before "
@@ -6384,6 +6516,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(heightPickTestOption)) {
                     QApplication::exit(heightPickTest(window));
+                    return;
+                }
+                if (parser.isSet(pickHidesStockTestOption)) {
+                    QApplication::exit(pickHidesStockTest(window));
                     return;
                 }
                 if (parser.isSet(toolpathDataLong)) {

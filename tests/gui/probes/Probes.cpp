@@ -1276,6 +1276,10 @@ double SimulationPanelProbe::simulationProgress() const {
     return d_.simRunning_ && d_.simProgress_ ? d_.simProgress_->load() : 0.0;
 }
 
+bool SimulationPanelProbe::suppressed() const {
+    return d_.suppressed_;
+}
+
 void SimulationPanelProbe::setMachineFixed(bool fixed) {
     {
         const QSignalBlocker block(d_.machineFixed_);
@@ -1658,6 +1662,11 @@ QStringList PropertyPanelProbe::widthProblems() {
 QComboBox* PropertyPanelProbe::heightFrom(const QString& row) const {
     QWidget* page = d_.widget();
     return page ? page->findChild<QComboBox*>(QStringLiteral("heightFrom_") + row) : nullptr;
+}
+
+QToolButton* PropertyPanelProbe::heightPick(const QString& row) const {
+    QWidget* page = d_.widget();
+    return page ? page->findChild<QToolButton*>(QStringLiteral("heightPick_") + row) : nullptr;
 }
 
 QString PropertyPanelProbe::pendingPick() const {
