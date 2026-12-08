@@ -521,6 +521,15 @@ TEST_CASE("a dovetail holding's tenon: its angles, width and locating slots",
         const double towards = holding.faceB == "Moving flank" ? 2.0 : -2.0;
         CHECK_THAT(dovetailTenon(w, holding, 34.0).slotAcross.at(0),
                    WithinAbs(3.0 - towards, 1e-6));
+        // A pin on the middle as modelled has no position across in the file: it moves too.
+        w.holdings.front().slotAcross = {0.0};
+        const WorkholdingTemplate centred = workholdingFromJson(toJson(w), "test");
+        CHECK(centred.holdings.front().slotAcross.empty());
+        CHECK(dovetailTenon(centred, centred.holdings.front()).slotAcross.empty());
+        const DovetailTenon opened = dovetailTenon(centred, centred.holdings.front(), 34.0);
+        REQUIRE(opened.slotAcross.size() == 1);
+        CHECK_THAT(opened.slotAcross[0], WithinAbs(-towards, 1e-6));
+        w.holdings.front().slotAcross = {3.0};
         // The setup's own travels are where the closing starts, not where the slot is.
         CHECK_THAT(dovetailTenon(w, holding, 34.0, {{"Moving jaw", 1.0}}).slotAcross.at(0),
                    WithinAbs(3.0 - towards, 1e-6));

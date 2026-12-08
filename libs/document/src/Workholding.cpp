@@ -1327,15 +1327,20 @@ DovetailTenon dovetailTenon(const WorkholdingTemplate& w, const StockHolding& ho
     // closes them (poseWorkholding). The holding keeps each pin across the dovetail from the
     // middle between the flanks as modelled (dovetailPins): where one flank stays and the
     // other moves, that middle moves by half the change in width, and the slots with it.
-    if (!t.slotAcross.empty() && !w.members.empty()) {
+    if (!t.slotOffsets.empty() && !w.members.empty()) {
         const auto centre = [&](const std::map<std::string, double>& at) {
             return 0.5 * (flankAt(w, holding, aT, holding.faceA, at) +
                           flankAt(w, holding, aT, holding.faceB, at));
         };
         const double moved =
             centre(travelsForOpening(w, holding, t.width, own)) - centre(memberTravels(w, {}));
-        for (double& across : t.slotAcross) {
-            across -= moved;
+        if (std::abs(moved) > 1e-12) {
+            // No positions across: every pin on the middle as modelled (the file leaves them
+            // out), which is no longer the tenon's middle.
+            t.slotAcross.resize(t.slotOffsets.size(), 0.0);
+            for (double& across : t.slotAcross) {
+                across -= moved;
+            }
         }
     }
     return t;
