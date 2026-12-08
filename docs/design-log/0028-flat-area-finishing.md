@@ -53,7 +53,8 @@ flats, the largest slope that still counts as flat, the entry and the cut direct
      island tops far from the stock's edge were entered from above that way before).
    - **Closed flats** (pocket floors, walls all round): from the inside out, entered by the
      chosen entry (ramp along the loop, circular helix or plunge) from the feed clearance above
-     the flat.
+     the flat. Only that entry: a closed flat the helix or ramp does not fit is left, with no
+     plunge and no warning, and the clean-up stays out of it (DL-0007, #169).
    - **Bands closed:** offsets a whole stepover apart leave the last loops from either side of a
      band up to two stepovers apart, and with the stepover near the flat diameter a strip in
      the middle stayed for the clean-up (short loops, each plunged into). Where a node's region

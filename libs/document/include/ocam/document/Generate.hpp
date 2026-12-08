@@ -179,8 +179,11 @@ std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, con
 // rest machining, and ramps down the whole depth (was just above the flat) (#157); 43: collision
 // detection (DL-0114, #159): the shank and holder keep the operation's holder clearance from the
 // part (3-axis toolpaths trimmed where they cannot, multi-axis and wrapped ones flagged), and the
-// operation's Collision detection can fail or skip the checks
-inline constexpr int kToolpathRevision = 43;
+// operation's Collision detection can fail or skip the checks; 44: pockets and flat area
+// finishing enter uncut material only by the chosen entry: an area a ramp or helix does not fit
+// is left (was a plunge), a helix no longer falls back to a ramp, and an area with an island
+// takes the helix too (#169)
+inline constexpr int kToolpathRevision = 44;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

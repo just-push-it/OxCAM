@@ -1295,6 +1295,43 @@ TEST_CASE("flat area finishing still enters open flats from the air beside them 
     CHECK(levels == std::set<double>{0.0, 4.0, 10.0});
 }
 
+TEST_CASE("flat area finishing leaves a flat the chosen entry does not fit (#169)",
+          "[strategies][surface][flat]") {
+    // A block (top at 10) with a 6.8 square pocket, floor at 4: the 6 mm tool's centres have a
+    // loop under 3 mm long there, too short to ramp along, and no room for a helix.
+    const auto part = heightMesh(
+        [](double x, double y) {
+            const double m = std::max(std::abs(x), std::abs(y));
+            return m <= 3.4 ? 4.0 : m <= 20.0 ? 10.0 : 0.0;
+        },
+        -26, 26, -26, 26, 520, -1);
+    Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    const auto lowest = [](const toolpath::Toolpath& tp) {
+        double z = std::numeric_limits<double>::infinity();
+        for (const Vec3& q : feedPoints(tp)) {
+            z = std::min(z, q.z());
+        }
+        return z;
+    };
+    FlatFinishParams p;
+    for (const EntryKind entry : {EntryKind::Ramp, EntryKind::Helix}) {
+        INFO("entry " << static_cast<int>(entry));
+        p.entry = entry;
+        const auto tp = flatFinish(part, 12.0, 3.0, p, h.context());
+        CAPTURE(tp.warnings);
+        CHECK(tp.warnings.empty());
+        // The top is cut; nothing goes down to the pocket's floor, by a plunge or otherwise.
+        CHECK(lowest(tp) == Approx(10.0));
+        for (const Entry& e : entriesOf(tp)) {
+            CHECK(e.end.z() == Approx(10.0));
+        }
+    }
+    p.entry = EntryKind::Plunge;
+    const auto tp = flatFinish(part, 12.0, 3.0, p, h.context());
+    CAPTURE(tp.warnings);
+    CHECK(lowest(tp) == Approx(4.0));
+}
+
 TEST_CASE("plunge roughing covers the area with overlapping plunges", "[strategies][plunge]") {
     Harness h(tooling::makeFlatEndMill(1, 10.0, 30.0, 70.0));
     const geom2d::Regions area{{geom2d::Polyline::rectangle({0, 0}, {60, 40}), {}}};

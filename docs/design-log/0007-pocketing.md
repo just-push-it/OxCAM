@@ -32,17 +32,27 @@ islands, leaving no reachable material.
 - **Linking.** A move from a child loop to its parent's loop runs at depth to the nearest point of
   the next loop. The segment from a point inside a region to its nearest boundary point lies
   inside the region, so it cannot gouge.
-- **Fresh material, innermost loops:**
-  1. Circular helix, if a circle of the helix radius fits: the centre is a point of
+- **Fresh material, innermost loops:** only the entry the user chose (#169).
+  1. **Helix:** a circular helix, if a circle of the helix radius fits: the centre is a point of
      leafRegion ⊖ disk(r_h). The innermost region is often thinner than that (it is the last
      offset, less than a stepover wide); then the centre is the point of
      rootRegion ⊖ disk(r_h + 2·tol) nearest to the leaf, where rootRegion is the connected
      tool-centre area the leaf belongs to, provided the straight move from the helix to the
      leaf's loop stays inside rootRegion. Both keep the helix inside the safe centre area. The
-     pitch per turn is 2π·r_h·tan(ramp angle).
-  2. Otherwise, ramp along the loop (also the "Ramp along path" entry).
-  3. Plunge as a last resort, with a warning.
-- **Other entries** ramp along the loop, which always stays on the path.
+     pitch per turn is 2π·r_h·tan(ramp angle). The first loop cut of an area is the one entered,
+     the loop around an island included.
+  2. **Ramp along path:** ramp along the loop, if it is at least half a tool diameter long.
+  3. **Plunge:** plunge at the loop's start.
+
+  Where the chosen helix or ramp does not fit, the loop is not cut, and neither is what can only
+  be reached through it: no plunge, no other entry and no warning (areas a tool cannot reach are
+  normal). A helix that does not fit does not become a ramp. The clean-up below does not enter
+  the tool-centre area left. Before #169 a helix that did not fit fell back to a ramp, and a ramp
+  that did not fit to a plunge with a warning.
+- **Other entries** (a loop whose inside is already cut at this depth, reached by no link):
+  the ramp entry ramps along the loop; otherwise the tool goes down into the slot of a loop next
+  to it already cut at this depth, in air, and feeds across. Neither enters uncut material from
+  above, so neither is an entry in the sense of the rule.
 
 ### Residual clean-up
 
@@ -88,4 +98,5 @@ The test runs 300 regions per CI run; 10,000 regions were run for phase 3 accept
 - Pockets open to one side (steps) are not handled.
 - There is no engagement control; that area is high-risk under the IP policy and deliberately
   out of scope.
-- Clean-up entries in nearly cleared areas may plunge on very short loops.
+- Clean-up entries in nearly cleared areas may plunge on very short loops (onto the floor this
+  level has cut, not into uncut material).

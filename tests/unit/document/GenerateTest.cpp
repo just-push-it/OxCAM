@@ -204,8 +204,11 @@ TEST_CASE("a face mill with a lead angle is laid out by its theoretical corner",
 
     const auto cutPoints = [](const tooling::Tool& tool, const char* type, bool face) {
         Fixture f("block_pocket.step", tool);
+        // The pocket enters by a plunge: the strip of tool centres in it has no room for a helix.
+        const Json params =
+            std::string(type) == "pocket2d" ? Json{{"entry", "plunge"}} : Json::object();
         const Uuid op =
-            face ? f.addOperation(type, {f.faceAtHeight(kHeight)}) : f.addOperation(type);
+            face ? f.addOperation(type, {f.faceAtHeight(kHeight)}, params) : f.addOperation(type);
         std::vector<Vec3> points;
         for (const auto& m : f.generate(op).moves) {
             if (m.feedClass == toolpath::FeedClass::Cut) {
@@ -2406,6 +2409,8 @@ TEST_CASE("rest machining in an operation's own frame", "[document][generate][or
         op.toolId = big.id;
         op.presetId = big.presets.front().id;
         op.geometry = {floor};
+        // A ramp: the strip of the big tool's centres in the pocket has no room for a helix.
+        op.parameters = Json{{"entry", "ramp"}};
         p.findSetup(f.setupId)->operations.push_back(op);
     });
     const Json rest{{"rest_machining", true}, {"rest_resolution", 0.25}};
