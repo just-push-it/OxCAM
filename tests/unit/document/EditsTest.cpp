@@ -15,6 +15,7 @@
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Progress.hpp>
+#include <ocam/machine/Machine.hpp>
 #include <ocam/strategies/Common.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -571,6 +572,79 @@ TEST_CASE("the property panel may leave a problem it shows; an agent's edit may 
     CHECK_FALSE(doc.project().validate().empty()); // shown as a problem, as before
 }
 
+TEST_CASE("a sized, prepared box stock changed to stock from a model",
+          "[document][commands][edits]") {
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
+    REQUIRE_FALSE(doc.project().setups.empty());
+    const Uuid setupId = doc.project().setups.front().id;
+    // A box of its own size, placed and prepared: values the file keeps for a box only.
+    cmd::applyChange(doc, "Box", [&](Project& p) {
+        Stock& stock = p.findSetup(setupId)->stock;
+        stock.kind = StockKind::Box;
+        stock.size = StockSize::Fixed;
+        stock.boxSize = Vec3(50, 60, 70);
+        stock.position[0] = {StockSide::Min, 2.5};
+        stock.prepared = true;
+    });
+    REQUIRE(doc.project().findSetup(setupId)->stock.boxSize == Vec3(50, 60, 70));
+    // From model, as the setup page's Shape list does it: the box's values are not a model
+    // stock's, and are not in the change.
+    CHECK_NOTHROW(cmd::applyChange(doc, "Change stock shape", [&](Project& p) {
+        Stock& stock = p.findSetup(setupId)->stock;
+        stock.kind = StockKind::Model;
+        stock.prepared = false;
+    }));
+    CHECK(doc.project().findSetup(setupId)->stock.kind == StockKind::Model);
+    // And from an earlier setup's.
+    doc.undo();
+    CHECK_NOTHROW(cmd::applyChange(doc, "Change stock shape", [&](Project& p) {
+        p.findSetup(setupId)->stock.kind = StockKind::FromSetup;
+    }));
+    CHECK(doc.project().findSetup(setupId)->stock.kind == StockKind::FromSetup);
+}
+
+TEST_CASE("a change elsewhere leaves a stock that holds more than its kind writes",
+          "[document][commands][edits]") {
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
+    REQUIRE_FALSE(doc.project().setups.empty());
+    const Uuid setupId = doc.project().setups.front().id;
+    // A stock from an earlier setup that still has a box's size: not what the file keeps for it.
+    ::ocam::test::edit(doc).modify("left over", [&](Project& p) {
+        Stock& stock = p.findSetup(setupId)->stock;
+        stock.kind = StockKind::FromSetup;
+        stock.boxSize = Vec3(50, 60, 70);
+    });
+    const Stock was = doc.project().findSetup(setupId)->stock;
+    REQUIRE_FALSE(setupFromJson(setupToJson(*doc.project().findSetup(setupId))).stock == was);
+    // A change that leaves the setup alone: its stock is not compared as the file would keep it.
+    CHECK_NOTHROW(cmd::applyChange(doc, "Rename", [&](Project& p) { p.name = "Other name"; }));
+    CHECK(doc.project().name == "Other name");
+    CHECK(doc.project().findSetup(setupId)->stock == was);
+    // Nor where the document changes the setup itself, with no command on it: its machine made
+    // a lathe, which takes the setup's stock axes away.
+    ::ocam::test::edit(doc).modify("a mill", [&](Project& p) {
+        machine::Machine mill = machine::genericMill3();
+        mill.id = "the-machine";
+        p.machines.push_back(mill);
+        p.findSetup(setupId)->machine = mill.id;
+    });
+    REQUIRE(doc.project().findSetup(setupId)->stockAxes);
+    const Stock kept = doc.project().findSetup(setupId)->stock;
+    REQUIRE_FALSE(setupFromJson(setupToJson(*doc.project().findSetup(setupId))).stock == kept);
+    CHECK_NOTHROW(cmd::applyChange(doc, "Lathe", [&](Project& p) {
+        machine::Machine lathe = machine::genericLathe2();
+        lathe.id = "the-machine";
+        p.machines.back() = lathe;
+    }));
+    CHECK(doc.project().machines.back().isLathe());
+    CHECK_FALSE(doc.project().findSetup(setupId)->stockAxes);
+    CHECK(doc.project().findSetup(setupId)->stock == kept);
+    // One that sets the setup: the commands take it as the file has it, the stock too.
+    CHECK_NOTHROW(cmd::applyChange(
+        doc, "Rename", [&](Project& p) { p.findSetup(setupId)->name = "Other setup"; }));
+    CHECK(doc.project().findSetup(setupId)->name == "Other setup");
+}
+
 TEST_CASE("integer arguments fit an int, and a batch's args are objects",
           "[document][commands][edits]") {
     Built f;
@@ -918,4 +992,26 @@ TEST_CASE("an operation's orientation by command turns the WCS, never moves it",
     (void)cmd::run(f.doc, "operation.set",
                    Json{{"operation", "Front"}, {"tool_orientation", Json::object()}});
     CHECK_FALSE(op().orientation);
+}
+
+TEST_CASE("a 3D finishing operation's heights change with its boundary left unset",
+          "[document][commands][edits]") {
+    Built f;
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"}, {"type", "flat3d"}, {"name", "Flats"}});
+    const Uuid id = f.doc.project().setups.front().operations.back().id;
+    REQUIRE_FALSE(f.doc.project().findOperation(id)->parameters.contains("boundary"));
+    // The file writes the boundary while unset ("none"): set through its fields, the operation
+    // keeps it unset, so the change is exactly the heights.
+    CHECK_NOTHROW(cmd::applyChange(f.doc, "Change operation heights", [&](Project& p) {
+        Operation* o = p.findOperation(id);
+        o->heights = effectiveHeights(*o);
+        o->heights.top.offset += 1.0;
+    }));
+    CHECK_FALSE(f.doc.project().findOperation(id)->parameters.contains("boundary"));
+    // Set in the patch, it is kept.
+    (void)cmd::run(
+        f.doc, "operation.set",
+        Json{{"operation", "Flats"}, {"fields", {{"parameters", {{"boundary", "none"}}}}}});
+    CHECK(f.doc.project().findOperation(id)->parameters.value("boundary", "") == "none");
 }

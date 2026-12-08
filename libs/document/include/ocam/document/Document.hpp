@@ -247,6 +247,16 @@ private:
     ModelReplacement replaceModel(const Uuid& modelId, ImportedModel imported);
     Uuid importModel(const std::filesystem::path& path, CancelToken& cancel,
                      ProgressSink& progress);
+    /// Adds a model generated from a blank prepared for a dovetail holding (DL-0113), placed by
+    /// `placement` (one undo step), and returns its entry id. Throws like dovetailBlank.
+    Uuid addDovetailBlank(const std::string& name, const DovetailBlankSpec& spec,
+                          const Frame& placement = {});
+    /// Makes a generated blank again from other values (one undo step). A blank with the same
+    /// faces, edges and corners, moved (resizedSubShapes), keeps every reference picked on it;
+    /// otherwise they are matched by their signatures, as replaceModel does. Throws
+    /// Error(InvalidArgument) for an unknown model or one that is not a generated blank, and
+    /// like dovetailBlank; nothing changes then.
+    ModelReplacement setDovetailBlank(const Uuid& modelId, const DovetailBlankSpec& spec);
 
     /// Adds a setup for a model with the WCS at the top of the stock, at its minimum-X /
     /// minimum-Y corner. The first setup's stock is a box offset from the part; a later one

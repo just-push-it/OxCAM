@@ -131,7 +131,13 @@ SetupPlacementPanel::SetupPlacementPanel(const document::Document& doc, const Uu
         }
     }
     stockPart_ = parts_->size();
-    if (auto stock = document::stockMeshInWcs(doc, setup_)) {
+    // The stock as prepared for a dovetail, or its box when that cannot be made: the
+    // placement needs where the stock is either way.
+    auto stock = document::stockMeshInWcs(doc, setup_);
+    if (!stock) {
+        stock = document::stockMeshInWcs(doc, setup_, false);
+    }
+    if (stock) {
         addWork(ss(tr("the stock")), {}, std::move(*stock), kStockColour);
     } else {
         stockPart_ = parts_->size() + 1;

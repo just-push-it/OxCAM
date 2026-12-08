@@ -347,6 +347,23 @@ public:
     /// shown; the warning shown when it disagrees with the jaw tops (empty: none).
     QString pickUp(const std::string& partName, cad::SubShapeType type, int index);
     QString upWarningText() const;
+    /// Chooses the kind of workholding, as its list does.
+    void setType(document::FixtureType type);
+    /// The note beside the kind (it asks for one while none is chosen).
+    QString typeNote() const;
+    /// The titles of the kind's sections that are shown, in their order.
+    QStringList shownSections() const;
+    /// The names of the datum rows shown under "What holds the stock".
+    QStringList roleLabels() const;
+    /// Presses the Pick of the datum row called `label`, then clicks a part's face, edge or
+    /// vertex in the preview; the note shown.
+    QString pickRole(const QString& label, const std::string& partName, cad::SubShapeType type,
+                     int index);
+    /// With Pick pins on, clicks a part's face; the note shown.
+    QString pickPin(const std::string& partName, cad::SubShapeType type, int index);
+    /// "Read from the model: ..." under the datum rows, and "Stock is cut to ...".
+    QString asReadText() const;
+    QString resultText() const;
 
 private:
     WorkholdingLibraryDialog& d_;

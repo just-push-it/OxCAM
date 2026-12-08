@@ -29,6 +29,14 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- A generated dovetail blank whose change gives it other faces (a slot more or fewer, a slot
+  opening to the other side) keeps what is picked on the faces, edges and corners that are found
+  again; picks on what was cut in two or removed are reported, and so are picks on a face that
+  is still there but cannot be told from others like it (a shoulder beside the slots: DL-0113). The report no longer
+  crashes the program
+- Changing a sized box stock to **From model** or **From earlier setup** no longer fails with
+  "the commands did not make this change exactly": the box's size, sides and offsets are left
+  behind, as the project file has them
 - While simulating an operation indexed on a rotary axis (for example a 2D contour turned over,
   A at 180°), Alt+7, the other standard views and the view cube follow the machine as it stands,
   with the work turned on it, not the setup's WCS turned with the work: the machine no longer
@@ -58,6 +66,64 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- The Properties panel's **Model** page is in sections: what the model is (size, volume, faces,
+  holes, the setups it is stock or a fixture of) in a box under its name; **Position** with the
+  origin and rotation; **Turn and align** with one control per row, so the Apply button of an
+  offset from another model's side no longer falls off the panel. A generated dovetail blank has
+  a **Shape** section (block, tenon, locating slots), and its slot positions are shown rounded
+  like the lengths beside them, with their unit and format under the field. On a setup's page,
+  each **Pick** of the stock axes, the WCS axes and the WCS origin point says what is picked
+  under its button, and the machine's name is no longer repeated under its list
+- A dovetail fixture's stock holding says more of what the stock must be prepared to: the
+  workholding editor's holdings table shows the dovetail's angles read from the flanks, and
+  takes the **Slot width** and **Slot positions** of the slots in the tenon that
+  the fixture's round locating pins sit in. A position is where the pin is from the middle of
+  the dovetail, along it and across it (`20:12`): the slot is round about the pin and runs out
+  through the nearer side of the stock, so an end mill cuts it in from that side and it does not
+  cross the stock. A slot is as deep as the tenon (DL-0113)
+- A dovetail fixture's tenon depth is no longer typed by default: it is the depth of the floor
+  between the flanks, read from where the flanks end, less a **Floor clearance** (0.5 mm), so
+  the stock sits on the seat by its shoulders and stays off the floor. A typed depth is still
+  used; where the floor is found, stock is not prepared with one that reaches into the
+  clearance. Where it is not (the flanks not picked on the model), a typed depth is not checked
+  against the floor: check it yourself. The floor is taken
+  where the flank faces end: on a fixture whose flank faces run on below the real floor, check
+  the depth shown and type one. The new-workholding wizard no longer
+  asks for a dovetail's moving part: it takes the two flanks and the seat as modelled (DL-0113)
+- The workholding editor shows the settings of the fixture's **kind** (standard vise,
+  self-centring vise, dovetail fixture, plate, chuck, collet chuck) instead of one table for
+  all of them: what holds the stock, each face with its own **Pick** on the model; the
+  opening or the tenon; a dovetail's **locating pins** as a list with **Pick pins**; how it
+  stands on the machine; and, for a dovetail, what the stock is cut to. The kind is kept in
+  the workholding file; a fixture saved before has none, and the editor asks for it. The
+  tables are still there under **All parts, members, datums and holdings** (DL-0035)
+- The new-workholding wizard asks for a dovetail fixture's **locating pins**: click each pin's
+  round side (click again to take one out). The tenon's slots are then set from them: where
+  each pin is, as wide as the pin, as deep as the tenon, and open through the side of
+  the stock the pin is nearer. The last page shows the slot's width, which can be
+  typed instead, and what the stock is cut to. A pin that stands above the seat, or whose top
+  does not reach the tenon's bottom, is refused (DL-0113)
+- The new-workholding wizard has **Clear** on an answered question, to take back a wrong click
+  and pick again (DL-0035)
+- A setup whose box stock is held by a dovetail fixture has **Prepared for the dovetail** on its
+  page: the stock comes with the tenon and the locating slots the holding asks for already
+  machined. The stock's size stays the block's, the tenon included; the 3D view shows the
+  prepared stock and the simulation and rest machining start from it. The slots follow the
+  setup's shift along the dovetail. The page shows the tenon, or why it cannot be made on this
+  stock (a tenon wider than the stock, a slot off its length). Off by default: existing projects
+  are unchanged (DL-0113)
+- The stock prepared for a dovetail fixture can be a model of the project, generated from its
+  sizes instead of read from a file: **Add as a Model** on the setup page (below the tenon)
+  adds it where the stock is. It is the part of the job that cuts the tenon and the locating
+  slots. The model's page has its width, length and height, the tenon's width and depth, the
+  flank angles and the slots (along and across); changing one makes the model again, and faces,
+  edges and points picked on it stay picked while it keeps the same faces, so the operations
+  only need generating again. Another number of slots, or a slot opening to the other side,
+  gives it other faces: what is picked on those that are found again is kept, and the rest is
+  reported, to be picked again (also a face that is still there but cannot be told from others
+  like it, such as a shoulder beside the slots). An operation with a
+  dovetail cutter on such a model warns when the cutter's angle is neither flank's. For agents:
+  `model.add_dovetail_blank` and `model.set_dovetail_blank` (DL-0113)
 - The Properties panel is easier to read: a larger page title, sections under a thin rule that
   look the same open and folded, and one column of fields down the page. A setup's work offset is
   one row under WCS, reading "Standard | G54". The stock's size and what it leaves beyond the part

@@ -41,6 +41,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <set>
 
 namespace ocam::gui {
@@ -75,6 +76,26 @@ QDoubleSpinBox* number(double min, double max, int decimals = 3) {
 
 QTableWidgetItem* numberItem(double v) {
     return new QTableWidgetItem(QString::number(v, 'g', 10));
+}
+
+/// The entries of a holding's slot positions: none for an empty cell, else what is between the
+/// commas (an empty one is an entry, and no position).
+QStringList slotPositionEntries(const QString& text) {
+    const QString typed = text.trimmed();
+    return typed.isEmpty() ? QStringList() : typed.split(QLatin1Char(','));
+}
+
+/// A slot position, "along" or "along:across"; nullopt when it is not one.
+std::optional<std::pair<double, double>> slotPosition(const QString& entry) {
+    const QStringList pair = entry.split(QLatin1Char(':'));
+    bool ok = false;
+    const double along = pair.value(0).trimmed().toDouble(&ok);
+    bool okAcross = pair.size() < 2;
+    const double across = pair.size() < 2 ? 0.0 : pair.value(1).trimmed().toDouble(&okAcross);
+    if (!ok || !okAcross || pair.size() > 2) {
+        return std::nullopt;
+    }
+    return std::pair{along, across};
 }
 
 double cellNumber(const QTableWidget* t, int row, int col) {
@@ -121,10 +142,17 @@ enum HoldingColumn {
     kGrip,
     kDepth,
     kTenon,
+    kFloorClearance,
+    kFlankAngles,
+    kSlotWidth,
+    kSlotAt,
     kMinDiameter,
     kMaxDiameter,
     kAnchor
 };
+
+/// The mount's row among the kind's datum rows (the others are holding columns).
+constexpr int kMountRole = -1;
 
 /// "X min, Y mid, Z min" labels of the 27 stock points of a seat, index x + 3y + 9z.
 QString anchorLabel(int x, int y, int z) {
@@ -217,7 +245,8 @@ void WorkholdingLibraryDialog::buildUi() {
     openingBar_ = new QWidget;
     auto* openingLayout = new QHBoxLayout(openingBar_);
     openingLayout->setContentsMargins(0, 0, 0, 0);
-    openingLayout->addWidget(new QLabel(tr("Opening")));
+    openingLabel_ = new QLabel(tr("Opening"));
+    openingLayout->addWidget(openingLabel_);
     opening_ = new QSlider(Qt::Horizontal);
     opening_->setToolTip(tr("Moves the jaws together, as a setup closes them (the preview only)"));
     openingLayout->addWidget(opening_, 1);
@@ -252,9 +281,49 @@ void WorkholdingLibraryDialog::buildUi() {
     auto* editorLayout = new QVBoxLayout(editor_);
 
     auto* identity = new QGroupBox(tr("Workholding"));
-    auto* identityForm = new QFormLayout(identity);
+    auto* identityGrid = new QGridLayout(identity);
     name_ = new QLineEdit;
     description_ = new QLineEdit;
+    type_ = new QComboBox;
+    type_->setObjectName(QStringLiteral("workholdingType"));
+    type_->addItem(tr("(choose)"), -1);
+    const std::pair<document::FixtureType, const char*> kinds[] = {
+        {document::FixtureType::Vise, QT_TR_NOOP("Standard vise")},
+        {document::FixtureType::SelfCentringVise, QT_TR_NOOP("Self-centring vise")},
+        {document::FixtureType::Dovetail, QT_TR_NOOP("Dovetail fixture")},
+        {document::FixtureType::Seat, QT_TR_NOOP("Plate or custom seat")},
+        {document::FixtureType::Chuck, QT_TR_NOOP("Chuck")},
+        {document::FixtureType::Collet, QT_TR_NOOP("Collet chuck")},
+        {document::FixtureType::Custom, QT_TR_NOOP("Something else, set up by hand")},
+    };
+    for (const auto& [kind, text] : kinds) {
+        type_->addItem(tr(text), static_cast<int>(kind));
+    }
+    type_->setToolTip(tr("What kind of workholding this is: the settings shown are the ones that "
+                         "kind has. It changes nothing a setup computes."));
+    typeNote_ = new QLabel;
+    typeNote_->setObjectName(QStringLiteral("workholdingTypeNote"));
+    typeNote_->setWordWrap(true);
+    typeNote_->setStyleSheet(QStringLiteral("color: #e07a10"));
+    auto* wizard = new QPushButton(tr("Set up with the wizard..."));
+    wizard->setToolTip(tr("Answer a few questions and click the parts and faces: the jaws, "
+                          "their motion and where the stock sits are set up for you"));
+    connect(wizard, &QPushButton::clicked, this, &WorkholdingLibraryDialog::setUpWithWizard);
+    identityGrid->addWidget(new QLabel(tr("Name")), 0, 0);
+    identityGrid->addWidget(name_, 0, 1);
+    identityGrid->addWidget(new QLabel(tr("Description")), 0, 2);
+    identityGrid->addWidget(description_, 0, 3, 1, 2);
+    identityGrid->addWidget(new QLabel(tr("Kind")), 1, 0);
+    identityGrid->addWidget(type_, 1, 1);
+    identityGrid->addWidget(typeNote_, 1, 2, 1, 2);
+    identityGrid->addWidget(wizard, 1, 4);
+    identityGrid->setColumnStretch(1, 2);
+    identityGrid->setColumnStretch(3, 3);
+    // Beside it, how the fixture stands on the machine (filled in below).
+    auto* topRow = new QHBoxLayout;
+    topRow->addWidget(identity, 3, Qt::AlignTop);
+    editorLayout->addLayout(topRow);
+
     // Up is an axis of the parts' own (STEP) coordinates, not the machine's Z: a vise drawn
     // Y-up has its jaw tops facing the model's +Y.
     const QString upTip =
@@ -267,7 +336,7 @@ void WorkholdingLibraryDialog::buildUi() {
     }
     up_->setObjectName(QStringLiteral("workholdingUp"));
     up_->setToolTip(upTip);
-    pickUp_ = new QPushButton(tr("Pick..."));
+    pickUp_ = new QPushButton(tr("Pick"));
     pickUp_->setCheckable(true);
     pickUp_->setToolTip(tr("Click a face in the preview whose outward normal points up (the jaw "
                            "tops), or a straight edge or round face along the up direction"));
@@ -292,8 +361,94 @@ void WorkholdingLibraryDialog::buildUi() {
     mount_ = new QComboBox;
     mount_->setToolTip(tr("The datum the workholding sits on the machine by (a setup can snap "
                           "it onto the machine): its base's bottom, a zero-point pin"));
-    identityForm->addRow(tr("Name"), name_);
-    identityForm->addRow(tr("Description"), description_);
+
+    // The kind's own settings, side by side: what holds the stock, its sizes, a dovetail's
+    // pins; how it stands on the machine is beside the name. Each datum is chosen from the datums
+    // or picked on the model; the values are the first holding's.
+    auto roleRow = [this](QFormLayout* form, int column, QComboBox* combo) {
+        auto* row = new QWidget;
+        auto* layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        combo->setMinimumContentsLength(8);
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        auto* pick = new QPushButton(tr("Pick"));
+        pick->setCheckable(true);
+        pick->setToolTip(tr("Click it on the model in the preview"));
+        layout->addWidget(combo, 1);
+        layout->addWidget(pick);
+        auto* label = new QLabel;
+        form->addRow(label, row);
+        roles_.push_back({column, row, label, combo, pick});
+        connect(pick, &QPushButton::clicked, this, [this, column](bool on) {
+            pickRole_ = column;
+            startPick(on ? Pick::Role : Pick::None);
+        });
+        if (column == kMountRole) {
+            return;
+        }
+        combo->setObjectName(QStringLiteral("workholdingRole%1").arg(column));
+        connect(combo, &QComboBox::currentIndexChanged, this, [this, column, combo] {
+            if (loading_) {
+                return;
+            }
+            setRoleDatum(column, combo->currentData().toString());
+        });
+    };
+    auto* sections = new QHBoxLayout;
+    holdsBox_ = new QGroupBox(tr("What holds the stock"));
+    holdsForm_ = new QFormLayout(holdsBox_);
+    for (const int column : {kAxis, kFaceA, kFaceB, kSeat, kXDatum}) {
+        roleRow(holdsForm_, column, new QComboBox);
+    }
+    anchorRow_ = new QWidget;
+    auto* anchorLayout = new QHBoxLayout(anchorRow_);
+    anchorLayout->setContentsMargins(0, 0, 0, 0);
+    const char* axisNames[] = {"X", "Y", "Z"};
+    for (int k = 0; k < 3; ++k) {
+        anchor_[k] = new QComboBox;
+        for (const char* at : {QT_TR_NOOP("min"), QT_TR_NOOP("middle"), QT_TR_NOOP("max")}) {
+            anchor_[k]->addItem(QStringLiteral("%1 %2").arg(QLatin1String(axisNames[k]), tr(at)));
+        }
+        anchor_[k]->setToolTip(tr("Which point of the stock goes onto the seat"));
+        anchorLayout->addWidget(anchor_[k]);
+        connect(anchor_[k], &QComboBox::currentIndexChanged, this, [this] {
+            if (loading_) {
+                return;
+            }
+            const int index = anchor_[0]->currentIndex() + 3 * anchor_[1]->currentIndex() +
+                              9 * anchor_[2]->currentIndex();
+            if (auto* cell = qobject_cast<QComboBox*>(holdings_->cellWidget(0, kAnchor))) {
+                cell->setCurrentIndex(std::max(0, cell->findData(index)));
+            }
+        });
+    }
+    holdsForm_->addRow(tr("Stock point"), anchorRow_);
+    asRead_ = new QLabel;
+    asRead_->setObjectName(QStringLiteral("workholdingAsRead"));
+    asRead_->setWordWrap(true);
+    asRead_->setStyleSheet(QStringLiteral("color: gray"));
+    holdsForm_->addRow(asRead_);
+    sections->addWidget(holdsBox_, 1, Qt::AlignTop);
+
+    // A value of the first holding, kept in its table cell (the table is what is saved).
+    auto holdingValue = [this](int column, const QString& tip, const QString& zero = QString()) {
+        QDoubleSpinBox* spin = number(0, 1e5);
+        spin->setSuffix(QStringLiteral(" mm"));
+        spin->setToolTip(tip);
+        spin->setMinimumWidth(120); // room for what a 0 says
+        if (!zero.isEmpty()) {
+            spin->setSpecialValueText(zero);
+        }
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [this, column](double v) {
+            if (loading_ || holdings_->rowCount() == 0) {
+                return;
+            }
+            holdings_->setItem(0, column, numberItem(v));
+        });
+        return spin;
+    };
+    sizeBox_ = new QGroupBox;
+    sizeForm_ = new QFormLayout(sizeBox_);
     rangeRow_ = new QWidget;
     auto* rangeLayout = new QHBoxLayout(rangeRow_);
     rangeLayout->setContentsMargins(0, 0, 0, 0);
@@ -307,26 +462,111 @@ void WorkholdingLibraryDialog::buildUi() {
     rangeLayout->addWidget(maxOpening_);
     rangeLayout->addStretch(1);
     rangeLabel_ = new QLabel(tr("Opening range"));
-    identityForm->addRow(rangeLabel_, rangeRow_);
-    gripDepth_ = number(0, 1e4);
-    gripDepth_->setSuffix(QStringLiteral(" mm"));
-    gripDepth_->setToolTip(tr("How far the stock reaches below the jaw tops (setups can change "
-                              "it)"));
-    identityForm->addRow(tr("Grip depth"), gripDepth_);
-    auto* wizard = new QPushButton(tr("Set up with the wizard..."));
-    wizard->setToolTip(tr("Answer a few questions and click the parts and faces: the jaws, "
-                          "their motion and where the stock sits are set up for you"));
-    identityForm->addRow(QString(), wizard);
-    connect(wizard, &QPushButton::clicked, this, &WorkholdingLibraryDialog::setUpWithWizard);
-    auto* upLabel = new QLabel(tr("Model axis pointing up"));
-    upLabel->setToolTip(upTip);
-    identityForm->addRow(upLabel, upRow);
-    identityForm->addRow(QString(), upWarningRow_);
-    editorLayout->addWidget(identity);
+    sizeForm_->addRow(rangeLabel_, rangeRow_);
+    gripDepth_ = holdingValue(kGrip, tr("How far the stock reaches below the jaw tops (setups "
+                                        "can change it)"));
+    sizeForm_->addRow(tr("Grip depth"), gripDepth_);
+    tenonWidth_ = holdingValue(kTenon,
+                               tr("The tenon's width at the stock's shoulder. 0: between the "
+                                  "flanks as they are modelled"),
+                               tr("As modelled"));
+    sizeForm_->addRow(tr("Width"), tenonWidth_);
+    tenonDepth_ = holdingValue(kDepth,
+                               tr("The tenon's height below the stock's shoulder. 0: down to the "
+                                  "fixture's floor, found where the flanks end, less the floor "
+                                  "clearance"),
+                               tr("To the floor"));
+    tenonDepth_->setObjectName(QStringLiteral("workholdingTenonDepth"));
+    sizeForm_->addRow(tr("Depth"), tenonDepth_);
+    floorClearance_ =
+        holdingValue(kFloorClearance, tr("How far the tenon's bottom stays above the fixture's "
+                                         "floor, so the stock sits on the seat by its shoulders"));
+    sizeForm_->addRow(tr("Floor clearance"), floorClearance_);
+    membersNote_ = new QLabel;
+    membersNote_->setWordWrap(true);
+    membersNote_->setStyleSheet(QStringLiteral("color: gray"));
+    sizeForm_->addRow(membersNote_);
+    sections->addWidget(sizeBox_, 1, Qt::AlignTop);
 
-    // Everything the wizard sets up, by hand.
+    pinsBox_ = new QGroupBox(tr("Locating pins"));
+    auto* pinsLayout = new QVBoxLayout(pinsBox_);
+    pins_ = new QTableWidget(0, 3);
+    pins_->setObjectName(QStringLiteral("workholdingPins"));
+    pins_->setHorizontalHeaderLabels({tr("Along"), tr("Across"), tr("Slot opens to")});
+    pins_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    pins_->verticalHeader()->hide();
+    pins_->setMaximumHeight(120);
+    pins_->setMinimumWidth(200);
+    pins_->setToolTip(tr("One row per round locating pin, in mm from the middle of the dovetail: "
+                         "along it, and across it towards flank B. The stock gets a slot per "
+                         "pin: round about the pin, open through the nearer side."));
+    pinsLayout->addWidget(pins_);
+    auto* pinButtons = new QHBoxLayout;
+    pickPins_ = new QPushButton(tr("Pick pins"));
+    pickPins_->setObjectName(QStringLiteral("workholdingPickPins"));
+    pickPins_->setCheckable(true);
+    pickPins_->setToolTip(tr("Click the round side of each pin on the model; click this again "
+                             "when done"));
+    auto* addPin = new QPushButton(tr("Add by position"));
+    auto* removePin = new QPushButton(tr("Remove"));
+    for (QPushButton* b : {pickPins_, addPin, removePin}) {
+        pinButtons->addWidget(b);
+    }
+    pinButtons->addStretch();
+    pinsLayout->addLayout(pinButtons);
+    auto* slotForm = new QFormLayout;
+    slotWidth_ = holdingValue(kSlotWidth, tr("How wide each slot is: the pin's diameter, or a "
+                                             "little more. A slot is as deep as the tenon"));
+    slotForm->addRow(tr("Slot width"), slotWidth_);
+    pinsLayout->addLayout(slotForm);
+    sections->addWidget(pinsBox_, 1, Qt::AlignTop);
+    connect(pins_, &QTableWidget::itemChanged, this, &WorkholdingLibraryDialog::pinsEdited);
+    connect(pickPins_, &QPushButton::clicked, this,
+            [this](bool on) { startPick(on ? Pick::Pins : Pick::None); });
+    connect(addPin, &QPushButton::clicked, this, [this] {
+        {
+            const QSignalBlocker block(pins_);
+            const int r = pins_->rowCount();
+            pins_->insertRow(r);
+            pins_->setItem(r, 0, new QTableWidgetItem(QStringLiteral("0")));
+            pins_->setItem(r, 1, new QTableWidgetItem(QStringLiteral("0")));
+        }
+        pinsEdited();
+    });
+    connect(removePin, &QPushButton::clicked, this, [this] {
+        if (const int r = pins_->currentRow(); r >= 0) {
+            {
+                const QSignalBlocker block(pins_);
+                pins_->removeRow(r);
+            }
+            pinsEdited();
+        }
+    });
+
+    machineBox_ = new QGroupBox(tr("On the machine"));
+    auto* machineForm = new QFormLayout(machineBox_);
+    auto* upLabel = new QLabel(tr("Model axis up"));
+    upLabel->setToolTip(upTip);
+    machineForm->addRow(upLabel, upRow);
+    machineForm->addRow(upWarningRow_);
+    roleRow(machineForm, kMountRole, mount_);
+    roles_.back().label->setText(tr("Stands on"));
+    topRow->addWidget(machineBox_, 2, Qt::AlignTop);
+    editorLayout->addLayout(sections);
+
+    result_ = new QLabel;
+    result_->setObjectName(QStringLiteral("workholdingResult"));
+    result_->setWordWrap(true);
+    editorLayout->addWidget(result_);
+    issues_ = new QLabel;
+    issues_->setWordWrap(true);
+    issues_->setStyleSheet(QStringLiteral("color: #d04040"));
+    editorLayout->addWidget(issues_);
+    buildJawsUi(editorLayout);
+
+    // Everything a kind's page and the wizard set up, by hand.
     advancedToggle_ = new QToolButton;
-    advancedToggle_->setText(tr("Advanced: parts, members, datums and holdings"));
+    advancedToggle_->setText(tr("All parts, members, datums and holdings"));
     advancedToggle_->setCheckable(true);
     advancedToggle_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     advancedToggle_->setArrowType(Qt::RightArrow);
@@ -335,10 +575,6 @@ void WorkholdingLibraryDialog::buildUi() {
     advanced_ = new QWidget;
     auto* advancedLayout = new QVBoxLayout(advanced_);
     advancedLayout->setContentsMargins(0, 0, 0, 0);
-    auto* frameBox = new QGroupBox(tr("Mount"));
-    auto* frameForm = new QFormLayout(frameBox);
-    frameForm->addRow(tr("Mount datum"), mount_);
-    advancedLayout->addWidget(frameBox);
 
     auto* partsBox = new QGroupBox(tr("Parts"));
     auto* partsLayout = new QVBoxLayout(partsBox);
@@ -451,29 +687,51 @@ void WorkholdingLibraryDialog::buildUi() {
     datumsLayout->addWidget(datumForm_);
     advancedLayout->addWidget(datumsBox);
 
-    buildJawsUi(advancedLayout);
-
     auto* holdingsBox = new QGroupBox(tr("Stock holdings"));
     auto* holdingsLayout = new QVBoxLayout(holdingsBox);
     auto* holdingsHelp = new QLabel(
-        tr("Where the stock sits. <b>Jaws</b>: face A and face B clamp the stock's width (its "
-           "side on face A, centred when both move), its bottom the grip depth below the jaw tops "
-           "(seat). <b>Dovetail</b>: the flanks A and B hold a tenon of the tenon width (0 = the "
-           "flanks as modelled) and depth below its shoulder, which sits on the seat. "
-           "<b>Seat</b>: the stock's chosen point goes to the seat datum, its Z along the seat's "
-           "direction and its X along the X datum's. <b>Chuck</b>: a bar centred on the axis "
-           "datum, gripped on its diameter by face A (its distance from the axis the radius "
-           "gripped), its end the grip depth behind the seat (the front of the jaws); with no "
-           "member moving face A (a collet chuck), stock from the collet min to max diameter. In a "
-           "setup the members close on the stock and the workholding is placed around it."));
+        tr("One row per way the fixture holds stock; the settings above are the first row's. "
+           "Each column says what it is when the pointer rests on its heading."));
     holdingsHelp->setWordWrap(true);
     holdingsLayout->addWidget(holdingsHelp);
-    holdings_ = new QTableWidget(0, 13);
+    holdings_ = new QTableWidget(0, 17);
     holdings_->setHorizontalHeaderLabels(
         {tr("Holding"), tr("Kind"), tr("Face A"), tr("Face B"), tr("Seat / tops"), tr("X datum"),
-         tr("Axis"), tr("Grip depth"), tr("Tenon depth"), tr("Tenon width"), tr("Collet min Ø"),
+         tr("Axis"), tr("Grip depth"), tr("Tenon depth"), tr("Tenon width"), tr("Floor clearance"),
+         tr("Dovetail as read"), tr("Slot width"), tr("Slot positions"), tr("Collet min Ø"),
          tr("Collet max Ø"), tr("Stock point")});
-    holdings_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    const QString holdingTips[] = {
+        tr("The holding's name: a setup chooses the holding by it"),
+        tr("Jaws clamp the stock's width, a dovetail holds a tenon, a seat takes the stock on a "
+           "face, a chuck grips a bar on its diameter"),
+        tr("Jaws: the face the stock's side sits on. Dovetail: flank A. Chuck: a jaw's gripping "
+           "face"),
+        tr("Jaws: the other clamping face (the stock is centred when both move). Dovetail: "
+           "flank B"),
+        tr("Jaws: the jaw tops. Dovetail: the face the stock's shoulders sit on. Seat: the face "
+           "the stock sits on. Chuck: the front of the jaws"),
+        tr("Seat: a datum whose direction the stock's X runs along"),
+        tr("Chuck: the axis the bar is centred on"),
+        tr("Jaws: how far the stock reaches below the jaw tops. Chuck: how far its end is behind "
+           "the front of the jaws"),
+        tr("Dovetail: the tenon's depth below the shoulder; 0 reaches down to the fixture's "
+           "floor, less the floor clearance"),
+        tr("Dovetail: the tenon's width at the shoulder; 0 is between the flanks as modelled"),
+        tr("Dovetail: how far the tenon's bottom stays above the fixture's floor"),
+        tr("Dovetail: the flank angles and the tenon's depth, as read from the model"),
+        tr("Dovetail: the width of the slot each locating pin sits in; a slot is as deep as the "
+           "tenon"),
+        tr("Dovetail: each pin's place along the dovetail from the stock's middle, with its "
+           "place across towards face B after a colon (20:12), separated by commas"),
+        tr("Collet chuck: the smallest stock diameter it grips"),
+        tr("Collet chuck: the largest stock diameter it grips"),
+        tr("Seat: which point of the stock goes onto the seat datum"),
+    };
+    for (int c = 0; c < holdings_->columnCount(); ++c) {
+        holdings_->horizontalHeaderItem(c)->setToolTip(holdingTips[c]);
+    }
+    // Every column at its own width, scrolled sideways: seventeen do not fit.
+    holdings_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     holdings_->verticalHeader()->hide();
     holdings_->setMinimumHeight(110);
     holdingsLayout->addWidget(holdings_);
@@ -491,10 +749,6 @@ void WorkholdingLibraryDialog::buildUi() {
     advancedLayout->addWidget(holdingsBox);
 
     editorLayout->addWidget(advanced_);
-    issues_ = new QLabel;
-    issues_->setWordWrap(true);
-    issues_->setStyleSheet(QStringLiteral("color: #d04040"));
-    editorLayout->addWidget(issues_);
     editorLayout->addStretch();
     scroll->setWidget(editor_);
     right->addWidget(scroll);
@@ -744,11 +998,51 @@ void WorkholdingLibraryDialog::buildUi() {
         connect(s, &QDoubleSpinBox::valueChanged, this,
                 &WorkholdingLibraryDialog::openingRangeEdited);
     }
-    connect(gripDepth_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
-        if (loading_ || holdings_->rowCount() == 0) {
+    connect(type_, &QComboBox::currentIndexChanged, this, [this] {
+        if (loading_) {
             return;
         }
-        holdings_->setItem(0, kGrip, numberItem(v));
+        // A pick in progress was for the kind left behind: its row may be gone.
+        startPick(Pick::None);
+        // The kind's holding: made when the fixture has none, and the only holding made that
+        // kind's when it is another's (a kind chosen is what the fixture is). Several holdings
+        // are left as they are.
+        const std::optional<document::FixtureType> type = shownType();
+        if (type && *type != document::FixtureType::Custom && holdings_->rowCount() < 2) {
+            const bool jaws = *type == document::FixtureType::Vise ||
+                              *type == document::FixtureType::SelfCentringVise;
+            const HoldingKind kind = jaws ? HoldingKind::Jaws
+                                     : *type == document::FixtureType::Dovetail
+                                         ? HoldingKind::Dovetail
+                                     : *type == document::FixtureType::Seat ? HoldingKind::Seat
+                                                                            : HoldingKind::Chuck;
+            const auto named = [](HoldingKind k) {
+                return k == HoldingKind::Jaws       ? tr("Jaws")
+                       : k == HoldingKind::Dovetail ? tr("Dovetail")
+                       : k == HoldingKind::Seat     ? tr("Seat")
+                                                    : tr("Chuck");
+            };
+            if (holdings_->rowCount() == 0) {
+                StockHolding h;
+                h.kind = kind;
+                h.name = named(kind).toStdString();
+                h.depth = 0.0; // a dovetail's tenon: down to the floor, until one is typed
+                addHoldingRow(h);
+            } else if (auto* cell =
+                           qobject_cast<QComboBox*>(holdings_->cellWidget(0, kHoldingKind));
+                       cell && cell->currentData().toInt() != static_cast<int>(kind)) {
+                const QSignalBlocker block(holdings_);
+                const QSignalBlocker blockCell(cell);
+                // It keeps its name: setups that use the fixture name the holding.
+                cell->setCurrentIndex(cell->findData(static_cast<int>(kind)));
+                if (kind == HoldingKind::Dovetail) {
+                    // Not another kind's depth: down to the floor, until one is typed.
+                    holdings_->setItem(0, kDepth, numberItem(0.0));
+                }
+            }
+        }
+        markDirty();
+        updatePreview();
     });
     connect(opening_, &QSlider::valueChanged, this, [this](int v) {
         const document::WorkholdingTemplate w = editedPackage().workholding;
@@ -878,6 +1172,7 @@ void WorkholdingLibraryDialog::loadEditor(const Item& item) {
     const document::WorkholdingTemplate& w = item.package.workholding;
     name_->setText(qs(w.name));
     description_->setText(qs(w.description));
+    type_->setCurrentIndex(std::max(0, type_->findData(w.type ? static_cast<int>(*w.type) : -1)));
     // As stored: an up off the model's axes is kept, not turned into one of them.
     if (up_->count() > 6) {
         const QSignalBlocker block(up_);
@@ -946,7 +1241,36 @@ document::WorkholdingPackage WorkholdingLibraryDialog::editedPackage() const {
     w.datums = datums_;
     w.holdings = editedHoldings();
     w.mount = mount_->currentData().toString().toStdString();
+    w.type = shownType();
     w.up = shownUp();
+    // Each dovetail's floor as its flanks have it now (DL-0113); kept as it was read when a
+    // flank's model is not loaded.
+    for (StockHolding& h : w.holdings) {
+        if (h.kind != HoldingKind::Dovetail) {
+            continue;
+        }
+        const auto floor = document::dovetailFloorDepth(w, h, [this](const WorkholdingPart& p) {
+            const auto it = models_.find(p.sha256);
+            return it == models_.end() ? nullptr : &it->second;
+        });
+        if (floor) {
+            h.floorDepth = *floor; // as measured, 0 included: the flanks end at the seat
+        } else if (const Item* item = currentItem()) {
+            // Not measured (a flank's model is not loaded): the floor as it was read stays
+            // while the flanks are the ones it was read from, and is unknown (0) otherwise.
+            const document::WorkholdingTemplate& before = item->package.workholding;
+            const StockHolding* was = before.findHolding(h.name);
+            const auto same = [&](const std::string& now, const std::string& then) {
+                const WorkholdingDatum* a = w.findDatum(now);
+                const WorkholdingDatum* b = before.findDatum(then);
+                return a && b && *a == *b;
+            };
+            if (was && was->kind == HoldingKind::Dovetail && same(h.faceA, was->faceA) &&
+                same(h.faceB, was->faceB)) {
+                h.floorDepth = was->floorDepth;
+            }
+        }
+    }
     editedJaws(w);
     for (const auto& p : w.parts) {
         if (const auto it = files_.find(p.sha256); it != files_.end()) {
@@ -979,7 +1303,41 @@ void WorkholdingLibraryDialog::updateIssues() {
     for (const auto& issue : pkg.workholding.validate()) {
         issues << qs(issue);
     }
+    // Slot positions that are not numbers are not in the package: they stop Save and Use.
+    const QStringList unread = unreadSlotPositions();
+    issues << unread;
     issues_->setText(issues.join(QLatin1Char('\n')));
+    // Each dovetail's angles as its flanks give them (DL-0113).
+    {
+        const QSignalBlocker block(holdings_);
+        const auto& holdings = pkg.workholding.holdings;
+        for (int r = 0; r < holdings_->rowCount() && r < static_cast<int>(holdings.size()); ++r) {
+            QString text;
+            const StockHolding& h = holdings[static_cast<std::size_t>(r)];
+            if (h.kind == HoldingKind::Dovetail) {
+                try {
+                    const document::DovetailTenon t = document::dovetailTenon(pkg.workholding, h);
+                    const auto degrees = [](double a) {
+                        return QString::number(a * 180.0 / std::numbers::pi, 'f', 2);
+                    };
+                    text = std::abs(t.angleA - t.angleB) < 1e-9
+                               ? tr("%1°").arg(degrees(t.angleA))
+                               : tr("%1° / %2°").arg(degrees(t.angleA), degrees(t.angleB));
+                    // The tenon as it will be made, and the floor it stays clear of.
+                    text += h.floorDepth > 0.0
+                                ? tr(", tenon %1 deep (floor %2)")
+                                      .arg(QString::number(t.depth, 'f', 3),
+                                           QString::number(h.floorDepth, 'f', 3))
+                                : tr(", tenon %1 deep").arg(QString::number(t.depth, 'f', 3));
+                } catch (const Error&) {
+                    // Its flanks are not chosen yet, or do not lean over the tenon.
+                }
+            }
+            if (QTableWidgetItem* item = holdings_->item(r, kFlankAngles)) {
+                item->setText(text);
+            }
+        }
+    }
     refreshUpWarning(pkg.workholding);
     save_->setEnabled(dirty_ && issues.isEmpty());
     save_->setText(dirty_ ? tr("Save to library *") : tr("Save to library"));
@@ -988,6 +1346,12 @@ void WorkholdingLibraryDialog::updateIssues() {
 
 bool WorkholdingLibraryDialog::saveCurrent() {
     if (!currentItem()) {
+        return false;
+    }
+    // Whatever asks for the save (the button, leaving the fixture): what is typed and not
+    // read would be left out of the file.
+    if (const QStringList unread = unreadSlotPositions(); !unread.isEmpty()) {
+        QMessageBox::warning(this, tr("Workholding library"), unread.join(QLatin1Char('\n')));
         return false;
     }
     const document::WorkholdingPackage pkg = editedPackage();
@@ -1142,7 +1506,7 @@ void WorkholdingLibraryDialog::showAdvanced(bool on) {
         advancedToggle_->setChecked(on);
     }
     advancedToggle_->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
-    advanced_->setVisible(on);
+    updateSectionVisibility();
     // The members' own travel sliders belong to the hand-made setup.
     for (int r = 0; r < jogForm_->rowCount(); ++r) {
         jogForm_->setRowVisible(r, on);
@@ -1188,6 +1552,11 @@ void WorkholdingLibraryDialog::refreshSimple() {
         gripDepth_->setValue(h->gripDepth);
     }
     openingBar_->setVisible(h != nullptr);
+    // Nothing moves (a dovetail as modelled, a plate, a collet): no opening to set.
+    for (QWidget* part : {static_cast<QWidget*>(openingLabel_), static_cast<QWidget*>(opening_),
+                          static_cast<QWidget*>(openingValue_)}) {
+        part->setVisible(range.has_value());
+    }
     opening_->setEnabled(range.has_value() && !trial_->isChecked());
     if (range && h) {
         const QSignalBlocker block(opening_);
@@ -1204,7 +1573,443 @@ void WorkholdingLibraryDialog::refreshSimple() {
     } else {
         openingValue_->clear();
     }
+    refreshTypePage(w);
     loading_ = wasLoading;
+}
+
+std::optional<document::FixtureType> WorkholdingLibraryDialog::shownType() const {
+    const int kind = type_->currentData().toInt();
+    return kind < 0 ? std::nullopt : std::optional(static_cast<document::FixtureType>(kind));
+}
+
+void WorkholdingLibraryDialog::updateSectionVisibility() {
+    using document::FixtureType;
+    const std::optional<FixtureType> type = shownType();
+    const bool page = type && *type != FixtureType::Custom;
+    const bool all = advancedToggle_->isChecked();
+    holdsBox_->setVisible(page);
+    sizeBox_->setVisible(page && *type != FixtureType::Seat);
+    pinsBox_->setVisible(type == FixtureType::Dovetail);
+    machineBox_->setVisible(type.has_value());
+    result_->setVisible(type == FixtureType::Dovetail && !result_->text().isEmpty());
+    // Jaw sets go with chucks; a fixture set up by hand has only the tables.
+    jawsBox_->setVisible(all || type == FixtureType::Chuck || jawRole_->currentIndex() != 0);
+    advanced_->setVisible(all || type == FixtureType::Custom);
+}
+
+void WorkholdingLibraryDialog::refreshTypePage(const document::WorkholdingTemplate& w) {
+    using document::FixtureType;
+    const std::optional<FixtureType> type = w.type;
+    const StockHolding* h = w.holdings.empty() ? nullptr : &w.holdings.front();
+    // What each datum is called for this kind; empty: the kind has no such datum.
+    const auto roleName = [&](int column) -> QString {
+        if (!type) {
+            return {};
+        }
+        switch (*type) {
+        case FixtureType::Vise:
+            return column == kFaceA   ? tr("Fixed jaw face")
+                   : column == kFaceB ? tr("Moving jaw face")
+                   : column == kSeat  ? tr("Jaw tops")
+                                      : QString();
+        case FixtureType::SelfCentringVise:
+            return column == kFaceA   ? tr("First jaw face")
+                   : column == kFaceB ? tr("Second jaw face")
+                   : column == kSeat  ? tr("Jaw tops")
+                                      : QString();
+        case FixtureType::Dovetail:
+            return column == kFaceA   ? tr("Flank A")
+                   : column == kFaceB ? tr("Flank B")
+                   : column == kSeat  ? tr("Seat")
+                                      : QString();
+        case FixtureType::Seat:
+            return column == kSeat     ? tr("Seat face")
+                   : column == kXDatum ? tr("Stock's X along")
+                                       : QString();
+        case FixtureType::Chuck:
+            return column == kAxis    ? tr("Axis")
+                   : column == kFaceA ? tr("Gripping face")
+                   : column == kSeat  ? tr("Jaw front")
+                                      : QString();
+        case FixtureType::Collet:
+            return column == kAxis    ? tr("Bore axis")
+                   : column == kFaceA ? tr("Bore face")
+                   : column == kSeat  ? tr("Front")
+                                      : QString();
+        case FixtureType::Custom:
+            break;
+        }
+        return {};
+    };
+    for (const RoleRow& r : roles_) {
+        if (r.column == kMountRole) {
+            continue; // the mount's own combo, filled with the datum choices
+        }
+        const QString name = roleName(r.column);
+        holdsForm_->setRowVisible(r.row, !name.isEmpty());
+        r.label->setText(name);
+        const std::string chosen = !h                    ? std::string()
+                                   : r.column == kFaceA  ? h->faceA
+                                   : r.column == kFaceB  ? h->faceB
+                                   : r.column == kSeat   ? h->seat
+                                   : r.column == kXDatum ? h->xDatum
+                                                         : h->axis;
+        const QSignalBlocker block(r.combo);
+        r.combo->clear();
+        r.combo->addItem(r.column == kXDatum ? tr("(the fixture's X)") : tr("(choose)"), QString());
+        for (const auto& d : w.datums) {
+            r.combo->addItem(qs(d.name), qs(d.name));
+        }
+        r.combo->setCurrentIndex(std::max(0, r.combo->findData(qs(chosen))));
+        r.combo->setEnabled(h != nullptr);
+        r.pick->setEnabled(h != nullptr);
+    }
+    holdsForm_->setRowVisible(anchorRow_, type == FixtureType::Seat);
+    if (h) {
+        for (int k = 0; k < 3; ++k) {
+            const QSignalBlocker block(anchor_[k]);
+            anchor_[k]->setCurrentIndex(std::clamp(h->anchor[static_cast<std::size_t>(k)], 0, 2));
+        }
+    }
+
+    const bool dovetail = type == FixtureType::Dovetail;
+    const bool round = type == FixtureType::Chuck || type == FixtureType::Collet;
+    const bool jaws = type == FixtureType::Vise || type == FixtureType::SelfCentringVise;
+    sizeBox_->setTitle(dovetail ? tr("Tenon") : round ? tr("Grip") : tr("Opening"));
+    // A dovetail whose flank moves opens over a range too; one as modelled has none to set.
+    sizeForm_->setRowVisible(rangeRow_, jaws || round || (dovetail && !w.members.empty()));
+    sizeForm_->setRowVisible(gripDepth_, jaws || round);
+    for (QDoubleSpinBox* spin : {tenonWidth_, tenonDepth_, floorClearance_}) {
+        sizeForm_->setRowVisible(spin, dovetail);
+    }
+    if (h) {
+        tenonWidth_->setValue(h->tenonWidth);
+        tenonDepth_->setValue(h->depth);
+        floorClearance_->setValue(h->floorClearance);
+        slotWidth_->setValue(h->slotWidth);
+    }
+    // What moves, said in a line: the parts table and the members table set it.
+    QStringList moving;
+    for (const WorkholdingMember& m : w.members) {
+        moving << (m.linkedTo.empty()
+                       ? tr("%1 moves along %2").arg(qs(m.name), modelDirection(m.direction))
+                       : tr("%1 follows %2").arg(qs(m.name), qs(m.linkedTo)));
+    }
+    membersNote_->setText(moving.join(QStringLiteral("; ")));
+    sizeForm_->setRowVisible(membersNote_, (jaws || round) && !moving.isEmpty());
+
+    // A dovetail: what its flanks give, its pins, and what the stock is cut to.
+    QString read;
+    QString cut;
+    if (dovetail && h) {
+        const auto mm = [](double v) {
+            return QString::number(v, 'f', 3);
+        };
+        const auto degrees = [](double a) {
+            return QString::number(a * 180.0 / std::numbers::pi, 'f', 2);
+        };
+        try {
+            const document::DovetailTenon t = document::dovetailTenon(w, *h);
+            read = tr("Read from the model: flanks at %1° and %2°")
+                       .arg(degrees(t.angleA), degrees(t.angleB));
+            if (h->floorDepth > 0.0) {
+                read += tr(", the floor %1 mm below the seat").arg(mm(h->floorDepth));
+            }
+            cut = tr("Stock is cut to a tenon %1 mm wide and %2 mm deep")
+                      .arg(mm(t.width), mm(t.depth));
+            if (!t.slotOffsets.empty()) {
+                cut += tr(", with a slot %1 mm wide, as deep as the tenon, at each pin")
+                           .arg(mm(t.slotWidth));
+            }
+            cut += QLatin1Char('.');
+        } catch (const Error&) {
+            // Its flanks are not chosen yet, or do not hold a tenon: the issues say which.
+        }
+    }
+    asRead_->setText(read);
+    holdsForm_->setRowVisible(asRead_, !read.isEmpty());
+    result_->setText(cut);
+    const QTableWidgetItem* slotsAt =
+        holdings_->rowCount() > 0 ? holdings_->item(0, kSlotAt) : nullptr;
+    showPins(slotsAt ? slotsAt->text() : QString());
+
+    // No kind yet (a file written before it was kept): ask. A jaw set is no fixture.
+    QString note;
+    if (!type && jawRole_->currentIndex() != 2) {
+        note = tr("Choose what kind of workholding this is, to see its settings.");
+    } else if (type && *type != FixtureType::Custom && w.holdings.size() > 1) {
+        note = tr("These are the settings of '%1'. The other holdings are in the table below.")
+                   .arg(qs(h->name));
+    }
+    typeNote_->setText(note);
+    updateSectionVisibility();
+}
+
+void WorkholdingLibraryDialog::setRoleDatum(int column, const QString& datum) {
+    const auto set = [&](int c) {
+        if (auto* cell = qobject_cast<QComboBox*>(holdings_->cellWidget(0, c))) {
+            cell->setCurrentIndex(std::max(0, cell->findData(datum)));
+        }
+    };
+    set(column);
+}
+
+void WorkholdingLibraryDialog::showPins(const QString& positions) {
+    const QSignalBlocker block(pins_);
+    const QStringList entries = slotPositionEntries(positions);
+    pins_->setRowCount(static_cast<int>(entries.size()));
+    for (int r = 0; r < static_cast<int>(entries.size()); ++r) {
+        const auto at = slotPosition(entries[r]);
+        // What is not a position is shown as typed, each part in its cell: the issues name it.
+        const QString typed = entries[r].trimmed();
+        const qsizetype colon = typed.indexOf(QLatin1Char(':'));
+        const QString cells[] = {at          ? QString::number(at->first, 'g', 10)
+                                 : colon < 0 ? typed
+                                             : typed.left(colon).trimmed(),
+                                 at          ? QString::number(at->second, 'g', 10)
+                                 : colon < 0 ? QString()
+                                             : typed.mid(colon + 1).trimmed(),
+                                 !at                 ? QString()
+                                 : at->second >= 0.0 ? tr("Flank B's side")
+                                                     : tr("Flank A's side")};
+        for (int c = 0; c < 3; ++c) {
+            QTableWidgetItem* item = pins_->item(r, c);
+            if (!item) {
+                item = new QTableWidgetItem;
+                if (c == 2) {
+                    item->setFlags(Qt::ItemIsEnabled);
+                }
+                pins_->setItem(r, c, item);
+            }
+            if (item->text() != cells[c]) {
+                item->setText(cells[c]);
+            }
+        }
+    }
+}
+
+void WorkholdingLibraryDialog::pinsEdited() {
+    if (loading_ || holdings_->rowCount() == 0) {
+        return;
+    }
+    QStringList entries;
+    for (int r = 0; r < pins_->rowCount(); ++r) {
+        const QString along = pins_->item(r, 0) ? pins_->item(r, 0)->text().trimmed() : QString();
+        const QString across = pins_->item(r, 1) ? pins_->item(r, 1)->text().trimmed() : QString();
+        bool number = false;
+        const double value = across.toDouble(&number);
+        bool alongNumber = false;
+        along.toDouble(&alongNumber);
+        if (alongNumber && (across.isEmpty() || number)) {
+            entries << (across.isEmpty() || value == 0.0
+                            ? along
+                            : QStringLiteral("%1:%2").arg(along, across));
+            continue;
+        }
+        // A cell is one number. What is not (nothing along, two numbers pasted into a cell) is
+        // kept as an entry that cannot be read, so the issues name it, each cell as typed so
+        // it is put right where it is: but for a comma or a colon in it, which would make it
+        // other pins, and left empty it would be saved as no pin.
+        const auto kept = [](QString cell) {
+            cell.replace(QLatin1Char(','), QLatin1Char(' '))
+                .replace(QLatin1Char(':'), QLatin1Char(' '));
+            return cell.simplified();
+        };
+        QString first = kept(along);
+        QString second = kept(across);
+        bool firstNumber = false;
+        first.toDouble(&firstNumber);
+        bool secondNumber = false;
+        second.toDouble(&secondNumber);
+        if (first.isEmpty()) {
+            first = QStringLiteral("?");
+        } else if (firstNumber && (second.isEmpty() || secondNumber)) {
+            // Without its separator, a number: marked in the cell that had it, so putting that
+            // cell right is all it takes.
+            if (!second.isEmpty() && second != across) {
+                second = QStringLiteral("? ") + second;
+            } else {
+                first = QStringLiteral("? ") + first;
+            }
+        }
+        entries << (second.isEmpty() ? first : QStringLiteral("%1:%2").arg(first, second));
+    }
+    // The holding's cell is what is saved (and what says a position is not one).
+    holdings_->setItem(0, kSlotAt, new QTableWidgetItem(entries.join(QStringLiteral(", "))));
+}
+
+QString WorkholdingLibraryDialog::pickedForRole(const WorkholdingPart& part,
+                                                const cad::Model& model, cad::SubShapeType type,
+                                                int index) {
+    const auto row = std::find_if(roles_.begin(), roles_.end(),
+                                  [&](const RoleRow& r) { return r.column == pickRole_; });
+    if (row == roles_.end() || (pickRole_ != kMountRole && holdings_->rowCount() == 0)) {
+        return {};
+    }
+    const HoldingKind kind =
+        pickRole_ == kMountRole ? HoldingKind::Seat : editedHoldings().front().kind;
+    const bool collet = shownType() == document::FixtureType::Collet;
+    WorkholdingDatum d;
+    // A chuck's gripping face on a round face: a point on it at the radius gripped, as the
+    // wizard takes it (a round face's own datum is its axis, where nothing grips). A collet's
+    // bore picked for its axis gives its bore face too, while none is chosen.
+    std::optional<WorkholdingDatum> bore;
+    try {
+        d = document::pickedDatum("", part, model, type, index);
+        if (kind == HoldingKind::Chuck && type == cad::SubShapeType::Face &&
+            (pickRole_ == kFaceA || (pickRole_ == kAxis && collet))) {
+            const cad::SubShapeGeometry g = cad::subShapeGeometry(model, type, index);
+            if (g.kind == cad::SubShapeGeometry::Kind::Cylinder) {
+                const Vec3 c = cad::signatureOf(model, type, index).centroid;
+                const Vec3 along = g.direction.normalized();
+                Vec3 out = c - g.point;
+                out -= out.dot(along) * along;
+                if (out.norm() < 1e-6) {
+                    out = along.unitOrthogonal(); // a full bore: any side
+                }
+                const Vec3 on =
+                    g.point + (c - g.point).dot(along) * along + g.radius * out.normalized();
+                const WorkholdingDatum grip =
+                    document::pickedDatum("", part, model, type, index, on);
+                if (pickRole_ == kFaceA) {
+                    d = grip;
+                } else {
+                    bore = grip;
+                }
+            }
+        }
+    } catch (const Error& e) {
+        return QString::fromUtf8(e.what());
+    }
+    // A face that clamps or seats is flat; an axis is a round face's or a circular edge's.
+    const bool flat = pickRole_ == kMountRole ||
+                      (pickRole_ == kSeat && kind != HoldingKind::Chuck) ||
+                      ((pickRole_ == kFaceA || pickRole_ == kFaceB) &&
+                       (kind == HoldingKind::Jaws || kind == HoldingKind::Dovetail));
+    if (flat && d.shape != DatumShape::Plane) {
+        return tr("%1 is a flat face: click one.").arg(row->label->text());
+    }
+    if (pickRole_ == kAxis && d.shape != DatumShape::Axis) {
+        return tr("The axis is a round face's or a circular edge's: click one.");
+    }
+    if (pickRole_ == kXDatum && d.direction.isZero()) {
+        return tr("Click a straight edge or a flat face: the stock's X runs along it.");
+    }
+    // The datum the row has, when it was picked too and nothing else uses it, is picked again;
+    // else a new one (a datum another holding, the mount, a datum or a jaw stands on stays).
+    const std::string chosen = row->combo->currentData().toString().toStdString();
+    const auto existing = std::find_if(datums_.begin(), datums_.end(), [&](const auto& x) {
+        return !chosen.empty() && x.name == chosen && x.kind == DatumKind::Picked;
+    });
+    int uses = 0;
+    if (existing != datums_.end()) {
+        const document::WorkholdingTemplate w = editedPackage().workholding;
+        const auto count = [&](const std::string& name) {
+            uses += name == chosen ? 1 : 0;
+        };
+        for (const StockHolding& h : w.holdings) {
+            for (const std::string* name : {&h.faceA, &h.faceB, &h.seat, &h.xDatum, &h.axis}) {
+                count(*name);
+            }
+        }
+        count(w.mount);
+        for (const WorkholdingDatum& x : w.datums) {
+            count(x.from);
+            count(x.to);
+        }
+        if (w.jawMount) {
+            count(w.jawMount->seat);
+        }
+        if (w.jawSet) {
+            count(w.jawSet->front);
+            for (const auto& option : w.jawSet->options) {
+                count(option.seat);
+                for (const auto& step : option.steps) {
+                    count(step.grip);
+                    count(step.stop);
+                }
+            }
+        }
+    }
+    if (existing != datums_.end() && uses <= 1) {
+        d.name = existing->name;
+        *existing = d;
+    } else {
+        d.name = uniqueDatumName(row->label->text().toStdString());
+        datums_.push_back(d);
+    }
+    const bool needsBore = bore && comboText(holdings_, 0, kFaceA).empty();
+    if (needsBore) {
+        bore->name = uniqueDatumName(tr("Bore face").toStdString());
+        datums_.push_back(*bore);
+    }
+    startPick(Pick::None);
+    refreshDatumTable();
+    refreshDatumChoices();
+    if (pickRole_ == kMountRole) {
+        mount_->setCurrentIndex(std::max(0, mount_->findData(qs(d.name))));
+    } else {
+        setRoleDatum(pickRole_, qs(d.name));
+        if (needsBore) {
+            setRoleDatum(kFaceA, qs(bore->name));
+        }
+    }
+    markDirty();
+    updatePreview();
+    return tr("%1: picked on '%2'.").arg(row->label->text(), qs(part.name));
+}
+
+QString WorkholdingLibraryDialog::pickedPin(const WorkholdingPart& part, cad::SubShapeType type,
+                                            int index) {
+    const document::WorkholdingTemplate w = editedPackage().workholding;
+    if (w.holdings.empty() || holdings_->rowCount() == 0) {
+        return {};
+    }
+    const StockHolding& h = w.holdings.front();
+    try {
+        document::WorkholdingPick pick;
+        pick.part = part.id;
+        pick.type = type;
+        pick.index = index;
+        const document::DovetailPins pins = document::dovetailPins(
+            w, h, {pick}, [this](const WorkholdingPart& p) { return modelOf(p.sha256); });
+        if (pins.along.empty()) {
+            return tr("Click the round side of a pin (a cylinder).");
+        }
+        const double along = pins.along.front();
+        const double across = pins.across.empty() ? 0.0 : pins.across.front();
+        for (std::size_t i = 0; i < h.slotOffsets.size(); ++i) {
+            const double has = i < h.slotAcross.size() ? h.slotAcross[i] : 0.0;
+            if (std::abs(h.slotOffsets[i] - along) < 1e-3 && std::abs(has - across) < 1e-3) {
+                return tr("That pin has its slot already.");
+            }
+        }
+        // The slots are one width: this pin's diameter where that is more than they have, so a
+        // pin picked later never narrows them for the others.
+        StockHolding sized = h;
+        document::setDovetailSlots(sized, pins, 0.0);
+        sized.slotWidth = std::max(sized.slotWidth, h.slotWidth);
+        const auto text = [](double v) {
+            const double r = std::round(v * 1e6) / 1e6;
+            return QString::number(r == 0.0 ? 0.0 : r, 'g', 10);
+        };
+        QString positions =
+            holdings_->item(0, kSlotAt) ? holdings_->item(0, kSlotAt)->text().trimmed() : QString();
+        positions +=
+            (positions.isEmpty() ? QString() : QStringLiteral(", ")) +
+            (std::abs(across) < 1e-9 ? text(along)
+                                     : QStringLiteral("%1:%2").arg(text(along), text(across)));
+        {
+            const QSignalBlocker block(holdings_);
+            holdings_->setItem(0, kSlotAt, new QTableWidgetItem(positions));
+            holdings_->setItem(0, kSlotWidth, numberItem(sized.slotWidth));
+        }
+        markDirty();
+        return tr("Pin added: its slot opens to %1.")
+            .arg(across >= 0.0 ? tr("flank B's side") : tr("flank A's side"));
+    } catch (const Error& e) {
+        return QString::fromUtf8(e.what());
+    }
 }
 
 void WorkholdingLibraryDialog::openingRangeEdited() {
@@ -1316,6 +2121,10 @@ void WorkholdingLibraryDialog::importTemplate() {
 
 void WorkholdingLibraryDialog::exportCurrent() {
     if (!currentItem()) {
+        return;
+    }
+    if (const QStringList unread = unreadSlotPositions(); !unread.isEmpty()) {
+        QMessageBox::warning(this, tr("Export workholding"), unread.join(QLatin1Char('\n')));
         return;
     }
     const document::WorkholdingPackage pkg = editedPackage();
@@ -1887,6 +2696,21 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
     holdings_->setItem(r, kGrip, numberItem(h.gripDepth));
     holdings_->setItem(r, kDepth, numberItem(h.depth));
     holdings_->setItem(r, kTenon, numberItem(h.tenonWidth));
+    holdings_->setItem(r, kFloorClearance, numberItem(h.floorClearance));
+    // Read from the flanks (updateIssues), not typed.
+    auto* angles = new QTableWidgetItem;
+    angles->setFlags(Qt::ItemIsEnabled);
+    holdings_->setItem(r, kFlankAngles, angles);
+    holdings_->setItem(r, kSlotWidth, numberItem(h.slotWidth));
+    QStringList slotsAt;
+    for (std::size_t i = 0; i < h.slotOffsets.size(); ++i) {
+        const double across = i < h.slotAcross.size() ? h.slotAcross[i] : 0.0;
+        slotsAt << (across == 0.0
+                        ? QString::number(h.slotOffsets[i], 'g', 10)
+                        : QStringLiteral("%1:%2").arg(QString::number(h.slotOffsets[i], 'g', 10),
+                                                      QString::number(across, 'g', 10)));
+    }
+    holdings_->setItem(r, kSlotAt, new QTableWidgetItem(slotsAt.join(QStringLiteral(", "))));
     holdings_->setItem(r, kMinDiameter, numberItem(h.minDiameter));
     holdings_->setItem(r, kMaxDiameter, numberItem(h.maxDiameter));
     auto* anchor = new QComboBox;
@@ -1901,6 +2725,38 @@ void WorkholdingLibraryDialog::addHoldingRow(const StockHolding& h) {
         std::max(0, anchor->findData(h.anchor[0] + 3 * h.anchor[1] + 9 * h.anchor[2])));
     connect(anchor, &QComboBox::currentIndexChanged, this, &WorkholdingLibraryDialog::markDirty);
     holdings_->setCellWidget(r, kAnchor, anchor);
+}
+
+QStringList WorkholdingLibraryDialog::unreadSlotPositions() const {
+    QStringList out;
+    for (int r = 0; r < holdings_->rowCount(); ++r) {
+        const QTableWidgetItem* slotsAt = holdings_->item(r, kSlotAt);
+        const QTableWidgetItem* name = holdings_->item(r, kHoldingName);
+        for (const QString& part : slotPositionEntries(slotsAt ? slotsAt->text() : QString())) {
+            if (!slotPosition(part)) {
+                out << tr("holding '%1': '%2' is not a slot position: a number, or two with a "
+                          "colon between them")
+                           .arg(name ? name->text() : QString(), part.trimmed());
+            }
+        }
+        // A size that is not a number would be saved as 0: a tenon to the floor, no clearance.
+        for (const int c :
+             {kGrip, kDepth, kTenon, kFloorClearance, kSlotWidth, kMinDiameter, kMaxDiameter}) {
+            const QTableWidgetItem* cell = holdings_->item(r, c);
+            const QString text = cell ? cell->text().trimmed() : QString();
+            bool number = true;
+            if (!text.isEmpty()) {
+                text.toDouble(&number);
+            }
+            if (!number) {
+                const QTableWidgetItem* header = holdings_->horizontalHeaderItem(c);
+                out << tr("holding '%1': %2 '%3' is not a number")
+                           .arg(name ? name->text() : QString(),
+                                header ? header->text() : QString(), text);
+            }
+        }
+    }
+    return out;
 }
 
 std::vector<StockHolding> WorkholdingLibraryDialog::editedHoldings() const {
@@ -1921,6 +2777,16 @@ std::vector<StockHolding> WorkholdingLibraryDialog::editedHoldings() const {
         h.gripDepth = cellNumber(holdings_, r, kGrip);
         h.depth = cellNumber(holdings_, r, kDepth);
         h.tenonWidth = cellNumber(holdings_, r, kTenon);
+        h.floorClearance = cellNumber(holdings_, r, kFloorClearance);
+        h.slotWidth = cellNumber(holdings_, r, kSlotWidth);
+        if (const QTableWidgetItem* slotsAt = holdings_->item(r, kSlotAt)) {
+            for (const QString& part : slotPositionEntries(slotsAt->text())) {
+                if (const auto at = slotPosition(part)) {
+                    h.slotOffsets.push_back(at->first);
+                    h.slotAcross.push_back(at->second);
+                }
+            }
+        }
         h.axis = comboText(holdings_, r, kAxis);
         h.minDiameter = cellNumber(holdings_, r, kMinDiameter);
         h.maxDiameter = cellNumber(holdings_, r, kMaxDiameter);
@@ -1945,10 +2811,24 @@ void WorkholdingLibraryDialog::startPick(Pick mode) {
         pickDatum_->setChecked(mode == Pick::Datum);
         pickPoint_->setChecked(mode == Pick::PointOnFace);
         pickUp_->setChecked(mode == Pick::Up);
+        const QSignalBlocker b4(pickPins_);
+        pickPins_->setChecked(mode == Pick::Pins);
+        for (const RoleRow& r : roles_) {
+            const QSignalBlocker b(r.pick);
+            r.pick->setChecked(mode == Pick::Role && r.column == pickRole_);
+        }
+    }
+    QString role;
+    for (const RoleRow& r : roles_) {
+        if (r.column == pickRole_) {
+            role = r.label->text();
+        }
     }
     pickNote_->setText(
         mode == Pick::Datum         ? tr("Click a face, edge or vertex of a part.")
         : mode == Pick::PointOnFace ? tr("Click a point on a face of a part.")
+        : mode == Pick::Role        ? tr("%1: click it on the model.").arg(role)
+        : mode == Pick::Pins        ? tr("Click the round side of each locating pin.")
         : mode == Pick::Up
             ? tr("Click the face that points up (the jaw tops: up is its outward normal), or a "
                  "straight edge or round face along the up direction.")
@@ -1978,6 +2858,14 @@ void WorkholdingLibraryDialog::previewPicked() {
     }
     if (pick_ == Pick::Up) {
         pickNote_->setText(applyUpPick(*it, *model, s.type, s.index, true));
+        return;
+    }
+    if (pick_ == Pick::Role) {
+        pickNote_->setText(pickedForRole(*it, *model, s.type, s.index));
+        return;
+    }
+    if (pick_ == Pick::Pins) {
+        pickNote_->setText(pickedPin(*it, s.type, s.index));
         return;
     }
     try {
@@ -2280,8 +3168,9 @@ void WorkholdingLibraryDialog::updatePreview() {
 void WorkholdingLibraryDialog::buildJawsUi(QVBoxLayout* into) {
     auto* box = new QGroupBox(tr("Jaws"));
     box->setObjectName(QStringLiteral("workholdingJaws"));
+    jawsBox_ = box;
     auto* layout = new QVBoxLayout(box);
-    auto* help = new QLabel(
+    box->setToolTip(
         tr("A chuck can take jaw sets on its master jaws (members Jaw 1, Jaw 2, ...): say where a "
            "jaw seats on master jaw 1, and which of its parts are its own top jaws (left out when "
            "a setup puts a set on). A jaw set is one jaw, copied onto each master jaw. Its options "
@@ -2289,6 +3178,8 @@ void WorkholdingLibraryDialog::buildJawsUi(QVBoxLayout* into) {
            "on either way round is two options, each with its own seat, way in towards the axis "
            "and steps. Both name their interface (a label); a setup offers the jaw sets whose "
            "interface the chuck takes."));
+    auto* help = new QLabel(tr("Jaw sets a setup can put on this chuck's master jaws, or this "
+                               "template as a jaw set. Both name the interface they share."));
     help->setWordWrap(true);
     layout->addWidget(help);
     auto* top = new QFormLayout;

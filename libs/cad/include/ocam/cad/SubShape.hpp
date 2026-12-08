@@ -12,6 +12,7 @@
 #include <ocam/foundation/Math.hpp>
 
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace ocam::cad {
@@ -83,6 +84,16 @@ std::vector<int> faceEdges(const Model& model, int faceIndex);
 /// The faces (1-based) an edge or a vertex (1-based) lies on; a face's own index for a face.
 /// Empty for an index out of range.
 std::vector<int> facesAround(const Model& model, SubShapeType type, int index);
+
+/// The two vertices (1-based) an edge (1-based) runs between, the lower index first; the same
+/// vertex twice for a closed edge. {0, 0} for an index out of range or an edge without vertices.
+std::pair<int, int> edgeVertices(const Model& model, int edgeIndex);
+
+/// How far the sub-shape at a 1-based index reaches along the unit `direction` (model
+/// coordinates): the lowest and the highest `point · direction` over it. Exact for flat faces
+/// with straight edges; curved edges are sampled. Throws Error(InvalidArgument) if out of range.
+std::pair<double, double> subShapeExtent(const Model& model, SubShapeType type, int index,
+                                         const Vec3& direction);
 
 /// True when the edge (1-based) lies across `axis` (model coordinates): all of it at one height
 /// along the axis, within `tolerance` (a horizontal line, circle or curve for a vertical axis).

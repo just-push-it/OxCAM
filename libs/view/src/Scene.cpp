@@ -9,6 +9,7 @@
 
 #include <ocam/cad/Primitives.hpp>
 #include <ocam/cad/occt/ShapeAccess.hpp>
+#include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
 
 #include <AIS_Point.hxx>
@@ -164,7 +165,21 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
     }
     if (stock) {
         cad::Model solid;
-        if (stock->kind == document::StockShape::Kind::Box) {
+        // Prepared for a dovetail holding (DL-0113): the box with the tenon and slots, in its
+        // own coordinates. When they cannot be made on it, the box (the setup's page says why).
+        bool prepared = false;
+        if (stock->kind == document::StockShape::Kind::Box && stock->prepared &&
+            stock->prepared->problem.empty()) {
+            try {
+                solid = document::dovetailBlank(stock->prepared->tenon, stock->prepared->size);
+                prepared = true;
+            } catch (const Error&) {
+                solid = {};
+            }
+        }
+        if (prepared) {
+            // made above
+        } else if (stock->kind == document::StockShape::Kind::Box) {
             const Vec3 size = stock->box.size();
             if ((size.array() > 1e-9).all()) {
                 solid = cad::boxSolid(stock->box.min, size);
@@ -183,7 +198,9 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
         const TopoDS_Shape shape = solid.isNull() ? TopoDS_Shape() : cad::occtShape(solid);
         if (!shape.IsNull()) {
             occ::handle<AIS_Shape> ais = new AIS_Shape(shape);
-            if (stock->kind == document::StockShape::Kind::Box) {
+            if (prepared) {
+                ais->SetLocalTransformation(toTrsf(stock->prepared->toProject()));
+            } else if (stock->kind == document::StockShape::Kind::Box) {
                 ais->SetLocalTransformation(toTrsf(stock->boxToProject())); // box coordinates
             }
             ais->SetColor(quantity(colors_.stockBox));

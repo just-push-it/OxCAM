@@ -67,9 +67,13 @@
 //                                   editor of the first tool
 //   --screenshot-holder-import <png> <step>  save the holder import dialog for <step>, then exit
 //   --select-setup                  with --smoke-test: select the first setup before screenshots
+//   --select-model <n|blank>        with --smoke-test: select the project's n-th model (from 0)
+//                                   before screenshots; "blank" adds the first setup's prepared
+//                                   stock as a model (its Add as a Model button) and selects it
 //   --screenshot-properties <png>   with --smoke-test: save the Properties panel for what
-//                                   --select-setup or --select-operation chose (after --panel-tab,
-//                                   --set-flag and --set-choice), its dock floated at
+//                                   --select-setup, --select-model or --select-operation chose
+//                                   (after --panel-tab, --set-flag and --set-choice), its dock
+//                                   floated at
 //                                   --properties-size <w>x<h> (default 360x1100), then exit
 //   --screenshot-placement <png>    with --smoke-test: place the first setup on its machine
 //                                   (--place-work <x,y,z> clicks that WCS point of the work,
@@ -216,6 +220,14 @@
 //   --toolpath-data-expect <text>   with --toolpath-data-test: a move type that must be listed,
 //                                   or "refused" for an operation generation refuses
 //   --toolpath-data-long <png>      with --smoke-test: list a toolpath of 500000 moves
+//   --workholding-editor-test <png>  with --workholding-step of a dovetail fixture with a pin:
+//                                 the workholding editor's page for a kind of workholding
+//   --wizard-dovetail-test <png>  with --workholding-step of a dovetail fixture with a pin: the
+//                                 wizard's dovetail questions, Clear and the pin's slot
+//   --dovetail-blank-test <prefix>  with --smoke-test of the dovetail project: the setup page's
+//                                   prepared stock and its tenon, Add as a Model, then the
+//                                   blank resized on the model's page (DL-0113); saves
+//                                   <prefix>_setup.png and <prefix>_model.png; exit 16 when not
 //   --model-stock-test <step>       with --smoke-test: import <step> as the first setup's stock
 //                                   (setup page), turn it and offset it from the part (model page)
 //   --lock-test <copy.ocam>         with --smoke-test: copy the project to <copy.ocam> and open
@@ -346,6 +358,7 @@
 #include <QStyleOption>
 #include <QTabWidget>
 #include <QTableView>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QTextDocument>
@@ -3567,6 +3580,531 @@ int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
     return failed == 0 ? 0 : 15;
 }
 
+/// The workholding editor's page for a kind (DL-0035; --workholding-editor-test), on a dovetail
+/// fixture with a locating pin: a template without a kind asks for one; the dovetail's sections
+/// and datum rows; the flanks, the seat and the pin picked on the model; the tenon and slot
+/// that follow. Saves the dialog. The exit code of the test: 0 when all hold, 17 otherwise.
+int workholdingEditorTest(QApplication& app, const QString& step, const QString& shot) {
+    using namespace ocam;
+    using T = cad::SubShapeType;
+    using G = cad::SubShapeGeometry;
+    int failed = 0;
+    auto check = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+        failed += ok ? 0 : 1;
+    };
+    CancelToken cancel;
+    NullProgress progress;
+    std::vector<document::SolidPart> parts;
+    std::vector<std::string> names;
+    std::vector<cad::Model> models;
+    for (auto& body :
+         cad::importStepAssembly(std::filesystem::path(step.toStdU16String()), cancel, progress)) {
+        names.push_back(body.name);
+        models.push_back(body.model);
+        parts.push_back({body.name, body.model, body.colour});
+    }
+    if (names.size() != 4) {
+        std::fprintf(stderr, "expected a base, two jaws and a pin\n");
+        return 3;
+    }
+    gui::WorkholdingLibraryDialog dialog;
+    dialog.show();
+    WorkholdingLibraryDialogProbe probe(dialog);
+    probe.newFromParts("Pinned dovetail", std::move(parts));
+    // The first face of a part, as the editor reads it from its file, that `wanted` holds for.
+    const auto face = [&](std::size_t i, const auto& wanted) {
+        const document::WorkholdingPackage pkg = dialog.editedPackage();
+        const cad::Model m = cad::Model::importStepData(
+            pkg.files.at(pkg.workholding.parts[i].sha256), names[i], cancel, progress);
+        for (int f = 1; f <= cad::subShapeCount(m, T::Face); ++f) {
+            if (wanted(cad::subShapeGeometry(m, T::Face, f))) {
+                return f;
+            }
+        }
+        return 0;
+    };
+    const auto flat = [](const Vec3& n) {
+        return [n](const G& g) {
+            return g.kind == G::Kind::Plane && g.direction.isApprox(n, 1e-6);
+        };
+    };
+    const auto leaning = [](double towards) {
+        return [towards](const G& g) {
+            return g.kind == G::Kind::Plane && g.direction.y() * towards > 0.5 &&
+                   g.direction.z() < -0.1;
+        };
+    };
+    const auto round = [](const G& g) {
+        return g.kind == G::Kind::Cylinder;
+    };
+    const QStringList dovetailSections{QStringLiteral("What holds the stock"),
+                                       QStringLiteral("Tenon"), QStringLiteral("Locating pins"),
+                                       QStringLiteral("On the machine")};
+
+    check(!dialog.editedPackage().workholding.type &&
+              probe.typeNote().contains(QStringLiteral("Choose what kind")) &&
+              probe.shownSections().isEmpty(),
+          "without a kind, the editor asks for one and shows no settings");
+    probe.setType(document::FixtureType::Vise);
+    check(probe.shownSections() == QStringList{QStringLiteral("What holds the stock"),
+                                               QStringLiteral("Opening"),
+                                               QStringLiteral("On the machine")} &&
+              probe.roleLabels() == QStringList{QStringLiteral("Fixed jaw face"),
+                                                QStringLiteral("Moving jaw face"),
+                                                QStringLiteral("Jaw tops")},
+          "a vise has its jaw faces, the jaw tops and an opening");
+    probe.setType(document::FixtureType::Dovetail);
+    check(probe.typeNote().isEmpty() && probe.shownSections() == dovetailSections &&
+              probe.roleLabels() == QStringList{QStringLiteral("Flank A"),
+                                                QStringLiteral("Flank B"), QStringLiteral("Seat")},
+          "a dovetail has its flanks, the seat, the tenon and the pins");
+    check(probe.pickRole(QStringLiteral("Flank A"), names[3], T::Face, face(3, round))
+              .contains(QStringLiteral("flat face")),
+          "a round face is refused as a flank");
+    check(probe.pickRole(QStringLiteral("Flank A"), names[1], T::Face, face(1, leaning(1.0)))
+              .contains(QStringLiteral("picked")),
+          "flank A is picked on the model");
+    check(probe.pickRole(QStringLiteral("Flank B"), names[2], T::Face, face(2, leaning(-1.0)))
+              .contains(QStringLiteral("picked")),
+          "flank B");
+    check(probe.pickRole(QStringLiteral("Seat"), names[1], T::Face, face(1, flat(Vec3::UnitZ())))
+              .contains(QStringLiteral("picked")),
+          "the seat");
+    check(probe.asReadText().contains(QStringLiteral("60.00")) &&
+              probe.asReadText().contains(QStringLiteral("6.000")),
+          "the flank angles and the floor are read from the model");
+    check(probe.resultText().contains(QStringLiteral("30.000 mm wide and 5.500 mm deep")),
+          "what the stock is cut to is shown");
+    // The flank picked again is the same datum, not another.
+    probe.pickRole(QStringLiteral("Flank A"), names[1], T::Face, face(1, leaning(1.0)));
+    check(dialog.editedPackage().workholding.datums.size() == 3,
+          "a datum picked again is replaced");
+    const int pin = face(3, round);
+    check(probe.pickPin(names[0], T::Face, face(0, flat(Vec3::UnitZ())))
+              .contains(QStringLiteral("round side")),
+          "a flat face is refused as a pin");
+    check(probe.pickPin(names[3], T::Face, pin).contains(QStringLiteral("flank B")),
+          "the pin is picked: its slot opens to flank B's side");
+    check(probe.pickPin(names[3], T::Face, pin).contains(QStringLiteral("already")),
+          "the same pin again adds nothing");
+    auto* pins = dialog.findChild<QTableWidget*>(QStringLiteral("workholdingPins"));
+    check(pins && pins->rowCount() == 1 && pins->item(0, 2) &&
+              pins->item(0, 2)->text().contains(QStringLiteral("Flank B")),
+          "the pin is in the pins table");
+    {
+        const document::WorkholdingTemplate w = dialog.editedPackage().workholding;
+        const bool one = w.holdings.size() == 1 && w.holdings.front().slotOffsets.size() == 1;
+        check(w.type == document::FixtureType::Dovetail && one, "a dovetail with one slot");
+        if (one) {
+            const document::StockHolding& h = w.holdings.front();
+            check(h.kind == document::HoldingKind::Dovetail && h.faceA == "Flank A" &&
+                      h.faceB == "Flank B" && h.seat == "Seat",
+                  "the holding has the datums picked");
+            check(std::abs(std::abs(h.slotOffsets[0]) - 25.0) < 1e-6 &&
+                      std::abs(h.slotAcross[0] - 10.0) < 1e-6,
+                  "the slot is where the pin is");
+            check(std::abs(h.slotWidth - 6.0) < 1e-9, "as wide as the pin");
+        }
+        check(w.validate().empty() && probe.issuesText().isEmpty(), "nothing is wrong with it");
+    }
+    if (auto* depth = dialog.findChild<QDoubleSpinBox*>(QStringLiteral("workholdingTenonDepth"))) {
+        depth->setValue(3.0);
+        check(dialog.editedPackage().workholding.holdings.front().depth == 3.0 &&
+                  probe.resultText().contains(QStringLiteral("3.000 mm deep")),
+              "a typed tenon depth is the holding's");
+        depth->setValue(0.0);
+        check(probe.resultText().contains(QStringLiteral("5.500 mm deep")),
+              "and 0 is down to the floor again");
+    } else {
+        check(false, "the tenon depth is on the page");
+    }
+    if (pins && pins->rowCount() == 1) {
+        pins->item(0, 0)->setText(QStringLiteral("-20"));
+        const document::WorkholdingTemplate w = dialog.editedPackage().workholding;
+        check(w.holdings.front().slotOffsets == std::vector<double>{-20.0} &&
+                  w.holdings.front().slotAcross == std::vector<double>{10.0},
+              "a position typed in the pins table is the holding's");
+    }
+    int code = 0;
+    QTimer::singleShot(500, &app, [&] {
+        check(probe.snapshot().save(shot), "the editor's screenshot is saved");
+        std::printf("workholding editor test: %s\n", failed == 0 ? "all ok" : "FAILED");
+        code = failed == 0 ? 0 : 17;
+        QApplication::exit(code);
+    });
+    QApplication::exec();
+    return code;
+}
+
+/// The wizard's dovetail questions on a fixture with a locating pin (DL-0113;
+/// --wizard-dovetail-test): a wrong click taken back with Clear, the flanks and the seat, the
+/// pin clicked, taken out and clicked again; the template has the pin's slot. Saves the
+/// wizard's last page. The exit code of the test: 0 when all hold, 17 otherwise.
+int wizardDovetailTest(QApplication& app, const QString& step, const QString& shot) {
+    using namespace ocam;
+    using T = cad::SubShapeType;
+    int failed = 0;
+    auto check = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+        failed += ok ? 0 : 1;
+    };
+    CancelToken cancel;
+    NullProgress progress;
+    document::WorkholdingPackage start;
+    start.workholding.name = "Pinned dovetail";
+    std::map<std::string, cad::Model> models;
+    std::vector<std::string> names;
+    for (auto& body :
+         cad::importStepAssembly(std::filesystem::path(step.toStdU16String()), cancel, progress)) {
+        const document::WorkholdingPart part =
+            document::addWorkholdingPart(start, body.name, body.model);
+        models.emplace(part.sha256, cad::Model::importStepData(start.files.at(part.sha256),
+                                                               body.name, cancel, progress));
+        names.push_back(body.name);
+    }
+    if (names.size() != 4) {
+        std::fprintf(stderr, "expected a base, two jaws and a pin\n");
+        return 3;
+    }
+    gui::WorkholdingWizard wizard(start, models);
+    wizard.show();
+    WorkholdingWizardProbe probe(wizard);
+    // The first face of a part whose geometry satisfies `wanted`.
+    const auto face = [&](std::size_t i, const auto& wanted) {
+        const cad::Model& m = *probe.partModel(names[i]);
+        for (int f = 1; f <= cad::subShapeCount(m, T::Face); ++f) {
+            if (wanted(cad::subShapeGeometry(m, T::Face, f))) {
+                return f;
+            }
+        }
+        return 0;
+    };
+    using G = cad::SubShapeGeometry;
+    const auto flat = [](const Vec3& n) {
+        return [n](const G& g) {
+            return g.kind == G::Kind::Plane && g.direction.isApprox(n, 1e-6);
+        };
+    };
+    const auto leaning = [](double towards) {
+        return [towards](const G& g) {
+            return g.kind == G::Kind::Plane && g.direction.y() * towards > 0.5 &&
+                   g.direction.z() < -0.1;
+        };
+    };
+    const auto round = [](const G& g) {
+        return g.kind == G::Kind::Cylinder;
+    };
+    auto* clear = wizard.findChild<QPushButton*>(QStringLiteral("wizardClearAnswer"));
+    check(clear != nullptr, "the wizard has a Clear button");
+    if (!clear) {
+        return 17;
+    }
+    wizard.setType(document::FixtureType::Dovetail);
+    check(wizard.next(), "the kind is chosen");
+    check(!clear->isVisible(), "nothing to clear before a click");
+    // The wrong face for the first flank, taken back.
+    check(probe.clickShape(names[1], T::Face, face(1, flat(Vec3::UnitZ()))) && clear->isVisible(),
+          "a face is clicked for the first flank");
+    clear->click();
+    check(!clear->isVisible() && !wizard.next(), "Clear takes the answer back: it is asked again");
+    check(probe.clickShape(names[1], T::Face, face(1, leaning(1.0))) && wizard.next(),
+          "the first flank");
+    check(probe.clickShape(names[2], T::Face, face(2, leaning(-1.0))) && wizard.next(),
+          "the second flank");
+    check(probe.clickShape(names[1], T::Face, face(1, flat(Vec3::UnitZ()))) && wizard.next(),
+          "the seat");
+    check(probe.stepTitle().contains(QStringLiteral("locating pin")), "the pins are asked for");
+    // A flat face is no pin; the pin's round side is, and a second click takes it out.
+    check(!probe.clickShape(names[0], T::Face, face(0, flat(Vec3::UnitZ()))) &&
+              probe.problemText().contains(QStringLiteral("round side")),
+          "a flat face is refused as a pin");
+    const int pin = face(3, round);
+    check(probe.clickShape(names[3], T::Face, pin), "the pin is clicked");
+    check(!probe.clickShape(names[3], T::Face, pin), "clicked again, it is taken out");
+    check(probe.clickShape(names[3], T::Face, pin) && wizard.next(), "and clicked again");
+    check(wizard.next(), "what it stands on: skipped");
+    int code = 0;
+    QTimer::singleShot(500, &app, [&] {
+        auto* asRead = wizard.findChild<QLabel*>(QStringLiteral("wizardDovetailAsRead"));
+        check(asRead && asRead->text().contains(QStringLiteral("Slots for the pins")) &&
+                  asRead->text().contains(QStringLiteral("flank B's side")),
+              "the last page says what the stock is cut to");
+        check(probe.snapshot().save(shot), "the wizard's screenshot is saved");
+        check(wizard.finish(), "Finish");
+        const document::WorkholdingTemplate& w = wizard.result().workholding;
+        const bool one = !w.holdings.empty() && w.holdings.front().slotOffsets.size() == 1 &&
+                         w.holdings.front().slotAcross.size() == 1;
+        check(one, "the dovetail has one slot");
+        if (one) {
+            // dovetail_pins_assembly.step (tests/fixtures/gen/FixtureSpecs.hpp).
+            const double kPinX = 25, kPinY = 10, kPinDiameter = 6;
+            const double kSeat = 26, kBaseTop = 20;
+            const document::StockHolding& h = w.holdings.front();
+            check(w.members.empty(), "no moving member");
+            check(std::abs(std::abs(h.slotOffsets[0]) - kPinX) < 1e-6,
+                  "the slot is where the pin is along the dovetail");
+            check(std::abs(h.slotAcross[0] - kPinY) < 1e-6,
+                  "and across it, towards the second flank");
+            check(std::abs(h.slotWidth - kPinDiameter) < 1e-9, "as wide as the pin");
+            const double tenon = (kSeat - kBaseTop) - 0.5;
+            check(std::abs(h.tenonDepth() - tenon) < 1e-6, "the tenon stays off the floor");
+        }
+        std::printf("wizard dovetail test: %s\n", failed == 0 ? "all ok" : "FAILED");
+        code = failed == 0 ? 0 : 17;
+        QApplication::exit(code);
+    });
+    QApplication::exec();
+    return code;
+}
+
+/// The stock prepared for a dovetail holding on the setup page, added as a model, and the model
+/// resized on its page (DL-0113; --dovetail-blank-test). Saves the window with the setup and with
+/// the model selected. The exit code of the test: 0 when all hold, 16 otherwise.
+int dovetailBlankTest(ocam::gui::MainWindow& window, const QString& prefix) {
+    using namespace ocam;
+    MainWindowProbe probe(window);
+    auto settle = [] {
+        for (int i = 0; i < 10; ++i) {
+            QApplication::processEvents();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+    };
+    int failed = 0;
+    auto check = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+        failed += ok ? 0 : 1;
+    };
+    const document::Document& doc = *probe.document();
+    if (doc.project().setups.empty()) {
+        std::fprintf(stderr, "the project needs a setup\n");
+        return 2;
+    }
+    const Uuid setupId = doc.project().setups.front().id;
+
+    // The setup page: the box is prepared, the tenon is told, and it can become a model.
+    probe.selectFirstSetup();
+    settle();
+    auto* prepared = namedChild<QCheckBox>(window, QStringLiteral("setupStockPrepared"));
+    check(prepared && prepared->isChecked(), "the setup page shows the stock as prepared");
+    auto* tenon = namedChild<QLabel>(window, QStringLiteral("setupStockTenon"));
+    check(tenon && tenon->text().contains(QStringLiteral("2 locating slot")),
+          "the setup page tells the tenon and its two slots");
+    if (tenon) {
+        std::printf("tenon: %s\n", tenon->text().toUtf8().constData());
+    }
+    const auto stock = doc.stockShape(setupId);
+    check(stock && stock->prepared && stock->prepared->problem.empty(),
+          "the stock resolves prepared");
+    check(window.grab().save(prefix + QStringLiteral("_setup.png")),
+          "the setup page's screenshot is saved");
+    auto* asModel = namedChild<QPushButton>(window, QStringLiteral("setupStockAsModel"));
+    check(asModel != nullptr, "the setup page offers Add as a Model");
+    if (!asModel || !stock || !stock->prepared) {
+        return 16;
+    }
+    const std::size_t models = doc.project().models.size();
+    asModel->click();
+    settle();
+    check(doc.project().models.size() == models + 1 && doc.project().models.back().blank,
+          "Add as a Model adds a generated blank");
+    if (doc.project().models.size() != models + 1 || !doc.project().models.back().blank) {
+        return 16;
+    }
+    const Uuid blankId = doc.project().models.back().id;
+    const auto box = doc.modelBounds(blankId);
+    check(box && (box->min - stock->bounds().min).norm() < 1e-6 &&
+              (box->max - stock->bounds().max).norm() < 1e-6,
+          "the model is where the stock is");
+
+    // The model page: its values, changed there.
+    probe.selectModel(blankId);
+    settle();
+    auto* height = namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSizeZ"));
+    auto* width = namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankTenonWidth"));
+    auto* angle = namedChild<QDoubleSpinBox>(window, QStringLiteral("blankAngleA"));
+    check(height && width && angle, "the model page shows the blank's values");
+    check(height && std::abs(height->mm() - 25.0) < 1e-6, "its height is the stock's");
+    check(angle && std::abs(angle->value() - 60.0) < 1e-3, "its flank is at 60 degrees");
+    if (height) {
+        height->setMm(30.0);
+        settle();
+        const document::ModelEntry* entry = doc.project().findModel(blankId);
+        check(entry && entry->blank && std::abs(entry->blank->size.z() - 30.0) < 1e-9,
+              "a typed height makes the blank again");
+        const cad::Model* solid = doc.model(blankId);
+        check(solid && std::abs(solid->info().bounds.size().z() - 30.0) < 1e-6,
+              "the model is 30 mm tall");
+    }
+    auto* slotsAt = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+    check(slotsAt && slotsAt->text() == QStringLiteral("-20:12, 20:12"),
+          "the model page lists the slots' positions");
+    if (slotsAt) {
+        slotsAt->setText(QStringLiteral("-25:12, 10"));
+        emit slotsAt->editingFinished();
+        settle();
+        const document::ModelEntry* entry = doc.project().findModel(blankId);
+        check(entry && entry->blank &&
+                  entry->blank->tenon.slotOffsets == std::vector<double>{-25.0, 10.0} &&
+                  entry->blank->tenon.slotAcross == std::vector<double>{12.0, 0.0},
+              "typed positions move the slots, along and across");
+    }
+    // Across, the sign is the side the slot opens to: a position a hair off the middle is not
+    // shown as 0, so typed with another position along it keeps its side.
+    if (slotsAt) {
+        auto* tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        if (tiny) {
+            tiny->setText(QStringLiteral("-25:12, 10:-0.0000000001"));
+            emit tiny->editingFinished();
+            settle();
+        }
+        tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        const document::ModelEntry* entry = doc.project().findModel(blankId);
+        check(entry && entry->blank && entry->blank->tenon.slotAcross.size() == 2 &&
+                  entry->blank->tenon.slotAcross[1] < 0.0,
+              "a position a hair off the middle is taken");
+        check(tiny && tiny->text().startsWith(QStringLiteral("-25:12, 10:-")),
+              "and is not shown as on the middle");
+        if (tiny) {
+            std::printf("shown: %s\n", tiny->text().toUtf8().constData());
+            QString moved = tiny->text();
+            moved.replace(QStringLiteral(", 10:"), QStringLiteral(", 11:"));
+            tiny->setText(moved);
+            emit tiny->editingFinished();
+            settle();
+        }
+        entry = doc.project().findModel(blankId);
+        check(entry && entry->blank && entry->blank->tenon.slotAcross.size() == 2 &&
+                  entry->blank->tenon.slotAcross[1] < 0.0 &&
+                  entry->blank->tenon.slotOffsets[1] == 11.0,
+              "moved along as shown, it still opens to the same side");
+        // The slot before it deleted: it is still itself, by what it was shown as.
+        tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        if (tiny) {
+            tiny->setText(tiny->text().section(QLatin1Char(','), 1).trimmed());
+            emit tiny->editingFinished();
+            settle();
+        }
+        entry = doc.project().findModel(blankId);
+        check(entry && entry->blank && entry->blank->tenon.slotOffsets.size() == 1 &&
+                  entry->blank->tenon.slotOffsets[0] == 11.0 &&
+                  entry->blank->tenon.slotAcrossAt(0) < 0.0,
+              "with the slot before it deleted, it keeps its place and its side");
+        // And a typed 0 across is 0: on the middle.
+        tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        if (tiny) {
+            tiny->setText(QStringLiteral("11:0"));
+            emit tiny->editingFinished();
+            settle();
+        }
+        entry = doc.project().findModel(blankId);
+        check(entry && entry->blank && entry->blank->tenon.slotOffsets.size() == 1 &&
+                  entry->blank->tenon.slotAcrossAt(0) == 0.0,
+              "a typed 0 across puts the slot on the middle");
+        // A position with more digits than a length is shown with: shown rounded, and kept as
+        // it is when another slot is typed beside it.
+        tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        if (tiny) {
+            tiny->setText(QStringLiteral("-25.1234567:12.3456789"));
+            emit tiny->editingFinished();
+            settle();
+        }
+        tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        check(tiny && tiny->text() == QStringLiteral("-25.123:12.346"),
+              "a position is shown rounded to a length's digits");
+        if (tiny) {
+            tiny->setText(tiny->text() + QStringLiteral(", 10"));
+            emit tiny->editingFinished();
+            settle();
+        }
+        entry = doc.project().findModel(blankId);
+        check(entry && entry->blank && entry->blank->tenon.slotOffsets.size() == 2 &&
+                  entry->blank->tenon.slotOffsets[0] == -25.1234567 &&
+                  entry->blank->tenon.slotAcrossAt(0) == 12.3456789,
+              "left as shown, the slot keeps its exact position");
+        tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        if (tiny) {
+            tiny->setText(QStringLiteral("-25:12, 10"));
+            emit tiny->editingFinished();
+            settle();
+        }
+    }
+    check(namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSizeZ")) != nullptr,
+          "the page still shows the blank after the changes");
+    settle();
+    // Every face of the blank picked in an operation, then one of its two slots taken out:
+    // the blank has other faces, the picks that are lost are told in a message, and the page
+    // (made again while the message is up) is still there after it.
+    {
+        const cad::Model* solid = doc.model(blankId);
+        const document::ModelEntry* entry = doc.project().findModel(blankId);
+        auto* changing = const_cast<document::Document*>(probe.document());
+        if (solid && entry && entry->blank) {
+            const int faces = cad::subShapeCount(*solid, cad::SubShapeType::Face);
+            ::ocam::test::edit(*changing).modify("Pick the blank", [&](document::Project& p) {
+                document::Operation op;
+                op.name = "Every face";
+                op.type = "pocket2d";
+                for (int i = 1; i <= faces; ++i) {
+                    document::ShapeRef ref;
+                    ref.modelId = blankId;
+                    ref.type = cad::SubShapeType::Face;
+                    ref.index = i;
+                    ref.signature = cad::signatureOf(*solid, ref.type, i);
+                    op.geometry.push_back(ref);
+                }
+                p.findSetup(setupId)->operations.push_back(op);
+            });
+            settle();
+            probe.selectModel(blankId);
+            settle();
+            bool told = false;
+            QTimer::singleShot(300, qApp, [&told] {
+                if (auto* asked = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    told = asked->text().contains(QStringLiteral("could not be found again"));
+                    std::printf("message: %s\n", asked->text().toUtf8().constData());
+                    asked->accept();
+                }
+            });
+            check(namedChild<gui::LengthSpinBox>(window, QStringLiteral("blankSlotDepth")) ==
+                      nullptr,
+                  "the model page has no slot depth: a slot is as deep as the tenon");
+            auto* fewer = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+            check(fewer != nullptr, "the model page lists the slots");
+            if (fewer) {
+                fewer->setText(QStringLiteral("-25:12"));
+                emit fewer->editingFinished();
+                for (int i = 0; i < 60 && !told; ++i) {
+                    QApplication::processEvents(QEventLoop::AllEvents, 20);
+                }
+                settle();
+            }
+            check(told, "the picks that are lost with the blank's other faces are told");
+            const document::ModelEntry* now = doc.project().findModel(blankId);
+            const auto& geometry = doc.project().findSetup(setupId)->operations.back().geometry;
+            check(now && now->blank && now->blank->tenon.slotOffsets.size() == 1,
+                  "the blank has one slot");
+            int found = 0;
+            const cad::Model* after = doc.model(blankId);
+            for (const document::ShapeRef& g : geometry) {
+                found += after && g.index >= 1 && g.index <= cad::subShapeCount(*after, g.type) &&
+                                 g.signature == cad::signatureOf(*after, g.type, g.index)
+                             ? 1
+                             : 0;
+            }
+            std::printf("picks found again: %d of %d\n", found, faces);
+            check(found >= 6, "the picks on the faces that are still there are kept");
+            check(namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets")) != nullptr,
+                  "the page shows the blank after the message");
+        }
+    }
+    check(window.grab().save(prefix + QStringLiteral("_model.png")),
+          "the model page's screenshot is saved");
+    std::printf("dovetail blank test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 16;
+}
+
 /// A model of the project as the first setup's stock, then placed against the part on its page
 /// (DL-0096; --model-stock-test). The exit code of the test: 0 when all hold, 14 otherwise.
 int modelStockTest(ocam::gui::MainWindow& window, const QString& step) {
@@ -3948,6 +4486,13 @@ int main(int argc, char** argv) {
         QStringLiteral("select-setup"),
         QStringLiteral("With --smoke-test, select the first setup before taking screenshots."));
     parser.addOption(selectSetup);
+    const QCommandLineOption selectModel(
+        QStringLiteral("select-model"),
+        QStringLiteral("With --smoke-test, select the n-th model (from 0) before taking "
+                       "screenshots; 'blank' adds the first setup's prepared stock as a model "
+                       "and selects it."),
+        QStringLiteral("n|blank"));
+    parser.addOption(selectModel);
     const QCommandLineOption screenshotProperties(
         QStringLiteral("screenshot-properties"),
         QStringLiteral("With --smoke-test, save the Properties panel to <file>, its dock floated "
@@ -4060,6 +4605,28 @@ int main(int argc, char** argv) {
                        "above the part's on its page; exit 0 when all hold, 14 otherwise."),
         QStringLiteral("step"));
     parser.addOption(modelStock);
+    const QCommandLineOption dovetailBlank(
+        QStringLiteral("dovetail-blank-test"),
+        QStringLiteral("With --smoke-test of the dovetail project: the setup page's prepared "
+                       "stock, Add as a Model, and the blank resized on the model's page; saves "
+                       "<prefix>_setup.png and <prefix>_model.png; exit 0 when all hold, 16 "
+                       "otherwise."),
+        QStringLiteral("prefix"));
+    parser.addOption(dovetailBlank);
+    const QCommandLineOption wizardDovetail(
+        QStringLiteral("wizard-dovetail-test"),
+        QStringLiteral("With --workholding-step of a dovetail fixture with a locating pin: the "
+                       "wizard's dovetail questions, Clear, and the pin's slot; saves the last "
+                       "page to <png>; exit 0 when all hold, 17 otherwise."),
+        QStringLiteral("png"));
+    parser.addOption(wizardDovetail);
+    const QCommandLineOption workholdingEditorKind(
+        QStringLiteral("workholding-editor-test"),
+        QStringLiteral("With --workholding-step of a dovetail fixture with a locating pin: the "
+                       "workholding editor's page for a kind; saves the dialog to <png>; exit 0 "
+                       "when all hold, 17 otherwise."),
+        QStringLiteral("png"));
+    parser.addOption(workholdingEditorKind);
     const QCommandLineOption lockTestOption(
         QStringLiteral("lock-test"),
         QStringLiteral("With --smoke-test: copy the project to <copy.ocam> and open it; exit 0 "
@@ -4884,6 +5451,32 @@ int main(int argc, char** argv) {
     }
     if (parser.isSet(fittingsFolder)) {
         setLibraryFolder(QStringLiteral("fittingLibraryFolder"), parser.value(fittingsFolder));
+    }
+    if (parser.isSet(workholdingEditorKind)) {
+        if (!parser.isSet(workholdingStep)) {
+            std::fprintf(stderr, "--workholding-editor-test needs --workholding-step\n");
+            return 2;
+        }
+        try {
+            return workholdingEditorTest(app, parser.value(workholdingStep),
+                                         parser.value(workholdingEditorKind));
+        } catch (const ocam::Error& e) {
+            std::fprintf(stderr, "%s\n", e.what());
+            return 3;
+        }
+    }
+    if (parser.isSet(wizardDovetail)) {
+        if (!parser.isSet(workholdingStep)) {
+            std::fprintf(stderr, "--wizard-dovetail-test needs --workholding-step\n");
+            return 2;
+        }
+        try {
+            return wizardDovetailTest(app, parser.value(workholdingStep),
+                                      parser.value(wizardDovetail));
+        } catch (const ocam::Error& e) {
+            std::fprintf(stderr, "%s\n", e.what());
+            return 3;
+        }
     }
     if (parser.isSet(screenshotWizard)) {
         if (!parser.isSet(workholdingStep)) {
@@ -6301,6 +6894,34 @@ int main(int argc, char** argv) {
                 if (parser.isSet(selectOperation)) {
                     MainWindowProbe(window).selectOperation(parser.value(selectOperation).toInt());
                 }
+                if (parser.isSet(selectModel)) {
+                    MainWindowProbe probe(window);
+                    const QString which = parser.value(selectModel);
+                    if (which == QStringLiteral("blank")) {
+                        probe.selectFirstSetup();
+                        QApplication::processEvents();
+                        auto* add =
+                            window.findChild<QPushButton*>(QStringLiteral("setupStockAsModel"));
+                        if (!add) {
+                            std::fprintf(stderr, "the setup's stock is not a prepared one\n");
+                            QApplication::exit(2);
+                            return;
+                        }
+                        add->click();
+                        QApplication::processEvents();
+                    }
+                    const auto& models = probe.document()->project().models;
+                    bool number = true;
+                    const std::size_t n = which == QStringLiteral("blank")
+                                              ? models.size() - 1
+                                              : static_cast<std::size_t>(which.toUInt(&number));
+                    if (!number || n >= models.size()) {
+                        std::fprintf(stderr, "no model %s\n", qPrintable(which));
+                        QApplication::exit(2);
+                        return;
+                    }
+                    probe.selectModel(models[n].id);
+                }
                 if (parser.isSet(panelTab) && !showOperationTab(window, parser.value(panelTab))) {
                     std::fprintf(stderr, "no tab %s\n", qPrintable(parser.value(panelTab)));
                     QApplication::exit(2);
@@ -6504,6 +7125,10 @@ int main(int argc, char** argv) {
                 if (parser.isSet(agentAttach)) {
                     QApplication::exit(
                         ocam::gui::agentAttachTest(window, parser.value(agentAttach)));
+                    return;
+                }
+                if (parser.isSet(dovetailBlank)) {
+                    QApplication::exit(dovetailBlankTest(window, parser.value(dovetailBlank)));
                     return;
                 }
                 if (parser.isSet(modelStock)) {

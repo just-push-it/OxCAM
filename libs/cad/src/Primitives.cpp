@@ -5,12 +5,17 @@
 
 #include "ocam/cad/occt/ShapeAccess.hpp"
 
+#include <ocam/foundation/Error.hpp>
+
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <GC_MakeArcOfCircle.hxx>
 #include <gp_Ax2.hxx>
 
 namespace ocam::cad {
@@ -43,6 +48,34 @@ Model prismSolid(std::span<const Vec3> outline, const Vec3& along) {
     }
     polygon.Close();
     return modelFromShape(BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(polygon.Wire()).Face(),
+                                                gp_Vec(along.x(), along.y(), along.z()))
+                              .Shape());
+}
+
+Model slotSolid(const Vec3& centre, const Vec3& toward, double width, double length,
+                const Vec3& along) {
+    if (!(width > 0.0) || !(length > 0.0) || along.norm() < 1e-9) {
+        throw Error(ErrorCode::InvalidArgument, "a slot needs a width, a length and a depth");
+    }
+    const Vec3 t = toward.normalized();
+    const Vec3 side = along.normalized().cross(t);
+    if (side.norm() < 1e-9) {
+        throw Error(ErrorCode::InvalidArgument, "a slot runs across the way it is swept");
+    }
+    const double r = width / 2.0;
+    const auto point = [](const Vec3& p) {
+        return gp_Pnt(p.x(), p.y(), p.z());
+    };
+    const Vec3 a = centre + side * r;
+    const Vec3 b = centre - side * r;
+    const Vec3 apex = centre - t * r;
+    BRepBuilderAPI_MakeWire wire;
+    wire.Add(BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(point(a), point(apex), point(b)).Value())
+                 .Edge());
+    wire.Add(BRepBuilderAPI_MakeEdge(point(b), point(b + t * length)).Edge());
+    wire.Add(BRepBuilderAPI_MakeEdge(point(b + t * length), point(a + t * length)).Edge());
+    wire.Add(BRepBuilderAPI_MakeEdge(point(a + t * length), point(a)).Edge());
+    return modelFromShape(BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire.Wire()).Face(),
                                                 gp_Vec(along.x(), along.y(), along.z()))
                               .Shape());
 }

@@ -237,6 +237,8 @@ private:
     /// The model page's placement rows (DL-0096): origin and turns as numbers, turns about the
     /// project axes, and placing it against another model.
     void buildModelPlacement(QFormLayout* form, const document::ModelEntry& model);
+    /// The values a generated dovetail blank is made from (DL-0113).
+    void buildDovetailBlank(QFormLayout* form, const document::ModelEntry& model);
     /// Aligning a model with another (DL-0096): a face, edge or vertex of the model, then one of
     /// another model, picked in the view.
     struct AlignPick {

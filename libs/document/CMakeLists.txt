@@ -9,6 +9,7 @@ ocam_add_library(document
         src/Change.cpp
         src/Commands.cpp
         src/Document.cpp
+        src/DovetailBlank.cpp
         src/FixtureHits.cpp
         src/Generate.cpp
         src/GeometryIds.cpp
@@ -26,6 +27,7 @@ ocam_add_library(document
         src/Queries.cpp
         src/Edits.cpp
         src/ItemEdits.cpp
+        src/ResizedModel.cpp
         src/Resolve.cpp
         src/Simulate.cpp
         src/Sketch.cpp

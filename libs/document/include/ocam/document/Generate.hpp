@@ -254,6 +254,14 @@ SoftJawBoring softJawBoring(const Document& doc, const Setup& setup);
 /// Transform from model coordinates to the setup WCS.
 Transform3 modelToWcs(const ModelEntry& model, const Setup& setup);
 
+/// A dovetail cutter working on a generated dovetail blank (DL-0113) whose flanks it does not
+/// match: one sentence per blank, naming the cutter's angle (DL-0111) and the flanks'. The blanks
+/// are the models the operation's geometry is picked on, the setup's part when it has none.
+/// Empty for any other tool or model. Every toolpath of such an operation carries them as
+/// warnings.
+std::vector<std::string> dovetailCutterWarnings(const Project& project, const Setup& setup,
+                                                const Operation& op);
+
 /// A sketch's plane in the project frame (sketch coordinates (x, y, 0) to the project frame,
 /// DL-0105). A sketch made on a planar face follows it: its normal is the face's, its origin and
 /// X are the stored ones projected on to the face's plane. Throws Error(InvalidArgument) when
