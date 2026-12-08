@@ -1542,15 +1542,15 @@ void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelE
            [set](double v) { set("slot_width", v); });
     // The slots' positions, in the display unit: "along" or "along:across".
     const double perUnit = unit_ == LengthUnit::Inch ? 25.4 : 1.0;
-    // Shown to the digits the length fields beside show, where that reads back as the value;
-    // else in full, so a pin a hair off the middle does not show as on it (the side its slot
-    // opens to is that sign). An entry left as shown keeps its exact value (see below).
-    const int digits = lengthDecimals(unit_) + 1;
+    // Shown rounded, to the digits a length is shown with (4 in inches, 3 in mm): a position
+    // taken from a fixture's pin is seldom round in the unit shown. An entry left as shown
+    // keeps its exact value (see below); one retyped is what was typed.
+    const int digits = lengthDecimals(unit_);
     const auto shown = [perUnit, digits](double mm) {
         QString text = QString::number(mm / perUnit, 'f', digits);
-        // And never as 0 what is not: across, the sign is the side the slot opens to.
-        const double read = text.toDouble();
-        if (std::abs(read - mm / perUnit) > 1e-9 || (mm != 0.0 && read == 0.0)) {
+        // But never as 0 what is not: across, the sign is the side the slot opens to, so a
+        // pin a hair off the middle is shown in full.
+        if (mm != 0.0 && text.toDouble() == 0.0) {
             return QString::number(mm / perUnit, 'g', QLocale::FloatingPointShortest);
         }
         while (text.contains(QLatin1Char('.')) &&

@@ -3869,6 +3869,27 @@ int dovetailBlankTest(ocam::gui::MainWindow& window, const QString& prefix) {
         check(entry && entry->blank && entry->blank->tenon.slotOffsets.size() == 1 &&
                   entry->blank->tenon.slotAcrossAt(0) == 0.0,
               "a typed 0 across puts the slot on the middle");
+        // A position with more digits than a length is shown with: shown rounded, and kept as
+        // it is when another slot is typed beside it.
+        tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        if (tiny) {
+            tiny->setText(QStringLiteral("-25.1234567:12.3456789"));
+            emit tiny->editingFinished();
+            settle();
+        }
+        tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
+        check(tiny && tiny->text() == QStringLiteral("-25.123:12.346"),
+              "a position is shown rounded to a length's digits");
+        if (tiny) {
+            tiny->setText(tiny->text() + QStringLiteral(", 10"));
+            emit tiny->editingFinished();
+            settle();
+        }
+        entry = doc.project().findModel(blankId);
+        check(entry && entry->blank && entry->blank->tenon.slotOffsets.size() == 2 &&
+                  entry->blank->tenon.slotOffsets[0] == -25.1234567 &&
+                  entry->blank->tenon.slotAcrossAt(0) == 12.3456789,
+              "left as shown, the slot keeps its exact position");
         tiny = namedChild<QLineEdit>(window, QStringLiteral("blankSlotOffsets"));
         if (tiny) {
             tiny->setText(QStringLiteral("-25:12, 10"));
