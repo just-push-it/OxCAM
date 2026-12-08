@@ -323,6 +323,42 @@ TEST_CASE("pocket: only the chosen entry goes into material (#169)", "[strategie
     }
 }
 
+TEST_CASE("pocket: helix entries and links stay inside the tool centres (#169)",
+          "[strategies][pocket]") {
+    // Tool centres: a leg 12 wide, a corridor 6 wide and a ring 6 wide around an island. The
+    // helix fits only in the leg; the loops elsewhere are reached by feeds at depth, none of
+    // which may leave the centres.
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 60));
+    const geom2d::ClipOptions clip{0.002};
+    geom2d::Polyline island = geom2d::Polyline::circle({60, 50}, 6.0);
+    island.reverse();
+    const geom2d::Regions centres =
+        geom2d::unite(geom2d::Regions{rect(0, 0, 12, 60), rect(11, 40, 49, 46)},
+                      geom2d::Regions{{geom2d::Polyline::circle({60, 50}, 12.0), {island}}}, clip);
+    const geom2d::Regions area = geom2d::offset(centres, 5.0, clip);
+    PocketParams p;
+    p.entry = EntryKind::Helix;
+    p.helixRadius = 4.0;
+    p.stepoverRatio = 0.6;
+    p.stepDown = 3.0;
+    const auto tp = pocket(area, 0.0, -3.0, p, h.context());
+    CAPTURE(tp.warnings);
+    // The tool centres pocket() uses (the inside corners filleted), a little grown. Straight
+    // moves at depth stay inside them over their whole length.
+    const auto centresGrown = geom2d::offset(geom2d::offset(area, -5.0, clip), 0.01, clip);
+    Vec3 from = tp.start;
+    int atDepth = 0;
+    for (const auto& m : tp.moves) {
+        if (m.kind == MoveKind::Linear && from.z() < -1e-9 && m.end.z() < -1e-9) {
+            ++atDepth;
+            INFO("feed from " << from.transpose() << " to " << m.end.transpose());
+            CHECK(geom2d::segmentInside(centresGrown, from.head<2>(), m.end.head<2>(), 0.002));
+        }
+        from = m.end;
+    }
+    CHECK(atDepth > 0);
+}
+
 TEST_CASE("pocket: tool too large and conventional direction", "[strategies][pocket]") {
     Harness big(tooling::makeFlatEndMill(1, 50, 60, 100));
     const auto tp =

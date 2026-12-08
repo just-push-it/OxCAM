@@ -196,6 +196,10 @@ public:
     };
     void setOptions(Options options) { opt_ = std::move(options); }
 
+    /// Tool centres the clean-up (`uncut` false) does not cross on its links at depth: the area
+    /// an earlier cut() of the level left uncut.
+    void setKeepOut(Regions keepOut) { keepOut_ = std::move(keepOut); }
+
     /// Cuts all loops of `tree` at height z. With `uncut` the innermost loops enter fresh
     /// material by the entry the parameters choose (helix, ramp or plunge) and by no other: a
     /// loop it cannot enter is left uncut, and so is what can only be reached through it. A loop
@@ -230,6 +234,8 @@ public:
             return std::any_of(loops.begin(), loops.end(), [](char c) { return c != 0; });
         };
         std::vector<int> left; // Nodes with a loop left uncut.
+        const Regions cleanupLinkArea =
+            uncut || keepOut_.empty() ? allowed_ : geom2d::subtract(allowed_, keepOut_, {tol});
         for (const Step& step : cuttingOrder(tree, plungeForbidden)) {
             ctx_.cancel.throwIfCancelled();
             const int id = step.node;
@@ -287,7 +293,7 @@ public:
                                                 .region},
                                     4.0 * tol, {tol})
                               : (uncut ? geom2d::offset(Regions{node.region}, 4.0 * tol, {tol})
-                                       : allowed_);
+                                       : cleanupLinkArea);
                 // From the outside in the inside is still uncut: only short links stay down
                 // (about a stepover; more at corners), longer ones enter again.
                 const double stepover = p_.stepoverRatio * d;
@@ -439,14 +445,18 @@ public:
         const geom2d::ClipOptions clip{tol};
         Regions skipped;
         for (const int id : left) {
+            ctx_.cancel.throwIfCancelled();
             Regions area{tree.nodes[static_cast<std::size_t>(id)].region};
             for (std::size_t n = 0; n < tree.nodes.size(); ++n) {
+                if (!anyClear(static_cast<int>(n))) {
+                    continue;
+                }
                 bool inside = false;
                 for (int up = tree.nodes[n].parent; up >= 0 && !inside;
                      up = tree.nodes[static_cast<std::size_t>(up)].parent) {
                     inside = up == id;
                 }
-                if (inside && anyClear(static_cast<int>(n))) {
+                if (inside) {
                     area = geom2d::subtract(area, Regions{tree.nodes[n].region}, clip);
                 }
             }
@@ -549,17 +559,28 @@ private:
 
     /// Where a circular helix of radius `rh` (tool centre path) enters for loop `loopIndex` of
     /// node `id`, nothing inside which is cut yet: inside the node's own area when the circle
-    /// fits there; otherwise the point nearest to it where the circle fits inside the whole
-    /// connected area being cleared (the tree's root above the node), when the straight move from
-    /// the helix to the loop stays in that area. None when the helix fits nowhere.
+    /// fits there and the straight move from the helix to the loop stays in that area; otherwise
+    /// the point nearest to it where the circle fits inside the whole connected area being
+    /// cleared (the tree's root above the node), when the straight move from the helix to the
+    /// loop stays in that area. None when the helix fits nowhere.
     std::optional<Vec2> helixCentre(const LoopTree& tree, int id, std::size_t loopIndex,
                                     double rh) const {
         const double tol = ctx_.chordTolerance;
         const geom2d::ClipOptions clip{tol};
         const Node& node = tree.nodes[static_cast<std::size_t>(id)];
-        const Regions own = geom2d::offset(Regions{node.region}, -rh, clip);
-        if (!own.empty()) {
-            return geom2d::interiorPoint(own.front(), tol);
+        // The feed from the helix's end to the loop's nearest point, inside `inside`.
+        const auto feedsIn = [&](const Vec2& centre, const Regions& inside) {
+            const Vec2 helixEnd = centre + Vec2(rh, 0.0);
+            const Vec2 loopStart =
+                geom2d::restartAtNearest(node.loops[loopIndex], helixEnd).vertices().front().p;
+            return geom2d::segmentInside(geom2d::offset(inside, 4.0 * tol, clip), helixEnd,
+                                         loopStart, tol);
+        };
+        for (const Region& piece : geom2d::offset(Regions{node.region}, -rh, clip)) {
+            const Vec2 centre = geom2d::interiorPoint(piece, tol);
+            if (feedsIn(centre, Regions{node.region})) {
+                return centre;
+            }
         }
         int top = id;
         while (tree.nodes[static_cast<std::size_t>(top)].parent >= 0) {
@@ -594,11 +615,7 @@ private:
         if (!best) {
             return std::nullopt;
         }
-        const Vec2 helixEnd = *best + Vec2(rh, 0.0);
-        const Vec2 loopStart =
-            geom2d::restartAtNearest(node.loops[loopIndex], helixEnd).vertices().front().p;
-        const Regions link = geom2d::offset(area, 4.0 * tol, clip);
-        if (!geom2d::segmentInside(link, helixEnd, loopStart, tol)) {
+        if (!feedsIn(*best, area)) {
             return std::nullopt;
         }
         return best;
@@ -678,6 +695,7 @@ private:
     double retract_;
     double r_;
     Options opt_;
+    Regions keepOut_;
 };
 
 } // namespace
@@ -786,6 +804,7 @@ toolpath::Toolpath pocket(const Regions& pocketArea, double topZ, double bottomZ
             }
             const LoopTree cleanup =
                 buildLoopTree(cleanupArea, std::min(stepover, 0.9 * r), climb, tol, ctx.cancel);
+            cutter.setKeepOut(left);
             cutter.cut(cleanup, z, approachZ, false);
         }
         b.retractTo(retract);
@@ -1776,6 +1795,7 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
                 };
                 cleanupCutter.setOptions(std::move(cleanupOptions));
             }
+            cleanupCutter.setKeepOut(left);
             cleanupCutter.cut(cleanup, z, approachZ, false);
         }
         b.retractTo(retract);
