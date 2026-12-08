@@ -1304,6 +1304,22 @@ TEST_CASE("the dovetail blank's commands", "[document][workholding][dovetail][co
         REQUIRE(doc.project().models.front().blank);
         CHECK(doc.project().models.front().blank->tenon.angleA <= std::numbers::pi / 2.0);
     }
+    SECTION("straight flanks, and a hair over: saved, the project opens again") {
+        Json straight = values;
+        straight["tenon_width"] = 60.0;
+        straight["angle_a_deg"] = 90.0;
+        straight["angle_b_deg"] = 90.0 + 1e-8;
+        (void)cmd::run(doc, "model.add_dovetail_blank", straight);
+        const auto ocam = std::filesystem::temp_directory_path() / "oxcam-straight-blank.ocam";
+        doc.save(ocam);
+        const Document opened = Document::open(ocam);
+        std::filesystem::remove(ocam);
+        REQUIRE(opened.project().models.size() == 2);
+        REQUIRE(opened.project().models.back().blank);
+        CHECK(opened.project().models.back().blank->tenon.angleA == Approx(std::numbers::pi / 2.0));
+        CHECK(opened.project().models.back().blank->tenon.angleB <= std::numbers::pi / 2.0);
+        CHECK(opened.project() == doc.project());
+    }
     SECTION("refused: values missing, values that make no blank") {
         Json missing = values;
         missing.erase("tenon_depth");

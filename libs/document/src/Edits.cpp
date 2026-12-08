@@ -1171,6 +1171,10 @@ void readBlankArgs(DovetailBlankSpec& spec, const Json& args) {
     if (args.contains("slot_across")) {
         t.slotAcross = args.at("slot_across").get<std::vector<double>>();
     }
+    // Slots all on the middle have no positions across, as the project's file keeps them.
+    if (std::all_of(t.slotAcross.begin(), t.slotAcross.end(), [](double v) { return v == 0.0; })) {
+        t.slotAcross.clear();
+    }
     // A flank the blank takes as straight (within its tolerance over 90 degrees) is kept as 90:
     // the project's file takes no more.
     const double straight = std::numbers::pi / 2.0;

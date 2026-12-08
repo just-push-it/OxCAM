@@ -1760,9 +1760,15 @@ void WorkholdingLibraryDialog::showPins(const QString& positions) {
     pins_->setRowCount(static_cast<int>(entries.size()));
     for (int r = 0; r < static_cast<int>(entries.size()); ++r) {
         const auto at = slotPosition(entries[r]);
-        // What is not a position is shown as typed: the issues name it.
-        const QString cells[] = {at ? QString::number(at->first, 'g', 10) : entries[r].trimmed(),
-                                 at ? QString::number(at->second, 'g', 10) : QString(),
+        // What is not a position is shown as typed, each part in its cell: the issues name it.
+        const QString typed = entries[r].trimmed();
+        const qsizetype colon = typed.indexOf(QLatin1Char(':'));
+        const QString cells[] = {at          ? QString::number(at->first, 'g', 10)
+                                 : colon < 0 ? typed
+                                             : typed.left(colon).trimmed(),
+                                 at          ? QString::number(at->second, 'g', 10)
+                                 : colon < 0 ? QString()
+                                             : typed.mid(colon + 1).trimmed(),
                                  !at                 ? QString()
                                  : at->second >= 0.0 ? tr("Flank B's side")
                                                      : tr("Flank A's side")};
@@ -1801,15 +1807,24 @@ void WorkholdingLibraryDialog::pinsEdited() {
             continue;
         }
         // A cell is one number. What is not (nothing along, two numbers pasted into a cell) is
-        // kept as an entry that cannot be read, so the issues name it: a comma or a colon in
-        // it would make it other pins, and left empty it would be saved as no pin.
-        QString typed = across.isEmpty() ? along : along + QLatin1Char(' ') + across;
-        typed.replace(QLatin1Char(','), QLatin1Char(' '))
-            .replace(QLatin1Char(':'), QLatin1Char(' '));
-        typed = typed.simplified();
-        bool stillNumber = false;
-        typed.toDouble(&stillNumber);
-        entries << (typed.isEmpty() || stillNumber ? QStringLiteral("? ") + typed : typed);
+        // kept as an entry that cannot be read, so the issues name it, each cell as typed so
+        // it is put right where it is: but for a comma or a colon in it, which would make it
+        // other pins, and left empty it would be saved as no pin.
+        const auto kept = [](QString cell) {
+            cell.replace(QLatin1Char(','), QLatin1Char(' '))
+                .replace(QLatin1Char(':'), QLatin1Char(' '));
+            return cell.simplified();
+        };
+        QString first = kept(along);
+        const QString second = kept(across);
+        bool firstNumber = false;
+        first.toDouble(&firstNumber);
+        bool secondNumber = false;
+        second.toDouble(&secondNumber);
+        if (first.isEmpty() || (firstNumber && (second.isEmpty() || secondNumber))) {
+            first = (QStringLiteral("? ") + first).trimmed(); // without its separator, a number
+        }
+        entries << (second.isEmpty() ? first : QStringLiteral("%1:%2").arg(first, second));
     }
     // The holding's cell is what is saved (and what says a position is not one).
     holdings_->setItem(0, kSlotAt, new QTableWidgetItem(entries.join(QStringLiteral(", "))));
