@@ -526,6 +526,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
         }
         return picks;
     });
+    // A contour's settings open against the 3D view's left edge, inside this window (#149).
+    panel_->setDialogAreaProvider([this] {
+        return PropertyPanel::DialogArea{QRect(view_->mapToGlobal(QPoint(0, 0)), view_->size()),
+                                         geometry()};
+    });
     connect(panel_, &PropertyPanel::pickPrompt, this, [this](const QString& prompt) {
         if (prompt.isEmpty()) {
             statusBar()->clearMessage();

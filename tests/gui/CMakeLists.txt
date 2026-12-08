@@ -717,6 +717,15 @@ add_test(NAME gui.open_contour_pick
             --screenshot-window ${PROJECT_BINARY_DIR}/open_contour_pick.png)
 set_tests_properties(gui.open_contour_pick PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "open contour pick: ok")
+# A contour's settings open against the 3D view's left edge, inside it, not over the part, and
+# not modal; moved, the next open where they were left while that is on a screen (#149). The
+# block's front top edge made an open contour of its own.
+add_test(NAME gui.contour_settings_place
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --contour-settings-place-test 50,0,30)
+set_tests_properties(gui.contour_settings_place PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "contour settings place: ok")
 # The Geometry tab of a 2D contour is not cramped (#142): its rows apart, the list's buttons under
 # it and apart, Closed and Open one segmented control with Finish under it only while an open
 # contour is being built (the block's front top edge), the start point shown once with a reset

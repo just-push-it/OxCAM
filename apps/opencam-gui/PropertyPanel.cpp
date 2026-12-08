@@ -44,6 +44,7 @@
 #include <QFont>
 #include <QFormLayout>
 #include <QGridLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -68,6 +69,7 @@
 #include <QToolButton>
 #include <QToolTip>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <limits>
 #include <memory>
 #include <set>
@@ -1162,6 +1164,11 @@ void PropertyPanel::showSelection(const Selection& selection) {
     if (pending_ && !(selection == selection_)) {
         pending_.reset();
         emit pickPrompt(QString());
+    }
+    // A contour's settings belong to their operation: another item shown closes them.
+    if (contourSettings_ && !(selection.kind == Selection::Kind::Operation &&
+                              selection.id == contourSettingsOperation_)) {
+        contourSettings_->reject();
     }
     if (geometryPick_ &&
         !(selection.kind == Selection::Kind::Operation && selection.id == *geometryPick_)) {
@@ -3372,9 +3379,25 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
 void PropertyPanel::openContourSettings(const Uuid& id, const std::vector<int>& members,
                                         document::GeometrySide natural, bool open,
                                         const document::ShapeRef& ref, const QString& name) {
+    // One contour's settings at a time.
+    if (contourSettings_) {
+        contourSettings_->reject();
+    }
+    // The faces and edges of the contour as they are now: OK finds them again by what they are,
+    // for the list may have changed while the settings were open (an undo, a pick).
+    std::vector<document::ShapeRef> shapes;
+    if (const document::Operation* o = doc_ ? doc_->project().findOperation(id) : nullptr) {
+        for (const int m : members) {
+            if (m >= 0 && m < static_cast<int>(o->geometry.size())) {
+                shapes.push_back(o->geometry[static_cast<std::size_t>(m)]);
+            }
+        }
+    }
     auto* dialog = new QDialog(this);
     dialog->setObjectName(QStringLiteral("contourSettings"));
     dialog->setAttribute(Qt::WA_DeleteOnClose);
+    contourSettings_ = dialog;
+    contourSettingsOperation_ = id;
     dialog->setWindowTitle(name);
     dialog->setMinimumWidth(260);
     auto* form = new QFormLayout(dialog);
@@ -3424,31 +3447,63 @@ void PropertyPanel::openContourSettings(const Uuid& id, const std::vector<int>& 
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    connect(dialog, &QDialog::accepted, this,
-            [this, id, members, other, side, start, end, reverse] {
-                const document::GeometrySide stored =
-                    side->isChecked() ? other : document::GeometrySide::Default;
-                const double extendStart = start ? start->mm() : 0.0;
-                const double extendEnd = end ? end->mm() : 0.0;
-                const bool keepReverse = reverse && reverse->isChecked();
-                const bool openContour = start != nullptr;
-                commit("Contour settings", [&](Project& pr) {
-                    if (document::Operation* o = pr.findOperation(id)) {
-                        for (const int m : members) {
-                            if (m < static_cast<int>(o->geometry.size())) {
-                                document::ShapeRef& r = o->geometry[static_cast<std::size_t>(m)];
-                                r.side = stored;
-                                if (openContour) {
-                                    r.extendStart = extendStart;
-                                    r.extendEnd = extendEnd;
-                                    r.reverse = keepReverse;
-                                }
-                            }
+    connect(dialog, &QDialog::accepted, this, [this, id, shapes, other, side, start, end, reverse] {
+        const document::GeometrySide stored =
+            side->isChecked() ? other : document::GeometrySide::Default;
+        const double extendStart = start ? start->mm() : 0.0;
+        const double extendEnd = end ? end->mm() : 0.0;
+        const bool keepReverse = reverse && reverse->isChecked();
+        const bool openContour = start != nullptr;
+        commit("Contour settings", [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                for (document::ShapeRef& r : o->geometry) {
+                    if (std::any_of(shapes.begin(), shapes.end(),
+                                    [&r](const document::ShapeRef& s) { return s.sameShape(r); })) {
+                        r.side = stored;
+                        if (openContour) {
+                            r.extendStart = extendStart;
+                            r.extendEnd = extendEnd;
+                            r.reverse = keepReverse;
                         }
                     }
-                });
-            });
-    dialog->open();
+                }
+            }
+        });
+    });
+    // Against the left edge of the 3D view, inside it, so the part stays in sight; or where the
+    // user last moved them, while that is on a screen (#149). Not modal: the view can be turned
+    // to look at the side while they are open.
+    dialog->adjustSize();
+    std::optional<QPoint> at;
+    if (contourSettingsPos_ && QGuiApplication::screenAt(*contourSettingsPos_ + QPoint(20, 10))) {
+        at = *contourSettingsPos_;
+    } else if (dialogArea_) {
+        const DialogArea area = dialogArea_();
+        constexpr int margin = 12;
+        const QPoint corner = area.view.topLeft() + QPoint(margin, margin);
+        // Inside the window when the view cannot hold them: its left and top edges first.
+        const QSize size = dialog->frameGeometry().size();
+        at = QPoint(std::max(area.window.left(),
+                             std::min(corner.x(), area.window.right() + 1 - size.width())),
+                    std::max(area.window.top(),
+                             std::min(corner.y(), area.window.bottom() + 1 - size.height())));
+    }
+    if (at) {
+        dialog->move(*at);
+    }
+    dialog->setModal(false);
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+    // Where they were shown, once the window system has placed them: a move from there is the
+    // user's, and the next settings open where it left them.
+    auto placed = std::make_shared<std::optional<QPoint>>();
+    QTimer::singleShot(0, dialog, [dialog, placed] { *placed = dialog->pos(); });
+    connect(dialog, &QDialog::finished, this, [this, dialog, placed] {
+        if (*placed && dialog->pos() != **placed) {
+            contourSettingsPos_ = dialog->pos();
+        }
+    });
 }
 
 void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& op,

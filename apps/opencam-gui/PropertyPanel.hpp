@@ -15,12 +15,16 @@
 #include <ocam/toolpath/Toolpath.hpp>
 #include <ocam/view/Scene.hpp>
 
+#include <QPoint>
 #include <QPointer>
+#include <QRect>
 #include <QScrollArea>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 
+class QDialog;
 class QFormLayout;
 class QVBoxLayout;
 class QPushButton;
@@ -54,6 +58,16 @@ public:
     };
     using ViewPicksFn = std::function<std::vector<ViewPick>()>;
     void setViewPicksProvider(ViewPicksFn fn) { viewPicks_ = std::move(fn); }
+
+    /// Where a contour's settings open (#149): the 3D view's rectangle, which they open against
+    /// the left edge of so the part stays in sight, and the rectangle of the window holding it,
+    /// which they stay inside; both in global coordinates.
+    struct DialogArea {
+        QRect view;
+        QRect window;
+    };
+    using DialogAreaFn = std::function<DialogArea()>;
+    void setDialogAreaProvider(DialogAreaFn fn) { dialogArea_ = std::move(fn); }
 
     /// Stops picking an operation's geometry (an open contour being picked is finished).
     void stopGeometryPick();
@@ -213,6 +227,13 @@ private:
     document::Document* doc_ = nullptr;
     PickedShapesFn pickedShapes_;
     ViewPicksFn viewPicks_;
+    DialogAreaFn dialogArea_;
+    /// The contour settings open now (one at a time; not modal, so the view can be turned
+    /// while they are up), and the operation they belong to.
+    QPointer<QDialog> contourSettings_;
+    Uuid contourSettingsOperation_;
+    /// Where the user last moved the contour settings to, for this session (#149).
+    std::optional<QPoint> contourSettingsPos_;
     /// A face, edge or vertex being picked for a setup's WCS (on the part, a fixture model or the
     /// workholding): one of its axes or its origin; or for one of its stock's axes (DL-0103; on
     /// the part or a fixture model).
@@ -353,7 +374,8 @@ private:
     void buildGeometry(QFormLayout* form, const document::Operation& op,
                        strategies::GeometryUse use, const document::Setup& setup);
     /// Opens the settings of one contour row (`members`, its geometry items in operation `id`):
-    /// its side, and for an open contour how far it is extended (#117). OK commits them.
+    /// its side, and for an open contour how far it is extended (#117). OK commits them. Not
+    /// modal; they open against the 3D view's left edge or where the user last moved them (#149).
     void openContourSettings(const Uuid& id, const std::vector<int>& members,
                              document::GeometrySide natural, bool open,
                              const document::ShapeRef& ref, const QString& name);

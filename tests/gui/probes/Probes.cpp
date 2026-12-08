@@ -33,6 +33,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDialog>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QEventLoop>
@@ -1470,6 +1471,14 @@ bool ToolLibraryDialogProbe::selectFirstShown() {
 }
 
 // -- PropertyPanel ----------------------------------------------------------------------------
+
+QDialog* PropertyPanelProbe::contourSettings() const {
+    return d_.contourSettings_.data();
+}
+
+std::optional<QPoint> PropertyPanelProbe::contourSettingsPos() const {
+    return d_.contourSettingsPos_;
+}
 
 int PropertyPanelProbe::turretStation() const {
     return d_.turretStation_;
