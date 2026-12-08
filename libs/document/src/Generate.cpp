@@ -3130,6 +3130,17 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             if (limit.centres) {
                 fp.boundary = *limit.centres;
             }
+            if (restStock) {
+                // Rest: where the in-process stock stands above a flat (plus its allowance) by
+                // more than the thinnest rest kept.
+                const double minThickness = reader.number("rest_min_thickness");
+                const sim::Stock* st = &restStock->stock;
+                fp.restMaterial = [st, minThickness](double z) {
+                    return sim::materialRegions(*st, z, std::numeric_limits<double>::infinity(),
+                                                minThickness);
+                };
+                fp.restOpening = 0.6 * st->resolution();
+            }
             tp = strategies::flatFinish(part, hv.top.value_or(pb.max.z()),
                                         hv.bottom.value_or(pb.min.z()), fp, cutCtx);
         } else if (op.type == "pencil3d" || op.type == "steep_shallow3d") {

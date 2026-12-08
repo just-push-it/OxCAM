@@ -34,7 +34,8 @@ Json projectSchemaDefinition(std::string_view name);
 Json setupToJson(const Setup& setup);
 Setup setupFromJson(const Json& json);
 /// One operation as project.json holds it, and back. Written, "multiple_step_downs" is there
-/// even while unset (off); operationFromJson leaves it as written, false included.
+/// even while unset (off), and 3D finishing's "boundary" while unset (none); operationFromJson
+/// leaves them as written.
 Json operationToJson(const Operation& op);
 Operation operationFromJson(const Json& json);
 /// One boundary sketch as project.json holds it, and back (DL-0105).

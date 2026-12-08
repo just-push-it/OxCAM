@@ -475,13 +475,13 @@ StrategyInfo edgeBreakStrategy() {
     s.description = "Breaks the selected edges, flat or not (on sloped and curved faces too), "
                     "with a chamfer mill or ball end mill, its axis vertical: the break's width "
                     "held along each edge, edges the tool cannot reach skipped and listed.";
-    s.params.push_back(length("width", "Break width", 0.3, 0.01, 20.0,
+    s.params.push_back(length("width", "Width", 0.3, 0.01, 20.0,
                               "Width of the break from one face to the other, held along the "
                               "edge"));
-    s.params.push_back(length("tip_offset", "Tip below the break", 0.3, 0.0, 20.0,
+    s.params.push_back(length("tip_offset", "Tip below the edge", 0.3, 0.0, 20.0,
                               "Chamfer mills: how far the tip goes below the break's lower "
                               "edge, so the flank cuts it rather than the tip"));
-    ParamDef lead = length("lead_length", "Lead length", 0.0, 0.0, 100.0,
+    ParamDef lead = length("lead_length", "Lead line length", 0.0, 0.0, 100.0,
                            "Horizontal lead onto and off each edge, away from the part, where "
                            "the tool is clear along it (else it comes straight down); while not "
                            "set, a quarter of the tool diameter");

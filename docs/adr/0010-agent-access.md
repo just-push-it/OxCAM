@@ -257,7 +257,7 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
   {"ok": false, "exit_code": 2, "commands_version": 1,
    "error": {"code": "InvalidArgument", "command": "operation.set", "index": 1,
              "path": "/parameters/stock_to_leave_xy",
-             "message": "Stock to leave (XY) of Rough pocket: 150 mm is above the maximum, 100 mm"}}
+             "message": "Radial stock to leave of Rough pocket: 150 mm is above the maximum, 100 mm"}}
   ```
 
   `code` is the `ocam::ErrorCode` (or `Usage` for a command line CLI11 refuses), `index` the

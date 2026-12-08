@@ -232,8 +232,7 @@ std::vector<ParamDef> smoothingParams() {
              "smoothing", {"on"})};
 }
 
-/// The machining boundary of a 3D operation (DL-0103), on the Geometry tab: the selected faces
-/// by default where they already contained the tool (finishing), else none.
+/// The machining boundary of a 3D operation (DL-0103), on the Geometry tab.
 std::vector<ParamDef> boundaryParams(std::string defaultKind) {
     const std::string key(kBoundaryKey);
     const std::vector<std::string> set{"faces", "contours", "sketch", "silhouette", "box"};
@@ -248,7 +247,8 @@ std::vector<ParamDef> boundaryParams(std::string defaultKind) {
                    {"box", "Part bounding box"}},
                   std::move(defaultKind),
                   "Where the tool may go, seen along the tool axis. None: everywhere. Selected "
-                  "faces: their outline (none selected: everywhere). Selected contours: closed "
+                  "faces: their outline (none selected: everywhere); the faces are picked on "
+                  "this tab once it is chosen. Selected contours: closed "
                   "chains of edges, or faces by their outer outline, on the part or a fixture. "
                   "Sketch: the closed profiles of a boundary sketch. Part silhouette: the part's "
                   "outline. Part bounding box: the rectangle around "
@@ -295,7 +295,7 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"facing",
          "Facing",
-         {length("stock_to_leave", "Stock to leave (Z)", 0.0, 0.0, 100.0,
+         {length("stock_to_leave", "Stock to leave", 0.0, 0.0, 100.0,
                  "Material left on the faced surface for a finishing pass"),
           multipleStepDowns(), angle("angle", "Pass angle", 0.0, -360.0, 360.0, kPassAngle),
           choice("pattern", "Pattern", {{"zigzag", "Zig-zag"}, {"one_way", "One way"}}, "zigzag",
@@ -328,13 +328,13 @@ std::vector<StrategyInfo> buildStrategies() {
            {},
            {},
            "Finish with plunges along the boundary"},
-          length("stock_to_leave_xy", "Stock to leave (XY)", 0.0, 0.0, 100.0, kLeaveWalls),
-          length("stock_to_leave_z", "Stock to leave (Z)", 0.0, 0.0, 100.0, kLeaveFloors)}});
+          length("stock_to_leave_xy", "Radial stock to leave", 0.0, 0.0, 100.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 100.0, kLeaveFloors)}});
     all.push_back(
         {"pocket2d",
          "2D pocket",
-         {length("stock_to_leave_xy", "Stock to leave (XY)", 0.0, 0.0, 100.0, kLeaveWalls),
-          length("stock_to_leave_z", "Stock to leave (Z)", 0.0, 0.0, 100.0, kLeaveFloors),
+         {length("stock_to_leave_xy", "Radial stock to leave", 0.0, 0.0, 100.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 100.0, kLeaveFloors),
           multipleStepDowns(),
           choice("entry", "Entry",
                  {{"helix", "Helix (circular)"}, {"ramp", "Ramp along path"}, {"plunge", "Plunge"}},
@@ -365,9 +365,9 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"contour2d",
          "2D contour",
-         {length("stock_to_leave_xy", "Stock to leave (XY)", 0.0, -10.0, 100.0,
+         {length("stock_to_leave_xy", "Radial stock to leave", 0.0, -10.0, 100.0,
                  "Material left on the wall; negative cuts past the outline"),
-          length("stock_to_leave_z", "Stock to leave (Z)", 0.0, 0.0, 100.0, kLeaveFloors),
+          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 100.0, kLeaveFloors),
           multipleStepDowns(),
           {"passes",
            "Radial passes",
@@ -479,8 +479,9 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"chamfer2d",
          "Chamfer",
-         {length("width", "Chamfer width", 0.5, 0.01, 50.0, "Horizontal; the angle is the tool's"),
-          length("tip_offset", "Tip below chamfer", 0.5, 0.0, 20.0,
+         {length("width", "Width", 0.5, 0.01, 50.0,
+                 "The chamfer's width, horizontal; the angle is the tool's"),
+          length("tip_offset", "Tip below the edge", 0.5, 0.0, 20.0,
                  "How far the tool tip goes below the chamfer's lower edge, so the flank cuts "
                  "it rather than the fragile tip"),
           fromTool(length("lead_radius", "Lead radius", 0.0, 0.0, 1000.0, kLeadRadius),
@@ -507,7 +508,7 @@ std::vector<StrategyInfo> buildStrategies() {
                       "it"),
                "side", {"left", "right"}),
           when({"passes",
-                "Side-by-side passes",
+                "Radial passes",
                 ParamKind::Integer,
                 1,
                 1,
@@ -517,14 +518,13 @@ std::vector<StrategyInfo> buildStrategies() {
                 "Passes farther from the line first, stepping in to it: a wider slot"},
                "side", {"left", "right"}),
           whenAbove(length("pass_spacing", "Pass spacing", 0.5, 0.001, 100.0,
-                           "Distance between the side-by-side passes"),
+                           "Distance between the radial passes"),
                     "passes", 1),
           flag("reverse", "Reverse", false,
                "Run each chain the other way. An open chain starts from its end nearer the start "
                "point, or else from its end with the lower X; a closed one starts at the start "
                "point and runs counter-clockwise"),
-          choice("entry", "Entry", {{"plunge", "Plunge"}, {"ramp", "Ramp along the path"}},
-                 "plunge",
+          choice("entry", "Entry", {{"plunge", "Plunge"}, {"ramp", "Ramp along path"}}, "plunge",
                  "How the tool gets down to each level: straight down at the plunge feed (needs "
                  "a centre-cutting or pointed tool), or along the path at the ramp feed, back "
                  "and forth on an open chain"),
@@ -559,7 +559,7 @@ std::vector<StrategyInfo> buildStrategies() {
         {"threadmill",
          "Thread milling",
          {choice(
-              "side", "Thread",
+              "side", "Side",
               {{"internal", "Internal: in holes"}, {"external", "External: on bosses and studs"}},
               "internal",
               "Internal threads are cut in the selected holes; external ones around the "
@@ -609,7 +609,7 @@ std::vector<StrategyInfo> buildStrategies() {
         {"bore",
          "Boring",
          {length("helix_pitch", "Helix pitch", 1.0, 0.01, 50.0, "End mills: depth per turn"),
-          length("stock_to_leave", "Stock to leave (radial)", 0.0, 0.0, 10.0,
+          length("stock_to_leave", "Stock to leave", 0.0, 0.0, 10.0,
                  "Material left on the bore wall for a finishing pass"),
           on(ParamPlace::Heights,
              length("breakthrough", "Breakthrough", 0.5, 0.0, 50.0, kBreakthrough)),
@@ -619,8 +619,8 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"zlevel_rough",
          "3D roughing",
-         {length("stock_to_leave_xy", "Stock to leave (XY)", 0.3, 0.0, 20.0, kLeaveWalls),
-          length("stock_to_leave_z", "Stock to leave (Z)", 0.3, 0.0, 20.0, kLeaveFloors),
+         {length("stock_to_leave_xy", "Radial stock to leave", 0.3, 0.0, 20.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.3, 0.0, 20.0, kLeaveFloors),
           length("resolution", "Surface resolution", 0.0, 0.0, 5.0, kResolution),
           choice("entry", "Entry",
                  {{"helix", "Helix (circular)"}, {"ramp", "Ramp along path"}, {"plunge", "Plunge"}},
@@ -685,8 +685,8 @@ std::vector<StrategyInfo> buildStrategies() {
          "3D parallel finishing",
          {length("scallop_height", "Scallop height", 0.0, 0.0, 5.0,
                  "Sets the stepover; 0 = the stepover is the cutting preset's radial depth (ae)"),
-          angle("angle", "Angle", 0.0, -360.0, 360.0, kPassAngle),
-          length("sample_step", "Sample step", 0.0, 0.0, 5.0, kSampleStep),
+          angle("angle", "Pass angle", 0.0, -360.0, 360.0, kPassAngle),
+          length("sample_step", "Sample spacing", 0.0, 0.0, 5.0, kSampleStep),
           length("stock_to_leave", "Stock to leave", 0.0, -1.0, 20.0, kLeaveSurface),
           choice("pattern", "Pattern", {{"zigzag", "Zig-zag"}, {"one_way", "One way"}}, "zigzag",
                  kPattern),
@@ -708,8 +708,8 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"flat3d",
          "3D flat area finishing",
-         {length("stock_to_leave_xy", "Stock to leave (walls)", 0.0, 0.0, 20.0, kLeaveWalls),
-          length("stock_to_leave_z", "Stock to leave (floors)", 0.0, 0.0, 20.0, kLeaveFloors),
+         {length("stock_to_leave_xy", "Radial stock to leave", 0.0, 0.0, 20.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 20.0, kLeaveFloors),
           angle("max_slope", "Flat within", 0.5, 0.0, 10.0,
                 "Faces tilted at most this much from horizontal are flat"),
           length("resolution", "Surface resolution", 0.0, 0.0, 5.0, kResolution),
@@ -742,11 +742,11 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"contour3d",
          "3D contour finishing",
-         {length("scallop_height", "Cusp height", 0.01, 0.0005, 5.0,
+         {length("scallop_height", "Scallop height", 0.01, 0.0005, 5.0,
                  "Sets the step down between the passes from the wall's slope: steeper walls get "
-                 "larger steps, curved blends (fillets) as many as the cusp needs"),
+                 "larger steps, curved blends (fillets) as many as the scallop height needs"),
           length("max_step_down", "Max step down", 0.0, 0.0, 100.0,
-                 "Caps the step on steep walls; 0 = as the cusp height allows"),
+                 "Caps the step on steep walls; 0 = as the scallop height allows"),
           angle("min_slope", "Shallowest wall", 5.0, 0.0, 89.0,
                 "Walls shallower than this do not set the step (leave them to flat or parallel "
                 "finishing)"),
@@ -795,10 +795,10 @@ std::vector<StrategyInfo> buildStrategies() {
           length("shallow_scallop", "Shallow scallop height", 0.0, 0.0, 5.0,
                  "Sets the stepover of the parallel passes; 0 = the cutting preset's radial depth "
                  "(ae)"),
-          angle("angle", "Parallel pass angle", 0.0, -360.0, 360.0, kPassAngle),
+          angle("angle", "Pass angle", 0.0, -360.0, 360.0, kPassAngle),
           choice("pattern", "Pattern", {{"zigzag", "Zig-zag"}, {"one_way", "One way"}}, "zigzag",
                  kPattern),
-          length("sample_step", "Sample step", 0.0, 0.0, 5.0, kSampleStep),
+          length("sample_step", "Sample spacing", 0.0, 0.0, 5.0, kSampleStep),
           choice("direction", "Direction", kDirections, "climb", kDirection),
           choice("order", "Order",
                  {{"steep_first", "Steep areas first"}, {"shallow_first", "Shallow areas first"}},
@@ -851,7 +851,7 @@ std::vector<StrategyInfo> buildStrategies() {
                                                                     {"limited", "Between two Z"}};
     turning("turn_rough", "Turning: rough",
             {choice("side", "Side", kSides, "outside", kTurnSide),
-             choice("pattern", "Passes",
+             choice("pattern", "Pattern",
                     {{"along", "Along Z (turning)"}, {"across", "Across Z (facing)"}}, "along",
                     "Level passes along the spindle axis, or radial ones stepping along it: for "
                     "parts wider than they are long"),
@@ -896,7 +896,7 @@ std::vector<StrategyInfo> buildStrategies() {
               "Last pass along the bore's wall and floor, to size"}});
     turning("turn_finish", "Turning: finish",
             {choice("side", "Side", kSides, "outside", kTurnSide),
-             choice("compensation", "Nose compensation",
+             choice("compensation", "Compensation",
                     {{"computer", "In computer"}, {"control", "In control (G41/G42)"}}, "computer",
                     "In computer: the program is the nose already offset. In control: the program "
                     "follows the profile with G41/G42, so wear and a different nose radius can be "
@@ -955,7 +955,7 @@ std::vector<StrategyInfo> buildStrategies() {
              length("depth", "Thread depth (radial)", 0.0, 0.0, 20.0,
                     "0 = 0.6134 × pitch outside, 0.5413 × pitch inside"),
              {"passes",
-              "Passes",
+              "Radial passes",
               ParamKind::Integer,
               6,
               1,
@@ -999,14 +999,14 @@ std::vector<StrategyInfo> buildStrategies() {
           length("clearance", "Clearance", 2.0, 0.0, 100.0,
                  "In front of the bar, where the puller's rapid stops and it lets go"),
           {"dwell",
-           "Dwell at the chuck",
+           "Dwell",
            ParamKind::Time,
            0.0,
            0.0,
            60.0,
            {},
            {},
-           "After the chuck opens and after it closes; 0 = none"},
+           "Pause at the chuck after it opens and after it closes; 0 = none"},
           flag("bar_feeder", "Bar feeder pushes", false,
                "The bar feeder pushes while the chuck is open: the post writes its codes for "
                "it before the chuck opens and after it closes")}});
@@ -1059,21 +1059,21 @@ std::vector<StrategyInfo> buildStrategies() {
                  "with both spindles holding it; or the main chuck opens, for a part that is not "
                  "on a bar"),
           {"dwell",
-           "Dwell at the chuck",
+           "Dwell",
            ParamKind::Time,
            0.0,
            0.0,
            60.0,
            {},
            {},
-           "After the sub-spindle's chuck closes; 0 = none"}}});
+           "Pause after the sub-spindle's chuck closes; 0 = none"}}});
 
     // Multi-axis (phase 9).
     all.push_back(
         {"rotary_pocket",
          "Wrapped pocket",
-         {length("stock_to_leave_xy", "Stock to leave (walls)", 0.0, 0.0, 20.0, kLeaveWalls),
-          length("stock_to_leave_z", "Stock to leave (floors)", 0.0, 0.0, 20.0, kLeaveFloors),
+         {length("stock_to_leave_xy", "Radial stock to leave", 0.0, 0.0, 20.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 20.0, kLeaveFloors),
           length("resolution", "Height map resolution", 0.0, 0.0, 5.0, "0 = from the tool size"),
           choice("entry", "Entry",
                  {{"ramp", "Ramp along path"}, {"helix", "Helix (circular)"}, {"plunge", "Plunge"}},
@@ -1085,20 +1085,19 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"rotary_contour",
          "Wrapped contour",
-         {choice("side", "Tool side",
-                 {{"on", "On the line"},
-                  {"left", "Left (inside a closed curve)"},
-                  {"right", "Right (outside a closed curve)"}},
-                 "on",
-                 "Where the tool runs along the selected edges: on them (a slot the tool's width, "
-                 "a groove, a line to engrave), or its radius to one side, seen the way the edges "
-                 "go: an open curve from its end at the lower X (on a lathe, Z), a closed one "
-                 "counter-clockwise seen from outside the part, one around the part with the "
-                 "angle. A slot's floor (a face) is cut inside its walls whatever this is"),
+         {choice(
+              "side", "Tool position",
+              {{"on", "On the line"}, {"left", "Left of the line"}, {"right", "Right of the line"}},
+              "on",
+              "Where the tool runs along the selected edges: on them (a slot the tool's width, "
+              "a groove, a line to engrave), or its radius to one side, seen the way the edges "
+              "go: an open curve from its end at the lower X (on a lathe, Z), a closed one "
+              "counter-clockwise seen from outside the part, one around the part with the "
+              "angle. A slot's floor (a face) is cut inside its walls whatever this is"),
           length("depth", "Depth", 0.0, 0.0, 100.0,
                  "How far below the selected edges or floor the tool goes; 0 = to them"),
-          length("stock_to_leave_xy", "Stock to leave (walls)", 0.0, -1.0, 20.0, kLeaveWalls),
-          length("stock_to_leave_z", "Stock to leave (floor)", 0.0, 0.0, 20.0, kLeaveFloors),
+          length("stock_to_leave_xy", "Radial stock to leave", 0.0, -1.0, 20.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 20.0, kLeaveFloors),
           choice("entry", "Entry", {{"plunge", "Plunge"}, {"ramp", "Ramp along the path"}},
                  "plunge",
                  "How the tool gets down to each level: a plunge, beside the wall at the start of "
@@ -1122,8 +1121,8 @@ std::vector<StrategyInfo> buildStrategies() {
          "5-axis finishing",
          {length("scallop_height", "Scallop height", 0.0, 0.0, 5.0,
                  "Sets the stepover; 0 = the stepover is the cutting preset's radial depth (ae)"),
-          angle("angle", "Raster angle", 0.0, -360.0, 360.0, kPassAngle),
-          length("sample_step", "Sample step", 0.0, 0.0, 5.0, kSampleStep),
+          angle("angle", "Pass angle", 0.0, -360.0, 360.0, kPassAngle),
+          length("sample_step", "Sample spacing", 0.0, 0.0, 5.0, kSampleStep),
           length("stock_to_leave", "Stock to leave", 0.0, -1.0, 20.0, kLeaveSurface),
           choice("pattern", "Pattern", {{"zigzag", "Zig-zag"}, {"one_way", "One way"}}, "zigzag",
                  kPattern),
@@ -1256,18 +1255,24 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
                            "pencil3d", "steep_shallow3d"}) {
         StrategyInfo& s = find(id);
         s.geometry = GeometryUse::Containment;
-        // Finishing contained the tool to the selected faces before it had a boundary.
-        auto boundary = boundaryParams(s.id == "zlevel_rough" ? "none" : "faces");
+        // None by default. Finishing defaulted to the selected faces (which contained the tool
+        // before it had a boundary) until #141; projects saved before then keep that
+        // (document::adoptFaceBoundaries).
+        auto boundary = boundaryParams("none");
         s.params.insert(s.params.end(), boundary.begin(), boundary.end());
     }
-    // Rest machining of contour, pencil and steep and shallow finishing (parallel finishing has
-    // the same group inline).
+    // Rest machining of contour, pencil, steep and shallow and flat area finishing (parallel
+    // finishing has the same group inline).
     {
         auto rest = restParams("Finish only where earlier operations left stock (simulated)");
         for (const char* id : {"contour3d", "pencil3d", "steep_shallow3d"}) {
             auto& params = find(id).params;
             params.insert(params.end(), rest.begin(), rest.end());
         }
+        auto flatRest = restParams(
+            "Finish only the flat areas where earlier operations left stock (simulated)");
+        auto& flat = find("flat3d").params;
+        flat.insert(flat.end(), flatRest.begin(), flatRest.end());
     }
     // Arc output on the milling operations whose paths it changes. Not on facing (straight
     // rasters), plunge roughing (plunges), the hole operations (circles by nature), turning

@@ -113,6 +113,10 @@
 //                                   side and direction (the other side moves it), and a
 //                                   double-click or a Shift-click adds the second on its own
 //                                   (#112, #117)
+//   --geometry-tab-test <x,y,z>:<png>  with --smoke-test: add a 2D contour and check its
+//                                   Geometry tab's spacing at rest, picking (the edge at the
+//                                   point, in Open) and with a start point; save the panel to
+//                                   <png> and <png>_start.png (#142)
 //   --hole-pick-test <x,y,z/z/n>    with --smoke-test: add a drilling operation, tick "Select all
 //                                   holes of the same size" (and "Only on the same Z level" when
 //                                   the middle is 1), pick the hole wall at that project point
@@ -133,6 +137,9 @@
 //   --setup-double-click-test       with --smoke-test of the rotary project and --select-setup:
 //                                   double-click setups in the project tree (3-axis, turned WCS,
 //                                   lathe, 4th axis), check each view is Alt+7's for it (#79)
+//   --tree-organize-test            with --smoke-test of the rotary project: select several
+//                                   toolpaths, drag them and a setup, copy, paste and delete
+//                                   them in the project tree (#140)
 //   --tool-order-test               with --smoke-test of the sample project and --select-setup:
 //                                   add T2 before T1; the project tree and the project tools
 //                                   window list them by number (T1 first), the project keeps its
@@ -425,6 +432,155 @@ bool showOperationTab(ocam::gui::MainWindow& window, const QString& key) {
     tabs->setCurrentWidget(tab);
     QApplication::processEvents();
     return true;
+}
+
+/// --geometry-tab-test: the Geometry tab of a new 2D contour, not cramped (#142). Checks the
+/// tab's spacing (PropertyPanelProbe::geometryTabProblems) at rest, while picking in Closed and
+/// in Open (Finish shows only once an edge of an open contour is clicked: the edge at `first`),
+/// and with a start point set, then reset with the row's reset. Saves the Properties panel, its
+/// dock floated at 360x900, while the open contour is being picked to `png` and with the start
+/// point set to `png` with "_start" before ".png". Prints what is wrong; empty when nothing is.
+QStringList geometryTabCheck(ocam::gui::MainWindow& window, const ocam::Vec3& first,
+                             const QString& png, bool quiet) {
+    using ocam::gui::test::MainWindowProbe;
+    using ocam::gui::test::OcctViewProbe;
+    using ocam::gui::test::PropertyPanelProbe;
+    QStringList problems;
+    const auto wait = [](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+    };
+    MainWindowProbe probe(window);
+    const auto& setup = probe.document()->project().setups.front();
+    if (setup.operations.empty() || setup.operations.back().type != "contour2d") {
+        return {QStringLiteral("no 2D contour was added")};
+    }
+    const ocam::Uuid id = setup.operations.back().id;
+    PropertyPanelProbe panel(*probe.propertyPanel());
+    const auto shown = [&]<typename T>(const QString& name, T*) -> T* {
+        for (T* w : window.findChildren<T*>(name)) {
+            if (w->isVisible()) {
+                return w;
+            }
+        }
+        return nullptr;
+    };
+    // The panel with the room of a tall dock on its own, as --screenshot-properties.
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("propertiesDock"));
+    if (!dock) {
+        return {QStringLiteral("no Properties dock")};
+    }
+    if (quiet) {
+        dock->setAttribute(Qt::WA_ShowWithoutActivating);
+    }
+    dock->setFloating(true);
+    if (quiet) {
+        dock->move(-20000, -20000);
+    }
+    dock->resize(360, 900);
+    wait(500);
+    showOperationTab(window, QStringLiteral("geometry"));
+    wait(200);
+    const auto check = [&](const QString& when) {
+        for (const QString& p : panel.geometryTabProblems()) {
+            problems << when + QStringLiteral(": ") + p;
+        }
+    };
+    const auto save = [&](const QString& path) {
+        if (!path.isEmpty() && !probe.propertyPanel()->grab().save(path)) {
+            problems << QStringLiteral("failed to save %1").arg(path);
+        }
+    };
+    const auto finishShown = [&] {
+        return shown(QStringLiteral("geometryFinishContour"), static_cast<QPushButton*>(nullptr));
+    };
+    check(QStringLiteral("at rest"));
+    if (shown(QStringLiteral("geometryPickModes"), static_cast<QWidget*>(nullptr))) {
+        problems << QStringLiteral("the Contour mode shows while not picking");
+    }
+    // Select (Done while picking): the first of the buttons under the list.
+    const auto selectButton = [&]() -> QPushButton* {
+        auto* row = shown(QStringLiteral("geometryButtons"), static_cast<QWidget*>(nullptr));
+        QList<QPushButton*> buttons =
+            row ? row->findChildren<QPushButton*>() : QList<QPushButton*>{};
+        std::sort(buttons.begin(), buttons.end(),
+                  [](const QPushButton* a, const QPushButton* b) { return a->x() < b->x(); });
+        return buttons.isEmpty() ? nullptr : buttons.front();
+    };
+    QPushButton* select = selectButton();
+    if (!select) {
+        return problems << QStringLiteral("no Select under the geometry list");
+    }
+    select->click();
+    wait(500);
+    check(QStringLiteral("picking in Closed"));
+    QToolButton* open =
+        shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
+    if (!open) {
+        return problems << QStringLiteral("no Closed and Open while picking");
+    }
+    if (finishShown()) {
+        problems << QStringLiteral("Finish shows in Closed");
+    }
+    open->click();
+    wait(300);
+    if (finishShown()) {
+        problems << QStringLiteral("Finish shows in Open before an edge is clicked");
+    }
+    ocam::gui::OcctView* view = probe.view();
+    view->snapView(V3d_Zpos, false);
+    wait(200);
+    emit view->selectionChanged(
+        OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(first)));
+    wait(500);
+    if (!finishShown()) {
+        problems << QStringLiteral("no Finish once an edge of an open contour is clicked");
+    }
+    check(QStringLiteral("building an open contour"));
+    showOperationTab(window, QStringLiteral("geometry"));
+    wait(200);
+    save(png);
+    if (QPushButton* finish = finishShown()) {
+        finish->click();
+        wait(300);
+    }
+    if (QPushButton* done = panel.geometryPicking() ? selectButton() : nullptr) {
+        done->click();
+        wait(300);
+    }
+    // A start point: the value once and a reset, which goes back to automatic.
+    const auto& models = probe.document()->project().models;
+    if (models.empty()) {
+        return problems << QStringLiteral("the project has no model");
+    }
+    ocam::document::ShapeRef vertex;
+    vertex.modelId = models.front().id;
+    vertex.type = ocam::cad::SubShapeType::Vertex;
+    vertex.index = 1;
+    panel.setStartPoint(id, vertex);
+    wait(500);
+    showOperationTab(window, QStringLiteral("geometry"));
+    wait(200);
+    check(QStringLiteral("with a start point"));
+    QString startPng = png;
+    startPng.replace(QStringLiteral(".png"), QStringLiteral("_start.png"));
+    save(png.isEmpty() ? QString() : startPng);
+    auto* reset = shown(QStringLiteral("startPointReset"), static_cast<QToolButton*>(nullptr));
+    if (!reset) {
+        return problems << QStringLiteral("no reset with a start point set");
+    }
+    reset->click();
+    wait(500);
+    const auto* op = probe.document()->project().findOperation(id);
+    if (!op || op->startPoint) {
+        problems << QStringLiteral("the reset did not make the start point automatic");
+    }
+    check(QStringLiteral("after the reset"));
+    return problems;
 }
 
 /// --open-contour-test: the pick bar on a new 2D contour (#112, #117). Its Contour mode offers
@@ -2350,6 +2506,166 @@ int limitsTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// Organizing the program in the project tree (#140), on the rotary project with three more
+/// operations and a second setup: Ctrl-clicks select several operations (and a setup alone);
+/// several operations dragged onto the other setup move there in their order as one undo step;
+/// a setup dragged above another reorders the setups; a toolpath cannot go among the setups nor a
+/// setup into an operation; Copy and Paste put copies after the selected toolpath and at the end
+/// of a setup, one undo step each; Delete takes several at once. The exit code of the test.
+int treeOrganizeTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using ocam::Uuid;
+    using ocam::gui::Selection;
+    MainWindowProbe probe(window);
+    ocam::gui::ProjectTree* tree = probe.tree();
+    int failed = 0;
+    const auto expect = [&](bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const doc::Project* project = &probe.document()->project();
+    if (project->setups.size() != 1 || project->setups.front().operations.empty()) {
+        std::fprintf(stderr, "the rotary project has one setup with an operation\n");
+        return 2;
+    }
+    const Uuid firstId = project->setups.front().id;
+    const Uuid secondId = Uuid::generate();
+    std::map<std::string, Uuid> ids{{"X", project->setups.front().operations.front().id}};
+    probe.modify("More to organize", [&](doc::Project& p) {
+        doc::Setup& first = *p.findSetup(firstId);
+        first.operations.front().name = "X";
+        for (const char* name : {"P1", "P2", "P3"}) {
+            doc::Operation op = first.operations.front();
+            op.id = Uuid::generate();
+            op.name = name;
+            ids[name] = op.id;
+            first.operations.push_back(op);
+        }
+        doc::Setup second = first;
+        second.id = secondId;
+        second.name = "Second";
+        second.operations.clear();
+        second.postOptions = ocam::Json::object();
+        p.setups.push_back(second);
+    });
+    waitFor(800);
+    const auto names = [&](const Uuid& setupId) {
+        QStringList out;
+        if (const doc::Setup* s = probe.document()->project().findSetup(setupId)) {
+            for (const auto& op : s->operations) {
+                out << QString::fromStdString(op.name);
+            }
+        }
+        return out.join(QLatin1Char(' '));
+    };
+    const auto trigger = [&](const char* command) {
+        if (const ocam::gui::Command* c = window.commands().find(QString::fromLatin1(command))) {
+            c->action->trigger();
+        }
+        waitFor(300);
+    };
+    const auto undoLabel = [&] {
+        return QString::fromStdString(probe.document()->undoLabel());
+    };
+    ProjectTreeProbe t(*tree);
+    const int op = static_cast<int>(Selection::Kind::Operation);
+    const int setup = static_cast<int>(Selection::Kind::Setup);
+    const auto click = [&](int kind, const Uuid& id, Qt::KeyboardModifiers keys) {
+        if (const auto point = t.itemPoint(kind, id)) {
+            t.click(*point, keys);
+        }
+        waitFor(200);
+    };
+
+    // Ctrl-clicks select several toolpaths; the panel sums them up. A setup is selected alone.
+    click(op, ids["P1"], Qt::NoModifier);
+    click(op, ids["P3"], Qt::ControlModifier);
+    expect(tree->selection().all() == std::vector<Uuid>{ids["P1"], ids["P3"]},
+           QStringLiteral("Ctrl-click selects two toolpaths"));
+    bool summary = false;
+    for (const QLabel* label : probe.propertyPanel()->findChildren<QLabel*>()) {
+        summary = summary || label->text().contains(QStringLiteral("2 toolpaths selected"));
+    }
+    expect(summary, QStringLiteral("the Properties panel sums up the selection"));
+    click(setup, secondId, Qt::ControlModifier);
+    expect(tree->selection() == Selection(Selection::Kind::Setup, secondId),
+           QStringLiteral("a Ctrl-clicked setup is selected alone"));
+
+    // Two toolpaths dragged onto the second setup: moved there in their order, one undo step.
+    click(op, ids["P1"], Qt::NoModifier);
+    click(op, ids["P3"], Qt::ControlModifier);
+    const auto first = t.itemPoint(setup, firstId);
+    expect(first && !t.dropAt(*first, 0),
+           QStringLiteral("toolpaths are not dropped among the setups"));
+    const auto second = t.itemPoint(setup, secondId);
+    expect(second && t.dropAt(*second, 2), QStringLiteral("toolpaths drop onto a setup"));
+    waitFor(500);
+    expect(names(firstId) == QStringLiteral("X P2") && names(secondId) == QStringLiteral("P1 P3"),
+           QStringLiteral("moved together in order: %1 | %2").arg(names(firstId), names(secondId)));
+    expect(undoLabel() == QStringLiteral("Move 2 operations"),
+           QStringLiteral("one undo step: %1").arg(undoLabel()));
+    expect(tree->selection().all() == std::vector<Uuid>{ids["P1"], ids["P3"]},
+           QStringLiteral("still selected after the move"));
+    // Back above X, in front of it.
+    if (const auto x = t.itemPoint(op, ids["X"])) {
+        expect(t.dropAt(*x, 0), QStringLiteral("toolpaths drop above a toolpath"));
+    }
+    waitFor(500);
+    expect(names(firstId) == QStringLiteral("P1 P3 X P2") && names(secondId).isEmpty(),
+           QStringLiteral("moved back in front of X: %1").arg(names(firstId)));
+    trigger("edit.undo");
+    trigger("edit.undo");
+    expect(names(firstId) == QStringLiteral("X P1 P2 P3"),
+           QStringLiteral("two undos put them back: %1").arg(names(firstId)));
+
+    // A setup dragged above the first: the setups' order changes, one undo step.
+    click(setup, secondId, Qt::NoModifier);
+    if (const auto x = t.itemPoint(op, ids["X"])) {
+        expect(!t.dropAt(*x, 0), QStringLiteral("a setup is not dropped among toolpaths"));
+    }
+    if (const auto above = t.itemPoint(setup, firstId)) {
+        expect(!t.dropAt(*above, 2), QStringLiteral("a setup is not dropped into a setup"));
+        expect(t.dropAt(*above, 0), QStringLiteral("a setup drops above a setup"));
+    }
+    waitFor(500);
+    project = &probe.document()->project();
+    expect(project->setups.size() == 2 && project->setups.front().id == secondId,
+           QStringLiteral("the second setup is first"));
+    trigger("edit.undo");
+    project = &probe.document()->project();
+    expect(project->setups.front().id == firstId, QStringLiteral("undone"));
+
+    // Copy and Paste: after the selected toolpath, and at the end of a selected setup.
+    click(op, ids["P1"], Qt::NoModifier);
+    click(op, ids["P2"], Qt::ControlModifier);
+    trigger("edit.copy");
+    click(op, ids["X"], Qt::NoModifier);
+    trigger("edit.paste");
+    expect(names(firstId) == QStringLiteral("X P1 (copy) P2 (copy) P1 P2 P3"),
+           QStringLiteral("pasted after X: %1").arg(names(firstId)));
+    expect(undoLabel() == QStringLiteral("Paste operations"),
+           QStringLiteral("one undo step: %1").arg(undoLabel()));
+    expect(tree->selection().all().size() == 2, QStringLiteral("the copies selected"));
+    click(setup, secondId, Qt::NoModifier);
+    trigger("edit.paste");
+    expect(names(secondId) == QStringLiteral("P1 (copy 2) P2 (copy 2)"),
+           QStringLiteral("pasted into the second setup: %1").arg(names(secondId)));
+    // Same part, same WCS: nothing for the user to check, they stay on.
+    bool on = true;
+    for (const auto& o : probe.document()->project().findSetup(secondId)->operations) {
+        on = on && o.enabled;
+    }
+    expect(on, QStringLiteral("pasted into a setup like the first, they stay on"));
+    // Delete takes the selected ones at once.
+    trigger("edit.delete");
+    expect(names(secondId).isEmpty(), QStringLiteral("Delete removes both"));
+    expect(undoLabel() == QStringLiteral("Delete 2 operations"),
+           QStringLiteral("one undo step: %1").arg(undoLabel()));
+    std::printf("tree organize test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 /// A double-click on a setup in the project tree (#79), on the rotary project (a 4-axis mill) with
 /// three setups added: a 3-axis one, one with a turned WCS and one on a horizontal lathe. Each
 /// double-click, on a setup current or not, makes it current and shows what Alt+7 then shows: the
@@ -4266,6 +4582,12 @@ int main(int argc, char** argv) {
                        "a turned-WCS and a lathe setup, double-click each setup in the project "
                        "tree and check the view is Alt+7's for it; a single click only selects."));
     parser.addOption(setupDoubleClickTestOption);
+    const QCommandLineOption treeOrganizeTestOption(
+        QStringLiteral("tree-organize-test"),
+        QStringLiteral("With --smoke-test of the rotary project: select several toolpaths, drag "
+                       "them to another setup and back, drag a setup, copy, paste and delete in "
+                       "the project tree (#140)."));
+    parser.addOption(treeOrganizeTestOption);
     const QCommandLineOption heightPickTestOption(
         QStringLiteral("height-pick-test"),
         QStringLiteral("With --smoke-test of the dome project: choose \"Picked face / edge…\" in "
@@ -4394,6 +4716,14 @@ int main(int argc, char** argv) {
                        "open contour, and Single edge then adds the second on its own."),
         QStringLiteral("points"));
     parser.addOption(openContourTest);
+    const QCommandLineOption geometryTabTest(
+        QStringLiteral("geometry-tab-test"),
+        QStringLiteral("With --smoke-test: add a 2D contour to the first setup and check its "
+                       "Geometry tab's spacing at rest, while picking (clicking the edge at the "
+                       "project point <x,y,z> in Open) and with a start point; save the panel "
+                       "to <file> and <file>_start.png (#142)."),
+        QStringLiteral("x,y,z>:<file"));
+    parser.addOption(geometryTabTest);
     const QCommandLineOption holePickTest(
         QStringLiteral("hole-pick-test"),
         QStringLiteral("With --smoke-test: add a drilling operation to the first setup, tick "
@@ -6620,6 +6950,33 @@ int main(int argc, char** argv) {
                     });
                     return;
                 }
+                if (parser.isSet(geometryTabTest)) {
+                    const QString value = parser.value(geometryTabTest);
+                    const qsizetype colon = value.indexOf(QLatin1Char(':'));
+                    const QStringList c = value.left(colon).split(QLatin1Char(','));
+                    const auto* add = window.commands().find(QStringLiteral("operation.contour2d"));
+                    if (colon < 0 || c.size() != 3 || !add) {
+                        QApplication::exit(2);
+                        return;
+                    }
+                    const ocam::Vec3 first(c.value(0).toDouble(), c.value(1).toDouble(),
+                                           c.value(2).toDouble());
+                    const QString png = value.mid(colon + 1);
+                    add->action->trigger();
+                    QTimer::singleShot(1000, &app, [&, first, png] {
+                        const QStringList problems =
+                            geometryTabCheck(window, first, png, parser.isSet(quietWindows));
+                        for (const QString& p : problems) {
+                            std::printf("FAIL: %s\n", p.toUtf8().constData());
+                        }
+                        if (problems.isEmpty()) {
+                            std::printf("geometry tab: ok\n");
+                        }
+                        std::fflush(stdout);
+                        QApplication::exit(problems.isEmpty() ? 0 : 8);
+                    });
+                    return;
+                }
                 if (parser.isSet(openContourTest)) {
                     const QStringList points =
                         parser.value(openContourTest).split(QLatin1Char('/'));
@@ -6977,6 +7334,10 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(limitsTestOption)) {
                         QApplication::exit(limitsTest(window));
+                        return;
+                    }
+                    if (parser.isSet(treeOrganizeTestOption)) {
+                        QApplication::exit(treeOrganizeTest(window));
                         return;
                     }
                     if (parser.isSet(setupDoubleClickTestOption)) {

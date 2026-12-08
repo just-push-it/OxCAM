@@ -430,11 +430,36 @@ void addEdits(std::vector<Entry>& r) {
             e::operationGeometry);
     addEdit(r, "operation.move", "Move operation",
             "Moves an operation in front of position index (from 0, counted before the move; "
-            "past the end appends), in its setup or another.",
+            "past the end appends) or in front of another operation (before), in its setup or "
+            "another. Moved to another setup, what it picked on the models stays where it is on "
+            "the part and its heights are measured in that setup; a tool orientation of its own "
+            "is turned to keep its direction on the part. When its tool axis would change on the "
+            "part, or it refers to a model that setup does not hold, it is turned off and the "
+            "result's notes say why. Several moves in a batch are one undo step.",
             {arg("operation", ArgType::String, true, "The operation's id or unique name."),
-             arg("index", ArgType::Integer, true, "Its new place."),
+             arg("index", ArgType::Integer, false, "Its new place (or before)."),
+             arg("before", ArgType::String, false,
+                 "An operation of the setup it goes to (id or unique name): it goes in front of "
+                 "that one."),
              arg("setup", ArgType::String, false, "Another setup to move it to.")},
             e::operationMove);
+    addEdit(r, "operation.paste", "Paste operations",
+            "Pastes copies of operations (the project file's operation objects, as the GUI's Copy "
+            "puts them on the clipboard) into a setup, with new ids, named as Duplicate names a "
+            "copy: in front of index or of another operation (before), else at the end. Into "
+            "another setup than the one they were copied from, the rules of operation.move "
+            "apply (notes say which are turned off and why).",
+            {arg("setup", ArgType::String, true, "The setup's id or unique name."),
+             arg("operations", ArgType::ObjectList, true,
+                 "The operations, as the project file has them."),
+             arg("from_setup", ArgType::String, true, "The id of the setup they were copied from."),
+             arg("post_options", ArgType::Object, false,
+                 "Their post option values, {operation id: {option: value}} (Setup's "
+                 "post_options \"operations\"); kept when the setup posts with the same post."),
+             arg("index", ArgType::Integer, false, "Where they go (from 0)."),
+             arg("before", ArgType::String, false,
+                 "An operation of the setup (id or unique name): they go in front of it.")},
+            e::operationPaste);
     addEdit(r, "operation.duplicate", "Duplicate operation", "Copies an operation after it.",
             {arg("operation", ArgType::String, true, "The operation's id or unique name."),
              arg("name", ArgType::String, false, "The copy's name (default: \"<name> (copy)\").")},

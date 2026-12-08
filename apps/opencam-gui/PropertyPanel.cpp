@@ -78,6 +78,28 @@
 namespace ocam::gui {
 namespace {
 
+/// The panel's spacing, the same on every page and tab: between a label and its field and
+/// between the fields and buttons of one row (the style's own layout spacing)...
+constexpr int kFieldSpacing = 6;
+/// ...and between rows, and above a row of buttons under a list.
+constexpr int kRowSpacing = 6;
+
+/// A row of fields or buttons side by side, `kFieldSpacing` apart.
+QHBoxLayout* fieldRow(QWidget* parent = nullptr) {
+    auto* row = new QHBoxLayout(parent);
+    row->setSpacing(kFieldSpacing);
+    if (parent) {
+        row->setContentsMargins(0, 0, 0, 0);
+    }
+    return row;
+}
+
+/// A form of the panel's pages, sections and tabs, with the panel's spacing.
+void spaceForm(QFormLayout* form) {
+    form->setHorizontalSpacing(kFieldSpacing);
+    form->setVerticalSpacing(kRowSpacing);
+}
+
 /// Lays a list's rows out again when its viewport changes width: a list places the widgets
 /// of its rows once, so a list that narrowed afterwards cut them off at the right.
 class RowsFollowWidth : public QObject {
@@ -164,6 +186,61 @@ protected:
     }
 };
 
+/// One part of a segmented control: buttons side by side with no gap that read as one control,
+/// rounded only at its outer ends, the checked part filled as a checked tool button.
+class SegmentButton final : public QToolButton {
+public:
+    enum class Place { First, Middle, Last };
+    explicit SegmentButton(Place place) : place_(place) {
+        setCheckable(true);
+        setAutoRaise(false);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+
+protected:
+    void paintEvent(QPaintEvent* /*event*/) override {
+        const ThemeColors& theme = currentTheme();
+        QStylePainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        // The rounded box reaches past the inner sides, which the clip cuts square.
+        const double reach = kCornerRadius + 1.0;
+        const QRectF shape = box.adjusted(place_ == Place::First ? 0.0 : -reach, 0.0,
+                                          place_ == Place::Last ? 0.0 : reach, 0.0);
+        QPainterPath path;
+        path.addRoundedRect(shape, kCornerRadius, kCornerRadius);
+        const bool on = isChecked();
+        const bool down = isDown();
+        const bool hover = underMouse() && isEnabled();
+        const QColor fill = !isEnabled() ? theme.window
+                            : down       ? theme.buttonPressed
+                            : on         ? theme.accentSoft
+                            : hover      ? theme.buttonHover
+                                         : theme.button;
+        painter.setClipRect(rect());
+        painter.fillPath(path, fill);
+        painter.setPen(theme.border);
+        painter.drawPath(path);
+        if (place_ != Place::Last) {
+            painter.drawLine(QPointF(box.right(), box.top()), QPointF(box.right(), box.bottom()));
+        }
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        painter.drawControl(QStyle::CE_ToolButtonLabel, option);
+    }
+    void enterEvent(QEnterEvent* event) override {
+        QToolButton::enterEvent(event);
+        update();
+    }
+    void leaveEvent(QEvent* event) override {
+        QToolButton::leaveEvent(event);
+        update();
+    }
+
+private:
+    Place place_;
+};
+
 /// A heading over a group of rows inside a section or a tab, across the form: in the muted
 /// text colour, so it reads as a caption under the section's title and not as another title.
 void addHeading(QFormLayout* form, const QString& text) {
@@ -171,7 +248,7 @@ void addHeading(QFormLayout* form, const QString& text) {
     heading->setObjectName(QStringLiteral("rowsHeading"));
     heading->setTextFormat(Qt::PlainText);
     // Apart from the rows above it, when it has any.
-    heading->setContentsMargins(0, form->rowCount() > 0 ? 6 : 0, 0, 0);
+    heading->setContentsMargins(0, form->rowCount() > 0 ? kRowSpacing : 0, 0, 0);
     form->addRow(heading);
 }
 
@@ -200,7 +277,7 @@ public:
         setObjectName(QStringLiteral("resultBox"));
         grid_ = new QGridLayout(this);
         grid_->setContentsMargins(8, 6, 8, 7);
-        grid_->setHorizontalSpacing(10);
+        grid_->setHorizontalSpacing(kFieldSpacing);
         grid_->setVerticalSpacing(3);
         grid_->setColumnStretch(1, 1);
         QLabel* heading = mutedCaption(title);
@@ -935,7 +1012,7 @@ QFormLayout* PropertyPanel::newForm(const QString& title) {
     layout->addSpacing(2);
     auto* form = new QFormLayout;
     form->setProperty("pageRows", true); // see compactPage
-    form->setHorizontalSpacing(10);
+    spaceForm(form);
     layout->addLayout(form);
     layout->addStretch();
     pageLayout_ = layout;
@@ -983,7 +1060,7 @@ QFormLayout* PropertyPanel::addSection(const QString& key, const QString& title,
     // Its rows line up with the page's own above it (compactPage gives the labels one width).
     form->setContentsMargins(0, 2, 0, 4);
     form->setProperty("pageRows", true);
-    form->setHorizontalSpacing(10);
+    spaceForm(form);
     body->setVisible(shown);
     connect(head, &QToolButton::toggled, this, [this, key, head, body](bool on) {
         sectionOpen_[key] = on;
@@ -1028,7 +1105,7 @@ QFormLayout* PropertyPanel::addTab(const QString& key, const QString& title, con
     auto* form = new QFormLayout;
     form->setObjectName(QStringLiteral("tabForm"));
     form->setProperty("pageRows", true); // see compactPage
-    form->setHorizontalSpacing(10);
+    spaceForm(form);
     // The rows at the top, close together; the rest of the tab stays empty below them.
     form->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
     layout->addLayout(form);
@@ -1088,7 +1165,7 @@ QFormLayout* PropertyPanel::finishTabs() {
     tabScroll_.clear();
     auto* below = new QFormLayout;
     below->setProperty("pageRows", true); // see compactPage
-    below->setHorizontalSpacing(10);
+    spaceForm(below);
     pageLayout_->addLayout(below);
     return below;
 }
@@ -1140,6 +1217,10 @@ void PropertyPanel::showSelection(const Selection& selection) {
         }
         return;
     }
+    if (selection.several()) {
+        buildSeveral(selection.all());
+        return;
+    }
     switch (selection.kind) {
     case Selection::Kind::Model:
         if (const auto* m = p.findModel(selection.id)) {
@@ -1177,6 +1258,31 @@ void PropertyPanel::showSelection(const Selection& selection) {
         break;
     }
     buildProject();
+}
+
+void PropertyPanel::buildSeveral(const std::vector<Uuid>& operations) {
+    const Project& p = doc_->project();
+    QFormLayout* form =
+        newForm(tr("%n toolpaths selected", nullptr, static_cast<int>(operations.size())));
+    // Each setup's selected operations, in program order.
+    for (const Setup& s : p.setups) {
+        QStringList names;
+        for (const document::Operation& op : s.operations) {
+            if (std::find(operations.begin(), operations.end(), op.id) != operations.end()) {
+                names << (op.enabled ? qs(op.name) : tr("%1 (off)").arg(qs(op.name)));
+            }
+        }
+        if (names.isEmpty()) {
+            continue;
+        }
+        auto* list = new QLabel(names.join(QLatin1Char('\n')));
+        list->setWordWrap(true);
+        form->addRow(qs(s.name), list);
+    }
+    auto* hint = new QLabel(tr("Select one toolpath to edit it. Right-click for what applies to "
+                               "all of them; drag them to move them."));
+    hint->setWordWrap(true);
+    form->addRow(hint);
 }
 
 void PropertyPanel::buildProject() {
@@ -1592,8 +1698,7 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
     addHeading(form, tr("Turn about its centre"));
     auto* turnButtons = new QWidget;
     turnButtons->setProperty("narrowRow", true); // see compactPage
-    auto* turns = new QHBoxLayout(turnButtons);
-    turns->setContentsMargins(0, 0, 0, 0);
+    auto* turns = fieldRow(turnButtons);
     auto* angle = new QDoubleSpinBox;
     angle->setObjectName(QStringLiteral("modelTurnAngle"));
     angle->setRange(-360.0, 360.0);
@@ -1957,8 +2062,7 @@ void PropertyPanel::buildSetup(const Setup& setup) {
         const machine::Machine* own = project.findMachine(newer->id);
         const int had = own ? own->revision : 0;
         auto* row = new QWidget;
-        auto* rowLayout = new QHBoxLayout(row);
-        rowLayout->setContentsMargins(0, 0, 0, 0);
+        auto* rowLayout = fieldRow(row);
         rowLayout->addWidget(machineBox, 1);
         auto* update = new QPushButton(tr("Update"));
         update->setObjectName(QStringLiteral("setupMachineUpdate"));
@@ -2533,8 +2637,7 @@ void PropertyPanel::buildStockPosition(QFormLayout* form, const Setup& setup,
         }
         }
         auto* row = new QWidget;
-        auto* line = new QHBoxLayout(row);
-        line->setContentsMargins(0, 0, 0, 0);
+        auto* line = fieldRow(row);
         line->addWidget(from, 1);
         line->addWidget(offset, 1);
         const bool round = shown.kind != StockKind::Box;
@@ -2789,8 +2892,7 @@ QLabel* PropertyPanel::linkedNote(const Setup& source) {
 QWidget* PropertyPanel::setUpRow(const QString& name, const QString& objectName,
                                  const Uuid& setupId) {
     auto* row = new QWidget;
-    auto* layout = new QHBoxLayout(row);
-    layout->setContentsMargins(0, 0, 0, 0);
+    auto* layout = fieldRow(row);
     auto* label = new QLabel(name);
     label->setObjectName(objectName);
     label->setWordWrap(true);
@@ -2997,7 +3099,7 @@ void PropertyPanel::buildStockAxes(QFormLayout* form, const Setup& setup) {
         const QString tip = tr("Click a flat or round face, or a straight or circular edge, of "
                                "the part or a fixture model: a face gives its normal (a round "
                                "one its axis), an edge its direction");
-        auto* row = new QHBoxLayout;
+        auto* row = fieldRow();
         auto* pick = new QPushButton(tr("Pick"));
         pick->setObjectName(a.target == WcsTarget::StockZAxis
                                 ? QStringLiteral("setupStockAxisPickZ")
@@ -3049,7 +3151,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
     // A picked face, edge or vertex: what it is, the pick button and (axes) the flip box.
     auto pickRow = [this, form, id](const QString& label, const QString& picked, WcsTarget target,
                                     const QString& tip) {
-        auto* row = new QHBoxLayout;
+        auto* row = fieldRow();
         auto* pick = new QPushButton(tr("Pick"));
         pick->setObjectName(target == WcsTarget::FirstAxis ? QStringLiteral("setupWcsPickFirst")
                             : target == WcsTarget::ZAxis   ? QStringLiteral("setupWcsPickZ")
@@ -3269,7 +3371,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
         QLabel* chosen = mutedCaption(tr("%1, seen from above").arg(where));
         chosen->setObjectName(QStringLiteral("setupWcsBoxPointName"));
         auto* boxRow = new QHBoxLayout;
-        boxRow->setSpacing(10);
+        boxRow->setSpacing(kFieldSpacing);
         boxRow->addLayout(grid);
         boxRow->addWidget(chosen, 1);
         form->addRow(tr("Box point"), boxRow);
@@ -3984,25 +4086,37 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     connect(clear, &QPushButton::clicked, this, [edit] {
         edit("Clear operation geometry", [&](document::Operation& o) { o.geometry.clear(); });
     });
-    auto* buttons = new QHBoxLayout;
+    // Under the list, apart from it.
+    auto* buttonsBox = new QWidget;
+    buttonsBox->setObjectName(QStringLiteral("geometryButtons"));
+    QHBoxLayout* buttons = fieldRow(buttonsBox);
+    buttons->setContentsMargins(0, kRowSpacing, 0, 0);
     buttons->addWidget(select);
     buttons->addWidget(remove);
     buttons->addWidget(clear);
-    form->addRow(QString(), buttons);
+    form->addRow(QString(), buttonsBox);
     // While picking: what a click takes (#112).
     if (const std::vector<PickMode> modes = pickModes(op); picking && !modes.empty()) {
         if (std::find(modes.begin(), modes.end(), pickMode_) == modes.end()) {
             pickMode_ = modes.front();
         }
-        auto* bar = new QGridLayout; // two to a row: the dock is narrow
-        int place = 0;
+        // One segmented control, one mode checked; Finish, apart from it, while an open
+        // contour is being built.
+        auto* modeBox = new QWidget;
+        modeBox->setObjectName(QStringLiteral("geometryPickModes"));
+        auto* column = new QVBoxLayout(modeBox);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(kRowSpacing);
+        auto* segments = new QHBoxLayout;
+        segments->setSpacing(0);
+        column->addLayout(segments);
+        std::size_t place = 0;
         auto* group = new QButtonGroup(list);
         for (const PickMode mode : modes) {
-            auto* b = new QToolButton;
-            b->setCheckable(true);
+            auto* b = new SegmentButton(place == 0                  ? SegmentButton::Place::First
+                                        : place + 1 == modes.size() ? SegmentButton::Place::Last
+                                                                    : SegmentButton::Place::Middle);
             b->setChecked(mode == pickMode_);
-            b->setAutoRaise(false);
-            b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             switch (mode) {
             case PickMode::Contour:
                 b->setText(tr("Closed"));
@@ -4019,7 +4133,7 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
                 break;
             }
             group->addButton(b);
-            bar->addWidget(b, place / 2, place % 2);
+            segments->addWidget(b);
             ++place;
             connect(b, &QToolButton::clicked, this, [this, mode] {
                 if (pickMode_ == mode) {
@@ -4032,18 +4146,15 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
                 refreshLater();
             });
         }
-        if (std::find(modes.begin(), modes.end(), PickMode::OpenContour) != modes.end()) {
+        if (pickMode_ == PickMode::OpenContour && !openChain_.empty()) {
             auto* finish =
-                new QPushButton(openChain_.empty() ? tr("Finish")
-                                                   : tr("Finish (%n edge(s))", "",
-                                                        static_cast<int>(openChain_.size())));
+                new QPushButton(tr("Finish (%n edge(s))", "", static_cast<int>(openChain_.size())));
             finish->setObjectName(QStringLiteral("geometryFinishContour"));
-            finish->setEnabled(pickMode_ == PickMode::OpenContour && !openChain_.empty());
             finish->setToolTip(tr("Make the edges clicked one open contour (Enter)"));
             connect(finish, &QPushButton::clicked, this, [this] { finishOpenContour(); });
-            bar->addWidget(finish, (place + 1) / 2, 0, 1, 2);
+            column->addWidget(finish);
         }
-        form->addRow(tr("Contour mode"), bar);
+        form->addRow(tr("Contour mode"), modeBox);
     }
     if (use == GeometryUse::Holes) {
         // How picking works, not part of the operation: the holes they add are listed, each to
@@ -4089,14 +4200,21 @@ void PropertyPanel::buildStartPoint(QFormLayout* form, const document::Operation
                    : tr("Edge %1").arg(op.startPoint->index);
     }
     auto* label = new QLabel(text);
+    label->setObjectName(QStringLiteral("startPointValue"));
     auto* pick = pickButton(QStringLiteral("start"), tr("Pick"));
     pick->setToolTip(op.type == "trace2d"
                          ? tr("Start each chain at its end, or its point, nearest a vertex or a "
                               "vertical edge: the selected one, or the next one you pick")
                          : tr("Start the contour (its lead-in) next to a vertex or a vertical "
                               "edge: the selected one, or the next one you pick"));
-    auto* clear = new QPushButton(tr("Auto"));
-    clear->setEnabled(op.startPoint.has_value());
+    // Back to automatic: only while a point is set (the value says "Automatic" otherwise).
+    auto* clear = new QToolButton;
+    clear->setObjectName(QStringLiteral("startPointReset"));
+    clear->setText(QStringLiteral("✕"));
+    clear->setAutoRaise(true);
+    clear->setToolTip(tr("Reset to automatic"));
+    clear->setAccessibleName(tr("Reset to automatic"));
+    clear->setVisible(op.startPoint.has_value());
     connect(pick, &QPushButton::clicked, this, [this, setStart] {
         emit vertexPickingRequested(true);
         withPick(QStringLiteral("start"), std::nullopt,
@@ -4111,11 +4229,11 @@ void PropertyPanel::buildStartPoint(QFormLayout* form, const document::Operation
                      setStart(ref);
                  });
     });
-    connect(clear, &QPushButton::clicked, this, [setStart] { setStart(std::nullopt); });
-    auto* row = new QHBoxLayout;
-    row->addWidget(label);
+    connect(clear, &QToolButton::clicked, this, [setStart] { setStart(std::nullopt); });
+    auto* row = fieldRow();
+    row->addWidget(label, 1);
+    row->addWidget(clear);
     row->addWidget(pick, 1);
-    row->addWidget(clear, 1);
     form->addRow(tr("Start point"), row);
 }
 
@@ -4542,7 +4660,7 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
         pick->setChecked(picking);
         pick->setToolTip(tr("Measure this height from a face or edge: the selected one, or the "
                             "next one you pick (the Z of its centre)"));
-        auto* line = new QHBoxLayout;
+        auto* line = fieldRow();
         line->addWidget(ref, 3);
         line->addWidget(offset, 2);
         line->addWidget(pick);
@@ -4732,7 +4850,7 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         offset->setObjectName(QStringLiteral("limitOffset_") + row.key);
         pick->setObjectName(QStringLiteral("limitPick_") + row.key);
         end->setObjectName(QStringLiteral("limitEnd_") + row.key);
-        auto* line = new QHBoxLayout;
+        auto* line = fieldRow();
         line->addWidget(ref, 3);
         line->addWidget(offset, 2);
         line->addWidget(pick);
@@ -4956,7 +5074,7 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
                      });
                  });
     });
-    auto* orientRow = new QHBoxLayout;
+    auto* orientRow = fieldRow();
     orientRow->addWidget(zFromFace);
     orientRow->addWidget(xFromEdge);
     form->addRow(tr("Orient from pick"), orientRow);
@@ -5185,6 +5303,8 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
     table->setObjectName(QStringLiteral("setupTurretTable"));
     auto* grid = new QGridLayout(table);
     grid->setContentsMargins(0, 0, 0, 0);
+    grid->setHorizontalSpacing(kFieldSpacing);
+    grid->setVerticalSpacing(kRowSpacing);
     grid->setColumnStretch(1, 1);
     grid->setColumnStretch(2, 1);
     int row = 0;
@@ -5686,11 +5806,10 @@ void PropertyPanel::buildPost(QFormLayout* form, const Setup& setup,
     configure->setToolTip(tr("Choose the post and set its options for this setup"));
     connect(configure, &QPushButton::clicked, this,
             [this, setupId] { emit postSettingsRequested(setupId); });
-    configure->setProperty("keepWidth", true); // compactPage: the box shrinks, not the button
-    auto* postRow = new QHBoxLayout;
-    postRow->addWidget(box, 1);
-    postRow->addWidget(configure);
-    form->addRow(tr("Post"), postRow);
+    // Under the list, as wide as it (as Place on machine): beside it, the two did not fit a
+    // narrow dock with a scroll bar.
+    form->addRow(tr("Post"), box);
+    form->addRow(QString(), configure);
 
     // A project copy the library has a newer version of.
     if (setup.post && setup.post->inProject) {

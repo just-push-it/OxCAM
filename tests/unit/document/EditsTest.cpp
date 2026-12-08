@@ -427,14 +427,24 @@ TEST_CASE("setups and operations read back from their project-file form exactly"
         const Document doc = Document::open(entry.path());
         for (const Setup& s : doc.project().setups) {
             INFO(entry.path().filename().string() << " " << s.name);
+            // Written while unset: 2D step downs (off) and 3D finishing's boundary (none).
+            const auto unsetAgain = [](const Operation& op, Operation& read) {
+                for (const char* key : {"multiple_step_downs", "boundary"}) {
+                    if (!op.parameters.contains(key)) {
+                        read.parameters.erase(key);
+                    }
+                }
+            };
             Setup back = setupFromJson(setupToJson(s));
+            REQUIRE(back.operations.size() == s.operations.size());
+            for (std::size_t k = 0; k < s.operations.size(); ++k) {
+                unsetAgain(s.operations[k], back.operations[k]);
+            }
             CHECK(back == s);
             for (const Operation& op : s.operations) {
                 INFO(op.name);
                 Operation read = operationFromJson(operationToJson(op));
-                if (!op.parameters.contains("multiple_step_downs")) {
-                    read.parameters.erase("multiple_step_downs"); // written while unset
-                }
+                unsetAgain(op, read);
                 CHECK(read == op);
             }
         }
