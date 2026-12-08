@@ -622,6 +622,14 @@ add_test(NAME gui.turned_over_sim
             --turned-over-sim-test ${PROJECT_BINARY_DIR}/turned_over_sim.png)
 set_tests_properties(gui.turned_over_sim PROPERTIES LABELS gui TIMEOUT 600
     PASS_REGULAR_EXPRESSION "turned over simulation test: all ok")
+# A setup whose WCS Z is the model's -Z: the simulation opens on the machine upright, and Machine
+# fixed, showing the machine and closing carry the camera with the view's frame (#152).
+add_test(NAME gui.flipped_wcs_sim
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-flipped_wcs_sim
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
+            --flipped-wcs-sim-test ${PROJECT_BINARY_DIR}/flipped_wcs_sim.png)
+set_tests_properties(gui.flipped_wcs_sim PROPERTIES LABELS gui TIMEOUT 600
+    PASS_REGULAR_EXPRESSION "flipped WCS simulation test: all ok")
 # Selecting an operation orients the view to its tool axis, as a preference (#129): on, a facing
 # turned over is seen from the tool's side; off, selecting never moves the view.
 add_test(NAME gui.toolpath_orient

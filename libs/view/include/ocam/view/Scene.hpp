@@ -119,6 +119,10 @@ struct SimulationScene {
     /// Project frame -> view for the models, stock, toolpaths, tool and markers: identity keeps
     /// the part still (the machine moves around it); the table's motion keeps the machine still.
     Transform3 viewFromProject = Transform3::Identity();
+    /// The machine stands still in the view (Machine fixed): `viewFromProject` places the work on
+    /// it. When this changes, or the simulation closes, the view's frame changes and the camera
+    /// turns with it (#152); the table's motion within one frame does not move the camera.
+    bool machineFixed = false;
     /// The machine's axes in the view as it stands at this position (rotary axes included): the
     /// standard views and the view cube follow them while simulating (DL-0077), not the setup's
     /// WCS turned with the work. None: no machine to follow.

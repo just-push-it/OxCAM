@@ -185,6 +185,7 @@ private:
     /// their own model). With the machine hidden, its frame in the view alone (`shown` false).
     struct MachineAt {
         bool shown = false; ///< The machine is drawn: `scene` and `modelMoves` hold it.
+        bool fixed = false; ///< Drawn in its own frame, the work placed on it (Machine fixed).
         OcctView::MachineScene scene;
         Transform3 viewFromProject = Transform3::Identity();
         Transform3 viewFromMachine = Transform3::Identity(); ///< The machine's frame in the view.
@@ -386,6 +387,8 @@ private:
     bool partShown(const machine::ModelPart& part) const;
     void rebuildPartList();
     bool fitMachine_ = false; ///< Fit the view when the machine next shows.
+    /// With fitMachine_: a new simulation, seen from the machine's standard view first.
+    bool standMachine_ = false;
     QLabel* legend_ = nullptr;
     QLabel* stats_ = nullptr;
     QListWidget* collisions_ = nullptr;
