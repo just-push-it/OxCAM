@@ -10,6 +10,7 @@
 #include <QTreeWidget>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace ocam::gui {
 
@@ -20,10 +21,29 @@ namespace test {
 class ProjectTreeProbe;
 }
 
+/// What is selected in the project tree: the current item, and with several operations selected
+/// (#140) all of them.
 struct Selection {
     enum class Kind { None, Project, Model, Tool, Setup, Operation, Sketch };
+
+    Selection() = default;
+    Selection(Kind k, const Uuid& current, std::vector<Uuid> all = {})
+        : kind(k), id(current), ids(std::move(all)) {}
+
     Kind kind = Kind::None;
-    Uuid id;
+    Uuid id; ///< The current item.
+    /// Every item selected, of `kind`, in the tree's order (`id` among them); empty: `id` alone.
+    std::vector<Uuid> ids;
+
+    /// The items selected: `ids`, or `id` alone.
+    std::vector<Uuid> all() const {
+        if (!ids.empty()) {
+            return ids;
+        }
+        return kind == Kind::None ? std::vector<Uuid>{} : std::vector<Uuid>{id};
+    }
+    /// More than one item is selected.
+    bool several() const noexcept { return ids.size() > 1; }
 
     bool operator==(const Selection&) const = default;
 };
@@ -56,8 +76,9 @@ public:
     /// generating).
     void refreshStates();
     Selection selection() const;
+    /// Selects the item, or with `ids` all of those (of its kind), `id` current.
     void select(const Selection& selection);
-    /// Operations can be dragged to a new place (off while simulating).
+    /// Operations and setups can be dragged to a new place (off while simulating).
     void setReorderEnabled(bool enabled);
 
 signals:
@@ -66,9 +87,13 @@ signals:
     /// "setups", with an empty selection), at a global position.
     void contextMenuRequested(const ocam::gui::Selection& selection, const QString& group,
                               const QPoint& globalPos);
-    /// An operation was dropped in front of position `index` of a setup's operations (counted
-    /// before the move; the setup's count appends). The tree itself does not change.
-    void operationMoveRequested(const ocam::Uuid& operation, const ocam::Uuid& setup, int index);
+    /// Operations (in program order) were dropped in a setup: in front of operation `before`,
+    /// or at its end when unset. The tree itself does not change.
+    void operationsMoveRequested(const std::vector<ocam::Uuid>& operations, const ocam::Uuid& setup,
+                                 const std::optional<ocam::Uuid>& before);
+    /// A setup was dropped in front of position `index` of the setups (counted before the move;
+    /// the count appends).
+    void setupMoveRequested(const ocam::Uuid& setup, int index);
     /// A setup's line was double-clicked (not its arrow, which still expands and collapses it).
     /// The setup is current already: the first click selected it.
     void setupDoubleClicked(const ocam::Uuid& setup);
@@ -76,12 +101,27 @@ signals:
     void sketchDoubleClicked(const ocam::Uuid& sketch);
 
 protected:
+    void dragMoveEvent(QDragMoveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
     /// On a setup's line: setupDoubleClicked() instead of expanding or collapsing it.
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void startDrag(Qt::DropActions actions) override;
 
 private:
+    /// Where a drop at `pos` puts what is dragged, or nothing where it cannot go.
+    struct DropTarget {
+        Selection::Kind kind = Selection::Kind::None; ///< What is dragged.
+        std::vector<Uuid> items;                      ///< Dragged, in the tree's order.
+        Uuid setup;                                   ///< Operations: the setup they go to.
+        std::optional<Uuid> before;                   ///< Operations: in front of this one.
+        int index = 0;                                ///< A setup: its new place.
+    };
+    std::optional<DropTarget> dropTarget(const QPoint& pos, DropIndicatorPosition where) const;
+    /// Asks for the move of a drop, once the drop has finished.
+    void requestDrop(const DropTarget& target);
+    /// Keeps the selection to items of one kind, the current item's, and to several only of
+    /// operations.
+    void trimSelection();
     /// The line of a selection, or nullptr.
     QTreeWidgetItem* findItem(const Selection& selection) const;
     QIcon stateIcon(OperationState state) const;
@@ -97,6 +137,8 @@ private:
     QTreeWidgetItem* addItem(QTreeWidgetItem* parent, const QString& text, Selection::Kind kind,
                              const Uuid& id, const QString& detail = {});
     bool dragging_ = false;
+    bool trimming_ = false;
+    Selection emitted_; ///< The selection last announced.
 };
 
 } // namespace ocam::gui

@@ -72,6 +72,9 @@ struct PostArgs {
     std::vector<std::string> options;   ///< name=value
     Json optionValues = Json::object(); ///< {name: value}, over `options`.
     std::string machine;
+    /// Post only these operations of the setup (ids or names), in program order (#140); the
+    /// ones turned off are not posted. Empty: every enabled operation.
+    std::vector<std::string> operations;
     std::string output;
     std::string ir;
     bool verify = false;

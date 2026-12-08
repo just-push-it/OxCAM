@@ -84,6 +84,7 @@ Json operationAdd(Document& doc, const Json& args);
 Json operationSet(Document& doc, const Json& args);
 Json operationGeometry(Document& doc, const Json& args);
 Json operationMove(Document& doc, const Json& args);
+Json operationPaste(Document& doc, const Json& args);
 Json operationDuplicate(Document& doc, const Json& args);
 Json operationRemove(Document& doc, const Json& args);
 

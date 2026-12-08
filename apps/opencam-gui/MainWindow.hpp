@@ -59,6 +59,9 @@ public:
 
     /// Posts the current setup and shows the program (Setup > Post Process).
     void postProcessSetup();
+    /// Posts only the toolpaths selected in the project tree, of one setup, as a complete
+    /// program (Post Selected, #140). Those turned off are not posted.
+    void postSelected();
 
     /// The setup's post and its option values (the setup page's Configure button); true when
     /// the user saved them.
@@ -158,6 +161,9 @@ private:
     CommandRegistry commands_;
     QAction* simulateAction_ = nullptr;
     QAction* postAction_ = nullptr;
+    QAction* postSelectedAction_ = nullptr;
+    QAction* copyAction_ = nullptr;
+    QAction* pasteAction_ = nullptr;
     QAction* deleteAction_ = nullptr;
     QAction* renameAction_ = nullptr;
     /// Simulation mode (the simulation dock is open): editing actions and the property panel
@@ -181,6 +187,28 @@ private:
     void checkForUpdatesNow();
     bool updateCheckPending_ = false;
     void deleteSelected();
+    /// Posts a setup, or with `only` just those of its operations (#140), and shows the program.
+    void postProcess(const Uuid& setupId, const std::vector<Uuid>& only);
+    /// The operations selected in the project tree, in program order (none when other items
+    /// are).
+    std::vector<Uuid> selectedOperations() const;
+    /// Moves operations (in program order) to a setup, in front of `before` or at its end, as one
+    /// undo step (#140).
+    void moveOperations(const std::vector<Uuid>& operations, const Uuid& setup,
+                        const std::optional<Uuid>& before);
+    /// Copies the selected operations to the clipboard, and pastes them after the selected one or
+    /// at the end of the selected setup (#140).
+    void copySelected();
+    void pasteOperations();
+    void setOperationsEnabled(const std::vector<Uuid>& operations, bool on);
+    void duplicateOperations(const std::vector<Uuid>& operations);
+    /// Generates the operations' toolpaths again (not looked up in the cache).
+    void regenerateOperations(const std::vector<Uuid>& operations);
+    /// Runs project edits as one undo step (commands::runBatch); a refusal is shown and changes
+    /// nothing. Returns the batch's result, null when refused.
+    Json runBatch(const std::string& label, const Json& commands);
+    /// Shows what the edits' results say in "notes" (operations turned off by a move).
+    void showNotes(const QString& title, const Json& results);
     /// Runs an edit of the command layer (ADR-0010) as one undo step labelled `label`; a refusal
     /// is shown and changes nothing. Returns the command's result, null when refused.
     Json runCommand(const std::string& label, std::string_view command, const Json& args);

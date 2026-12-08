@@ -1119,6 +1119,10 @@ void PropertyPanel::showSelection(const Selection& selection) {
         }
         return;
     }
+    if (selection.several()) {
+        buildSeveral(selection.all());
+        return;
+    }
     switch (selection.kind) {
     case Selection::Kind::Model:
         if (const auto* m = p.findModel(selection.id)) {
@@ -1156,6 +1160,31 @@ void PropertyPanel::showSelection(const Selection& selection) {
         break;
     }
     buildProject();
+}
+
+void PropertyPanel::buildSeveral(const std::vector<Uuid>& operations) {
+    const Project& p = doc_->project();
+    QFormLayout* form =
+        newForm(tr("%n toolpaths selected", nullptr, static_cast<int>(operations.size())));
+    // Each setup's selected operations, in program order.
+    for (const Setup& s : p.setups) {
+        QStringList names;
+        for (const document::Operation& op : s.operations) {
+            if (std::find(operations.begin(), operations.end(), op.id) != operations.end()) {
+                names << (op.enabled ? qs(op.name) : tr("%1 (off)").arg(qs(op.name)));
+            }
+        }
+        if (names.isEmpty()) {
+            continue;
+        }
+        auto* list = new QLabel(names.join(QLatin1Char('\n')));
+        list->setWordWrap(true);
+        form->addRow(qs(s.name), list);
+    }
+    auto* hint = new QLabel(tr("Select one toolpath to edit it. Right-click for what applies to "
+                               "all of them; drag them to move them."));
+    hint->setWordWrap(true);
+    form->addRow(hint);
 }
 
 void PropertyPanel::buildProject() {
