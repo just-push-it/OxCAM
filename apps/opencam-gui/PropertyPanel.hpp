@@ -76,6 +76,9 @@ public:
     bool waitingForPick() const noexcept {
         return pending_.has_value() || wcsPick_.has_value() || alignPick_.has_value();
     }
+    /// True while any pick in the view waits: one of waitingForPick's, or an operation's
+    /// geometry being picked (pickingChanged says when this changes).
+    bool picking() const noexcept { return waitingForPick() || geometryPick_.has_value(); }
 
     /// What is wrong with an operation's toolpath: why it could not be generated, or its
     /// warnings. Shown in a box at the top of the operation's page.
@@ -101,7 +104,11 @@ public:
 
 signals:
     /// A prompt while an action waits for a pick in the view; empty when it no longer waits.
+    /// Also a message about a pick (an error) with none waiting: what waits is pickingChanged's.
     void pickPrompt(const QString& prompt);
+    /// A pick in the view started (`on`) or ended (done, cancelled or another item selected):
+    /// picking() changed. The view shows the part while it waits (#150).
+    void pickingChanged(bool on);
     /// Show these faces and edges selected in the view (none: nothing selected).
     void highlightShapes(const std::vector<document::ShapeRef>& shapes);
     /// Show these faces and edges in the view as what the operation shown holds (its geometry
@@ -324,6 +331,9 @@ private:
     /// The operation whose geometry is being picked: each click in the view adds an item to its
     /// list or takes one out, and leaves nothing selected.
     std::optional<Uuid> geometryPick_;
+    /// What pickingChanged last said; updatePicking sends it again when picking() differs.
+    bool pickingSent_ = false;
+    void updatePicking();
     /// What a click takes while picking an operation's geometry: the pick bar's choice (#112).
     /// Contour: an edge's whole outline (Shift: that edge alone, as an open contour), or a face.
     enum class PickMode { Contour, OpenContour };

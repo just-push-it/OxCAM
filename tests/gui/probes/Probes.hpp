@@ -34,6 +34,7 @@
 
 class QComboBox;
 class QMessageBox;
+class QToolButton;
 class QTreeWidgetItem;
 class QWidget;
 
@@ -486,6 +487,8 @@ public:
     /// How far the simulation running has got, 0 to 1 (0 when none runs).
     double simulationProgress() const;
     bool hasSimulation() const;
+    /// The in-process stock is held off the view while a pick waits (#150).
+    bool suppressed() const;
     /// Shows or hides a part of the simulated machine, as its check box in the list does.
     void setMachinePartShown(const std::string& name, bool shown);
     /// Machine fixed (the part turns with the table) or not (the machine turns around the part),
@@ -596,6 +599,8 @@ public:
     /// The "from" list of an operation page's height row (clearance, retract, feed, top,
     /// bottom); nullptr when the page has none.
     QComboBox* heightFrom(const QString& row) const;
+    /// The Pick button of an operation page's height row; nullptr when the page has none.
+    QToolButton* heightPick(const QString& row) const;
     /// The id of the pick that waits for a face or edge in the view ("height4": the fifth
     /// height row's); empty when none waits.
     QString pendingPick() const;

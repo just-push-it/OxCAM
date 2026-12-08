@@ -398,9 +398,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     statusBar()->addPermanentWidget(agentLink_->indicator());
     connect(agentLink_, &AgentLink::message, this,
             [this](const QString& text) { statusBar()->showMessage(text, 8000); });
-    // Picking geometry hides the in-process stock, so the part can be picked.
-    connect(panel_, &PropertyPanel::pickPrompt, this,
-            [this](const QString& prompt) { simPanel_->setSuppressed(!prompt.isEmpty()); });
+    // While a pick waits the in-process stock is hidden, so the part can be picked (#150): by the
+    // pick state, not the prompt, which also carries messages with no pick waiting.
+    connect(panel_, &PropertyPanel::pickingChanged, simPanel_, &SimulationPanel::setSuppressed);
     // After edits the preview follows once things settle.
     previewTimer_ = new QTimer(this);
     previewTimer_->setSingleShot(true);
