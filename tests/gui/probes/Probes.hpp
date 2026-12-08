@@ -603,6 +603,14 @@ public:
     QString tappingFeed() const;
     /// The operation whose geometry is being picked (Select is down); none when none is.
     std::optional<Uuid> geometryPicking() const;
+    /// The Geometry tab's spacing (#142), on the tab shown now: what is cramped. Its rows are
+    /// apart; the list's Select, Remove and Clear are under it and apart from each other; the
+    /// Contour mode's Closed and Open touch (one segmented control) and its Finish is under them
+    /// apart; the Start point row shows its value once, with a reset only while a point is set.
+    /// Empty when nothing is wrong.
+    QStringList geometryTabProblems() const;
+    /// Sets the start point of operation `id` as a pick does (one undo step); none: automatic.
+    void setStartPoint(const Uuid& id, const std::optional<document::ShapeRef>& point);
 
 private:
     PropertyPanel& d_;

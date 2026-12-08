@@ -717,6 +717,16 @@ add_test(NAME gui.open_contour_pick
             --screenshot-window ${PROJECT_BINARY_DIR}/open_contour_pick.png)
 set_tests_properties(gui.open_contour_pick PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "open contour pick: ok")
+# The Geometry tab of a 2D contour is not cramped (#142): its rows apart, the list's buttons under
+# it and apart, Closed and Open one segmented control with Finish under it only while an open
+# contour is being built (the block's front top edge), the start point shown once with a reset
+# only while one is set. Saves the panel while picking and with a start point.
+add_test(NAME gui.geometry_tab_spacing
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --geometry-tab-test 50,0,30:${PROJECT_BINARY_DIR}/geometry_tab_spacing.png)
+set_tests_properties(gui.geometry_tab_spacing PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "geometry tab: ok")
 # Select adds what is selected in the view to the operation's geometry once and deselects it;
 # each later click adds or removes one edge and leaves nothing selected (#112).
 add_test(NAME gui.select_adds_then_deselects
