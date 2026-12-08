@@ -1448,6 +1448,17 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         std::max(ctx.heights.retract, std::max(topZ, bounds.max.z()) + ctx.heights.feedClearance);
     int unreachable = 0;
     bool cutAnything = false;
+    // Rest machining: whether any flat had stock left on it, and how far tool centres go from
+    // that stock (as 3D rest finishing reaches it), the outer part of which is a rim in air to
+    // plunge into.
+    bool restFound = false;
+    const double restRim = std::max(0.1, 0.25 * r);
+    const double restOpening = std::max(noise, fp.restOpening);
+    const auto opened = [&](Regions regions) {
+        regions = geom2d::offset(geom2d::offset(regions, -restOpening, clip), restOpening, clip);
+        std::erase_if(regions, [](const Region& piece) { return piece.area() < 1e-3; });
+        return regions;
+    };
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
         const FlatLevel& level = levels[li];
@@ -1471,15 +1482,45 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         Regions centres = geom2d::subtract(geom2d::offset(surface, rim, clip), forbidden, clip);
         centres = geom2d::offset(geom2d::offset(centres, -noise, clip), noise, clip);
         std::erase_if(centres, [](const Region& piece) { return piece.area() < 1e-3; });
-        const Regions target =
+        Regions target =
             centres.empty()
                 ? Regions{}
                 : geom2d::intersect(level.area, geom2d::offset(centres, flatR, clip), clip);
+        // Rest machining: the stock left standing over this flat (on the floor, not the wall
+        // allowance beside it, which `target` stops short of), and every material above it, which
+        // no plunge enters.
+        Regions rest;
+        Regions plungeForbidden;
+        if (fp.restMaterial) {
+            const Regions above = fp.restMaterial(z);
+            rest = opened(geom2d::intersect(above, level.area, clip));
+            if (rest.empty()) {
+                continue;
+            }
+            restFound = true;
+            plungeForbidden = geom2d::offset(opened(above), r + 0.5 * restRim, clip);
+        }
         for (const Region& piece : level.area) {
             if (piece.area() > 0.01 &&
+                (rest.empty() ||
+                 geom2d::totalArea(geom2d::intersect({piece}, rest, clip)) >= 1e-3) &&
                 geom2d::totalArea(geom2d::intersect({piece}, target, clip)) < 1e-3) {
                 ++unreachable;
             }
+        }
+        if (fp.restMaterial && !centres.empty()) {
+            // Only the tool centres within reach of the rest, and only the rest they reach; a
+            // rest too small for the tool is left quietly.
+            rest = opened(geom2d::intersect(rest, target, clip));
+            centres =
+                rest.empty()
+                    ? Regions{}
+                    : geom2d::intersect(centres, geom2d::offset(rest, r + restRim, clip), clip);
+            centres = geom2d::offset(geom2d::offset(centres, -noise, clip), noise, clip);
+            std::erase_if(centres, [](const Region& piece) { return piece.area() < 1e-3; });
+            target = centres.empty()
+                         ? Regions{}
+                         : geom2d::intersect(rest, geom2d::offset(centres, flatR, clip), clip);
         }
         if (centres.empty() || geom2d::totalArea(target) < 1e-3) {
             continue;
@@ -1522,12 +1563,16 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         const double besideGap = std::max({noise, 0.25 * r, 1.0});
         const Regions beside = geom2d::unite(geom2d::offset(level.area, r + besideGap, clip),
                                              geom2d::offset(footprint, besideGap, clip), clip);
-        options.sideEntry = [&](const Polyline& loop) {
-            return sideEntry(loop, forbidden, beside);
-        };
+        if (!fp.restMaterial) {
+            options.sideEntry = [&](const Polyline& loop) {
+                return sideEntry(loop, forbidden, beside);
+            };
+        }
         PocketCutter pocketCutter(tp, b, pp, ctx, centres, retract);
         pocketCutter.setOptions(options);
-        pocketCutter.cut(tree, z, approachZ, true);
+        // In rest machining an area open to air (a corner's rest, its rim beside the floor
+        // already finished) is entered by a plunge there and cut from the outside in.
+        pocketCutter.cut(tree, z, approachZ, true, fp.restMaterial ? &plungeForbidden : nullptr);
         cutAnything = true;
         // Clean-up of what the loops' flat bottoms missed. A first pass hugs the missed spots
         // (usually small cusps), which the flat bottom covers from close by; whatever is left
@@ -1558,7 +1603,9 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         tp.warnings.push_back(std::to_string(unreachable) +
                               " flat area(s) too small for the tool were left");
     }
-    if (!cutAnything) {
+    if (fp.restMaterial && !restFound) {
+        tp.warnings.push_back("No rest material on the flats");
+    } else if (!cutAnything) {
         tp.warnings.push_back("no flat area the tool can reach");
     }
     b.retractTo(ctx.heights.clearance);

@@ -1817,6 +1817,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Finish only the flat areas where earlier operations left stock (simulated)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>3D flat area finishing</source>
         <translation type="unfinished"></translation>
     </message>

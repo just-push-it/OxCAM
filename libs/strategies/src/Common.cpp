@@ -733,7 +733,22 @@ std::vector<StrategyInfo> buildStrategies() {
               length("bridge_max", "Max empty travel", 12.7, 0.0, 1000.0,
                      "With machining over openings: the widest opening crossed (the largest circle "
                      "that fits in it)"),
-              "bridge_openings", {"on"})}});
+              "bridge_openings", {"on"}),
+          {"rest_machining",
+           "Rest machining",
+           ParamKind::Boolean,
+           0.0,
+           0.0,
+           1.0,
+           {},
+           {},
+           "Finish only the flat areas where earlier operations left stock (simulated)"},
+          when(length("rest_resolution", "Rest detection resolution", 0.0, 0.0, 5.0,
+                      "Ray spacing of the simulated in-process stock that finds the rest material: "
+                      "smaller finds thinner rest and takes longer; 0 = from the stock size"),
+               "rest_machining", {"on"}),
+          when(length("rest_min_thickness", "Ignore rest thinner than", 0.05, 0.0, 10.0, kRestThin),
+               "rest_machining", {"on"})}});
     all.push_back({"waterline3d",
                    "3D waterline finishing",
                    {length("stock_to_leave", "Stock to leave", 0.0, -1.0, 20.0, kLeaveSurface),
