@@ -1789,8 +1789,9 @@ int chooseToolTest(ocam::gui::MainWindow& window, const QString& png, const QStr
                         fail(QStringLiteral("Select is not the primary (blue) default button"));
                     }
                     // Blue: the button's middle is closer to the accent than to the window colour.
-                    const QImage look = select->grab().toImage();
-                    const QColor middle = look.pixelColor(look.width() / 2, 3 * look.height() / 4);
+                    const QImage drawn = select->grab().toImage();
+                    const QColor middle =
+                        drawn.pixelColor(drawn.width() / 2, 3 * drawn.height() / 4);
                     const QColor accent = ocam::gui::currentTheme().accent;
                     if (std::abs(middle.blue() - accent.blue()) > 40 ||
                         std::abs(middle.red() - accent.red()) > 40) {
