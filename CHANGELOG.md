@@ -8,6 +8,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- Drilling's peck cycles have more options (DL-0115): **Peck depth reduction** and **Minimum
+  peck depth** (Peck and Chip break), **Cumulative peck depth** (a chip break goes back to the R
+  plane once its pecks add up to it) and **Chip break retract** (the 0.5 mm it always used, now
+  shown). **Dwell** shows for the cycles that dwell: Automatic, Drill with dwell, Peck and Chip
+  break, which now dwell at the bottom in the simulation too. A post writes these in its cycle
+  only where it declares it can (the Haas-style post: G83/G73 with I, J, K and P, G73 with Q and
+  K); elsewhere the cycle is posted as moves, so the program does what the operation shows. The
+  defaults keep every existing cycle as it was. A Fanuc-style program for a peck or chip break
+  with a dwell is now moves that dwell, where it was the cycle without its dwell (#185)
 - Rotary pocketing, rotary contours and 5-axis finishing on a rotary axis have **Front** and
   **Back** limits along the axis, on the operation's Heights tab: the part's or the stock's end,
   the workholding's face, WCS zero or a picked face or edge, plus an offset into the range, and
@@ -66,6 +75,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Hole cycles are named by what they do, not by a G-code that depends on the control and the
+  post: Drill (rapid out), Drill with dwell (rapid out), Chip break (partial retract), Peck (full
+  retract), Tap, Bore / ream (feed out); Tapping's Rigid tap and Peck tap. Projects keep their
+  cycles (#185)
 - Fields with a unit (lengths, feeds, cutting speeds, angles, times) take a value in any unit of
   the same kind and convert it when it is entered: `12mm` in an inch field shows `0.4724 in`,
   `100 mm/min` in an in/min field converts, `90deg` is 90°. The unit is plain text in the field;

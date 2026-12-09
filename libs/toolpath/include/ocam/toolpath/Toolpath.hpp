@@ -19,6 +19,7 @@
 #include <ocam/tooling/Tool.hpp>
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -130,6 +131,24 @@ constexpr bool isPeckTap(CycleType type) noexcept {
 std::string_view toString(CycleType type) noexcept;
 std::optional<CycleType> parseCycleType(std::string_view text) noexcept;
 
+/// The chip break retract a post's chip break cycle (G73) is taken to make when the post does
+/// not declare CycleFeature::ChipBreakRetract: the control's own setting, assumed to be this.
+inline constexpr double kControlChipBreakRetract = 0.5;
+
+/// What a cycle asks of a post beyond its type: a post takes a cycle only when it declares every
+/// feature the cycle uses (its manifest's `cycleFeatures`); otherwise the cycle becomes moves.
+enum class CycleFeature {
+    PeckReduction,  ///< Peck, ChipBreak: pecks getting shallower down to a minimum (I, J, K).
+    CumulativePeck, ///< ChipBreak: a full retract after a cumulative depth (K with Q).
+    /// ChipBreak: a peck reduction and a cumulative depth together.
+    CumulativeReducingPeck,
+    PeckDwell,        ///< Peck, ChipBreak: a dwell at the bottom (P).
+    ChipBreakRetract, ///< ChipBreak: a retract other than kControlChipBreakRetract.
+};
+
+std::string_view toString(CycleFeature feature) noexcept;
+std::optional<CycleFeature> parseCycleFeature(std::string_view text) noexcept;
+
 struct DrillCycle {
     CycleType type = CycleType::Drill;
     double topZ = 0.0;    ///< Hole top (WCS Z). BackBore: where the cut ends.
@@ -137,9 +156,17 @@ struct DrillCycle {
     /// R plane: rapid level between holes (WCS Z). BackBore: the initial plane above the hole
     /// that the cycle starts from and returns to.
     double retractZ = 0.0;
-    double peck = 0.0; ///< Peck depth for Peck, ChipBreak, TapPeck and TapLeftPeck.
-    double chipBreakRetract = 0.5;
-    double dwell = 0.0;    ///< Seconds at the bottom (Dwell cycle).
+    double peck = 0.0; ///< Peck depth (the first) for Peck, ChipBreak, TapPeck and TapLeftPeck.
+    /// Peck, ChipBreak: each peck this much shallower than the one before (0: every peck is
+    /// `peck`), down to `minPeck` (> 0 with a reduction; at most `peck`).
+    double peckReduction = 0.0;
+    double minPeck = 0.0;
+    /// ChipBreak: once the pecks since the last full retract add up to this, the tool goes back
+    /// to the R plane to clear the chips (0: never).
+    double cumulativeDepth = 0.0;
+    /// ChipBreak: how far the tool backs off after each peck to break the chip [mm].
+    double chipBreakRetract = kControlChipBreakRetract;
+    double dwell = 0.0;    ///< Seconds at the bottom (Dwell, Peck, ChipBreak, BackBore).
     double feedRate = 0.0; ///< mm/s
     double pitch = 0.0;    ///< Tap pitch [mm/rev].
     /// BackBore: the tool's offset from the hole's axis while the spindle stands oriented, in
@@ -149,6 +176,9 @@ struct DrillCycle {
 
     bool operator==(const DrillCycle&) const = default;
 };
+
+/// The features `cycle` uses (see CycleFeature).
+std::vector<CycleFeature> featuresOf(const DrillCycle& cycle);
 
 /// What a probing cycle measures (DL-0090).
 enum class ProbeFeature {
@@ -350,6 +380,10 @@ Vec3 slerp(const Vec3& a, const Vec3& b, double t);
 /// became (one more entry at the end: the result's move count).
 Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep = {},
                       std::vector<std::size_t>* firstOf = nullptr);
+
+/// As expandCycles, keeping the cycles for which `keep` is true.
+Toolpath expandOtherCycles(const Toolpath& path, const std::function<bool(const DrillCycle&)>& keep,
+                           std::vector<std::size_t>* firstOf = nullptr);
 
 /// The move of `path` that move `expanded` of expandCycles(path) comes from, given its `firstOf`.
 std::size_t moveBeforeExpansion(const std::vector<std::size_t>& firstOf, std::size_t expanded);

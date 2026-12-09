@@ -289,10 +289,20 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
             }
         }
         // Cycles the post does not take become plain moves.
-        const toolpath::Toolpath path = !options.cannedCycles ? toolpath::expandCycles(job.path)
-                                        : options.cycleTypes.empty()
-                                            ? job.path
-                                            : toolpath::expandCycles(job.path, options.cycleTypes);
+        // So do cycles using a feature it does not declare (a peck reduction, say).
+        const auto takes = [&](const toolpath::DrillCycle& c) {
+            const bool type =
+                options.cycleTypes.empty() ||
+                std::ranges::find(options.cycleTypes, c.type) != options.cycleTypes.end();
+            return type && (!options.cycleFeatures ||
+                            std::ranges::all_of(toolpath::featuresOf(c), [&](auto f) {
+                                return std::ranges::find(*options.cycleFeatures, f) !=
+                                       options.cycleFeatures->end();
+                            }));
+        };
+        const toolpath::Toolpath path = !options.cannedCycles
+                                            ? toolpath::expandCycles(job.path)
+                                            : toolpath::expandOtherCycles(job.path, takes);
         if (path.moves.empty()) {
             continue;
         }

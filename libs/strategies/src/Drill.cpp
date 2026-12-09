@@ -86,6 +86,15 @@ toolpath::Toolpath drill(const std::vector<HoleTarget>& holes, const DrillParams
             toolpath::isPeckTap(c.type)) {
             c.peck = p.peckDepth.value_or(kPeckShare * d);
         }
+        if ((c.type == toolpath::CycleType::Peck || c.type == toolpath::CycleType::ChipBreak) &&
+            p.peckReduction > 0.0) {
+            c.peckReduction = p.peckReduction;
+            c.minPeck = std::min(p.minPeck.value_or(kMinPeckShare * d), c.peck);
+        }
+        if (c.type == toolpath::CycleType::ChipBreak) {
+            c.cumulativeDepth = p.cumulativeDepth;
+            c.chipBreakRetract = p.chipBreakRetract;
+        }
         if (h.topZ - c.bottomZ > ctx.tool.mill.fluteLength && !warnedFlute) {
             tp.warnings.push_back("a hole is deeper than the tool's flute length");
             warnedFlute = true;

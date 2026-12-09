@@ -43,6 +43,12 @@
           "uniqueItems": true,
           "items": { "enum": ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "tap_peck", "tap_left_peck", "bore", "back_bore"] }
         },
+        "cycleFeatures": {
+          "description": "What the post writes in its cycles beyond the plain cycle: a cycle using a feature not listed here is expanded into moves. Without it: none.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["peck_reduction", "cumulative_peck", "cumulative_reducing_peck", "peck_dwell", "chip_break_retract"] }
+        },
         "multiAxis": { "enum": ["tcp", "machine"] },
         "verify": { "enum": ["fanuc-mill", "fanuc-lathe", null] },
         "encoding": { "enum": ["ascii"] },

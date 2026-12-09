@@ -79,10 +79,18 @@ QString ToolpathDataModel::details(const Move& move) const {
             toolpath::isPeckTap(c->type)) {
             parts << tr("Peck %1").arg(lengthWithUnit(c->peck));
         }
+        if (c->peckReduction > 0.0) {
+            parts << tr("Reduction %1 to %2")
+                         .arg(lengthWithUnit(c->peckReduction), lengthWithUnit(c->minPeck));
+        }
         if (c->type == CycleType::ChipBreak) {
             parts << tr("Chip break %1").arg(lengthWithUnit(c->chipBreakRetract));
+            if (c->cumulativeDepth > 0.0) {
+                parts << tr("Full retract every %1").arg(lengthWithUnit(c->cumulativeDepth));
+            }
         }
-        if (c->type == CycleType::Dwell) {
+        if (c->type == CycleType::Dwell ||
+            (c->dwell > 0.0 && (c->type == CycleType::Peck || c->type == CycleType::ChipBreak))) {
             parts << tr("Dwell %1 s").arg(number(c->dwell, 3));
         }
         if (toolpath::isTap(c->type)) {
