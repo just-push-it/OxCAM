@@ -583,6 +583,9 @@ public:
     bool selectToolNumber(int number);
     /// The tool list's rows the filters show, top to bottom, as "T<number>  <name>".
     QStringList toolLines() const;
+    /// Highlights row `row` of the current tool's Cutting presets list, as a click does; false
+    /// when the list has no such preset.
+    bool highlightPreset(int row);
     /// The current tool's name; empty when there is none.
     QString currentToolName() const;
     /// The current tool's id; nil when there is none.

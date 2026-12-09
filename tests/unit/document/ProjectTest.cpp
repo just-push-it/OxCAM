@@ -1598,3 +1598,45 @@ TEST_CASE("a setup's estimate counts its program's tool changes", "[document][es
         CHECK(toolChangeEstimate(p, setup).total() == 0.0);
     }
 }
+
+TEST_CASE("interpolated back boring opens as its own operation (#185)",
+          "[document][io][backbore]") {
+    Project p = testing::sampleProject();
+    Operation oriented;
+    oriented.name = "Back counterbore";
+    oriented.type = "backbore";
+    oriented.parameters = Json{{"method", "oriented"}, {"depth", 3.0}, {"dwell", 0.2}};
+    Operation interpolated;
+    interpolated.name = "Back chamfer";
+    interpolated.type = "backbore";
+    interpolated.parameters = Json{{"method", "interpolated"},
+                                   {"feature", "chamfer"},
+                                   {"chamfer_width", 0.5},
+                                   {"helix_pitch", 0.4},
+                                   {"direction", "conventional"}};
+    Operation plain;
+    plain.name = "Back counterbore 2";
+    plain.type = "backbore";
+    plain.parameters = Json{{"depth", 2.0}};
+    p.setups[0].operations.push_back(oriented);
+    p.setups[0].operations.push_back(interpolated);
+    p.setups[0].operations.push_back(plain);
+
+    const Project back = projectFromJson(toJson(p));
+    const std::vector<Operation>& ops = back.setups[0].operations;
+    const Operation& o = ops[ops.size() - 3];
+    const Operation& i = ops[ops.size() - 2];
+    const Operation& n = ops[ops.size() - 1];
+    // The method is the operation now: the choice is gone, every other value kept.
+    CHECK(o.type == "backbore");
+    CHECK(o.parameters == Json{{"depth", 3.0}, {"dwell", 0.2}});
+    CHECK(i.type == "backbore_interpolated");
+    CHECK(i.parameters == Json{{"feature", "chamfer"},
+                               {"chamfer_width", 0.5},
+                               {"helix_pitch", 0.4},
+                               {"direction", "conventional"}});
+    CHECK(i.id == interpolated.id);
+    CHECK(n.type == "backbore");
+    CHECK(n.parameters == plain.parameters);
+    CHECK(isHoleOperation("backbore_interpolated"));
+}
