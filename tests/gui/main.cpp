@@ -865,10 +865,15 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     // once on CI, under load, and not since).
     const auto barGone = [&](const QString& button) {
         const bool picking = PropertyPanelProbe(*probe.propertyPanel()).geometryPicking() == id;
-        return QStringLiteral("the pick bar went away (picking %1, %2 %3 button(s), none shown)")
+        const auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("operationTabs"));
+        const QWidget* tab = tabs ? tabs->currentWidget() : nullptr;
+        return QStringLiteral("the pick bar went away (picking %1, %2 %3 button(s), none shown, "
+                              "tab %4, %5 edge(s))")
             .arg(picking ? QStringLiteral("on") : QStringLiteral("off"))
             .arg(window.findChildren<QToolButton*>(button).size())
-            .arg(button);
+            .arg(button)
+            .arg(tab ? tab->objectName() : QStringLiteral("none"))
+            .arg(geometry().size());
     };
     // One edge, finished by a double-click: an open contour of its own.
     if (!(open = shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr)))) {
