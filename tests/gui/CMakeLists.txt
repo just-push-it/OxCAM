@@ -1142,6 +1142,13 @@ add_test(NAME gui.show_stock
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam
             --show-stock-test ${OCAM_FIXTURE_DIR}/block_pocket.step)
 set_tests_properties(gui.show_stock PROPERTIES LABELS gui TIMEOUT 300)
+# The Stock toggles (#179): Show, In-Process, Transparent in the ribbon and the View menu; Show
+# off draws no stock, the in-process one included; Show on brings the in-process stock back.
+add_test(NAME gui.stock_toggles
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/stock-toggles-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam
+            --stock-toggles-test ${PROJECT_BINARY_DIR}/stock-toggles)
+set_tests_properties(gui.stock_toggles PROPERTIES LABELS gui TIMEOUT 600)
 # X from a picked edge of the part (its top edge along Y at X 0): X along the edge. Flipped, it
 # runs the other way and the stock stays as it was (DL-0103).
 add_test(NAME gui.wcs_axis_pick
