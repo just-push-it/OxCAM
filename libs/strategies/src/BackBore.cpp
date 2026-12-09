@@ -458,7 +458,10 @@ toolpath::Toolpath backBore(const std::vector<HoleTarget>& holes, const BackBore
 
 namespace detail {
 
-StrategyInfo backBoreStrategy() {
+namespace {
+
+/// Both methods' parameters, the ones of one method shown only with it.
+StrategyInfo backBoreParameters() {
     const auto length = [](std::string key, std::string label, double def, double lo, double hi,
                            std::string help) {
         ParamDef d;
@@ -510,8 +513,7 @@ StrategyInfo backBoreStrategy() {
                                    "the head's top (its widest part) stops there"),
                             "feature", {"counterbore"}));
     s.params.push_back(when(length("diameter", "Counterbore diameter", 0.0, 0.0, 1000.0,
-                                   "Circular interpolation of a counterbore: its diameter. The "
-                                   "oriented method cuts the bar's own diameter"),
+                                   "The counterbore's diameter (a back-boring bar cuts its own)"),
                             "method", {"interpolated"}));
     s.params.push_back(when(length("chamfer_width", "Chamfer width", 0.5, 0.01, 50.0,
                                    "Across the far side, from the hole's edge"),
@@ -523,8 +525,7 @@ StrategyInfo backBoreStrategy() {
     angle.defaultValue = 45.0;
     angle.min = 1.0;
     angle.max = 89.0;
-    angle.help = "Circular interpolation: the chamfer's angle from the hole's axis. The oriented "
-                 "method cuts the cutter's own angle";
+    angle.help = "The chamfer's angle from the hole's axis (a back-boring bar cuts its own)";
     s.params.push_back(when(angle, "method", {"interpolated"}));
 
     ParamDef shift = when(length("shift", "Shift", 0.0, 0.0, 100.0,
@@ -568,44 +569,94 @@ StrategyInfo backBoreStrategy() {
     dwell.max = 60.0;
     dwell.help = "Pause at the top of the cut (a clean spot face)";
     s.params.push_back(when(dwell, "method", {"oriented"}));
-    s.params.push_back(when(length("helix_pitch", "Helix pitch", 1.0, 0.01, 50.0,
-                                   "Circular interpolation of a counterbore: rise per turn"),
-                            "method", {"interpolated"}));
+    s.params.push_back(when(
+        length("helix_pitch", "Helix pitch", 1.0, 0.01, 50.0, "Rise per turn around a counterbore"),
+        "method", {"interpolated"}));
     ParamDef cut;
     cut.key = "direction";
     cut.label = "Direction";
     cut.kind = ParamKind::Choice;
     cut.choices = {{"climb", "Climb"}, {"conventional", "Conventional"}};
     cut.defaultChoice = "climb";
-    cut.help = "Circular interpolation: the direction the tool goes around";
+    cut.help = "The direction the tool goes around";
     s.params.push_back(when(cut, "method", {"interpolated"}));
     return s;
+}
+
+/// One method's strategy: the parameters of the other method and the choice between them left
+/// out (#185).
+StrategyInfo backBoreMethod(const std::string& method) {
+    StrategyInfo s = backBoreParameters();
+    std::vector<ParamDef> params;
+    for (ParamDef& d : s.params) {
+        if (d.key == "method") {
+            continue;
+        }
+        if (d.onlyWhen.key == "method") {
+            const auto& v = d.onlyWhen.values;
+            if (std::find(v.begin(), v.end(), method) == v.end()) {
+                continue;
+            }
+            // Interpolation: the counterbore's values with a counterbore, the chamfer's with a
+            // chamfer.
+            d.onlyWhen = {};
+            if (d.key == "diameter" || d.key == "helix_pitch") {
+                d.onlyWhen = {"feature", {"counterbore"}};
+            } else if (d.key == "chamfer_angle") {
+                d.onlyWhen = {"feature", {"chamfer"}};
+            }
+        }
+        params.push_back(std::move(d));
+    }
+    s.params = std::move(params);
+    return s;
+}
+
+} // namespace
+
+std::vector<StrategyInfo> backBoreStrategies() {
+    // Holes: the back-boring bar's cycle, along the tool's axis.
+    StrategyInfo oriented = backBoreMethod("oriented");
+    oriented.description = "Machines the far side of through holes from the near side: a back "
+                           "counterbore, spot face or chamfer with a back-boring bar, the "
+                           "spindle oriented and the bar shifted to pass the hole.";
+    // 2D: a tool that passes the hole circles its far edge.
+    StrategyInfo interpolated = backBoreMethod("interpolated");
+    interpolated.id = "backbore_interpolated";
+    interpolated.label = "Back bore (interpolated)";
+    interpolated.description = "Machines the far side of through holes from the near side: a "
+                               "back counterbore, spot face or chamfer with a tool small enough "
+                               "to pass the hole, circling its far edge.";
+    return {oriented, interpolated};
 }
 
 } // namespace detail
 
 BackBoreParams backBoreParams(const Json& values, const tooling::Tool& tool,
-                              const tooling::CuttingPreset* preset) {
-    const StrategyInfo& info = *findStrategy("backbore");
-    const ParamReader r(info, values);
+                              const tooling::CuttingPreset* preset, BackBoreMethod method) {
     BackBoreParams p;
-    p.method = r.choice("method") == "interpolated" ? BackBoreMethod::Interpolated
-                                                    : BackBoreMethod::Oriented;
+    p.method = method;
+    const StrategyInfo& info = *findStrategy(
+        method == BackBoreMethod::Interpolated ? "backbore_interpolated" : "backbore");
+    const ParamReader r(info, values);
     p.feature = r.choice("feature") == "chamfer" ? BackFeature::Chamfer : BackFeature::Counterbore;
     p.depth = r.number("depth");
-    p.diameter = r.number("diameter");
     p.chamferWidth = r.number("chamfer_width");
-    p.chamferAngle = r.number("chamfer_angle");
-    p.shift = r.isSet("shift") ? r.number("shift") : info.find("shift")->toolDefault(tool);
-    const std::string dir = r.choice("shift_direction");
-    p.shiftAngle = dir == "x+" ? 0.0 : dir == "y+" ? kPi / 2.0 : dir == "y-" ? -kPi / 2.0 : kPi;
-    p.orient = r.number("orient_angle");
     p.clearanceBelow = r.number("clearance_below");
-    p.dwell = r.number("dwell");
-    p.helixPitch = r.number("helix_pitch");
+    if (method == BackBoreMethod::Oriented) {
+        p.shift = r.isSet("shift") ? r.number("shift") : info.find("shift")->toolDefault(tool);
+        const std::string dir = r.choice("shift_direction");
+        p.shiftAngle = dir == "x+" ? 0.0 : dir == "y+" ? kPi / 2.0 : dir == "y-" ? -kPi / 2.0 : kPi;
+        p.orient = r.number("orient_angle");
+        p.dwell = r.number("dwell");
+    } else {
+        p.diameter = r.number("diameter");
+        p.chamferAngle = r.number("chamfer_angle");
+        p.helixPitch = r.number("helix_pitch");
+        p.direction = r.choice("direction") == "conventional" ? CutDirection::Conventional
+                                                              : CutDirection::Climb;
+    }
     (void)preset;
-    p.direction =
-        r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
     return p;
 }
 

@@ -74,8 +74,8 @@ TEST_CASE("parameter reader: defaults, ranges and conversions", "[strategies][pa
     CHECK(findStrategy("nope") == nullptr);
     // With trace2d (DL-0088), pencil3d and steep_shallow3d (DL-0082), backbore and edgebreak3d
     // (DL-0083), rotary_contour (DL-0084), swarf5x (DL-0085), the five probing cycles (DL-0090),
-    // bar_pull (DL-0091) and spindle_transfer (DL-0092).
-    CHECK(ocam::strategies::strategies().size() == 37);
+    // bar_pull (DL-0091), spindle_transfer (DL-0092) and backbore_interpolated (#185).
+    CHECK(ocam::strategies::strategies().size() == 38);
 
     // The step down and stepover are the preset's axial and radial depth (a "step_down"
     // parameter is not one); the ramp angle is the preset's where unset. A 2D operation steps
