@@ -2237,6 +2237,7 @@ void MainWindow::openToolLibraryWindow(bool project,
                                        const std::optional<Uuid>& forOperation) {
     ToolLibrariesDialog::ProjectHooks hooks;
     QPointer<ToolLibrariesDialog> window;
+    bool toolChosen = false; // the operation got a tool from the library
     // While simulating the program cannot change: the project's tools are not listed.
     if (!simulationMode_) {
         hooks.tools = [this] {
@@ -2246,8 +2247,9 @@ void MainWindow::openToolLibraryWindow(bool project,
             return changeProject("Edit project tools",
                                  [&](document::Project& p) { p.tools = edited; });
         };
-        hooks.copy = [this, forOperation, &window](const std::vector<tooling::Tool>& tools,
-                                                   const std::vector<tooling::Holder>& holders) {
+        hooks.copy = [this, forOperation, &window,
+                      &toolChosen](const std::vector<tooling::Tool>& tools,
+                                   const std::vector<tooling::Holder>& holders) {
             QString chosen;
             changeProject(forOperation ? "Use library tool" : "Add tools to project",
                           [&](document::Project& p) {
@@ -2295,6 +2297,7 @@ void MainWindow::openToolLibraryWindow(bool project,
                         ? tr("Added %n tool(s) to the project; none suits this operation", nullptr,
                              static_cast<int>(tools.size()))
                         : tr("The operation uses %1 now").arg(chosen));
+                toolChosen = toolChosen || !chosen.isEmpty();
                 if (!chosen.isEmpty() && window) {
                     QMetaObject::invokeMethod(window, &QDialog::reject, Qt::QueuedConnection);
                 }
@@ -2314,6 +2317,9 @@ void MainWindow::openToolLibraryWindow(bool project,
     }
     dialog.exec();
     panel_->showSelection(tree_->selection()); // the project's tools in the tool pickers
+    if (forOperation && toolChosen) {
+        panel_->pickHolesAfterToolChoice(*forOperation); // a new hole operation's holes next
+    }
 }
 
 void MainWindow::setSimulationMode(bool on) {

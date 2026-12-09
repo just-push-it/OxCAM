@@ -373,6 +373,16 @@ add_test(NAME gui.choose_tool
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --tool-library ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
             --choose-tool-test ${PROJECT_BINARY_DIR}/choose_tool.png)
+# A hole operation's holes are picked next once it has a tool (#182): a new drilling operation
+# given one (Tool list, or Select from library) shows its Geometry tab, picking; the one with
+# holes stays on Cutting.
+add_test(NAME gui.tool_picks_holes
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool-picks-holes
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam
+            --tool-library ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
+            --tool-picks-holes-test ${PROJECT_BINARY_DIR}/tool_picks_holes.png)
+set_tests_properties(gui.tool_picks_holes PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "tool picks holes: ok")
 # The box at the top of the operation's page: hidden on a clean toolpath, the reason when
 # it could not be generated.
 # The theme: chosen light or dark, the interface shows it, whatever the platform's mode.

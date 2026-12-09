@@ -273,6 +273,11 @@
 //   --choose-tool-test <png>        with --smoke-test and --tool-library <lib>: choose a tool for
 //                                   operation 1 from <lib> as its picker does: Select, blue, left
 //                                   of Close; the window saved; Select gives the operation tool 1
+//   --tool-picks-holes-test <png>   with --smoke-test of the holes project and --tool-library
+//                                   <lib> (tool 6 a drill): a tool chosen (Tool list, library)
+//                                   for the drilling operation with holes stays on Cutting; for a
+//                                   new one it shows Geometry, its holes being picked; the panel
+//                                   saved while picking (#182)
 //
 
 #include "AgentAttachCheck.hpp"
@@ -1916,6 +1921,155 @@ void waitFor(int ms) {
     while (t.elapsed() < ms) {
         QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
     }
+}
+
+/// --tool-picks-holes-test (#182), on the holes project with --tool-library <lib> (its tool 6 a
+/// drill): a tool chosen for a hole operation that has holes (its Tool list, then Select from
+/// library) leaves the page on Cutting, not picking; for a new drilling operation (no holes) it
+/// shows the Geometry tab with its holes being picked, both ways. Saves the Properties panel
+/// while a new operation's holes are picked to `png` (the same-size check boxes, #182).
+/// Returns 0 when all hold, 16 otherwise.
+int toolPicksHolesTest(ocam::gui::MainWindow& window, const QString& png, const QString& lib) {
+    using ocam::gui::test::PropertyPanelProbe;
+    int failures = 0;
+    auto fail = [&](const QString& why) {
+        std::fprintf(stderr, "%s\n", qPrintable(why));
+        ++failures;
+    };
+    ocam::gui::PropertyPanel* panel = MainWindowProbe(window).propertyPanel();
+    const auto* tree = window.findChild<ocam::gui::ProjectTree*>();
+    if (!panel || !tree) {
+        fail(QStringLiteral("no property panel"));
+        return 16;
+    }
+    const auto project = [&]() -> const ocam::document::Project& {
+        return MainWindowProbe(window).document()->project();
+    };
+    const auto shownTab = [&]() -> QString {
+        const auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("operationTabs"));
+        const QWidget* tab = tabs ? tabs->currentWidget() : nullptr;
+        return tab ? tab->objectName().mid(4) : QStringLiteral("no tab");
+    };
+    // The page as it is once the edit's redraw has run.
+    const auto settle = [] {
+        waitFor(300);
+    };
+    // Chooses (none), then the tool `tool` in the operation's Tool list, as the user does.
+    const auto chooseInList = [&](const ocam::Uuid& tool) {
+        for (const QVariant& data :
+             {QVariant(), QVariant(QString::fromStdString(tool.toString()))}) {
+            auto* picker = window.findChild<QComboBox*>(QStringLiteral("operationTool"));
+            const int index = picker ? (data.isValid() ? picker->findData(data)
+                                                       : picker->findText(QStringLiteral("(none)")))
+                                     : -1;
+            if (index < 0) {
+                fail(QStringLiteral("the Tool list has no %1")
+                         .arg(data.isValid() ? data.toString() : QStringLiteral("(none)")));
+                return;
+            }
+            picker->setCurrentIndex(index);
+            settle();
+        }
+    };
+    // Chooses the library's tool 6 for the operation, as Select from library… then Select do.
+    const std::filesystem::path libFile(lib.toStdU16String());
+    ocam::gui::ToolLibraries::add(libFile);
+    ocam::gui::ToolLibraries::setDefaultFile(libFile);
+    const auto chooseFromLibrary = [&](const ocam::Uuid& opId) {
+        bool chosen = false;
+        QTimer::singleShot(300, &window, [&] {
+            auto* dialog =
+                qobject_cast<ocam::gui::ToolLibrariesDialog*>(QApplication::activeModalWidget());
+            auto* editor = dialog ? dialog->findChild<ocam::gui::ToolLibraryDialog*>() : nullptr;
+            auto* select =
+                dialog ? dialog->findChild<QPushButton*>(QStringLiteral("toolLibrarySelect"))
+                       : nullptr;
+            if (!editor || !select ||
+                !ocam::gui::test::ToolLibraryDialogProbe(*editor).selectToolNumber(6)) {
+                if (dialog) {
+                    dialog->reject();
+                }
+                return;
+            }
+            QApplication::processEvents();
+            chosen = select->isEnabled();
+            select->click(); // the window closes once the operation has the tool
+            QTimer::singleShot(2000, dialog, [dialog] { dialog->reject(); });
+        });
+        MainWindowProbe(window).chooseLibraryTool(opId);
+        if (!chosen) {
+            fail(QStringLiteral("the library's tool 6 could not be chosen"));
+        }
+        settle();
+    };
+    // Where the page is, and what is picked: `geometry` and picking `opId`'s holes, or Cutting
+    // and nothing picked.
+    const auto expectPage = [&](const char* when, const ocam::Uuid& opId, bool geometry) {
+        const std::optional<ocam::Uuid> picking = PropertyPanelProbe(*panel).geometryPicking();
+        std::printf("%s: %s tab, %s\n", when, qPrintable(shownTab()),
+                    picking ? (*picking == opId ? "picking its holes" : "picking another")
+                            : "not picking");
+        std::fflush(stdout);
+        if (geometry ? (shownTab() != QStringLiteral("geometry") || picking != opId)
+                     : (shownTab() != QStringLiteral("cutting") || picking.has_value())) {
+            fail(QStringLiteral("%1: not %2")
+                     .arg(QString::fromUtf8(when), geometry ? QStringLiteral("picking on Geometry")
+                                                            : QStringLiteral("on Cutting")));
+        }
+    };
+    // A new drilling operation, selected; its id.
+    const auto addDrill = [&]() -> std::optional<ocam::Uuid> {
+        const auto* add = window.commands().find(QStringLiteral("operation.drill"));
+        if (!add) {
+            fail(QStringLiteral("no command to add a drilling operation"));
+            return std::nullopt;
+        }
+        add->action->trigger();
+        settle();
+        const ocam::document::Operation* op = project().findOperation(tree->selection().id);
+        if (!op || op->type != "drill" || !op->geometry.empty()) {
+            fail(QStringLiteral("no new drilling operation without holes is selected"));
+            return std::nullopt;
+        }
+        return op->id;
+    };
+
+    // The drilling operation that has its holes: a tool chosen leaves it on Cutting.
+    MainWindowProbe(window).selectOperation(0);
+    settle();
+    const ocam::document::Operation* drilled = project().findOperation(tree->selection().id);
+    if (!drilled || drilled->geometry.empty() || !drilled->toolId) {
+        fail(QStringLiteral("operation 0 is not a drilling operation with a tool and holes"));
+        return 16;
+    }
+    const ocam::Uuid drilledId = drilled->id;
+    const ocam::Uuid drill = *drilled->toolId;
+    showOperationTab(window, QStringLiteral("cutting"));
+    chooseInList(drill);
+    expectPage("with holes, Tool list", drilledId, false);
+    chooseFromLibrary(drilledId);
+    expectPage("with holes, library", drilledId, false);
+
+    // A new one: its holes are picked next, as Select on its Geometry tab does.
+    if (const auto added = addDrill()) {
+        showOperationTab(window, QStringLiteral("cutting"));
+        chooseInList(drill);
+        expectPage("new, Tool list", *added, true);
+        auto* dock = window.findChild<QDockWidget*>(QStringLiteral("propertiesDock"));
+        if (!(dock ? static_cast<QWidget*>(dock) : panel)->grab().save(png)) {
+            fail(QStringLiteral("the panel could not be saved to ") + png);
+        }
+        panel->stopGeometryPick();
+        settle();
+    }
+    if (const auto added = addDrill()) {
+        showOperationTab(window, QStringLiteral("cutting"));
+        chooseFromLibrary(*added);
+        expectPage("new, library", *added, true);
+    }
+    std::printf("tool picks holes: %s\n", failures == 0 ? "ok" : "failed");
+    std::fflush(stdout);
+    return failures == 0 ? 0 : 16;
 }
 
 /// The workholding dialog (DL-0078) on the chuck project, its chuck given a jaw mount and jaw sets,
@@ -5173,6 +5327,13 @@ int main(int argc, char** argv) {
                        "the library: check the Select button, save the window to <file>."),
         QStringLiteral("file"));
     parser.addOption(chooseTool);
+    const QCommandLineOption toolPicksHoles(
+        QStringLiteral("tool-picks-holes-test"),
+        QStringLiteral("With --smoke-test of the holes project and --tool-library: a tool chosen "
+                       "for a new drilling operation starts picking its holes on Geometry, not "
+                       "for one with holes; save the panel while picking to <file> (#182)."),
+        QStringLiteral("file"));
+    parser.addOption(toolPicksHoles);
     const QCommandLineOption toolLibrary(
         QStringLiteral("tool-library"),
         QStringLiteral("With --choose-tool-test, the tool library <lib> to choose from."),
@@ -7741,6 +7902,11 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(projectView)) {
                     projectViewTest(window, parser.value(projectView));
+                    return;
+                }
+                if (parser.isSet(toolPicksHoles)) {
+                    QApplication::exit(toolPicksHolesTest(window, parser.value(toolPicksHoles),
+                                                          parser.value(toolLibrary)));
                     return;
                 }
                 if (parser.isSet(chooseTool)) {
