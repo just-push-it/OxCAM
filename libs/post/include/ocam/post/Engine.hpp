@@ -56,6 +56,8 @@ struct PostManifest {
     bool helicalArcs = true;
     double tolerance = 0.0;          ///< [mm] arcs the post cannot take become lines within it
     std::vector<std::string> cycles; ///< Canned cycle types the control takes.
+    /// What the post writes in its cycles beyond the plain cycle (toolpath::CycleFeature).
+    std::vector<std::string> cycleFeatures;
     bool tcp = true; ///< Multi-axis: tool centre point control, else machine positions.
     std::optional<std::string> verify; ///< Back-plot dialect, or none.
     std::string encoding;

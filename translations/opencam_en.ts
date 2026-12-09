@@ -1557,7 +1557,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The canned cycle. Automatic: a tap taps and other tools drill, pecking holes deeper than 3 × the tool diameter</source>
+        <source>The cycle. Automatic: a tap taps, a reamer or boring bar bores and other tools drill, pecking with full retracts in holes deeper than 3 × the tool diameter. Chip break: after each peck the tool backs off a little to break the chip. Peck: after each peck it goes back up to the R plane to clear the chips</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1565,27 +1565,27 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Drill (G81)</source>
+        <source>Drill (rapid out)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Dwell (G82)</source>
+        <source>Drill with dwell (rapid out)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Peck (G83)</source>
+        <source>Chip break (partial retract)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Chip break (G73)</source>
+        <source>Peck (full retract)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Tap (G84)</source>
+        <source>Tap</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Bore (G85)</source>
+        <source>Bore / ream (feed out)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1593,7 +1593,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Pause at the bottom of the hole (clean flat bottoms, spot faces)</source>
+        <source>Pause at the bottom of the hole (clean flat bottoms, spot faces). Automatic: with a dwell, a drill drills with dwell</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2041,7 +2041,39 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Depth of each peck; while not set, the tool diameter</source>
+        <source>Depth of each peck, the first one with a reduction; while not set, the tool diameter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Peck depth reduction</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Each peck this much shallower than the one before, down to the minimum peck depth; 0 = every peck the peck depth</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Minimum peck depth</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The shallowest peck: the reduction stops here; while not set, a quarter of the tool diameter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cumulative peck depth</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Once the pecks since the last full retract add up to this, the tool goes back up to the R plane to clear the chips; 0 = never</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Chip break retract</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far the tool backs off after each peck to break the chip. Where the post cannot write it, a distance other than 0.5 mm (the control&apos;s own setting, as taken) is posted as moves</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2105,7 +2137,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Taps the selected holes with a tap in a tapping cycle (G84), rigid or pecking, the feed matched to the thread pitch.</source>
+        <source>Taps the selected holes with a tap in a tapping cycle, rigid or pecking, the feed matched to the thread pitch.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2113,11 +2145,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Rigid tap (G84)</source>
+        <source>Rigid tap</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Peck tap (G84 with a peck depth)</source>
+        <source>Peck tap</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -11501,7 +11533,15 @@ Shank Ø%2, S %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Reduction %1 to %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Chip break %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full retract every %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

@@ -1,4 +1,4 @@
-# The NC program (version 7)
+# The NC program (version 8)
 
 What every post receives: a setup's toolpaths, solved against the machine and sequenced into
 typed instructions. It contains no G-code. In a post it is `this.program` (without its
@@ -26,7 +26,7 @@ lowered by `post::lower` and `document::lowerSetup`; the JSON fields are written
 
 | Field | Content |
 |---|---|
-| `format`, `version` | `"oxcam-ncprogram"`, 5 (files of versions 1 to 4 are still read) |
+| `format`, `version` | `"oxcam-ncprogram"`, 8 (files of versions 1 to 7 are still read) |
 | `units` | `{ length: "mm", feed: "mm/min", spindle: "rev/min", time: "s", angle: "deg" }` |
 | `name`, `number` | "*project* *setup*"; 1000 + the setup's index |
 | `project`, `setup` | Names |
@@ -111,6 +111,12 @@ Each has `op`; the handler is its camelCase name.
 plane; the tool returns there after each hole), `peck`, `chip_break_retract`, `dwell` (s), `feed`
 (mm/min), `pitch` (taps, mm/rev). Peck tapping (`tap_peck`, `tap_left_peck`) feeds the tap in
 `peck` at a time, measured from the R plane, reversing out to it after each peck.
+Version 8 (DL-0115): `peck_reduction` (each peck of a `peck` or `chip_break` that much shallower
+than the one before, the first being `peck`; 0: all equal), `min_peck` (where the reduction
+stops), `cumulative_depth` (a `chip_break` goes back to the R plane once its pecks since the last
+time add up to this; 0: never). A `peck` or `chip_break` dwells `dwell` s at the bottom. A post
+receives a cycle with these only when its manifest's `cycleFeatures` declares them; otherwise the
+cycle arrives as moves.
 A run of holes with the same `cycle` is one cycle.
 
 A `back_bore` (version 5, DL-0083) starts at `retract` above the hole: the spindle orients at

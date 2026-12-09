@@ -17,6 +17,9 @@
 //   [AP] Haas application note AP-602 X1 "G84 Tapping", April 2016: G84's words (F, S, J, L, R,
 //        X, Y, Z; no peck depth) and peck tapping by commanding G84 again at the same X/Y with a
 //        deeper Z, which needs Setting 133 (Repeat Rigid Tap) on.
+//   [OL] Haas Mill Operator's Manual 96-8000 Rev L, June 2005 (classic control), pp. 130-135:
+//        G73 and G83 with I, J and K (first peck, reduction, minimum), G73 with Q and K (back
+//        to the R plane once the pecks add up to K), P in seconds, Settings 22 and 52.
 // No other post processor was used as a source. "Haas" names the control the output is for
 // (nominative use); OxCAM is not affiliated with Haas Automation. See docs/posts/haas-classic-mill.md.
 //
@@ -29,6 +32,10 @@
 //     approach applies G43 again.
 //   - A G04 / cycle P with a decimal point is in seconds; G73 and G83 keep P for later holes:
 //     dwells are written in seconds, and G73/G83 always state theirs (P0. when none).
+//   - G73 and G83 take I (first peck), J (each peck that much shallower) and K (the minimum
+//     peck) instead of Q; G73 with Q and K returns to the R plane each time its pecks add up to
+//     K [OL]. Setting 22 is G73's chip break retract and G83's re-entry gap; the chip break
+//     retract is taken to be OxCAM's default (0.5 mm), and other distances are posted as moves.
 //   - Simultaneous 4/5-axis motion needs G93, with F (1/min) in every block; rapid moves are not
 //     allowed in it, and a feed move makes the axes arrive together [OM p. 124]: every move of a
 //     simultaneous toolpath is a G93 G1 move, its positioning moves taking the time the user set.
@@ -56,6 +63,9 @@ export const manifest = {
   arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
   cycles: ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "tap_peck", "tap_left_peck",
            "bore"],
+  // G73/G83 I, J, K and P [OM]; G73 with Q and K for a cumulative depth. Not both at once (K is
+  // the minimum peck with I and J), and not another chip break retract than Setting 22's.
+  cycleFeatures: ["peck_reduction", "cumulative_peck", "peck_dwell"],
   multiAxis: "machine",
   verify: "fanuc-mill",
   // G54-G59, then G154 P1-P99 (P1-P20 are also G110-G129); the machine's work offset count
@@ -390,7 +400,9 @@ export default class HaasClassicMill extends FanucMill {
     const dwell = c.type === "dwell" || c.type === "peck" || c.type === "chip_break"
       ? "P" + this.seconds.format(c.dwell > 0 ? c.dwell : 0) : "";
     const signature = [code, this.length(c.bottom), this.length(c.retract), this.length(c.peck),
-                       dwell, this.formats.feed.format(this.toUnit(c.feed)), c.pitch].join(" ");
+                       this.length(c.peck_reduction), this.length(c.min_peck),
+                       this.length(c.cumulative_depth), dwell,
+                       this.formats.feed.format(this.toUnit(c.feed)), c.pitch].join(" ");
     const hole = { x: i.x, y: i.y };
     const words = this.takePending();
     if (c.type === "tap_peck" || c.type === "tap_left_peck") {
@@ -403,8 +415,14 @@ export default class HaasClassicMill extends FanucMill {
       words.push("G99", code);
       this.axes(hole, true, words);
       words.push("Z" + this.length(c.bottom), "R" + this.length(c.retract));
-      if (c.type === "peck" || c.type === "chip_break") {
+      if ((c.type === "peck" || c.type === "chip_break") && c.peck_reduction > 0) {
+        words.push("I" + this.length(c.peck), "J" + this.length(c.peck_reduction),
+                   "K" + this.length(c.min_peck));
+      } else if (c.type === "peck" || c.type === "chip_break") {
         words.push("Q" + this.length(c.peck));
+        if (c.type === "chip_break" && c.cumulative_depth > 0) {
+          words.push("K" + this.length(c.cumulative_depth));
+        }
       }
       words.push(dwell);
       this.lastFeed = null;

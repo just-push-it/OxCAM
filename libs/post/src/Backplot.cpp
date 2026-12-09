@@ -123,6 +123,7 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
     bool returnToR = true;
     Vec3 pos = Vec3::Zero();
     double cycleZ = 0.0, cycleR = 0.0, cycleQ = 0.0, cycleP = 0.0;
+    double cycleI = 0.0, cycleJ = 0.0, cycleK = 0.0; // G73/G83 pecks (Haas-style)
     bool polar = false;       // polar interpolation on: X and Y in the part's frame
     bool polarRadial = false; // Haas's G112: X is a radius there
     bool polarC = false;      // Fanuc's G12.1: C is the Y
@@ -464,6 +465,14 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
             if (has('P')) {
                 cycleP = dwellP;
             }
+            if (motion == 73 || motion == 83) {
+                if (newCycle) {
+                    cycleI = cycleJ = cycleK = 0.0;
+                }
+                cycleI = has('I') ? toMm(w['I'], unit) : cycleI;
+                cycleJ = has('J') ? toMm(w['J'], unit) : cycleJ;
+                cycleK = has('K') ? toMm(w['K'], unit) : cycleK;
+            }
             if (!(has('X') || has('Y') || newCycle)) {
                 continue;
             }
@@ -499,7 +508,17 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
                       c.type == toolpath::CycleType::ChipBreak || toolpath::isPeckTap(c.type))
                          ? cycleQ
                          : 0.0;
-            c.dwell = c.type == toolpath::CycleType::Dwell ? cycleP : 0.0;
+            const bool pecks =
+                c.type == toolpath::CycleType::Peck || c.type == toolpath::CycleType::ChipBreak;
+            if (pecks && cycleI > 0.0) {
+                // I: the first peck, each next one J shallower, down to K.
+                c.peck = cycleI;
+                c.peckReduction = cycleJ;
+                c.minPeck = cycleJ > 0.0 ? cycleK : 0.0;
+            } else if (c.type == toolpath::CycleType::ChipBreak && cycleK > 0.0) {
+                c.cumulativeDepth = cycleK; // with Q: back to R once the pecks add up to K
+            }
+            c.dwell = c.type == toolpath::CycleType::Dwell || pecks ? cycleP : 0.0;
             c.feedRate = feed;
             auto it = std::find(path.cycles.begin(), path.cycles.end(), c);
             const int index = static_cast<int>(it - path.cycles.begin());

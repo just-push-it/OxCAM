@@ -61,6 +61,9 @@ explicit moves, which simulation needs.
   feed, mixed hole heights, golden file `tests/golden/drill_mixed.json`.
 - `tests/unit/toolpath/ToolpathTest.cpp`: peck expansion and dwell timing.
 
+Names without G-codes, the peck options (reduction, minimum, cumulative depth, chip break
+retract, dwell) and what a post declares to take them: DL-0115.
+
 ## Known limitations
 
 - Holes are drilled only along the setup's tool axis.
