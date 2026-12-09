@@ -782,33 +782,37 @@ void MainWindow::createActions() {
                       QStringLiteral("views"));
     }
     viewMenu->addSeparator();
-    previewAction_ =
-        viewMenu->addAction(tr("In-Process &Stock"), this, [this] { updateStockPreview(); });
-    previewAction_->setCheckable(true);
-    previewAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
-    previewAction_->setToolTip(
-        formatToolTip(tr("Show the stock after the selected operation and the ones before it "
-                         "(simulated as needed)"),
-                      tr("In-Process Stock")));
-    previewAction_->setChecked(QSettings().value(QStringLiteral("stockPreview"), false).toBool());
-    connect(previewAction_, &QAction::toggled, this,
-            [](bool on) { QSettings().setValue(QStringLiteral("stockPreview"), on); });
-    command("view.inProcessStock", viewCategory, tr("In-Process Stock"), previewAction_);
-    // View only: hidden stock is still generated against and simulated.
+    // Show, In-Process, Transparent (#179): Show is the master switch, off no stock is drawn;
+    // In-Process only chooses which stock Show draws: the initial one or the one after the
+    // selected operation. View only: hidden stock is still generated against and simulated.
     showStockAction_ = viewMenu->addAction(tr("Show Stoc&k"));
     showStockAction_->setCheckable(true);
     showStockAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+K")));
     showStockAction_->setToolTip(
-        formatToolTip(tr("Show the setup's stock. Hidden, it takes no picks: they reach the part "
-                         "inside a stock model"),
+        formatToolTip(tr("Show the setup's stock: the initial stock, or with In-Process on the "
+                         "stock after the selected operation. Hidden, no stock is drawn and it "
+                         "takes no picks: they reach the part inside a stock model"),
                       tr("Show Stock")));
     showStockAction_->setChecked(QSettings().value(QStringLiteral("showStock"), true).toBool());
     view_->setStockShown(showStockAction_->isChecked());
     connect(showStockAction_, &QAction::toggled, this, [this](bool on) {
         QSettings().setValue(QStringLiteral("showStock"), on);
         view_->setStockShown(on);
+        updateStockPreview(); // the in-process stock follows Show
     });
     command("view.showStock", viewCategory, tr("Show Stock"), showStockAction_);
+    previewAction_ =
+        viewMenu->addAction(tr("In-Process &Stock"), this, [this] { updateStockPreview(); });
+    previewAction_->setCheckable(true);
+    previewAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
+    previewAction_->setToolTip(
+        formatToolTip(tr("With Show on, show the stock after the selected operation and the ones "
+                         "before it (simulated as needed) in place of the initial stock"),
+                      tr("In-Process Stock")));
+    previewAction_->setChecked(QSettings().value(QStringLiteral("stockPreview"), false).toBool());
+    connect(previewAction_, &QAction::toggled, this,
+            [](bool on) { QSettings().setValue(QStringLiteral("stockPreview"), on); });
+    command("view.inProcessStock", viewCategory, tr("In-Process Stock"), previewAction_);
     transparentStockAction_ = viewMenu->addAction(tr("&Transparent Stock"));
     transparentStockAction_->setCheckable(true);
     transparentStockAction_->setToolTip(
@@ -1135,10 +1139,10 @@ void MainWindow::createToolBar() {
     }
     section(tr("Toolpaths"), toolpathButtons);
     section(tr("Simulation"), {actionButton(simulateAction_)});
-    previewAction_->setIconText(tr("In-Process"));
     showStockAction_->setIconText(tr("Show"));
+    previewAction_->setIconText(tr("In-Process"));
     transparentStockAction_->setIconText(tr("Transparent"));
-    section(tr("Stock"), {actionButton(previewAction_), actionButton(showStockAction_),
+    section(tr("Stock"), {actionButton(showStockAction_), actionButton(previewAction_),
                           actionButton(transparentStockAction_)});
     // The View > Toolpaths modes: which operations' toolpaths the view draws.
     const char* const modeNames[] = {QT_TR_NOOP("All"), QT_TR_NOOP("Selected"),
@@ -2205,8 +2209,9 @@ bool MainWindow::configurePost(const Uuid& setupId, bool forPosting) {
 void MainWindow::updateStockPreview() {
     const Selection s = tree_->selection();
     const document::Setup* owner = nullptr;
-    const bool on = previewAction_ && previewAction_->isChecked() && doc_ &&
-                    s.kind == Selection::Kind::Operation &&
+    // Show off: no stock, the in-process one included (#179).
+    const bool on = previewAction_ && previewAction_->isChecked() && showStockAction_ &&
+                    showStockAction_->isChecked() && doc_ && s.kind == Selection::Kind::Operation &&
                     doc_->project().findOperation(s.id, &owner) && owner;
     if (!on) {
         simPanel_->stopPreview();
@@ -2249,8 +2254,12 @@ void MainWindow::openToolLibraryWindow(bool project,
         };
         hooks.copy = [this, forOperation, &window,
                       &toolChosen](const std::vector<tooling::Tool>& tools,
-                                   const std::vector<tooling::Holder>& holders) {
+                                   const std::vector<tooling::Holder>& holders,
+                                   const std::optional<Uuid>& preset) {
             QString chosen;
+            QString presetName;    // the highlighted preset the operation uses
+            QString missing;       // the highlighted preset the project's tool lacks
+            bool fallback = false; // the operation took the tool's first preset instead
             changeProject(forOperation ? "Use library tool" : "Add tools to project",
                           [&](document::Project& p) {
                               for (const auto& h : holders) {
@@ -2288,15 +2297,46 @@ void MainWindow::openToolLibraryWindow(bool project,
                                   // its Live tool.
                                   document::assignTool(*op, *t);
                                   chosen = QString::fromStdString(t->name);
+                                  // The preset highlighted in the library, when it is this
+                                  // tool's and the project's tool has it (#181). A project that
+                                  // had the tool keeps its own presets: without that one, the
+                                  // first stays.
+                                  const tooling::CuttingPreset* highlighted =
+                                      preset ? picked.findPreset(*preset) : nullptr;
+                                  const QString name =
+                                      highlighted && !highlighted->name.empty()
+                                          ? QString::fromStdString(highlighted->name)
+                                          : tr("(unnamed)");
+                                  if (highlighted && t->findPreset(*preset)) {
+                                      op->presetId = *preset;
+                                      presetName = name;
+                                  } else if (highlighted) {
+                                      missing = name;
+                                      fallback = !t->presets.empty();
+                                  }
                                   break;
                               }
                           });
             if (forOperation) {
-                statusBar()->showMessage(
-                    chosen.isEmpty()
-                        ? tr("Added %n tool(s) to the project; none suits this operation", nullptr,
-                             static_cast<int>(tools.size()))
-                        : tr("The operation uses %1 now").arg(chosen));
+                QString message;
+                if (chosen.isEmpty()) {
+                    message = tr("Added %n tool(s) to the project; none suits this operation",
+                                 nullptr, static_cast<int>(tools.size()));
+                } else if (!missing.isEmpty() && fallback) {
+                    message = tr("The operation uses %1 now, with its first cutting preset: the "
+                                 "project's %1 has no preset \"%2\"")
+                                  .arg(chosen, missing);
+                } else if (!missing.isEmpty()) {
+                    message = tr("The operation uses %1 now; the project's %1 has no cutting "
+                                 "preset \"%2\"")
+                                  .arg(chosen, missing);
+                } else if (!presetName.isEmpty()) {
+                    message = tr("The operation uses %1 now, with the cutting preset \"%2\"")
+                                  .arg(chosen, presetName);
+                } else {
+                    message = tr("The operation uses %1 now").arg(chosen);
+                }
+                statusBar()->showMessage(message);
                 toolChosen = toolChosen || !chosen.isEmpty();
                 if (!chosen.isEmpty() && window) {
                     QMetaObject::invokeMethod(window, &QDialog::reject, Qt::QueuedConnection);

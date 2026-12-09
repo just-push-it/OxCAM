@@ -46,11 +46,14 @@ public:
         /// Replaces the project's tools with the edited ones (one undo step); false when that is
         /// refused (the user was told why), and the window stays on the edits.
         std::function<bool(const tooling::ToolLibrary&)> apply;
-        /// Copies library tools, with the holders they use, into the project.
-        std::function<void(const std::vector<tooling::Tool>&, const std::vector<tooling::Holder>&)>
+        /// Copies library tools, with the holders they use, into the project. When choosing a
+        /// tool, `preset` is the cutting preset highlighted in the library (none when none is).
+        std::function<void(const std::vector<tooling::Tool>&, const std::vector<tooling::Holder>&,
+                           const std::optional<Uuid>& preset)>
             copy;
         /// The window is open to choose a tool (for an operation): Select, beside Close, passes
-        /// the library's selected tool to `copy`, in place of "Copy selected to project".
+        /// the library's selected tool and highlighted preset to `copy`, in place of "Copy
+        /// selected to project".
         bool choose = false;
     };
     explicit ToolLibrariesDialog(ProjectHooks project, QWidget* parent = nullptr);

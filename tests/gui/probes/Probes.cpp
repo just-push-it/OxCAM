@@ -1542,6 +1542,16 @@ QStringList ToolLibraryDialogProbe::toolLines() const {
     return lines;
 }
 
+bool ToolLibraryDialogProbe::highlightPreset(int row) {
+    const tooling::Tool* t = d_.currentTool();
+    if (!t || row < 0 || row >= static_cast<int>(t->presets.size()) ||
+        row >= d_.presets_->count()) {
+        return false;
+    }
+    d_.presets_->setCurrentRow(row, QItemSelectionModel::ClearAndSelect);
+    return true;
+}
+
 QString ToolLibraryDialogProbe::currentToolName() const {
     const tooling::Tool* t = d_.currentTool();
     return t ? QString::fromStdString(t->name) : QString();

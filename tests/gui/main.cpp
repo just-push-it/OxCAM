@@ -203,6 +203,11 @@
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
 //                                   and picks it again; the setting is remembered (#163)
+//   --stock-toggles-test <prefix>   with --smoke-test of the dome project: the Stock toggles are
+//                                   Show, In-Process, Transparent (ribbon and View menu); Show
+//                                   off draws no stock, In-Process on or not; Show on brings
+//                                   the in-process stock back; saves <prefix>_off.png and
+//                                   <prefix>_on.png when <prefix> is not empty (#179)
 //   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
 //                                   the turret window's station comes round past the last
 //                                   station and below 1; a number out of range is refused (#47)
@@ -273,6 +278,8 @@
 //   --choose-tool-test <png>        with --smoke-test and --tool-library <lib>: choose a tool for
 //                                   operation 1 from <lib> as its picker does: Select, blue, left
 //                                   of Close; the window saved; Select gives the operation tool 1
+//                                   and its first preset, then, with its second preset
+//                                   highlighted, that preset (#181)
 //   --tool-picks-holes-test <png>   with --smoke-test of the holes project and --tool-library
 //                                   <lib> (tool 6 a drill): a tool chosen (Tool list, library)
 //                                   for the drilling operation with holes stays on Cutting; for a
@@ -365,9 +372,11 @@
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
@@ -392,6 +401,7 @@
 #include <QTextDocument>
 #include <QThread>
 #include <QTimer>
+#include <QToolBar>
 #include <QToolButton>
 #include <QToolTip>
 #include <QTreeWidget>
@@ -1707,7 +1717,9 @@ void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
 /// tool picker does (--choose-tool-test, #43): the window's Select button is blue (primary) and
 /// the default, left of Close in the bottom right, enabled with the library shown, and the
 /// library's own copy button is not shown. Saves the window to `png`, selects tool 1 and presses
-/// Select: the operation uses that tool then. Returns 0 when all hold, 12 otherwise.
+/// Select: the operation uses that tool then, with its first preset. Chosen again with the tool's
+/// second preset highlighted, the operation uses that preset (#181). Returns 0 when all hold, 12
+/// otherwise.
 /// The window's last edit, made by commands (ADR-0010): Undo puts `before` back exactly and Redo
 /// the edit; false otherwise.
 bool undoesExactly(ocam::gui::MainWindow& window, const ocam::document::Project& before) {
@@ -1750,84 +1762,118 @@ int chooseToolTest(ocam::gui::MainWindow& window, const QString& png, const QStr
         fail(QStringLiteral("no operation selected"));
         return 12;
     }
-    bool opened = false;
-    QTimer::singleShot(300, &window, [&] {
-        auto* dialog =
-            qobject_cast<ocam::gui::ToolLibrariesDialog*>(QApplication::activeModalWidget());
-        opened = dialog != nullptr;
-        if (!dialog) {
-            return;
-        }
-        auto* select = dialog->findChild<QPushButton*>(QStringLiteral("toolLibrarySelect"));
-        QPushButton* close = nullptr;
-        for (auto* b : dialog->findChildren<QPushButton*>()) {
-            if (b->isVisible() && b->text() == QStringLiteral("Close")) {
-                close = b;
-            }
-            if (b->isVisible() && (b->text() == QStringLiteral("Use for the operation") ||
-                                   b->text() == QStringLiteral("Copy selected to project"))) {
-                fail(QStringLiteral("the library still shows \"%1\"").arg(b->text()));
-            }
-        }
-        if (!select || !select->isVisible() || select->text() != QStringLiteral("Select")) {
-            fail(QStringLiteral("the window has no Select button"));
-        } else {
-            if (!select->isEnabled()) {
-                fail(QStringLiteral("Select is disabled with a library shown"));
-            }
-            if (!select->isDefault() || !select->property("ocamPrimary").toBool()) {
-                fail(QStringLiteral("Select is not the primary (blue) default button"));
-            }
-            // Blue: the button's middle is closer to the accent than to the window colour.
-            const QImage look = select->grab().toImage();
-            const QColor middle = look.pixelColor(look.width() / 2, 3 * look.height() / 4);
-            const QColor accent = ocam::gui::currentTheme().accent;
-            if (std::abs(middle.blue() - accent.blue()) > 40 ||
-                std::abs(middle.red() - accent.red()) > 40) {
-                fail(QStringLiteral("Select is drawn %1, not the accent %2")
-                         .arg(middle.name(), accent.name()));
-            }
-        }
-        if (!close) {
-            fail(QStringLiteral("the window has no Close button"));
-        } else if (select) {
-            const QRect s(select->mapTo(dialog, QPoint(0, 0)), select->size());
-            const QRect c(close->mapTo(dialog, QPoint(0, 0)), close->size());
-            if (s.center().y() != c.center().y() || s.right() >= c.left() ||
-                c.right() < dialog->width() - 40 || c.bottom() < dialog->height() - 40) {
-                fail(QStringLiteral("Select is not left of Close in the bottom right"));
-            }
-        }
-        auto* editor = dialog->findChild<ocam::gui::ToolLibraryDialog*>();
-        if (!editor ||
-            !ocam::gui::test::ToolLibraryDialogProbe(*editor).selectToolNumber(wanted->number)) {
-            fail(QStringLiteral("the library's tool %1 cannot be selected").arg(wanted->number));
-        }
-        QApplication::processEvents();
-        if (!dialog->grab().save(png)) {
-            fail(QStringLiteral("the tool library window could not be saved to ") + png);
-        }
-        if (select && select->isEnabled()) {
-            select->click(); // the window closes once the operation has the tool
-        }
-        QTimer::singleShot(2000, dialog, [dialog] { dialog->reject(); }); // not closed: fail below
-    });
-    const ocam::document::Project beforeChoice = MainWindowProbe(window).document()->project();
-    MainWindowProbe(window).chooseLibraryTool(opId);
-    if (!opened) {
-        fail(QStringLiteral("no tool library window opened"));
+    if (wanted->presets.size() < 2) {
+        fail(
+            QStringLiteral("the library's tool %1 has fewer than two presets").arg(wanted->number));
+        return 12;
     }
-    const ocam::document::Project& p = MainWindowProbe(window).document()->project();
-    const ocam::document::Operation* op = p.findOperation(opId);
-    const ocam::tooling::Tool* used = op && op->toolId ? p.tools.findTool(*op->toolId) : nullptr;
-    if (!used || used->name != wanted->name) {
-        fail(QStringLiteral("the operation uses %1, not %2")
-                 .arg(used ? QString::fromStdString(used->name) : QStringLiteral("no tool"),
-                      QString::fromStdString(wanted->name)));
-    }
-    if (!undoesExactly(window, beforeChoice)) {
-        fail(QStringLiteral("Undo and Redo of the tool chosen do not give the projects back"));
-    }
+    // Opens the window from the operation, selects the tool, highlights preset `presetRow` (none
+    // when -1) and presses Select. The first time it also checks the window's buttons and saves
+    // it.
+    const auto choose = [&](int presetRow, bool look) {
+        bool opened = false;
+        QTimer::singleShot(300, &window, [&, presetRow, look] {
+            auto* dialog =
+                qobject_cast<ocam::gui::ToolLibrariesDialog*>(QApplication::activeModalWidget());
+            opened = dialog != nullptr;
+            if (!dialog) {
+                return;
+            }
+            auto* select = dialog->findChild<QPushButton*>(QStringLiteral("toolLibrarySelect"));
+            if (look) {
+                QPushButton* close = nullptr;
+                for (auto* b : dialog->findChildren<QPushButton*>()) {
+                    if (b->isVisible() && b->text() == QStringLiteral("Close")) {
+                        close = b;
+                    }
+                    if (b->isVisible() &&
+                        (b->text() == QStringLiteral("Use for the operation") ||
+                         b->text() == QStringLiteral("Copy selected to project"))) {
+                        fail(QStringLiteral("the library still shows \"%1\"").arg(b->text()));
+                    }
+                }
+                if (!select || !select->isVisible() || select->text() != QStringLiteral("Select")) {
+                    fail(QStringLiteral("the window has no Select button"));
+                } else {
+                    if (!select->isEnabled()) {
+                        fail(QStringLiteral("Select is disabled with a library shown"));
+                    }
+                    if (!select->isDefault() || !select->property("ocamPrimary").toBool()) {
+                        fail(QStringLiteral("Select is not the primary (blue) default button"));
+                    }
+                    // Blue: the button's middle is closer to the accent than to the window colour.
+                    const QImage drawn = select->grab().toImage();
+                    const QColor middle =
+                        drawn.pixelColor(drawn.width() / 2, 3 * drawn.height() / 4);
+                    const QColor accent = ocam::gui::currentTheme().accent;
+                    if (std::abs(middle.blue() - accent.blue()) > 40 ||
+                        std::abs(middle.red() - accent.red()) > 40) {
+                        fail(QStringLiteral("Select is drawn %1, not the accent %2")
+                                 .arg(middle.name(), accent.name()));
+                    }
+                }
+                if (!close) {
+                    fail(QStringLiteral("the window has no Close button"));
+                } else if (select) {
+                    const QRect s(select->mapTo(dialog, QPoint(0, 0)), select->size());
+                    const QRect c(close->mapTo(dialog, QPoint(0, 0)), close->size());
+                    if (s.center().y() != c.center().y() || s.right() >= c.left() ||
+                        c.right() < dialog->width() - 40 || c.bottom() < dialog->height() - 40) {
+                        fail(QStringLiteral("Select is not left of Close in the bottom right"));
+                    }
+                }
+            }
+            auto* editor = dialog->findChild<ocam::gui::ToolLibraryDialog*>();
+            if (!editor || !ocam::gui::test::ToolLibraryDialogProbe(*editor).selectToolNumber(
+                               wanted->number)) {
+                fail(
+                    QStringLiteral("the library's tool %1 cannot be selected").arg(wanted->number));
+            } else if (presetRow >= 0 &&
+                       !ocam::gui::test::ToolLibraryDialogProbe(*editor).highlightPreset(
+                           presetRow)) {
+                fail(QStringLiteral("the tool's preset %1 cannot be highlighted")
+                         .arg(presetRow + 1));
+            }
+            QApplication::processEvents();
+            if (look && !dialog->grab().save(png)) {
+                fail(QStringLiteral("the tool library window could not be saved to ") + png);
+            }
+            if (select && select->isEnabled()) {
+                select->click(); // the window closes once the operation has the tool
+            }
+            QTimer::singleShot(2000, dialog,
+                               [dialog] { dialog->reject(); }); // not closed: fail below
+        });
+        const ocam::document::Project beforeChoice = MainWindowProbe(window).document()->project();
+        MainWindowProbe(window).chooseLibraryTool(opId);
+        if (!opened) {
+            fail(QStringLiteral("no tool library window opened"));
+        }
+        const ocam::document::Project& p = MainWindowProbe(window).document()->project();
+        const ocam::document::Operation* op = p.findOperation(opId);
+        const ocam::tooling::Tool* used =
+            op && op->toolId ? p.tools.findTool(*op->toolId) : nullptr;
+        if (!used || used->name != wanted->name) {
+            fail(QStringLiteral("the operation uses %1, not %2")
+                     .arg(used ? QString::fromStdString(used->name) : QStringLiteral("no tool"),
+                          QString::fromStdString(wanted->name)));
+        }
+        // The preset highlighted when Select was pressed; the tool's first with none (#181).
+        const auto& expected = wanted->presets[static_cast<std::size_t>(std::max(0, presetRow))];
+        const ocam::tooling::CuttingPreset* got =
+            used && op->presetId ? used->findPreset(*op->presetId) : nullptr;
+        if (!got || got->id != expected.id) {
+            fail(QStringLiteral("highlighted preset %1: the operation uses preset %2, not %3")
+                     .arg(presetRow + 1)
+                     .arg(got ? QString::fromStdString(got->name) : QStringLiteral("none"),
+                          QString::fromStdString(expected.name)));
+        }
+        if (!undoesExactly(window, beforeChoice)) {
+            fail(QStringLiteral("Undo and Redo of the tool chosen do not give the projects back"));
+        }
+    };
+    choose(-1, true); // no preset highlighted: the first
+    choose(1, false); // the second preset highlighted: that one
     std::printf("choose tool: %s\n", failures == 0 ? "ok" : "failed");
     std::fflush(stdout);
     return failures == 0 ? 0 : 12;
@@ -4281,6 +4327,119 @@ int showStockTest(ocam::gui::MainWindow& window, const QString& step) {
     return failed == 0 ? 0 : 6;
 }
 
+/// The stock toggles (#179), on the dome project: the ribbon's Stock section and the View menu
+/// put Show, In-Process and Transparent in that order. Show is the master switch: off, with
+/// In-Process on and an operation selected, no stock is drawn, initial or in-process, and
+/// In-Process stays checked; on, the in-process stock is drawn; off again, the initial stock does
+/// not come back; In-Process off with Show on draws the initial stock. When `prefix` is not
+/// empty the window, its 3D view included, is saved as `<prefix>_off.png` (Show off) and
+/// `<prefix>_on.png` (Show on).
+/// The exit code of the test: 0 when all hold, 6 otherwise.
+int stockTogglesTest(ocam::gui::MainWindow& window, const QString& prefix) {
+    MainWindowProbe probe(window);
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto action = [&](const char* id) -> QAction* {
+        const ocam::gui::Command* c = window.commands().find(QString::fromLatin1(id));
+        return c ? c->action : nullptr;
+    };
+    QAction* show = action("view.showStock");
+    QAction* inProcess = action("view.inProcessStock");
+    QAction* transparent = action("view.transparentStock");
+    auto* bar = window.findChild<QToolBar*>(QStringLiteral("mainToolBar"));
+    if (!show || !inProcess || !transparent || !bar || probe.document()->project().setups.empty() ||
+        probe.document()->project().setups.front().operations.empty()) {
+        std::fprintf(stderr, "needs the stock commands, the toolbar and the dome project\n");
+        return 2;
+    }
+
+    // The order: in the ribbon's Stock row, and in the View menu.
+    const auto rowIndex = [&](QAction* a) {
+        for (QToolButton* b : bar->findChildren<QToolButton*>()) {
+            if (b->defaultAction() != a || !b->parentWidget() || !b->parentWidget()->layout()) {
+                continue;
+            }
+            QLayoutItem* row = b->parentWidget()->layout()->itemAt(0);
+            return row && row->layout() ? row->layout()->indexOf(b) : -1;
+        }
+        return -1;
+    };
+    const int ribbon[] = {rowIndex(show), rowIndex(inProcess), rowIndex(transparent)};
+    std::printf("ribbon: Show %d, In-Process %d, Transparent %d\n", ribbon[0], ribbon[1],
+                ribbon[2]);
+    expect(ribbon[0] >= 0 && ribbon[0] < ribbon[1] && ribbon[1] < ribbon[2],
+           "ribbon: Show, In-Process, Transparent");
+    QMenu* viewMenu = nullptr;
+    for (QAction* top : window.menuBar()->actions()) {
+        if (top->menu() && top->menu()->actions().contains(show)) {
+            viewMenu = top->menu();
+        }
+    }
+    const QList<QAction*> items = viewMenu ? viewMenu->actions() : QList<QAction*>();
+    const qsizetype menu[] = {items.indexOf(show), items.indexOf(inProcess),
+                              items.indexOf(transparent)};
+    expect(menu[0] >= 0 && menu[0] < menu[1] && menu[1] < menu[2],
+           "View menu: Show, In-Process, Transparent");
+
+    const auto simShown = [&] {
+        return OcctViewProbe(*view).simulationShown();
+    };
+    const auto overlay = [&] {
+        return OcctViewProbe(*view).drawsStockOverlay();
+    };
+    const auto waitShown = [&](int ms) {
+        QElapsedTimer t;
+        t.start();
+        while (!simShown() && t.elapsed() < ms) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return simShown();
+    };
+    const auto save = [&](const char* suffix) {
+        if (!prefix.isEmpty()) {
+            expect(grabWithView(window, *view).save(prefix + QString::fromLatin1(suffix)),
+                   "window saved");
+        }
+    };
+
+    // Show off, In-Process on: nothing drawn, and In-Process keeps its state.
+    show->setChecked(false);
+    inProcess->setChecked(true);
+    probe.selectOperation(0);
+    waitFor(3000);
+    expect(inProcess->isChecked(), "Show off: In-Process stays checked");
+    expect(!simShown(), "Show off, In-Process on: no in-process stock");
+    expect(!overlay(), "Show off, In-Process on: no initial stock");
+    save("_off.png");
+
+    // Show on: the in-process stock after the operation.
+    show->setChecked(true);
+    expect(waitShown(240000), "Show on: the in-process stock is drawn");
+    expect(!overlay(), "Show on: the initial stock is not drawn over it");
+    waitFor(500);
+    save("_on.png");
+
+    // Show off again: the in-process stock goes, the initial one does not come back.
+    show->setChecked(false);
+    waitFor(500);
+    expect(!simShown() && !overlay(), "Show off again: no stock at all");
+    expect(inProcess->isChecked(), "Show off again: In-Process stays checked");
+
+    // In-Process off, Show on: the initial stock.
+    inProcess->setChecked(false);
+    show->setChecked(true);
+    waitFor(500);
+    expect(!simShown() && overlay(), "In-Process off, Show on: the initial stock");
+    std::printf("stock toggles test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
     using namespace ocam;
     MainWindowProbe probe(window);
@@ -5577,6 +5736,14 @@ int main(int argc, char** argv) {
                        "height pick lands on the part; on shows it again; remembered (#163)."),
         QStringLiteral("step"));
     parser.addOption(showStockTestOption);
+    const QCommandLineOption stockTogglesTestOption(
+        QStringLiteral("stock-toggles-test"),
+        QStringLiteral("With --smoke-test of the dome project: the Stock toggles are Show, "
+                       "In-Process, Transparent; Show off draws no stock, the in-process one "
+                       "included; Show on brings it back; saves <prefix>_off.png and "
+                       "<prefix>_on.png unless <prefix> is empty (#179)."),
+        QStringLiteral("prefix"));
+    parser.addOption(stockTogglesTestOption);
     const QCommandLineOption toolOrderTestOption(
         QStringLiteral("tool-order-test"),
         QStringLiteral("With --smoke-test of the sample project and --select-setup: add T2 before "
@@ -6108,7 +6275,8 @@ int main(int argc, char** argv) {
                 return true;
             };
             hooks.copy = [](const std::vector<ocam::tooling::Tool>&,
-                            const std::vector<ocam::tooling::Holder>&) {
+                            const std::vector<ocam::tooling::Holder>&,
+                            const std::optional<ocam::Uuid>&) {
             };
             ocam::gui::ToolLibrariesDialog dialog(hooks);
             dialog.selectLibrary(paths.front());
@@ -7945,6 +8113,11 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(showStockTestOption)) {
                     QApplication::exit(showStockTest(window, parser.value(showStockTestOption)));
+                    return;
+                }
+                if (parser.isSet(stockTogglesTestOption)) {
+                    QApplication::exit(
+                        stockTogglesTest(window, parser.value(stockTogglesTestOption)));
                     return;
                 }
                 if (parser.isSet(toolpathDataLong)) {
