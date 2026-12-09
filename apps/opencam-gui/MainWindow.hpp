@@ -20,6 +20,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <utility>
+#include <vector>
 
 class QAction;
 class QDockWidget;
@@ -27,6 +29,7 @@ class QStackedWidget;
 class QHBoxLayout;
 class QMenu;
 class QLabel;
+class QThread;
 class QTimer;
 
 namespace ocam::gui {
@@ -240,6 +243,11 @@ private:
     void updateStockPreview();
     void editProjectTools();
 
+    /// Runs `work` on a thread of its own and `done` on the GUI thread afterwards; `cancel`
+    /// stops the work. The window cancels what still runs as it closes and waits for it.
+    template <typename Work, typename Done>
+    void runInBackground(std::shared_ptr<CancelToken> cancel, Work work, Done done);
+
     // Toolpaths: generated in the background, cached by input key.
     void updateToolpaths();
     void startNextToolpathJob();
@@ -293,6 +301,8 @@ private:
     int listener_ = 0;
     bool refreshPending_ = false;
     std::shared_ptr<CancelToken> loadCancel_;
+    /// The threads runInBackground started that have not finished, each with what cancels it.
+    std::vector<std::pair<QThread*, std::shared_ptr<CancelToken>>> background_;
 
     OcctView* view_ = nullptr;
     ProjectTree* tree_ = nullptr;

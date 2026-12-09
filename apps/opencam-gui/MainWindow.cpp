@@ -117,17 +117,6 @@ private:
     std::shared_ptr<std::atomic<double>> value_;
 };
 
-// Runs `work` on a worker thread and `done` on the GUI thread afterwards.
-template <typename Work, typename Done>
-void runInBackground(QObject* context, Work work, Done done) {
-    QThread* worker = QThread::create(std::move(work));
-    QObject::connect(worker, &QThread::finished, context, [worker, done = std::move(done)] {
-        worker->deleteLater();
-        done();
-    });
-    worker->start();
-}
-
 } // namespace
 
 /// The window as AI agents see it (agent::AttachedWindow): its project, selection and picture.
@@ -587,6 +576,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     statusBar()->showMessage(tr("Import a STEP model (File > Import STEP) or open a project."));
 }
 
+template <typename Work, typename Done>
+void MainWindow::runInBackground(std::shared_ptr<CancelToken> cancel, Work work, Done done) {
+    QThread* worker = QThread::create(std::move(work));
+    background_.emplace_back(worker, std::move(cancel));
+    connect(worker, &QThread::finished, this, [this, worker, done = std::move(done)] {
+        std::erase_if(background_, [worker](const auto& b) { return b.first == worker; });
+        worker->deleteLater();
+        done();
+    });
+    worker->start();
+}
+
 MainWindow::~MainWindow() {
     // Agents' sessions end before the project they act on.
     delete agentLink_;
@@ -600,6 +601,20 @@ MainWindow::~MainWindow() {
     if (jobCancel_) {
         jobCancel_->requestCancel();
     }
+    // Work still running (a toolpath being generated, a file being read) stops, and the window
+    // waits for it: it must not outlive the program's statics (OCCT's thread pool), nor run
+    // its `done` on a window that is gone.
+    for (const auto& [worker, cancel] : background_) {
+        if (cancel) {
+            cancel->requestCancel();
+        }
+    }
+    for (const auto& [worker, cancel] : background_) {
+        disconnect(worker, nullptr, this, nullptr);
+        worker->wait();
+        delete worker;
+    }
+    background_.clear();
     if (doc_) {
         doc_->removeListener(listener_);
     }
@@ -1417,7 +1432,7 @@ void MainWindow::startNextToolpathJob() {
     auto snapshot = std::make_shared<const document::Document>(doc_->snapshot());
     const ToolpathJob job = runningJob_;
     runInBackground(
-        this,
+        cancel,
         [result, snapshot, job, cancel] {
             try {
                 const document::Setup* setup = snapshot->project().findSetup(job.setupId);
@@ -1745,7 +1760,7 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
     auto result = std::make_shared<Result>();
     const std::filesystem::path file = toPath(path);
     runInBackground(
-        this,
+        cancel,
         [result, file, cancel] {
             try {
                 NullProgress progress;
@@ -1816,7 +1831,7 @@ void MainWindow::openProject(const QString& path) {
     auto result = std::make_shared<Result>();
     const std::filesystem::path file = toPath(path);
     runInBackground(
-        this,
+        cancel,
         [result, file, cancel] {
             try {
                 NullProgress progress;
@@ -2133,7 +2148,7 @@ void MainWindow::postProcess(const Uuid& setupId, const std::vector<Uuid>& only)
         poll->stop();
     });
     runInBackground(
-        this,
+        cancel,
         [result, snapshot, id, machine, cancel, fraction, only] {
             try {
                 AtomicProgress progress(fraction);
