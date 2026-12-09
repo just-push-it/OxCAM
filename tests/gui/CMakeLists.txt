@@ -367,12 +367,23 @@ add_test(NAME gui.project_view
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --project-view-test ${PROJECT_BINARY_DIR}/project_view_tools.png)
-# Choosing a library tool for an operation: Select, blue, left of Close, gives it the tool (#43).
+# Choosing a library tool for an operation: Select, blue, left of Close, gives it the tool (#43)
+# and the preset highlighted, the first with none (#181).
 add_test(NAME gui.choose_tool
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-choose-tool
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --tool-library ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
             --choose-tool-test ${PROJECT_BINARY_DIR}/choose_tool.png)
+# A hole operation's holes are picked next once it has a tool (#182): a new drilling operation
+# given one (Tool list, or Select from library) shows its Geometry tab, picking; the one with
+# holes stays on Cutting.
+add_test(NAME gui.tool_picks_holes
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool-picks-holes
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam
+            --tool-library ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
+            --tool-picks-holes-test ${PROJECT_BINARY_DIR}/tool_picks_holes.png)
+set_tests_properties(gui.tool_picks_holes PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "tool picks holes: ok")
 # The box at the top of the operation's page: hidden on a clean toolpath, the reason when
 # it could not be generated.
 # The theme: chosen light or dark, the interface shows it, whatever the platform's mode.
@@ -1142,6 +1153,13 @@ add_test(NAME gui.show_stock
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam
             --show-stock-test ${OCAM_FIXTURE_DIR}/block_pocket.step)
 set_tests_properties(gui.show_stock PROPERTIES LABELS gui TIMEOUT 300)
+# The Stock toggles (#179): Show, In-Process, Transparent in the ribbon and the View menu; Show
+# off draws no stock, the in-process one included; Show on brings the in-process stock back.
+add_test(NAME gui.stock_toggles
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/stock-toggles-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam
+            --stock-toggles-test ${PROJECT_BINARY_DIR}/stock-toggles)
+set_tests_properties(gui.stock_toggles PROPERTIES LABELS gui TIMEOUT 600)
 # X from a picked edge of the part (its top edge along Y at X 0): X along the edge. Flipped, it
 # runs the other way and the stock stays as it was (DL-0103).
 add_test(NAME gui.wcs_axis_pick

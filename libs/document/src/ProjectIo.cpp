@@ -1068,6 +1068,24 @@ void adoptToolLengths(Project& p) {
     }
 }
 
+// Back boring had two methods (#185): "method": "interpolated" is its own operation now, in the
+// 2D group, with the same parameters and toolpath; the oriented bar's stays `backbore`.
+void adoptBackBoreMethods(Project& p) {
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            if (op.type != "backbore" || !op.parameters.is_object() ||
+                !op.parameters.contains("method")) {
+                continue;
+            }
+            const Json method = op.parameters.at("method");
+            op.parameters.erase("method");
+            if (method == "interpolated") {
+                op.type = "backbore_interpolated";
+            }
+        }
+    }
+}
+
 // Contours and chamfers had one side for all their outlines ("side"); each outline has its own
 // now (the side it opens to while not flipped). An operation's side goes onto its outlines
 // without one, so they cut as before.
@@ -1528,6 +1546,7 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
         adoptExplicitFeeds(p, doc);
         adoptToolLengths(p);
         adoptOutlineSides(p);
+        adoptBackBoreMethods(p);
         adoptLiveTool(p);
         keepLinkedWorkholdings(p);
         return p;

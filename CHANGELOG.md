@@ -84,6 +84,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   post: Drill (rapid out), Drill with dwell (rapid out), Chip break (partial retract), Peck (full
   retract), Tap, Bore / ream (feed out); Tapping's Rigid tap and Peck tap. Projects keep their
   cycles (#185)
+- Back boring's two methods are two operations (#185): **Back boring** in the Holes group is the
+  back-boring bar's cycle (oriented spindle, the bar shifted to pass the hole), and **Back bore
+  (interpolated)** in the 2D group circles the far edge with a slot cutter, lollipop or bar that
+  passes the hole. Each shows only its own settings. Projects with interpolated back boring open
+  with it as the new operation, its settings kept, and cut the same
 - Fields with a unit (lengths, feeds, cutting speeds, angles, times) take a value in any unit of
   the same kind and convert it when it is entered: `12mm` in an inch field shows `0.4724 in`,
   `100 mm/min` in an in/min field converts, `90deg` is 90°. The unit is plain text in the field;

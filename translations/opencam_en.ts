@@ -609,23 +609,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Machines the far side of through holes from the near side: a back counterbore, spot face or chamfer, with a back-boring bar passed through off centre or a tool small enough to pass that circles the far edge.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Method</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Oriented spindle: the spindle stops at its angle, the bar shifts off centre, passes the hole, shifts back, starts and cuts upward (a back-boring cycle where the post has one). Circular interpolation: a tool that passes the hole circles the far edge with its head</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Oriented spindle: back-boring bar</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Circular interpolation</source>
+        <source>Machines the far side of through holes from the near side: a back counterbore, spot face or chamfer with a back-boring bar, the spindle oriented and the bar shifted to pass the hole.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -653,7 +637,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Circular interpolation of a counterbore: its diameter. The oriented method cuts the bar&apos;s own diameter</source>
+        <source>The counterbore&apos;s diameter (a back-boring bar cuts its own)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -665,7 +649,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Circular interpolation: the chamfer&apos;s angle from the hole&apos;s axis. The oriented method cuts the cutter&apos;s own angle</source>
+        <source>The chamfer&apos;s angle from the hole&apos;s axis (a back-boring bar cuts its own)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -721,11 +705,19 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Circular interpolation of a counterbore: rise per turn</source>
+        <source>Back bore (interpolated)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Circular interpolation: the direction the tool goes around</source>
+        <source>Machines the far side of through holes from the near side: a back counterbore, spot face or chamfer with a tool small enough to pass the hole, circling its far edge.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rise per turn around a counterbore</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The direction the tool goes around</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5486,6 +5478,14 @@ Open its page on GitHub to download it?</source>
     </message>
     <message>
         <source>Plunge rough</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back bore (interpolated)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Interpolated back bore</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

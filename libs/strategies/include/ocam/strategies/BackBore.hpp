@@ -49,17 +49,20 @@ struct BackBoreParams {
 toolpath::Toolpath backBore(const std::vector<HoleTarget>& holes, const BackBoreParams& params,
                             const Context& ctx);
 
-/// The operation's parameters (the shift from the tool where unset; the preset gives nothing
+/// The parameters of a `backbore` operation (the oriented method), or with Interpolated of a
+/// `backbore_interpolated` one (the shift from the tool where unset; the preset gives nothing
 /// beyond the feeds).
 BackBoreParams backBoreParams(const Json& values, const tooling::Tool& tool,
-                              const tooling::CuttingPreset* preset);
+                              const tooling::CuttingPreset* preset,
+                              BackBoreMethod method = BackBoreMethod::Oriented);
 
 /// The radius of the part of a back-boring tool that passes through the hole: its neck, or
 /// without one its shank (the tool's own diameter when it has neither).
 double backBoreNeckRadius(const tooling::Tool& tool);
 
 namespace detail {
-StrategyInfo backBoreStrategy();
+/// `backbore` (the oriented bar, a Holes operation) and `backbore_interpolated` (2D).
+std::vector<StrategyInfo> backBoreStrategies();
 } // namespace detail
 
 } // namespace ocam::strategies

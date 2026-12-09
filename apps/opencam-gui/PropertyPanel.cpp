@@ -128,6 +128,9 @@ public:
     CheckBoxText(QCheckBox* box, const QString& text) : QLabel(text), box_(box) {
         setTextFormat(Qt::PlainText);
         setWordWrap(true);
+        // Its first line beside the box, at the top as the box is: centred (a label's default)
+        // in a row taller than the text, it sat below the box (#182).
+        setAlignment(Qt::AlignLeft | Qt::AlignTop);
         setToolTip(box->toolTip());
         setEnabled(box->isEnabled());
         box->installEventFilter(this);
@@ -884,8 +887,13 @@ void PropertyPanel::compactPage() {
         line->setContentsMargins(0, 0, 0, 0);
         box->setText(QString());
         box->setAccessibleName(text);
+        auto* label = new CheckBoxText(box, text);
+        // Without its text the box is only as high as its indicator, shorter than a line of
+        // text: at the top, it sat above the middle of the text's first line (#182). As high as
+        // that line, the style centres the indicator on it.
+        box->setFixedHeight(std::max(box->sizeHint().height(), label->fontMetrics().height()));
         line->addWidget(box, 0, Qt::AlignTop);
-        line->addWidget(new CheckBoxText(box, text), 1);
+        line->addWidget(label, 1);
     }
     for (auto* button : page->findChildren<QPushButton*>()) {
         if (button->property("keepWidth").toBool()) {
@@ -4110,73 +4118,12 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             }
         });
     };
-    connect(select, &QPushButton::clicked, this, [this, id, op, setup] {
+    connect(select, &QPushButton::clicked, this, [this, id] {
         if (geometryPick_ == id) {
             stopGeometryPick();
             return;
         }
-        cancelPick();
-        geometryPick_ = id;
-        updatePicking();
-        // Faces and edges already selected in the view are added to the list (each once) and no
-        // longer selected: from here on each click adds an item or takes one out.
-        std::vector<document::ShapeRef> already =
-            pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{};
-        if (!already.empty()) {
-            emit highlightShapes({});
-        }
-        std::erase_if(already, [&](const document::ShapeRef& r) { return !accepts(op, setup, r); });
-        const std::vector<PickMode> modes = pickModes(op);
-        if (!modes.empty() && std::find(modes.begin(), modes.end(), pickMode_) == modes.end()) {
-            pickMode_ = modes.front();
-        }
-        const PickMode mode = modes.empty() ? PickMode::Contour : pickMode_;
-        std::vector<document::ShapeRef> geometry = op.geometry;
-        std::vector<document::ShapeRef> added;
-        std::vector<document::ShapeRef> chain; // Open contour: the edges selected start it
-        for (const document::ShapeRef& r : already) {
-            if (mode == PickMode::OpenContour && r.type != cad::SubShapeType::Edge) {
-                continue; // not what the pick bar takes
-            }
-            if (mode == PickMode::OpenContour) {
-                if (!holds(geometry, r)) {
-                    chain.push_back(r);
-                }
-                continue;
-            }
-            const std::vector<document::ShapeRef> item = clickedItem(op, setup, r, false);
-            for (const document::ShapeRef& e : item) {
-                if (!holds(geometry, e)) {
-                    geometry.push_back(e);
-                    added.push_back(e);
-                }
-            }
-        }
-        for (const document::ShapeRef& hole : withSameSizeHoles(op, setup, added, op.geometry)) {
-            if (!holds(geometry, hole)) {
-                geometry.push_back(hole);
-            }
-        }
-        if (geometry != op.geometry) {
-            commit("Pick operation geometry", [&](Project& pr) {
-                if (document::Operation* o = pr.findOperation(id)) {
-                    o->geometry = geometry;
-                    fillProbeNominals(*doc_, pr, id);
-                }
-            });
-        }
-        emit geometryPickingRequested(true);
-        emit pickPrompt(modes.empty() ? tr("Click to add or remove geometry; Done or Esc finishes")
-                                      : pickPromptFor(mode));
-        if (!chain.empty()) {
-            if (const Setup* owner = nullptr;
-                const document::Operation* now = doc_->project().findOperation(id, &owner)) {
-                for (const document::ShapeRef& r : chain) {
-                    openContourClick(*now, *owner, r);
-                }
-            }
-        }
-        refreshLater();
+        startGeometryPick(id);
     });
     connect(remove, &QPushButton::clicked, this, [list, edit] {
         std::vector<int> rows;
@@ -4294,6 +4241,96 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         form->addRow(QString(), sameSize);
         form->addRow(QString(), sameZ);
     }
+}
+
+void PropertyPanel::startGeometryPick(const Uuid& id) {
+    const Setup* owner = nullptr;
+    const document::Operation* found = doc_ ? doc_->project().findOperation(id, &owner) : nullptr;
+    if (!found || !owner) {
+        return;
+    }
+    // Copies: the commits below replace the project the pointers are into.
+    const document::Operation op = *found;
+    const Setup setup = *owner;
+    cancelPick();
+    geometryPick_ = id;
+    updatePicking();
+    // Faces and edges already selected in the view are added to the list (each once) and no
+    // longer selected: from here on each click adds an item or takes one out.
+    std::vector<document::ShapeRef> already =
+        pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{};
+    if (!already.empty()) {
+        emit highlightShapes({});
+    }
+    std::erase_if(already, [&](const document::ShapeRef& r) { return !accepts(op, setup, r); });
+    const std::vector<PickMode> modes = pickModes(op);
+    if (!modes.empty() && std::find(modes.begin(), modes.end(), pickMode_) == modes.end()) {
+        pickMode_ = modes.front();
+    }
+    const PickMode mode = modes.empty() ? PickMode::Contour : pickMode_;
+    std::vector<document::ShapeRef> geometry = op.geometry;
+    std::vector<document::ShapeRef> added;
+    std::vector<document::ShapeRef> chain; // Open contour: the edges selected start it
+    for (const document::ShapeRef& r : already) {
+        if (mode == PickMode::OpenContour && r.type != cad::SubShapeType::Edge) {
+            continue; // not what the pick bar takes
+        }
+        if (mode == PickMode::OpenContour) {
+            if (!holds(geometry, r)) {
+                chain.push_back(r);
+            }
+            continue;
+        }
+        const std::vector<document::ShapeRef> item = clickedItem(op, setup, r, false);
+        for (const document::ShapeRef& e : item) {
+            if (!holds(geometry, e)) {
+                geometry.push_back(e);
+                added.push_back(e);
+            }
+        }
+    }
+    for (const document::ShapeRef& hole : withSameSizeHoles(op, setup, added, op.geometry)) {
+        if (!holds(geometry, hole)) {
+            geometry.push_back(hole);
+        }
+    }
+    if (geometry != op.geometry) {
+        commit("Pick operation geometry", [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                o->geometry = geometry;
+                fillProbeNominals(*doc_, pr, id);
+            }
+        });
+    }
+    emit geometryPickingRequested(true);
+    emit pickPrompt(modes.empty() ? tr("Click to add or remove geometry; Done or Esc finishes")
+                                  : pickPromptFor(mode));
+    if (!chain.empty()) {
+        if (const Setup* nowOwner = nullptr;
+            const document::Operation* now = doc_->project().findOperation(id, &nowOwner)) {
+            for (const document::ShapeRef& r : chain) {
+                openContourClick(*now, *nowOwner, r);
+            }
+        }
+    }
+    refreshLater();
+}
+
+void PropertyPanel::pickHolesAfterToolChoice(const Uuid& operationId) {
+    if (!doc_ || selection_.kind != Selection::Kind::Operation || selection_.id != operationId ||
+        geometryPick_ == operationId) {
+        return;
+    }
+    const document::Operation* op = doc_->project().findOperation(operationId);
+    const strategies::StrategyInfo* info = op ? strategies::findStrategy(op->type) : nullptr;
+    // Its holes are the next thing a new hole operation needs; one that has them is being
+    // edited, and stays where it is.
+    if (!info || !op->toolId || !op->geometry.empty() ||
+        strategies::geometryUseOf(*info, op->parameters) != strategies::GeometryUse::Holes) {
+        return;
+    }
+    tabChosen_[QStringLiteral("operation")] = QStringLiteral("geometry");
+    startGeometryPick(operationId); // as its Select button does; the page is drawn again
 }
 
 void PropertyPanel::buildStartPoint(QFormLayout* form, const document::Operation& op) {
@@ -6147,8 +6184,11 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             return;
         }
         const auto tid = Uuid::parse(ss(tool->currentData().toString()));
+        // The commit draws the page again: the list and this connection may be gone after it.
+        PropertyPanel* const self = this;
+        const Uuid opId = id;
         commit("Change tool", [&](Project& pr) {
-            if (document::Operation* o = pr.findOperation(id)) {
+            if (document::Operation* o = pr.findOperation(opId)) {
                 // The tool's first preset until another is chosen, and its Live tool.
                 if (const tooling::Tool* t = tid ? pr.tools.findTool(*tid) : nullptr) {
                     document::assignTool(*o, *t);
@@ -6158,6 +6198,10 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 }
             }
         });
+        // A new hole operation's holes are picked next (#182).
+        if (tid) {
+            self->pickHolesAfterToolChoice(opId);
+        }
     });
     if (toolless) {
         tool->deleteLater();

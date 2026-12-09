@@ -49,7 +49,7 @@ bool usesTopAndBottom(std::string_view type) noexcept {
 
 bool isHoleOperation(std::string_view type) noexcept {
     return type == "drill" || type == "tap" || type == "threadmill" || type == "bore" ||
-           type == "backbore";
+           type == "backbore" || type == "backbore_interpolated";
 }
 
 bool usesHoleBottom(std::string_view type) noexcept {

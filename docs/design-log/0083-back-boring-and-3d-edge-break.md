@@ -44,6 +44,26 @@ conditions the parameter model does not have (`ParamCondition` names one key). A
 `chamfer2d` mode it would have needed hole selection, which `chamfer2d` does not take, and it
 also cuts counterbores. Its tool checks (the passage through the hole) are its own too.
 
+**Amended 2026-12-09 (#185): the two methods are two operations.** `backbore` keeps the
+oriented bar, a cycle along the tool's axis, in the Holes group; the interpolated method is
+`backbore_interpolated`, "Back bore (interpolated)", in the 2D group with the other operations
+that mill around a contour. Each shows only its own parameters, without a Method choice; the
+interpolated one shows the counterbore's diameter and pitch with a counterbore and the chamfer's
+angle with a chamfer. Both are still hole operations (`isHoleOperation`: hole selection, the R
+plane, the hole heights) and one strategy function: `backBoreParams` takes the method from the
+operation's type, and both make a toolpath named `backbore`, so a toolpath, its cache key and the
+post's output are what the method made before. A new `backbore` operation takes a boring bar as its
+default tool (the oriented method refuses the others); a new `backbore_interpolated` one a
+boring bar, lollipop or slot cutter.
+
+Projects saved before open with the split done (`adoptBackBoreMethods` in ProjectIo): an
+operation with `"method": "interpolated"` becomes `backbore_interpolated`, and `method` is
+dropped from every back-boring operation; every other value is kept. A migration rather than
+keeping one type with the method fixed by the button: one type would have kept a hidden
+`method` value deciding which parameters apply, and every reader of the operation (its editor,
+the agent's `operation.add`, the tool checks) would have had to ask for it. The migration is one
+function, and dropping it with the type would bring the two back as one operation.
+
 **3D edge breaking is its own operation (`edgebreak3d`, in the 3D group)**, not a mode of
 `chamfer2d`. `chamfer2d` is a contour around closed outlines at one height (DL-0014, built on
 the contour kernel with leads, sides and climb or conventional direction per outline); the 3D
