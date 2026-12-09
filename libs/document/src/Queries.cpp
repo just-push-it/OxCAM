@@ -584,6 +584,9 @@ Json overridesJson(const PresetOverrides& o, FeedsKind kind, const Operation& op
     putFeeds<const std::optional<double>&>(
         j, kind, op, o.surfaceSpeed, o.feedPerTooth, o.axialDepth, o.radialDepth, o.plungeFeed,
         o.rampFeed, o.leadFeed, o.partOffEndFeed, o.leadFeedPerRev, o.pullFeed);
+    if (o.coolant) {
+        j["coolant"] = tooling::toString(*o.coolant);
+    }
     return j;
 }
 
@@ -808,6 +811,9 @@ Json setupGet(const Document& doc, const Json& args) {
              {"x_axis", vec(s.wcs.xAxis)},
              {"y_axis", vec(s.wcs.yAxis())},
              {"z_axis", vec(s.wcs.zAxis)}}}};
+    if (const machine::Machine* m = findMachineFor(p, s)) {
+        j["machine"]["coolant"] = machineCoolantJson(*m); // DL-0116
+    }
     if (s.stockAxes) {
         // What the stock, the workholding and the placement's box points lie along (DL-0103).
         j["stock_axes"] = {{"x_axis", vec(s.stockAxes->x)},
@@ -925,6 +931,14 @@ Json operationGet(const Document& doc, const Json& args) {
             if (auto derived = derivedJson(*tool, kind, op.presetOverrides.appliedTo(*preset))) {
                 j["derived"] = std::move(*derived);
             }
+            // The operation's coolant, as its setup's machine calls it (DL-0116).
+            const tooling::CoolantSet coolant = op.presetOverrides.appliedTo(*preset).coolant;
+            Json c{{"coolant", tooling::toString(coolant)}};
+            if (const machine::Machine* m = findMachineFor(p, *in.setup)) {
+                c["name"] = m->coolantName(coolant);
+                c["on_machine"] = m->hasCoolant(coolant);
+            }
+            j["coolant"] = std::move(c);
         } else {
             j["preset"] = nullptr;
         }

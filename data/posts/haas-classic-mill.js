@@ -48,13 +48,16 @@
 //   - Extended work offsets: G154 P1-P99 (P1-P20 are also G110-G129): offsets 7-105, declared in
 //     the manifest (the Fanuc base writes them).
 //   - Through-spindle coolant: M88 is commanded before the spindle speed.
+//   - Coolant codes: M08/M09 flood, M83/M84 auto air gun (air blast), M88/M89 through-spindle
+//     coolant, M73/M74 tool air blast (air through the spindle); no code for mist, MQL or vacuum.
+//     A set of coolants goes on in the order of the NC program's `coolants` (DL-0116).
 //   - G84 takes no peck depth [AP]: a peck tap is G84 (G74 left-hand) written once per peck at the
 //     same X/Y, each a peck deeper from the R plane, as the simulation expands it. The control
 //     taps a hole again only with Setting 133 on, which the post cannot see: peck tapping is
 //     refused unless the "Repeat rigid tap" option says the setting is on.
 
 import { out, word, number, error, warning } from "oxcam:post";
-import { FanucMill } from "oxcam:fanuc";
+import { FanucMill, coolantsOf } from "oxcam:fanuc";
 
 export const manifest = {
   id: "haas-classic-mill",
@@ -117,8 +120,11 @@ const CYCLE_CODES = {
 };
 const SMOOTHNESS = { rough: "P1", medium: "P2", finish: "P3" };
 const COMMENT_LENGTH = 78; // inside the parentheses: 80 characters in all
-const COOLANT_ON = { flood: "M08", air: "M83", through_tool: "M88" };
-const COOLANT_OFF = { flood: "M09", mist: "M09", air: "M84", through_tool: "M89" };
+// Air blast is the automatic air gun; air through the spindle the tool air blast (TAB). The
+// control has no code for mist (see the option), MQL or vacuum.
+const COOLANT_ON = { flood: "M08", air: "M83", through_tool: "M88", air_through_spindle: "M73" };
+const COOLANT_OFF = { flood: "M09", mist: "M09", air: "M84", through_tool: "M89",
+                      air_through_spindle: "M74" };
 
 export default class HaasClassicMill extends FanucMill {
   constructor(context) {
@@ -173,7 +179,7 @@ export default class HaasClassicMill extends FanucMill {
     }
     this.toolsChanged = 0;
     this.tool = 0;
-    this.coolantState = "off";
+    this.coolantState = []; // the coolants on, in their order
     this.lengthCancelled = false; // G28 or G53 G49 cancelled G43
     this.simultaneous = false;
     this.brakesReleased = []; // the engage codes of the brakes released
@@ -293,7 +299,7 @@ export default class HaasClassicMill extends FanucMill {
           break;
         }
         if (next.op === "coolant") {
-          if (next.coolant === "through_tool") {
+          if (coolantsOf(next).includes("through_tool")) {
             this.coolant(next);
           }
           break;
@@ -303,29 +309,45 @@ export default class HaasClassicMill extends FanucMill {
     super.spindle(i);
   }
 
-  coolant(i) {
-    const want = i.coolant;
-    if (want === this.coolantState) {
-      return;
-    }
-    let code = COOLANT_ON[want];
-    if (want === "mist") {
+  /// The code that turns coolant `c` on; refuses one the control has no code for.
+  coolantOnCode(c) {
+    if (c === "mist") {
       const mist = this.opt("mistCoolant");
       if (mist === "refuse") {
         error("an operation uses mist coolant, which the control has no code for: set the " +
               "post's \"Mist coolant\" option, or choose another coolant for the operation");
       }
-      code = mist === "shower M07" ? "M07" : "M08";
+      return mist === "shower M07" ? "M07" : "M08";
+    }
+    const code = COOLANT_ON[c];
+    if (!code) {
+      error(`an operation uses ${c} coolant, which the control has no code for: choose another ` +
+            "coolant for the operation");
+    }
+    return code;
+  }
+
+  /// Turns off, each with its own code, the coolants on that are not wanted, then on those
+  /// wanted that are not on, in their order (DL-0116).
+  coolant(i) {
+    const want = coolantsOf(i);
+    const codes = want.map((c) => this.coolantOnCode(c));
+    const on = this.coolantState;
+    if (want.length === on.length && want.every((c) => on.includes(c))) {
+      return;
     }
     this.flushPending();
-    if (this.coolantState !== "off") {
-      out.block(COOLANT_OFF[this.coolantState]);
+    const offCodes = [];
+    for (const c of on) {
+      if (!want.includes(c) && !offCodes.includes(COOLANT_OFF[c])) offCodes.push(COOLANT_OFF[c]);
     }
-    this.coolantState = "off";
-    if (code) {
-      out.block(code);
-      this.coolantState = want;
-    }
+    for (const code of offCodes) out.block(code);
+    const onCodes = [];
+    want.forEach((c, k) => {
+      if (!on.includes(c) && !onCodes.includes(codes[k])) onCodes.push(codes[k]);
+    });
+    for (const code of onCodes) out.block(code);
+    this.coolantState = want;
   }
 
   // -- Motion ---------------------------------------------------------------------------------

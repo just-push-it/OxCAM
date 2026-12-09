@@ -4483,12 +4483,15 @@ std::shared_ptr<const toolpath::Toolpath> cachedToolpath(const Document& doc, co
 std::shared_ptr<const toolpath::Toolpath>
 cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& op,
                       CancelToken& cancel, ProgressSink& progress) {
-    (void)machineFor(doc.project(), setup); // a toolpath kept from before is refused as well
+    // A toolpath kept from before is refused as well: without a machine, or with a coolant it
+    // does not have (the machine is not part of the key).
+    const machine::Machine& onMachine = machineFor(doc.project(), setup);
     const std::string key = toolpathInputKey(doc, setup, op);
     ToolpathCache& cache = doc.toolpathCache();
     // Generated once: another thread generating the same toolpath is waited for.
     if (auto path = cache.findOrBegin(op.id, key, cancel)) {
         progress.report(1.0, "Cached");
+        checkCoolant(onMachine, op, path->coolant);
         return path;
     }
     std::shared_ptr<const toolpath::Toolpath> path;
@@ -4500,7 +4503,24 @@ cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& 
         throw;
     }
     cache.finish(op.id, key, path);
+    checkCoolant(onMachine, op, path->coolant);
     return path;
+}
+
+void checkCoolant(const machine::Machine& machine, const Operation& op,
+                  tooling::CoolantSet coolant) {
+    if (machine.hasCoolant(coolant)) {
+        return;
+    }
+    // Nothing takes its place (ADR-0004): the program runs the coolant the user chose or none.
+    throw userError(fmt::format(
+        "operation '{}' uses coolant {}, which machine '{}' does not have{}: choose one of the "
+        "machine's coolants in the operation's Cutting tab or in its cutting preset, or add it "
+        "to the machine in the machine library",
+        op.name, tooling::displayName(coolant), machine.name,
+        coolant.size() > 1 && machine.coolants.includes(coolant)
+            ? " as a coolant group (the machine runs a combination only as one of its groups)"
+            : ""));
 }
 
 } // namespace ocam::document

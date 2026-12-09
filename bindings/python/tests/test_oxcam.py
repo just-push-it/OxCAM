@@ -177,6 +177,18 @@ export default class extends FanucMill {
                     geometry={"same_size_as": six})
     check(len(op["geometry"]) == 6 and op["tool"]["name"] == "6 mm drill",
           "operation.add picks the holes of the size and the drill")
+    # Coolant (DL-0116): the machine's options, and the operation's own.
+    coolant = plate.edit("setup.machine_coolant", setup="Op 1",
+                         coolants=["flood", "through_tool"],
+                         groups=[{"name": "Flood + TSC", "coolants": ["flood", "through_tool"]}])
+    names = [o["name"] for o in coolant["options"]]
+    check(names == ["Off", "Flood", "Through spindle", "Flood + TSC"],
+          f"the machine's coolant options: {names}")
+    op = plate.edit("operation.set", operation="Drill 6",
+                    preset_overrides={"coolant": "flood+through_tool"})
+    check(op["coolant"]["name"] == "Flood + TSC", f"the operation's coolant: {op['coolant']}")
+    op = plate.edit("operation.set", operation="Drill 6", preset_overrides={"coolant": None})
+    check(op["coolant"]["coolant"] == "flood", "null takes the preset's coolant again")
     try:
         plate.edit("operation.set", operation="Drill 6", parameters={"nope": 1})
     except oxcam.CommandError as e:
