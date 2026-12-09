@@ -71,6 +71,10 @@ public:
 
     /// Stops picking an operation's geometry (an open contour being picked is finished).
     void stopGeometryPick();
+    /// After a tool is chosen for the operation shown (#182): a hole operation (its Geometry tab
+    /// picks holes) with no holes yet shows its Geometry tab and starts picking them, as its
+    /// Select button does. Nothing for another operation, or one that has holes.
+    void pickHolesAfterToolChoice(const Uuid& operationId);
     /// Finishes the open contour being picked (Enter, or Finish on the pick bar): its edges
     /// become one item of the operation's geometry. Nothing when none is being picked.
     void finishOpenContour();
@@ -354,6 +358,9 @@ private:
     /// The operation whose geometry is being picked: each click in the view adds an item to its
     /// list or takes one out, and leaves nothing selected.
     std::optional<Uuid> geometryPick_;
+    /// Starts picking operation `id`'s geometry, as its Geometry tab's Select button does: what
+    /// is selected in the view is added, and each click adds or removes an item.
+    void startGeometryPick(const Uuid& id);
     /// What pickingChanged last said; updatePicking sends it again when picking() differs.
     bool pickingSent_ = false;
     void updatePicking();
