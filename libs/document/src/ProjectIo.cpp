@@ -3,6 +3,7 @@
 
 #include "ocam/document/ProjectIo.hpp"
 
+#include "ocam/document/Folders.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -295,6 +296,9 @@ Json operationJson(const Operation& op) {
            {"geometry", std::move(geometry)},
            {"parameters", std::move(parameters)},
            {"comment", op.comment}};
+    if (op.folder) {
+        j["folder"] = op.folder->toString();
+    }
     if (op.toolId) {
         j["tool"] = op.toolId->toString();
     }
@@ -374,6 +378,9 @@ Operation operationFrom(const Json& j) {
     op.name = j.value("name", "");
     op.type = j.at("type").get<std::string>();
     op.enabled = j.value("enabled", true);
+    if (j.contains("folder")) {
+        op.folder = uuidFrom(j.at("folder"));
+    }
     if (j.contains("tool")) {
         op.toolId = uuidFrom(j.at("tool"));
     }
@@ -531,6 +538,21 @@ Json setupJson(const Setup& s) {
            {"retract_height", s.retractHeight},
            {"machine", s.machine},
            {"operations", std::move(ops)}};
+    if (!s.folders.empty()) {
+        // Left out without folders: such a setup is written as before them (#194).
+        Json folders = Json::array();
+        for (const OperationFolder& f : s.folders) {
+            Json fj{{"id", f.id.toString()}, {"name", f.name}};
+            if (f.parent) {
+                fj["parent"] = f.parent->toString();
+            }
+            if (f.before) {
+                fj["before"] = f.before->toString();
+            }
+            folders.push_back(std::move(fj));
+        }
+        j["folders"] = std::move(folders);
+    }
     if (const auto& o = s.orientation) {
         j["orientation"] = orientationJson(*o);
     }
@@ -879,6 +901,19 @@ Setup setupFrom(const Json& j) {
     for (const Json& op : j.value("operations", Json::array())) {
         s.operations.push_back(operationFrom(op));
     }
+    for (const Json& fj : j.value("folders", Json::array())) {
+        OperationFolder f;
+        f.id = uuidFrom(fj.at("id"));
+        f.name = fj.value("name", "");
+        if (fj.contains("parent")) {
+            f.parent = uuidFrom(fj.at("parent"));
+        }
+        if (fj.contains("before")) {
+            f.before = uuidFrom(fj.at("before"));
+        }
+        s.folders.push_back(std::move(f));
+    }
+    normalizeFolders(s);
     return s;
 }
 

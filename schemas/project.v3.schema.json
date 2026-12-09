@@ -332,7 +332,11 @@
           },
           "additionalProperties": false
         },
-        "comment": { "type": "string" }
+        "comment": { "type": "string" },
+        "folder": {
+          "description": "The folder of the setup's 'folders' it is in; absent: the setup's top level.",
+          "$ref": "#/definitions/uuid"
+        }
       },
       "additionalProperties": false
     },
@@ -572,7 +576,24 @@
           },
           "additionalProperties": false
         },
-        "operations": { "type": "array", "items": { "$ref": "#/definitions/operation" } }
+        "operations": { "type": "array", "items": { "$ref": "#/definitions/operation" } },
+        "folders": {
+          "description": "Folders of its operations in the project tree. They only group the operations, whose order is the machining order; a folder's operations follow one another. Absent: no folders.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/operationFolder" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "operationFolder": {
+      "description": "A folder of a setup's operations: its name, the folder it is in ('parent', absent: the top level) and, while it holds no operation, the operation or folder it is shown in front of ('before', absent: at the end).",
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "#/definitions/uuid" },
+        "name": { "type": "string" },
+        "parent": { "$ref": "#/definitions/uuid" },
+        "before": { "$ref": "#/definitions/uuid" }
       },
       "additionalProperties": false
     }

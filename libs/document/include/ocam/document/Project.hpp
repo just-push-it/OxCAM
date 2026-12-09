@@ -780,6 +780,8 @@ struct Operation {
     /// boundary parameter is "sketch" (DL-0105).
     std::optional<Uuid> boundarySketch;
     std::string comment;
+    /// The folder of Setup::folders it is in (#194); unset: the setup's top level.
+    std::optional<Uuid> folder;
 
     bool operator==(const Operation&) const = default;
 };
@@ -1008,6 +1010,22 @@ struct StationBlock {
     bool operator==(const StationBlock&) const = default;
 };
 
+/// A folder of a setup's operations in the project tree (#194). Folders only group the setup's
+/// operations: Setup::operations stays the order they are machined, generated, simulated and
+/// posted in, and the operations of a folder (with those of the folders in it) follow one
+/// another there (normalizeFolders, Folders.hpp).
+struct OperationFolder {
+    Uuid id = Uuid::generate();
+    std::string name;
+    std::optional<Uuid> parent; ///< The folder it is in; unset: the setup's top level.
+    /// While it holds no operation: the operation or folder of its parent it is shown in front
+    /// of; unset (or not there): at the end of its parent. A folder with operations is where
+    /// its first operation is.
+    std::optional<Uuid> before;
+
+    bool operator==(const OperationFolder&) const = default;
+};
+
 struct Setup {
     Uuid id = Uuid::generate();
     std::string name;
@@ -1047,6 +1065,8 @@ struct Setup {
     /// {id: value}}}. Options left out take the post's defaults, which the editors show.
     Json postOptions = Json::object();
     std::vector<Operation> operations;
+    /// Folders of its operations in the project tree (Operation::folder), in no particular order.
+    std::vector<OperationFolder> folders;
 
     bool operator==(const Setup&) const = default;
 };

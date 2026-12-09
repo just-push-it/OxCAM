@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <optional>
 
 namespace ocam::document::commands::detail {
 
@@ -69,6 +70,85 @@ OperationIn findOperationArg(const Project& p, const Json& value, std::string_vi
         refuse(command, path, fmt::format("no operation '{}' in the project", ref));
     }
     return found;
+}
+
+FolderIn findFolderArg(const Project& p, const Json& value, std::string_view command,
+                       std::string_view path, const Setup* in) {
+    const std::string ref = value.get<std::string>();
+    FolderIn found;
+    const auto uuid = Uuid::parse(ref);
+    for (const Setup& s : p.setups) {
+        if (in && s.id != in->id) {
+            continue;
+        }
+        for (const OperationFolder& f : s.folders) {
+            if (uuid && f.id == *uuid) {
+                return {&s, &f};
+            }
+        }
+    }
+    for (const Setup& s : p.setups) {
+        if (in && s.id != in->id) {
+            continue;
+        }
+        for (const OperationFolder& f : s.folders) {
+            if (f.name == ref) {
+                if (found.folder) {
+                    refuse(command, path,
+                           fmt::format("several folders are named '{}': use the folder's id", ref));
+                }
+                found = {&s, &f};
+            }
+        }
+    }
+    if (!found.folder) {
+        refuse(command, path,
+               in ? fmt::format("no folder '{}' in setup '{}'", ref, in->name)
+                  : fmt::format("no folder '{}' in the project", ref));
+    }
+    return found;
+}
+
+ItemIn findItemArg(const Setup& setup, const Json& value, std::string_view command,
+                   std::string_view path) {
+    const std::string ref = value.get<std::string>();
+    if (const auto uuid = Uuid::parse(ref)) {
+        for (const Operation& op : setup.operations) {
+            if (op.id == *uuid) {
+                return {op.id, false, op.name};
+            }
+        }
+        for (const OperationFolder& f : setup.folders) {
+            if (f.id == *uuid) {
+                return {f.id, true, f.name};
+            }
+        }
+    }
+    std::optional<ItemIn> found;
+    const auto take = [&](ItemIn item) {
+        if (found) {
+            refuse(command, path,
+                   fmt::format("several operations or folders of setup '{}' are named '{}': use "
+                               "the id",
+                               setup.name, ref));
+        }
+        found = std::move(item);
+    };
+    for (const Operation& op : setup.operations) {
+        if (op.name == ref) {
+            take({op.id, false, op.name});
+        }
+    }
+    for (const OperationFolder& f : setup.folders) {
+        if (f.name == ref) {
+            take({f.id, true, f.name});
+        }
+    }
+    if (!found) {
+        refuse(command, path,
+               fmt::format("'{}' is not an operation or folder of setup '{}'", ref, setup.name));
+    }
+    return *found;
 }
 
 const ModelEntry& findModelArg(const Project& p, const Json& value, std::string_view command,

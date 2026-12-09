@@ -6,6 +6,7 @@
 
 #include "Edits.hpp"
 #include "ocam/document/Commands.hpp"
+#include "ocam/document/Folders.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Wcs.hpp"
@@ -383,6 +384,10 @@ void applyChange(Document& doc, const std::string& label,
             }
             // And the linked workholdings (DL-0101), from the sources' origins as now kept.
             keepLinkedWorkholdings(expected, &before);
+            // Each folder's operations follow one another (#194).
+            for (Setup& s : expected.setups) {
+                normalizeFolders(s);
+            }
             if (!(doc.project() == expected)) {
                 throw NotTheChange{};
             }

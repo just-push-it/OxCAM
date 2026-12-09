@@ -11,6 +11,7 @@ ocam_add_library(document
         src/Document.cpp
         src/DovetailBlank.cpp
         src/FixtureHits.cpp
+        src/Folders.cpp
         src/Generate.cpp
         src/GeometryIds.cpp
         src/HoleSelection.cpp

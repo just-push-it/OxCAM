@@ -77,6 +77,8 @@ struct PostArgs {
     /// Post only these operations of the setup (ids or names), in program order (#140); the
     /// ones turned off are not posted. Empty: every enabled operation.
     std::vector<std::string> operations;
+    /// And the operations of these folders of the setup (ids or names, #194).
+    std::vector<std::string> folders;
     std::string output;
     std::string ir;
     bool verify = false;

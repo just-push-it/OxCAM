@@ -5,6 +5,7 @@
 
 #include "Resolve.hpp"
 #include "ocam/document/Commands.hpp"
+#include "ocam/document/Folders.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
@@ -21,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <optional>
 #include <type_traits>
@@ -888,9 +890,38 @@ Json setupGet(const Document& doc, const Json& args) {
     }
     Json ops = Json::array();
     for (const Operation& op : s.operations) {
-        ops.push_back(operationSummary(p, op));
+        Json summary = operationSummary(p, op);
+        if (op.folder) {
+            if (const OperationFolder* f = findFolder(s, *op.folder)) {
+                summary["folder"] = f->name;
+            }
+        }
+        ops.push_back(std::move(summary));
     }
     j["operations"] = ops;
+    if (!s.folders.empty()) {
+        // The tree the project tree shows (#194): folders with what is in them, in order.
+        std::function<Json(const std::vector<SetupItem>&)> tree =
+            [&](const std::vector<SetupItem>& items) {
+                Json out = Json::array();
+                for (const SetupItem& item : items) {
+                    if (item.isFolder) {
+                        const OperationFolder* f = findFolder(s, item.id);
+                        out.push_back(Json{{"folder", f ? f->name : std::string()},
+                                           {"id", item.id.toString()},
+                                           {"items", tree(item.items)}});
+                    } else {
+                        for (const Operation& op : s.operations) {
+                            if (op.id == item.id) {
+                                out.push_back(Json{{"operation", op.name}});
+                            }
+                        }
+                    }
+                }
+                return out;
+            };
+        j["tree"] = tree(setupTree(s));
+    }
     return j;
 }
 

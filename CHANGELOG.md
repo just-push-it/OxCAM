@@ -80,6 +80,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- A setup's operations can be grouped in **folders** (nestable), saved with the project; they
+  only group the operations, whose order stays the machining order. For agents, the CLI and
+  Python: `folder.add` (also to group operations), `folder.rename`, `folder.remove` (keeping or
+  deleting what is in it), `folder.move`, `folder.duplicate`; `operation.move` and
+  `operation.paste` take a folder; `setup.get` shows the tree; posting takes `--folder` (MCP
+  `folders`). Projects without folders are written as before (#194)
 - The **Holes** group holds the operations that cut along the tool's axis: Drilling, Tapping
   and Back boring. Boring with an end mill on a helix is now **Bore** in the **2D** group, and
   **Thread milling** is there too. Their operations and projects are unchanged (#185)

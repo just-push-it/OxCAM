@@ -31,6 +31,24 @@ struct OperationIn {
 OperationIn findOperationArg(const Project& p, const Json& value, std::string_view command,
                              std::string_view path);
 
+struct FolderIn {
+    const Setup* setup = nullptr;
+    const OperationFolder* folder = nullptr;
+};
+/// A folder by id or unique name; with `in`, only one of that setup.
+FolderIn findFolderArg(const Project& p, const Json& value, std::string_view command,
+                       std::string_view path, const Setup* in = nullptr);
+
+/// An operation or a folder of `setup` by id or unique name (in the setup): its id, and whether
+/// it is a folder.
+struct ItemIn {
+    Uuid id;
+    bool isFolder = false;
+    std::string name;
+};
+ItemIn findItemArg(const Setup& setup, const Json& value, std::string_view command,
+                   std::string_view path);
+
 const ModelEntry& findModelArg(const Project& p, const Json& value, std::string_view command,
                                std::string_view path);
 

@@ -427,36 +427,52 @@ void addEdits(std::vector<Entry>& r) {
                  geometryArgs()),
             e::operationGeometry);
     addEdit(r, "operation.move", "Move operation",
-            "Moves an operation in front of position index (from 0, counted before the move; "
-            "past the end appends) or in front of another operation (before), in its setup or "
-            "another. Moved to another setup, what it picked on the models stays where it is on "
-            "the part and its heights are measured in that setup; a tool orientation of its own "
-            "is turned to keep its direction on the part. When its tool axis would change on the "
-            "part, or it refers to a model that setup does not hold, it is turned off and the "
-            "result's notes say why. Several moves in a batch are one undo step.",
+            "Moves an operation in front of another operation or folder (before), into a folder "
+            "(at its end), or to position index of the setup's operations (from 0, counted before "
+            "the move; past the end appends), in its setup or another. In front of an item it "
+            "goes into that item's folder; at an index it stays in its folder unless folder is "
+            "given (a folder's operations follow one another, so the index is kept within it); "
+            "moved to another setup without a folder it goes to the top level. Moved to another "
+            "setup, what it picked on the models stays where it is on the part and its heights "
+            "are measured in that setup; a tool orientation of its own is turned to keep its "
+            "direction on the part. When its tool axis would change on the part, or it refers to "
+            "a model that setup does not hold, it is turned off and the result's notes say why. "
+            "Several moves in a batch are one undo step.",
             {arg("operation", ArgType::String, true, "The operation's id or unique name."),
-             arg("index", ArgType::Integer, false, "Its new place (or before)."),
+             arg("index", ArgType::Integer, false, "Its new place (or before, or folder)."),
              arg("before", ArgType::String, false,
-                 "An operation of the setup it goes to (id or unique name): it goes in front of "
-                 "that one."),
+                 "An operation or folder of the setup it goes to (id or unique name in it): it "
+                 "goes in front of that one, in its folder."),
+             arg("folder", ArgType::String, false,
+                 "The folder of the setup it goes into (id or unique name in it; \"\" for the "
+                 "top level): at its end, or at index."),
              arg("setup", ArgType::String, false, "Another setup to move it to.")},
             e::operationMove);
     addEdit(r, "operation.paste", "Paste operations",
             "Pastes copies of operations (the project file's operation objects, as the GUI's Copy "
-            "puts them on the clipboard) into a setup, with new ids, named as Duplicate names a "
-            "copy: in front of index or of another operation (before), else at the end. Into "
-            "another setup than the one they were copied from, the rules of operation.move "
-            "apply (notes say which are turned off and why).",
+            "puts them on the clipboard), and of folders, into a setup, with new ids, operations "
+            "named as Duplicate names a copy: in front of another operation or folder (before), "
+            "at index, else at the end of folder or of the setup. Those in a pasted folder stay "
+            "in it. Into another setup than the one they were copied from, the rules of "
+            "operation.move apply (notes say which are turned off and why).",
             {arg("setup", ArgType::String, true, "The setup's id or unique name."),
              arg("operations", ArgType::ObjectList, true,
-                 "The operations, as the project file has them."),
+                 "The operations, as the project file has them (their folder refers to one of "
+                 "folders, else they go where the paste goes)."),
+             arg("folders", ArgType::ObjectList, false,
+                 "Folders, as the setup's folders in the project file: {id, name, parent, "
+                 "before}."),
              arg("from_setup", ArgType::String, true, "The id of the setup they were copied from."),
              arg("post_options", ArgType::Object, false,
                  "Their post option values, {operation id: {option: value}} (Setup's "
                  "post_options \"operations\"); kept when the setup posts with the same post."),
              arg("index", ArgType::Integer, false, "Where they go (from 0)."),
              arg("before", ArgType::String, false,
-                 "An operation of the setup (id or unique name): they go in front of it.")},
+                 "An operation or folder of the setup (id or unique name in it): they go in front "
+                 "of it, in its folder."),
+             arg("folder", ArgType::String, false,
+                 "The folder of the setup they go into (id or unique name in it; \"\" for the "
+                 "top level).")},
             e::operationPaste);
     addEdit(r, "operation.duplicate", "Duplicate operation", "Copies an operation after it.",
             {arg("operation", ArgType::String, true, "The operation's id or unique name."),
@@ -465,6 +481,59 @@ void addEdits(std::vector<Entry>& r) {
     addEdit(r, "operation.remove", "Delete operation", "Deletes an operation.",
             {arg("operation", ArgType::String, true, "The operation's id or unique name.")},
             e::operationRemove);
+
+    // Folders of a setup's operations in the project tree (#194). They only group the
+    // operations: the setup's order of operations is still the machining order.
+    addEdit(r, "folder.add", "New folder",
+            "Adds a folder of operations to a setup (named \"Folder\", \"Folder 2\", ... unless "
+            "name is given). Given operations or folders of the setup, it groups them: they go "
+            "into it in their order, and it goes where the first of them was. Otherwise it is "
+            "empty, in front of before or at the end of parent (or of the setup). Folders only "
+            "group operations: the order they are machined in is the order the tree shows.",
+            {arg("setup", ArgType::String, true, "The setup's id or unique name."),
+             arg("name", ArgType::String, false, "Its name."),
+             arg("parent", ArgType::String, false,
+                 "The folder it goes into (id or unique name in the setup; \"\" for the top "
+                 "level). Default: where the first grouped item is, else the top level."),
+             arg("before", ArgType::String, false,
+                 "An empty folder: the operation or folder of its parent it goes in front of."),
+             arg("operations", ArgType::StringList, false,
+                 "Operations of the setup to put in it (ids or unique names)."),
+             arg("folders", ArgType::StringList, false,
+                 "Folders of the setup to put in it (ids or unique names).")},
+            e::folderAdd);
+    addEdit(r, "folder.rename", "Rename folder", "Renames a folder of operations.",
+            {arg("folder", ArgType::String, true, "The folder's id or unique name."),
+             arg("name", ArgType::String, true, "Its new name.")},
+            e::folderRename);
+    addEdit(r, "folder.remove", "Delete folder",
+            "Deletes a folder of operations: with operations \"delete\" what is in it (its "
+            "operations and folders) goes too; with \"keep\" what is in it moves up to where the "
+            "folder was, in its order.",
+            {arg("folder", ArgType::String, true, "The folder's id or unique name."),
+             arg("operations", ArgType::String, true, "What becomes of what is in it.",
+                 {"keep", "delete"})},
+            e::folderRemove);
+    addEdit(r, "folder.move", "Move folder",
+            "Moves a folder with what is in it: in front of an operation or folder (before, in its "
+            "folder), into another folder (parent, at its end), or to position index of the "
+            "setup's operations, in its setup or another (setup). Its operations follow "
+            "operation.move's rules.",
+            {arg("folder", ArgType::String, true, "The folder's id or unique name."),
+             arg("index", ArgType::Integer, false, "Its new place (or before, or parent)."),
+             arg("before", ArgType::String, false,
+                 "An operation or folder of the setup it goes to (id or unique name in it)."),
+             arg("parent", ArgType::String, false,
+                 "The folder it goes into (id or unique name in the setup; \"\" for the top "
+                 "level)."),
+             arg("setup", ArgType::String, false, "Another setup to move it to.")},
+            e::folderMove);
+    addEdit(r, "folder.duplicate", "Duplicate folder",
+            "Copies a folder with its operations and folders after it; the operations are named "
+            "as Duplicate names a copy.",
+            {arg("folder", ArgType::String, true, "The folder's id or unique name."),
+             arg("name", ArgType::String, false, "The copy's name (default: \"<name> (copy)\").")},
+            e::folderDuplicate);
 }
 
 void addActions(std::vector<Entry>& r) {

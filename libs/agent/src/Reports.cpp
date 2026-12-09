@@ -5,6 +5,7 @@
 
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/FixtureHits.hpp>
+#include <ocam/document/Folders.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/MachineImport.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -470,6 +471,33 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
         }
         if (std::ranges::find(only, found->id) == only.end()) {
             only.push_back(found->id);
+        }
+    }
+    // And those of folders of the setup (#194).
+    for (const std::string& ref : args.folders) {
+        const auto id = Uuid::parse(ref);
+        const document::OperationFolder* found = nullptr;
+        int named = 0;
+        for (const auto& f : setup->folders) {
+            if (id ? f.id == *id : f.name == ref) {
+                found = &f;
+                ++named;
+            }
+        }
+        if (!found) {
+            return refused(fmt::format("no folder named '{}' in setup '{}'", ref, setup->name));
+        }
+        if (named > 1) {
+            return refused(fmt::format("more than one folder is named '{}': use its id", ref));
+        }
+        const std::vector<Uuid> inFolder = document::folderOperations(*setup, found->id);
+        if (inFolder.empty()) {
+            return refused(fmt::format("folder '{}' has no operations", ref));
+        }
+        for (const Uuid& op : inFolder) {
+            if (std::ranges::find(only, op) == only.end()) {
+                only.push_back(op);
+            }
         }
     }
     r.json =
