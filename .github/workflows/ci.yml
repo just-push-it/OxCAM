@@ -291,6 +291,17 @@ jobs:
             build/**/vcpkg-manifest-install.log
           if-no-files-found: ignore
 
+      # What a failing test printed, and the screenshots the GUI tests save.
+      - name: Upload test logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs-${{ matrix.preset }}
+          path: |
+            build/${{ matrix.preset }}/Testing/Temporary/LastTest*.log
+            build/${{ matrix.preset }}/*.png
+          if-no-files-found: ignore
+
   lint:
     name: lint (format, REUSE, DCO)
     runs-on: ubuntu-24.04
