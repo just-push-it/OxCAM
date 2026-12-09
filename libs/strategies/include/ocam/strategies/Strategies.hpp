@@ -75,6 +75,7 @@ inline constexpr double kContourLeadShare = 0.5;  ///< Contour lead arc radius, 
 inline constexpr double kChamferLeadShare = 0.25; ///< Chamfer lead arc radius, of D.
 inline constexpr double kThreadLeadShare = 0.5;   ///< External thread milling lead arc, of D.
 inline constexpr double kPeckShare = 1.0;         ///< Peck depth, of D.
+inline constexpr double kMinPeckShare = 0.25;     ///< Minimum peck depth (with a reduction), of D.
 inline constexpr double kPlungePitchShare = 0.5;  ///< Plunge spacing along a row, of D.
 inline constexpr double kVerticalLeadShare = 0.5; ///< Vertical lead arc radius, of D (DL-0094).
 
@@ -224,8 +225,13 @@ enum class DepthMode { Tip, FullDiameter };
 struct DrillParams {
     std::optional<toolpath::CycleType> cycle; ///< nullopt = choose from tool type and depth.
     std::optional<double> peckDepth;          ///< [mm]; unset: kPeckShare D.
-    double dwell = 0.0;                       ///< [s]
-    double retractClearance = 2.0;            ///< R plane above each hole top [mm].
+    double peckReduction = 0.0;               ///< [mm] each peck shallower than the last
+    std::optional<double> minPeck;            ///< [mm] with a reduction; unset: kMinPeckShare D.
+    double cumulativeDepth = 0.0;             ///< [mm] chip break: full retract after (0 never)
+    /// [mm] chip break: back off after each peck (drillParams reads the operation's).
+    double chipBreakRetract = toolpath::kControlChipBreakRetract;
+    double dwell = 0.0;            ///< [s]
+    double retractClearance = 2.0; ///< R plane above each hole top [mm].
     /// An absolute R plane (the operation's feed height) instead; never below a hole's top.
     std::optional<double> rPlaneZ;
     DepthMode depthMode = DepthMode::FullDiameter;

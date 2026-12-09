@@ -8,6 +8,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- Drilling's peck cycles have more options (DL-0115): **Peck depth reduction** and **Minimum
+  peck depth** (Peck and Chip break), **Cumulative peck depth** (a chip break goes back to the R
+  plane once its pecks add up to it) and **Chip break retract** (the 0.5 mm it always used, now
+  shown). **Dwell** shows for the cycles that dwell: Automatic, Drill with dwell, Peck and Chip
+  break, which now dwell at the bottom in the simulation too. A post writes these in its cycle
+  only where it declares it can (the Haas-style post: G83/G73 with I, J, K and P, G73 with Q and
+  K); elsewhere the cycle is posted as moves, so the program does what the operation shows. The
+  defaults keep every existing cycle as it was. A Fanuc-style program for a peck or chip break
+  with a dwell is now moves that dwell, where it was the cycle without its dwell (#185)
 - Rotary pocketing, rotary contours and 5-axis finishing on a rotary axis have **Front** and
   **Back** limits along the axis, on the operation's Heights tab: the part's or the stock's end,
   the workholding's face, WCS zero or a picked face or edge, plus an offset into the range, and
@@ -69,6 +78,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 - The **Holes** group holds the operations that cut along the tool's axis: Drilling, Tapping
   and Back boring. Boring with an end mill on a helix is now **Bore** in the **2D** group, and
   **Thread milling** is there too. Their operations and projects are unchanged (#185)
+- Hole cycles are named by what they do, not by a G-code that depends on the control and the
+  post: Drill (rapid out), Drill with dwell (rapid out), Chip break (partial retract), Peck (full
+  retract), Tap, Bore / ream (feed out); Tapping's Rigid tap and Peck tap. Projects keep their
+  cycles (#185)
 - Back boring's two methods are two operations (#185): **Back boring** in the Holes group is the
   back-boring bar's cycle (oriented spindle, the bar shifted to pass the hole), and **Back bore
   (interpolated)** in the 2D group circles the far edge with a slot cutter, lollipop or bar that

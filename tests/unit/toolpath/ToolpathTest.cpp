@@ -168,6 +168,134 @@ TEST_CASE("canned cycles expand into explicit moves", "[toolpath]") {
     CHECK_THAT(s.feedTime, WithinRel(12.0 / 2.0 + 1.5, 1e-9));
 }
 
+namespace {
+
+/// The cycle's moves at one hole: kind and Z of each, after the approach to the R plane.
+std::vector<std::pair<MoveKind, double>> holeMoves(const DrillCycle& c) {
+    Toolpath tp;
+    tp.start = Vec3(0, 0, c.retractZ);
+    PathBuilder b(tp);
+    b.cycle({0, 0}, c);
+    std::vector<std::pair<MoveKind, double>> out;
+    for (const Move& m : expandCycles(tp).moves) {
+        out.emplace_back(m.kind, m.end.z());
+    }
+    return out;
+}
+
+DrillCycle peckCycle(CycleType type) {
+    DrillCycle c;
+    c.type = type;
+    c.topZ = 0;
+    c.bottomZ = -10;
+    c.retractZ = 2;
+    c.peck = 4;
+    c.feedRate = 2.0;
+    return c;
+}
+
+} // namespace
+
+TEST_CASE("peck reduction, cumulative depth, chip break retract and dwell", "[toolpath][cycles]") {
+    using K = MoveKind;
+    SECTION("pecks get shallower down to the minimum") {
+        DrillCycle c = peckCycle(CycleType::Peck);
+        c.peckReduction = 1.5;
+        c.minPeck = 1.5;
+        // From R = 2: pecks of 4, 2.5, 1.5, 1.5, 1.5, 1 (to the bottom).
+        const std::vector<std::pair<K, double>> want{
+            {K::Linear, -2},  {K::Rapid, 2},     {K::Rapid, -1.5}, {K::Linear, -4.5},
+            {K::Rapid, 2},    {K::Rapid, -4},    {K::Linear, -6},  {K::Rapid, 2},
+            {K::Rapid, -5.5}, {K::Linear, -7.5}, {K::Rapid, 2},    {K::Rapid, -7},
+            {K::Linear, -9},  {K::Rapid, 2},     {K::Rapid, -8.5}, {K::Linear, -10},
+            {K::Rapid, 2}};
+        const auto got = holeMoves(c);
+        REQUIRE(got.size() == want.size());
+        for (std::size_t k = 0; k < want.size(); ++k) {
+            CHECK(got[k].first == want[k].first);
+            CHECK_THAT(got[k].second, WithinAbs(want[k].second, 1e-9));
+        }
+    }
+    SECTION("chip break: its retract, and back to R once the pecks add up") {
+        DrillCycle c = peckCycle(CycleType::ChipBreak);
+        c.peck = 3;
+        c.chipBreakRetract = 1.0;
+        c.cumulativeDepth = 6;
+        // Pecks to -1, -4 (6 mm: back to R), -7, -10.
+        const std::vector<std::pair<K, double>> want{
+            {K::Linear, -1}, {K::Rapid, 0},  {K::Linear, -4},  {K::Rapid, 2}, {K::Rapid, -3.5},
+            {K::Linear, -7}, {K::Rapid, -6}, {K::Linear, -10}, {K::Rapid, 2}};
+        const auto got = holeMoves(c);
+        REQUIRE(got.size() == want.size());
+        for (std::size_t k = 0; k < want.size(); ++k) {
+            CHECK(got[k].first == want[k].first);
+            CHECK_THAT(got[k].second, WithinAbs(want[k].second, 1e-9));
+        }
+    }
+    SECTION("a peck cycle dwells at the bottom") {
+        DrillCycle c = peckCycle(CycleType::Peck);
+        c.dwell = 0.8;
+        const auto got = holeMoves(c);
+        REQUIRE(got.size() >= 2);
+        CHECK(got[got.size() - 2].first == K::Dwell);
+        CHECK_THAT(got[got.size() - 2].second, WithinAbs(-10, 1e-9));
+    }
+    SECTION("the features a cycle asks of a post") {
+        DrillCycle c = peckCycle(CycleType::ChipBreak);
+        CHECK(featuresOf(c).empty());
+        c.peckReduction = 1;
+        c.minPeck = 1;
+        c.cumulativeDepth = 5;
+        c.dwell = 1;
+        c.chipBreakRetract = 0.2;
+        CHECK(featuresOf(c) ==
+              std::vector<CycleFeature>{CycleFeature::PeckReduction, CycleFeature::CumulativePeck,
+                                        CycleFeature::CumulativeReducingPeck,
+                                        CycleFeature::PeckDwell, CycleFeature::ChipBreakRetract});
+        c.type = CycleType::Peck; // cumulative depth and retract are the chip break's
+        CHECK(featuresOf(c) ==
+              std::vector<CycleFeature>{CycleFeature::PeckReduction, CycleFeature::PeckDwell});
+        c.type = CycleType::Drill;
+        CHECK(featuresOf(c).empty());
+        for (const CycleFeature f : {CycleFeature::PeckReduction, CycleFeature::CumulativePeck,
+                                     CycleFeature::CumulativeReducingPeck, CycleFeature::PeckDwell,
+                                     CycleFeature::ChipBreakRetract}) {
+            CHECK(parseCycleFeature(toString(f)) == f);
+        }
+    }
+    SECTION("expanded only where the post does not take it") {
+        Toolpath tp;
+        tp.start = Vec3(0, 0, 20);
+        PathBuilder b(tp);
+        DrillCycle plain = peckCycle(CycleType::Peck);
+        DrillCycle reducing = plain;
+        reducing.peckReduction = 1;
+        reducing.minPeck = 2;
+        b.cycle({0, 0}, plain);
+        b.cycle({10, 0}, reducing);
+        const Toolpath out =
+            expandOtherCycles(tp, [](const DrillCycle& c) { return featuresOf(c).empty(); });
+        REQUIRE(out.cycles.size() == 1);
+        CHECK(out.cycles[0] == plain);
+        CHECK(std::ranges::count_if(out.moves,
+                                    [](const Move& m) { return m.kind == MoveKind::Cycle; }) == 1);
+    }
+    SECTION("the new values survive the toolpath's JSON, and are left out when unused") {
+        Toolpath tp;
+        PathBuilder b(tp);
+        DrillCycle c = peckCycle(CycleType::ChipBreak);
+        b.cycle({0, 0}, c);
+        CHECK_FALSE(toJson(tp).at("cycles").at(0).contains("peck_reduction"));
+        CHECK_FALSE(toJson(tp).at("cycles").at(0).contains("cumulative_depth"));
+        tp.cycles[0].peckReduction = 0.5;
+        tp.cycles[0].minPeck = 1.25;
+        tp.cycles[0].cumulativeDepth = 7;
+        tp.cycles[0].chipBreakRetract = 0.3;
+        const Toolpath back = toolpathFromJson(parseJson(dumpJson(toJson(tp)), "tp"));
+        CHECK(back.cycles == tp.cycles);
+    }
+}
+
 TEST_CASE("toolpath JSON round-trip and comparison", "[toolpath]") {
     Toolpath tp;
     tp.strategy = "test";

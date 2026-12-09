@@ -1177,6 +1177,71 @@ TEST_CASE("drilling: ordering, cycles and depths", "[strategies][drill]") {
     CHECK(drill({}, DrillParams{}, h.context()).warnings.size() == 1);
 }
 
+TEST_CASE("drilling: each cycle's options, read only where they apply", "[strategies][drill]") {
+    const StrategyInfo& info = *findStrategy("drill");
+    const auto applies = [&](const char* key, const Json& values) {
+        const ParamDef* def = info.find(key);
+        REQUIRE(def != nullptr);
+        return info.applies(*def, values);
+    };
+    CHECK(applies("peck_reduction", Json{{"cycle", "peck"}}));
+    CHECK_FALSE(applies("peck_reduction", Json{{"cycle", "drill"}}));
+    CHECK_FALSE(applies("min_peck", Json{{"cycle", "peck"}}));
+    CHECK(applies("min_peck", Json{{"cycle", "peck"}, {"peck_reduction", 1.0}}));
+    CHECK_FALSE(applies("min_peck", Json{{"cycle", "drill"}, {"peck_reduction", 1.0}}));
+    CHECK(applies("cumulative_depth", Json{{"cycle", "chip_break"}}));
+    CHECK_FALSE(applies("cumulative_depth", Json{{"cycle", "peck"}}));
+    CHECK(applies("chip_break_retract", Json{{"cycle", "chip_break"}}));
+    CHECK_FALSE(applies("chip_break_retract", Json{{"cycle", "peck"}}));
+    for (const char* cycle : {"auto", "dwell", "peck", "chip_break"}) {
+        CHECK(applies("dwell", Json{{"cycle", cycle}}));
+    }
+    for (const char* cycle : {"drill", "tap", "bore"}) {
+        CHECK_FALSE(applies("dwell", Json{{"cycle", cycle}}));
+    }
+
+    // The defaults keep the cycles as they were.
+    const DrillParams plain = drillParams(Json{{"cycle", "chip_break"}});
+    CHECK(plain.peckReduction == 0.0);
+    CHECK(plain.cumulativeDepth == 0.0);
+    CHECK(plain.chipBreakRetract == 0.5);
+    // Hidden values do not change the path.
+    const DrillParams hidden = drillParams(Json{
+        {"cycle", "drill"}, {"dwell", 2.0}, {"peck_reduction", 1.0}, {"cumulative_depth", 4.0}});
+    CHECK(hidden.dwell == 0.0);
+    CHECK(hidden.peckReduction == 0.0);
+    CHECK(hidden.cumulativeDepth == 0.0);
+
+    Harness h(tooling::makeDrill(1, 8.0, degToRad(118.0), 60.0, 100.0));
+    const std::vector<HoleTarget> hole{{{0, 0}, 0.0, 30.0, false}};
+    const auto cycleOf = [&](const Json& values) {
+        return drill(hole, drillParams(values), h.context()).cycles.at(0);
+    };
+    const toolpath::DrillCycle chip = cycleOf(Json{{"cycle", "chip_break"},
+                                                   {"peck_depth", 5.0},
+                                                   {"peck_reduction", 1.0},
+                                                   {"cumulative_depth", 12.0},
+                                                   {"chip_break_retract", 0.8},
+                                                   {"dwell", 0.5}});
+    CHECK(chip.type == toolpath::CycleType::ChipBreak);
+    CHECK(chip.peck == 5.0);
+    CHECK(chip.peckReduction == 1.0);
+    CHECK(chip.minPeck == 2.0); // a quarter of the diameter while not set
+    CHECK(chip.cumulativeDepth == 12.0);
+    CHECK(chip.chipBreakRetract == 0.8);
+    CHECK(chip.dwell == 0.5);
+    // The minimum never above the first peck.
+    CHECK(cycleOf(Json{{"cycle", "peck"},
+                       {"peck_depth", 3.0},
+                       {"peck_reduction", 1.0},
+                       {"min_peck", 4.0}})
+              .minPeck == 3.0);
+    // A peck cycle has no chip break settings.
+    const toolpath::DrillCycle peck = cycleOf(Json{{"cycle", "peck"}, {"chip_break_retract", 2.0}});
+    CHECK(peck.cumulativeDepth == 0.0);
+    CHECK(peck.chipBreakRetract == toolpath::kControlChipBreakRetract);
+}
+
 TEST_CASE("parameters show only where they do something", "[strategies][params]") {
     const StrategyInfo* rough = findStrategy("zlevel_rough");
     REQUIRE(rough != nullptr);

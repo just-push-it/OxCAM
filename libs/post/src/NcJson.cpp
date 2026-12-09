@@ -399,6 +399,9 @@ void instructionFields(const NcInstr& i, FieldSink& sink) {
         sink.number("bottom", i.cycle.bottomZ);
         sink.number("retract", i.cycle.retractZ);
         sink.number("peck", i.cycle.peck);
+        sink.number("peck_reduction", i.cycle.peckReduction);
+        sink.number("min_peck", i.cycle.minPeck);
+        sink.number("cumulative_depth", i.cycle.cumulativeDepth);
         sink.number("chip_break_retract", i.cycle.chipBreakRetract);
         sink.number("dwell", i.cycle.dwell);
         sink.number("feed", i.cycle.feedRate * 60.0);
@@ -708,6 +711,9 @@ NcProgram ncProgramFromJson(const Json& doc) {
                 i.cycle.bottomZ = c.at("bottom").get<double>();
                 i.cycle.retractZ = c.at("retract").get<double>();
                 i.cycle.peck = c.value("peck", 0.0);
+                i.cycle.peckReduction = c.value("peck_reduction", 0.0);
+                i.cycle.minPeck = c.value("min_peck", 0.0);
+                i.cycle.cumulativeDepth = c.value("cumulative_depth", 0.0);
                 i.cycle.chipBreakRetract = c.value("chip_break_retract", i.cycle.chipBreakRetract);
                 i.cycle.dwell = c.value("dwell", 0.0);
                 i.cycle.feedRate = c.at("feed").get<double>() / 60.0;

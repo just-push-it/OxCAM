@@ -218,9 +218,10 @@ std::optional<NcOp> parseNcOp(std::string_view text) noexcept;
 /// Version 2 added operation_begin / operation_end, feed_class, and the program's project,
 /// setup, time, tools, operations and machine. Version 5 added spindle_orient and the back_bore
 /// cycle (shift_x, shift_y, orient); version 6 the `probe` instruction (DL-0090); version 7
-/// chuck, bar_feeder, sub_axis, spindle_sync and the spindle a speed is for (DL-0091, ADR-0007).
+/// chuck, bar_feeder, sub_axis, spindle_sync and the spindle a speed is for (DL-0091, ADR-0007);
+/// version 8 a cycle's peck_reduction, min_peck and cumulative_depth (DL-0115).
 /// Version 1 documents are still read.
-inline constexpr int kNcProgramJsonVersion = 7;
+inline constexpr int kNcProgramJsonVersion = 8;
 Json toJson(const NcProgram& program);
 /// Throws Error(Parse) for malformed documents.
 NcProgram ncProgramFromJson(const Json& doc);
@@ -258,6 +259,9 @@ struct LowerOptions {
     bool tcp = true;
     /// With cannedCycles: the cycle types the post takes; others are expanded. Empty: all.
     std::vector<toolpath::CycleType> cycleTypes;
+    /// With cannedCycles: the features the post writes in its cycles (toolpath::featuresOf); a
+    /// cycle using another is expanded. Unset: all.
+    std::optional<std::vector<toolpath::CycleFeature>> cycleFeatures;
     /// Arc planes the post takes; arcs in other planes become lines within `tolerance`.
     std::vector<toolpath::ArcPlane> arcPlanes{toolpath::ArcPlane::XY, toolpath::ArcPlane::ZX,
                                               toolpath::ArcPlane::YZ};
