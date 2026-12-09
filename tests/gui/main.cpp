@@ -875,8 +875,20 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
             .arg(tab ? tab->objectName() : QStringLiteral("none"))
             .arg(geometry().size());
     };
+    // A button of the bar once the page shown has it: a page is rebuilt on the next turns of
+    // the event loop after a change, later than a fixed wait on a loaded machine (CI).
+    const auto barButton = [&](const QString& name) -> QToolButton* {
+        QElapsedTimer clock;
+        clock.start();
+        QToolButton* b = nullptr;
+        while (!(b = shown(name, static_cast<QToolButton*>(nullptr))) && clock.elapsed() < 5000) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+        return b;
+    };
     // One edge, finished by a double-click: an open contour of its own.
-    if (!(open = shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr)))) {
+    if (!(open = barButton(QStringLiteral("geometryPickOpen")))) {
         return problems << barGone(QStringLiteral("geometryPickOpen"));
     }
     open->click();
@@ -889,8 +901,7 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         problems << QStringLiteral("a double-click did not add the edge as a contour of its own");
     }
     // Contour mode: a Shift-click takes one edge, as an open contour of its own.
-    QToolButton* contour =
-        shown(QStringLiteral("geometryPickContour"), static_cast<QToolButton*>(nullptr));
+    QToolButton* contour = barButton(QStringLiteral("geometryPickContour"));
     if (!contour) {
         return problems << barGone(QStringLiteral("geometryPickContour"));
     }
