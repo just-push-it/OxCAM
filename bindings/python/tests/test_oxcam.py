@@ -116,9 +116,9 @@ def main(fixtures, data):
 
     # What a post receives.
     program = doc.nc_program()
-    check(program["format"] == "oxcam-ncprogram" and program["version"] == 8
+    check(program["format"] == "oxcam-ncprogram" and program["version"] == 9
           and program["instructions"] and program["operations"] and program["tools"],
-          "NC program dict, version 8")
+          "NC program dict, version 9")
 
     # A JavaScript post file with an option.
     with tempfile.TemporaryDirectory() as tmp:
