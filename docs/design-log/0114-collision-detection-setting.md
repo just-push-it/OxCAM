@@ -78,8 +78,10 @@ shank. A neck narrower than the cutter is not checked either.
 **3-axis:** `avoidObstacles` runs twice: on the fixtures and workholding as before (the whole
 tool at the setup's fixture clearance), then on the part (above the cutter, at the holder
 clearance). Feed moves where the shank or holder would come too close are left out; the tool
-lifts to the retract height (or what the part needs) and comes down at the plunge feed where the
-cut can go on, as fixture avoidance does. Holes whose bottom is deeper than the holder lets the
+lifts to the retract height (or what the part needs) and enters again where the cut can go on, as
+fixture avoidance does: from the feed height by the operation's entry, or not at all (DL-0034,
+amended for #174). 3D roughing, pockets and flat area finishing plan their levels around the part's
+reach of the shank and holder instead, and leave nothing to trim. Holes whose bottom is deeper than the holder lets the
 tool go are skipped. The document layer says it in one short warning
 (`AvoidanceParams::warnings` off), whether moves were left out or holes skipped:
 
@@ -172,7 +174,7 @@ posting refuses).
 - **The stock** is not checked against the shank and holder: the simulation checks it.
 - **Conservative solids** (DL-0034): under Avoid / trim each solid reaches up without end, so an
   overhang of the part is treated as solid above.
-- **Plunges** back into the cut after a lift are straight down at the plunge feed, into whatever
-  stock the strategy had not reached yet; as for the fixtures.
+- **Re-entries** after a lift come down from the operation's feed height by its entry (DL-0034's
+  amendment, #174), not from just above the material left there.
 - **Lathes:** turning, and holes on a lathe's axis, keep clear of the chuck their own way; the
   part is not checked against a turning tool.

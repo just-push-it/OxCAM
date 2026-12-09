@@ -182,8 +182,11 @@ std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, con
 // operation's Collision detection can fail or skip the checks; 44: pockets and flat area
 // finishing enter uncut material only by the chosen entry: an area a ramp or helix does not fit
 // is left (was a plunge), a helix no longer falls back to a ramp, and an area with an island
-// takes the helix too (#169)
-inline constexpr int kToolpathRevision = 44;
+// takes the helix too (#169); 45: under Avoid / trim, 3D roughing, pockets and flat area
+// finishing plan each level around the fixtures and the part's reach of the shank and holder,
+// and a trimmed cut is entered again from the feed height by the operation's entry (was a plunge
+// from the retract height), or left out where the entry does not fit (#174)
+inline constexpr int kToolpathRevision = 45;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

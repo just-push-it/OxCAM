@@ -171,7 +171,7 @@ class PocketCutter {
 public:
     PocketCutter(toolpath::PathBuilder& b, const PocketParams& p, const Context& ctx,
                  const Regions& allowed, double retract)
-        : b_(b), p_(p), ctx_(ctx), allowed_(allowed), retract_(retract),
+        : b_(b), p_(p), ctx_(ctx), allowed_(&allowed), retract_(retract),
           r_(ctx.tool.mill.diameter / 2.0) {}
 
     /// Opt-in behaviour for flat area finishing; the defaults keep pocketing and roughing as
@@ -199,6 +199,11 @@ public:
     /// Tool centres the clean-up (`uncut` false) does not cross on its links at depth: the area
     /// an earlier cut() of the level left uncut.
     void setKeepOut(Regions keepOut) { keepOut_ = std::move(keepOut); }
+
+    /// The tool-centre area of the level to come (its passes, entries and links), when it is
+    /// not the whole pocket's (the places obstacles forbid at its height, DL-0034). It must
+    /// outlive the cuts.
+    void setAllowed(const Regions& allowed) { allowed_ = &allowed; }
 
     /// Cuts all loops of `tree` at height z. With `uncut` the innermost loops enter fresh
     /// material by the entry the parameters choose (helix, ramp or plunge) and by no other: a
@@ -235,7 +240,7 @@ public:
         };
         std::vector<int> left; // Nodes with a loop left uncut.
         const Regions cleanupLinkArea =
-            uncut || keepOut_.empty() ? allowed_ : geom2d::subtract(allowed_, keepOut_, {tol});
+            uncut || keepOut_.empty() ? *allowed_ : geom2d::subtract(*allowed_, keepOut_, {tol});
         for (const Step& step : cuttingOrder(tree, plungeForbidden)) {
             ctx_.cancel.throwIfCancelled();
             const int id = step.node;
@@ -691,7 +696,7 @@ private:
     toolpath::PathBuilder& b_;
     const PocketParams& p_;
     const Context& ctx_;
-    const Regions& allowed_;
+    const Regions* allowed_;
     double retract_;
     double r_;
     Options opt_;
@@ -738,6 +743,7 @@ toolpath::Toolpath pocket(const Regions& pocketArea, double topZ, double bottomZ
     const double noise = std::max(10.0 * tol, 0.01);
 
     bool cutAnything = false;
+    std::vector<char> keptOut(p.keepOut.size(), 0); // keep-outs that left material standing
     for (std::size_t li = 0; li < levels.size(); ++li) {
         const double z = levels[li];
         const double approachZ = (li == 0 ? topZ : levels[li - 1]) + ctx.heights.feedClearance;
@@ -750,12 +756,53 @@ toolpath::Toolpath pocket(const Regions& pocketArea, double topZ, double bottomZ
         // below (targeting the remaining material) sweep all of it.
         const LoopTree* levelTree = &tree;
         Regions levelTarget = reachable;
+        // Where obstacles forbid the tool at this height (DL-0034), the level is cleared around
+        // them: its own area, loops and what it can reach.
+        const Regions* levelAllowed = &allowed;
+        Regions keptAllowed;
+        LoopTree keptTree;
+        if (!p.keepOut.empty()) {
+            std::vector<Regions> each;
+            Regions all;
+            for (const KeepOut& k : p.keepOut) {
+                each.push_back(k.at ? k.at(z) : Regions{});
+                all = geom2d::unite(all, each.back(), clip);
+            }
+            if (!all.empty()) {
+                for (std::size_t k = 0; k < each.size(); ++k) {
+                    if (keptOut[k] || each[k].empty()) {
+                        continue;
+                    }
+                    Regions lost = geom2d::subtract(
+                        reachable,
+                        geom2d::offset(geom2d::subtract(allowed, each[k], clip), r, clip), clip);
+                    lost = geom2d::offset(geom2d::offset(lost, -noise, clip), noise, clip);
+                    std::erase_if(lost, [](const Region& piece) { return piece.area() < 1e-3; });
+                    keptOut[k] = lost.empty() ? 0 : 1;
+                }
+                keptAllowed = geom2d::subtract(allowed, all, clip);
+                keptAllowed =
+                    geom2d::offset(geom2d::offset(keptAllowed, -noise, clip), noise, clip);
+                std::erase_if(keptAllowed, [](const Region& piece) { return piece.area() < 1e-3; });
+                if (keptAllowed.empty()) {
+                    continue;
+                }
+                keptTree = buildLoopTree(keptAllowed, stepover, climb, tol, ctx.cancel);
+                if (keptTree.order.empty()) {
+                    continue;
+                }
+                levelAllowed = &keptAllowed;
+                levelTree = &keptTree;
+                levelTarget = geom2d::offset(keptAllowed, r, clip);
+            }
+        }
+        cutter.setAllowed(*levelAllowed);
         LoopTree restTree;
         Regions plungeForbidden;
         if (p.restMaterial) {
             const double zAbove =
                 li == 0 ? std::numeric_limits<double>::infinity() : levels[li - 1];
-            Regions remaining = geom2d::intersect(p.restMaterial(z, zAbove), reachable, clip);
+            Regions remaining = geom2d::intersect(p.restMaterial(z, zAbove), levelTarget, clip);
             const double opening = std::max(noise, p.restOpening);
             remaining = geom2d::offset(geom2d::offset(remaining, -opening, clip), opening, clip);
             std::erase_if(remaining, [](const Region& piece) { return piece.area() < 1e-3; });
@@ -766,7 +813,7 @@ toolpath::Toolpath pocket(const Regions& pocketArea, double topZ, double bottomZ
             // plunge into; plunges stay clear of all material above this level.
             const double rim = std::max(noise, 0.2 * r);
             const Regions centres =
-                geom2d::intersect(allowed, geom2d::offset(remaining, r + rim, clip), clip);
+                geom2d::intersect(*levelAllowed, geom2d::offset(remaining, r + rim, clip), clip);
             if (centres.empty()) {
                 continue;
             }
@@ -797,8 +844,8 @@ toolpath::Toolpath pocket(const Regions& pocketArea, double topZ, double bottomZ
             }
             // Not where the entry chosen could not go: the clean-up enters as over a cut floor.
             const Regions cleanupArea = geom2d::subtract(
-                geom2d::intersect(allowed, geom2d::offset(residual, r + noise, clip), clip), left,
-                clip);
+                geom2d::intersect(*levelAllowed, geom2d::offset(residual, r + noise, clip), clip),
+                left, clip);
             if (cleanupArea.empty()) {
                 break;
             }
@@ -812,6 +859,11 @@ toolpath::Toolpath pocket(const Regions& pocketArea, double topZ, double bottomZ
     }
     if (!cutAnything) {
         tp.warnings.push_back("no remaining material to cut");
+    }
+    for (std::size_t k = 0; k < keptOut.size(); ++k) {
+        if (keptOut[k] && !p.keepOut[k].warning.empty()) {
+            tp.warnings.push_back(p.keepOut[k].warning);
+        }
     }
     b.retractTo(ctx.heights.clearance);
     return tp;
@@ -976,6 +1028,8 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         Regions forbidden;
         Regions partZone; ///< Material under the part and its allowance at this level.
         Regions material;
+        /// Per keep-out (zp.keepOut): what it adds to the part zone, left standing for it.
+        std::vector<Regions> keptOut;
     };
     std::vector<std::size_t> coarseIndex; // positions of the step-down levels in `levels`
     for (std::size_t li = 0; li < levels.size(); ++li) {
@@ -1013,22 +1067,59 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         // The in-process stock still holds the part: only material outside the part and its
         // allowance (the forbidden area shrunk back by the tool radius) is rest. Without this
         // every wall would be traced again.
-        plan.partZone =
-            geom2d::offset(plan.forbidden, -r + (zp.material ? zp.materialSlack : 0.0), clip);
+        const double zoneInset = -r + (zp.material ? zp.materialSlack : 0.0);
+        plan.partZone = geom2d::offset(plan.forbidden, zoneInset, clip);
+        // Where the tool, its shank or its holder would come too near an obstacle at this
+        // level (DL-0034) tool centres are forbidden as over the part: the level is cleared
+        // around it, and the material only that reaches stays.
+        if (!zp.keepOut.empty()) {
+            Regions all;
+            std::vector<Regions> each;
+            for (const KeepOut& k : zp.keepOut) {
+                each.push_back(k.at ? k.at(plan.z) : Regions{});
+                all = geom2d::unite(all, each.back(), clip);
+            }
+            if (!all.empty()) {
+                for (const Regions& k : each) {
+                    plan.keptOut.push_back(
+                        k.empty() ? Regions{}
+                                  : geom2d::subtract(
+                                        geom2d::offset(geom2d::unite(plan.forbidden, k, clip),
+                                                       zoneInset, clip),
+                                        plan.partZone, clip));
+                }
+                plan.forbidden = geom2d::unite(plan.forbidden, all, clip);
+                plan.partZone = geom2d::offset(plan.forbidden, zoneInset, clip);
+            }
+        }
     }
     auto tidy = [&](Regions regions) {
         regions = geom2d::offset(geom2d::offset(regions, -noise, clip), noise, clip);
         std::erase_if(regions, [](const Region& piece) { return piece.area() < 1e-3; });
         return regions;
     };
+    // The keep-outs that left material standing, for their warnings.
+    std::vector<char> keptOut(zp.keepOut.size(), 0);
+    const auto noteKeptOut = [&](const Plan& plan, const Regions& material) {
+        for (std::size_t k = 0; k < plan.keptOut.size(); ++k) {
+            if (!keptOut[k] && !plan.keptOut[k].empty() &&
+                !tidy(geom2d::intersect(material, plan.keptOut[k], clip)).empty()) {
+                keptOut[k] = 1;
+            }
+        }
+    };
     std::vector<std::size_t> order = coarseIndex;
     if (zp.material) {
         for (const std::size_t li : coarseIndex) {
             Plan& plan = plans[li];
-            plan.material =
-                tidy(geom2d::subtract(zp.material(plan.z, plan.zAbove), plan.partZone, clip));
+            const Regions material = zp.material(plan.z, plan.zAbove);
+            noteKeptOut(plan, material);
+            plan.material = tidy(geom2d::subtract(material, plan.partZone, clip));
         }
     } else {
+        for (const std::size_t li : coarseIndex) {
+            noteKeptOut(plans[li], stockOutline);
+        }
         std::vector<Regions> reach(levels.size()); // material the tool can reach at the level
         for (std::size_t li = 0; li < levels.size(); ++li) {
             reach[li] = tidy(geom2d::subtract(stockOutline, plans[li].partZone, clip));
@@ -1363,6 +1454,11 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
                         "level(s){}",
                         leftoverArea, stalled, where));
     }
+    for (std::size_t k = 0; k < keptOut.size(); ++k) {
+        if (keptOut[k] && !zp.keepOut[k].warning.empty()) {
+            tp.warnings.push_back(zp.keepOut[k].warning);
+        }
+    }
     b.retractTo(ctx.heights.clearance);
     return tp;
 }
@@ -1617,6 +1713,7 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         std::max(ctx.heights.retract, std::max(topZ, bounds.max.z()) + ctx.heights.feedClearance);
     int unreachable = 0;
     bool cutAnything = false;
+    std::vector<char> keptOut(fp.keepOut.size(), 0); // keep-outs that left a flat unfinished
     // Rest machining: whether any flat had stock left on it, and how far tool centres go from
     // that stock (as 3D rest finishing reaches it), the outer part of which is a rim in air to
     // plunge into.
@@ -1648,13 +1745,44 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         const Regions surface = fp.bridgeOpenings > 0.0
                                     ? fillNarrowHoles(level.area, fp.bridgeOpenings, clip)
                                     : level.area;
-        Regions centres = geom2d::subtract(geom2d::offset(surface, rim, clip), forbidden, clip);
-        centres = geom2d::offset(geom2d::offset(centres, -noise, clip), noise, clip);
-        std::erase_if(centres, [](const Region& piece) { return piece.area() < 1e-3; });
-        Regions target =
-            centres.empty()
-                ? Regions{}
-                : geom2d::intersect(level.area, geom2d::offset(centres, flatR, clip), clip);
+        const auto centresOutside = [&](const Regions& out) {
+            Regions c = geom2d::subtract(geom2d::offset(surface, rim, clip), out, clip);
+            c = geom2d::offset(geom2d::offset(c, -noise, clip), noise, clip);
+            std::erase_if(c, [](const Region& piece) { return piece.area() < 1e-3; });
+            return c;
+        };
+        const auto targetOf = [&](const Regions& c) {
+            return c.empty() ? Regions{}
+                             : geom2d::intersect(level.area, geom2d::offset(c, flatR, clip), clip);
+        };
+        Regions centres = centresOutside(forbidden);
+        Regions target = targetOf(centres);
+        // Where the tool, its shank or its holder would come too near an obstacle at this
+        // height (DL-0034), tool centres are forbidden as over the part: no pass, entry or link
+        // goes there, and what only they reach is left (a flat it all takes is not "too small").
+        Regions reachable = target;
+        if (!fp.keepOut.empty()) {
+            Regions all;
+            std::vector<Regions> each;
+            for (const KeepOut& k : fp.keepOut) {
+                each.push_back(k.at ? k.at(z) : Regions{});
+                all = geom2d::unite(all, each.back(), clip);
+            }
+            if (!all.empty()) {
+                forbidden = geom2d::unite(forbidden, all, clip);
+                const Regions kept = centresOutside(forbidden);
+                Regions lost = geom2d::subtract(target, targetOf(kept), clip);
+                lost = geom2d::offset(geom2d::offset(lost, -noise, clip), noise, clip);
+                std::erase_if(lost, [](const Region& piece) { return piece.area() < 1e-3; });
+                for (std::size_t k = 0; k < each.size() && !lost.empty(); ++k) {
+                    if (!geom2d::intersect(each[k], centres, clip).empty()) {
+                        keptOut[k] = 1;
+                    }
+                }
+                centres = kept;
+                target = targetOf(centres);
+            }
+        }
         // Rest machining: the stock left standing over this flat (on the floor, not the wall
         // allowance beside it, which `target` stops short of), and every material above it, which
         // no plunge enters.
@@ -1673,7 +1801,7 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
             if (piece.area() > 0.01 &&
                 (rest.empty() ||
                  geom2d::totalArea(geom2d::intersect({piece}, rest, clip)) >= 1e-3) &&
-                geom2d::totalArea(geom2d::intersect({piece}, target, clip)) < 1e-3) {
+                geom2d::totalArea(geom2d::intersect({piece}, reachable, clip)) < 1e-3) {
                 ++unreachable;
             }
         }
@@ -1809,6 +1937,11 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         tp.warnings.push_back("No rest material on the flats");
     } else if (!cutAnything) {
         tp.warnings.push_back("no flat area the tool can reach");
+    }
+    for (std::size_t k = 0; k < keptOut.size(); ++k) {
+        if (keptOut[k] && !fp.keepOut[k].warning.empty()) {
+            tp.warnings.push_back(fp.keepOut[k].warning);
+        }
     }
     b.retractTo(ctx.heights.clearance);
     return tp;

@@ -1,19 +1,23 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Obstacle avoidance for finished 3-axis toolpaths (fixtures: vises, clamps, plates). The tool,
-// its shank and its holder keep a clearance from a triangle mesh: feed moves that would come
-// closer are left out, the tool lifts over the obstacle and plunges back where the cut can go
-// on, and rapids that would pass through it are raised over it. See docs/design-log/0034.
+// Obstacle avoidance for 3-axis toolpaths (fixtures: vises, clamps, plates). The tool, its shank
+// and its holder keep a clearance from a triangle mesh. The level-based strategies plan around
+// the places the tool cannot go (KeepOutMap); on a finished toolpath, feed moves that would come
+// closer are left out, the tool lifts over the obstacle and enters again by the operation's
+// entry where the cut can go on, and rapids that would pass through it are raised over it. See
+// docs/design-log/0034.
 
 #pragma once
 
 #include "ocam/strategies/Common.hpp"
+#include "ocam/strategies/Strategies.hpp"
 
 #include <ocam/geom3d/Mesh.hpp>
 
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -69,9 +73,56 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+/// The places a field's tool cannot be at each tip height, as tool-centre regions (a KeepOut for
+/// the level-based strategies): the safe height is sampled once on a grid over the obstacles'
+/// reach within an area, and its regions above a height are located on the field itself, then
+/// grown by a margin. Thread-safe; the field must outlive it.
+class KeepOutMap {
+public:
+    /// Samples `field` over `area` (cut down to the obstacles' reach). `margin` [mm] is added
+    /// round every region (with what the sampling may miss between samples), so a path that
+    /// follows a region's edge within that of it stays clear of the field.
+    KeepOutMap(const ObstacleField& field, const geom2d::Aabb2& area, double margin,
+               CancelToken& cancel);
+    ~KeepOutMap();
+    KeepOutMap(KeepOutMap&&) noexcept;
+    KeepOutMap& operator=(KeepOutMap&&) noexcept;
+
+    /// Tool centres where the tip at height `z` would come nearer the obstacles than the
+    /// field's clearance (outside the area: none).
+    geom2d::Regions at(double z) const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+/// How a trimmed feed move is entered again (avoidObstacles): as the operation enters material.
+struct ReEntry {
+    /// Plunge: straight down from the feed height at the plunge feed. Ramp: down along the rest of
+    /// the pass at the ramp angle (back and forth over it where it is shorter than the ramp) at
+    /// the ramp feed. Helix: not tried (the strategies with a helix entry plan around the
+    /// obstacles themselves): the stretch is left uncut.
+    EntryKind entry = EntryKind::Plunge;
+    double rampAngle = 0.0; ///< [rad]; 0: no ramp fits.
+    /// A ramp needs at least this much of the pass ahead free [mm] (the tool radius, as a
+    /// pocket's ramp needs of its loop).
+    double minRampLength = 0.0;
+    /// Where the tool comes down to at a rapid before it feeds into material (WCS Z): the
+    /// operation's feed height.
+    double feedHeight = 0.0;
+    /// The top of the material (WCS Z): a cut at or above it is entered straight down from the
+    /// feed height, whatever the entry, as it lies in air.
+    double materialTop = 0.0;
+};
+
 struct AvoidanceParams {
     double retract = 5.0;    ///< Lowest level of the links over the obstacles (WCS Z).
-    double plungeFeed = 5.0; ///< Feed back down to the cut after a lift [mm/s].
+    double plungeFeed = 5.0; ///< Feed of a plunge entry [mm/s].
+    double rampFeed = 5.0;   ///< Feed of a ramp entry [mm/s].
+    /// The way back into a trimmed cut. Unset: down from the retract height at the plunge feed
+    /// (callers with no material, as in the tests of the safe heights).
+    std::optional<ReEntry> reEntry;
     double chordTolerance = 0.002;
     std::string name = "fixtures"; ///< What the obstacles are, for the warnings.
     double clearance = 0.0;        ///< The field's clearance, for the warnings [mm].
@@ -98,8 +149,9 @@ struct AvoidanceResult {
 /// Keeps a 3-axis toolpath (WCS, tool axis +Z) clear of the field's obstacles:
 ///  - feed moves (lines and arcs; arcs that need trimming become lines) are cut where the tool
 ///    would come too close; the tool rapids up to max(retract, what the obstacle needs), across
-///    and down again (rapid to the retract height, then at `plungeFeed`) to where the cut can
-///    go on;
+///    and down to the feed height over where the cut can go on, and enters there by the
+///    `reEntry` (a plunge only with a plunge entry or into air). Where the entry does not fit,
+///    the cut is left out up to the next rapid, or the next place it comes free again;
 ///  - rapids that would come too close go up, across and down over the obstacle instead;
 ///  - drilling cycles whose hole the tool cannot reach are left out.
 /// Warnings name what was changed. Throws Error(InvalidArgument) for multi-axis toolpaths and

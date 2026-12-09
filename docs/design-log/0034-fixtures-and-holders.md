@@ -1,7 +1,8 @@
 # DL-0034: Fixture avoidance and tool holders from solid models
 
 - **Status:** implemented
-- **Module:** libs/strategies (`ObstacleField`, `avoidObstacles` in `Avoidance.hpp`),
+- **Module:** libs/strategies (`ObstacleField`, `KeepOutMap`, `ReEntry`, `avoidObstacles` in
+  `Avoidance.hpp`; `KeepOut` in `Common.hpp`; `zLevelRough`, `pocket`, `flatFinish`),
   libs/cad (`holderOutline` in `Revolve.hpp`), libs/tooling (`Holder`, `makeHolder`),
   libs/document (`Setup::fixtures`, `fixtureClearance`, `Document::addImportedFixture`,
   `removeModel`), GUI (setup page, holder tab of the tool library)
@@ -140,14 +141,16 @@ result can be pushed out by exactly the tolerance and stay outside the solid.
 - **Conservative shapes.** Every solid reaches up without end, so a narrow neck above a wide
   head (slot cutters, lollipops) and room under an overhanging clamp are not used. Non-torus
   cutters are cylinders.
-- **No re-routing of cuts.** Trimmed areas are left uncut (the warnings say how much); the
-  strategies do not plan around the fixtures.
+- **No re-routing of cuts** in the strategies that do not cut level by level: what they would
+  cut too near an obstacle is left uncut (the warnings say so). 3D roughing, pockets and flat area
+  finishing plan around the obstacles (amendment below).
 - **The holder against the part** was not avoided, only reported by the simulation. Since
   DL-0114 (#159) the shank, where wider than the cutting part, and the holder keep the
   operation's holder clearance from the part, with the same field without its cutting part
   (`ToolReach::AboveCutter`).
-- **Plunges** back into the cut are straight down at the plunge feed, even where the strategy
-  would have ramped.
+- **Re-entries** (amendment below) know the operation's feed height, not the material under it:
+  a ramp starts at the feed height over the operation's top even where earlier levels or
+  operations cleared the material above the cut, and may be long. A helix is not tried.
 - **Fixtures are not in the simulation's collision checks** yet.
 
 ## Amendment: the operation's Collision detection (DL-0114, #159)
@@ -157,3 +160,81 @@ trim; projects saved before read as that. **Fail** refuses a 3-axis toolpath at 
 the clearance instead of trimming it (`sim::checkFixtures` names the body, the tool part, the
 place and the move), and **Disabled** checks and changes nothing. The trim's warnings are unchanged; `AvoidanceParams::warnings` off lets a caller word
 its own (the part's, DL-0114).
+
+## Amendment: planned around in the strategies, entered again by the entry (#174)
+
+The trim resumed a cut by rapiding to the retract height, across, and feeding straight down at
+the plunge feed to the middle of the pass: on a 3D roughing in a vise, 30 to 80 mm through the
+stock at every level, with no lead or entry. A toolpath enters material only by the entry and
+leads the user chose (#169); where that cannot get back in, the stretch is not cut.
+
+**Level by level, in the strategy.** Under Avoid / trim, generation gives 3D roughing, 2D pockets
+and flat area finishing the places the tool may not go at each height (`KeepOut`, one per obstacle
+field: the fixtures and workholding, and the part for the shank and holder, DL-0114). The strategy
+library sees only a function from a tip height to tool-centre regions and a warning: no document
+types. `KeepOutMap` makes it from an `ObstacleField`: the safe height sampled once on a grid (at
+most half the narrowest solid's reach apart, as the trim samples a path) over the obstacles' reach
+within the stock and twice the tool's diameter around it (at most 0.5 mm apart); the regions
+above a height are its iso-regions (`geom2d::isoRegions`, interpolated), grown by a margin: a
+cell's diagonal (what the interpolation may misplace an edge by), 0.05 mm, the chord tolerance
+and the smoothing tolerance when smoothing is on, so a pass that follows a region's edge, smoothed
+after, stays clear. Locating the edges on the field itself (bisection with the exact predicate)
+took over two minutes a level on the bracket of #174, where the holder's solids drop on a fine
+part mesh: the margin, at most 0.76 mm more material left by an obstacle, is the price. The safe
+height only grows downward, so a place free at a level is free above it: the entries from above
+(helix, ramp, plunge from just over the level above) and the approach to them, being over free
+places, stay clear. In rest roughing, an entry in the air beside the part zone comes down from
+the retract height at the plunge feed (the in-process stock over the part is nobody's material,
+of any height); a keep-out widens the part zone, so more entries beside it do so. On the bracket
+of #174 (feed height at the retract height) these are the only long feed moves down.
+
+Each level then treats the regions as part:
+
+- **3D roughing** unites them with the level's forbidden tool centres (as the machining boundary,
+  DL-0103): the part zone, what the level's material is cut down to, shrinks back by the radius,
+  so the material only those places reach is left standing; the clearing's passes, entries,
+  leads and links at depth stay out of them, and the deeper levels' columns take what a
+  shallower level can reach and the deeper cannot.
+- **Pockets** clear each level within the pocket's area less the regions (its own loops, the
+  cutter's link area and the residual clean-up), skipping a level they cover.
+- **Flat area finishing** unites them with each flat's forbidden centres: no pass, side entry or
+  link goes there.
+
+A strategy adds a keep-out's warning (the trim's, "Toolpath trimmed to avoid workholding" or
+"... the part") when it left material standing: 3D roughing where the keep-out widened a step-down
+level's part zone over material, a pocket where the area the tool reaches shrank, flat finishing
+where a flat's finished area did. Generation keeps one of each when the trim says the same. The
+trim still runs after (a safety net) and finds nothing to trim on them: the tests check this.
+
+**Re-entering a trimmed cut.** The other strategies' toolpaths are still trimmed. Where a feed
+move comes free again, `avoidObstacles` now goes over the obstacle to above that point and
+(`ReEntry`, from the operation):
+
+- a cut at or above the feed height: a rapid down to it;
+- **Plunge** entry, or a cut at or above the material's top (the operation's top, where its
+  entries come down into the material): a rapid down to the **feed height**, then the plunge feed
+  to the cut;
+- **Ramp** (the entry of operations that have one, else a ramp at the cutting preset's ramp
+  angle): a rapid to the feed height over a point ahead on the pass, then down along the rest of
+  the pass at the ramp angle and the ramp feed, back and forth over it where it is shorter than
+  the ramp (as `PathBuilder::rampAlong` laps a loop). The pass ahead is followed through the
+  following feed moves up to a rapid or a plunge, as far as it stays clear; it must be at least
+  the tool's radius long (as a pocket's ramp needs of its loop). The ramp never goes below the
+  pass, so it is as clear of the part and the obstacles as the pass;
+- **Helix**: not tried. Only the level-based strategies have it, and they plan around the
+  obstacles.
+
+Where the entry does not fit, the tool stays up and the cut is left out up to the next rapid, or
+the next place it comes free after an obstacle again; nothing plunges and nothing more is said than
+the trim's warning. Every feed is the one set: the ramp feed for ramps, the plunge feed only for
+plunges (ADR-0004). `kToolpathRevision` 45.
+
+Tests (`AvoidanceTest.cpp`, `WorkholdingTest.cpp`): the keep-out map of a clamp at heights; 3D
+roughing around a vise jaw with a helix and a plunge entry (no tool position within the clearance,
+no plunge from the retract height or straight on to a cut, the passes along the jaw past its
+reach, the levels above it to the stock's edge, nothing left for the trim, plunges from just above
+the level); 3D roughing keeping the holder out of a deep slot; a pocket cleared around a clamp;
+parallel finishing trimmed by a clamp re-entered by a ramp from the feed height at the ramp feed,
+by a plunge from the feed height, left uncut where the ramp does not fit, and with a helix entry;
+and in the document, 3D roughing of the block in the test vise (Disabled runs into the jaws, Fail
+refuses, Avoid / trim plans around them with one warning).

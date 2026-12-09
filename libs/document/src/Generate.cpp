@@ -44,6 +44,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <tuple>
 
@@ -2707,6 +2708,107 @@ toolpath::Toolpath transferToolpath(const Document& doc, const Setup& owner, con
     return tp;
 }
 
+/// The lowest height above the tip of what of the tool assembly is above its cutting part and
+/// can reach the part (a shank wider than the cutting part, or the holder); infinity: none.
+double aboveCutter(const sim::ToolShape& shape) {
+    double above = std::numeric_limits<double>::infinity();
+    for (const sim::SolidPiece& p : shape.shankPieces()) {
+        if (std::max(p.r0, p.r1) > shape.cutRadius() + 1e-6) {
+            above = std::min(above, p.h0);
+        }
+    }
+    for (const sim::SolidPiece& p : shape.holderPieces()) {
+        above = std::min(above, p.h0);
+    }
+    return above;
+}
+
+/// The strategies that plan around obstacles level by level (DL-0034): under Avoid / trim they
+/// get the places the tool may not go (levelKeepOuts), and avoidObstacles finds nothing to trim
+/// on them.
+bool plansAroundObstacles(const std::string& type) {
+    return type == "zlevel_rough" || type == "pocket2d" || type == "flat3d";
+}
+
+/// The warning of a toolpath trimmed, or planned around, to avoid `what`.
+std::string trimmedWarning(const std::string& what) {
+    return fmt::format("Toolpath trimmed to avoid {}", what);
+}
+
+/// What the setup's fixtures and workholding are called in warnings.
+std::string fixturesName(const Setup& setup) {
+    return setup.fixtures.empty() ? "workholding" : "fixtures";
+}
+
+/// Under Collision detection's Avoid / trim, the places a level-based 3-axis operation's tool may
+/// not go at each height (DL-0034, DL-0114): the fixtures and workholding at the setup's fixture
+/// clearance, and the part for the shank and holder at the operation's holder clearance, within
+/// `area` (WCS XY). Each level's passes are planned around them, entries, leads and links
+/// included; `margin` [mm] keeps a path that follows their edge (smoothed after) clear.
+std::vector<strategies::KeepOut> levelKeepOuts(const Document& doc, const Setup& owner,
+                                               const Setup& setup, const Operation& op,
+                                               const tooling::Tool& tool, const geom2d::Aabb2& area,
+                                               double margin, CancelToken& cancel) {
+    std::vector<strategies::KeepOut> out;
+    if (!plansAroundObstacles(op.type) ||
+        strategies::collisionMode(op.type, op.parameters) != strategies::CollisionMode::Avoid) {
+        return out;
+    }
+    const Project& project = doc.project();
+    const tooling::Holder* holder =
+        tool.holderId ? project.tools.findHolder(*tool.holderId) : nullptr;
+    const auto add = [&](std::shared_ptr<const strategies::ObstacleField> field,
+                         std::string warning) {
+        if (field->isEmpty()) {
+            return;
+        }
+        auto map = std::make_shared<const strategies::KeepOutMap>(*field, area, margin, cancel);
+        out.push_back({[field, map](double z) { return map->at(z); }, std::move(warning)});
+    };
+    if (hasFixtures(setup)) {
+        // Placed on the setup, moved into the operation's frame.
+        add(std::make_shared<const strategies::ObstacleField>(
+                fixtureMeshInWcs(doc, owner, operationFrame(op)), tool, holder,
+                setup.fixtureClearance),
+            trimmedWarning(fixturesName(setup)));
+    }
+    const ModelEntry* model = setup.modelId ? project.findModel(*setup.modelId) : nullptr;
+    if (model && !std::isinf(aboveCutter(sim::ToolShape::fromTool(tool, holder)))) {
+        const double holderClearance =
+            strategies::ParamReader(*strategies::findStrategy(op.type), op.parameters)
+                .number(strategies::kHolderClearanceKey);
+        add(std::make_shared<const strategies::ObstacleField>(partMeshInWcs(doc, setup, 0.005),
+                                                              tool, holder, holderClearance,
+                                                              strategies::ToolReach::AboveCutter),
+            trimmedWarning("the part"));
+    }
+    return out;
+}
+
+/// How avoidObstacles enters a trimmed cut again: by the operation's entry (its Entry, else a
+/// ramp at the cutting preset's ramp angle), from its feed height (#174).
+strategies::ReEntry reEntryOf(const Operation& op, const tooling::Tool& tool,
+                              const tooling::CuttingPreset& preset, const OperationHeightValues& hv,
+                              double entryTop) {
+    const strategies::StrategyInfo& info = *strategies::findStrategy(op.type);
+    const strategies::ParamReader reader(info, op.parameters);
+    strategies::ReEntry re;
+    re.entry = strategies::EntryKind::Ramp;
+    if (info.find("entry")) {
+        const std::string entry = reader.choice("entry");
+        re.entry = entry == "plunge"  ? strategies::EntryKind::Plunge
+                   : entry == "helix" ? strategies::EntryKind::Helix
+                                      : strategies::EntryKind::Ramp;
+    }
+    re.rampAngle = info.find("ramp_angle")
+                       ? strategies::numberOrPreset(reader, "ramp_angle", &preset)
+                       : preset.rampAngle;
+    re.minRampLength = tool.mill.diameter / 2.0;
+    re.feedHeight = hv.feed.value_or(hv.retract);
+    re.materialTop = entryTop;
+    return re;
+}
+
 /// Collision detection (DL-0114) on a finished milling toolpath `tp` (in the operation's frame,
 /// `setup` that frame's setup, `owner` the setup itself): the fixtures and workholding
 /// (DL-0034, DL-0035) against the tool, its shank and its holder at the setup's fixture
@@ -2716,7 +2818,8 @@ toolpath::Toolpath transferToolpath(const Document& doc, const Setup& owner, con
 /// (Toolpath::fixtureHits, DL-0106). Fail refuses the toolpath at any place, naming it.
 void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup,
                      const Operation& op, const tooling::Tool& tool,
-                     const OperationHeightValues& hv, const strategies::Context& ctx, bool onLathe,
+                     const tooling::CuttingPreset& preset, const OperationHeightValues& hv,
+                     double entryTop, const strategies::Context& ctx, bool onLathe,
                      strategies::CollisionMode mode, toolpath::Toolpath& tp, CancelToken& cancel) {
     const Project& project = doc.project();
     if (tp.moves.empty()) {
@@ -2739,15 +2842,7 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     // cutting part, or the holder; on a 3-axis toolpath, only if it comes down low enough for
     // that to reach the part's top.
     const ModelEntry* model = setup.modelId ? project.findModel(*setup.modelId) : nullptr;
-    double above = std::numeric_limits<double>::infinity(); // its lowest height above the tip
-    for (const sim::SolidPiece& p : shape.shankPieces()) {
-        if (std::max(p.r0, p.r1) > shape.cutRadius() + 1e-6) {
-            above = std::min(above, p.h0);
-        }
-    }
-    for (const sim::SolidPiece& p : shape.holderPieces()) {
-        above = std::min(above, p.h0);
-    }
+    const double above = aboveCutter(shape); // its lowest height above the tip
     if (model && std::isinf(above)) {
         model = nullptr;
     } else if (model && !flagged) {
@@ -2846,16 +2941,20 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     }
 
     // 3-axis, Avoid / trim: kept clear of the fixtures, then the shank and holder of the part.
+    // A trimmed cut is entered again as the operation enters material (#174). (The level-based
+    // strategies planned around them already: nothing is left to trim on them.)
     strategies::AvoidanceParams ap;
     ap.retract = hv.retract;
     ap.plungeFeed = ctx.feeds.plunge;
+    ap.rampFeed = ctx.feeds.ramp;
+    ap.reEntry = reEntryOf(op, tool, preset, hv, entryTop);
     ap.chordTolerance = ctx.chordTolerance;
     if (fixtures) {
         // Placed on the setup, moved into the operation's frame.
         const strategies::ObstacleField field(fixtureMeshInWcs(doc, owner, frame), tool, holder,
                                               setup.fixtureClearance + offset);
         ap.clearance = setup.fixtureClearance;
-        ap.name = setup.fixtures.empty() ? "workholding" : "fixtures";
+        ap.name = fixturesName(setup);
         strategies::avoidObstacles(tp, field, ap, cancel);
     }
     if (model) {
@@ -2868,9 +2967,18 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
         const strategies::AvoidanceResult r = strategies::avoidObstacles(tp, field, ap, cancel);
         // One short line; raised rapids cut nothing differently and say nothing.
         if (r.trimmedSections > 0 || r.skippedHoles > 0) {
-            tp.warnings.emplace_back("Toolpath trimmed to avoid the part");
+            tp.warnings.push_back(trimmedWarning("the part"));
         }
     }
+    // A strategy that planned around an obstacle and the trim may both say so: once.
+    std::vector<std::string> warnings;
+    for (std::string& w : tp.warnings) {
+        if (w.rfind(trimmedWarning(""), 0) != 0 ||
+            std::find(warnings.begin(), warnings.end(), w) == warnings.end()) {
+            warnings.push_back(std::move(w));
+        }
+    }
+    tp.warnings = std::move(warnings);
 }
 
 /// The toolpath of `op` in its own frame. `setup` is the setup as the operation sees it
@@ -2968,6 +3076,28 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                     op.type == "rotary_pocket" ? "pocket" : "contour"));
     }
 
+    // Under Avoid / trim the level-based strategies plan each level around the fixtures and,
+    // for the shank and holder, the part (DL-0034): within the stock and the tool's reach of
+    // it, and with room for the smoothing after.
+    std::vector<strategies::KeepOut> keepOut;
+    if (plansAroundObstacles(op.type) && !stock.outline.empty()) {
+        geom2d::Aabb2 area;
+        for (const geom2d::Region& piece : stock.outline) {
+            area.extend(piece.bounds());
+        }
+        area.min -= Vec2::Constant(2.0 * tool->mill.diameter + 10.0);
+        area.max += Vec2::Constant(2.0 * tool->mill.diameter + 10.0);
+        double margin = 0.05 + ctx.chordTolerance;
+        if (const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+            info && info->find("smoothing")) {
+            const strategies::ParamReader reader(*info, op.parameters);
+            if (reader.flag("smoothing")) {
+                margin += reader.number("smoothing_tolerance");
+            }
+        }
+        keepOut = levelKeepOuts(doc, owner, setup, op, *tool, area, margin, cancel);
+    }
+
     toolpath::Toolpath tp;
     if (op.type == "facing") {
         if (!setup.modelId || !project.findModel(*setup.modelId)) {
@@ -3003,6 +3133,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             };
             params.restOpening = 0.6 * s->resolution();
         }
+        params.keepOut = keepOut;
         ProgressRange cutRange(progress, restStock ? 0.5 : 0.0, 1.0);
         const Context cutCtx{ctx.tool, ctx.feeds, ctx.heights,  ctx.chordTolerance,
                              cancel,   cutRange,  ctx.rapidRate};
@@ -3314,6 +3445,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             if (limit.centres) {
                 zp.boundary = *limit.centres;
             }
+            zp.keepOut = keepOut;
             const double bottom = hv.bottom.value_or(std::max(stock.bottom, pb.min.z()));
             tp = strategies::zLevelRough(part, stock.outline, hv.top.value_or(stock.top), bottom,
                                          zp, cutCtx);
@@ -3359,6 +3491,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 };
                 fp.restOpening = 0.6 * st->resolution();
             }
+            fp.keepOut = keepOut;
             tp = strategies::flatFinish(part, hv.top.value_or(pb.max.z()),
                                         hv.bottom.value_or(pb.min.z()), fp, cutCtx);
         } else if (op.type == "pencil3d" || op.type == "steep_shallow3d") {
@@ -3691,7 +3824,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             strategies::collisionMode(op.type, op.parameters);
         collisions != strategies::CollisionMode::Disabled && !tp.isTurning() &&
         !(onLathe && isHoleOperation(op.type))) {
-        checkCollisions(doc, owner, setup, op, *tool, hv, ctx, onLathe, collisions, tp, cancel);
+        checkCollisions(doc, owner, setup, op, *tool, *preset, hv, entryTop, ctx, onLathe,
+                        collisions, tp, cancel);
     }
     // Feeds are output exactly as set: a feed move whose feed is zero would stop the machine
     // (or alarm), so the toolpath is refused and the value to set is named.
