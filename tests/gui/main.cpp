@@ -110,6 +110,9 @@
 //                                   then stock axes the same: fail unless Z's Flip is enabled,
 //                                   reverses Z and Y and keeps X, and unflipped restores them
 //                                   (#161)
+//   --height-chip-test              with --smoke-test of the dome project: its 3D roughing's
+//                                   heights as planes on the Heights tab, and a picked Bottom's
+//                                   chip: highlight, clear in one undo step, missing (#195)
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
 //   --select-adds-test <x,y,z/x,y,z>  with --smoke-test: add a 2D trace, select the edge at the
@@ -367,6 +370,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGroupBox>
 #include <QGuiApplication>
 #include <QImage>
@@ -4106,6 +4110,279 @@ int heightPickTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// The heights in the view and a picked height's chip (#195), on the dome project's 3D roughing
+/// (operation 0). Its Heights tab shows five planes (clearance, retract, feed, top, bottom), at
+/// the values the heights resolve to, each labelled with its value; a changed offset moves its
+/// plane; hovering a row emphasises its plane; the planes go while a pick waits and when another
+/// tab is shown. A Bottom picked on a face shows a chip naming the face and its Z; hovering the
+/// chip or clicking it highlights the face without selecting it; its × clears the pick in one
+/// undo step, back to the type's default reference with the offset kept; a face no longer in
+/// the model shows the chip as missing. The exit code of the test.
+int heightChipTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using doc::HeightRef;
+    MainWindowProbe probe(window);
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const std::string& what) {
+        std::printf("%s: %s\n", what.c_str(), ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto op = [&]() -> const doc::Operation& {
+        return probe.document()->project().setups.front().operations.front();
+    };
+    const auto setup = [&]() -> const doc::Setup& {
+        return probe.document()->project().setups.front();
+    };
+    if (!panel || op().type != "zlevel_rough") {
+        std::fprintf(stderr, "the dome project's first operation is a 3D roughing\n");
+        return 2;
+    }
+    probe.selectOperation(0);
+    waitFor(500);
+    if (!showOperationTab(window, QStringLiteral("heights"))) {
+        std::fprintf(stderr, "no Heights tab\n");
+        return 2;
+    }
+    waitFor(300);
+    const auto unit = [&] {
+        return probe.document()->project().displayUnit;
+    };
+    const auto planes = [&] {
+        return OcctViewProbe(*view).heightPlanes();
+    };
+    // Each plane's height in the operation's frame, from its outline's first point.
+    const auto planeZ = [&](const ocam::view::HeightPlane& p) {
+        const ocam::Transform3 toFrame =
+            doc::operationSetup(setup(), op()).wcs.toParent().inverse();
+        return p.outlines.empty() || p.outlines.front().empty()
+                   ? -1.0e9
+                   : (toFrame * p.outlines.front().front()).z();
+    };
+    const auto checkValues = [&](const char* when) {
+        const std::vector<ocam::view::HeightPlane> shown = planes();
+        expect(shown.size() == 5,
+               std::string(when) + ": five planes (" + std::to_string(shown.size()) + ")");
+        doc::OperationHeightValues hv;
+        try {
+            hv = doc::operationHeights(*probe.document(), setup(), op());
+        } catch (const std::exception& e) {
+            std::printf("heights: %s\n", e.what());
+            expect(false, std::string(when) + ": the heights resolve");
+            return;
+        }
+        const std::vector<std::pair<const char*, double>> want = {
+            {"Clearance", hv.clearance},
+            {"Retract", hv.retract},
+            {"Feed", hv.feed.value_or(-1.0e9)},
+            {"Top", hv.top.value_or(-1.0e9)},
+            {"Bottom", hv.bottom.value_or(-1.0e9)}};
+        for (std::size_t i = 0; i < want.size() && i < shown.size(); ++i) {
+            const auto& p = shown[i];
+            const std::string label =
+                QStringLiteral("%1 %2")
+                    .arg(QString::fromLatin1(want[i].first),
+                         ocam::gui::formatLength(want[i].second, unit(), false))
+                    .toStdString();
+            std::printf("  %s at %.3f\n", p.label.c_str(), planeZ(p));
+            bool flat = !p.outlines.empty();
+            for (const auto& loop : p.outlines) {
+                for (const ocam::Vec3& v : loop) {
+                    const ocam::Transform3 toFrame =
+                        doc::operationSetup(setup(), op()).wcs.toParent().inverse();
+                    flat = flat && std::abs((toFrame * v).z() - want[i].second) < 1e-6;
+                }
+            }
+            expect(flat && p.label == label,
+                   std::string(when) + ": " + want[i].first + " plane at its value");
+        }
+    };
+
+    // Five planes at the values shown.
+    checkValues("Heights tab");
+    const std::vector<ocam::view::HeightPlane> first = planes();
+    bool coloured = first.size() == 5;
+    for (std::size_t i = 0; coloured && i < first.size(); ++i) {
+        for (std::size_t j = i + 1; j < first.size(); ++j) {
+            coloured = coloured && first[i].colour != first[j].colour;
+        }
+    }
+    expect(coloured, "each plane has its own colour");
+
+    // An offset changed: its plane follows.
+    auto* clearanceOffset =
+        panel->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("heightOffset_clearance"));
+    expect(clearanceOffset != nullptr, "the Clearance row has an offset");
+    const double clearanceBefore = first.empty() ? 0.0 : planeZ(first.front());
+    if (clearanceOffset) {
+        clearanceOffset->setMm(clearanceOffset->mm() + 7.5);
+    }
+    waitFor(500);
+    checkValues("offset changed");
+    expect(!planes().empty() && std::abs(planeZ(planes().front()) - clearanceBefore - 7.5) < 1e-6,
+           "the Clearance plane moved up 7.5 mm");
+
+    // Hovering a row emphasises its plane.
+    QComboBox* retract = PropertyPanelProbe(*panel).heightFrom(QStringLiteral("retract"));
+    if (retract) {
+        QEvent enter(QEvent::Enter);
+        QCoreApplication::sendEvent(retract, &enter);
+    }
+    waitFor(100);
+    {
+        const auto shown = planes();
+        expect(shown.size() == 5 && shown[1].emphasized && !shown[0].emphasized &&
+                   !shown[2].emphasized,
+               "hovering the Retract row emphasises its plane alone");
+    }
+    if (retract) {
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(retract, &leave);
+    }
+    waitFor(100);
+    {
+        const auto shown = planes();
+        expect(std::none_of(shown.begin(), shown.end(), [](const auto& p) { return p.emphasized; }),
+               "leaving the row: none emphasised");
+    }
+
+    // Another tab: none; back: again.
+    showOperationTab(window, QStringLiteral("settings"));
+    waitFor(200);
+    expect(planes().empty(), "another tab: no planes");
+    showOperationTab(window, QStringLiteral("heights"));
+    waitFor(200);
+    expect(planes().size() == 5, "the Heights tab again: the planes");
+
+    // A pick waits: none. Picked from the top: the chip.
+    QComboBox* bottomList = PropertyPanelProbe(*panel).heightFrom(QStringLiteral("bottom"));
+    view->selectShapes({});
+    waitFor(200);
+    if (bottomList) {
+        bottomList->setCurrentIndex(bottomList->findData(static_cast<int>(HeightRef::Picked)));
+    }
+    waitFor(500);
+    expect(PropertyPanelProbe(*panel).pendingPick() == QStringLiteral("height4"),
+           "Picked face / edge…: a pick waits");
+    expect(planes().empty(), "while a pick waits: no planes");
+    view->snapView(V3d_Zpos, false);
+    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    emit view->selectionChanged(picked); // as a click in the view does
+    waitFor(1000);
+    const doc::HeightSetting set = doc::effectiveHeights(op()).bottom;
+    expect(set.from == HeightRef::Picked && set.shape, "the Bottom is measured from a face");
+    expect(planes().size() == 5, "picked: the planes again");
+    checkValues("picked");
+
+    auto* chip = panel->findChild<QFrame*>(QStringLiteral("heightChip_bottom"));
+    auto* chipName = panel->findChild<QToolButton*>(QStringLiteral("heightChipName_bottom"));
+    expect(chip && chipName, "the Bottom row shows a chip");
+    expect(!panel->findChild<QFrame*>(QStringLiteral("heightChip_top")),
+           "no chip on rows that pick nothing");
+    if (chipName) {
+        std::printf("chip: %s\n", chipName->text().toUtf8().constData());
+        const double z =
+            set.shape ? (doc::modelToWcs(*probe.document()->project().findModel(set.shape->modelId),
+                                         doc::operationSetup(setup(), op())) *
+                         set.shape->signature.centroid)
+                            .z()
+                      : 0.0;
+        expect(chipName->text().startsWith(QStringLiteral("Face ")) &&
+                   chipName->text().contains(QStringLiteral("Z ") +
+                                             ocam::gui::formatLength(z, unit(), true)),
+               "the chip names the face and its Z");
+    }
+
+    // Hover and click highlight the face without selecting it.
+    view->selectShapes({});
+    waitFor(200);
+    const auto highlighted = [&] {
+        return OcctViewProbe(*view).highlightedShapes();
+    };
+    expect(highlighted() == 0, "nothing highlighted at first");
+    if (chip) {
+        QEvent enter(QEvent::Enter);
+        QCoreApplication::sendEvent(chip, &enter);
+    }
+    waitFor(200);
+    expect(highlighted() == 1 && view->selectedShapes().empty(),
+           "hovering the chip highlights the face, selecting nothing");
+    if (chip) {
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(chip, &leave);
+    }
+    waitFor(200);
+    expect(highlighted() == 0, "leaving the chip: no highlight");
+    if (chipName) {
+        chipName->click();
+    }
+    waitFor(200);
+    expect(highlighted() == 1 && view->selectedShapes().empty(),
+           "clicking the chip highlights the face, selecting nothing");
+    if (chip) {
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(chip, &leave);
+    }
+    waitFor(200);
+    expect(highlighted() == 1, "clicked: it stays highlighted when the mouse leaves");
+    if (chipName) {
+        chipName->click();
+    }
+    waitFor(200);
+    expect(highlighted() == 0, "clicked again: no highlight");
+
+    // ×: back to the default reference, the offset kept, in one undo step.
+    const double offsetBefore = 1.25;
+    probe.modify("Bottom offset", [&](doc::Project& p) {
+        p.setups.front().operations.front().heights.bottom.offset = offsetBefore;
+    });
+    waitFor(500);
+    auto* clear = panel->findChild<QToolButton*>(QStringLiteral("heightChipClear_bottom"));
+    expect(clear != nullptr, "the chip has a ×");
+    if (clear) {
+        clear->click();
+    }
+    waitFor(500);
+    const doc::HeightSetting cleared = doc::effectiveHeights(op()).bottom;
+    const doc::HeightSetting def = doc::defaultHeights(op()).bottom;
+    expect(cleared.from == def.from && !cleared.shape && cleared.offset == offsetBefore,
+           "×: the default reference, the offset kept");
+    expect(!panel->findChild<QFrame*>(QStringLiteral("heightChip_bottom")), "×: no chip");
+    expect(highlighted() == 0, "×: no highlight");
+    probe.undo();
+    waitFor(500);
+    const doc::HeightSetting undone = doc::effectiveHeights(op()).bottom;
+    expect(undone.from == HeightRef::Picked && undone.shape && set.shape &&
+               undone.shape->sameShape(*set.shape) && undone.offset == offsetBefore,
+           "one undo puts the pick back");
+
+    // A face the model no longer has: the chip says so.
+    probe.modify("Lose the face", [&](doc::Project& p) {
+        auto& s = p.setups.front().operations.front().heights.bottom.shape;
+        if (s) {
+            s->signature.centroid += ocam::Vec3(1000.0, 1000.0, 1000.0);
+            s->signature.measure = 123456.0;
+            s->index = 100000;
+        }
+    });
+    waitFor(500);
+    chipName = panel->findChild<QToolButton*>(QStringLiteral("heightChipName_bottom"));
+    expect(chipName && chipName->text().contains(QStringLiteral("missing")) &&
+               chipName->styleSheet().contains(QStringLiteral("#c0392b")),
+           "a missing face: the chip says so in the error colour");
+    if (chipName) {
+        std::printf("chip: %s\n", chipName->text().toUtf8().constData());
+    }
+
+    // Another item selected: no planes, no highlight.
+    probe.selectFirstSetup();
+    waitFor(500);
+    expect(planes().empty() && highlighted() == 0, "the setup selected: no planes");
+    return failed == 0 ? 0 : 6;
+}
+
 /// The in-process stock while a pick waits (#150), on the dome project's 3D roughing (operation
 /// 0) with View > In-Process Stock on: a height pick started from the Bottom row's Pick button
 /// or its "Picked face / edge…" option hides the stock for as long as it waits; Esc, a face
@@ -5748,6 +6025,12 @@ int main(int argc, char** argv) {
                        "its 3D roughing's Bottom height, cancel the pick, choose it again and "
                        "pick a face; then with the face selected (#89)."));
     parser.addOption(heightPickTestOption);
+    const QCommandLineOption heightChipTestOption(
+        QStringLiteral("height-chip-test"),
+        QStringLiteral("With --smoke-test of the dome project: the 3D roughing's heights drawn "
+                       "as planes on its Heights tab, and a picked Bottom's chip: highlight, "
+                       "clear, missing (#195)."));
+    parser.addOption(heightChipTestOption);
     const QCommandLineOption pickHidesStockTestOption(
         QStringLiteral("pick-hides-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: with the in-process stock on, a "
@@ -8130,6 +8413,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(heightPickTestOption)) {
                     QApplication::exit(heightPickTest(window));
+                    return;
+                }
+                if (parser.isSet(heightChipTestOption)) {
+                    QApplication::exit(heightChipTest(window));
                     return;
                 }
                 if (parser.isSet(pickHidesStockTestOption)) {

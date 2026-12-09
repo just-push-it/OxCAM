@@ -18,6 +18,7 @@
 #include "WorkholdingLibrary.hpp"
 
 #include <ocam/cad/Features.hpp>
+#include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/FixtureHits.hpp>
 #include <ocam/document/Generate.hpp>
@@ -43,6 +44,7 @@
 #include <QFileDialog>
 #include <QFont>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -70,6 +72,7 @@
 #include <QToolTip>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -118,6 +121,37 @@ public:
 
 private:
     QListWidget* list_;
+};
+
+/// Calls `changed` with true when the mouse comes over one of the widgets or one takes the
+/// focus, and with false when it leaves or loses it (a height row and its plane, #195).
+class HoverWatch : public QObject {
+public:
+    HoverWatch(QWidget* owner, std::function<void(bool hover, bool on)> changed)
+        : QObject(owner), changed_(std::move(changed)) {}
+    void watch(QWidget* w) { w->installEventFilter(this); }
+    bool eventFilter(QObject*, QEvent* event) override {
+        switch (event->type()) {
+        case QEvent::Enter:
+            changed_(true, true);
+            break;
+        case QEvent::Leave:
+            changed_(true, false);
+            break;
+        case QEvent::FocusIn:
+            changed_(false, true);
+            break;
+        case QEvent::FocusOut:
+            changed_(false, false);
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    std::function<void(bool, bool)> changed_;
 };
 
 /// The text of a check box too long for one line, beside the box: it wraps (a check box's own
@@ -515,6 +549,7 @@ void PropertyPanel::withPick(const QString& id, std::optional<cad::SubShapeType>
     stopGeometryPick();
     pending_ = PendingPick{id, type, std::move(apply)};
     updatePicking();
+    showHeightsOverlay(); // the heights' planes go while a pick waits (#195)
     emit pickPrompt(prompt + tr(" (Esc cancels)"));
     refreshLater(); // shows the button as waiting
 }
@@ -1204,6 +1239,9 @@ void PropertyPanel::showSelection(const Selection& selection) {
             }
         }
     }
+    if (!(selection == selection_)) {
+        chipPinned_.clear(); // a chip's highlight belongs to its page
+    }
     if (pending_ && !(selection == selection_)) {
         pending_.reset();
         updatePicking();
@@ -1225,9 +1263,14 @@ void PropertyPanel::showSelection(const Selection& selection) {
     }
     selection_ = selection;
     showGeometryMarks();
-    // The page being built says which limits it draws (buildLimits); none until it does.
+    // The page being built says which limits and heights it draws (buildLimits,
+    // buildHeightPlanes) and which feature a chip highlights; none until it does.
     limitRings_.clear();
-    QTimer::singleShot(0, this, [this] { showLimitRings(); });
+    heightPlanes_.clear();
+    heightHovered_.clear();
+    heightFocused_.clear();
+    setChipHighlight({});
+    QTimer::singleShot(0, this, [this] { showHeightsOverlay(); });
     const auto compact = qScopeGuard([this] { compactPage(); });
     if (!doc_) {
         setWidget(new QWidget);
@@ -4665,7 +4708,8 @@ void PropertyPanel::stopGeometryPick() {
     }
 }
 
-void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& op) {
+void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& op,
+                                 const Setup& setup) {
     using document::HeightRef;
     using document::HeightSetting;
     const std::string& type = op.type;
@@ -4878,13 +4922,151 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                  from == HeightRef::Picked ? current.shape : std::optional<document::ShapeRef>{}});
         });
         connect(pick, &QToolButton::clicked, this, startPick);
+        // Hovering the row or editing it emphasises its plane in the view (#195).
+        const QString key = row.name.toLower().section(QLatin1Char(' '), 0, 0);
+        auto* watch = new HoverWatch(ref, [this, key](bool hover, bool on) {
+            QString& state = hover ? heightHovered_ : heightFocused_;
+            if (on) {
+                state = key;
+            } else if (state == key) {
+                state.clear();
+            }
+            showHeightsOverlay();
+        });
+        watch->watch(ref);
+        watch->watch(offset);
+        watch->watch(pick);
+        if (QWidget* rowLabel = form->labelForField(line)) {
+            watch->watch(rowLabel);
+        }
+        if (current.from == R::Picked) {
+            buildHeightChip(form, op, setup, key, field);
+        }
     }
 }
 
-void PropertyPanel::showLimitRings() {
+void PropertyPanel::buildHeightChip(QFormLayout* form, const document::Operation& op,
+                                    const Setup& setup, const QString& key,
+                                    document::HeightSetting document::OperationHeights::*field) {
+    const document::HeightSetting current = document::effectiveHeights(op).*field;
+    // The feature as the model has it now: its index there and its Z in the operation's frame.
+    std::optional<document::ShapeRef> found;
+    double z = 0.0;
+    if (current.shape) {
+        const document::ModelEntry* entry = doc_->project().findModel(current.shape->modelId);
+        const cad::Model* model = entry ? doc_->model(entry->id) : nullptr;
+        if (model) {
+            try {
+                if (const auto index =
+                        cad::matchSubShape(*model, current.shape->type, current.shape->signature,
+                                           current.shape->index)) {
+                    found = *current.shape;
+                    found->index = *index;
+                    z = (document::modelToWcs(*entry, document::operationSetup(setup, op)) *
+                         current.shape->signature.centroid)
+                            .z();
+                }
+            } catch (const Error&) {
+            }
+        }
+    }
+    const bool face = !current.shape || current.shape->type == cad::SubShapeType::Face;
+    auto* chip = new QFrame;
+    chip->setObjectName(QStringLiteral("heightChip_") + key);
+    chip->setFrameShape(QFrame::StyledPanel);
+    auto* layout = new QHBoxLayout(chip);
+    layout->setContentsMargins(4, 0, 0, 0);
+    layout->setSpacing(2);
+    auto* name = new QToolButton;
+    name->setObjectName(QStringLiteral("heightChipName_") + key);
+    name->setAutoRaise(true);
+    name->setCheckable(true);
+    name->setSizePolicy(QSizePolicy::Ignored, name->sizePolicy().verticalPolicy());
+    if (found) {
+        name->setText(
+            tr("%1 · Z %2")
+                .arg(face ? tr("Face %1").arg(found->index) : tr("Edge %1").arg(found->index),
+                     formatLength(z, unit_, true)));
+        name->setToolTip(tr("The %1 the %2 height is measured from. Hover or click to show it in "
+                            "the view")
+                             .arg(face ? tr("face") : tr("edge"), key));
+    } else {
+        name->setText(face ? tr("Picked face is missing: pick it again")
+                           : tr("Picked edge is missing: pick it again"));
+        name->setStyleSheet(QStringLiteral("color: #c0392b;"));
+        name->setToolTip(tr("The model no longer has the face or edge this height was picked "
+                            "on: toolpaths cannot be generated until it is picked again or "
+                            "cleared"));
+        name->setCheckable(false); // nothing to show
+    }
+    auto* clear = new QToolButton;
+    clear->setObjectName(QStringLiteral("heightChipClear_") + key);
+    clear->setText(QString::fromUtf8("×"));
+    clear->setAutoRaise(true);
+    clear->setToolTip(tr("Stop measuring the %1 height from this feature: back to its usual "
+                         "reference, with the offset kept")
+                          .arg(key));
+    layout->addWidget(name, 1);
+    layout->addWidget(clear);
+    form->addRow(QString(), chip);
+
+    std::vector<document::ShapeRef> shown;
+    if (found) {
+        shown.push_back(*found);
+    }
+    name->setChecked(found && chipPinned_ == key);
+    if (name->isChecked()) {
+        setChipHighlight(shown); // the page was rebuilt with its highlight on
+    }
+    auto* watch = new HoverWatch(chip, [this, key, shown](bool hover, bool on) {
+        if (!hover || !chipPinned_.isEmpty()) {
+            return; // a click keeps it highlighted
+        }
+        setChipHighlight(on ? shown : std::vector<document::ShapeRef>{});
+    });
+    watch->watch(chip);
+    connect(name, &QToolButton::toggled, this, [this, key, shown](bool on) {
+        chipPinned_ = on && !shown.empty() ? key : QString();
+        setChipHighlight(on ? shown : std::vector<document::ShapeRef>{});
+    });
+    const Uuid id = op.id;
+    connect(clear, &QToolButton::clicked, this, [this, id, field] {
+        chipPinned_.clear();
+        setChipHighlight({});
+        commit("Clear picked height", [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                const double offset = (document::effectiveHeights(*o).*field).offset;
+                o->heights = document::effectiveHeights(*o); // all of them as shown
+                document::HeightSetting reset = document::defaultHeights(*o).*field;
+                reset.offset = offset;
+                o->heights.*field = reset;
+            }
+        });
+    });
+}
+
+void PropertyPanel::setChipHighlight(const std::vector<document::ShapeRef>& shapes) {
+    if (shapes == chipHighlight_) {
+        return;
+    }
+    chipHighlight_ = shapes;
+    emit featureHighlighted(shapes);
+}
+
+void PropertyPanel::showHeightsOverlay() {
     const QWidget* tab = tabs_ ? tabs_->currentWidget() : nullptr;
-    const bool onHeights = tab && tab->objectName() == QStringLiteral("tab_heights");
+    const bool onHeights =
+        tab && tab->objectName() == QStringLiteral("tab_heights") && !pending_.has_value();
     emit limitRingsShown(onHeights ? limitRings_ : std::vector<view::LimitRing>{});
+    std::vector<view::HeightPlane> planes;
+    if (onHeights) {
+        const QString& emphasis = heightHovered_.isEmpty() ? heightFocused_ : heightHovered_;
+        for (const auto& [key, plane] : heightPlanes_) {
+            planes.push_back(plane);
+            planes.back().emphasized = key == emphasis;
+        }
+    }
+    emit heightPlanesShown(planes);
 }
 
 void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op,
@@ -5088,9 +5270,6 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
             limitRings_.push_back(std::move(ring));
         }
     }
-    if (tabs_) {
-        connect(tabs_, &QTabWidget::currentChanged, this, [this] { showLimitRings(); });
-    }
 }
 
 void PropertyPanel::buildHeightProblems(QFormLayout* form, const document::Operation& op,
@@ -5103,6 +5282,7 @@ void PropertyPanel::buildHeightProblems(QFormLayout* form, const document::Opera
     QString summary;
     try {
         const document::OperationHeightValues hv = document::operationHeights(*doc_, setup, op);
+        buildHeightPlanes(op, setup, hv);
         QStringList parts;
         parts << tr("clearance %1").arg(formatLength(hv.clearance, unit_, false))
               << tr("retract %1").arg(formatLength(hv.retract, unit_, false));
@@ -5131,6 +5311,95 @@ void PropertyPanel::buildHeightProblems(QFormLayout* form, const document::Opera
         problems->setWordWrap(true);
         problems->setStyleSheet(QStringLiteral("color: #c0392b"));
         form->addRow(QString(), problems);
+    }
+}
+
+void PropertyPanel::buildHeightPlanes(const document::Operation& op, const Setup& setup,
+                                      const document::OperationHeightValues& hv) {
+    heightPlanes_.clear();
+    // Each height in its own colour, the order of the rows (top to bottom of the page).
+    constexpr std::uint32_t kClearance = 0xE64D40;
+    constexpr std::uint32_t kRetract = 0xFFB31A;
+    constexpr std::uint32_t kFeed = 0x33CC4D;
+    constexpr std::uint32_t kTop = 0x408CFF;
+    constexpr std::uint32_t kBottom = 0xD959E6;
+    const document::HeightsArea where = document::heightsArea(*doc_, setup, op);
+    geom2d::Aabb2 area = where.area;
+    if (area.isEmpty()) {
+        area.extend(Vec2(-25.0, -25.0)); // nothing to measure: around the WCS zero
+        area.extend(Vec2(25.0, 25.0));
+    }
+    // A little past the area, so a plane at the part's top shows beside its edges.
+    const double pad = 2.0 + 0.05 * std::max(area.size().x(), area.size().y());
+    const Vec2 lo = area.min - Vec2(pad, pad);
+    const Vec2 hi = area.max + Vec2(pad, pad);
+    const Transform3 toProject = document::operationSetup(setup, op).wcs.toParent();
+    int labelSlot = 0; // labels along the near edge, apart, for heights that are close
+    auto plane = [&](const QString& key, const QString& name, double z, std::uint32_t colour) {
+        view::HeightPlane p;
+        p.outlines.push_back(
+            {toProject * Vec3(lo.x(), lo.y(), z), toProject * Vec3(hi.x(), lo.y(), z),
+             toProject * Vec3(hi.x(), hi.y(), z), toProject * Vec3(lo.x(), hi.y(), z)});
+        const double x = hi.x() + 0.02 * (hi.x() - lo.x());
+        const double y = lo.y() + (hi.y() - lo.y()) * (0.1 + 0.2 * labelSlot++);
+        p.labelAt = toProject * Vec3(x, y, z);
+        p.label = QStringLiteral("%1 %2").arg(name, formatLength(z, unit_, false)).toStdString();
+        p.colour = colour;
+        heightPlanes_.emplace_back(key, std::move(p));
+    };
+    // Marks at each hole: a ring a little wider than the hole at `z(hole)`.
+    auto marks = [&](const QString& key, const QString& label, auto z, std::uint32_t colour) {
+        if (where.holes.empty()) {
+            return;
+        }
+        view::HeightPlane p;
+        for (const document::HeightsArea::Hole& h : where.holes) {
+            const double r = (h.diameter > 0.0 ? h.diameter / 2.0 : 2.0) + 1.5;
+            std::vector<Vec3> ring;
+            constexpr int n = 32;
+            for (int k = 0; k < n; ++k) {
+                const double a = 2.0 * kPi * k / n;
+                ring.push_back(toProject * Vec3(h.position.x() + r * std::cos(a),
+                                                h.position.y() + r * std::sin(a), z(h)));
+            }
+            p.outlines.push_back(std::move(ring));
+        }
+        const document::HeightsArea::Hole& first = where.holes.front();
+        const double r = (first.diameter > 0.0 ? first.diameter / 2.0 : 2.0) + 1.5;
+        p.labelAt = toProject * Vec3(first.position.x() + r + 1.0, first.position.y(), z(first));
+        p.label = label.toStdString();
+        p.colour = colour;
+        heightPlanes_.emplace_back(key, std::move(p));
+    };
+    using Hole = document::HeightsArea::Hole;
+    plane(QStringLiteral("clearance"), tr("Clearance"), hv.clearance, kClearance);
+    plane(QStringLiteral("retract"), tr("Retract"), hv.retract, kRetract);
+    if (hv.feed) {
+        plane(QStringLiteral("feed"), tr("Feed"), *hv.feed, kFeed);
+    } else if (hv.holeFeed) {
+        const double above = *hv.holeFeed;
+        marks(
+            QStringLiteral("feed"),
+            tr("Feed %1 above each hole").arg(formatLength(above, unit_, false)),
+            [above](const Hole& h) { return h.top + above; }, kFeed);
+    }
+    if (hv.top) {
+        plane(QStringLiteral("top"), tr("Top"), *hv.top, kTop);
+    } else if (document::isHoleOperation(op.type)) {
+        marks(QStringLiteral("top"), tr("Hole top"), [](const Hole& h) { return h.top; }, kTop);
+    }
+    if (hv.bottom) {
+        plane(QStringLiteral("bottom"), tr("Bottom"), *hv.bottom, kBottom);
+    } else if (hv.holeBottomFrom) {
+        const bool fromTop = *hv.holeBottomFrom == document::HeightRef::HoleTop;
+        const double offset = hv.holeBottomOffset;
+        marks(
+            QStringLiteral("bottom"),
+            (fromTop ? tr("Bottom %1 from each hole's top")
+                     : tr("Bottom %1 from each hole's bottom"))
+                .arg(formatLength(offset, unit_, false)),
+            [fromTop, offset](const Hole& h) { return (fromTop ? h.top : h.bottom) + offset; },
+            kBottom);
     }
 }
 
@@ -6258,7 +6527,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     if (!onLathe || liveTool) {
         buildOrientation(orientation, op, setup);
     }
-    buildHeights(heights, op);
+    buildHeights(heights, op, setup);
 
     // Strategy parameters, generated from the strategy's parameter descriptors: those that
     // matter with the others' values (a ramp angle only for ramp entries, say), on the tab they
@@ -6329,6 +6598,10 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     buildHeightProblems(heights, op, setup);
     buildLimits(heights, op, setup);
     buildPostOptions(settings, op, setup);
+    if (tabs_) {
+        // The limits' rings and the heights' planes show with the Heights tab (#195).
+        connect(tabs_, &QTabWidget::currentChanged, this, [this] { showHeightsOverlay(); });
+    }
 
     finishTabs();
 }

@@ -284,6 +284,14 @@ std::size_t OcctViewProbe::markedShapes() const {
     return v_.scene_ ? v_.scene_->markedShapesShown() : 0;
 }
 
+std::size_t OcctViewProbe::highlightedShapes() const {
+    return v_.scene_ ? v_.scene_->highlightedShapesShown() : 0;
+}
+
+std::vector<view::HeightPlane> OcctViewProbe::heightPlanes() const {
+    return v_.scene_ ? v_.scene_->heightPlanes() : std::vector<view::HeightPlane>{};
+}
+
 std::size_t OcctViewProbe::contourRuns() const {
     return v_.scene_ ? v_.scene_->contourRunsShown() : 0;
 }

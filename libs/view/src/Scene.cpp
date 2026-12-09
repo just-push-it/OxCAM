@@ -152,7 +152,7 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
             }
         }
     }
-    if (!marked_.empty() || !markPrs_.empty()) {
+    if (!marked_.empty() || !markPrs_.empty() || !highlighted_.empty() || !highlightPrs_.empty()) {
         showMarks(); // on the models as they are now
     }
     return wasEmpty && !shown_.empty();
@@ -352,6 +352,52 @@ void Scene::setLimitRings(const std::vector<LimitRing>& rings) {
     }
 }
 
+void Scene::setHeightPlanes(const std::vector<HeightPlane>& planes) {
+    if (planes == heightPlanes_) {
+        return;
+    }
+    heightPlanes_ = planes;
+    for (const auto& prs : heightPrs_) {
+        context_->Remove(prs, false);
+    }
+    heightPrs_.clear();
+    for (const HeightPlane& plane : planes) {
+        std::vector<std::pair<Vec3, Vec3>> segments;
+        for (const std::vector<Vec3>& loop : plane.outlines) {
+            for (std::size_t k = 0; k < loop.size(); ++k) {
+                segments.emplace_back(loop[k], loop[(k + 1) % loop.size()]);
+            }
+        }
+        if (segments.empty()) {
+            continue;
+        }
+        // Thin, over the part: the part stays visible through and around them.
+        occ::handle<AIS_InteractiveObject> lines =
+            new LinesPrs(std::move(segments), plane.colour, plane.emphasized ? 3.5 : 1.5);
+        lines->SetZLayer(Graphic3d_ZLayerId_Topmost);
+        context_->Display(lines, 0, -1, false);
+        context_->Deactivate(lines);
+        context_->SetLocation(lines, TopLoc_Location(toTrsf(viewFromProject_)));
+        heightPrs_.push_back(lines);
+        if (!plane.label.empty()) {
+            occ::handle<AIS_TextLabel> label = new AIS_TextLabel();
+            label->SetPosition(gp_Pnt(plane.labelAt.x(), plane.labelAt.y(), plane.labelAt.z()));
+            label->SetHJustification(Graphic3d_HTA_LEFT);
+            label->SetVJustification(Graphic3d_VTA_CENTER);
+            label->SetHeight(plane.emphasized ? 16.0 : 13.0);
+            label->SetColor(quantity(plane.colour));
+            label->SetDisplayType(Aspect_TODT_SHADOW);
+            label->SetColorSubTitle(Quantity_Color(0.0, 0.0, 0.0, Quantity_TOC_sRGB));
+            label->SetZLayer(Graphic3d_ZLayerId_Topmost);
+            label->SetText(TCollection_ExtendedString(plane.label.c_str(), true));
+            context_->Display(label, 0, -1, false);
+            context_->Deactivate(label);
+            context_->SetLocation(label, TopLoc_Location(toTrsf(viewFromProject_)));
+            heightPrs_.push_back(label);
+        }
+    }
+}
+
 void Scene::setToolpaths(const std::vector<ToolpathView>& paths) {
     for (auto it = toolpaths_.begin(); it != toolpaths_.end();) {
         const auto found = std::find_if(paths.begin(), paths.end(), [&](const ToolpathView& v) {
@@ -523,9 +569,11 @@ void Scene::placeModels() {
         if (shown.ais) {
             context_->SetLocation(shown.ais, TopLoc_Location(toTrsf(modelInView(id, shown))));
         }
-        if (const auto mark = markPrs_.find(id); mark != markPrs_.end()) {
-            context_->SetLocation(mark->second.first,
-                                  TopLoc_Location(toTrsf(modelInView(id, shown))));
+        for (const auto* prs : {&markPrs_, &highlightPrs_}) {
+            if (const auto mark = prs->find(id); mark != prs->end()) {
+                context_->SetLocation(mark->second.first,
+                                      TopLoc_Location(toTrsf(modelInView(id, shown))));
+            }
         }
     }
 }
@@ -546,6 +594,22 @@ std::size_t Scene::markedShapesShown() const {
     return n;
 }
 
+void Scene::setHighlightedShapes(const std::vector<MarkedShape>& shapes) {
+    if (shapes == highlighted_) {
+        return;
+    }
+    highlighted_ = shapes;
+    showMarks();
+}
+
+std::size_t Scene::highlightedShapesShown() const {
+    std::size_t n = 0;
+    for (const auto& [id, mark] : highlightPrs_) {
+        n += mark.second;
+    }
+    return n;
+}
+
 void Scene::setContourRuns(const std::vector<ContourRunMark>& runs) {
     if (runs == runs_) {
         return;
@@ -559,10 +623,12 @@ std::size_t Scene::contourRunsShown() const {
 }
 
 void Scene::showMarks() {
-    for (auto& [id, mark] : markPrs_) {
-        context_->Remove(mark.first, false);
+    for (auto* prs : {&markPrs_, &highlightPrs_}) {
+        for (auto& [id, mark] : *prs) {
+            context_->Remove(mark.first, false);
+        }
+        prs->clear();
     }
-    markPrs_.clear();
     if (runPrs_) {
         context_->Remove(runPrs_, false);
         runPrs_.Nullify();
@@ -630,11 +696,18 @@ void Scene::showMarks() {
         context_->Deactivate(runPrs_);
         context_->SetLocation(runPrs_, TopLoc_Location(toTrsf(viewFromProject_)));
     }
+    // The operation's geometry, then over it the highlighted feature.
+    drawShapes(marked_, colors_.geometry, markPrs_);
+    drawShapes(highlighted_, colors_.selected, highlightPrs_);
+}
+
+void Scene::drawShapes(const std::vector<MarkedShape>& shapes, std::uint32_t rgb,
+                       std::map<Uuid, std::pair<occ::handle<AIS_Shape>, std::size_t>>& out) {
     std::map<Uuid, std::vector<const MarkedShape*>> byModel;
-    for (const MarkedShape& m : marked_) {
+    for (const MarkedShape& m : shapes) {
         byModel[m.model].push_back(&m);
     }
-    const Quantity_Color colour = quantity(colors_.geometry);
+    const Quantity_Color colour = quantity(rgb);
     for (const auto& [id, marks] : byModel) {
         const auto it = shown_.find(id);
         if (it == shown_.end() || !context_->IsDisplayed(it->second.ais)) {
@@ -669,7 +742,7 @@ void Scene::showMarks() {
         context_->Display(prs, AIS_Shaded, -1, false);
         context_->Deactivate(prs);
         context_->SetLocation(prs, TopLoc_Location(toTrsf(modelInView(id, it->second))));
-        markPrs_.emplace(id, std::make_pair(prs, static_cast<std::size_t>(compound.NbChildren())));
+        out.emplace(id, std::make_pair(prs, static_cast<std::size_t>(compound.NbChildren())));
     }
 }
 
@@ -698,6 +771,9 @@ void Scene::setViewFromProject(const Transform3& xf) {
         place(prs, xf);
     }
     for (const auto& prs : limitPrs_) {
+        place(prs, xf);
+    }
+    for (const auto& prs : heightPrs_) {
         place(prs, xf);
     }
     place(runPrs_, xf);
@@ -1029,7 +1105,7 @@ void Scene::setColors(const Colors& colors) {
     colors_ = colors;
     applyHighlightColours();
     applyModelColor();
-    if (!marked_.empty() || !runs_.empty()) {
+    if (!marked_.empty() || !runs_.empty() || !highlighted_.empty()) {
         showMarks();
     }
     for (auto& [id, shown] : shown_) {

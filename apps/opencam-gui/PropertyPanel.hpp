@@ -9,6 +9,7 @@
 #include "ProjectTree.hpp"
 
 #include <ocam/document/Document.hpp>
+#include <ocam/document/Generate.hpp>
 #include <ocam/document/ModelPlacement.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/strategies/Common.hpp>
@@ -177,6 +178,12 @@ signals:
     /// The Front and Back limits along the rotary axis to draw in the view (DL-0108): while an
     /// operation that has them shows its Heights tab; empty otherwise.
     void limitRingsShown(const std::vector<ocam::view::LimitRing>& rings);
+    /// The operation's heights to draw in the view (#195): while its Heights tab is shown and
+    /// no pick waits; empty otherwise.
+    void heightPlanesShown(const std::vector<ocam::view::HeightPlane>& planes);
+    /// Draw these faces and edges in the view in the selection colour without selecting them
+    /// (a height's picked feature, #195); none removes them.
+    void featureHighlighted(const std::vector<ocam::document::ShapeRef>& shapes);
 
 public:
     /// The station chosen in the setup's turret table (its row marked), as the turret preview
@@ -296,8 +303,18 @@ private:
     /// A 2D operation's step down, under its "Multiple step downs" when that is on: the preset's
     /// axial depth (ap), changed for this operation.
     void buildStepDown(QFormLayout* form, const document::Operation& op, const tooling::Tool* tool);
-    /// The operation's heights (clearance, retract, feed, top, bottom): reference and offset.
-    void buildHeights(QFormLayout* form, const document::Operation& op);
+    /// The operation's heights (clearance, retract, feed, top, bottom): reference and offset,
+    /// and under a height measured from a picked face or edge a chip naming it (#195).
+    void buildHeights(QFormLayout* form, const document::Operation& op,
+                      const document::Setup& setup);
+    /// Under a height row measured from a picked feature: the feature and its Z; hovering or
+    /// clicking it highlights the feature, its × clears the pick (#195).
+    void buildHeightChip(QFormLayout* form, const document::Operation& op,
+                         const document::Setup& setup, const QString& key,
+                         document::HeightSetting document::OperationHeights::*field);
+    /// The planes (or marks at each hole) of the operation's heights, from their values (#195).
+    void buildHeightPlanes(const document::Operation& op, const document::Setup& setup,
+                           const document::OperationHeightValues& values);
     /// Under the heights (and the strategy's parameters shown with them): what is wrong with
     /// them, if anything.
     void buildHeightProblems(QFormLayout* form, const document::Operation& op,
@@ -306,9 +323,19 @@ private:
     /// Pick as the heights have them, and whether the tool runs out past each or stops at it.
     void buildLimits(QFormLayout* form, const document::Operation& op,
                      const document::Setup& setup);
-    /// Shows the limits' rings while the Heights tab is the one open, none otherwise.
-    void showLimitRings();
+    /// Shows the limits' rings and the heights' planes while the Heights tab is the one open and
+    /// no pick waits, none otherwise; the plane of the row hovered or focused emphasised.
+    void showHeightsOverlay();
     std::vector<view::LimitRing> limitRings_; ///< Of the operation shown (buildLimits).
+    /// Of the operation shown (buildHeightPlanes), and the height row each one is ("clearance").
+    std::vector<std::pair<QString, view::HeightPlane>> heightPlanes_;
+    QString heightHovered_; ///< The height row under the mouse ("clearance"), if any.
+    QString heightFocused_; ///< The height row with the focus, if any.
+    /// The height row whose picked feature a click on its chip highlights, while it does.
+    QString chipPinned_;
+    /// The feature a chip highlights now (hovered or pinned), as the view was told.
+    std::vector<document::ShapeRef> chipHighlight_;
+    void setChipHighlight(const std::vector<document::ShapeRef>& shapes);
     /// Work coordinate system rows of the setup page.
     void buildWcs(QFormLayout* form, const document::Setup& setup);
     /// The setup's post processor (DL-0039): the machine's, a built-in, one the project carries,

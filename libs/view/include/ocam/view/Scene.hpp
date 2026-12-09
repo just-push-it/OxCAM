@@ -143,6 +143,18 @@ struct LimitRing {
     bool operator==(const LimitRing&) const = default;
 };
 
+/// An operation height while it is edited (#195): one plane outlined over the operation's area,
+/// or short marks at each hole, in its own colour, labelled. Never picked.
+struct HeightPlane {
+    /// Closed outlines, project frame: the plane's rectangle, or a ring at each hole.
+    std::vector<std::vector<Vec3>> outlines;
+    Vec3 labelAt = Vec3::Zero(); ///< Project frame.
+    std::string label;           ///< "Clearance 50.800"
+    std::uint32_t colour = 0xFFFFFF;
+    bool emphasized = false; ///< Its row is hovered or has the focus: drawn thicker.
+    bool operator==(const HeightPlane&) const = default;
+};
+
 /// A face or edge of a shown model drawn in the geometry colour: what an operation holds.
 struct MarkedShape {
     Uuid model;
@@ -197,6 +209,10 @@ public:
                      const std::string& label = "Tool axis");
     /// The limits along the rotary axis being edited, or none.
     void setLimitRings(const std::vector<LimitRing>& rings);
+    /// The heights being edited (#195), or none.
+    void setHeightPlanes(const std::vector<HeightPlane>& planes);
+    /// The planes setHeightPlanes was given last.
+    const std::vector<HeightPlane>& heightPlanes() const noexcept { return heightPlanes_; }
     /// Shows exactly these toolpaths (unchanged ones are not re-displayed).
     void setToolpaths(const std::vector<ToolpathView>& paths);
     /// Shows a machine, or none. The machine library's preview uses it alone; the simulation sets
@@ -221,6 +237,11 @@ public:
     void setMarkedShapes(const std::vector<MarkedShape>& shapes);
     /// How many faces and edges setMarkedShapes draws now.
     std::size_t markedShapesShown() const;
+    /// Draws these faces and edges in the selection colour without selecting them (a height's
+    /// picked feature, #195); they take no picks. Hidden while simulating.
+    void setHighlightedShapes(const std::vector<MarkedShape>& shapes);
+    /// How many faces and edges setHighlightedShapes draws now.
+    std::size_t highlightedShapesShown() const;
     /// Draws how these contours are cut (each path, the cutter at its start, an arrow the way it
     /// goes); none removes them. Hidden while simulating.
     void setContourRuns(const std::vector<ContourRunMark>& runs);
@@ -268,6 +289,9 @@ private:
     void placeModels();
     /// Draws marked_ again (models, their visibility or the colours changed).
     void showMarks();
+    /// Draws `shapes` in `colour` over their models, one presentation per model, into `out`.
+    void drawShapes(const std::vector<MarkedShape>& shapes, std::uint32_t colour,
+                    std::map<Uuid, std::pair<occ::handle<AIS_Shape>, std::size_t>>& out);
     /// Where a shown model is in the view.
     Transform3 modelInView(const Uuid& id, const ShownModel& shown) const;
     void setViewFromProject(const Transform3& xf);
@@ -288,6 +312,8 @@ private:
     std::vector<occ::handle<AIS_InteractiveObject>> toolAxisPrs_; ///< Its arrow and label.
     std::vector<LimitRing> limitRings_;
     std::vector<occ::handle<AIS_InteractiveObject>> limitPrs_;
+    std::vector<HeightPlane> heightPlanes_;
+    std::vector<occ::handle<AIS_InteractiveObject>> heightPrs_;
     bool simActive_ = false;
     bool modelsHidden_ = false;
     bool fixturesHidden_ = false;
@@ -336,6 +362,9 @@ private:
     bool marksHidden_ = false; ///< Hidden while simulating.
     /// Per model: its marked faces and edges, and how many.
     std::map<Uuid, std::pair<occ::handle<AIS_Shape>, std::size_t>> markPrs_;
+    std::vector<MarkedShape> highlighted_;
+    /// Per model: its highlighted faces and edges (setHighlightedShapes), and how many.
+    std::map<Uuid, std::pair<occ::handle<AIS_Shape>, std::size_t>> highlightPrs_;
     std::vector<ContourRunMark> runs_;
     occ::handle<AIS_InteractiveObject> runPrs_; ///< All of runs_, as lines.
     std::size_t runsShown_ = 0;

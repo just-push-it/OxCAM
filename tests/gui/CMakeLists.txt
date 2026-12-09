@@ -1140,6 +1140,13 @@ add_test(NAME gui.height_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --height-pick-test)
 set_tests_properties(gui.height_pick PROPERTIES LABELS gui TIMEOUT 300)
+# The heights drawn in the view on the Heights tab, and a picked height's chip (#195): five
+# planes at the values, following an offset, gone on another tab or while a pick waits; the
+# chip highlights the face without selecting it, its x clears it in one undo step.
+add_test(NAME gui.height_chip
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --height-chip-test)
+set_tests_properties(gui.height_chip PROPERTIES LABELS gui TIMEOUT 300)
 # The in-process stock while a pick waits (#150): a height pick hides it; Esc, a picked face or
 # another operation shows it again; an error prompt with no pick waiting leaves it shown.
 add_test(NAME gui.pick_hides_stock

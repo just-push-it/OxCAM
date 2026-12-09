@@ -99,6 +99,11 @@ public:
     /// How many faces and edges the view draws as the shown operation's geometry (in their own
     /// colour, apart from the selection).
     std::size_t markedShapes() const;
+    /// How many faces and edges the view highlights without selecting them (a height's picked
+    /// feature, #195).
+    std::size_t highlightedShapes() const;
+    /// The heights the view draws (#195).
+    std::vector<view::HeightPlane> heightPlanes() const;
     /// How many contour runs the view draws (the side and direction of each contour, #117).
     std::size_t contourRuns() const;
     /// The runs the view was given to draw.
