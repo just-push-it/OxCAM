@@ -3,6 +3,7 @@
 
 #include "ProjectTree.hpp"
 
+#include <ocam/document/Folders.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/tooling/Tool.hpp>
 
@@ -14,6 +15,7 @@
 #include <QPixmap>
 #include <QScopeGuard>
 #include <QSet>
+#include <QStyle>
 #include <algorithm>
 #include <vector>
 
@@ -68,6 +70,37 @@ QString itemKey(const QTreeWidgetItem* item) {
     return group.isEmpty() ? item->data(0, kIdRole).toString() : group;
 }
 
+/// The operations under an item (in folders too), and those of them turned off (struck out).
+void countOperations(const QTreeWidgetItem* item, int& count, int& off) {
+    for (int i = 0; i < item->childCount(); ++i) {
+        const QTreeWidgetItem* child = item->child(i);
+        if (kindOf(child) == Selection::Kind::Folder) {
+            countOperations(child, count, off);
+        } else if (kindOf(child) == Selection::Kind::Operation) {
+            ++count;
+            off += child->font(0).strikeOut() ? 1 : 0;
+        }
+    }
+}
+
+/// The setup line an item is in (itself for a setup), or nullptr.
+QTreeWidgetItem* setupOf(QTreeWidgetItem* item) {
+    while (item && kindOf(item) != Selection::Kind::Setup) {
+        item = item->parent();
+    }
+    return item;
+}
+
+/// Whether `item` is `ancestor` or lies under it.
+bool isUnder(const QTreeWidgetItem* item, const QTreeWidgetItem* ancestor) {
+    for (; item; item = item->parent()) {
+        if (item == ancestor) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 QString formatRunTime(double seconds) {
@@ -88,9 +121,9 @@ ProjectTree::ProjectTree(QWidget* parent) : QTreeWidget(parent) {
     // Several operations can be selected, in one setup or across setups (#140); other items one
     // at a time (trimSelection).
     setSelectionMode(QAbstractItemView::ExtendedSelection);
-    // Operations drag between operations or onto a setup (its end), setups between setups; the
-    // item flags set in addItem() and rebuild() decide what can be dragged, dropTarget() where it
-    // can go.
+    // Operations and folders drag between operations and folders, or onto a folder or a setup
+    // (its end); setups between setups. The item flags set in addItem() and rebuild() decide what
+    // can be dragged, dropTarget() where it can go.
     setDragDropMode(QAbstractItemView::InternalMove);
     setDefaultDropAction(Qt::MoveAction);
     setDropIndicatorShown(true);
@@ -224,20 +257,33 @@ void ProjectTree::updateStates(bool withInfo) {
     }
     if (withInfo) {
         // A setup: the total of its operations' times ("OP1 - In Vise (1:39)"), of those that
-        // have a toolpath, and of its program's tool changes (#172).
+        // have a toolpath, and of its program's tool changes (#172). A folder: its operations'
+        // (#194).
         for (QTreeWidgetItemIterator it(this); *it; ++it) {
-            if (static_cast<Selection::Kind>((*it)->data(0, kKindRole).toInt()) !=
-                Selection::Kind::Setup) {
+            const auto kind = static_cast<Selection::Kind>((*it)->data(0, kKindRole).toInt());
+            if (kind != Selection::Kind::Setup && kind != Selection::Kind::Folder) {
                 continue;
             }
             double total = 0.0;
-            bool any = false;
-            for (int i = 0; i < (*it)->childCount(); ++i) {
-                const QVariant seconds = (*it)->child(i)->data(0, kSecondsRole);
-                if (seconds.isValid()) {
-                    total += seconds.toDouble();
-                    any = true;
+            const bool any = totalSeconds(*it, total);
+            const QString name = (*it)->data(0, kNameRole).toString();
+            if (kind == Selection::Kind::Folder) {
+                int count = 0;
+                int off = 0;
+                countOperations(*it, count, off);
+                (*it)->setText(0, any ? QStringLiteral("%1 (%2)").arg(name, formatRunTime(total))
+                                      : name);
+                QString tip = tr("%n operations", nullptr, count);
+                if (off > 0) {
+                    tip += QLatin1Char('\n') + tr("Turned off: %n", nullptr, off);
                 }
+                if (any) {
+                    tip = tr("Estimated run time of the folder's operations: %1")
+                              .arg(formatRunTime(total)) +
+                          QLatin1Char('\n') + tip;
+                }
+                (*it)->setToolTip(0, tip);
+                continue;
             }
             const double operations = total;
             SetupInfo setup;
@@ -249,7 +295,6 @@ void ProjectTree::updateStates(bool withInfo) {
             if (withChanges) {
                 total += changes;
             }
-            const QString name = (*it)->data(0, kNameRole).toString();
             (*it)->setText(0,
                            any ? QStringLiteral("%1 (%2)").arg(name, formatRunTime(total)) : name);
             QString tip;
@@ -274,13 +319,30 @@ void ProjectTree::updateStates(bool withInfo) {
     }
 }
 
+bool ProjectTree::totalSeconds(const QTreeWidgetItem* item, double& total) {
+    bool any = false;
+    for (int i = 0; i < item->childCount(); ++i) {
+        const QTreeWidgetItem* child = item->child(i);
+        if (kindOf(child) == Selection::Kind::Folder) {
+            any = totalSeconds(child, total) || any;
+            continue;
+        }
+        const QVariant seconds = child->data(0, kSecondsRole);
+        if (seconds.isValid()) {
+            total += seconds.toDouble();
+            any = true;
+        }
+    }
+    return any;
+}
+
 QTreeWidgetItem* ProjectTree::addItem(QTreeWidgetItem* parent, const QString& text,
                                       Selection::Kind kind, const Uuid& id, const QString& detail) {
     auto* item = new QTreeWidgetItem(parent, {text, detail});
     Qt::ItemFlags flags = Qt::ItemIsSelectable | Qt::ItemIsEnabled;
     if (kind == Selection::Kind::Operation) {
         flags |= Qt::ItemIsDragEnabled;
-    } else if (kind == Selection::Kind::Setup) {
+    } else if (kind == Selection::Kind::Setup || kind == Selection::Kind::Folder) {
         flags |= Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled;
     }
     item->setFlags(flags);
@@ -292,7 +354,9 @@ QTreeWidgetItem* ProjectTree::addItem(QTreeWidgetItem* parent, const QString& te
 void ProjectTree::rebuild(const document::Project& project) {
     const Selection previous = selection();
     QSet<QString> expanded;
+    QSet<QString> known;
     for (QTreeWidgetItemIterator it(this); *it; ++it) {
+        known.insert(itemKey(*it));
         if ((*it)->isExpanded()) {
             expanded.insert(itemKey(*it));
         }
@@ -361,22 +425,51 @@ void ProjectTree::rebuild(const document::Project& project) {
         auto* setupItem = addItem(setups, qs(s.name), Selection::Kind::Setup, s.id,
                                   qs(document::workOffsetName(project, s, s.workOffset)));
         setupItem->setData(0, kNameRole, qs(s.name));
-        for (const auto& op : s.operations) {
-            QString detail;
-            if (op.toolId) {
-                if (const auto* tool = project.tools.findTool(*op.toolId)) {
-                    detail = QStringLiteral("T%1").arg(tool->number);
+        // Its operations in their order, in their folders (#194).
+        std::function<void(QTreeWidgetItem*, const std::vector<document::SetupItem>&)> fill =
+            [&](QTreeWidgetItem* parent, const std::vector<document::SetupItem>& items) {
+                for (const document::SetupItem& item : items) {
+                    if (item.isFolder) {
+                        const document::OperationFolder* folder = document::findFolder(s, item.id);
+                        const QString name = folder ? qs(folder->name) : QString();
+                        auto* folderItem =
+                            addItem(parent, name, Selection::Kind::Folder, item.id, tr("folder"));
+                        folderItem->setData(0, kNameRole, name);
+                        folderItem->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
+                        fill(folderItem, item.items);
+                        int count = 0;
+                        int off = 0;
+                        countOperations(folderItem, count, off);
+                        if (count > 0 && off == count) {
+                            QFont f = folderItem->font(0);
+                            f.setStrikeOut(true);
+                            folderItem->setFont(0, f);
+                        }
+                        continue;
+                    }
+                    const auto op =
+                        std::find_if(s.operations.begin(), s.operations.end(),
+                                     [&](const document::Operation& o) { return o.id == item.id; });
+                    if (op == s.operations.end()) {
+                        continue;
+                    }
+                    QString detail;
+                    if (op->toolId) {
+                        if (const auto* tool = project.tools.findTool(*op->toolId)) {
+                            detail = QStringLiteral("T%1").arg(tool->number);
+                        }
+                    }
+                    auto* opItem =
+                        addItem(parent, qs(op->name), Selection::Kind::Operation, op->id, detail);
+                    opItem->setData(0, kNameRole, qs(op->name));
+                    if (!op->enabled) {
+                        QFont f = opItem->font(0);
+                        f.setStrikeOut(true);
+                        opItem->setFont(0, f);
+                    }
                 }
-            }
-            auto* opItem =
-                addItem(setupItem, qs(op.name), Selection::Kind::Operation, op.id, detail);
-            opItem->setData(0, kNameRole, qs(op.name));
-            if (!op.enabled) {
-                QFont f = opItem->font(0);
-                f.setStrikeOut(true);
-                opItem->setFont(0, f);
-            }
-        }
+            };
+        fill(setupItem, document::setupTree(s));
     }
 
     // Boundary sketches (DL-0105), shown once there is one: New Sketch is in the menus.
@@ -397,7 +490,10 @@ void ProjectTree::rebuild(const document::Project& project) {
     }
 
     for (QTreeWidgetItemIterator it(this); *it; ++it) {
-        (*it)->setExpanded(firstBuild || expanded.contains(itemKey(*it)));
+        // A new folder shows what is in it.
+        const bool newFolder =
+            kindOf(*it) == Selection::Kind::Folder && !known.contains(itemKey(*it));
+        (*it)->setExpanded(firstBuild || newFolder || expanded.contains(itemKey(*it)));
     }
     refreshStates();
     select(previous);
@@ -425,29 +521,42 @@ std::optional<ProjectTree::DropTarget> ProjectTree::dropTarget(const QPoint& pos
     DropTarget t;
     t.kind = dragged.kind;
     t.items = dragged.all();
-    if (dragged.kind == Selection::Kind::Operation) {
-        // Above or below an operation, or onto a setup (its end); never among the setups.
-        QTreeWidgetItem* setupItem = nullptr;
+    if (dragged.kind == Selection::Kind::Operation || dragged.kind == Selection::Kind::Folder) {
+        // Above or below an operation or a folder (in its folder or setup), or onto a folder or
+        // a setup (its end); never among the setups (#194).
+        QTreeWidgetItem* container = nullptr;
         int row = 0;
-        if (kindOf(target) == Selection::Kind::Operation &&
+        const Selection::Kind on = kindOf(target);
+        if ((on == Selection::Kind::Operation || on == Selection::Kind::Folder) &&
             (where == AboveItem || where == BelowItem)) {
-            setupItem = target->parent();
-            row = setupItem->indexOfChild(target) + (where == BelowItem ? 1 : 0);
-        } else if (kindOf(target) == Selection::Kind::Setup && where == OnItem) {
-            setupItem = target;
+            container = target->parent();
+            row = container->indexOfChild(target) + (where == BelowItem ? 1 : 0);
+        } else if ((on == Selection::Kind::Setup || on == Selection::Kind::Folder) &&
+                   where == OnItem) {
+            container = target;
             row = target->childCount();
         } else {
             return std::nullopt;
         }
-        const auto setup = idOf(setupItem);
+        QTreeWidgetItem* setupItem = setupOf(container);
+        const auto setup = setupItem ? idOf(setupItem) : std::nullopt;
         if (!setup) {
             return std::nullopt;
         }
+        // A folder never goes into itself or a folder in it.
+        if (dragged.kind == Selection::Kind::Folder) {
+            if (QTreeWidgetItem* folder = findItem(dragged); folder && isUnder(container, folder)) {
+                return std::nullopt;
+            }
+        }
         t.setup = *setup;
-        // In front of the first operation from there on that does not move itself.
-        for (int i = row; i < setupItem->childCount(); ++i) {
-            if (!setupItem->child(i)->isSelected()) {
-                t.before = idOf(setupItem->child(i));
+        if (kindOf(container) == Selection::Kind::Folder) {
+            t.folder = idOf(container);
+        }
+        // In front of the first item from there on that does not move itself.
+        for (int i = row; i < container->childCount(); ++i) {
+            if (!container->child(i)->isSelected()) {
+                t.before = idOf(container->child(i));
                 break;
             }
         }
@@ -501,7 +610,9 @@ void ProjectTree::requestDrop(const DropTarget& target) {
         this,
         [this, t = target] {
             if (t.kind == Selection::Kind::Operation) {
-                emit operationsMoveRequested(t.items, t.setup, t.before);
+                emit operationsMoveRequested(t.items, t.setup, t.before, t.folder);
+            } else if (t.kind == Selection::Kind::Folder && !t.items.empty()) {
+                emit folderMoveRequested(t.items.front(), t.setup, t.before, t.folder);
             } else if (!t.items.empty()) {
                 emit setupMoveRequested(t.items.front(), t.index);
             }
@@ -520,6 +631,14 @@ void ProjectTree::mouseDoubleClickEvent(QMouseEvent* event) {
         if (const auto id = Uuid::parse(item->data(0, kIdRole).toString().toStdString())) {
             event->accept();
             emit setupDoubleClicked(*id);
+            return;
+        }
+    }
+    // A folder's line: rename it (#194); its arrow still expands and collapses it.
+    if (item && kindOf(item) == Selection::Kind::Folder && pos.x() >= visualItemRect(item).left()) {
+        if (const auto id = idOf(item)) {
+            event->accept();
+            emit folderDoubleClicked(*id);
             return;
         }
     }

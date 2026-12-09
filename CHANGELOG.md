@@ -80,6 +80,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Folders in the project tree**: **New Folder** and **Group in Folder** in the context menu,
+  rename with F2 or a double-click, collapse and expand. Operations and folders drag in, out
+  and between folders and setups; the tree's order is the machining order. A folder's menu
+  posts just its operations (**Post**), regenerates, simulates, copies, pastes, duplicates and
+  turns its operations on or off; deleting it asks whether to delete its operations or keep
+  them. Selecting a folder shows its toolpaths, and its tooltip its run time (#194)
 - A setup's operations can be grouped in **folders** (nestable), saved with the project; they
   only group the operations, whose order stays the machining order. For agents, the CLI and
   Python: `folder.add` (also to group operations), `folder.rename`, `folder.remove` (keeping or

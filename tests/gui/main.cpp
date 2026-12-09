@@ -156,7 +156,8 @@
 //                                   lathe, 4th axis), check each view is Alt+7's for it (#79)
 //   --tree-organize-test            with --smoke-test of the rotary project: select several
 //                                   toolpaths, drag them and a setup, copy, paste and delete
-//                                   them in the project tree (#140)
+//                                   them in the project tree (#140); make a folder, drag
+//                                   toolpaths into it, reorder it and post it from its menu (#194)
 //   --tool-order-test               with --smoke-test of the sample project and --select-setup:
 //                                   add T2 before T1; the project tree and the project tools
 //                                   window list them by number (T1 first), the project keeps its
@@ -336,6 +337,7 @@
 #include <ocam/cad/Features.hpp>
 #include <ocam/cad/Section.hpp>
 #include <ocam/cad/SubShape.hpp>
+#include <ocam/document/Folders.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/LatheFitting.hpp>
 #include <ocam/document/LatheMachine.hpp>
@@ -380,6 +382,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QProgressDialog>
 #include <QProxyStyle>
@@ -3230,6 +3233,90 @@ int treeOrganizeTest(ocam::gui::MainWindow& window) {
     expect(names(secondId).isEmpty(), QStringLiteral("Delete removes both"));
     expect(undoLabel() == QStringLiteral("Delete 2 operations"),
            QStringLiteral("one undo step: %1").arg(undoLabel()));
+    // Folders (#194). New Folder from the setup's menu: an empty folder at its end.
+    const int folderKind = static_cast<int>(Selection::Kind::Folder);
+    const auto menuAction = [&](const char* name) -> QAction* {
+        auto* menu = new QMenu(&window);
+        if (!probe.contextMenu(*menu, tree->selection())) {
+            return nullptr;
+        }
+        return menu->findChild<QAction*>(QString::fromLatin1(name));
+    };
+    const auto firstSetup = [&]() -> const doc::Setup& {
+        return *probe.document()->project().findSetup(firstId);
+    };
+    click(setup, firstId, Qt::NoModifier);
+    if (QAction* action = menuAction("newFolder")) {
+        action->trigger();
+    }
+    waitFor(300);
+    expect(tree->selection().kind == Selection::Kind::Folder && firstSetup().folders.size() == 1,
+           QStringLiteral("New Folder makes a folder and selects it"));
+    const Uuid folderId = firstSetup().folders.empty() ? Uuid() : firstSetup().folders.front().id;
+    expect(undoLabel() == QStringLiteral("New folder"),
+           QStringLiteral("one undo step: %1").arg(undoLabel()));
+    // P2 and P3 dragged onto it: they go into it, in their order, one undo step.
+    click(op, ids["P2"], Qt::NoModifier);
+    click(op, ids["P3"], Qt::ControlModifier);
+    if (const auto f = t.itemPoint(folderKind, folderId)) {
+        expect(t.dropAt(*f, 2), QStringLiteral("toolpaths drop onto a folder"));
+    }
+    waitFor(500);
+    expect(doc::folderOperations(firstSetup(), folderId) == std::vector<Uuid>{ids["P2"], ids["P3"]},
+           QStringLiteral("dragged into the folder: %1").arg(names(firstId)));
+    expect(names(firstId) == QStringLiteral("X P1 (copy) P2 (copy) P1 P2 P3"),
+           QStringLiteral("the order is the tree's: %1").arg(names(firstId)));
+    expect(undoLabel() == QStringLiteral("Move 2 operations"),
+           QStringLiteral("one undo step: %1").arg(undoLabel()));
+    // The folder dragged above X: it goes first with its toolpaths.
+    click(folderKind, folderId, Qt::NoModifier);
+    if (const auto x = t.itemPoint(op, ids["X"])) {
+        expect(t.dropAt(*x, 0), QStringLiteral("a folder drops above a toolpath"));
+    }
+    waitFor(500);
+    expect(names(firstId) == QStringLiteral("P2 P3 X P1 (copy) P2 (copy) P1"),
+           QStringLiteral("the folder is first: %1").arg(names(firstId)));
+    expect(undoLabel() == QStringLiteral("Move folder"),
+           QStringLiteral("one undo step: %1").arg(undoLabel()));
+    expect(tree->selection() == Selection(Selection::Kind::Folder, folderId),
+           QStringLiteral("the folder still selected"));
+    // Post from its menu: the program has exactly its toolpaths.
+    QString program;
+    auto* answer = new QTimer(&window);
+    QObject::connect(answer, &QTimer::timeout, &window, [&] {
+        QWidget* modal = QApplication::activeModalWidget();
+        if (auto* settings = qobject_cast<ocam::gui::PostProcessDialog*>(modal)) {
+            settings->accept();
+        } else if (auto* posted = qobject_cast<ocam::gui::PostDialog*>(modal)) {
+            if (const auto* text = posted->findChild<QPlainTextEdit*>()) {
+                program = text->toPlainText();
+            }
+            posted->close();
+        } else if (auto* box = qobject_cast<QMessageBox*>(modal)) {
+            program = QStringLiteral("message: ") + box->text();
+            box->close();
+        }
+    });
+    answer->start(100);
+    QAction* post = menuAction("folderPost");
+    expect(post && post->isEnabled(), QStringLiteral("the folder's menu has Post"));
+    if (post) {
+        post->trigger();
+    }
+    QElapsedTimer posting;
+    posting.start();
+    while (program.isEmpty() && posting.elapsed() < 120000) {
+        waitFor(100);
+    }
+    answer->stop();
+    const auto has = [&](const char* name) {
+        return program.contains(QStringLiteral("(%1)").arg(QString::fromLatin1(name)),
+                                Qt::CaseInsensitive);
+    };
+    expect(has("P2") && has("P3") && !has("X") && !has("P1") &&
+               !program.contains(QStringLiteral("(copy"), Qt::CaseInsensitive),
+           QStringLiteral("the folder's program has exactly its toolpaths: %1")
+               .arg(program.left(300)));
     std::printf("tree organize test: %s\n", failed == 0 ? "all ok" : "FAILED");
     std::fflush(stdout);
     return failed == 0 ? 0 : 6;

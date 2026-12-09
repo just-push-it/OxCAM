@@ -499,6 +499,10 @@ void MainWindowProbe::renameFirstOperation(const std::string& name) {
     });
 }
 
+bool MainWindowProbe::contextMenu(QMenu& menu, const Selection& selection) {
+    return w_.fillContextMenu(menu, selection, QString());
+}
+
 void MainWindowProbe::modify(const std::string& label,
                              const std::function<void(document::Project&)>& change) {
     ::ocam::test::edit(*w_.doc_).modify(label, change);

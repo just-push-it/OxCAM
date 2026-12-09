@@ -24,7 +24,8 @@ class ProjectTreeProbe;
 /// What is selected in the project tree: the current item, and with several operations selected
 /// (#140) all of them.
 struct Selection {
-    enum class Kind { None, Project, Model, Tool, Setup, Operation, Sketch };
+    /// A Folder is one of a setup's folders of operations (#194).
+    enum class Kind { None, Project, Model, Tool, Setup, Operation, Sketch, Folder };
 
     Selection() = default;
     Selection(Kind k, const Uuid& current, std::vector<Uuid> all = {})
@@ -48,8 +49,8 @@ struct Selection {
     bool operator==(const Selection&) const = default;
 };
 
-/// Project outline: models, tools, setups and their operations, and sketches. Rebuilt from the
-/// Project value after every change; selection and expansion survive rebuilds.
+/// Project outline: models, tools, setups with their operations in folders (#194), and sketches.
+/// Rebuilt from the Project value after every change; selection and expansion survive rebuilds.
 class ProjectTree : public QTreeWidget {
     Q_OBJECT
     friend class test::ProjectTreeProbe;
@@ -94,10 +95,18 @@ signals:
     /// "setups", with an empty selection), at a global position.
     void contextMenuRequested(const ocam::gui::Selection& selection, const QString& group,
                               const QPoint& globalPos);
-    /// Operations (in program order) were dropped in a setup: in front of operation `before`,
-    /// or at its end when unset. The tree itself does not change.
+    /// Operations (in program order) were dropped in a setup: in front of the operation or
+    /// folder `before`, or when unset at the end of `folder` (unset: of the setup's top level).
+    /// The tree itself does not change.
     void operationsMoveRequested(const std::vector<ocam::Uuid>& operations, const ocam::Uuid& setup,
-                                 const std::optional<ocam::Uuid>& before);
+                                 const std::optional<ocam::Uuid>& before,
+                                 const std::optional<ocam::Uuid>& folder);
+    /// A folder was dropped in a setup, as operationsMoveRequested places operations (#194).
+    void folderMoveRequested(const ocam::Uuid& folder, const ocam::Uuid& setup,
+                             const std::optional<ocam::Uuid>& before,
+                             const std::optional<ocam::Uuid>& parent);
+    /// A folder's line was double-clicked (it is current already): rename it.
+    void folderDoubleClicked(const ocam::Uuid& folder);
     /// A setup was dropped in front of position `index` of the setups (counted before the move;
     /// the count appends).
     void setupMoveRequested(const ocam::Uuid& setup, int index);
@@ -119,13 +128,16 @@ private:
     struct DropTarget {
         Selection::Kind kind = Selection::Kind::None; ///< What is dragged.
         std::vector<Uuid> items;                      ///< Dragged, in the tree's order.
-        Uuid setup;                                   ///< Operations: the setup they go to.
-        std::optional<Uuid> before;                   ///< Operations: in front of this one.
-        int index = 0;                                ///< A setup: its new place.
+        Uuid setup;                 ///< Operations, a folder: the setup they go to.
+        std::optional<Uuid> before; ///< Operations, a folder: in front of this item.
+        std::optional<Uuid> folder; ///< Without `before`: at the end of this folder (or setup).
+        int index = 0;              ///< A setup: its new place.
     };
     std::optional<DropTarget> dropTarget(const QPoint& pos, DropIndicatorPosition where) const;
     /// Asks for the move of a drop, once the drop has finished.
     void requestDrop(const DropTarget& target);
+    /// The total time of the operations under an item (in folders too); false when none has one.
+    static bool totalSeconds(const QTreeWidgetItem* item, double& total);
     /// Keeps the selection to items of one kind, the current item's, and to several only of
     /// operations.
     void trimSelection();
