@@ -936,7 +936,11 @@ const std::vector<OperationGroup>& operationGroups() {
           {"trace2d", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "2D trace"),
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Trace")},
           {"plunge_rough", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Plunge roughing"),
-           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Plunge rough")}}},
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Plunge rough")},
+          // A tool that passes the hole circles its far edge: milling, not a cycle.
+          {"backbore_interpolated",
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Back bore (interpolated)"),
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Interpolated back bore")}}},
         {QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Holes"),
          QT_TRANSLATE_NOOP(
              "ocam::gui::MainWindow",

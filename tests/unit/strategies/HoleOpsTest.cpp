@@ -202,7 +202,8 @@ TEST_CASE("hole cycles, depths and breakthrough sit on the Cutting and Heights t
     CHECK_FALSE(findStrategy("tap")->find("thread_depth"));
     CHECK_FALSE(findStrategy("threadmill")->find("thread_depth"));
     // No smoothing on hole operations.
-    for (const char* s : {"drill", "tap", "bore", "threadmill", "backbore"}) {
+    for (const char* s :
+         {"drill", "tap", "bore", "threadmill", "backbore", "backbore_interpolated"}) {
         CHECK_FALSE(findStrategy(s)->find("smoothing"));
     }
 }
