@@ -483,19 +483,27 @@ std::vector<StrategyInfo> buildStrategies() {
                      {"chip_break", "Chip break (partial retract)"},
                      {"peck", "Peck (full retract)"},
                      {"tap", "Tap"},
-                     {"bore", "Bore / ream (feed out)"}},
+                     {"tap_peck", "Peck tap"},
+                     {"bore", "Bore / ream (feed out)"},
+                     {"bore_dwell", "Boring (dwell + feed out)"},
+                     {"bore_stop", "Boring (stop + rapid out)"},
+                     {"fine_bore", "Fine boring (stop + shift before retract)"}},
                     "auto",
                     "The cycle. Automatic: a tap taps, a reamer or boring bar bores and other "
                     "tools drill, pecking with full retracts in holes deeper than 3 × the tool "
                     "diameter. Chip break: after each peck the tool backs off a little to break "
                     "the chip. Peck: after each peck it goes back up to the R plane to clear the "
-                    "chips")),
+                    "chips. Peck tap: the tap goes in a peck depth at a time from the R plane, "
+                    "reversing out to it after each; the setup's post must take peck tapping. "
+                    "Boring (stop + rapid out): the spindle stops at the bottom and the tool "
+                    "comes straight out. Fine boring: the spindle stops at its orientation and "
+                    "the tool shifts off the wall before it comes out, leaving no mark")),
           on(ParamPlace::Cutting,
              when(fromTool(length("peck_depth", "Peck depth", 0.0, 0.01, 1000.0,
                                   "Depth of each peck, the first one with a reduction; while not "
                                   "set, the tool diameter"),
                            [](const tooling::Tool& t) { return kPeckShare * toolDiameter(t); }),
-                  "cycle", {"auto", "peck", "chip_break"})),
+                  "cycle", {"auto", "peck", "chip_break", "tap_peck"})),
           on(ParamPlace::Cutting,
              when(length("peck_reduction", "Peck depth reduction", 0.0, 0.0, 1000.0,
                          "Each peck this much shallower than the one before, down to the minimum "
@@ -530,7 +538,30 @@ std::vector<StrategyInfo> buildStrategies() {
                    {},
                    "Pause at the bottom of the hole (clean flat bottoms, spot faces). "
                    "Automatic: with a dwell, a drill drills with dwell"},
-                  "cycle", {"auto", "dwell", "peck", "chip_break"})),
+                  "cycle", {"auto", "dwell", "peck", "chip_break", "bore_dwell", "fine_bore"})),
+          on(ParamPlace::Cutting,
+             when(length("shift", "Shift", 0.1, 0.001, 10.0,
+                         "How far the tool moves off the wall, away from its cutting edge, "
+                         "before it comes out of the hole"),
+                  "cycle", {"fine_bore"})),
+          on(ParamPlace::Cutting,
+             when(choice("shift_direction", "Shift direction",
+                         {{"x+", "+X"}, {"x-", "-X"}, {"y+", "+Y"}, {"y-", "-Y"}}, "x-",
+                         "The direction of the shift, away from the bar's cutting edge as it "
+                         "stands at the spindle orientation angle"),
+                  "cycle", {"fine_bore"})),
+          on(ParamPlace::Cutting,
+             when({"orient_angle",
+                   "Spindle orientation",
+                   ParamKind::Angle,
+                   0.0,
+                   -360.0,
+                   360.0,
+                   {},
+                   {},
+                   "The angle the spindle stops at (M19) before the bar shifts: where its "
+                   "cutting edge points against the shift direction"},
+                  "cycle", {"fine_bore"})),
           on(ParamPlace::Heights,
              choice("depth_mode", "Depth", {{"full_diameter", "Full diameter"}, {"tip", "Tip"}},
                     "full_diameter",
@@ -1786,6 +1817,12 @@ DrillParams drillParams(const Json& values) {
     p.chipBreakRetract = r.number("chip_break_retract");
     if (applies("dwell")) {
         p.dwell = r.number("dwell");
+    }
+    if (applies("shift")) {
+        p.shift = r.number("shift");
+        const std::string dir = r.choice("shift_direction");
+        p.shiftAngle = dir == "x+" ? 0.0 : dir == "y+" ? kPi / 2.0 : dir == "y-" ? -kPi / 2.0 : kPi;
+        p.orient = r.number("orient_angle");
     }
     p.depthMode = r.choice("depth_mode") == "tip" ? DepthMode::Tip : DepthMode::FullDiameter;
     p.breakthrough = r.number("breakthrough");

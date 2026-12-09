@@ -107,7 +107,8 @@ Each has `op`; the handler is its camelCase name.
 `feed_class`: `"cut"`, `"plunge"`, `"ramp"`, `"lead_in"`, `"lead_out"`, `"link"`.
 
 `cycle`: `type` (`"drill"`, `"dwell"`, `"peck"`, `"chip_break"`, `"tap"`, `"tap_left"`,
-`"tap_peck"`, `"tap_left_peck"`, `"bore"`, `"back_bore"`), `top`, `bottom`, `retract` (the R
+`"tap_peck"`, `"tap_left_peck"`, `"bore"`, `"bore_dwell"`, `"bore_stop"`, `"fine_bore"`,
+`"back_bore"`), `top`, `bottom`, `retract` (the R
 plane; the tool returns there after each hole), `peck`, `chip_break_retract`, `dwell` (s), `feed`
 (mm/min), `pitch` (taps, mm/rev). Peck tapping (`tap_peck`, `tap_left_peck`) feeds the tap in
 `peck` at a time, measured from the R plane, reversing out to it after each peck.
@@ -117,6 +118,11 @@ stops), `cumulative_depth` (a `chip_break` goes back to the R plane once its pec
 time add up to this; 0: never). A `peck` or `chip_break` dwells `dwell` s at the bottom. A post
 receives a cycle with these only when its manifest's `cycleFeatures` declares them; otherwise the
 cycle arrives as moves.
+Also version 8: `bore_dwell` feeds in, dwells `dwell` s and feeds out; `bore_stop` feeds in,
+stops the spindle and rapids out (as moves: a `spindle` of 0 before the rapid, and the spindle
+again after); `fine_bore` feeds in, dwells, orients the spindle at `orient` and shifts by
+`shift_x`, `shift_y` off the wall, rapids out to `retract` and shifts back (as moves: a
+`spindle_orient` and the shifted rapids, as a back bore's).
 A run of holes with the same `cycle` is one cycle.
 
 A `back_bore` (version 5, DL-0083) starts at `retract` above the hole: the spindle orients at

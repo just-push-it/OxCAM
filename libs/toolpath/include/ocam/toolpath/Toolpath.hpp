@@ -90,6 +90,9 @@ struct Move {
     /// Set: the spindle stands still, oriented at this angle [rad], for the whole move, so the
     /// tool cuts nothing (a back-boring bar passing through its hole off centre, DL-0083).
     std::optional<double> orient;
+    /// The spindle stands still, not oriented, for the whole move: a bore's rapid out after its
+    /// spindle stop (CycleType::BoreStop). The tool cuts nothing.
+    bool spindleStop = false;
     int probe = -1;       ///< Probe: index into Toolpath::probes.
     bool measure = false; ///< Probe: a measuring move, else a protected positioning move.
     /// Dwell: what the machine does before the dwell's seconds (DL-0091).
@@ -116,6 +119,11 @@ enum class CycleType {
     /// the R plane, and reverses out to the R plane after each, until it reaches bottomZ.
     TapPeck,
     TapLeftPeck, ///< Peck tapping of a left-hand thread (G74 with a peck depth).
+    BoreDwell,   ///< Feed in, dwell, feed out (G89).
+    BoreStop,    ///< Feed in, spindle stop, rapid out (G86); the spindle starts again after.
+    /// Fine boring (G76): feed in, dwell, the spindle orients at `orient` and the tool shifts by
+    /// `shift` off the wall, rapid out to the R plane, shift back; the spindle starts again after.
+    FineBore,
 };
 
 constexpr bool isTap(CycleType type) noexcept {
@@ -166,13 +174,14 @@ struct DrillCycle {
     double cumulativeDepth = 0.0;
     /// ChipBreak: how far the tool backs off after each peck to break the chip [mm].
     double chipBreakRetract = kControlChipBreakRetract;
-    double dwell = 0.0;    ///< Seconds at the bottom (Dwell, Peck, ChipBreak, BackBore).
+    /// Seconds at the bottom (Dwell, Peck, ChipBreak, BoreDwell, FineBore; BackBore at the top).
+    double dwell = 0.0;
     double feedRate = 0.0; ///< mm/s
     double pitch = 0.0;    ///< Tap pitch [mm/rev].
-    /// BackBore: the tool's offset from the hole's axis while the spindle stands oriented, in
-    /// the program's X and Y [mm]; it points away from the cutting edge.
+    /// BackBore, FineBore: the tool's offset from the hole's axis while the spindle stands
+    /// oriented, in the program's X and Y [mm]; it points away from the cutting edge.
     Vec2 shift = Vec2::Zero();
-    double orient = 0.0; ///< BackBore: the spindle's orientation angle [rad].
+    double orient = 0.0; ///< BackBore, FineBore: the spindle's orientation angle [rad].
 
     bool operator==(const DrillCycle&) const = default;
 };

@@ -3661,8 +3661,24 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         // A feed height replaces the R plane above each hole.
         if (op.type == "drill") {
             strategies::DrillParams dp = strategies::drillParams(op.parameters);
-            if (lathe && dp.cycle == toolpath::CycleType::Tap) {
+            if (lathe && (dp.cycle == toolpath::CycleType::Tap ||
+                          dp.cycle == toolpath::CycleType::TapPeck)) {
                 throw userError("a tap cycle on a lathe needs the Tap operation and a tap");
+            }
+            // Fine boring stops the tool's spindle at an angle, which a lathe's cannot do for it.
+            if (onLathe && dp.cycle == toolpath::CycleType::FineBore) {
+                throw userError("fine boring needs an oriented stop of the tool's spindle, which "
+                                "a lathe has not: choose Boring (stop + rapid out) or Bore / ream "
+                                "(feed out) on the operation's Cutting tab");
+            }
+            if (live && dp.cycle == toolpath::CycleType::BoreStop) {
+                throw userError("Boring (stop + rapid out) stops the spindle, not a live tool: "
+                                "choose Bore / ream (feed out) on the operation's Cutting tab");
+            }
+            if (dp.cycle == toolpath::CycleType::TapPeck) {
+                requirePostCycle(project, setup,
+                                 tool->mill.leftHand ? toolpath::CycleType::TapLeftPeck
+                                                     : toolpath::CycleType::TapPeck);
             }
             findHoles();
             if (lathe && lathe->tipAtBottom()) {

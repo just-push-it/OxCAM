@@ -231,6 +231,9 @@ struct DrillParams {
     /// [mm] chip break: back off after each peck (drillParams reads the operation's).
     double chipBreakRetract = toolpath::kControlChipBreakRetract;
     double dwell = 0.0;            ///< [s]
+    double shift = 0.0;            ///< [mm] fine boring: off the wall before the tool comes out
+    double shiftAngle = 0.0;       ///< [rad] its direction in the program's X and Y
+    double orient = 0.0;           ///< [rad] fine boring: the spindle's orientation angle
     double retractClearance = 2.0; ///< R plane above each hole top [mm].
     /// An absolute R plane (the operation's feed height) instead; never below a hole's top.
     std::optional<double> rPlaneZ;

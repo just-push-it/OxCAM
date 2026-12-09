@@ -41,7 +41,7 @@
         "cycles": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "enum": ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "tap_peck", "tap_left_peck", "bore", "back_bore"] }
+          "items": { "enum": ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "tap_peck", "tap_left_peck", "bore", "bore_dwell", "bore_stop", "fine_bore", "back_bore"] }
         },
         "cycleFeatures": {
           "description": "What the post writes in its cycles beyond the plain cycle: a cycle using a feature not listed here is expanded into moves. Without it: none.",

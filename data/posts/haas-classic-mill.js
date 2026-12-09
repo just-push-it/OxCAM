@@ -36,6 +36,9 @@
 //     peck) instead of Q; G73 with Q and K returns to the R plane each time its pecks add up to
 //     K [OL]. Setting 22 is G73's chip break retract and G83's re-entry gap; the chip break
 //     retract is taken to be OxCAM's default (0.5 mm), and other distances are posted as moves.
+//   - G89 bores in, dwells P seconds and feeds out; G86 bores in, stops the spindle and rapids
+//     out [OL]. G76 (fine boring) orients the spindle at the control's own angle, which the post
+//     cannot see: fine boring is posted as moves, the spindle oriented by M19 at its angle.
 //   - Simultaneous 4/5-axis motion needs G93, with F (1/min) in every block; rapid moves are not
 //     allowed in it, and a feed move makes the axes arrive together [OM p. 124]: every move of a
 //     simultaneous toolpath is a G93 G1 move, its positioning moves taking the time the user set.
@@ -62,7 +65,7 @@ export const manifest = {
   extension: "nc",
   arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
   cycles: ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "tap_peck", "tap_left_peck",
-           "bore"],
+           "bore", "bore_dwell", "bore_stop"],
   // G73/G83 I, J, K and P [OM]; G73 with Q and K for a cumulative depth. Not both at once (K is
   // the minimum peck with I and J), and not another chip break retract than Setting 22's.
   cycleFeatures: ["peck_reduction", "cumulative_peck", "peck_dwell"],
@@ -110,7 +113,7 @@ const optionOf = (values, id) => values?.[id] ?? DEFAULTS[id];
 
 const CYCLE_CODES = {
   drill: "G81", dwell: "G82", peck: "G83", chip_break: "G73", tap: "G84", tap_left: "G74",
-  tap_peck: "G84", tap_left_peck: "G74", bore: "G85",
+  tap_peck: "G84", tap_left_peck: "G74", bore: "G85", bore_dwell: "G89", bore_stop: "G86",
 };
 const SMOOTHNESS = { rough: "P1", medium: "P2", finish: "P3" };
 const COMMENT_LENGTH = 78; // inside the parentheses: 80 characters in all
@@ -396,8 +399,9 @@ export default class HaasClassicMill extends FanucMill {
     this.selectPlane();
     const c = i.cycle;
     const code = CYCLE_CODES[c.type] ?? "G81";
-    // Dwell in seconds; G73 and G83 always state theirs, since P carries over to later cycles.
-    const dwell = c.type === "dwell" || c.type === "peck" || c.type === "chip_break"
+    // Dwell in seconds; G73, G83 and G89 always state theirs, since P carries over to later
+    // cycles.
+    const dwell = ["dwell", "peck", "chip_break", "bore_dwell"].includes(c.type)
       ? "P" + this.seconds.format(c.dwell > 0 ? c.dwell : 0) : "";
     const signature = [code, this.length(c.bottom), this.length(c.retract), this.length(c.peck),
                        this.length(c.peck_reduction), this.length(c.min_peck),

@@ -18,8 +18,10 @@ import { number, word, out, warning, error } from "oxcam:post";
 const CYCLE_CODES = {
   drill: "G81", dwell: "G82", peck: "G83", chip_break: "G73", tap: "G84", tap_left: "G74",
   tap_peck: "G84", tap_left_peck: "G74",
-  bore: "G85", back_bore: "G87",
+  bore: "G85", bore_dwell: "G89", bore_stop: "G86", fine_bore: "G76", back_bore: "G87",
 };
+// Cycles that dwell at the bottom with P.
+const BOTTOM_DWELL = new Set(["dwell", "bore_dwell", "fine_bore"]);
 
 // The code that selects each arc plane.
 const PLANES = { XY: { code: "G17" }, ZX: { code: "G18" }, YZ: { code: "G19" } };
@@ -427,7 +429,7 @@ export class FanucMill {
     const cycleCode = CYCLE_CODES[c.type] ?? "G81";
     const signature = [cycleCode, this.length(c.bottom), this.length(c.retract),
                        this.length(c.peck), c.dwell, this.formats.feed.format(this.toUnit(c.feed)),
-                       c.pitch].join(" ");
+                       c.pitch, c.shift_x ?? 0, c.shift_y ?? 0].join(" ");
     const hole = { x: i.x, y: i.y };
     const words = this.takePending();
     if (c.type === "back_bore") {
@@ -444,7 +446,12 @@ export class FanucMill {
           c.type === "tap_left_peck") {
         words.push("Q" + this.length(c.peck));
       }
-      if (c.type === "dwell" && c.dwell > 0) {
+      // Fine boring: Q the shift; its direction and the spindle's angle are the control's own
+      // settings, so a post declares "fine_bore" only for a machine whose settings match.
+      if (c.type === "fine_bore") {
+        words.push("Q" + this.length(Math.hypot(c.shift_x, c.shift_y)));
+      }
+      if (BOTTOM_DWELL.has(c.type) && c.dwell > 0) {
         words.push(`P${this.formats.whole.format(c.dwell * 1000)}`);
       }
       this.lastFeed = null;

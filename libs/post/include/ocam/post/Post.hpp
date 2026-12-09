@@ -282,7 +282,7 @@ struct BackplotResult {
 };
 
 /// Parses a Fanuc-style G-code subset: G0-G4, G17, G20/G21, G28 and G53 blocks (machine
-/// positions, not modelled), G40-G43/G49, G54-G59 and G154, G73/G80-G85, G90/G91, G93/G94,
+/// positions, not modelled), G40-G43/G49, G54-G59 and G154, G73/G76/G80-G86/G89, G90/G91, G93/G94,
 /// G98/G99, G187 (no motion); F S T
 /// M words; N numbers; ( ) and ; comments. A dwell P with a decimal point is in seconds, without
 /// one in milliseconds (Haas-style; Fanuc-style posts write whole milliseconds). Other G codes are
