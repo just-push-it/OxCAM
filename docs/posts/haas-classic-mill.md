@@ -87,7 +87,7 @@ M30
 | Z return before the table turns (3+2) | `G91 G28 Z0.` / `G90` (or `G00 G53 G49 Z0.`); both cancel the tool length offset, so the approach applies `G43 H` again |
 | Arcs | I/J/K, at most 180° per block, XY/ZX/YZ, helical |
 | Dwell | `G4 P` in seconds with a decimal point (`P0.5`) |
-| Canned cycles | G81, G82 (P seconds), G83 and G73 (Q, and P always stated: it carries over), G84, G74, G85; G99 returns |
+| Canned cycles | G81, G82 (P seconds), G83 and G73 (Q, and P always stated: it carries over), G84, G74, G85, G86, G89 (P always stated); G99 returns. Fine boring is moves (M19 at the operation's angle, the shift, the rapid out): G76 orients at the control's own angle |
 | Peck options | Declared in `cycleFeatures`: a peck reduction is `I<first peck> J<reduction> K<minimum>` instead of Q (G83 and G73), a chip break's cumulative depth `Q K<depth>` (G73), and a dwell at the bottom P. A reduction and a cumulative depth together, or a chip break retract other than 0.5 mm (the control's Setting 22), are posted as moves. Setting 22 is also G83's re-entry gap, taken to be 0.5 mm as in the simulation |
 | Peck tapping | G84 takes no peck depth: `G99 G84 X Y Z<first peck> R F`, then `X Y Z<next>` for each peck down to the bottom, every peck measured from R (G74 left-hand). The control taps a hole again only with Setting 133 (Repeat Rigid Tap) on, so peck tapping is refused unless `repeatRigidTap` is on |
 | Coolant | Flood M08/M09, air M83/M84, through-spindle M88/M89 (before the spindle speed); mist: see the options |

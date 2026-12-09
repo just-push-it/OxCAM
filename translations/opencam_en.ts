@@ -1565,7 +1565,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The cycle. Automatic: a tap taps, a reamer or boring bar bores and other tools drill, pecking with full retracts in holes deeper than 3 × the tool diameter. Chip break: after each peck the tool backs off a little to break the chip. Peck: after each peck it goes back up to the R plane to clear the chips</source>
+        <source>The cycle. Automatic: a tap taps, a reamer or boring bar bores and other tools drill, pecking with full retracts in holes deeper than 3 × the tool diameter. Chip break: after each peck the tool backs off a little to break the chip. Peck: after each peck it goes back up to the R plane to clear the chips. Peck tap: the tap goes in a peck depth at a time from the R plane, reversing out to it after each; the setup&apos;s post must take peck tapping. Boring (stop + rapid out): the spindle stops at the bottom and the tool comes straight out. Fine boring: the spindle stops at its orientation and the tool shifts off the wall before it comes out, leaving no mark</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1597,11 +1597,27 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Boring (dwell + feed out)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Boring (stop + rapid out)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fine boring (stop + shift before retract)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Dwell</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Pause at the bottom of the hole (clean flat bottoms, spot faces). Automatic: with a dwell, a drill drills with dwell</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far the tool moves off the wall, away from its cutting edge, before it comes out of the hole</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -11549,6 +11565,14 @@ Shank Ø%2, S %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Shift %1 at %2°</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Spindle at %1°</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Rapid</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11614,6 +11638,18 @@ Shank Ø%2, S %3</source>
     </message>
     <message>
         <source>Back bore cycle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Boring cycle (dwell, feed out)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Boring cycle (stop, rapid out)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fine boring cycle</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

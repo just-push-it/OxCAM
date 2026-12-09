@@ -521,21 +521,26 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
             wrapOn = on;
         };
         std::optional<double> oriented; // the spindle stands at this angle (DL-0083)
+        bool stopped = false;           // it stands still, not oriented (DL-0115)
         for (std::size_t mi = 0; mi < path.moves.size(); ++mi) {
             const toolpath::Move& m = path.moves[mi];
             // A tool passing through a hole off centre: the spindle stops at its angle first, and
-            // starts again for the next move that is not.
-            if (m.kind != MoveKind::Dwell && m.orient != oriented) {
+            // starts again for the next move that is not. A bore's rapid out: it stops.
+            const bool stops = m.spindleStop && !m.orient;
+            if (m.kind != MoveKind::Dwell && (m.orient != oriented || stops != stopped)) {
                 stopCycle();
                 if (m.orient) {
                     NcInstr o = instr(NcOp::SpindleOrient);
                     o.angle = *m.orient;
                     program.instrs.push_back(o);
                     currentSpindle = 0.0;
+                } else if (stops) {
+                    setSpindle(0.0);
                 } else {
                     spindleOn();
                 }
                 oriented = m.orient;
+                stopped = stops;
             }
             // Multi-axis toolpaths position the rotary axes with every move.
             auto withRotary = [&](NcInstr& i) {
@@ -738,7 +743,7 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
             }
         }
         stopCycle();
-        if (oriented) {
+        if (oriented || stopped) {
             spindleOn();
         }
         setPolar(false);

@@ -406,7 +406,8 @@ void instructionFields(const NcInstr& i, FieldSink& sink) {
         sink.number("dwell", i.cycle.dwell);
         sink.number("feed", i.cycle.feedRate * 60.0);
         sink.number("pitch", i.cycle.pitch);
-        if (i.cycle.type == toolpath::CycleType::BackBore) {
+        if (i.cycle.type == toolpath::CycleType::BackBore ||
+            i.cycle.type == toolpath::CycleType::FineBore) {
             sink.number("shift_x", i.cycle.shift.x());
             sink.number("shift_y", i.cycle.shift.y());
             sink.number("orient", i.cycle.orient * kDeg);

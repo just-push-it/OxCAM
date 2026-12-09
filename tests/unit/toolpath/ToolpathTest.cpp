@@ -296,6 +296,61 @@ TEST_CASE("peck reduction, cumulative depth, chip break retract and dwell", "[to
     }
 }
 
+TEST_CASE("boring cycles: dwell and feed out, stop and rapid out, fine boring",
+          "[toolpath][cycles]") {
+    using K = MoveKind;
+    DrillCycle c = peckCycle(CycleType::BoreDwell);
+    c.peck = 0;
+    c.dwell = 0.4;
+    std::vector<std::pair<K, double>> got = holeMoves(c);
+    REQUIRE(got.size() == 3);
+    CHECK(got[0] == std::pair{K::Linear, -10.0});
+    CHECK(got[1] == std::pair{K::Dwell, -10.0});
+    CHECK(got[2] == std::pair{K::Linear, 2.0}); // fed out
+
+    c.type = CycleType::BoreStop;
+    Toolpath tp;
+    tp.start = Vec3(0, 0, 2);
+    PathBuilder b(tp);
+    b.cycle({0, 0}, c);
+    Toolpath flat = expandCycles(tp);
+    REQUIRE(flat.moves.size() == 2); // no dwell: the control does not dwell in it
+    CHECK(flat.moves[0].kind == K::Linear);
+    CHECK_FALSE(flat.moves[0].spindleStop);
+    CHECK(flat.moves[1].kind == K::Rapid);
+    CHECK(flat.moves[1].spindleStop);
+    CHECK(flat.moves[1].end.z() == 2.0);
+    // The stopped spindle survives the JSON.
+    CHECK(toolpathFromJson(parseJson(dumpJson(toJson(flat)), "tp")).moves[1].spindleStop);
+
+    c.type = CycleType::FineBore;
+    c.shift = Vec2(-0.2, 0);
+    c.orient = 0.5;
+    Toolpath fine;
+    fine.start = Vec3(5, 5, 2);
+    PathBuilder fb(fine);
+    fb.cycle({5, 5}, c);
+    flat = expandCycles(fine);
+    REQUIRE(flat.moves.size() == 5);
+    CHECK(flat.moves[0].end == Vec3(5, 5, -10));
+    CHECK_FALSE(flat.moves[0].orient);
+    CHECK(flat.moves[1].kind == K::Dwell);
+    // Oriented: off the wall, out, back onto the axis.
+    CHECK((flat.moves[2].end - Vec3(4.8, 5, -10)).norm() < 1e-12);
+    CHECK((flat.moves[3].end - Vec3(4.8, 5, 2)).norm() < 1e-12);
+    CHECK((flat.moves[4].end - Vec3(5, 5, 2)).norm() < 1e-12);
+    for (std::size_t k = 2; k < 5; ++k) {
+        CHECK(flat.moves[k].kind == K::Rapid);
+        CHECK(flat.moves[k].orient == 0.5);
+    }
+    // The shift and angle survive the toolpath's JSON; names round-trip.
+    const Toolpath back = toolpathFromJson(parseJson(dumpJson(toJson(fine)), "tp"));
+    CHECK(back.cycles == fine.cycles);
+    for (const CycleType t : {CycleType::BoreDwell, CycleType::BoreStop, CycleType::FineBore}) {
+        CHECK(parseCycleType(toString(t)) == t);
+    }
+}
+
 TEST_CASE("toolpath JSON round-trip and comparison", "[toolpath]") {
     Toolpath tp;
     tp.strategy = "test";

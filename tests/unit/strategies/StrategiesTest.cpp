@@ -1242,6 +1242,58 @@ TEST_CASE("drilling: each cycle's options, read only where they apply", "[strate
     CHECK(peck.chipBreakRetract == toolpath::kControlChipBreakRetract);
 }
 
+TEST_CASE("drilling: peck tap and the boring cycles", "[strategies][drill]") {
+    const StrategyInfo& info = *findStrategy("drill");
+    const auto applies = [&](const char* key, const Json& values) {
+        return info.applies(*info.find(key), values);
+    };
+    CHECK(applies("peck_depth", Json{{"cycle", "tap_peck"}}));
+    CHECK_FALSE(applies("peck_reduction", Json{{"cycle", "tap_peck"}}));
+    CHECK(applies("dwell", Json{{"cycle", "bore_dwell"}}));
+    CHECK(applies("dwell", Json{{"cycle", "fine_bore"}}));
+    CHECK_FALSE(applies("dwell", Json{{"cycle", "bore_stop"}}));
+    for (const char* key : {"shift", "shift_direction", "orient_angle"}) {
+        CHECK(applies(key, Json{{"cycle", "fine_bore"}}));
+        CHECK_FALSE(applies(key, Json{{"cycle", "bore"}}));
+    }
+
+    const std::vector<HoleTarget> hole{{{0, 0}, 0.0, 10.0, true}};
+    Harness bar(tooling::makeDefaultTool(tooling::ToolType::BoringBar, 1, 12.0));
+    const toolpath::DrillCycle fine = drill(hole,
+                                            drillParams(Json{{"cycle", "fine_bore"},
+                                                             {"shift", 0.15},
+                                                             {"shift_direction", "y+"},
+                                                             {"orient_angle", 90.0},
+                                                             {"dwell", 0.2}}),
+                                            bar.context())
+                                          .cycles.at(0);
+    CHECK(fine.type == toolpath::CycleType::FineBore);
+    CHECK_THAT(fine.shift.x(), WithinAbs(0.0, 1e-12));
+    CHECK_THAT(fine.shift.y(), WithinAbs(0.15, 1e-12));
+    CHECK_THAT(fine.orient, WithinAbs(kPi / 2.0, 1e-12));
+    CHECK(fine.dwell == 0.2);
+    // A shift set on another cycle does nothing.
+    const toolpath::DrillCycle plain =
+        drill(hole, drillParams(Json{{"cycle", "bore_dwell"}, {"shift", 0.15}}), bar.context())
+            .cycles.at(0);
+    CHECK(plain.type == toolpath::CycleType::BoreDwell);
+    CHECK(plain.shift == Vec2::Zero());
+
+    // Peck tapping: a peck depth, left-hand for a left-hand tap.
+    tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 2, 10.0);
+    Harness right(tap);
+    const toolpath::DrillCycle peck =
+        drill(hole, drillParams(Json{{"cycle", "tap_peck"}, {"peck_depth", 3.0}}), right.context())
+            .cycles.at(0);
+    CHECK(peck.type == toolpath::CycleType::TapPeck);
+    CHECK(peck.peck == 3.0);
+    CHECK(peck.pitch > 0.0);
+    tap.mill.leftHand = true;
+    Harness left(tap);
+    CHECK(drill(hole, drillParams(Json{{"cycle", "tap_peck"}}), left.context()).cycles.at(0).type ==
+          toolpath::CycleType::TapLeftPeck);
+}
+
 TEST_CASE("parameters show only where they do something", "[strategies][params]") {
     const StrategyInfo* rough = findStrategy("zlevel_rough");
     REQUIRE(rough != nullptr);

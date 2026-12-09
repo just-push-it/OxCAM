@@ -17,6 +17,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   K); elsewhere the cycle is posted as moves, so the program does what the operation shows. The
   defaults keep every existing cycle as it was. A Fanuc-style program for a peck or chip break
   with a dwell is now moves that dwell, where it was the cycle without its dwell (#185)
+- Drilling's Cycle list adds **Peck tap**, **Boring (dwell + feed out)**, **Boring (stop + rapid
+  out)** and **Fine boring (stop + shift before retract)**, with its **Shift**, **Shift
+  direction** and **Spindle orientation** (DL-0115). The generic Fanuc-style and Haas-style
+  posts write G89 and G86; fine boring is posted as moves with M19 at the operation's angle,
+  since G76 orients at the control's own. A lathe refuses fine boring (#185)
 - Rotary pocketing, rotary contours and 5-axis finishing on a rotary axis have **Front** and
   **Back** limits along the axis, on the operation's Heights tab: the part's or the stock's end,
   the workholding's face, WCS zero or a picked face or edge, plus an offset into the range, and

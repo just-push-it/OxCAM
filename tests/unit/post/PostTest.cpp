@@ -644,6 +644,70 @@ TEST_CASE("peck options: written where the post declares them, else expanded int
                ContainsSubstring("G99 G73 X10. Y10. Z-10. R5. Q4. P0. F"));
 }
 
+TEST_CASE("boring cycles: G89 and G86 where the post takes them, else moves", "[post][cycles]") {
+    using toolpath::CycleType;
+    const auto boring = [](CycleType type) {
+        return peckHole(type, [](toolpath::DrillCycle& c) {
+            c.peck = 0.0;
+            c.dwell = 0.5;
+            c.shift = Vec2(-0.2, 0.0);
+            c.orient = degToRad(30.0);
+        });
+    };
+    const PostJob dwell = boring(CycleType::BoreDwell);
+    const PostJob stop = boring(CycleType::BoreStop);
+    const std::string fanuc = postJobs({dwell}, builtinPost("fanuc-generic-mill"), "b", 1000);
+    INFO(fanuc);
+    CHECK_THAT(fanuc, ContainsSubstring("G99 G89 X10. Y10. Z-10. R5. P500 F"));
+    const std::string haas = postJobs({dwell}, builtinPost("haas-classic-mill"), "b", 1000);
+    INFO(haas);
+    CHECK_THAT(haas, ContainsSubstring("G99 G89 X10. Y10. Z-10. R5. P0.5 F"));
+    for (const char* id : {"fanuc-generic-mill", "haas-classic-mill"}) {
+        CAPTURE(id);
+        const std::string text = postJobs({stop}, builtinPost(id), "b", 1000);
+        INFO(text);
+        CHECK_THAT(text, ContainsSubstring("G99 G86 X10. Y10. Z-10. R5. F"));
+        CHECK_THAT(text, !ContainsSubstring(" P"));
+        for (const PostJob& job : {dwell, stop}) {
+            const std::string g = postJobs({job}, builtinPost(id), "b", 1000);
+            CHECK(
+                compareBackplot({job.path}, backplot(g).path, 2e-3, nullptr, false).value_or("") ==
+                "");
+        }
+    }
+    SECTION("a post that does not take them gets moves: the spindle stops, then starts again") {
+        LowerOptions options;
+        options.cycleTypes = {CycleType::Drill};
+        const NcProgram program = lower({stop}, "b", 1000, options);
+        std::vector<double> spindle;
+        for (const NcInstr& i : program.instrs) {
+            if (i.op == NcOp::Spindle) {
+                spindle.push_back(i.spindle);
+            }
+            CHECK(i.op != NcOp::Cycle);
+        }
+        CHECK(spindle == std::vector<double>{10.0, 0.0, 10.0, 0.0}); // and off at the end
+    }
+    SECTION("fine boring is moves on the built-in posts: M19 at its angle, shifted, out") {
+        const PostJob fine = boring(CycleType::FineBore);
+        for (const char* id : {"fanuc-generic-mill", "haas-classic-mill"}) {
+            CAPTURE(id);
+            const std::string text = postJobs({fine}, builtinPost(id), "b", 1000);
+            INFO(text);
+            CHECK_THAT(text, !ContainsSubstring("G76"));
+            CHECK_THAT(text, ContainsSubstring("M19 R30."));
+            CHECK_THAT(text, ContainsSubstring("X9.8"));
+            CHECK(compareBackplot({fine.path}, backplot(text).path, 2e-3, nullptr, false)
+                      .value_or("") == "");
+        }
+        // A post that declares it writes G76 with Q, the shift.
+        const PostScript takes = millWith("", R"(cycles: ["fine_bore"],)");
+        const std::string text = postJobs({fine}, takes, "b", 1000);
+        INFO(text);
+        CHECK_THAT(text, ContainsSubstring("G99 G76 X10. Y10. Z-10. R5. Q0.2 P500 F"));
+    }
+}
+
 TEST_CASE("Haas peck tapping repeats G84 or G74 a peck deeper, with Setting 133 on",
           "[post][tap]") {
     const PostScript& haas = builtinPost("haas-classic-mill");

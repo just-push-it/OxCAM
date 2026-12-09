@@ -1,6 +1,6 @@
 # DL-0115: Hole cycles: names, peck options and what a post declares
 
-- **Status:** implemented (#185, first part)
+- **Status:** implemented (#185: names and peck options; the boring cycles)
 - **Module:** libs/strategies (`drill`), libs/toolpath (cycle IR and expansion), libs/post
 - **Patent gate:** low (citation only); standard peck drilling cycle semantics
 - **Author(s):** OxCAM contributors
@@ -57,10 +57,44 @@ R plane each time its pecks add up to K; P is the dwell at the bottom in seconds
 both, so a reduction with a cumulative depth is written as moves. The back-plot reads these words
 back, so the post's verification checks them. The Fanuc base declares none.
 
+**The boring cycles and peck tapping** (second part). Drilling's Cycle list adds:
+
+| Cycle | Type | What it does | Code (posts only) |
+|---|---|---|---|
+| Peck tap | `tap_peck` (left hand `tap_left_peck`) | as Tapping's Peck tap | G84/G74 Q |
+| Boring (dwell + feed out) | `bore_dwell` | feed in, dwell, feed out | G89 P |
+| Boring (stop + rapid out) | `bore_stop` | feed in, spindle stop, rapid out | G86 |
+| Fine boring (stop + shift before retract) | `fine_bore` | feed in, dwell, oriented stop, shift off the wall, rapid out, shift back | G76 Q P |
+
+Dwell shows for both boring cycles that dwell; Fine boring also shows **Shift** (0.1 mm),
+**Shift direction** and **Spindle orientation**, as Back boring's (DL-0083). Their expansion:
+
+- *bore_stop*: the rapid out carries `Move::spindleStop`. Lowering stops the spindle (`spindle`
+  0) before it and starts it again before the next move that is not stopped, as it does around
+  a back bore's oriented moves.
+- *fine_bore*: after the feed in and the dwell, three rapids with `Move::orient` (to the shifted
+  bottom, up to the R plane, back onto the axis), so a post that does not take the cycle writes
+  M19 at the operation's angle and the shift, and starts the spindle again after.
+
+G76's shift direction and spindle angle are the control's settings (Haas Setting 27 for the
+direction, the orientation position of the spindle), which a post cannot see. As with
+`back_bore`, a post declares `fine_bore` only for a machine whose settings match the operation's;
+the built-in posts do not, so fine boring is always moves with M19 there. `oxcam:fanuc` writes
+`G76 Q<shift> [P]` for a post that declares it. The generic Fanuc-style posts and the Haas-style
+post declare `bore_dwell` and `bore_stop` (G89 with P, G86 without); the back-plot reads G76 (I,
+J; Q's direction is the control's), G86 and G89.
+
+On a lathe, fine boring is refused: the spindle turns the part, and a live tool's spindle cannot
+be oriented. Boring with a stop is refused for a live tool (it would stop the main spindle) and
+kept on the spindle's axis, where the control stops the part's spindle. Drilling's Peck tap asks
+for a post that takes peck tapping when the toolpath is generated, as Tapping's does.
+
 ## Sources
 
 - *Haas Mill Operator's Manual* 96-8000 Rev L, June 2005, pp. 130-135: G73 and G83 words (I, J,
   K, P, Q), G73's K-with-Q mode, Settings 22 and 52 (paraphrased).
+- The same manual, pp. 131-138: G76 (Q, or I and J, and P; Setting 27), G85, G86 and G89
+  (P).
 - ISO 6983-1 and P. Smid, *CNC Programming Handbook* (fixed cycles), as DL-0009.
 
 ## Deviations from sources
@@ -81,6 +115,12 @@ back, so the post's verification checks them. The Fanuc base declares none.
 - `tests/unit/post/PostTest.cpp` ("peck options"): the Haas-style post's I/J/K, Q K and P words,
   the moves of the Fanuc base, and both read back to the simulated motion.
 - `tests/golden/drill_mixed.json` is unchanged.
+- Boring cycles: `ToolpathTest.cpp` ("boring cycles") checks the three expansions and the
+  stopped spindle's JSON; `StrategiesTest.cpp` ("peck tap and the boring cycles") the options,
+  the shift and angle, and the left-hand peck tap; `PostTest.cpp` ("boring cycles") G89/G86 in
+  both built-in posts read back to the simulated motion, the spindle stopped and started again
+  as moves, fine boring as M19 moves and as G76 Q in a post that declares it;
+  `LatheHoleTest.cpp` the lathe's refusal.
 
 ## Known limitations
 

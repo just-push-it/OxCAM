@@ -197,6 +197,18 @@ TEST_CASE("a drill on a lathe goes as deep as the part lets it", "[document][lat
     }
 }
 
+TEST_CASE("a lathe refuses fine boring, which needs the tool's spindle oriented",
+          "[document][lathe][holes]") {
+    using namespace fixtures::bored;
+    LatheFixture f("bored.step", kLength, {drill(2, 16.0)});
+    CHECK_THROWS_WITH(f.generate(f.add("drill", 0, Json{{"cycle", "fine_bore"}})),
+                      ContainsSubstring("fine boring needs an oriented stop"));
+    // Boring with a spindle stop is the part's spindle here, as the control does it.
+    const toolpath::Toolpath tp = f.generate(f.add("drill", 0, Json{{"cycle", "bore_stop"}}));
+    REQUIRE(tp.cycles.size() == 1);
+    CHECK(tp.cycles[0].type == toolpath::CycleType::BoreStop);
+}
+
 TEST_CASE("a through bore is drilled through", "[document][lathe][holes]") {
     using namespace fixtures::bushing;
     LatheFixture f("bushing.step", kLength, {drill(2, kBoreDiameter)}, 3.0);

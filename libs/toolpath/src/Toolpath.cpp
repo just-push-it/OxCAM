@@ -36,7 +36,7 @@ constexpr std::array<std::pair<ProbeFeature, std::string_view>, 7> kProbeFeature
     {ProbeFeature::InsideCorner, "inside_corner"},
 }};
 
-constexpr std::array<std::pair<CycleType, std::string_view>, 10> kCycleTypes{{
+constexpr std::array<std::pair<CycleType, std::string_view>, 13> kCycleTypes{{
     {CycleType::Drill, "drill"},
     {CycleType::Dwell, "dwell"},
     {CycleType::Peck, "peck"},
@@ -47,6 +47,9 @@ constexpr std::array<std::pair<CycleType, std::string_view>, 10> kCycleTypes{{
     {CycleType::BackBore, "back_bore"},
     {CycleType::TapPeck, "tap_peck"},
     {CycleType::TapLeftPeck, "tap_left_peck"},
+    {CycleType::BoreDwell, "bore_dwell"},
+    {CycleType::BoreStop, "bore_stop"},
+    {CycleType::FineBore, "fine_bore"},
 }};
 
 constexpr std::array<std::pair<CycleFeature, std::string_view>, 5> kCycleFeatures{{
@@ -442,7 +445,7 @@ Toolpath expandOtherCycles(const Toolpath& path, const std::function<bool(const 
     Vec3 pos = path.start;
     Vec3 axis = Vec3::UnitZ();
     auto emit = [&](MoveKind kind, FeedClass fc, const Vec3& p, double rate,
-                    std::optional<double> orient = std::nullopt) {
+                    std::optional<double> orient = std::nullopt, bool stopped = false) {
         if ((p - pos).norm() < 1e-12) {
             return;
         }
@@ -453,6 +456,7 @@ Toolpath expandOtherCycles(const Toolpath& path, const std::function<bool(const 
         m.axis = axis;
         m.feedRate = rate;
         m.orient = orient;
+        m.spindleStop = stopped;
         out.moves.push_back(m);
         pos = p;
     };
@@ -578,6 +582,31 @@ Toolpath expandOtherCycles(const Toolpath& path, const std::function<bool(const 
                 out.moves.back().pitch = c.pitch;
             }
             break;
+        case CycleType::BoreDwell:
+        case CycleType::BoreStop:
+        case CycleType::FineBore: {
+            emit(MoveKind::Linear, FeedClass::Plunge, at(c.bottomZ), c.feedRate);
+            if (c.dwell > 0.0 && c.type != CycleType::BoreStop) {
+                Move d;
+                d.kind = MoveKind::Dwell;
+                d.feedClass = FeedClass::Plunge;
+                d.end = pos;
+                d.dwell = c.dwell;
+                out.moves.push_back(d);
+            }
+            if (c.type == CycleType::BoreDwell) {
+                emit(MoveKind::Linear, FeedClass::Plunge, at(r), c.feedRate);
+            } else if (c.type == CycleType::BoreStop) {
+                emit(MoveKind::Rapid, FeedClass::Rapid, at(r), 0.0, std::nullopt, true);
+            } else {
+                // Oriented, off the wall, out, and back onto the axis (DL-0115).
+                const Vec3 off(c.shift.x(), c.shift.y(), 0.0);
+                emit(MoveKind::Rapid, FeedClass::Rapid, at(c.bottomZ) + off, 0.0, c.orient);
+                emit(MoveKind::Rapid, FeedClass::Rapid, at(r) + off, 0.0, c.orient);
+                emit(MoveKind::Rapid, FeedClass::Rapid, at(r), 0.0, c.orient);
+            }
+            break;
+        }
         case CycleType::BackBore: {
             // The spindle stands oriented while the tool is off the axis (DL-0083).
             const Vec3 off(c.shift.x(), c.shift.y(), 0.0);
@@ -784,6 +813,9 @@ Json toJson(const Toolpath& path) {
             }
             break;
         }
+        if (m.spindleStop) {
+            j["stop"] = true;
+        }
         if (m.orient) {
             j["o"] = round6(*m.orient);
         }
@@ -812,7 +844,7 @@ Json toJson(const Toolpath& path) {
         if (c.cumulativeDepth > 0.0) {
             cj["cumulative_depth"] = round6(c.cumulativeDepth);
         }
-        if (c.type == CycleType::BackBore) {
+        if (c.type == CycleType::BackBore || c.type == CycleType::FineBore) {
             cj["shift"] = {round6(c.shift.x()), round6(c.shift.y())};
             cj["orient"] = round6(c.orient);
         }
@@ -970,6 +1002,7 @@ Toolpath toolpathFromJson(const Json& doc) {
             }
             m.feedRate = j.value("F", 0.0) / 60.0;
             m.pitch = j.value("pitch", 0.0);
+            m.spindleStop = j.value("stop", false);
             if (const auto o = j.find("o"); o != j.end()) {
                 m.orient = o->get<double>();
             }
