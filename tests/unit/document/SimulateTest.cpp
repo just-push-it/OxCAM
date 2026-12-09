@@ -12,6 +12,7 @@
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Simulate.hpp>
 #include <ocam/document/SimulationCache.hpp>
+#include <ocam/document/ToolpathCache.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Units.hpp>
 #include <ocam/sim/Compare.hpp>
@@ -59,6 +60,23 @@ double enclosedVolume(const sim::DisplayMesh& m) {
         v += at(m.indices[t]).dot(at(m.indices[t + 1]).cross(at(m.indices[t + 2])));
     }
     return v / 6.0;
+}
+
+/// The same material on every Z ray.
+bool sameMaterial(const sim::Stock& a, const sim::Stock& b) {
+    const sim::DexelGrid& ga = a.grid(2);
+    const sim::DexelGrid& gb = b.grid(2);
+    if (ga.nu() != gb.nu() || ga.nv() != gb.nv()) {
+        return false;
+    }
+    for (int j = 0; j < ga.nv(); ++j) {
+        for (int i = 0; i < ga.nu(); ++i) {
+            if (ga.ray(i, j) != gb.ray(i, j)) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -1222,6 +1240,8 @@ TEST_CASE("a simulation goes on from the operations that did not change",
     const SetupSimulation second = simulateSetup(doc, setupId, resumed, cancel, progress);
     const SetupSimulation fresh = simulateSetup(doc, setupId, options, cancel, progress);
     REQUIRE(second.operations.size() == 2);
+    CHECK(second.resumedOperations == 1);
+    CHECK(fresh.resumedOperations == 0);
     CHECK(same(second.initialStock, first->initialStock));
     CHECK(taken(second.operations[0], first->operations[0]));
     CHECK_FALSE(taken(second.operations[1], first->operations[1]));
@@ -1237,6 +1257,7 @@ TEST_CASE("a simulation goes on from the operations that did not change",
         p.findSetup(setupId)->operations[0].presetOverrides.axialDepth = 0.5;
     });
     const SetupSimulation third = simulateSetup(doc, setupId, resumed, cancel, progress);
+    CHECK(third.resumedOperations == 0);
     CHECK(same(third.initialStock, first->initialStock));
     CHECK_FALSE(taken(third.operations[0], first->operations[0]));
     CHECK_FALSE(taken(third.operations[1], first->operations[1]));
@@ -1365,4 +1386,218 @@ TEST_CASE("simulation cache on a real project", "[.cachebench]") {
                     back ? "read back" : "NOT READ");
         CHECK(back.has_value());
     }
+}
+
+TEST_CASE("a simulation goes on from the earlier one that reaches furthest (#198)",
+          "[document][simulate][resume]") {
+    using namespace fixtures::block_pocket;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
+    const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    std::vector<Uuid> ids;
+    ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
+        p.tools.tools.push_back(tool);
+        for (const char* type : {"facing", "pocket2d", "contour2d"}) {
+            Operation op;
+            op.name = type;
+            op.type = type;
+            op.toolId = tool.id;
+            op.presetId = tool.presets.front().id;
+            const double z = std::string(type) == "contour2d" ? 0.0 : kHeight - kPocketDepth;
+            if (std::string(type) != "facing") {
+                op.geometry = {faceAtHeight(doc, modelId, z)};
+                op.presetOverrides = testing::stepDown(5.0);
+            }
+            ids.push_back(op.id);
+            p.findSetup(setupId)->operations.push_back(op);
+        }
+    });
+    SimulationOptions options;
+    options.resolution = 0.25;
+    // A preview up to the pocket, then the whole setup.
+    SimulationOptions upToPocket = options;
+    upToPocket.lastOperation = ids[1];
+    const auto preview = std::make_shared<const SetupSimulation>(
+        simulateSetup(doc, setupId, upToPocket, cancel, progress));
+    REQUIRE(preview->operations.size() == 2);
+    const auto whole = std::make_shared<const SetupSimulation>(
+        simulateSetup(doc, setupId, options, cancel, progress));
+    const Setup& setup = *doc.project().findSetup(setupId);
+    // Nothing changed: the whole simulation goes furthest, whatever the order.
+    CHECK(bestResumeFrom(doc, setup, options, {preview, whole}) == whole);
+    CHECK(bestResumeFrom(doc, setup, options, {whole, preview}) == whole);
+    // Simulated up to the pocket, the preview goes as far: the most recent of the two.
+    CHECK(bestResumeFrom(doc, setup, upToPocket, {preview, whole}) == preview);
+
+    // The contour changes: the preview reaches as far as the whole one, which still comes first
+    // as the most recent; the result is the stock a simulation from the start gives.
+    ::ocam::test::edit(doc).modify(
+        "contour", [&](Project& p) { p.findOperation(ids[2])->presetOverrides.axialDepth = 3.0; });
+    const Setup& edited = *doc.project().findSetup(setupId);
+    CHECK(bestResumeFrom(doc, edited, options, {whole, preview}) == whole);
+    SimulationOptions resumed = options;
+    resumed.resumeFrom = bestResumeFrom(doc, edited, options, {preview});
+    REQUIRE(resumed.resumeFrom == preview);
+    const SetupSimulation fromPreview = simulateSetup(doc, setupId, resumed, cancel, progress);
+    CHECK(fromPreview.resumedOperations == 2);
+    const SetupSimulation fresh = simulateSetup(doc, setupId, options, cancel, progress);
+    CHECK(fresh.resumedOperations == 0);
+    CHECK(sameMaterial(fromPreview.finalStock(), fresh.finalStock()));
+
+    // Another resolution: no earlier simulation has its initial stock.
+    SimulationOptions coarser = options;
+    coarser.resolution = 0.5;
+    CHECK(bestResumeFrom(doc, edited, coarser, {whole, preview}) == nullptr);
+}
+
+TEST_CASE("rest machining's stock goes on from the last unchanged operation (#198)",
+          "[document][simulate][rest][resume]") {
+    using namespace fixtures::block_pocket;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
+    const tooling::Tool big = testing::withPreset(tooling::makeFlatEndMill(1, 16.0, 35.0, 60.0));
+    const tooling::Tool small = testing::withPreset(tooling::makeFlatEndMill(2, 6.0, 35.0, 50.0));
+    const tooling::Tool face = testing::withPreset(tooling::makeFlatEndMill(3, 10.0, 35.0, 60.0));
+    std::vector<Uuid> ids;
+    ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
+        p.tools.tools = {big, small, face};
+        auto add = [&](const std::string& name, const std::string& type, const tooling::Tool& t,
+                       std::vector<ShapeRef> geometry, Json params, PresetOverrides po = {}) {
+            Operation op;
+            op.name = name;
+            op.type = type;
+            op.toolId = t.id;
+            op.presetId = t.presets.front().id;
+            op.geometry = std::move(geometry);
+            op.parameters = std::move(params);
+            op.presetOverrides = po;
+            p.findSetup(setupId)->operations.push_back(op);
+            ids.push_back(op.id);
+        };
+        const ShapeRef floor = faceAtHeight(doc, modelId, kHeight - kPocketDepth);
+        add("Face", "facing", face, {}, Json::object());
+        add("Rough", "pocket2d", big, {floor},
+            Json{{"multiple_step_downs", true}, {"entry", "ramp"}}, testing::stepDown(5.0));
+        add("Profile", "contour2d", face, {faceAtHeight(doc, modelId, 0.0)},
+            Json{{"multiple_step_downs", true}}, testing::stepDown(10.0));
+        add("Rest", "pocket2d", small, {floor},
+            Json{{"rest_machining", true}, {"rest_resolution", 0.2}, {"multiple_step_downs", true}},
+            testing::stepDown(5.0));
+    });
+    const auto stockBefore = [&] {
+        const Setup& setup = *doc.project().findSetup(setupId);
+        const Operation& rest = *doc.project().findOperation(ids[3]);
+        return stockBeforeOperation(doc, setup, rest.id, 0.2, cancel, progress,
+                                    operationFrame(rest));
+    };
+    // From the start, then every earlier operation's stock as kept.
+    const StockBefore first = stockBefore();
+    CHECK(first.resumed == 0);
+    const StockBefore again = stockBefore();
+    CHECK(again.resumed == 3);
+    CHECK(sameMaterial(again.stock, first.stock));
+
+    // The profile changes: the stock goes on after the roughing, and is the one from the start.
+    ::ocam::test::edit(doc).modify(
+        "profile", [&](Project& p) { p.findOperation(ids[2])->presetOverrides.axialDepth = 4.0; });
+    const StockBefore resumed = stockBefore();
+    CHECK(resumed.resumed == 2);
+    // Regenerate Toolpaths drops the stocks with the toolpath: from the start again.
+    doc.toolpathCache().forget(ids[0]);
+    const StockBefore fresh = stockBefore();
+    CHECK(fresh.resumed == 0);
+    CHECK(sameMaterial(resumed.stock, fresh.stock));
+
+    // The toolpath generated on it is the one generated on a stock from the start.
+    const Setup& setup = *doc.project().findSetup(setupId);
+    const Operation& rest = *doc.project().findOperation(ids[3]);
+    const toolpath::Toolpath onResumed = generateToolpath(doc, setup, rest, cancel, progress);
+    doc.toolpathCache().clear();
+    const toolpath::Toolpath onFresh = generateToolpath(doc, setup, rest, cancel, progress);
+    CHECK(toolpath::toJson(onResumed) == toolpath::toJson(onFresh));
+
+    // The face changes: only the initial stock is the same.
+    ::ocam::test::edit(doc).modify(
+        "face", [&](Project& p) { p.findOperation(ids[0])->presetOverrides.axialDepth = 0.5; });
+    (void)stockBefore();
+    ::ocam::test::edit(doc).modify(
+        "face", [&](Project& p) { p.findOperation(ids[0])->presetOverrides.axialDepth = 0.7; });
+    CHECK(stockBefore().resumed == 0);
+}
+
+TEST_CASE("a lathe simulation goes on from the operations that did not change (#198)",
+          "[document][simulate][lathe][resume]") {
+    using namespace fixtures::shaft;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
+    tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
+    turn.insert.noseRadius = 0.4;
+    std::vector<Uuid> ids;
+    ::ocam::test::edit(doc).modify("lathe setup", [&](Project& p) {
+        Setup* s = p.findSetup(setupId);
+        s->machine = "generic-2axis-lathe";
+        s->originFrom.reset();
+        s->wcs.origin = Vec3(0, 0, kMajorLength + kMinorLength);
+        s->wcs.zAxis = Vec3::UnitZ();
+        s->wcs.xAxis = Vec3::UnitX();
+        s->stock.kind = StockKind::Box;
+        s->stock.size = StockSize::OffsetFromPart;
+        s->stock.offsetSide = 1.0;
+        s->stock.offsetTop = 1.0;
+        s->stock.offsetBottom = 5.0;
+        p.tools.tools = {turn};
+        auto add = [&](const char* name, const char* type, PresetOverrides po = {}) {
+            Operation op;
+            op.name = name;
+            op.type = type;
+            op.toolId = turn.id;
+            op.presetId = turn.presets.front().id;
+            op.parameters = Json::object();
+            op.presetOverrides = po;
+            s->operations.push_back(op);
+            ids.push_back(op.id);
+        };
+        add("Face", "turn_face");
+        add("Rough", "turn_rough", testing::stepDown(1.5));
+        add("Finish", "turn_finish");
+    });
+    SimulationOptions options;
+    options.resolution = 0.2;
+    const auto first = std::make_shared<const SetupSimulation>(
+        simulateSetup(doc, setupId, options, cancel, progress));
+    REQUIRE(first->latheInitial);
+    REQUIRE(first->operations.size() == 3);
+    const std::vector<std::string> keys =
+        stockInputKeys(doc, *doc.project().findSetup(setupId), options);
+    CHECK(first->initialKey == keys[0]);
+    CHECK(first->operations[2].inputKey == keys[3]);
+
+    ::ocam::test::edit(doc).modify("finish", [&](Project& p) {
+        p.findOperation(ids[2])->presetOverrides.feedPerTooth = 0.15;
+    });
+    SimulationOptions resumed = options;
+    resumed.resumeFrom = first;
+    const SetupSimulation second = simulateSetup(doc, setupId, resumed, cancel, progress);
+    const SetupSimulation fresh = simulateSetup(doc, setupId, options, cancel, progress);
+    CHECK(second.resumedOperations == 2);
+    CHECK(fresh.resumedOperations == 0);
+    REQUIRE(second.operations.size() == 3);
+    CHECK(second.operations[1].latheAfter == first->operations[1].latheAfter);
+    CHECK(second.operations[2].removedVolume == fresh.operations[2].removedVolume);
+    CHECK(second.operations[2].latheAfter->volume() == fresh.operations[2].latheAfter->volume());
+    REQUIRE(second.comparison);
+    REQUIRE(fresh.comparison);
+    CHECK(second.comparison->excessVolume == fresh.comparison->excessVolume);
 }

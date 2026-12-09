@@ -6,15 +6,21 @@
 // or rest machining after earlier operations does not generate them again. The key includes the
 // program version and kToolpathRevision: toolpaths from a version that cuts differently simply
 // no longer match and are generated again.
+//
+// It also keeps, in memory only, in-process stocks worked out from those toolpaths
+// (stockBeforeOperation's checkpoints), so rest machining after an edit goes on from the stock
+// after the last operation that did not change.
 
 #pragma once
 
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Uuid.hpp>
+#include <ocam/sim/Dexel.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
 #include <condition_variable>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -26,6 +32,13 @@
 namespace ocam::document {
 
 inline constexpr int kToolpathCacheVersion = 1;
+
+/// An in-process stock worked out from cached toolpaths, with the warnings of the operations left
+/// out of it (they failed).
+struct StockCheckpoint {
+    sim::Stock stock;
+    std::vector<std::string> warnings;
+};
 
 class ToolpathCache {
 public:
@@ -49,8 +62,17 @@ public:
     void clear();
     /// Drops every toolpath stored for the operation, so the next lookup generates it again
     /// (Regenerate Toolpaths: the key does not change between builds of one version and
-    /// revision, so the stored toolpath came back as it was).
+    /// revision, so the stored toolpath came back as it was), and every stock checkpoint.
     void forget(const Uuid& operationId);
+
+    using Checkpoint = std::shared_ptr<const StockCheckpoint>;
+    /// The stock checkpoint stored under `key` (a key of everything the stock depends on), or
+    /// nullptr.
+    Checkpoint findStock(const std::string& key) const;
+    /// Keeps a stock checkpoint; the least recently used go past kStocks. Stocks worked out one
+    /// from another share their unchanged tiles, so a run of them costs little more than one.
+    void storeStock(const std::string& key, Checkpoint stock);
+    std::size_t stockCount() const;
 
     /// The entries whose key is the operation's current one (operation -> key), as saved in the
     /// project archive.
@@ -65,12 +87,14 @@ private:
         Path path;
     };
     static constexpr std::size_t kPerOperation = 4;
+    static constexpr std::size_t kStocks = 48;
     Path findLocked(const Uuid& operationId, const std::string& key) const;
     void storeLocked(const Uuid& operationId, const std::string& key, Path path);
     mutable std::mutex mutex_;
     std::condition_variable finished_;
     std::map<Uuid, std::vector<Entry>> entries_; ///< Latest first.
     std::set<std::pair<Uuid, std::string>> generating_;
+    std::list<std::pair<std::string, Checkpoint>> stocks_; ///< Most recently used first.
 };
 
 } // namespace ocam::document

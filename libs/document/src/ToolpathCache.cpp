@@ -89,11 +89,41 @@ std::size_t ToolpathCache::size() const {
 void ToolpathCache::clear() {
     const std::scoped_lock lock(mutex_);
     entries_.clear();
+    stocks_.clear();
 }
 
 void ToolpathCache::forget(const Uuid& operationId) {
     const std::scoped_lock lock(mutex_);
     entries_.erase(operationId);
+    // Worked out from the toolpaths kept under the same keys: no telling which.
+    stocks_.clear();
+}
+
+ToolpathCache::Checkpoint ToolpathCache::findStock(const std::string& key) const {
+    const std::scoped_lock lock(mutex_);
+    for (const auto& [k, stock] : stocks_) {
+        if (k == key) {
+            return stock;
+        }
+    }
+    return nullptr;
+}
+
+void ToolpathCache::storeStock(const std::string& key, Checkpoint stock) {
+    if (!stock) {
+        return;
+    }
+    const std::scoped_lock lock(mutex_);
+    std::erase_if(stocks_, [&](const auto& e) { return e.first == key; });
+    stocks_.emplace_front(key, std::move(stock));
+    if (stocks_.size() > kStocks) {
+        stocks_.pop_back();
+    }
+}
+
+std::size_t ToolpathCache::stockCount() const {
+    const std::scoped_lock lock(mutex_);
+    return stocks_.size();
 }
 
 Json ToolpathCache::toJson(const std::map<Uuid, std::string>& current) const {
