@@ -8094,10 +8094,6 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Preset values. Changes here apply to this operation only.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Stopped (chuck opens)</source>
         <translation type="unfinished"></translation>
     </message>

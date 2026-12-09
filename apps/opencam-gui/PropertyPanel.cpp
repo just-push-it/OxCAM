@@ -3514,13 +3514,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
 
     const auto addReset = [&] {
         if (po.empty()) {
-            // Nothing to reset: said in words, not with a button that cannot be pressed.
-            QLabel* note = mutedCaption(tr("Preset values. Changes here apply "
-                                           "to this operation only."));
-            note->setObjectName(QStringLiteral("presetValuesNote"));
-            note->setWordWrap(true);
-            form->addRow(note);
-            return;
+            return; // Nothing to reset: no button that cannot be pressed, and no caption.
         }
         auto* reset = new QPushButton(tr("Reset to preset"));
         reset->setObjectName(QStringLiteral("presetReset"));
