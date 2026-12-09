@@ -359,6 +359,23 @@ ToolLibraryDialog::selectedTools() const {
     return {std::move(tools), std::move(holders)};
 }
 
+std::optional<Uuid> ToolLibraryDialog::selectedPreset() const {
+    if (!presets_ || current_ < 0 || current_ >= static_cast<int>(lib_.tools.size())) {
+        return std::nullopt;
+    }
+    const QListWidgetItem* item = presets_->currentItem();
+    if (!item || !item->isSelected()) {
+        return std::nullopt;
+    }
+    // The list shows the current tool's presets in their order (loadPresets).
+    const auto& presets = lib_.tools[static_cast<std::size_t>(current_)].presets;
+    const int row = presets_->row(item);
+    if (row < 0 || row >= static_cast<int>(presets.size())) {
+        return std::nullopt;
+    }
+    return presets[static_cast<std::size_t>(row)].id;
+}
+
 void ToolLibraryDialog::buildUi() {
     auto* root = new QVBoxLayout(this);
 

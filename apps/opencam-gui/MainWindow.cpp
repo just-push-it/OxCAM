@@ -2252,8 +2252,12 @@ void MainWindow::openToolLibraryWindow(bool project,
                                  [&](document::Project& p) { p.tools = edited; });
         };
         hooks.copy = [this, forOperation, &window](const std::vector<tooling::Tool>& tools,
-                                                   const std::vector<tooling::Holder>& holders) {
+                                                   const std::vector<tooling::Holder>& holders,
+                                                   const std::optional<Uuid>& preset) {
             QString chosen;
+            QString presetName;    // the highlighted preset the operation uses
+            QString missing;       // the highlighted preset the project's tool lacks
+            bool fallback = false; // the operation took the tool's first preset instead
             changeProject(forOperation ? "Use library tool" : "Add tools to project",
                           [&](document::Project& p) {
                               for (const auto& h : holders) {
@@ -2291,15 +2295,46 @@ void MainWindow::openToolLibraryWindow(bool project,
                                   // its Live tool.
                                   document::assignTool(*op, *t);
                                   chosen = QString::fromStdString(t->name);
+                                  // The preset highlighted in the library, when it is this
+                                  // tool's and the project's tool has it (#181). A project that
+                                  // had the tool keeps its own presets: without that one, the
+                                  // first stays.
+                                  const tooling::CuttingPreset* highlighted =
+                                      preset ? picked.findPreset(*preset) : nullptr;
+                                  const QString name =
+                                      highlighted && !highlighted->name.empty()
+                                          ? QString::fromStdString(highlighted->name)
+                                          : tr("(unnamed)");
+                                  if (highlighted && t->findPreset(*preset)) {
+                                      op->presetId = *preset;
+                                      presetName = name;
+                                  } else if (highlighted) {
+                                      missing = name;
+                                      fallback = !t->presets.empty();
+                                  }
                                   break;
                               }
                           });
             if (forOperation) {
-                statusBar()->showMessage(
-                    chosen.isEmpty()
-                        ? tr("Added %n tool(s) to the project; none suits this operation", nullptr,
-                             static_cast<int>(tools.size()))
-                        : tr("The operation uses %1 now").arg(chosen));
+                QString message;
+                if (chosen.isEmpty()) {
+                    message = tr("Added %n tool(s) to the project; none suits this operation",
+                                 nullptr, static_cast<int>(tools.size()));
+                } else if (!missing.isEmpty() && fallback) {
+                    message = tr("The operation uses %1 now, with its first cutting preset: the "
+                                 "project's %1 has no preset \"%2\"")
+                                  .arg(chosen, missing);
+                } else if (!missing.isEmpty()) {
+                    message = tr("The operation uses %1 now; the project's %1 has no cutting "
+                                 "preset \"%2\"")
+                                  .arg(chosen, missing);
+                } else if (!presetName.isEmpty()) {
+                    message = tr("The operation uses %1 now, with the cutting preset \"%2\"")
+                                  .arg(chosen, presetName);
+                } else {
+                    message = tr("The operation uses %1 now").arg(chosen);
+                }
+                statusBar()->showMessage(message);
                 if (!chosen.isEmpty() && window) {
                     QMetaObject::invokeMethod(window, &QDialog::reject, Qt::QueuedConnection);
                 }
