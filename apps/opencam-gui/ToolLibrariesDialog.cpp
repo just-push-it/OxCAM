@@ -204,7 +204,7 @@ ToolLibrariesDialog::ToolLibrariesDialog(ProjectHooks project, QWidget* parent)
             }
             const auto [tools, holders] = editor_->selectedTools();
             if (!tools.empty()) {
-                project_.copy(tools, holders);
+                project_.copy(tools, holders, editor_->selectedPreset());
                 reload(); // the project's count
             }
         });
@@ -518,7 +518,7 @@ void ToolLibrariesDialog::showEntry(const QString& key) {
             shown->setAddToProjectHandler(
                 [this, copy](const std::vector<tooling::Tool>& tools,
                              const std::vector<tooling::Holder>& holders) {
-                    copy(tools, holders);
+                    copy(tools, holders, std::nullopt);
                     reload(); // the project's count
                 });
         }

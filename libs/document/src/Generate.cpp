@@ -1550,6 +1550,9 @@ const tooling::Tool* defaultToolFor(const Project& project, std::string_view typ
                 return t == ToolType::Chamfer || t == ToolType::BallEndMill;
             }
             if (type == "backbore") {
+                return t == ToolType::BoringBar;
+            }
+            if (type == "backbore_interpolated") {
                 return t == ToolType::BoringBar || t == ToolType::Lollipop ||
                        t == ToolType::SlotCutter;
             }
@@ -3702,16 +3705,19 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 checkTapHoles(doc, setup, op, *tool, tp, cancel);
             }
         }
-    } else if (op.type == "backbore" || op.type == "edgebreak3d") {
+    } else if (op.type == "backbore" || op.type == "backbore_interpolated" ||
+               op.type == "edgebreak3d") {
         // The far side of through holes, and edges of any shape (DL-0083).
+        const bool back = op.type != "edgebreak3d";
         if (onLathe) {
-            throw userError(fmt::format("{} needs a milling machine", op.type == "backbore"
-                                                                          ? "back boring"
-                                                                          : "3D edge breaking"));
+            throw userError(fmt::format("{} needs a milling machine",
+                                        back ? "back boring" : "3D edge breaking"));
         }
-        if (op.type == "backbore") {
-            strategies::BackBoreParams bp =
-                strategies::backBoreParams(op.parameters, *tool, preset);
+        if (back) {
+            strategies::BackBoreParams bp = strategies::backBoreParams(
+                op.parameters, *tool, preset,
+                op.type == "backbore" ? strategies::BackBoreMethod::Oriented
+                                      : strategies::BackBoreMethod::Interpolated);
             std::vector<std::string> found;
             const auto holes = selectedHoles(doc, setup, op, found);
             bp.rPlaneZ = hv.feed;

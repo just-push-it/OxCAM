@@ -647,7 +647,9 @@ std::vector<StrategyInfo> buildStrategies() {
           on(ParamPlace::Heights,
              length("breakthrough", "Breakthrough", 0.5, 0.0, 50.0, kBreakthrough)),
           choice("direction", "Direction", kDirections, "climb", kDirection)}});
-    all.push_back(detail::backBoreStrategy()); // DL-0083
+    for (StrategyInfo& s : detail::backBoreStrategies()) { // DL-0083
+        all.push_back(std::move(s));
+    }
     all.push_back(detail::edgeBreakStrategy());
     all.push_back(
         {"zlevel_rough",

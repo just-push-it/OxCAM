@@ -82,6 +82,9 @@ public:
     void setAddToProjectHandler(AddToProjectHandler handler);
     /// The selected tools the filters show, and the holders they reference.
     std::pair<std::vector<tooling::Tool>, std::vector<tooling::Holder>> selectedTools() const;
+    /// The id of the preset highlighted in the current tool's Cutting presets list; none when
+    /// no preset is highlighted.
+    std::optional<Uuid> selectedPreset() const;
 
     /// Shows the editor as a part of another window (the tool libraries window): no window
     /// frame, no Open, Import or OK/Cancel/Close buttons, and Escape goes to the window. With
