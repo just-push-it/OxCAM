@@ -640,7 +640,7 @@ std::vector<StrategyInfo> buildStrategies() {
                "side", {"external"})}});
     all.push_back(
         {"bore",
-         "Boring",
+         "Bore",
          {length("helix_pitch", "Helix pitch", 1.0, 0.01, 50.0, "End mills: depth per turn"),
           length("stock_to_leave", "Stock to leave", 0.0, 0.0, 10.0,
                  "Material left on the bore wall for a finishing pass"),
@@ -1361,8 +1361,8 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
                 "the feed matched to the thread pitch."},
         {"threadmill", "Mills threads with a thread mill on a helix at the thread pitch: internal "
                        "ones in the selected holes, external ones around bosses and studs."},
-        {"bore", "Finishes the selected holes to size: a boring cycle with a boring bar or "
-                 "reamer, or a helix with an end mill."},
+        {"bore", "Mills the selected holes to size with an end mill on a helix. With a boring "
+                 "bar or reamer it bores in a cycle, as Drilling's boring cycles do."},
         {"zlevel_rough", "Removes the bulk of the material around a 3D part, level by level from "
                          "the top down, leaving an even allowance for finishing."},
         {"parallel3d", "Finishes 3D surfaces with parallel passes that follow the surface; best "

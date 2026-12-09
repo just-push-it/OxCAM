@@ -1669,11 +1669,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Boring</source>
+        <source>Bore</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Finishes the selected holes to size: a boring cycle with a boring bar or reamer, or a helix with an end mill.</source>
+        <source>Mills the selected holes to size with an end mill on a helix. With a boring bar or reamer it bores in a cycle, as Drilling&apos;s boring cycles do.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5469,10 +5469,6 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Boring</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Bore</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5900,7 +5896,7 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Machining from above: facing, pockets, contours, chamfers, traces along edges and plunge roughing</source>
+        <source>Machining from above: facing, pockets, contours, chamfers, traces along edges, plunge roughing, and bores and threads milled on a helix</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5912,7 +5908,7 @@ Open its page on GitHub to download it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Hole making: drilling cycles, tapping, thread milling, boring, and back boring and chamfering</source>
+        <source>Cycles that cut along the tool&apos;s axis: drilling, pecking, reaming and boring cycles, tapping, and back boring and chamfering</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

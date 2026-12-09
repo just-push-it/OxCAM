@@ -66,6 +66,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- The **Holes** group holds the operations that cut along the tool's axis: Drilling, Tapping
+  and Back boring. Boring with an end mill on a helix is now **Bore** in the **2D** group, and
+  **Thread milling** is there too. Their operations and projects are unchanged (#185)
 - Fields with a unit (lengths, feeds, cutting speeds, angles, times) take a value in any unit of
   the same kind and convert it when it is entered: `12mm` in an inch field shows `0.4724 in`,
   `100 mm/min` in an in/min field converts, `90deg` is 90°. The unit is plain text in the field;

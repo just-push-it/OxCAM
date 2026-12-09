@@ -923,8 +923,8 @@ const std::vector<OperationGroup>& operationGroups() {
         {QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "2D"),
          QT_TRANSLATE_NOOP(
              "ocam::gui::MainWindow",
-             "Machining from above: facing, pockets, contours, chamfers, traces along edges and "
-             "plunge roughing"),
+             "Machining from above: facing, pockets, contours, chamfers, traces along edges, "
+             "plunge roughing, and bores and threads milled on a helix"),
          {{"facing", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Facing"),
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Facing")},
           {"pocket2d", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "2D pocket"),
@@ -936,20 +936,21 @@ const std::vector<OperationGroup>& operationGroups() {
           {"trace2d", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "2D trace"),
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Trace")},
           {"plunge_rough", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Plunge roughing"),
-           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Plunge rough")}}},
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Plunge rough")},
+          // They go around the hole on a helix: milling, not a cycle along the tool's axis.
+          {"bore", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Bore"),
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Bore")},
+          {"threadmill", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Thread milling"),
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Thread mill")}}},
         {QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Holes"),
          QT_TRANSLATE_NOOP(
              "ocam::gui::MainWindow",
-             "Hole making: drilling cycles, tapping, thread milling, boring, and back boring and "
-             "chamfering"),
+             "Cycles that cut along the tool's axis: drilling, pecking, reaming and boring "
+             "cycles, tapping, and back boring and chamfering"),
          {{"drill", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Drilling"),
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Drill")},
           {"tap", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Tapping"),
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Tap")},
-          {"threadmill", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Thread milling"),
-           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Thread mill")},
-          {"bore", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Boring"),
-           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Bore")},
           {"backbore", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Back boring"),
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Back bore")}}},
         {QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "3D"),
