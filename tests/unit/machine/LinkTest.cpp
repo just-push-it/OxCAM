@@ -163,10 +163,25 @@ TEST_CASE("a mill's motion between operations", "[machine][link]") {
         CHECK(motion.steps[0].to.linear == Vec3(-100, 50, home));
         // Up 300 mm at Z's rate.
         CHECK(motion.steps[0].duration == Approx(300.0 / vmc.axis("Z")->maxRate));
-        // The tools swap in the machine's tool change time, standing still.
+        // The tools swap there at once, standing still: the machine's tool change time is for
+        // estimates, not a wait (#172).
+        REQUIRE(vmc.toolChangeTime > 0.0);
         CHECK(motion.steps[1].to == motion.steps[0].to);
-        CHECK(motion.steps[1].duration == Approx(vmc.toolChangeTime));
+        CHECK(motion.steps[1].duration == 0.0);
         CHECK(motion.toolFrom == 2);
+        // Only the rapids take time.
+        double rapids = 0.0;
+        for (std::size_t k = 0; k < motion.steps.size(); ++k) {
+            rapids += rapidDuration(vmc, k > 0 ? motion.steps[k - 1].to : motion.start,
+                                    motion.steps[k].to);
+        }
+        CHECK(motion.duration() == Approx(rapids));
+        // The old tool up to Z home, the new one from then on.
+        std::size_t at = 99;
+        motion.at(motion.steps[0].duration - 1e-6, &at);
+        CHECK(at < motion.toolFrom);
+        motion.at(motion.steps[0].duration + 1e-6, &at);
+        CHECK(at >= motion.toolFrom);
         CHECK(motion.steps[2].to.linear == Vec3(100, 0, home));
         CHECK(motion.steps[3].to.linear == start.linear);
         CHECK(motion.gaugeBefore == 80.0);

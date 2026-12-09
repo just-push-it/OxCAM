@@ -451,6 +451,24 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     });
     tree_->setOperationState([this](const Uuid& id) { return toolpathState(id); });
     tree_->setOperationInfo([this](const Uuid& id) { return operationInfo(id); });
+    tree_->setSetupInfo([this](const Uuid& id) {
+        ProjectTree::SetupInfo info;
+        const document::Setup* setup = doc_ ? doc_->project().findSetup(id) : nullptr;
+        if (!setup) {
+            return info;
+        }
+        // The operations the setup's total has a time of: those with a toolpath.
+        const document::ToolChangeEstimate changes = document::toolChangeEstimate(
+            doc_->project(), *setup, [this](const document::Operation& op) {
+                const auto it = toolpaths_.find(op.id);
+                return it != toolpaths_.end() && !it->second.pending &&
+                       it->second.error.isEmpty() && it->second.path &&
+                       !it->second.path->moves.empty();
+            });
+        info.toolChanges = changes.count;
+        info.toolChangeTime = changes.each;
+        return info;
+    });
     panel_->setToolpathIssuesProvider([this](const Uuid& id) {
         PropertyPanel::ToolpathIssues issues;
         const auto it = toolpaths_.find(id);
