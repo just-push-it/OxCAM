@@ -206,6 +206,9 @@ struct ZLevelRoughParams {
     /// and links stay in it, and the material beyond the tool's reach from it is left standing
     /// as the part's is; empty = everywhere.
     geom2d::Regions boundary;
+    /// The places the tool may not go at each level (collision avoidance, DL-0034): forbidden
+    /// to tool centres as the part is, each level's passes go around them.
+    std::vector<KeepOut> keepOut;
 };
 
 /// Roughing by levels, leaving stock-to-leave on the part, the cutter's engagement kept within
@@ -262,6 +265,9 @@ struct FlatFinishParams {
     std::function<double(const Vec2& centre, double radius, double z)> restTop;
     /// Remaining stock narrower than about twice this is ignored (raster slivers) [mm].
     double restOpening = 0.0;
+    /// The places the tool may not go at each flat's height (collision avoidance, DL-0034):
+    /// forbidden to tool centres as the part is, no pass, entry or link goes there.
+    std::vector<KeepOut> keepOut;
 };
 
 /// Finishes every flat area of the part between bottomZ and topZ: at the height of each one,

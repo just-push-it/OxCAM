@@ -54,6 +54,9 @@ struct PocketParams {
     std::function<geom2d::Regions(double z, double zAbove)> restMaterial;
     /// Remaining material narrower than about twice this is ignored (raster slivers) [mm].
     double restOpening = 0.0;
+    /// The places the tool may not go at each level (collision avoidance, DL-0034): each level
+    /// is cleared around them, its entries, leads and links too.
+    std::vector<KeepOut> keepOut;
 };
 
 /// Clears `pocket` (outer boundary plus islands as holes, in XY) from `topZ` down to `bottomZ`

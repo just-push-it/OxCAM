@@ -113,15 +113,16 @@ TEST_CASE("collision detection: the holder kept out of a deep narrow pocket",
     CHECK(collisionDetection(setup().operations.front()) == "avoid");
 
     // Avoid / trim: the nose (from 8 mm up, less the 1 mm holder clearance) keeps above the part's
-    // top at -1, so the tip goes no lower than -8. The levels below are left out, and it says so
-    // in one short line.
+    // top at -1, so the tip goes no lower than -8. The levels below are left out, without a
+    // warning: that is what Avoid / trim is for (#176).
     const toolpath::Toolpath trimmed = generate();
     CHECK(lowestCut(trimmed) >= -8.0 - 1e-3);
     // Four levels from the stock's top at 0: -2.75 and -5.5 are cut, -8.25 and -11 are not.
     CHECK(std::abs(lowestCut(trimmed) + 5.5) < 1e-3);
     CHECK(trimmed.fixtureHits.empty());
-    CHECK(std::count(trimmed.warnings.begin(), trimmed.warnings.end(),
-                     "Toolpath trimmed to avoid the part") == 1);
+    CHECK(std::none_of(trimmed.warnings.begin(), trimmed.warnings.end(), [](const std::string& w) {
+        return w.find("trimmed") != std::string::npos;
+    }));
     // The same as Avoid / trim set.
     set("collision_detection", "avoid");
     CHECK(generate().moves == trimmed.moves);
@@ -166,8 +167,9 @@ TEST_CASE("collision detection: the holder kept out of a deep narrow pocket",
     const toolpath::Toolpath rubbing = generate();
     CHECK(rubbing.moves != unchecked.moves);
     CHECK(std::abs(lowestCut(rubbing) - kFloor) < 1e-3);
-    CHECK(std::count(rubbing.warnings.begin(), rubbing.warnings.end(),
-                     "Toolpath trimmed to avoid the part") == 1);
+    CHECK(std::none_of(rubbing.warnings.begin(), rubbing.warnings.end(), [](const std::string& w) {
+        return w.find("trimmed") != std::string::npos; // no warning under Avoid / trim (#176)
+    }));
     set("collision_detection", "fail");
     CHECK_THROWS_WITH(generate(), StartsWith("Shank collides with the part at move "));
     // A neck relieved below the cutter's diameter, longer than the pocket is deep: nothing rubs.

@@ -682,8 +682,9 @@ TEST_CASE("toolpaths keep clear of the setup's fixtures", "[document][generate][
     const std::string k0 = key();
 
     const toolpath::Toolpath tp = f.generate(op);
-    REQUIRE_FALSE(tp.warnings.empty());
-    CHECK_THAT(tp.warnings.front(), ContainsSubstring("fixtures"));
+    CHECK(std::none_of(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+        return w.find("trimmed") != std::string::npos; // no warning under Avoid / trim (#176)
+    }));
     // WCS: the pin's axis at (51, 31); its wide part ends at z = 50 - 31 = 19, its top at 49.
     const Vec2 axis(51, 31);
     bool cutNearby = false;

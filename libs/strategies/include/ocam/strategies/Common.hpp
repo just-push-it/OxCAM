@@ -9,6 +9,7 @@
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Progress.hpp>
+#include <ocam/geom2d/Region.hpp>
 #include <ocam/tooling/Tool.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
@@ -64,6 +65,16 @@ struct Context {
     double rapidRate = 0.0;
     /// The project's display unit, for the lengths that warnings give.
     LengthUnit unit = LengthUnit::Millimeter;
+};
+
+/// Places the tool may not go (collision avoidance, DL-0034): at a tool tip height z, the
+/// tool-centre regions where the tool, its shank or its holder would come nearer an obstacle
+/// than its clearance. They only grow downward (what is forbidden at z is at every lower z).
+/// The level-based strategies (3D roughing, pockets, flat area finishing) plan each level's
+/// passes, entries, leads and links around them, and leave the material that only the
+/// forbidden places reach.
+struct KeepOut {
+    std::function<geom2d::Regions(double z)> at;
 };
 
 /// Starts a toolpath with the tool, spindle and coolant filled in and the tool at clearance

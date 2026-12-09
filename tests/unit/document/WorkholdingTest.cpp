@@ -1541,8 +1541,9 @@ TEST_CASE("the vise template holds the stock and keeps toolpaths clear",
     // The profile is trimmed where it would run into the jaws: wherever the 10 mm cutter is over
     // a jaw, its tip stays the clearance above it; the ends are still cut to depth.
     const toolpath::Toolpath held = generate();
-    REQUIRE_FALSE(held.warnings.empty());
-    CHECK_THAT(held.warnings.front(), ContainsSubstring("workholding"));
+    CHECK(std::none_of(held.warnings.begin(), held.warnings.end(), [](const std::string& w) {
+        return w.find("trimmed") != std::string::npos; // no warning under Avoid / trim (#176)
+    }));
     const double jawTop = -31.0 + vise::kGripDepth;
     bool cutBelowTops = false;
     for (const auto& run : toolpath::sampleRuns(held, 0.01)) {
@@ -1633,6 +1634,120 @@ TEST_CASE("the vise template holds the stock and keeps toolpaths clear",
     }
     CHECK(doc.project().workholdings.empty());
     CHECK(key() == k0);
+}
+
+TEST_CASE("3D roughing in a vise is planned around the jaws (#174)",
+          "[document][workholding][generate][zlevel]") {
+    // The block in the test vise with 16 mm of stock on every side: the jaws close on the stock,
+    // so below their tops the roughing cannot clear the stock beside them. On main the trim
+    // plunged back on to the passes from the retract height; now each level is planned around
+    // the jaws, entered by its helix and leads, and nothing is left to trim.
+    using namespace fixtures;
+    CancelToken cancel;
+    NullProgress progress;
+    const WorkholdingPackage library = fixture("vise.ocamhold");
+    Document doc;
+    const Uuid model =
+        ::ocam::test::edit(doc).importModel(kFixtures / "block_pocket.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(model);
+    tooling::Tool mill = testing::withPreset(tooling::makeFlatEndMill(1, 10.0, 22.0, 72.0));
+    ::ocam::test::edit(doc).modify("tool", [&](Project& p) {
+        p.tools.tools.push_back(mill);
+        p.findSetup(setupId)->stock.offsetSide = 16.0;
+    });
+    Operation rough;
+    rough.name = "Rough";
+    rough.type = "zlevel_rough";
+    rough.toolId = mill.id;
+    rough.presetId = mill.presets.front().id;
+    rough.presetOverrides = testing::stepDown(6.0);
+    ::ocam::test::edit(doc).modify(
+        "op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(rough); });
+    doc.useWorkholding(library, importWorkholdingBodies(library, cancel, progress), setupId);
+    ::ocam::test::edit(doc).modify("place", [&](Project& p) {
+        p.findSetup(setupId)->workholding->rotation = 90;
+        p.findSetup(setupId)->workholding->gripDepth = vise::kGripDepth;
+    });
+    REQUIRE(doc.project().validate().empty());
+    auto setup = [&]() -> const Setup& {
+        return *doc.project().findSetup(setupId);
+    };
+    auto generate = [&] {
+        return generateToolpath(doc, setup(), setup().operations.front(), cancel, progress);
+    };
+    const auto collisions = [&](const char* mode) {
+        ::ocam::test::edit(doc).modify("mode", [&](Project& p) {
+            p.findSetup(setupId)->operations.front().parameters["collision_detection"] = mode;
+        });
+    };
+    const OperationHeightValues hv = operationHeights(doc, setup(), setup().operations.front());
+    const double retract = hv.retract;
+    REQUIRE(hv.top);
+    std::vector<geom3d::Aabb3> jaws;
+    for (const auto& b : fixtureBodiesInWcs(doc, setup())) {
+        if (b.name == "Fixed jaw" || b.name == "Moving jaw") {
+            jaws.push_back(b.mesh.bounds());
+        }
+    }
+    REQUIRE(jaws.size() == 2);
+    const double jawTop = jaws.front().max.z();
+    // How near the tool's tip comes to a jaw while below its top plus the clearance, as the
+    // cutter's 5 mm radius and the 1 mm clearance must keep it: 6 mm in XY.
+    const auto nearest = [&](const toolpath::Toolpath& tp) {
+        double d = std::numeric_limits<double>::infinity();
+        for (const auto& run : toolpath::sampleRuns(tp, 0.01)) {
+            for (const Vec3& q : run.points) {
+                for (const geom3d::Aabb3& j : jaws) {
+                    if (q.z() < j.max.z() + 1.0 - 1e-3) {
+                        const double dx = std::max({j.min.x() - q.x(), 0.0, q.x() - j.max.x()});
+                        const double dy = std::max({j.min.y() - q.y(), 0.0, q.y() - j.max.y()});
+                        d = std::min(d, std::hypot(dx, dy));
+                    }
+                }
+            }
+        }
+        return d;
+    };
+
+    // Disabled: the passes run into the jaws below their tops.
+    collisions("disabled");
+    const toolpath::Toolpath unchecked = generate();
+    CHECK(nearest(unchecked) < 5.0);
+    // Fail refuses it as before (DL-0114).
+    collisions("fail");
+    CHECK_THROWS_WITH(generate(), ContainsSubstring(" the workholding at move "));
+
+    // Avoid / trim: planned around them, without a warning (#176).
+    collisions("avoid");
+    const toolpath::Toolpath tp = generate();
+    CHECK(std::none_of(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+        return w.find("trimmed") != std::string::npos;
+    }));
+    CHECK(nearest(tp) >= 6.0 - 1e-3);
+    Vec3 from = tp.start;
+    bool cutBesideJaws = false;
+    for (std::size_t i = 0; i < tp.moves.size(); ++i) {
+        const toolpath::Move& m = tp.moves[i];
+        INFO("move " << i);
+        const bool fed = m.kind == toolpath::MoveKind::Linear || m.isArc();
+        // No feed comes down from the retract height into the material, and no plunge from up
+        // there goes straight on to a cut (the strategy's own plunges come just above the
+        // level, in air).
+        CHECK_FALSE((fed && from.z() >= retract - 1e-6 && m.end.z() < *hv.top - 1e-6));
+        if (m.feedClass == toolpath::FeedClass::Plunge && i + 1 < tp.moves.size() &&
+            tp.moves[i + 1].feedClass == toolpath::FeedClass::Cut) {
+            CHECK(from.z() < retract - 1e-6);
+        }
+        // The passes go round the jaws' reach below their tops: along the jaws, 6 mm off.
+        for (const geom3d::Aabb3& j : jaws) {
+            const double dy = std::max({j.min.y() - m.end.y(), 0.0, m.end.y() - j.max.y()});
+            cutBesideJaws = cutBesideJaws ||
+                            (m.feedClass == toolpath::FeedClass::Cut && m.end.z() < jawTop - 1.0 &&
+                             dy < 12.0 && m.end.x() > j.min.x() && m.end.x() < j.max.x());
+        }
+        from = m.end;
+    }
+    CHECK(cutBesideJaws);
 }
 
 TEST_CASE("the fixture project with a vise template generates", "[document][workholding]") {
