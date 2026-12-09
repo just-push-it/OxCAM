@@ -872,7 +872,9 @@ int main(int argc, char** argv) {
             return ref;
         };
         ::ocam::test::edit(doc).modify("Add tooling", [&](document::Project& p) {
-            tooling::Tool mill = withPreset(tooling::makeFlatEndMill(1, 10.0, 22.0, 72.0));
+            // Flutes longer than the block is deep: the profile goes round it to the bottom,
+            // and a shank beside the wall would rub it (Shank / neck, DL-0114).
+            tooling::Tool mill = withPreset(tooling::makeFlatEndMill(1, 10.0, 35.0, 72.0));
             tooling::Tool small = withPreset(tooling::makeFlatEndMill(2, 6.0, 15.0, 57.0));
             auto op = [&](const char* name, const char* type, const tooling::Tool& tool,
                           std::vector<document::ShapeRef> geometry, Json params,

@@ -70,7 +70,8 @@ struct ObstacleField::Impl {
 };
 
 ObstacleField::ObstacleField(const geom3d::Mesh& obstacles, const tooling::Tool& tool,
-                             const tooling::Holder* holder, double clearance, ToolReach reach)
+                             const tooling::Holder* holder, double clearance, ToolReach reach,
+                             double touch)
     : impl_(std::make_unique<Impl>()) {
     if (tooling::isTurningTool(tool.type)) {
         throw Error(ErrorCode::InvalidArgument, "obstacle avoidance needs a rotating tool");
@@ -122,32 +123,46 @@ ObstacleField::ObstacleField(const geom3d::Mesh& obstacles, const tooling::Tool&
     }
     std::sort(bands.begin(), bands.end(), [](const Band& a, const Band& b) { return a.h0 < b.h0; });
     const double window = std::max(2.0, top / 16.0);
+    // Each band's clearance: a neck or shank no wider than the cutting part (AboveFlutes only)
+    // must not rub, the rest keeps the clearance.
+    const auto narrow = [&](const Band& b) {
+        return !b.holder && b.r <= profile.maxRadius + 1e-6;
+    };
+    const auto touching = [&](const Band& b) {
+        return reach == ToolReach::AboveFlutes && narrow(b);
+    };
     struct Step {
         double h0 = 0.0;
-        double r = 0.0;
+        double r = 0.0; ///< With its clearance.
+        double c = 0.0;
         bool holder = false;
+        bool touch = false; ///< Kept `touch` clear.
     };
     std::vector<Step> steps;
-    double widest = profile.maxRadius;
+    double widest = reach == ToolReach::AboveFlutes ? -kInf : profile.maxRadius + c;
     for (const Band& b : bands) {
-        if (b.r <= widest + 1e-6) {
+        const bool kept = touching(b);
+        const double cb = kept ? touch : c;
+        const double r = b.r + cb;
+        if (r <= widest + 1e-6) {
             continue;
         }
-        if (!steps.empty() && b.h0 - steps.back().h0 <= window) {
-            steps.back().r = b.r;
+        // A neck is never widened: it is there to keep the narrow part narrow.
+        if (!steps.empty() && b.h0 - steps.back().h0 <= window && !steps.back().touch && !kept) {
+            steps.back().r = r;
         } else {
-            steps.push_back({b.h0, b.r, b.holder});
+            steps.push_back({b.h0, r, cb, b.holder, kept});
         }
-        widest = b.r;
+        widest = r;
     }
     m.reach = m.cutterReach;
     for (const Step& s : steps) {
-        m.pieces.emplace_back(obstacles, Cutter::torus(s.r + c, 0.0));
-        m.bases.push_back(s.h0 - c);
+        m.pieces.emplace_back(obstacles, Cutter::torus(s.r, 0.0));
+        m.bases.push_back(s.h0 - s.c);
         m.names.emplace_back(s.holder ? "tool holder" : "tool shank");
-        m.reach = std::max(m.reach, s.r + c);
+        m.reach = std::max(m.reach, s.r);
         if (m.cutterReach <= 0.0) {
-            m.cutterReach = s.r + c; // the narrowest, without the cutting part
+            m.cutterReach = s.r; // the narrowest, without the cutting part
         }
     }
     // No piece reaches below its bottom: above the obstacles by the lowest bottom, nothing

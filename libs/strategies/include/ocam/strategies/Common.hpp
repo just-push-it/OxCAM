@@ -171,9 +171,11 @@ inline constexpr std::string_view kBoundaryOffsetKey = "boundary_offset";
 /// How a milling operation deals with collisions of the tool assembly with the fixtures and
 /// workholding, and of its shank and holder with the part (DL-0114): "disabled", "avoid"
 /// (avoid or trim, flag where it cannot) or "fail". The holder clearance is the closest the
-/// shank and holder may come to the part.
+/// shank and holder may come to the part. Check shank: the neck, and a shank no wider than the
+/// cutting part, must not rub the part either (kShankTouch).
 inline constexpr std::string_view kCollisionKey = "collision_detection";
 inline constexpr std::string_view kHolderClearanceKey = "holder_clearance";
+inline constexpr std::string_view kCheckShankKey = "check_shank";
 
 enum class CollisionMode { Disabled, Avoid, Fail };
 

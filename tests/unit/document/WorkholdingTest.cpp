@@ -1483,7 +1483,7 @@ TEST_CASE("the vise template holds the stock and keeps toolpaths clear",
     const Uuid model =
         ::ocam::test::edit(doc).importModel(kFixtures / "block_pocket.step", cancel, progress);
     const Uuid setupId = ::ocam::test::edit(doc).addSetup(model);
-    tooling::Tool mill = testing::withPreset(tooling::makeFlatEndMill(1, 10.0, 22.0, 72.0));
+    tooling::Tool mill = testing::withPreset(tooling::makeFlatEndMill(1, 10.0, 35.0, 72.0));
     ::ocam::test::edit(doc).modify("tool", [&](Project& p) { p.tools.tools.push_back(mill); });
     const cad::Model& block = *doc.model(model);
     ShapeRef bottom;

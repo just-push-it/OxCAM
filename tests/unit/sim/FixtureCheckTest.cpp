@@ -125,6 +125,20 @@ TEST_CASE("the shank and holder against the part, without the cutting part", "[s
     CHECK(checkFixtures(pass(0.0, -5.0), part, tool, options).empty());
     // A shank no wider than the cutter is not checked.
     mill.mill.shankDiameter = 0.0;
+    const ToolShape straight = ToolShape::fromTool(mill, nullptr);
+    CHECK(checkFixtures(pass(0.0, -10.0), part, straight, options).empty());
+    // Unless asked (Shank / neck): touching the wall above the flutes counts, at its own
+    // clearance; beside it at 0.1 mm, or cutting shallower than the flutes, it does not.
+    options.narrowShank = true;
+    options.narrowClearance = 0.05;
+    const auto rub = checkFixtures(pass(0.0, -10.0), part, straight, options);
+    REQUIRE(has(rub, "block", "tool shank"));
+    CHECK(rub.front().clearance == 0.05);
+    CHECK(checkFixtures(pass(-0.1, -10.0), part, straight, options).empty());
+    CHECK(checkFixtures(pass(0.0, -7.0), part, straight, options).empty());
+    // A neck narrower than the cutter, up past the wall's top: clear.
+    mill.mill.neckDiameter = 5.6;
+    mill.mill.neckLength = 20.0;
     CHECK(
         checkFixtures(pass(0.0, -10.0), part, ToolShape::fromTool(mill, nullptr), options).empty());
 }

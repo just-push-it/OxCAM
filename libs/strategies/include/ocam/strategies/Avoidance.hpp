@@ -27,7 +27,15 @@ enum class ToolReach {
     /// and the holder. The part model (DL-0114): the cutting part is meant to touch it, and a
     /// shank no wider than it follows where it cut.
     AboveCutter,
+    /// Everything above the cutting part: AboveCutter, and the neck or shank where it is no
+    /// wider than the cutting part, kept kShankTouch clear (it must not rub the part, DL-0114).
+    AboveFlutes,
 };
+
+/// How close a neck or shank no wider than the cutting part may come to the part before it
+/// counts as rubbing [mm]. Not 0: the part is a tessellation, and a shank as wide as the cutter
+/// beside a wall the cutter finished is exactly at it.
+inline constexpr double kShankTouch = 0.05;
 
 /// The lowest tool tip height at an XY position that keeps a rotating tool and its holder a
 /// clearance away from an obstacle mesh (tool axis +Z). The tool assembly is a stack of solids
@@ -36,11 +44,12 @@ enum class ToolReach {
 /// wherever the shank or the holder grows wider, all grown by the clearance. Thread-safe.
 class ObstacleField {
 public:
-    /// `holder` may be null (the tool's own length only). Throws Error(InvalidArgument) for
-    /// turning tools and tools whose geometry is invalid.
+    /// `holder` may be null (the tool's own length only). `touch` is how clear a neck or shank
+    /// no wider than the cutting part is kept under ToolReach::AboveFlutes. Throws
+    /// Error(InvalidArgument) for turning tools and tools whose geometry is invalid.
     ObstacleField(const geom3d::Mesh& obstacles, const tooling::Tool& tool,
                   const tooling::Holder* holder, double clearance,
-                  ToolReach reach = ToolReach::Whole);
+                  ToolReach reach = ToolReach::Whole, double touch = kShankTouch);
     ~ObstacleField();
     ObstacleField(ObstacleField&&) noexcept;
     ObstacleField& operator=(ObstacleField&&) noexcept;

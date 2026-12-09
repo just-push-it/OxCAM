@@ -36,6 +36,8 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Fail"),
     QT_TRANSLATE_NOOP("Strategies", "Holder gap"),
     QT_TRANSLATE_NOOP("Strategies", "The closest the tool's shank (where it is wider than the cutting part) and its holder may come to the part. The cutting part is meant to touch it and is not checked"),
+    QT_TRANSLATE_NOOP("Strategies", "Shank / neck"),
+    QT_TRANSLATE_NOOP("Strategies", "Also keep the tool's neck, and its shank where it is no wider than the cutting part, off the part: nothing but the flutes may touch it. Off: only a shank wider than the cutting part and the holder are checked, at the holder gap"),
     QT_TRANSLATE_NOOP("Strategies", "Plunge roughing"),
     QT_TRANSLATE_NOOP("Strategies", "Clears a pocket with overlapping straight plunges, row by row, then along its wall. For long tools and deep pockets, where the tool is stiffest along its axis."),
     QT_TRANSLATE_NOOP("Strategies", "Plunge spacing"),
