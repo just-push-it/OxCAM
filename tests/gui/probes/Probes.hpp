@@ -123,6 +123,8 @@ public:
     bool drawsModel(const Uuid& id) const;
     /// Whether the stock overlay (a box, cylinder or hex stock) is drawn now.
     bool drawsStockOverlay() const;
+    /// How many toolpaths the view draws now (each with its marks), hidden ones not counted.
+    int toolpathsDrawn() const;
 
 private:
     OcctView& v_;
