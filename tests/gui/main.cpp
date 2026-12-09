@@ -203,6 +203,11 @@
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
 //                                   and picks it again; the setting is remembered (#163)
+//   --stock-toggles-test <prefix>   with --smoke-test of the dome project: the Stock toggles are
+//                                   Show, In-Process, Transparent (ribbon and View menu); Show
+//                                   off draws no stock, In-Process on or not; Show on brings
+//                                   the in-process stock back; saves <prefix>_off.png and
+//                                   <prefix>_on.png when <prefix> is not empty (#179)
 //   --turret-station-wrap-test      with --smoke-test of the turret project and --select-setup:
 //                                   the turret window's station comes round past the last
 //                                   station and below 1; a number out of range is refused (#47)
@@ -360,9 +365,11 @@
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
@@ -387,6 +394,7 @@
 #include <QTextDocument>
 #include <QThread>
 #include <QTimer>
+#include <QToolBar>
 #include <QToolButton>
 #include <QToolTip>
 #include <QTreeWidget>
@@ -4127,6 +4135,119 @@ int showStockTest(ocam::gui::MainWindow& window, const QString& step) {
     return failed == 0 ? 0 : 6;
 }
 
+/// The stock toggles (#179), on the dome project: the ribbon's Stock section and the View menu
+/// put Show, In-Process and Transparent in that order. Show is the master switch: off, with
+/// In-Process on and an operation selected, no stock is drawn, initial or in-process, and
+/// In-Process stays checked; on, the in-process stock is drawn; off again, the initial stock does
+/// not come back; In-Process off with Show on draws the initial stock. When `prefix` is not
+/// empty the window, its 3D view included, is saved as `<prefix>_off.png` (Show off) and
+/// `<prefix>_on.png` (Show on).
+/// The exit code of the test: 0 when all hold, 6 otherwise.
+int stockTogglesTest(ocam::gui::MainWindow& window, const QString& prefix) {
+    MainWindowProbe probe(window);
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto action = [&](const char* id) -> QAction* {
+        const ocam::gui::Command* c = window.commands().find(QString::fromLatin1(id));
+        return c ? c->action : nullptr;
+    };
+    QAction* show = action("view.showStock");
+    QAction* inProcess = action("view.inProcessStock");
+    QAction* transparent = action("view.transparentStock");
+    auto* bar = window.findChild<QToolBar*>(QStringLiteral("mainToolBar"));
+    if (!show || !inProcess || !transparent || !bar || probe.document()->project().setups.empty() ||
+        probe.document()->project().setups.front().operations.empty()) {
+        std::fprintf(stderr, "needs the stock commands, the toolbar and the dome project\n");
+        return 2;
+    }
+
+    // The order: in the ribbon's Stock row, and in the View menu.
+    const auto rowIndex = [&](QAction* a) {
+        for (QToolButton* b : bar->findChildren<QToolButton*>()) {
+            if (b->defaultAction() != a || !b->parentWidget() || !b->parentWidget()->layout()) {
+                continue;
+            }
+            QLayoutItem* row = b->parentWidget()->layout()->itemAt(0);
+            return row && row->layout() ? row->layout()->indexOf(b) : -1;
+        }
+        return -1;
+    };
+    const int ribbon[] = {rowIndex(show), rowIndex(inProcess), rowIndex(transparent)};
+    std::printf("ribbon: Show %d, In-Process %d, Transparent %d\n", ribbon[0], ribbon[1],
+                ribbon[2]);
+    expect(ribbon[0] >= 0 && ribbon[0] < ribbon[1] && ribbon[1] < ribbon[2],
+           "ribbon: Show, In-Process, Transparent");
+    QMenu* viewMenu = nullptr;
+    for (QAction* top : window.menuBar()->actions()) {
+        if (top->menu() && top->menu()->actions().contains(show)) {
+            viewMenu = top->menu();
+        }
+    }
+    const QList<QAction*> items = viewMenu ? viewMenu->actions() : QList<QAction*>();
+    const qsizetype menu[] = {items.indexOf(show), items.indexOf(inProcess),
+                              items.indexOf(transparent)};
+    expect(menu[0] >= 0 && menu[0] < menu[1] && menu[1] < menu[2],
+           "View menu: Show, In-Process, Transparent");
+
+    const auto simShown = [&] {
+        return OcctViewProbe(*view).simulationShown();
+    };
+    const auto overlay = [&] {
+        return OcctViewProbe(*view).drawsStockOverlay();
+    };
+    const auto waitShown = [&](int ms) {
+        QElapsedTimer t;
+        t.start();
+        while (!simShown() && t.elapsed() < ms) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return simShown();
+    };
+    const auto save = [&](const char* suffix) {
+        if (!prefix.isEmpty()) {
+            expect(grabWithView(window, *view).save(prefix + QString::fromLatin1(suffix)),
+                   "window saved");
+        }
+    };
+
+    // Show off, In-Process on: nothing drawn, and In-Process keeps its state.
+    show->setChecked(false);
+    inProcess->setChecked(true);
+    probe.selectOperation(0);
+    waitFor(3000);
+    expect(inProcess->isChecked(), "Show off: In-Process stays checked");
+    expect(!simShown(), "Show off, In-Process on: no in-process stock");
+    expect(!overlay(), "Show off, In-Process on: no initial stock");
+    save("_off.png");
+
+    // Show on: the in-process stock after the operation.
+    show->setChecked(true);
+    expect(waitShown(240000), "Show on: the in-process stock is drawn");
+    expect(!overlay(), "Show on: the initial stock is not drawn over it");
+    waitFor(500);
+    save("_on.png");
+
+    // Show off again: the in-process stock goes, the initial one does not come back.
+    show->setChecked(false);
+    waitFor(500);
+    expect(!simShown() && !overlay(), "Show off again: no stock at all");
+    expect(inProcess->isChecked(), "Show off again: In-Process stays checked");
+
+    // In-Process off, Show on: the initial stock.
+    inProcess->setChecked(false);
+    show->setChecked(true);
+    waitFor(500);
+    expect(!simShown() && overlay(), "In-Process off, Show on: the initial stock");
+    std::printf("stock toggles test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 int lockTest(ocam::gui::MainWindow& window, const QString& copy) {
     using namespace ocam;
     MainWindowProbe probe(window);
@@ -5416,6 +5537,14 @@ int main(int argc, char** argv) {
                        "height pick lands on the part; on shows it again; remembered (#163)."),
         QStringLiteral("step"));
     parser.addOption(showStockTestOption);
+    const QCommandLineOption stockTogglesTestOption(
+        QStringLiteral("stock-toggles-test"),
+        QStringLiteral("With --smoke-test of the dome project: the Stock toggles are Show, "
+                       "In-Process, Transparent; Show off draws no stock, the in-process one "
+                       "included; Show on brings it back; saves <prefix>_off.png and "
+                       "<prefix>_on.png unless <prefix> is empty (#179)."),
+        QStringLiteral("prefix"));
+    parser.addOption(stockTogglesTestOption);
     const QCommandLineOption toolOrderTestOption(
         QStringLiteral("tool-order-test"),
         QStringLiteral("With --smoke-test of the sample project and --select-setup: add T2 before "
@@ -7779,6 +7908,11 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(showStockTestOption)) {
                     QApplication::exit(showStockTest(window, parser.value(showStockTestOption)));
+                    return;
+                }
+                if (parser.isSet(stockTogglesTestOption)) {
+                    QApplication::exit(
+                        stockTogglesTest(window, parser.value(stockTogglesTestOption)));
                     return;
                 }
                 if (parser.isSet(toolpathDataLong)) {
