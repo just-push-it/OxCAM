@@ -861,9 +861,18 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
             problems << QStringLiteral("the drawing did not run 5 mm further (%1)").arg(grew);
         }
     }
+    // The bar gone: says whether picking stopped or the bar is there but not shown (it went
+    // once on CI, under load, and not since).
+    const auto barGone = [&](const QString& button) {
+        const bool picking = PropertyPanelProbe(*probe.propertyPanel()).geometryPicking() == id;
+        return QStringLiteral("the pick bar went away (picking %1, %2 %3 button(s), none shown)")
+            .arg(picking ? QStringLiteral("on") : QStringLiteral("off"))
+            .arg(window.findChildren<QToolButton*>(button).size())
+            .arg(button);
+    };
     // One edge, finished by a double-click: an open contour of its own.
     if (!(open = shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr)))) {
-        return problems << QStringLiteral("the pick bar went away");
+        return problems << barGone(QStringLiteral("geometryPickOpen"));
     }
     open->click();
     wait(300);
@@ -878,7 +887,7 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     QToolButton* contour =
         shown(QStringLiteral("geometryPickContour"), static_cast<QToolButton*>(nullptr));
     if (!contour) {
-        return problems << QStringLiteral("the pick bar went away");
+        return problems << barGone(QStringLiteral("geometryPickContour"));
     }
     contour->click();
     wait(300);
