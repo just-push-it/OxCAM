@@ -138,6 +138,8 @@ public:
     const document::Document* document() const;
     /// True while toolpaths are being generated or queued.
     bool toolpathsBusy() const;
+    /// The operation whose toolpath is being generated, if one is.
+    std::optional<Uuid> generatingOperation() const;
     /// The operation's generated toolpath as the window shows it (setup WCS), or nullptr.
     std::shared_ptr<const toolpath::Toolpath> toolpath(const Uuid& operationId) const;
     /// The operation's state in the project tree (ProjectTree::OperationState as an int).

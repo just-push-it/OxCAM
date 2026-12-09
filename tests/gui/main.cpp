@@ -262,6 +262,11 @@
 //   --agent-attach-test <oxcam-cli> with --smoke-test of a project of the test's own: drive
 //                                   `oxcam-cli mcp --attach` against the window
 //                                   (AgentAttachCheck)
+//   --stock-wait-test               with --smoke-test of a project whose first setup has a rest
+//                                   operation after its first operation: change the first, and
+//                                   again while it generates; the rest operation shows waiting
+//                                   for the stock until the ones before it are generated, and
+//                                   the toolpaths generate in setup order (exit 19 when not, #200)
 //   --tapping-feed-test             with --select-operation (an M10 x 1.5 tap): the Feed row of
 //                                   the Cutting tab is the posted G84's F with its pitch and
 //                                   speed, also at a new spindle speed (exit 18 when not, #87)
@@ -1461,6 +1466,117 @@ void settleToolpaths(ocam::gui::MainWindow& window) {
             QThread::msleep(10);
         }
     } while (MainWindowProbe(window).toolpathsBusy());
+}
+
+/// --stock-wait-test (#200): the first setup's first operation changes, then again while it is
+/// generated. The setup's stock-dependent operations wait (their own state, an hourglass) until
+/// the operations before them have their toolpaths, and the toolpaths are generated in setup
+/// order, the waiting ones once each. 0 when so, 19 when not.
+int stockWaitTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using State = ocam::gui::ProjectTree::OperationState;
+    MainWindowProbe probe(window);
+    settleToolpaths(window);
+    const doc::Document& d = *probe.document();
+    const doc::Setup& setup = d.project().setups.front();
+    std::vector<ocam::Uuid> order;
+    std::vector<ocam::Uuid> waiting;
+    for (const doc::Operation& op : setup.operations) {
+        if (!op.enabled) {
+            continue;
+        }
+        order.push_back(op.id);
+        if (order.size() > 1 && doc::dependsOnStockBefore(d, setup, op)) {
+            waiting.push_back(op.id);
+        }
+    }
+    if (order.size() < 2 || waiting.empty()) {
+        std::fprintf(stderr, "the first setup has no operation that works on the stock\n");
+        return 19;
+    }
+    const ocam::Uuid first = order.front();
+    const auto deeper = [&](double by) {
+        probe.modify("Deeper", [&](doc::Project& p) {
+            doc::Operation& op = *p.findOperation(first);
+            op.presetOverrides.axialDepth = op.presetOverrides.axialDepth.value_or(2.0) + by;
+        });
+    };
+    deeper(0.25);
+    QApplication::processEvents();
+    QStringList problems;
+    for (const ocam::Uuid& id : waiting) {
+        if (probe.operationState(id) != static_cast<int>(State::WaitingForStock)) {
+            problems << QStringLiteral("operation %1 does not wait for the stock after the edit")
+                            .arg(QString::fromStdString(id.toString()));
+        }
+    }
+    // The order the jobs ran in; the edit again while the first one runs.
+    std::vector<ocam::Uuid> ran;
+    bool editedAgain = false;
+    QElapsedTimer timer;
+    timer.start();
+    while (probe.toolpathsBusy() && timer.elapsed() < 240000) {
+        const std::optional<ocam::Uuid> now = probe.generatingOperation();
+        if (now && (ran.empty() || ran.back() != *now)) {
+            ran.push_back(*now);
+            const auto at = std::find(order.begin(), order.end(), *now);
+            // Every operation before a waiting one has its toolpath when it starts.
+            if (std::find(waiting.begin(), waiting.end(), *now) != waiting.end()) {
+                for (auto before = order.begin(); before != at; ++before) {
+                    if (!probe.toolpath(*before)) {
+                        problems << QStringLiteral("a waiting operation started before the "
+                                                   "operations before it were generated");
+                    }
+                }
+            }
+        }
+        if (!editedAgain && now && *now == first) {
+            editedAgain = true;
+            deeper(0.25); // its result would be stale: it starts again, the rest wait on
+            QApplication::processEvents();
+            for (const ocam::Uuid& id : waiting) {
+                if (probe.operationState(id) != static_cast<int>(State::WaitingForStock)) {
+                    problems << QStringLiteral("a waiting operation stopped waiting on an edit");
+                }
+            }
+        }
+        QApplication::processEvents();
+        QThread::msleep(2);
+    }
+    // In setup order (the first operation again after its edit), each waiting one once.
+    std::vector<std::size_t> indices;
+    for (const ocam::Uuid& id : ran) {
+        indices.push_back(
+            static_cast<std::size_t>(std::find(order.begin(), order.end(), id) - order.begin()));
+    }
+    std::printf("generated in order:");
+    for (const std::size_t i : indices) {
+        std::printf(" %zu", i);
+    }
+    std::printf("\n");
+    std::fflush(stdout);
+    for (std::size_t k = 1; k < indices.size(); ++k) {
+        if (indices[k] < indices[k - 1] && !(indices[k] == 0 && k == 1)) {
+            problems << QStringLiteral("generated out of setup order");
+        }
+    }
+    for (const ocam::Uuid& id : waiting) {
+        if (std::count(ran.begin(), ran.end(), id) != 1) {
+            problems << QStringLiteral("a waiting operation was generated %1 times")
+                            .arg(std::count(ran.begin(), ran.end(), id));
+        }
+        const int state = probe.operationState(id);
+        if (state != static_cast<int>(State::Ready) && state != static_cast<int>(State::Warning)) {
+            problems << QStringLiteral("a waiting operation has no toolpath in the end");
+        }
+    }
+    if (!editedAgain) {
+        problems << QStringLiteral("the first operation was not seen generating");
+    }
+    for (const QString& p : problems) {
+        std::fprintf(stderr, "%s\n", qPrintable(p));
+    }
+    return problems.isEmpty() ? 0 : 19;
 }
 
 /// The tapping operation selected (--select-operation): its Cutting tab's Feed row shows the
@@ -5584,6 +5700,12 @@ int main(int argc, char** argv) {
                        "page shows <kind>: none, warning or error."),
         QStringLiteral("kind"));
     parser.addOption(toolpathIssues);
+    const QCommandLineOption stockWait(
+        QStringLiteral("stock-wait-test"),
+        QStringLiteral("With --smoke-test, change the first operation (and again while it "
+                       "generates): exit 0 when the operations that work on the stock wait for "
+                       "it and the toolpaths generate in setup order; 19 otherwise."));
+    parser.addOption(stockWait);
     const QCommandLineOption tappingFeed(
         QStringLiteral("tapping-feed-test"),
         QStringLiteral("With --select-operation of a tapping operation, exit 0 when its Feed row "
@@ -8076,6 +8198,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(tappingFeed)) {
                     QApplication::exit(tappingFeedTest(window));
+                    return;
+                }
+                if (parser.isSet(stockWait)) {
+                    QApplication::exit(stockWaitTest(window));
                     return;
                 }
                 if (parser.isSet(toolpathIssues)) {
