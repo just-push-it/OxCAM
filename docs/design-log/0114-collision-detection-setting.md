@@ -82,14 +82,10 @@ lifts to the retract height (or what the part needs) and enters again where the 
 fixture avoidance does: from the feed height by the operation's entry, or not at all (DL-0034,
 amended for #174). 3D roughing, pockets and flat area finishing plan their levels around the part's
 reach of the shank and holder instead, and leave nothing to trim. Holes whose bottom is deeper than the holder lets the
-tool go are skipped. The document layer says it in one short warning
-(`AvoidanceParams::warnings` off), whether moves were left out or holes skipped:
-
-> Toolpath trimmed to avoid the part
-
-Raised rapids cut nothing differently and say nothing. The user asked for one short line
-(2026-12-08): the operation's page is no place for paragraphs, and the toolpath shows where it was
-trimmed. `AvoidanceResult::topLeftOut` (the highest tip height of what was left out) and `parts`
+tool go are skipped. Nothing is said: trimming is what Avoid / trim is for (#176; first one short
+warning, "Toolpath trimmed to avoid the part", whether moves were left out or holes skipped).
+Raised rapids cut nothing differently and say nothing. The toolpath shows where it was trimmed.
+`AvoidanceResult::topLeftOut` (the highest tip height of what was left out) and `parts`
 (the solids found in the way there) stay in the result for callers that want them. A tool long enough changes nothing: no sample is in
 the way, and every move is pushed as it was.
 
@@ -154,7 +150,7 @@ posting refuses).
   reaches into a wall cut deeper than the flutes, not shallower; a straight shank is not checked.
 - `test_document` "collision detection: the holder kept out of a deep narrow pocket" (block
   pocket, a 6 mm tool 8 mm out of a Ø30 chuck): a project without the value reads Avoid / trim;
-  the levels below the holder's reach are left out with the one short warning; a larger holder
+  the levels below the holder's reach are left out without a warning; a larger holder
   clearance reaches less deep; Fail refuses in one line naming the holder, the part and the move;
   Disabled cuts to the floor and posts without a word about collisions; a tool long enough changes nothing under Avoid /
   trim or Fail and posts without a word about collisions. "the shank on a 4th axis is flagged

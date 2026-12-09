@@ -75,8 +75,6 @@ struct Context {
 /// forbidden places reach.
 struct KeepOut {
     std::function<geom2d::Regions(double z)> at;
-    /// Added to the toolpath when the keep-out leaves material uncut.
-    std::string warning;
 };
 
 /// Starts a toolpath with the tool, spindle and coolant filled in and the tool at clearance

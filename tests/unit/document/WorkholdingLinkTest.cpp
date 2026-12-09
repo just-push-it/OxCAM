@@ -213,8 +213,8 @@ TEST_CASE("a setup keeps its source's vise where its jaws closed",
     // now is clear, the one generated without it runs into the jaws.
     const toolpath::Toolpath held =
         generateToolpath(f.doc, *second, second->operations.front(), f.cancel, f.progress);
-    CHECK(std::any_of(held.warnings.begin(), held.warnings.end(), [](const std::string& w) {
-        return w.find("workholding") != std::string::npos;
+    CHECK(std::none_of(held.warnings.begin(), held.warnings.end(), [](const std::string& w) {
+        return w.find("trimmed") != std::string::npos; // no warning under Avoid / trim (#176)
     }));
     SimulationOptions options;
     options.compare = false;

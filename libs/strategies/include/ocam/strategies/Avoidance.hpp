@@ -124,9 +124,6 @@ struct AvoidanceParams {
     /// (callers with no material, as in the tests of the safe heights).
     std::optional<ReEntry> reEntry;
     double chordTolerance = 0.002;
-    std::string name = "fixtures"; ///< What the obstacles are, for the warnings.
-    double clearance = 0.0;        ///< The field's clearance, for the warnings [mm].
-    bool warnings = true; ///< Add the warnings to the toolpath (else the caller words them).
 };
 
 struct AvoidanceResult {
@@ -154,8 +151,8 @@ struct AvoidanceResult {
 ///    the cut is left out up to the next rapid, or the next place it comes free again;
 ///  - rapids that would come too close go up, across and down over the obstacle instead;
 ///  - drilling cycles whose hole the tool cannot reach are left out.
-/// Warnings name what was changed. Throws Error(InvalidArgument) for multi-axis toolpaths and
-/// OperationCancelled when cancelled.
+/// Adds no warnings: under Avoid / trim, what it changes is what was asked for. Throws
+/// Error(InvalidArgument) for multi-axis toolpaths and OperationCancelled when cancelled.
 AvoidanceResult avoidObstacles(toolpath::Toolpath& path, const ObstacleField& field,
                                const AvoidanceParams& params, CancelToken& cancel);
 

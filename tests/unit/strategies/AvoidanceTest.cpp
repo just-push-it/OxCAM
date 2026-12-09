@@ -120,6 +120,7 @@ TEST_CASE("avoidance: facing works around a clamp", "[strategies][avoid]") {
     FacingParams p;
     p.stepoverRatio = 0.6;
     toolpath::Toolpath tp = facing({rect(0, 0, 100, 60)}, 0.0, -1.0, p, h.context());
+    const std::vector<std::string> warnings = tp.warnings;
     const Vec2 lo(45, 20), hi(55, 40);
     const double top = 10.0;
     const ObstacleField field(boxMesh({lo.x(), lo.y(), -20}, {hi.x(), hi.y(), top}), h.tool,
@@ -127,15 +128,12 @@ TEST_CASE("avoidance: facing works around a clamp", "[strategies][avoid]") {
     AvoidanceParams ap;
     ap.retract = h.heights.retract;
     ap.plungeFeed = h.feeds.plunge;
-    ap.clearance = 1.0;
     const AvoidanceResult r = avoidObstacles(tp, field, ap, h.cancel);
     CHECK(r.trimmedSections > 0);
     CHECK(r.trimmedLength > 0.0);
     CHECK(r.changed());
-    REQUIRE_FALSE(tp.warnings.empty());
-    // Short, at a glance (#119).
-    CHECK(std::find(tp.warnings.begin(), tp.warnings.end(), "Toolpath trimmed to avoid fixtures") !=
-          tp.warnings.end());
+    // Trimming is what Avoid / trim is for: no warning (#176).
+    CHECK(tp.warnings == warnings);
 
     // No position of the tool, rapids included, comes within the clearance.
     for (const Vec3& q : densePoints(tp)) {
@@ -177,7 +175,6 @@ TEST_CASE("avoidance: the holder keeps clear of a tall wall", "[strategies][avoi
     const geom3d::Mesh wall = boxMesh({75, -20, -20}, {80, 80, 40});
     AvoidanceParams ap;
     ap.retract = h.heights.retract;
-    ap.clearance = 1.0;
 
     // Without the holder only the cutter matters: the passes next to the wall stay.
     toolpath::Toolpath bare = original;
@@ -207,6 +204,7 @@ TEST_CASE("avoidance: rapids go over, holes under a clamp are left out", "[strat
                                   {{90, 30}, 0.0, 10.0, false, 6.0}};
     DrillParams dp;
     toolpath::Toolpath tp = drill(holes, dp, h.context());
+    const std::vector<std::string> warnings = tp.warnings;
     const Vec2 lo(45, 20), hi(55, 40);
     const ObstacleField field(boxMesh({lo.x(), lo.y(), -20}, {hi.x(), hi.y(), 8.0}), h.tool,
                               nullptr, 1.0);
@@ -224,7 +222,7 @@ TEST_CASE("avoidance: rapids go over, holes under a clamp are left out", "[strat
             CHECK(q.z() >= 9.0 - 1e-3);
         }
     }
-    CHECK(tp.warnings.back() == "1 hole skipped: fixtures in the way"); // #119
+    CHECK(tp.warnings == warnings); // no warning (#176)
 }
 
 TEST_CASE("avoidance: nothing changes far from the obstacles", "[strategies][avoid]") {
@@ -287,14 +285,13 @@ TEST_CASE("avoidance: the holder keeps out of a deep pocket in the part", "[stra
     part.append(boxMesh({-20, -30, -40}, {80, 50, -20})); // the floor
     AvoidanceParams ap;
     ap.retract = h.heights.retract;
-    ap.warnings = false;
 
     toolpath::Toolpath tp = original;
     const AvoidanceResult r = avoidObstacles(
         tp, ObstacleField(part, tool, &holder, 1.0, ToolReach::AboveCutter), ap, h.cancel);
     CHECK(r.trimmedSections > 0);
     CHECK(r.trimmedLength > 0.0);
-    CHECK(tp.warnings == original.warnings); // the caller words them
+    CHECK(tp.warnings == original.warnings);
     REQUIRE(r.parts == std::vector<std::string>{"tool holder"});
     // The nose's bottom (12 mm up, less the clearance) stays above the part's top: the tip goes
     // no lower than -11, and the levels from -12 down are what is left out.
@@ -359,9 +356,20 @@ geom2d::Aabb2 box2(double x0, double y0, double x1, double y1) {
 }
 
 /// The keep-out of `field` as level-based strategies get it.
-KeepOut keepOutOf(const ObstacleField& field, CancelToken& cancel, const std::string& warning) {
+KeepOut keepOutOf(const ObstacleField& field, CancelToken& cancel) {
     auto map = std::make_shared<const KeepOutMap>(field, box2(-50, -50, 150, 110), 0.05, cancel);
-    return {[map](double z) { return map->at(z); }, warning};
+    return {[map](double z) {
+        return map->at(z);
+    }};
+}
+
+/// No warning says that the toolpath was trimmed or planned around an obstacle: that is what
+/// Avoid / trim is for (#176).
+void checkNoTrimWarning(const toolpath::Toolpath& tp) {
+    for (const std::string& w : tp.warnings) {
+        INFO(w);
+        CHECK(w.find("trimmed") == std::string::npos);
+    }
 }
 
 /// Whether the move ending at `m.end` is the original toolpath's own (not one avoidance added).
@@ -377,7 +385,6 @@ AvoidanceParams reEntryParams(const Harness& h, EntryKind entry, double feedHeig
     ap.retract = h.heights.retract;
     ap.plungeFeed = h.feeds.plunge;
     ap.rampFeed = h.feeds.ramp;
-    ap.clearance = 1.0;
     ReEntry re;
     re.entry = entry;
     re.rampAngle = degToRad(3.0);
@@ -438,14 +445,13 @@ TEST_CASE("3D roughing plans its levels around a vise jaw (#174)", "[strategies]
 
     const auto planned = [&](EntryKind entry) {
         zp.entry = entry;
-        zp.keepOut = {keepOutOf(jaw, h.cancel, "Toolpath trimmed to avoid workholding")};
+        zp.keepOut = {keepOutOf(jaw, h.cancel)};
         return zLevelRough(part, stock, 0.0, -20.0, zp, h.context());
     };
     for (const EntryKind entry : {EntryKind::Helix, EntryKind::Plunge}) {
         INFO((entry == EntryKind::Helix ? "helix" : "plunge"));
         const toolpath::Toolpath tp = planned(entry);
-        CHECK(std::count(tp.warnings.begin(), tp.warnings.end(),
-                         "Toolpath trimmed to avoid workholding") == 1);
+        checkNoTrimWarning(tp);
         checkClear(tp, jaw);
         checkEntries(tp, h.heights.retract);
         // The passes go around the jaw's reach at depth: along the boss's -Y side, past 6 mm.
@@ -495,11 +501,10 @@ TEST_CASE("3D roughing keeps the holder out of a deep slot in the part (#174)",
     ZLevelRoughParams zp;
     zp.stepDown = 4.0;
     zp.leadRadius = 1.0;
-    zp.keepOut = {keepOutOf(reach, h.cancel, "Toolpath trimmed to avoid the part")};
+    zp.keepOut = {keepOutOf(reach, h.cancel)};
     const toolpath::Toolpath tp =
         zLevelRough(part, {rect(0, 0, 60, 24)}, 0.0, -20.0, zp, h.context());
-    CHECK(std::count(tp.warnings.begin(), tp.warnings.end(),
-                     "Toolpath trimmed to avoid the part") == 1);
+    checkNoTrimWarning(tp);
     checkClear(tp, reach);
     checkEntries(tp, h.heights.retract);
     const auto cuts = feedPoints(tp);
@@ -507,9 +512,8 @@ TEST_CASE("3D roughing keeps the holder out of a deep slot in the part (#174)",
     CHECK(std::all_of(cuts.begin(), cuts.end(), [](const Vec3& q) { return q.z() >= -11.0; }));
     CHECK(std::any_of(cuts.begin(), cuts.end(), [](const Vec3& q) { return q.z() < -7.0; }));
     toolpath::Toolpath trimmed = tp;
-    AvoidanceParams ap = reEntryParams(h, EntryKind::Helix, 1.0, 0.0);
-    ap.warnings = false;
-    CHECK(avoidObstacles(trimmed, reach, ap, h.cancel).trimmedSections == 0);
+    CHECK(avoidObstacles(trimmed, reach, reEntryParams(h, EntryKind::Helix, 1.0, 0.0), h.cancel)
+              .trimmedSections == 0);
 }
 
 TEST_CASE("a pocket is cleared around a clamp over it (#174)", "[strategies][avoid][pocket]") {
@@ -518,10 +522,9 @@ TEST_CASE("a pocket is cleared around a clamp over it (#174)", "[strategies][avo
     const ObstacleField clamp(boxMesh({-20, -20, -40}, {15, 12, -3}), h.tool, nullptr, 1.0);
     PocketParams pp;
     pp.stepDown = 2.0;
-    pp.keepOut = {keepOutOf(clamp, h.cancel, "Toolpath trimmed to avoid fixtures")};
+    pp.keepOut = {keepOutOf(clamp, h.cancel)};
     const toolpath::Toolpath tp = pocket({rect(0, 0, 60, 40)}, 0.0, -10.0, pp, h.context());
-    CHECK(std::count(tp.warnings.begin(), tp.warnings.end(),
-                     "Toolpath trimmed to avoid fixtures") == 1);
+    checkNoTrimWarning(tp);
     checkClear(tp, clamp);
     checkEntries(tp, h.heights.retract, false); // clean-ups plunge on to a cut floor
     const auto cuts = feedPoints(tp);

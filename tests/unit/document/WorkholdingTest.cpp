@@ -1541,8 +1541,9 @@ TEST_CASE("the vise template holds the stock and keeps toolpaths clear",
     // The profile is trimmed where it would run into the jaws: wherever the 10 mm cutter is over
     // a jaw, its tip stays the clearance above it; the ends are still cut to depth.
     const toolpath::Toolpath held = generate();
-    REQUIRE_FALSE(held.warnings.empty());
-    CHECK_THAT(held.warnings.front(), ContainsSubstring("workholding"));
+    CHECK(std::none_of(held.warnings.begin(), held.warnings.end(), [](const std::string& w) {
+        return w.find("trimmed") != std::string::npos; // no warning under Avoid / trim (#176)
+    }));
     const double jawTop = -31.0 + vise::kGripDepth;
     bool cutBelowTops = false;
     for (const auto& run : toolpath::sampleRuns(held, 0.01)) {
@@ -1716,11 +1717,12 @@ TEST_CASE("3D roughing in a vise is planned around the jaws (#174)",
     collisions("fail");
     CHECK_THROWS_WITH(generate(), ContainsSubstring(" the workholding at move "));
 
-    // Avoid / trim: planned around them.
+    // Avoid / trim: planned around them, without a warning (#176).
     collisions("avoid");
     const toolpath::Toolpath tp = generate();
-    CHECK(std::count(tp.warnings.begin(), tp.warnings.end(),
-                     "Toolpath trimmed to avoid workholding") == 1);
+    CHECK(std::none_of(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+        return w.find("trimmed") != std::string::npos;
+    }));
     CHECK(nearest(tp) >= 6.0 - 1e-3);
     Vec3 from = tp.start;
     bool cutBesideJaws = false;

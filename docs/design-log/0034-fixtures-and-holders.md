@@ -171,8 +171,7 @@ leads the user chose (#169); where that cannot get back in, the stretch is not c
 **Level by level, in the strategy.** Under Avoid / trim, generation gives 3D roughing, 2D pockets
 and flat area finishing the places the tool may not go at each height (`KeepOut`, one per obstacle
 field: the fixtures and workholding, and the part for the shank and holder, DL-0114). The strategy
-library sees only a function from a tip height to tool-centre regions and a warning: no document
-types. `KeepOutMap` makes it from an `ObstacleField`: the safe height sampled once on a grid (at
+library sees only a function from a tip height to tool-centre regions: no document types. `KeepOutMap` makes it from an `ObstacleField`: the safe height sampled once on a grid (at
 most half the narrowest solid's reach apart, as the trim samples a path) over the obstacles' reach
 within the stock and twice the tool's diameter around it (at most 0.5 mm apart); the regions
 above a height are its iso-regions (`geom2d::isoRegions`, interpolated), grown by a margin: a
@@ -200,11 +199,8 @@ Each level then treats the regions as part:
 - **Flat area finishing** unites them with each flat's forbidden centres: no pass, side entry or
   link goes there.
 
-A strategy adds a keep-out's warning (the trim's, "Toolpath trimmed to avoid workholding" or
-"... the part") when it left material standing: 3D roughing where the keep-out widened a step-down
-level's part zone over material, a pocket where the area the tool reaches shrank, flat finishing
-where a flat's finished area did. Generation keeps one of each when the trim says the same. The
-trim still runs after (a safety net) and finds nothing to trim on them: the tests check this.
+The material left standing for an obstacle is not warned about (amendment below). The trim
+still runs after (a safety net) and finds nothing to trim on them: the tests check this.
 
 **Re-entering a trimmed cut.** The other strategies' toolpaths are still trimmed. Where a feed
 move comes free again, `avoidObstacles` now goes over the obstacle to above that point and
@@ -225,8 +221,8 @@ move comes free again, `avoidObstacles` now goes over the obstacle to above that
   obstacles.
 
 Where the entry does not fit, the tool stays up and the cut is left out up to the next rapid, or
-the next place it comes free after an obstacle again; nothing plunges and nothing more is said than
-the trim's warning. Every feed is the one set: the ramp feed for ramps, the plunge feed only for
+the next place it comes free after an obstacle again; nothing plunges and nothing is said. Every
+feed is the one set: the ramp feed for ramps, the plunge feed only for
 plunges (ADR-0004). `kToolpathRevision` 45.
 
 Tests (`AvoidanceTest.cpp`, `WorkholdingTest.cpp`): the keep-out map of a clamp at heights; 3D
@@ -237,4 +233,15 @@ the level); 3D roughing keeping the holder out of a deep slot; a pocket cleared 
 parallel finishing trimmed by a clamp re-entered by a ramp from the feed height at the ramp feed,
 by a plunge from the feed height, left uncut where the ramp does not fit, and with a helix entry;
 and in the document, 3D roughing of the block in the test vise (Disabled runs into the jaws, Fail
-refuses, Avoid / trim plans around them with one warning).
+refuses, Avoid / trim plans around them without a warning).
+
+## Amendment: no warning for trimming (#176)
+
+The maintainer, reviewing #176: trimming a toolpath to avoid the fixtures is the expected
+behaviour, and why Avoid / trim is on, so it is not worth a warning. Under Avoid / trim nothing
+says that a toolpath was trimmed, planned around an obstacle, had its rapids raised or had holes
+skipped: `avoidObstacles` adds no warnings (`AvoidanceParams::name`, `clearance` and `warnings`
+are gone), the keep-outs carry none, and generation adds none for the part. The counts stay in
+`AvoidanceResult`; the toolpath shows where it was trimmed. Fail still refuses the toolpath,
+naming the place, and Disabled still checks nothing. This replaces the warnings of the first
+design above and of the #168 and #174 amendments.

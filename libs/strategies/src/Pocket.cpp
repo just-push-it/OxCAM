@@ -743,7 +743,6 @@ toolpath::Toolpath pocket(const Regions& pocketArea, double topZ, double bottomZ
     const double noise = std::max(10.0 * tol, 0.01);
 
     bool cutAnything = false;
-    std::vector<char> keptOut(p.keepOut.size(), 0); // keep-outs that left material standing
     for (std::size_t li = 0; li < levels.size(); ++li) {
         const double z = levels[li];
         const double approachZ = (li == 0 ? topZ : levels[li - 1]) + ctx.heights.feedClearance;
@@ -762,24 +761,13 @@ toolpath::Toolpath pocket(const Regions& pocketArea, double topZ, double bottomZ
         Regions keptAllowed;
         LoopTree keptTree;
         if (!p.keepOut.empty()) {
-            std::vector<Regions> each;
             Regions all;
             for (const KeepOut& k : p.keepOut) {
-                each.push_back(k.at ? k.at(z) : Regions{});
-                all = geom2d::unite(all, each.back(), clip);
+                if (k.at) {
+                    all = geom2d::unite(all, k.at(z), clip);
+                }
             }
             if (!all.empty()) {
-                for (std::size_t k = 0; k < each.size(); ++k) {
-                    if (keptOut[k] || each[k].empty()) {
-                        continue;
-                    }
-                    Regions lost = geom2d::subtract(
-                        reachable,
-                        geom2d::offset(geom2d::subtract(allowed, each[k], clip), r, clip), clip);
-                    lost = geom2d::offset(geom2d::offset(lost, -noise, clip), noise, clip);
-                    std::erase_if(lost, [](const Region& piece) { return piece.area() < 1e-3; });
-                    keptOut[k] = lost.empty() ? 0 : 1;
-                }
                 keptAllowed = geom2d::subtract(allowed, all, clip);
                 keptAllowed =
                     geom2d::offset(geom2d::offset(keptAllowed, -noise, clip), noise, clip);
@@ -859,11 +847,6 @@ toolpath::Toolpath pocket(const Regions& pocketArea, double topZ, double bottomZ
     }
     if (!cutAnything) {
         tp.warnings.push_back("no remaining material to cut");
-    }
-    for (std::size_t k = 0; k < keptOut.size(); ++k) {
-        if (keptOut[k] && !p.keepOut[k].warning.empty()) {
-            tp.warnings.push_back(p.keepOut[k].warning);
-        }
     }
     b.retractTo(ctx.heights.clearance);
     return tp;
@@ -1028,8 +1011,6 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         Regions forbidden;
         Regions partZone; ///< Material under the part and its allowance at this level.
         Regions material;
-        /// Per keep-out (zp.keepOut): what it adds to the part zone, left standing for it.
-        std::vector<Regions> keptOut;
     };
     std::vector<std::size_t> coarseIndex; // positions of the step-down levels in `levels`
     for (std::size_t li = 0; li < levels.size(); ++li) {
@@ -1074,20 +1055,12 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         // around it, and the material only that reaches stays.
         if (!zp.keepOut.empty()) {
             Regions all;
-            std::vector<Regions> each;
             for (const KeepOut& k : zp.keepOut) {
-                each.push_back(k.at ? k.at(plan.z) : Regions{});
-                all = geom2d::unite(all, each.back(), clip);
+                if (k.at) {
+                    all = geom2d::unite(all, k.at(plan.z), clip);
+                }
             }
             if (!all.empty()) {
-                for (const Regions& k : each) {
-                    plan.keptOut.push_back(
-                        k.empty() ? Regions{}
-                                  : geom2d::subtract(
-                                        geom2d::offset(geom2d::unite(plan.forbidden, k, clip),
-                                                       zoneInset, clip),
-                                        plan.partZone, clip));
-                }
                 plan.forbidden = geom2d::unite(plan.forbidden, all, clip);
                 plan.partZone = geom2d::offset(plan.forbidden, zoneInset, clip);
             }
@@ -1098,28 +1071,14 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         std::erase_if(regions, [](const Region& piece) { return piece.area() < 1e-3; });
         return regions;
     };
-    // The keep-outs that left material standing, for their warnings.
-    std::vector<char> keptOut(zp.keepOut.size(), 0);
-    const auto noteKeptOut = [&](const Plan& plan, const Regions& material) {
-        for (std::size_t k = 0; k < plan.keptOut.size(); ++k) {
-            if (!keptOut[k] && !plan.keptOut[k].empty() &&
-                !tidy(geom2d::intersect(material, plan.keptOut[k], clip)).empty()) {
-                keptOut[k] = 1;
-            }
-        }
-    };
     std::vector<std::size_t> order = coarseIndex;
     if (zp.material) {
         for (const std::size_t li : coarseIndex) {
             Plan& plan = plans[li];
-            const Regions material = zp.material(plan.z, plan.zAbove);
-            noteKeptOut(plan, material);
-            plan.material = tidy(geom2d::subtract(material, plan.partZone, clip));
+            plan.material =
+                tidy(geom2d::subtract(zp.material(plan.z, plan.zAbove), plan.partZone, clip));
         }
     } else {
-        for (const std::size_t li : coarseIndex) {
-            noteKeptOut(plans[li], stockOutline);
-        }
         std::vector<Regions> reach(levels.size()); // material the tool can reach at the level
         for (std::size_t li = 0; li < levels.size(); ++li) {
             reach[li] = tidy(geom2d::subtract(stockOutline, plans[li].partZone, clip));
@@ -1454,11 +1413,6 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
                         "level(s){}",
                         leftoverArea, stalled, where));
     }
-    for (std::size_t k = 0; k < keptOut.size(); ++k) {
-        if (keptOut[k] && !zp.keepOut[k].warning.empty()) {
-            tp.warnings.push_back(zp.keepOut[k].warning);
-        }
-    }
     b.retractTo(ctx.heights.clearance);
     return tp;
 }
@@ -1713,7 +1667,6 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         std::max(ctx.heights.retract, std::max(topZ, bounds.max.z()) + ctx.heights.feedClearance);
     int unreachable = 0;
     bool cutAnything = false;
-    std::vector<char> keptOut(fp.keepOut.size(), 0); // keep-outs that left a flat unfinished
     // Rest machining: whether any flat had stock left on it, and how far tool centres go from
     // that stock (as 3D rest finishing reaches it), the outer part of which is a rim in air to
     // plunge into.
@@ -1763,23 +1716,14 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         Regions reachable = target;
         if (!fp.keepOut.empty()) {
             Regions all;
-            std::vector<Regions> each;
             for (const KeepOut& k : fp.keepOut) {
-                each.push_back(k.at ? k.at(z) : Regions{});
-                all = geom2d::unite(all, each.back(), clip);
+                if (k.at) {
+                    all = geom2d::unite(all, k.at(z), clip);
+                }
             }
             if (!all.empty()) {
                 forbidden = geom2d::unite(forbidden, all, clip);
-                const Regions kept = centresOutside(forbidden);
-                Regions lost = geom2d::subtract(target, targetOf(kept), clip);
-                lost = geom2d::offset(geom2d::offset(lost, -noise, clip), noise, clip);
-                std::erase_if(lost, [](const Region& piece) { return piece.area() < 1e-3; });
-                for (std::size_t k = 0; k < each.size() && !lost.empty(); ++k) {
-                    if (!geom2d::intersect(each[k], centres, clip).empty()) {
-                        keptOut[k] = 1;
-                    }
-                }
-                centres = kept;
+                centres = centresOutside(forbidden);
                 target = targetOf(centres);
             }
         }
@@ -1937,11 +1881,6 @@ toolpath::Toolpath flatFinish(const geom3d::Mesh& part, double topZ, double bott
         tp.warnings.push_back("No rest material on the flats");
     } else if (!cutAnything) {
         tp.warnings.push_back("no flat area the tool can reach");
-    }
-    for (std::size_t k = 0; k < keptOut.size(); ++k) {
-        if (keptOut[k] && !fp.keepOut[k].warning.empty()) {
-            tp.warnings.push_back(fp.keepOut[k].warning);
-        }
     }
     b.retractTo(ctx.heights.clearance);
     return tp;

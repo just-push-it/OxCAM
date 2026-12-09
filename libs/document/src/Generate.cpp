@@ -2730,16 +2730,6 @@ bool plansAroundObstacles(const std::string& type) {
     return type == "zlevel_rough" || type == "pocket2d" || type == "flat3d";
 }
 
-/// The warning of a toolpath trimmed, or planned around, to avoid `what`.
-std::string trimmedWarning(const std::string& what) {
-    return fmt::format("Toolpath trimmed to avoid {}", what);
-}
-
-/// What the setup's fixtures and workholding are called in warnings.
-std::string fixturesName(const Setup& setup) {
-    return setup.fixtures.empty() ? "workholding" : "fixtures";
-}
-
 /// Under Collision detection's Avoid / trim, the places a level-based 3-axis operation's tool may
 /// not go at each height (DL-0034, DL-0114): the fixtures and workholding at the setup's fixture
 /// clearance, and the part for the shank and holder at the operation's holder clearance, within
@@ -2757,20 +2747,20 @@ std::vector<strategies::KeepOut> levelKeepOuts(const Document& doc, const Setup&
     const Project& project = doc.project();
     const tooling::Holder* holder =
         tool.holderId ? project.tools.findHolder(*tool.holderId) : nullptr;
-    const auto add = [&](std::shared_ptr<const strategies::ObstacleField> field,
-                         std::string warning) {
+    const auto add = [&](std::shared_ptr<const strategies::ObstacleField> field) {
         if (field->isEmpty()) {
             return;
         }
         auto map = std::make_shared<const strategies::KeepOutMap>(*field, area, margin, cancel);
-        out.push_back({[field, map](double z) { return map->at(z); }, std::move(warning)});
+        out.push_back({[field, map](double z) {
+            return map->at(z);
+        }});
     };
     if (hasFixtures(setup)) {
         // Placed on the setup, moved into the operation's frame.
         add(std::make_shared<const strategies::ObstacleField>(
-                fixtureMeshInWcs(doc, owner, operationFrame(op)), tool, holder,
-                setup.fixtureClearance),
-            trimmedWarning(fixturesName(setup)));
+            fixtureMeshInWcs(doc, owner, operationFrame(op)), tool, holder,
+            setup.fixtureClearance));
     }
     const ModelEntry* model = setup.modelId ? project.findModel(*setup.modelId) : nullptr;
     if (model && !std::isinf(aboveCutter(sim::ToolShape::fromTool(tool, holder)))) {
@@ -2779,8 +2769,7 @@ std::vector<strategies::KeepOut> levelKeepOuts(const Document& doc, const Setup&
                 .number(strategies::kHolderClearanceKey);
         add(std::make_shared<const strategies::ObstacleField>(partMeshInWcs(doc, setup, 0.005),
                                                               tool, holder, holderClearance,
-                                                              strategies::ToolReach::AboveCutter),
-            trimmedWarning("the part"));
+                                                              strategies::ToolReach::AboveCutter));
     }
     return out;
 }
@@ -2813,7 +2802,7 @@ strategies::ReEntry reEntryOf(const Operation& op, const tooling::Tool& tool,
 /// `setup` that frame's setup, `owner` the setup itself): the fixtures and workholding
 /// (DL-0034, DL-0035) against the tool, its shank and its holder at the setup's fixture
 /// clearance, and the part against the shank and holder at the operation's holder clearance.
-/// Avoid / trim keeps a 3-axis toolpath clear (strategies::avoidObstacles, with warnings) and
+/// Avoid / trim keeps a 3-axis toolpath clear (strategies::avoidObstacles, without a warning) and
 /// keeps the places on a multi-axis or wrapped one, which cannot go around them
 /// (Toolpath::fixtureHits, DL-0106). Fail refuses the toolpath at any place, naming it.
 void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup,
@@ -2953,32 +2942,14 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
         // Placed on the setup, moved into the operation's frame.
         const strategies::ObstacleField field(fixtureMeshInWcs(doc, owner, frame), tool, holder,
                                               setup.fixtureClearance + offset);
-        ap.clearance = setup.fixtureClearance;
-        ap.name = fixturesName(setup);
         strategies::avoidObstacles(tp, field, ap, cancel);
     }
     if (model) {
         const strategies::ObstacleField field(partMeshInWcs(doc, setup, 0.005), tool, holder,
                                               holderClearance + offset,
                                               strategies::ToolReach::AboveCutter);
-        ap.clearance = holderClearance;
-        ap.name = "the part";
-        ap.warnings = false;
-        const strategies::AvoidanceResult r = strategies::avoidObstacles(tp, field, ap, cancel);
-        // One short line; raised rapids cut nothing differently and say nothing.
-        if (r.trimmedSections > 0 || r.skippedHoles > 0) {
-            tp.warnings.push_back(trimmedWarning("the part"));
-        }
+        strategies::avoidObstacles(tp, field, ap, cancel);
     }
-    // A strategy that planned around an obstacle and the trim may both say so: once.
-    std::vector<std::string> warnings;
-    for (std::string& w : tp.warnings) {
-        if (w.rfind(trimmedWarning(""), 0) != 0 ||
-            std::find(warnings.begin(), warnings.end(), w) == warnings.end()) {
-            warnings.push_back(std::move(w));
-        }
-    }
-    tp.warnings = std::move(warnings);
 }
 
 /// The toolpath of `op` in its own frame. `setup` is the setup as the operation sees it
