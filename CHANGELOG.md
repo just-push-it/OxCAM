@@ -80,6 +80,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- The **Holes** group holds the operations that cut along the tool's axis: Drilling, Tapping
+  and Back boring. Boring with an end mill on a helix is now **Bore** in the **2D** group, and
+  **Thread milling** is there too. Their operations and projects are unchanged (#185)
 - Hole cycles are named by what they do, not by a G-code that depends on the control and the
   post: Drill (rapid out), Drill with dwell (rapid out), Chip break (partial retract), Peck (full
   retract), Tap, Bore / ream (feed out); Tapping's Rigid tap and Peck tap. Projects keep their
