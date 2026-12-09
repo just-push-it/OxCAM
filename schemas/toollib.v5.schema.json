@@ -251,7 +251,12 @@
           "exclusiveMinimum": 0,
           "maximum": 1
         },
-        "coolant": { "enum": ["off", "flood", "mist", "air", "through_tool"] }
+        "coolant": { "enum": ["off", "flood", "mist", "air", "through_tool"] },
+        "formulas": {
+          "description": "Formulas of the preset's fields (issue #191), by field: surface_speed, spindle_rpm, feed_per_tooth, feed_rate, plunge_feed, ramp_feed, lead_feed, pull_feed, part_off_end_feed, lead_feed_per_rev, ramp_angle, axial_depth, radial_depth. Evaluated in the tool's unit; the field's value is what the formula computed, rounded as its field shows it.",
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        }
       },
       "additionalProperties": false
     },

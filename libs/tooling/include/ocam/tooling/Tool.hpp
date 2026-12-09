@@ -13,6 +13,7 @@
 #include <ocam/geom2d/Polyline.hpp>
 
 #include <cmath>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -98,6 +99,10 @@ struct CuttingPreset {
     double leadFeedPerRev = 0.0; ///< Feed per revolution of turning's lead moves [mm].
     double pullFeed = 0.0;       ///< Bar pullers: feed rate of the pull, the chuck open [mm/s].
     Coolant coolant = Coolant::Flood;
+    /// Formulas of its fields (issue #191), by field key (presetFormulaFields in Formulas.hpp):
+    /// the user's rules for those values, evaluated in the tool's unit (applyPresetFormulas). The
+    /// values above stay what everything reads: a formula only sets them.
+    std::map<std::string, std::string> formulas;
 
     /// Spindle speed n = vc / (pi D) [rev/s]. 0 for a non-positive diameter.
     double spindleSpeed(double toolDiameter) const noexcept;

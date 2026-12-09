@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <set>
 
 namespace ocam::embedded {
@@ -42,21 +43,25 @@ struct Writer {
     double len(double mm) const { return fromMm(mm, unit); }
 
     Json preset(const CuttingPreset& p) const {
-        return {{"id", p.id.toString()},
-                {"name", p.name},
-                {"material_group", p.materialGroup},
-                {"surface_speed", speedToFile(p.surfaceSpeed, unit)},
-                {"feed_per_tooth", len(p.feedPerTooth)},
-                {"axial_depth", len(p.axialDepth)},
-                {"radial_depth", len(p.radialDepth)},
-                {"ramp_angle_deg", radToDeg(p.rampAngle)},
-                {"plunge_feed", mmPerSecToFeedPerMin(p.plungeFeed, unit)},
-                {"ramp_feed", mmPerSecToFeedPerMin(p.rampFeed, unit)},
-                {"lead_feed", mmPerSecToFeedPerMin(p.leadFeed, unit)},
-                {"part_off_end_feed", len(p.partOffEndFeed)},
-                {"lead_feed_per_rev", len(p.leadFeedPerRev)},
-                {"pull_feed", mmPerSecToFeedPerMin(p.pullFeed, unit)},
-                {"coolant", std::string(toString(p.coolant))}};
+        Json j{{"id", p.id.toString()},
+               {"name", p.name},
+               {"material_group", p.materialGroup},
+               {"surface_speed", speedToFile(p.surfaceSpeed, unit)},
+               {"feed_per_tooth", len(p.feedPerTooth)},
+               {"axial_depth", len(p.axialDepth)},
+               {"radial_depth", len(p.radialDepth)},
+               {"ramp_angle_deg", radToDeg(p.rampAngle)},
+               {"plunge_feed", mmPerSecToFeedPerMin(p.plungeFeed, unit)},
+               {"ramp_feed", mmPerSecToFeedPerMin(p.rampFeed, unit)},
+               {"lead_feed", mmPerSecToFeedPerMin(p.leadFeed, unit)},
+               {"part_off_end_feed", len(p.partOffEndFeed)},
+               {"lead_feed_per_rev", len(p.leadFeedPerRev)},
+               {"pull_feed", mmPerSecToFeedPerMin(p.pullFeed, unit)},
+               {"coolant", std::string(toString(p.coolant))}};
+        if (!p.formulas.empty()) {
+            j["formulas"] = p.formulas;
+        }
+        return j;
     }
 
     Json tool(const Tool& t) const {
@@ -243,6 +248,9 @@ struct Reader {
         p.leadFeedPerRev = len(j, "lead_feed_per_rev");
         p.pullFeed = feedPerMinToMmPerSec(j.value("pull_feed", 0.0), unit);
         p.coolant = parseCoolant(j.value("coolant", "flood")).value_or(Coolant::Flood);
+        if (j.contains("formulas")) {
+            p.formulas = j.at("formulas").get<std::map<std::string, std::string>>();
+        }
         return p;
     }
 

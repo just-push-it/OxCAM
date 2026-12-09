@@ -5,6 +5,7 @@
 
 #include "BreakEdges.hpp"
 #include "ocam/document/FixtureHits.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/HoleSelection.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/LatheMachine.hpp"
@@ -3947,6 +3948,8 @@ toolpath::Toolpath withCutterWarnings(const Document& doc, const Setup& setup, c
 toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& setup,
                                            const Operation& op, CancelToken& cancel,
                                            ProgressSink& progress) {
+    // A field whose formula cannot be evaluated has no value to cut with (ADR-0004, #191).
+    checkFormulas(doc.project(), op);
     if (!op.orientation) {
         return withCutterWarnings(doc, setup, op,
                                   generateIn(doc, setup, setup, op, cancel, progress));
@@ -4484,6 +4487,7 @@ std::shared_ptr<const toolpath::Toolpath>
 cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& op,
                       CancelToken& cancel, ProgressSink& progress) {
     (void)machineFor(doc.project(), setup); // a toolpath kept from before is refused as well
+    checkFormulas(doc.project(), op);       // and one whose formulas cannot be evaluated
     const std::string key = toolpathInputKey(doc, setup, op);
     ToolpathCache& cache = doc.toolpathCache();
     // Generated once: another thread generating the same toolpath is waited for.
