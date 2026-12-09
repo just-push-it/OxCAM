@@ -199,7 +199,7 @@
 //                                   a height pick hides the stock while it waits; Esc, a pick or
 //                                   another operation shows it again; an error alone does not
 //                                   hide it (#150)
-//   --pick-hides-toolpaths-test     with --smoke-test of the dome project: View > Toolpaths
+//   --pick-hides-toolpaths-test     with --smoke-test of the sample project: View > Toolpaths
 //                                   "Selected Operation Only"; a geometry Select and a height
 //                                   Pick hide every toolpath while they wait; Done, Esc and a
 //                                   picked face show them again in the same mode (#196)
@@ -4232,7 +4232,7 @@ int pickHidesStockTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
-/// The toolpaths while a pick waits (#196), on the dome project's 3D roughing (operation 0) with
+/// The toolpaths while a pick waits (#196), on the sample project's Pocket (operation 1) with
 /// View > Toolpaths on "Selected Operation Only": its toolpath is drawn; the Geometry tab's Select
 /// and the Bottom height's Pick hide every toolpath for as long as the pick waits; Done, Esc and
 /// a face picked in the view draw it again, and the mode is still the one chosen. The exit code
@@ -4268,14 +4268,14 @@ int pickHidesToolpathsTest(ocam::gui::MainWindow& window) {
         }
     }
     if (!panel || !selectedMode || !escape ||
-        probe.document()->project().setups.front().operations.empty()) {
-        std::fprintf(stderr, "needs the dome project, view.toolpaths.selected and an Esc action\n");
+        probe.document()->project().setups.front().operations.size() < 2) {
+        std::fprintf(stderr, "needs the sample project, view.toolpaths.selected and Esc\n");
         return 2;
     }
     selectedMode->action->trigger();
-    probe.selectOperation(0);
+    probe.selectOperation(1);
     if (!waitDrawn(240000)) {
-        std::fprintf(stderr, "the toolpath of operation 0 is not drawn (%d drawn)\n", drawn());
+        std::fprintf(stderr, "the toolpath of operation 1 is not drawn (%d drawn)\n", drawn());
         return 2;
     }
     const auto sameMode = [&] {
@@ -5870,7 +5870,7 @@ int main(int argc, char** argv) {
     parser.addOption(pickHidesStockTestOption);
     const QCommandLineOption pickHidesToolpathsTestOption(
         QStringLiteral("pick-hides-toolpaths-test"),
-        QStringLiteral("With --smoke-test of the dome project: with View > Toolpaths on the "
+        QStringLiteral("With --smoke-test of the sample project: with View > Toolpaths on the "
                        "selected operation, a geometry Select and a height Pick hide every "
                        "toolpath while they wait; Done, Esc and a pick show them again (#196)."));
     parser.addOption(pickHidesToolpathsTestOption);
