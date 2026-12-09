@@ -84,7 +84,7 @@ TEST_CASE("simulate the block fixture: face, pocket and contour", "[document][si
     const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
     const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
-    const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
     ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         p.tools.tools.push_back(tool);
         auto add = [&](const std::string& type, std::vector<ShapeRef> geometry, Json params,
@@ -165,7 +165,7 @@ TEST_CASE("contour tabs stand in the simulated stock", "[document][simulate][tab
     const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
     const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
-    const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
     // The contour around the block, down to its bottom, with and without four 5 x 3 mm tabs.
     ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         p.tools.tools.push_back(tool);
@@ -250,9 +250,9 @@ TEST_CASE("rest pocketing clears what a larger tool left", "[document][simulate]
     const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
     const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
-    const tooling::Tool big = testing::withPreset(tooling::makeFlatEndMill(1, 16.0, 25.0, 60.0));
-    const tooling::Tool small = testing::withPreset(tooling::makeFlatEndMill(2, 6.0, 15.0, 50.0));
-    const tooling::Tool face = testing::withPreset(tooling::makeFlatEndMill(3, 10.0, 25.0, 60.0));
+    const tooling::Tool big = testing::withPreset(tooling::makeFlatEndMill(1, 16.0, 35.0, 60.0));
+    const tooling::Tool small = testing::withPreset(tooling::makeFlatEndMill(2, 6.0, 35.0, 50.0));
+    const tooling::Tool face = testing::withPreset(tooling::makeFlatEndMill(3, 10.0, 35.0, 60.0));
     Uuid restId;
     ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         p.tools.tools = {big, small, face};

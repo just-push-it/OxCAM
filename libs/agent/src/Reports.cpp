@@ -278,6 +278,10 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
         const std::string offset = document::workOffsetName(doc.project(), setup, setup.workOffset);
         say("{} ({})\n", setup.name, offset);
         Json ops = Json::array();
+        // The setup's estimate (#172): its operations' times and its program's tool changes,
+        // over the operations generated with moves.
+        double operationsTime = 0.0;
+        std::vector<Uuid> timed;
         for (const auto& op : setup.operations) {
             if (!operationChosen(op)) {
                 continue;
@@ -348,6 +352,10 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                 entry["cut_length"] = stats.cutLength;
                 entry["rapid_length"] = stats.rapidLength;
                 entry["time"] = stats.totalTime;
+                operationsTime += stats.totalTime;
+                if (!tp.moves.empty()) {
+                    timed.push_back(op.id);
+                }
                 if (!stats.bounds.isEmpty()) {
                     entry["bounds"] =
                         Json{{"min", vec(stats.bounds.min)}, {"max", vec(stats.bounds.max)}};
@@ -372,10 +380,23 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
             }
             ops.push_back(entry);
         }
-        setups.push_back(Json{{"id", setup.id.toString()},
-                              {"name", setup.name},
-                              {"work_offset", offset},
-                              {"operations", ops}});
+        Json setupEntry{{"id", setup.id.toString()},
+                        {"name", setup.name},
+                        {"work_offset", offset},
+                        {"operations", ops}};
+        if (operationRef.empty()) {
+            const document::ToolChangeEstimate changes = document::toolChangeEstimate(
+                doc.project(), setup, [&](const document::Operation& o) {
+                    return std::ranges::find(timed, o.id) != timed.end();
+                });
+            const double time = operationsTime + changes.total();
+            say("  setup total {:.1f} s, with {} tool changes x {:.1f} s\n", time, changes.count,
+                changes.each);
+            setupEntry["tool_changes"] = changes.count;
+            setupEntry["tool_change_time"] = changes.each;
+            setupEntry["time"] = time;
+        }
+        setups.push_back(std::move(setupEntry));
     }
     if (!foundSetup) {
         return refused(fmt::format("no setup named '{}'", setupRef));

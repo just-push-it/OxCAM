@@ -114,7 +114,7 @@ struct Fixture {
 
 TEST_CASE("generate facing, pocket and contour on the block fixture", "[document][generate]") {
     using namespace fixtures::block_pocket;
-    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
     // Default setup: stock 1 mm proud on sides and top; WCS origin at the stock's top corner.
     const Vec3 wcsOrigin = f.setup().wcs.origin;
     CHECK((wcsOrigin - Vec3(-1, -1, kHeight + 1)).norm() < 1e-6);
@@ -849,9 +849,10 @@ TEST_CASE("generate tapping, thread milling, boring and chamfers", "[document][g
             }
         }
         // The plate's top and bottom outlines, from outside: the top first, then the bottom
-        // (WCS -21), both in one toolpath.
-        const auto outer =
-            f.generate(f.addOperation("chamfer2d", outerEdges, Json{{"width", 0.5}}));
+        // (WCS -21), both in one toolpath. (Its shank would rub the plate's side at the bottom,
+        // as its cone would cut it: a check of the heights only, with Shank / neck off.)
+        const auto outer = f.generate(
+            f.addOperation("chamfer2d", outerEdges, Json{{"width", 0.5}, {"check_shank", false}}));
         CHECK(cutLevels(outer) == std::vector<double>{-2.0, -22.0});
 
         // Each outline on its own side: the hole's edge inside, the plate's top outside, at
@@ -1167,7 +1168,7 @@ TEST_CASE("operation heights and per-operation cutting values", "[document][gene
 
 TEST_CASE("contour outlines each on their own side", "[document][generate]") {
     using namespace fixtures::block_pocket;
-    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
     const cad::Model& model = *f.doc.model(f.modelId);
     // The block's bottom outline (the operation's side: outside) and the pocket's rim (inside).
     std::vector<ShapeRef> geometry;
@@ -1239,7 +1240,7 @@ TEST_CASE("outlines open to the side away from the part", "[document][generate]"
 
 TEST_CASE("contour from edge loops and simulating up to an operation", "[document][generate]") {
     using namespace fixtures::block_pocket;
-    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
     const cad::Model& model = *f.doc.model(f.modelId);
     // The four edges around the bottom of the block.
     std::vector<ShapeRef> bottomEdges;
@@ -1746,7 +1747,7 @@ TEST_CASE("a contour and a chamfer along one edge and an open run of edges (DL-0
           "[document][generate][open]") {
     using namespace fixtures::block_pocket;
     const double r = 3.0;
-    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 2.0 * r, 15.0, 50.0));
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 2.0 * r, 35.0, 50.0));
     const cad::Model& model = *f.doc.model(f.modelId);
     const Vec3 origin = f.setup().wcs.origin; // model = WCS + origin
     // The block's bottom edges along its front (y = 0) and up its right side (x = kLength), each

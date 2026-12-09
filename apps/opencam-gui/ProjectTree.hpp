@@ -70,6 +70,13 @@ public:
         QString tooltip;               ///< Rich text.
     };
     void setOperationInfo(std::function<OperationInfo(const Uuid&)> info);
+    /// What a setup's total adds to its operations' times: the tool changes of its program
+    /// (document::toolChangeEstimate, over the operations that have a toolpath) (#172).
+    struct SetupInfo {
+        int toolChanges = 0;
+        double toolChangeTime = 0.0; ///< [s] each
+    };
+    void setSetupInfo(std::function<SetupInfo(const Uuid&)> info);
 
     void rebuild(const document::Project& project);
     /// Updates the operations' icons, times and tooltips only (after a toolpath finished
@@ -131,6 +138,7 @@ private:
 
     std::function<OperationState(const Uuid&)> state_;
     std::function<OperationInfo(const Uuid&)> info_;
+    std::function<SetupInfo(const Uuid&)> setupInfo_;
     QTimer* spin_ = nullptr; ///< Turns the "generating" icons.
     int spinStep_ = 0;
 

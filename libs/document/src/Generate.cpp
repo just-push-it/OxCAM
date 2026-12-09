@@ -2708,17 +2708,21 @@ toolpath::Toolpath transferToolpath(const Document& doc, const Setup& owner, con
     return tp;
 }
 
-/// The lowest height above the tip of what of the tool assembly is above its cutting part and
-/// can reach the part (a shank wider than the cutting part, or the holder); infinity: none.
-double aboveCutter(const sim::ToolShape& shape) {
+/// The lowest height above the tip, less its clearance, of what of the tool assembly is above its
+/// cutting part and can reach the part: a shank wider than the cutting part or the holder (at
+/// `holderClearance`), and with `checkShank` the rest of the shank and the neck (at
+/// strategies::kShankTouch); infinity: none.
+double aboveCutter(const sim::ToolShape& shape, double holderClearance, bool checkShank) {
     double above = std::numeric_limits<double>::infinity();
     for (const sim::SolidPiece& p : shape.shankPieces()) {
         if (std::max(p.r0, p.r1) > shape.cutRadius() + 1e-6) {
-            above = std::min(above, p.h0);
+            above = std::min(above, p.h0 - holderClearance);
+        } else if (checkShank) {
+            above = std::min(above, p.h0 - strategies::kShankTouch);
         }
     }
     for (const sim::SolidPiece& p : shape.holderPieces()) {
-        above = std::min(above, p.h0);
+        above = std::min(above, p.h0 - holderClearance);
     }
     return above;
 }
@@ -2763,10 +2767,14 @@ std::vector<strategies::KeepOut> levelKeepOuts(const Document& doc, const Setup&
             setup.fixtureClearance));
     }
     const ModelEntry* model = setup.modelId ? project.findModel(*setup.modelId) : nullptr;
-    if (model && !std::isinf(aboveCutter(sim::ToolShape::fromTool(tool, holder)))) {
-        const double holderClearance =
-            strategies::ParamReader(*strategies::findStrategy(op.type), op.parameters)
-                .number(strategies::kHolderClearanceKey);
+    // The holder and a shank wider than the cutting part. The neck and a shank no wider than it
+    // (Shank / neck) would rub only beside the cutter's own reach, closer than the map's margin:
+    // the trim keeps them off exactly.
+    const double holderClearance =
+        strategies::ParamReader(*strategies::findStrategy(op.type), op.parameters)
+            .number(strategies::kHolderClearanceKey);
+    if (model &&
+        !std::isinf(aboveCutter(sim::ToolShape::fromTool(tool, holder), holderClearance, false))) {
         add(std::make_shared<const strategies::ObstacleField>(partMeshInWcs(doc, setup, 0.005),
                                                               tool, holder, holderClearance,
                                                               strategies::ToolReach::AboveCutter));
@@ -2817,9 +2825,10 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     const tooling::Holder* holder =
         tool.holderId ? project.tools.findHolder(*tool.holderId) : nullptr;
     const bool fixtures = hasFixtures(setup);
-    const double holderClearance =
-        strategies::ParamReader(*strategies::findStrategy(op.type), op.parameters)
-            .number(strategies::kHolderClearanceKey);
+    const strategies::ParamReader params(*strategies::findStrategy(op.type), op.parameters);
+    const double holderClearance = params.number(strategies::kHolderClearanceKey);
+    // The neck, and a shank no wider than the cutting part, must not rub the part.
+    const bool checkShank = params.flag(strategies::kCheckShankKey);
     const Transform3 frame = operationFrame(op);
     // With cutter compensation the path is the contour: the tool centre is a radius off.
     const double offset =
@@ -2828,10 +2837,10 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     const sim::ToolShape shape = sim::ToolShape::fromTool(tool, holder);
 
     // The part, where anything above the cutting part can reach it: a shank wider than the
-    // cutting part, or the holder; on a 3-axis toolpath, only if it comes down low enough for
-    // that to reach the part's top.
+    // cutting part, or the holder, and with Shank / neck the rest of the shank and the neck; on
+    // a 3-axis toolpath, only if it comes down low enough for that to reach the part's top.
     const ModelEntry* model = setup.modelId ? project.findModel(*setup.modelId) : nullptr;
-    const double above = aboveCutter(shape); // its lowest height above the tip
+    const double above = aboveCutter(shape, holderClearance, checkShank);
     if (model && std::isinf(above)) {
         model = nullptr;
     } else if (model && !flagged) {
@@ -2844,7 +2853,7 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
                               (i & 4) ? local.max.z() : local.min.z());
             top = std::max(top, (toFrame * corner).z());
         }
-        if (toolpath::computeStats(tp).bounds.min.z() + above - holderClearance - offset > top) {
+        if (toolpath::computeStats(tp).bounds.min.z() + above - offset > top) {
             model = nullptr;
         }
     }
@@ -2863,6 +2872,8 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
             sim::FixtureCheckOptions options;
             options.clearance = clearance + offset;
             options.cutter = !part;
+            options.narrowShank = part && checkShank;
+            options.narrowClearance = strategies::kShankTouch + offset;
             for (const sim::FixtureCollision& c :
                  sim::checkFixtures(expanded, bodies, shape, options, &cancel)) {
                 toolpath::FixtureHit h;
@@ -2872,7 +2883,7 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
                 h.toolPart = c.toolPart;
                 h.body = c.body;
                 h.distance = std::max(0.0, c.distance - offset);
-                h.clearance = clearance;
+                h.clearance = c.clearance - offset;
                 h.contact = c.contact || (offset > 0.0 && h.distance <= 0.0);
                 h.part = part;
                 h.position = c.position;
@@ -2945,9 +2956,10 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
         strategies::avoidObstacles(tp, field, ap, cancel);
     }
     if (model) {
-        const strategies::ObstacleField field(partMeshInWcs(doc, setup, 0.005), tool, holder,
-                                              holderClearance + offset,
-                                              strategies::ToolReach::AboveCutter);
+        const strategies::ObstacleField field(
+            partMeshInWcs(doc, setup, 0.005), tool, holder, holderClearance + offset,
+            checkShank ? strategies::ToolReach::AboveFlutes : strategies::ToolReach::AboveCutter,
+            strategies::kShankTouch + offset);
         strategies::avoidObstacles(tp, field, ap, cancel);
     }
 }

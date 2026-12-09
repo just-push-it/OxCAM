@@ -59,8 +59,10 @@ Report checkToolLibrary(const std::filesystem::path& path);
 Report projectInfo(const document::Document& doc);
 
 /// Generates the toolpaths of every enabled operation, or of one setup's, or of one operation.
-/// `jsonDir`: also write each toolpath there. Setup and operation by id or name. `cancel` and
-/// `progress` (optional) stop it and follow it; stopped, it throws OperationCancelled.
+/// `jsonDir`: also write each toolpath there. Without `operation`, each setup also has its
+/// estimated "time": its operations' times and its program's tool changes ("tool_changes" of
+/// "tool_change_time" each, document::toolChangeEstimate). Setup and operation by id or name.
+/// `cancel` and `progress` (optional) stop it and follow it; stopped, it throws OperationCancelled.
 Report projectToolpaths(const document::Document& doc, const std::string& jsonDir,
                         const std::string& setup = {}, const std::string& operation = {},
                         CancelToken* cancel = nullptr, ProgressSink* progress = nullptr);

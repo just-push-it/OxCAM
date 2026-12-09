@@ -132,9 +132,15 @@ TEST_CASE("collision detection: the holder kept out of a deep narrow pocket",
     CHECK(lowestCut(generate()) >= -6.0 - 1e-3);
     set("holder_clearance", 1.0);
 
-    // Fail: refused in one short line, naming the tool part, the part and the move.
+    // Fail: refused in one short line, naming the tool part, the part and the move: the shank,
+    // which rubs the walls first (Shank / neck), else the holder.
     set("collision_detection", "fail");
+    CHECK_THROWS_WITH(generate(), StartsWith("Shank collides with the part at move "));
+    set("check_shank", false);
     CHECK_THROWS_WITH(generate(), StartsWith("Holder collides with the part at move "));
+    ::ocam::test::edit(doc).modify("default", [&](Project& p) {
+        p.findSetup(setupId)->operations.front().parameters.erase("check_shank");
+    });
 
     // Disabled: the strategy's own toolpath, down to the floor, with nothing said of the part.
     set("collision_detection", "disabled");
@@ -152,8 +158,35 @@ TEST_CASE("collision detection: the holder kept out of a deep narrow pocket",
         }));
     }
 
-    // A tool long enough: Avoid / trim and Fail change nothing.
+    // Out far enough for the holder: the 6 mm flutes still end below the pocket's walls (10
+    // deep), and the shank, as wide as the cutter, would rub them below -7. With Shank / neck
+    // (the default) the passes along the walls there are left out; the middle is still cut.
     stickout(30.0);
+    CHECK_FALSE(setup().operations.front().parameters.contains("check_shank"));
+    set("collision_detection", "avoid");
+    const toolpath::Toolpath rubbing = generate();
+    CHECK(rubbing.moves != unchecked.moves);
+    CHECK(std::abs(lowestCut(rubbing) - kFloor) < 1e-3);
+    CHECK(std::none_of(rubbing.warnings.begin(), rubbing.warnings.end(), [](const std::string& w) {
+        return w.find("trimmed") != std::string::npos; // no warning under Avoid / trim (#176)
+    }));
+    set("collision_detection", "fail");
+    CHECK_THROWS_WITH(generate(), StartsWith("Shank collides with the part at move "));
+    // A neck relieved below the cutter's diameter, longer than the pocket is deep: nothing rubs.
+    ::ocam::test::edit(doc).modify("neck", [&](Project& p) {
+        p.tools.tools.front().mill.neckDiameter = 5.6;
+        p.tools.tools.front().mill.neckLength = 14.0;
+    });
+    for (const char* mode : {"avoid", "fail"}) {
+        INFO(mode);
+        set("collision_detection", mode);
+        const toolpath::Toolpath free = generate();
+        CHECK(free.moves == unchecked.moves);
+        CHECK(free.warnings == unchecked.warnings);
+    }
+    doc.undo();
+    // Shank / neck off: only the holder is checked, and it is out of reach.
+    set("check_shank", false);
     for (const char* mode : {"avoid", "fail"}) {
         INFO(mode);
         set("collision_detection", mode);

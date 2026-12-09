@@ -223,7 +223,7 @@ move comes free again, `avoidObstacles` now goes over the obstacle to above that
 Where the entry does not fit, the tool stays up and the cut is left out up to the next rapid, or
 the next place it comes free after an obstacle again; nothing plunges and nothing is said. Every
 feed is the one set: the ramp feed for ramps, the plunge feed only for
-plunges (ADR-0004). `kToolpathRevision` 45.
+plunges (ADR-0004). `kToolpathRevision` 46.
 
 Tests (`AvoidanceTest.cpp`, `WorkholdingTest.cpp`): the keep-out map of a clamp at heights; 3D
 roughing around a vise jaw with a helix and a plunge entry (no tool position within the clearance,
@@ -245,3 +245,9 @@ are gone), the keep-outs carry none, and generation adds none for the part. The 
 `AvoidanceResult`; the toolpath shows where it was trimmed. Fail still refuses the toolpath,
 naming the place, and Disabled still checks nothing. This replaces the warnings of the first
 design above and of the #168 and #174 amendments.
+
+The operation's Shank / neck (#175, on by default) keeps the neck and a shank no wider than the
+cutting part `kShankTouch` (0.05 mm) off the part. The part's keep-out leaves them out (the holder
+and a wider shank only): they could rub only beside the cutter's own reach, nearer the walls than
+the keep-out map's margin, which would keep the passes off a wall a neck clears. The trim keeps
+them off exactly, as #175 does. The #174 change is `kToolpathRevision` 46 (#175 took 45).

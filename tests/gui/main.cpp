@@ -1585,6 +1585,47 @@ void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
             fail(QStringLiteral("the setup shows \"%1\", not the name and total time")
                      .arg(setupItem ? setupItem->text(0) : QString()));
         }
+        // Its total counts its program's tool changes, over the operations with a time (#172):
+        // the hover says how many, at the machine's tool change time.
+        if (setupItem && owner) {
+            QStringList timedNames;
+            for (int i = 0; i < setupItem->childCount(); ++i) {
+                timedNames << setupItem->child(i)->text(0);
+            }
+            const auto hasTime = [&](const ocam::document::Operation& o) {
+                const QRegularExpression line(
+                    QRegularExpression::escape(QString::fromStdString(o.name)) +
+                    QStringLiteral(R"( \(\d+:\d\d\)$)"));
+                return std::ranges::any_of(
+                    timedNames, [&](const QString& text) { return line.match(text).hasMatch(); });
+            };
+            const ocam::document::ToolChangeEstimate changes =
+                ocam::document::toolChangeEstimate(p, *owner, hasTime);
+            const QString want = QStringLiteral("Tool changes: %1 × %2 = %3")
+                                     .arg(changes.count)
+                                     .arg(ocam::gui::formatRunTime(changes.each),
+                                          ocam::gui::formatRunTime(changes.total()));
+            if (changes.total() <= 0.0) {
+                fail(QStringLiteral("the setup's machine takes no time for its tool changes"));
+            } else if (!setupItem->toolTip(0).contains(want)) {
+                fail(QStringLiteral("the setup's tooltip lacks \"%1\": %2")
+                         .arg(want, setupItem->toolTip(0)));
+            }
+            // The total is the operations' and the tool changes' (each rounded to a second).
+            const auto seconds = [](const QString& text, const QString& label) {
+                const QRegularExpression time(QRegularExpression::escape(label) +
+                                              QStringLiteral(R"(: (\d+):(\d\d))"));
+                const QRegularExpressionMatch m = time.match(text);
+                return m.hasMatch() ? m.captured(1).toInt() * 60 + m.captured(2).toInt() : -1;
+            };
+            const int all = seconds(setupItem->toolTip(0), QStringLiteral("the setup"));
+            const int operations = seconds(setupItem->toolTip(0), QStringLiteral("Operations"));
+            if (all < 0 || operations < 0 || std::abs(all - operations - changes.total()) > 1.0) {
+                fail(QStringLiteral("the setup's total is not its operations' and tool "
+                                    "changes': ") +
+                     setupItem->toolTip(0));
+            }
+        }
         const ocam::tooling::Tool* tool = op->toolId ? p.tools.findTool(*op->toolId) : nullptr;
         if (!tool || item->text(1) != QStringLiteral("T%1").arg(tool->number)) {
             fail(QStringLiteral("the details show \"%1\", not the tool").arg(item->text(1)));
