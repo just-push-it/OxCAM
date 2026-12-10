@@ -1536,8 +1536,8 @@ TEST_CASE("rest machining's stock goes on from the last unchanged operation (#19
 TEST_CASE("stock checkpoints: the used ones stay, none from before a forget (#198)",
           "[resume][rest][cache]") {
     ToolpathCache cache;
-    const auto checkpoint = std::make_shared<const StockCheckpoint>(StockCheckpoint{
-        sim::Stock::box(geom3d::Aabb3{Vec3(0, 0, 0), Vec3(1, 1, 1)}, 0.5), {}});
+    const auto checkpoint = std::make_shared<const StockCheckpoint>(
+        StockCheckpoint{sim::Stock::box(geom3d::Aabb3{Vec3(0, 0, 0), Vec3(1, 1, 1)}, 0.5), {}});
     std::uint64_t epoch = cache.stockEpoch();
     cache.storeStock("used", checkpoint, epoch);
     // The one found again is the last to go, however many are kept after it.
