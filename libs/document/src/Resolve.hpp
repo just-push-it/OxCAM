@@ -13,6 +13,7 @@
 
 #include <ocam/foundation/Json.hpp>
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -40,14 +41,14 @@ FolderIn findFolderArg(const Project& p, const Json& value, std::string_view com
                        std::string_view path, const Setup* in = nullptr);
 
 /// An operation or a folder of `setup` by id or unique name (in the setup): its id, and whether
-/// it is a folder.
+/// it is a folder. With `folder` given, only folders (true) or only operations (false).
 struct ItemIn {
     Uuid id;
     bool isFolder = false;
     std::string name;
 };
 ItemIn findItemArg(const Setup& setup, const Json& value, std::string_view command,
-                   std::string_view path);
+                   std::string_view path, std::optional<bool> folder = std::nullopt);
 
 const ModelEntry& findModelArg(const Project& p, const Json& value, std::string_view command,
                                std::string_view path);

@@ -130,17 +130,42 @@ std::vector<SetupItem> setupTree(const Setup& setup) {
             for (auto& [key, item] : keyed) {
                 items.push_back(std::move(item));
             }
-            // The empty folders, in front of their `before` where it is here.
+            // The empty folders, in front of their `before` where it is here, else at the end. One
+            // whose `before` is another empty folder waits for that one to be placed, whichever
+            // comes first in the setup's list.
+            std::vector<const OperationFolder*> pending;
             for (const OperationFolder& f : setup.folders) {
-                if (first.contains(f.id) || parentOf.at(f.id) != container) {
-                    continue;
+                if (!first.contains(f.id) && parentOf.at(f.id) == container) {
+                    pending.push_back(&f);
                 }
-                auto at = items.end();
-                if (f.before) {
-                    at = std::find_if(items.begin(), items.end(),
-                                      [&](const SetupItem& item) { return item.id == *f.before; });
+            }
+            for (bool placed = true; placed && !pending.empty();) {
+                placed = false;
+                for (auto it = pending.begin(); it != pending.end();) {
+                    const OperationFolder& f = **it;
+                    auto at = items.end();
+                    if (f.before) {
+                        at = std::find_if(items.begin(), items.end(), [&](const SetupItem& item) {
+                            return item.id == *f.before;
+                        });
+                        const bool waits =
+                            at == items.end() && std::any_of(pending.begin(), pending.end(),
+                                                             [&](const OperationFolder* other) {
+                                                                 return other->id == *f.before &&
+                                                                        other != &f;
+                                                             });
+                        if (waits) {
+                            ++it;
+                            continue;
+                        }
+                    }
+                    items.insert(at, SetupItem{true, f.id, build(f.id)});
+                    it = pending.erase(it);
+                    placed = true;
                 }
-                items.insert(at, SetupItem{true, f.id, build(f.id)});
+            }
+            for (const OperationFolder* f : pending) { // in front of one another: at the end
+                items.push_back(SetupItem{true, f->id, build(f->id)});
             }
             return items;
         };
@@ -353,6 +378,19 @@ std::optional<std::size_t> operationsBefore(const Setup& setup, const Uuid& item
         return std::nullopt;
     }
     return count;
+}
+
+std::vector<Uuid> treeOrder(const Setup& setup) {
+    std::vector<Uuid> result;
+    std::function<void(const std::vector<SetupItem>&)> walk =
+        [&](const std::vector<SetupItem>& items) {
+            for (const SetupItem& item : items) {
+                result.push_back(item.id);
+                walk(item.items);
+            }
+        };
+    walk(setupTree(setup));
+    return result;
 }
 
 } // namespace ocam::document
