@@ -1839,8 +1839,10 @@ Json operationAdd(Document& doc, const Json& args) {
               });
     const Json parameters = args.value("parameters", Json::object());
     checkParameters(type, name, parameters, parameters, command, "/parameters");
-    // As the GUI's Add operation: the first suitable tool, its first preset, measured heights.
-    Operation op = newOperation(p, type, name, parameters);
+    // As the GUI's Add operation: the setup's last operation's tool and preset when the tool
+    // suits the type, else the first suitable tool and its first preset; measured heights.
+    Operation op = newOperation(p, type, name, parameters,
+                                setup.operations.empty() ? nullptr : &setup.operations.back());
     op.limits = newOperationLimits(setup, type);
     Json rest = args;
     for (const char* done : {"setup", "type", "name", "parameters", "geometry"}) {

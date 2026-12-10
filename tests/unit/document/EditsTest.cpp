@@ -387,6 +387,74 @@ TEST_CASE("setups, tools and presets by command", "[document][commands][edits]")
     }
 }
 
+TEST_CASE("a new operation starts from the previous operation's tool and preset when it suits",
+          "[document][commands][edits]") {
+    Built f; // T1 is the drill
+    (void)cmd::run(f.doc, "tool.add",
+                   Json{{"type", "flat_end_mill"}, {"diameter", 10.0}, {"name", "10 mm end mill"}});
+    (void)cmd::run(f.doc, "tool.add",
+                   Json{{"type", "flat_end_mill"}, {"diameter", 6.0}, {"name", "6 mm end mill"}});
+    (void)cmd::run(f.doc, "preset.add", Json{{"tool", "6 mm end mill"}, {"name", "Aluminium"}});
+    const Project& p = f.doc.project();
+    const auto op = [&](const char* name) -> const Operation& {
+        const Operation* o = p.findOperation(
+            *Uuid::parse(cmd::query(f.doc, "operation.get", Json{{"operation", name}})
+                             .at("id")
+                             .get<std::string>()));
+        REQUIRE(o);
+        return *o;
+    };
+    // The tools as they are now (T1 the drill, T2 and T3 the end mills).
+    const tooling::Tool drill = p.tools.tools[0];
+    const tooling::Tool first = p.tools.tools[1];
+    const tooling::Tool six = p.tools.tools[2];
+    REQUIRE(six.presets.size() == 2);
+
+    // The first operation of a setup: the first suitable tool, its first preset, as before.
+    (void)cmd::run(f.doc, "operation.add", Json{{"setup", "Op 1"}, {"type", "zlevel_rough"}});
+    CHECK(op("3D roughing").toolId == first.id);
+    CHECK(op("3D roughing").presetId == first.presets.front().id);
+    // The roughing runs the 6 mm end mill's second preset, with an override of its own.
+    (void)cmd::run(f.doc, "operation.set",
+                   Json{{"operation", "3D roughing"},
+                        {"tool", "6 mm end mill"},
+                        {"preset", "Aluminium"},
+                        {"preset_overrides", {{"axial_depth_mm", 2.0}}}});
+    REQUIRE(op("3D roughing").presetOverrides.axialDepth);
+
+    SECTION("a 2D contour after it keeps its end mill and preset, not its overrides") {
+        (void)cmd::run(f.doc, "operation.add", Json{{"setup", "Op 1"}, {"type", "contour2d"}});
+        const Operation& contour = op("2D contour");
+        CHECK(contour.toolId == six.id);
+        CHECK(contour.presetId == six.presets.back().id);
+        CHECK_FALSE(contour.presetOverrides.axialDepth);
+    }
+    SECTION("a drilling after it gets the first drill, as before") {
+        (void)cmd::run(f.doc, "operation.add", Json{{"setup", "Op 1"}, {"type", "drill"}});
+        CHECK(op("Drilling").toolId == drill.id);
+        CHECK(op("Drilling").presetId == drill.presets.front().id);
+    }
+    SECTION("a tool given to operation.add wins") {
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 1"}, {"type", "contour2d"}, {"tool", "10 mm end mill"}});
+        CHECK(op("2D contour").toolId == first.id);
+        CHECK(op("2D contour").presetId == first.presets.front().id);
+    }
+    SECTION("a preset given to operation.add wins") {
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 1"}, {"type", "contour2d"}, {"preset", "Default"}});
+        CHECK(op("2D contour").toolId == six.id);
+        CHECK(op("2D contour").presetId == six.presets.front().id);
+    }
+    SECTION("the first operation of another setup gets the first suitable tool") {
+        (void)cmd::run(f.doc, "setup.add", Json{{"name", "Op 2"}});
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 2"}, {"type", "contour2d"}, {"name", "Other"}});
+        CHECK(op("Other").toolId == first.id);
+        CHECK(op("Other").presetId == first.presets.front().id);
+    }
+}
+
 TEST_CASE("document actions: save writes the file, undo and redo report the history",
           "[document][commands][edits]") {
     Built f;

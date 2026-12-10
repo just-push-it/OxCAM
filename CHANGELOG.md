@@ -47,10 +47,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   air blast and through spindle. The cutting preset dialog chooses coolants with checkboxes. An
   operation's Cutting tab has a **Coolant** list of its machine's coolants and groups; a choice
   there is the operation's own until Reset to preset. An operation whose coolant the machine
-  does not have is refused, naming it. Posts receive the set in a fixed order (`coolants`, NC program version 9):
-  the Fanuc-style post turns each on with its code, and coolant off first when one that was on is
-  left out; the Haas-style mill post has M73/M74 for air through the spindle. Both refuse a
-  coolant they have no code for, where they used to write coolant off for it (#193)
+  does not have is refused, naming it. Posts receive the set in a fixed order (`coolants`, NC
+  program version 9): the Fanuc-style post turns each on with its code, and coolant off first
+  when one that was on is left out; the Haas-style mill post has M73/M74 for air through the
+  spindle. Both refuse a coolant they have no code for, where they used to write coolant off for
+  it (#193)
 
 ### Fixes
 
