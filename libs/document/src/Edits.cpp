@@ -2200,6 +2200,15 @@ Place placeArg(const Project& p, const Setup& to, const Json& args, std::string_
         }
         place.index = static_cast<std::size_t>(index);
         place.container = folder ? *folder : keep;
+        // For an empty folder: in front of the item of the container that holds the operation
+        // at the index; none there, at the container's end.
+        if (place.index < to.operations.size()) {
+            std::optional<Uuid> item = to.operations[place.index].id;
+            while (item && containerOf(to, *item) != place.container) {
+                item = containerOf(to, *item);
+            }
+            place.before = item;
+        }
         return place;
     }
     place.container = folder ? *folder : std::nullopt;
@@ -2307,7 +2316,8 @@ Json operationPaste(Document& doc, const Json& args) {
     }
     // The folders, with new ids: those in a pasted folder stay in it, the others go where the
     // operations go.
-    std::map<Uuid, Uuid> newIds; // folder (and operation) ids as copied -> pasted
+    std::map<Uuid, Uuid> folderIds; // folder ids as copied -> pasted
+    std::map<Uuid, Uuid> itemIds;   // and those of the operations (what `before` may name)
     std::vector<OperationFolder> folders;
     for (std::size_t i = 0; i < givenFolders.size(); ++i) {
         const Json& fj = givenFolders[i];
@@ -2332,10 +2342,11 @@ Json operationPaste(Document& doc, const Json& args) {
         f.name = fj.at("name").get<std::string>();
         f.parent = uuidAt("parent");
         f.before = uuidAt("before");
-        if (newIds.contains(f.id)) {
+        if (folderIds.contains(f.id)) {
             refuse(command, path, "a folder is given twice");
         }
-        newIds.emplace(f.id, Uuid::generate());
+        folderIds.emplace(f.id, Uuid::generate());
+        itemIds.emplace(f.id, folderIds.at(f.id));
         folders.push_back(std::move(f));
     }
     // Faces, edges and points are what the models have now, or what an operation of the project
@@ -2377,22 +2388,22 @@ Json operationPaste(Document& doc, const Json& args) {
         optionValues.push_back(
             postOptions.is_object() && postOptions.contains(was) ? postOptions.at(was) : Json());
         const Uuid pastedId = Uuid::generate();
-        newIds.emplace(op.id, pastedId);
+        itemIds.emplace(op.id, pastedId);
         op.id = pastedId;
-        const auto inPasted = op.folder ? newIds.find(*op.folder) : newIds.end();
+        const auto inPasted = op.folder ? folderIds.find(*op.folder) : folderIds.end();
         op.folder =
-            inPasted != newIds.end() ? std::optional<Uuid>(inPasted->second) : place.container;
+            inPasted != folderIds.end() ? std::optional<Uuid>(inPasted->second) : place.container;
         ops.push_back(std::move(op));
     }
     for (OperationFolder& f : folders) {
-        f.id = newIds.at(f.id);
-        const auto parent = f.parent ? newIds.find(*f.parent) : newIds.end();
-        const bool inPasted = parent != newIds.end() && parent->second != f.id;
+        f.id = folderIds.at(f.id);
+        const auto parent = f.parent ? folderIds.find(*f.parent) : folderIds.end();
+        const bool inPasted = parent != folderIds.end() && parent->second != f.id;
         f.parent = inPasted ? std::optional<Uuid>(parent->second) : place.container;
-        const auto before = f.before ? newIds.find(*f.before) : newIds.end();
-        f.before = before != newIds.end() ? std::optional<Uuid>(before->second)
-                   : inPasted             ? std::nullopt
-                                          : place.before;
+        const auto before = f.before ? itemIds.find(*f.before) : itemIds.end();
+        f.before = before != itemIds.end() ? std::optional<Uuid>(before->second)
+                   : inPasted              ? std::nullopt
+                                           : place.before;
     }
     const Uuid setupId = to.id;
     const std::optional<Uuid> fromId = from ? std::optional<Uuid>(from->id) : std::nullopt;
@@ -2526,26 +2537,20 @@ Json folderAdd(Document& doc, const Json& args) {
         const Json list = args.value(key, Json::array());
         for (std::size_t i = 0; i < list.size(); ++i) {
             const std::string path = fmt::format("/{}/{}", key, i);
-            const ItemIn item = findItemArg(setup, list[i], command, path);
-            if (item.isFolder != (std::string_view(key) == "folders")) {
-                refuse(command, path,
-                       fmt::format("'{}' is not {} of setup '{}'", item.name,
-                                   item.isFolder ? "an operation" : "a folder", setup.name));
-            }
+            const ItemIn item =
+                findItemArg(setup, list[i], command, path, std::string_view(key) == "folders");
             if (std::find(items.begin(), items.end(), item.id) == items.end()) {
                 items.push_back(item.id);
             }
         }
     }
-    // In the tree's order; the first is where the folder goes.
-    std::sort(items.begin(), items.end(), [&](const Uuid& a, const Uuid& b) {
-        const std::size_t ia = *operationsBefore(setup, a);
-        const std::size_t ib = *operationsBefore(setup, b);
-        if (ia != ib) {
-            return ia < ib;
-        }
-        return isWithin(setup, containerOf(setup, b), a); // a folder before what is in it
-    });
+    // In the tree's order (a folder before what is in it); the first is where the folder goes.
+    std::map<Uuid, std::size_t> rank;
+    for (const Uuid& id : treeOrder(setup)) {
+        rank.emplace(id, rank.size());
+    }
+    std::sort(items.begin(), items.end(),
+              [&](const Uuid& a, const Uuid& b) { return rank.at(a) < rank.at(b); });
     std::vector<Uuid> grouped; // the items whose container is not grouped too
     for (const Uuid& item : items) {
         const std::optional<Uuid> container = containerOf(setup, item);
@@ -2600,10 +2605,13 @@ Json folderAdd(Document& doc, const Json& args) {
         if (index) {
             moveBlock(*s, *s, block, *index);
         }
-        for (const Uuid& item : grouped) {
+        for (std::size_t i = 0; i < grouped.size(); ++i) {
+            const Uuid& item = grouped[i];
             if (OperationFolder* f = findFolder(*s, item)) {
                 f->parent = folder.id;
-                f->before.reset();
+                // An empty one keeps its place among the others: in front of the next.
+                f->before =
+                    i + 1 < grouped.size() ? std::optional<Uuid>(grouped[i + 1]) : std::nullopt;
             }
             for (Operation& op : s->operations) {
                 if (op.id == item) {
@@ -2644,6 +2652,14 @@ Json folderRemove(Document& doc, const Json& args) {
     const std::vector<Uuid> ops = folderOperations(setup, id);
     // Kept: an empty folder in it at its end stays where the folder was.
     const std::optional<Uuid> after = itemAfter(setup, id, {});
+    // What was in front of the folder goes in front of what it held, when that is kept.
+    std::optional<Uuid> firstInner;
+    const std::vector<Uuid> order = treeOrder(setup);
+    if (const auto at = std::find(order.begin(), order.end(), id);
+        at != order.end() && std::next(at) != order.end() &&
+        containerOf(setup, *std::next(at)) == id) {
+        firstInner = *std::next(at);
+    }
     const std::string name = in.folder->name;
     DocumentEditor::modify(doc, "Delete " + name, [&](Project& pr) {
         Setup* s = pr.findSetup(setupId);
@@ -2675,7 +2691,7 @@ Json folderRemove(Document& doc, const Json& args) {
         }
         for (OperationFolder& f : s->folders) {
             if (f.before == id) {
-                f.before = after;
+                f.before = !deleteOperations && firstInner ? firstInner : after;
             }
         }
     });
@@ -2752,8 +2768,16 @@ Json folderDuplicate(Document& doc, const Json& args) {
     std::map<Uuid, Uuid> newIds;
     std::vector<OperationFolder> folders;
     for (const Uuid& f : folderAndInner(setup, id)) {
-        newIds.emplace(f, Uuid::generate());
-        folders.push_back(*findFolder(setup, f));
+        if (const OperationFolder* folder = findFolder(setup, f)) {
+            newIds.emplace(f, Uuid::generate());
+            folders.push_back(*folder);
+        }
+    }
+    if (folders.empty() || folders.front().id != id) {
+        refuse(command, "/folder",
+               fmt::format("'{}' is not found in the tree of setup '{}' (does an operation have "
+                           "its id?)",
+                           in.folder->name, setup.name));
     }
     const std::vector<Uuid> opIds = folderOperations(setup, id);
     for (const Uuid& op : opIds) {

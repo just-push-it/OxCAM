@@ -110,43 +110,51 @@ FolderIn findFolderArg(const Project& p, const Json& value, std::string_view com
 }
 
 ItemIn findItemArg(const Setup& setup, const Json& value, std::string_view command,
-                   std::string_view path) {
+                   std::string_view path, std::optional<bool> folder) {
     const std::string ref = value.get<std::string>();
+    const bool operations = folder != std::optional<bool>(true);
+    const bool folders = folder != std::optional<bool>(false);
     if (const auto uuid = Uuid::parse(ref)) {
         for (const Operation& op : setup.operations) {
-            if (op.id == *uuid) {
+            if (operations && op.id == *uuid) {
                 return {op.id, false, op.name};
             }
         }
         for (const OperationFolder& f : setup.folders) {
-            if (f.id == *uuid) {
+            if (folders && f.id == *uuid) {
                 return {f.id, true, f.name};
             }
         }
     }
+    const std::string_view what = !folder   ? "operations or folders"
+                                  : *folder ? "folders"
+                                            : "operations";
     std::optional<ItemIn> found;
     const auto take = [&](ItemIn item) {
         if (found) {
             refuse(command, path,
-                   fmt::format("several operations or folders of setup '{}' are named '{}': use "
-                               "the id",
+                   fmt::format("several {} of setup '{}' are named '{}': use the id", what,
                                setup.name, ref));
         }
         found = std::move(item);
     };
     for (const Operation& op : setup.operations) {
-        if (op.name == ref) {
+        if (operations && op.name == ref) {
             take({op.id, false, op.name});
         }
     }
     for (const OperationFolder& f : setup.folders) {
-        if (f.name == ref) {
+        if (folders && f.name == ref) {
             take({f.id, true, f.name});
         }
     }
     if (!found) {
         refuse(command, path,
-               fmt::format("'{}' is not an operation or folder of setup '{}'", ref, setup.name));
+               fmt::format("'{}' is not {} of setup '{}'", ref,
+                           !folder   ? "an operation or folder"
+                           : *folder ? "a folder"
+                                     : "an operation",
+                           setup.name));
     }
     return *found;
 }

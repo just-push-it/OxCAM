@@ -475,13 +475,16 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
     }
     // And those of folders of the setup (#194).
     for (const std::string& ref : args.folders) {
+        // By id, else by name (a name may look like an id).
         const auto id = Uuid::parse(ref);
-        const document::OperationFolder* found = nullptr;
-        int named = 0;
-        for (const auto& f : setup->folders) {
-            if (id ? f.id == *id : f.name == ref) {
-                found = &f;
-                ++named;
+        const document::OperationFolder* found = id ? document::findFolder(*setup, *id) : nullptr;
+        int named = found ? 1 : 0;
+        if (!found) {
+            for (const auto& f : setup->folders) {
+                if (f.name == ref) {
+                    found = &f;
+                    ++named;
+                }
             }
         }
         if (!found) {

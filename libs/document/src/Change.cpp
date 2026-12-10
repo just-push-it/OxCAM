@@ -385,8 +385,12 @@ void applyChange(Document& doc, const std::string& label,
             }
             // And the linked workholdings (DL-0101), from the sources' origins as now kept.
             keepLinkedWorkholdings(expected, &before);
-            // Each folder's operations follow one another (#194).
+            // Each folder's operations follow one another, and a folder the change empties keeps
+            // its place, as Document::modify does (#194).
             for (Setup& s : expected.setups) {
+                if (const Setup* was = before.findSetup(s.id)) {
+                    keepEmptiedFolders(*was, s);
+                }
                 normalizeFolders(s);
             }
             // And the values formulas set, from the change's inputs (issue #191). A value the

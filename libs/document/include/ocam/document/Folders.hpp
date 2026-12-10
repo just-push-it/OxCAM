@@ -66,4 +66,7 @@ std::optional<Uuid> containerOf(const Setup& setup, const Uuid& item);
 /// where in Setup::operations it starts. nullopt when the setup has no such item.
 std::optional<std::size_t> operationsBefore(const Setup& setup, const Uuid& item);
 
+/// Every operation and folder of the setup, in the tree's order (a folder before what is in it).
+std::vector<Uuid> treeOrder(const Setup& setup);
+
 } // namespace ocam::document

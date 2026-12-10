@@ -451,3 +451,77 @@ TEST_CASE("a panel's change keeps the folders", "[document][commands][folders][c
     });
     CHECK(f.tree("Op 1") == "A [F1: B C2 D] E F");
 }
+
+TEST_CASE("empty folders keep the places they are given", "[folders]") {
+    Program prog;
+    Document& doc = prog.doc;
+    const auto add = [&](const char* name, const char* before) {
+        (void)cmd::run(doc, "folder.add",
+                       Json{{"setup", "Op 1"}, {"name", name}, {"before", before}});
+    };
+
+    SECTION("in front of another empty folder, whichever was added first") {
+        add("E1", "A");
+        add("E2", "A");
+        (void)cmd::run(doc, "folder.move", Json{{"folder", "E1"}, {"before", "E2"}});
+        CHECK(prog.tree("Op 1") == "[E1] [E2] A B C D E F");
+    }
+
+    SECTION("at an index") {
+        (void)cmd::run(doc, "folder.add", Json{{"setup", "Op 1"}, {"name", "E"}});
+        CHECK(prog.tree("Op 1") == "A B C D E F [E]");
+        (void)cmd::run(doc, "folder.move", Json{{"folder", "E"}, {"index", 0}});
+        CHECK(prog.tree("Op 1") == "[E] A B C D E F");
+        (void)cmd::run(doc, "folder.move", Json{{"folder", "E"}, {"index", 2}});
+        CHECK(prog.tree("Op 1") == "A B [E] C D E F");
+    }
+
+    SECTION("grouped, in the order they were shown") {
+        add("E1", "A");
+        add("E2", "E1");
+        REQUIRE(prog.tree("Op 1") == "[E2] [E1] A B C D E F");
+        (void)cmd::run(doc, "folder.add",
+                       Json{{"setup", "Op 1"}, {"name", "G"}, {"folders", {"E1", "E2"}}});
+        CHECK(prog.tree("Op 1") == "[G: [E2] [E1]] A B C D E F");
+        // Grouping an empty folder, the folder after it and that folder's first operation.
+        (void)cmd::run(doc, "folder.add",
+                       Json{{"setup", "Op 1"}, {"name", "F1"}, {"operations", {"B", "C"}}});
+        (void)cmd::run(doc, "folder.add",
+                       Json{{"setup", "Op 1"}, {"name", "E3"}, {"before", "F1"}});
+        (void)cmd::run(doc, "folder.add",
+                       Json{{"setup", "Op 1"},
+                            {"name", "H"},
+                            {"folders", {"F1", "E3"}},
+                            {"operations", {"B"}}});
+        CHECK(prog.tree("Op 1") == "[G: [E2] [E1]] A [H: [E3] [F1: B C]] D E F");
+        CHECK(prog.treeIsOrder("Op 1"));
+    }
+
+    SECTION("a duplicate keeps their order") {
+        (void)cmd::run(doc, "folder.add",
+                       Json{{"setup", "Op 1"}, {"name", "F1"}, {"operations", {"B"}}});
+        (void)cmd::run(doc, "folder.add",
+                       Json{{"setup", "Op 1"}, {"name", "E1"}, {"parent", "F1"}, {"before", "B"}});
+        (void)cmd::run(doc, "folder.add",
+                       Json{{"setup", "Op 1"}, {"name", "E2"}, {"parent", "F1"}, {"before", "E1"}});
+        REQUIRE(prog.tree("Op 1") == "A [F1: [E2] [E1] B] C D E F");
+        (void)cmd::run(doc, "folder.duplicate", Json{{"folder", "F1"}});
+        CHECK(prog.tree("Op 1") == "A [F1: [E2] [E1] B] [F1 (copy): [E2] [E1] B (copy)] C D E F");
+    }
+
+    SECTION("deleting a folder and keeping what it held keeps what was in front of it") {
+        (void)cmd::run(doc, "folder.add",
+                       Json{{"setup", "Op 1"}, {"name", "F1"}, {"operations", {"B"}}});
+        add("E", "F1");
+        REQUIRE(prog.tree("Op 1") == "A [E] [F1: B] C D E F");
+        (void)cmd::run(doc, "folder.remove", Json{{"folder", "F1"}, {"operations", "keep"}});
+        CHECK(prog.tree("Op 1") == "A [E] B C D E F");
+    }
+
+    SECTION("an operation and a folder with the same name are told apart by what is grouped") {
+        add("D", "A");
+        (void)cmd::run(doc, "folder.add",
+                       Json{{"setup", "Op 1"}, {"name", "G"}, {"operations", {"D"}}});
+        CHECK(prog.tree("Op 1") == "[D] A B C [G: D] E F");
+    }
+}
