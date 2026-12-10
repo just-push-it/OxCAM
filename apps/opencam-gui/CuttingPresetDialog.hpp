@@ -13,7 +13,10 @@
 #include <QDialog>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
+class QCheckBox;
 class QComboBox;
 class QFormLayout;
 class QLabel;
@@ -70,7 +73,8 @@ private:
     QFormLayout* depthForm_ = nullptr;
     QLineEdit* name_ = nullptr;
     QComboBox* material_ = nullptr;
-    QComboBox* coolant_ = nullptr;
+    std::vector<std::pair<tooling::Coolant, QCheckBox*>> coolants_; ///< DL-0116
+    QLabel* coolantShown_ = nullptr;
     UnitSpinBox* surfaceSpeed_ = nullptr;
     UnitSpinBox* spindle_ = nullptr;
     UnitSpinBox* feedPerTooth_ = nullptr;

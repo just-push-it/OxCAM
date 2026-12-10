@@ -1948,6 +1948,28 @@ QString PropertyPanelProbe::tappingFeed() const {
     return label ? label->text() : QString();
 }
 
+QComboBox* PropertyPanelProbe::coolant() const {
+    return d_.findChild<QComboBox*>(QStringLiteral("operationCoolant"));
+}
+
+QString PropertyPanelProbe::coolantProblem() const {
+    const auto* label = d_.findChild<QLabel*>(QStringLiteral("operationCoolantProblem"));
+    return label ? label->text() : QString();
+}
+
+bool PropertyPanelProbe::presetResetShown() const {
+    return d_.findChild<QPushButton*>(QStringLiteral("presetReset")) != nullptr;
+}
+
+bool PropertyPanelProbe::resetToPreset() {
+    auto* reset = d_.findChild<QPushButton*>(QStringLiteral("presetReset"));
+    if (!reset) {
+        return false;
+    }
+    reset->click();
+    return true;
+}
+
 std::optional<QPoint> ProjectTreeProbe::setupPoint(const Uuid& id) {
     QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id, {}});
     if (!item) {

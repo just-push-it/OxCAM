@@ -683,6 +683,14 @@ public:
     QString pendingPick() const;
     /// The text of a tapping operation's Feed row on the Cutting tab (none without one).
     QString tappingFeed() const;
+    /// The Coolant list of an operation's Cutting tab (DL-0116); nullptr when the page has none.
+    QComboBox* coolant() const;
+    /// Why generation refuses the operation's coolant, under the list (none when it does not).
+    QString coolantProblem() const;
+    /// Whether the Cutting tab shows Reset to preset (the operation has values of its own).
+    bool presetResetShown() const;
+    /// Presses Reset to preset; false when the page has none.
+    bool resetToPreset();
     /// The operation whose geometry is being picked (Select is down); none when none is.
     std::optional<Uuid> geometryPicking() const;
     /// The Geometry tab's spacing (#142), on the tab shown now: what is cramped. Its rows are

@@ -3903,6 +3903,73 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         });
         form->addRow(tr("Lead feed rate"), lead);
     }
+
+    // The coolant (DL-0116): one of the machine's options, a group shown by its name. A coolant
+    // the machine does not have stays shown, with the reason generation refuses it.
+    {
+        const Setup* owner = nullptr;
+        doc_->project().findOperation(op.id, &owner);
+        const machine::Machine* onMachine =
+            owner ? document::findMachineFor(doc_->project(), *owner) : nullptr;
+        std::vector<tooling::CoolantSet> options;
+        if (onMachine) {
+            options = onMachine->coolantOptions();
+        } else {
+            options.emplace_back(tooling::Coolant::Off);
+            for (const tooling::Coolant c : tooling::basicCoolants()) {
+                options.emplace_back(c);
+            }
+        }
+        auto* coolant = new QComboBox;
+        coolant->setObjectName(QStringLiteral("operationCoolant"));
+        for (const tooling::CoolantSet c : options) {
+            coolant->addItem(QString::fromStdString(onMachine ? onMachine->coolantName(c)
+                                                              : tooling::displayName(c)),
+                             QString::fromStdString(tooling::toString(c)));
+        }
+        const QString current = QString::fromStdString(tooling::toString(effective.coolant));
+        int index = coolant->findData(current);
+        QString problem;
+        if (index < 0) {
+            coolant->addItem(
+                tr("%1 (not on this machine)")
+                    .arg(QString::fromStdString(tooling::displayName(effective.coolant))),
+                current);
+            index = coolant->count() - 1;
+            if (onMachine) {
+                try {
+                    document::checkCoolant(*onMachine, op, effective.coolant);
+                } catch (const Error& e) {
+                    problem = QString::fromUtf8(e.what());
+                }
+            }
+        }
+        coolant->setCurrentIndex(index);
+        coolant->setToolTip(tr("Coolant for this operation: the tool's preset gives it, a value "
+                               "chosen here applies to this operation only. The list is the "
+                               "machine's coolants and coolant groups."));
+        connect(coolant, &QComboBox::currentIndexChanged, this, [this, id, preset, coolant](int) {
+            const std::optional<tooling::CoolantSet> c =
+                tooling::parseCoolantSet(coolant->currentData().toString().toStdString());
+            if (!c) {
+                return;
+            }
+            commit("Change coolant", [&](Project& pr) {
+                if (document::Operation* o = pr.findOperation(id)) {
+                    o->presetOverrides.coolant =
+                        *c == preset.coolant ? std::nullopt : std::optional(*c);
+                }
+            });
+        });
+        form->addRow(tr("Coolant"), coolant);
+        if (!problem.isEmpty()) {
+            auto* warn = new QLabel(problem);
+            warn->setObjectName(QStringLiteral("operationCoolantProblem"));
+            warn->setWordWrap(true);
+            warn->setStyleSheet(QStringLiteral("color: #c0392b;"));
+            form->addRow(QString(), warn);
+        }
+    }
     addReset();
 }
 
