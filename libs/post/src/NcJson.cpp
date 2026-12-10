@@ -107,13 +107,52 @@ NcTool toolFromJson(const Json& j) {
     return t;
 }
 
+/// The names of a coolant setting's coolants, in the order posts turn them on (DL-0116).
+Json coolantNames(tooling::CoolantSet coolant) {
+    Json names = Json::array();
+    for (const tooling::Coolant c : coolant.members()) {
+        names.push_back(std::string(tooling::toString(c)));
+    }
+    return names;
+}
+
+Error parseError(const std::string& what);
+
+/// An operation's or a coolant instruction's coolant: `coolants` (version 9), or `coolant`, a
+/// name (older versions) or names joined with "+".
+tooling::CoolantSet coolantOf(const Json& j) {
+    if (const auto it = j.find("coolants"); it != j.end()) {
+        if (!it->is_array()) {
+            throw parseError("unknown coolant");
+        }
+        tooling::CoolantSet set;
+        for (const Json& name : *it) {
+            const auto c =
+                name.is_string() ? tooling::parseCoolant(name.get<std::string>()) : std::nullopt;
+            if (!c || *c == tooling::Coolant::Off) {
+                throw parseError("unknown coolant");
+            }
+            set.insert(*c);
+        }
+        return set;
+    }
+    const Json name = j.value("coolant", Json("off"));
+    const auto set =
+        name.is_string() ? tooling::parseCoolantSet(name.get<std::string>()) : std::nullopt;
+    if (!set) {
+        throw parseError("unknown coolant");
+    }
+    return *set;
+}
+
 Json operationJson(const NcOperation& o) {
     Json j{{"id", o.id},
            {"name", o.name},
            {"comment", o.comment},
            {"strategy", o.strategy},
            {"tool", o.tool},
-           {"coolant", std::string(tooling::toString(o.coolant))},
+           {"coolant", tooling::toString(o.coolant)},
+           {"coolants", coolantNames(o.coolant)},
            {"work_offset", o.workOffset},
            {"orientation", std::string(toString(o.orientation))},
            {"spindle", o.subSpindle ? "sub" : "main"},
@@ -125,8 +164,6 @@ Json operationJson(const NcOperation& o) {
     return j;
 }
 
-Error parseError(const std::string& what);
-
 NcOperation operationFromJson(const Json& j) {
     NcOperation o;
     o.id = j.value("id", std::string());
@@ -134,11 +171,7 @@ NcOperation operationFromJson(const Json& j) {
     o.comment = j.value("comment", std::string());
     o.strategy = j.value("strategy", std::string());
     o.tool = j.value("tool", 0);
-    const auto coolant = tooling::parseCoolant(j.value("coolant", std::string("off")));
-    if (!coolant) {
-        throw parseError("unknown coolant");
-    }
-    o.coolant = *coolant;
+    o.coolant = coolantOf(j);
     o.workOffset = j.value("work_offset", 1);
     o.subSpindle = j.value("spindle", std::string("main")) == "sub";
     const std::string orientation = j.value("orientation", std::string("3axis"));
@@ -347,6 +380,11 @@ void instructionFields(const NcInstr& i, FieldSink& sink) {
         break;
     case NcOp::Coolant:
         sink.text("coolant", tooling::toString(i.coolant));
+        sink.beginArray("coolants");
+        for (const tooling::Coolant c : i.coolant.members()) {
+            sink.text(nullptr, tooling::toString(c));
+        }
+        sink.endArray();
         break;
     case NcOp::ToolLength:
         sink.integer("tool", i.tool);
@@ -509,6 +547,10 @@ public:
     void integer(const char* key, int value) override { (*stack_.back())[key] = value; }
     void boolean(const char* key, bool value) override { (*stack_.back())[key] = value; }
     void text(const char* key, std::string_view value) override {
+        if (!key) { // the next element of an array
+            stack_.back()->push_back(std::string(value));
+            return;
+        }
         (*stack_.back())[key] = std::string(value);
     }
     void null(const char* key) override { (*stack_.back())[key] = nullptr; }
@@ -656,14 +698,9 @@ NcProgram ncProgramFromJson(const Json& doc) {
                 i.rPlane = j.at("r_plane").get<double>();
                 i.radial = j.at("radial").get<bool>();
                 break;
-            case NcOp::Coolant: {
-                const auto c = tooling::parseCoolant(j.at("coolant").get<std::string>());
-                if (!c) {
-                    throw parseError("unknown coolant");
-                }
-                i.coolant = *c;
+            case NcOp::Coolant:
+                i.coolant = coolantOf(j);
                 break;
-            }
             case NcOp::ToolLength:
                 i.tool = j.at("tool").get<int>();
                 i.tcp = j.value("tcp", false);

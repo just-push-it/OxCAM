@@ -99,7 +99,7 @@ struct NcInstr {
     int tool = 0;
     std::string toolName;
     double spindle = 0.0; ///< [rev/s]
-    tooling::Coolant coolant = tooling::Coolant::Off;
+    tooling::CoolantSet coolant;
     int workOffset = 1;
     toolpath::DrillCycle cycle;
     toolpath::Compensation side = toolpath::Compensation::None;
@@ -165,7 +165,7 @@ struct NcOperation {
     std::string comment;
     std::string strategy; ///< Operation type id ("pocket2d", ...).
     int tool = 0;
-    tooling::Coolant coolant = tooling::Coolant::Off;
+    tooling::CoolantSet coolant;
     int workOffset = 1;
     NcOrientation orientation = NcOrientation::ThreeAxis;
     machine::IndexAngles index; ///< Indexed: the rotary positions [rad].
@@ -219,9 +219,10 @@ std::optional<NcOp> parseNcOp(std::string_view text) noexcept;
 /// setup, time, tools, operations and machine. Version 5 added spindle_orient and the back_bore
 /// cycle (shift_x, shift_y, orient); version 6 the `probe` instruction (DL-0090); version 7
 /// chuck, bar_feeder, sub_axis, spindle_sync and the spindle a speed is for (DL-0091, ADR-0007);
-/// version 8 a cycle's peck_reduction, min_peck and cumulative_depth (DL-0115).
+/// version 8 a cycle's peck_reduction, min_peck and cumulative_depth (DL-0115); version 9 the
+/// coolants of DL-0116 and `coolants`, an operation's and a coolant instruction's set of them.
 /// Version 1 documents are still read.
-inline constexpr int kNcProgramJsonVersion = 8;
+inline constexpr int kNcProgramJsonVersion = 9;
 Json toJson(const NcProgram& program);
 /// Throws Error(Parse) for malformed documents.
 NcProgram ncProgramFromJson(const Json& doc);

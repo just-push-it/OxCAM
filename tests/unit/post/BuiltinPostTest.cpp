@@ -14,11 +14,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <sstream>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::post;
@@ -421,4 +423,87 @@ TEST_CASE("a post declares its work offsets and their codes", "[post][builtin]")
     CHECK_THROWS_WITH(millWith("", R"(workOffsets: [{ from: 1, to: 6, code: "G{}", start: 54 },
                                                     { from: 6, to: 9, code: "G{}", start: 110 }],)"),
                       ContainsSubstring("overlap"));
+}
+
+namespace {
+
+/// The coolant codes of a program, in order.
+std::vector<std::string> coolantCodes(const std::string& text) {
+    static const std::vector<std::string> codes{"M07", "M08", "M09", "M73", "M74",
+                                                "M83", "M84", "M88", "M89"};
+    std::vector<std::string> out;
+    std::istringstream lines(text);
+    std::string word;
+    while (lines >> word) {
+        if (std::find(codes.begin(), codes.end(), word) != codes.end()) {
+            out.push_back(word);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("coolant sets: each on in its order, off when left out, refused without a code",
+          "[post][builtin][coolant]") {
+    using tooling::Coolant;
+    CancelToken cancel;
+    // One tool: the coolant changes between operations without a tool change between.
+    std::vector<PostJob> jobs = goldenJobs(false);
+    for (PostJob& j : jobs) {
+        j.path.toolNumber = 1;
+    }
+    jobs[0].path.coolant = {Coolant::ThroughTool, Coolant::Flood};
+    jobs[1].path.coolant = Coolant::Flood;
+    jobs[2].path.coolant = {Coolant::Flood, Coolant::Air};
+    jobs[3].path.coolant = Coolant::Off;
+    {
+        const PostScript& fanuc = builtinPost("fanuc-generic-mill");
+        const NcProgram program = lower(jobs, "Coolant", 1000, lowerOptionsFor(fanuc.manifest()));
+        const std::string text = fanuc.run(program, fanuc.optionValues({}), cancel).text;
+        INFO(text);
+        // Flood then through the spindle; through the spindle left out: all off and flood on
+        // again; air blast added (M07 on this control); off.
+        CHECK(coolantCodes(text) ==
+              std::vector<std::string>{"M08", "M88", "M09", "M08", "M07", "M09"});
+    }
+    {
+        const PostScript& haas = builtinPost("haas-classic-mill");
+        const NcProgram program = lower(jobs, "Coolant", 1000, lowerOptionsFor(haas.manifest()));
+        const std::string text = haas.run(program, haas.optionValues({}), cancel).text;
+        INFO(text);
+        // Each off with its own code.
+        CHECK(coolantCodes(text) ==
+              std::vector<std::string>{"M08", "M88", "M89", "M83", "M09", "M84"});
+    }
+    {
+        // Air through the spindle: the Haas tool air blast; the Fanuc base has no code for it.
+        std::vector<PostJob> air = goldenJobs(false);
+        air[0].path.coolant = Coolant::AirThroughSpindle;
+        const PostScript& haas = builtinPost("haas-classic-mill");
+        const std::string text = haas.run(lower(air, "Air", 1000, lowerOptionsFor(haas.manifest())),
+                                          haas.optionValues({}), cancel)
+                                     .text;
+        const std::vector<std::string> codes = coolantCodes(text);
+        REQUIRE(codes.size() >= 2);
+        CHECK(codes[0] == "M73");
+        CHECK(codes[1] == "M74");
+        const PostScript& fanuc = builtinPost("fanuc-generic-mill");
+        CHECK_THROWS_WITH(fanuc.run(lower(air, "Air", 1000, lowerOptionsFor(fanuc.manifest())),
+                                    fanuc.optionValues({}), cancel),
+                          ContainsSubstring("air_through_spindle coolant, which the post has no "
+                                            "code for"));
+    }
+    for (const Coolant c : {Coolant::Mql, Coolant::Vacuum}) {
+        std::vector<PostJob> none = goldenJobs(false);
+        none[1].path.coolant = {Coolant::Flood, c};
+        const std::string name(tooling::toString(c));
+        for (const char* id : {"fanuc-generic-mill", "haas-classic-mill"}) {
+            CAPTURE(id, name);
+            const PostScript& post = builtinPost(id);
+            CHECK_THROWS_WITH(post.run(lower(none, "None", 1000, lowerOptionsFor(post.manifest())),
+                                       post.optionValues({}), cancel),
+                              ContainsSubstring(name + " coolant"));
+        }
+    }
 }

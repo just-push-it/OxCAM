@@ -228,6 +228,7 @@ tooling::CuttingPreset PresetOverrides::appliedTo(const tooling::CuttingPreset& 
     p.partOffEndFeed = partOffEndFeed.value_or(p.partOffEndFeed);
     p.leadFeedPerRev = leadFeedPerRev.value_or(p.leadFeedPerRev);
     p.pullFeed = pullFeed.value_or(p.pullFeed);
+    p.coolant = coolant.value_or(p.coolant);
     return p;
 }
 namespace {

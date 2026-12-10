@@ -125,7 +125,7 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
     std::optional<Vec3>
         lastEnd; // where the last toolpath left the tool, in its program coordinates
     double currentSpindle = 0.0;
-    tooling::Coolant currentCoolant = tooling::Coolant::Off;
+    tooling::CoolantSet currentCoolant;
     bool cycleActive = false;
     std::optional<machine::IndexAngles> currentIndex; // rotary positions, when known
     bool positioned = false;
@@ -137,7 +137,7 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
             cycleActive = false;
         }
     };
-    auto setCoolant = [&](tooling::Coolant c) {
+    auto setCoolant = [&](tooling::CoolantSet c) {
         if (c != currentCoolant) {
             NcInstr i = instr(NcOp::Coolant);
             i.coolant = c;

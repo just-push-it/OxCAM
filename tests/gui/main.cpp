@@ -199,6 +199,10 @@
 //                                   a height pick hides the stock while it waits; Esc, a pick or
 //                                   another operation shows it again; an error alone does not
 //                                   hide it (#150)
+//   --pick-hides-toolpaths-test     with --smoke-test of the sample project: View > Toolpaths
+//                                   "Selected Operation Only"; a geometry Select and a height
+//                                   Pick hide every toolpath while they wait; Done, Esc and a
+//                                   picked face show them again in the same mode (#196)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -679,6 +683,20 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         }
         return nullptr;
     };
+    // The same once it is there, up to 5 s. A change rebuilds the page on a later turn of the
+    // event loop, and a new page's rows are shown on the turn after that (QLayout shows a widget
+    // added to a visible page with a queued call): on a loaded machine (CI) one rebuild can take
+    // longer than a fixed wait, which then ends with the page there and its rows not yet shown.
+    const auto waitShown = [&]<typename T>(const QString& name, T* none) -> T* {
+        QElapsedTimer clock;
+        clock.start();
+        T* w = nullptr;
+        while (!(w = shown(name, none)) && clock.elapsed() < 5000) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+        return w;
+    };
     ocam::gui::OcctView* view = probe.view();
     view->snapView(V3d_Zpos, false);
     wait(200);
@@ -701,7 +719,7 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     }
     wait(500);
     QToolButton* open =
-        shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
+        waitShown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
     if (!open ||
         !shown(QStringLiteral("geometryPickContour"), static_cast<QToolButton*>(nullptr))) {
         return {QStringLiteral("no Contour mode bar with Closed and Open while picking")};
@@ -727,7 +745,7 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     }
     click(next);
     QPushButton* finish =
-        shown(QStringLiteral("geometryFinishContour"), static_cast<QPushButton*>(nullptr));
+        waitShown(QStringLiteral("geometryFinishContour"), static_cast<QPushButton*>(nullptr));
     if (!finish || !finish->isEnabled()) {
         return problems << QStringLiteral("no Finish to press");
     }
@@ -745,7 +763,7 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     // The row is the name and a settings button; the settings open in a dialog.
     const auto settingsButton = [&]() -> QToolButton* {
         auto* rows =
-            shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+            waitShown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
         if (!rows || rows->count() != 1) {
             return nullptr;
         }
@@ -761,7 +779,8 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         }
         return nullptr;
     };
-    auto* rows = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+    auto* rows =
+        waitShown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
     if (!rows || rows->count() != 1) {
         problems << QStringLiteral("the list does not show one row");
     } else if (QWidget* row = rows->itemWidget(rows->item(0))) {
@@ -840,7 +859,8 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         wait(300);
     }
     // A double-click on the row opens the settings too; Extend start lengthens the drawing.
-    if (rows = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+    if (rows =
+            waitShown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
         rows && rows->count() == 1) {
         emit rows->itemDoubleClicked(rows->item(0));
         wait(300);
@@ -895,17 +915,9 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
             .arg(tab ? tab->objectName() : QStringLiteral("none"))
             .arg(geometry().size());
     };
-    // A button of the bar once the page shown has it: a page is rebuilt on the next turns of
-    // the event loop after a change, later than a fixed wait on a loaded machine (CI).
-    const auto barButton = [&](const QString& name) -> QToolButton* {
-        QElapsedTimer clock;
-        clock.start();
-        QToolButton* b = nullptr;
-        while (!(b = shown(name, static_cast<QToolButton*>(nullptr))) && clock.elapsed() < 5000) {
-            QApplication::processEvents(QEventLoop::AllEvents, 10);
-            QThread::msleep(5);
-        }
-        return b;
+    // A button of the bar once the page shown has it.
+    const auto barButton = [&](const QString& name) {
+        return waitShown(name, static_cast<QToolButton*>(nullptr));
     };
     // One edge, finished by a double-click: an open contour of its own.
     if (!(open = barButton(QStringLiteral("geometryPickOpen")))) {
@@ -4099,6 +4111,14 @@ template <typename T> T* namedChild(QWidget& root, const QString& name) {
 
 /// The project's lock file while a window has it open (ADR-0010 section 3; --lock-test). The
 /// exit code of the test: 0 when all hold, 15 otherwise.
+/// Where the dome project's spherical face shows in a view seen from the top and fitted to what
+/// it draws: a tenth of the view's height below the centre, clear of the dome's pole. The pole,
+/// a zero-length edge, is the centre itself when nothing but the part and stock is drawn, as
+/// while a pick waits (toolpaths held off, #196).
+QPoint domeFacePoint(const ocam::gui::OcctView& view) {
+    return view.rect().center() + QPoint(0, view.height() / 10);
+}
+
 /// A height measured from a picked face (#89), on the dome project's 3D roughing (operation 0,
 /// which selects no geometry): its Bottom list offers "Picked face / edge…" last. Chosen with
 /// nothing selected, it waits for a pick; Esc puts the list back and changes nothing. Chosen
@@ -4182,7 +4202,7 @@ int heightPickTest(ocam::gui::MainWindow& window) {
     // Chosen again, then a face picked from the top.
     choose();
     view->snapView(V3d_Zpos, false);
-    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    const QString picked = OcctViewProbe(*view).pickAt(domeFacePoint(*view));
     emit view->selectionChanged(picked); // as a click in the view does
     std::printf("picked: %s\n", picked.toUtf8().constData());
     waitFor(1000);
@@ -4314,7 +4334,7 @@ int pickHidesStockTest(ocam::gui::MainWindow& window) {
            "Picked face / edge…: a pick waits");
     expect(!stockShown() && heldOff(), "Picked face / edge…: hidden while the pick waits");
     view->snapView(V3d_Zpos, false);
-    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    const QString picked = OcctViewProbe(*view).pickAt(domeFacePoint(*view));
     emit view->selectionChanged(picked); // as a click in the view does
     std::printf("picked: %s\n", picked.toUtf8().constData());
     expect(waitShown(240000), "picked: the stock is shown again");
@@ -4341,6 +4361,116 @@ int pickHidesStockTest(ocam::gui::MainWindow& window) {
     emit panel->pickPrompt(QStringLiteral("Something went wrong"));
     waitFor(500);
     expect(stockShown() && !heldOff(), "an error with no pick waiting: the stock stays shown");
+    return failed == 0 ? 0 : 6;
+}
+
+/// The toolpaths while a pick waits (#196), on the sample project's Pocket (operation 1) with
+/// View > Toolpaths on "Selected Operation Only": its toolpath is drawn; the Geometry tab's Select
+/// and the Bottom height's Pick hide every toolpath for as long as the pick waits; Done, Esc and
+/// a face picked in the view draw it again, and the mode is still the one chosen. The exit code
+/// of the test.
+int pickHidesToolpathsTest(ocam::gui::MainWindow& window) {
+    MainWindowProbe probe(window);
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto drawn = [&] {
+        return OcctViewProbe(*view).toolpathsDrawn();
+    };
+    // Until the selected operation's toolpath is drawn (it may be generated first), or `ms` pass.
+    const auto waitDrawn = [&](int ms) {
+        QElapsedTimer t;
+        t.start();
+        while (drawn() != 1 && t.elapsed() < ms) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return drawn() == 1;
+    };
+    const ocam::gui::Command* selectedMode =
+        window.commands().find(QStringLiteral("view.toolpaths.selected"));
+    QAction* escape = nullptr;
+    for (QAction* a : window.actions()) {
+        if (a->shortcut() == QKeySequence(Qt::Key_Escape)) {
+            escape = a;
+        }
+    }
+    if (!panel || !selectedMode || !escape ||
+        probe.document()->project().setups.front().operations.size() < 2) {
+        std::fprintf(stderr, "needs the sample project, view.toolpaths.selected and Esc\n");
+        return 2;
+    }
+    selectedMode->action->trigger();
+    probe.selectOperation(1);
+    if (!waitDrawn(240000)) {
+        std::fprintf(stderr, "the toolpath of operation 1 is not drawn (%d drawn)\n", drawn());
+        return 2;
+    }
+    const auto sameMode = [&] {
+        return selectedMode->action->isChecked() && drawn() == 1;
+    };
+    view->selectShapes({}); // nothing selected: a pick waits
+    waitFor(200);
+
+    // The Geometry tab's Select (Done while picking): hidden while it waits; Done, Esc show it.
+    const auto selectButton = [&]() -> QPushButton* {
+        showOperationTab(window, QStringLiteral("geometry"));
+        auto* row = panel->findChild<QWidget*>(QStringLiteral("geometryButtons"));
+        QList<QPushButton*> buttons =
+            row ? row->findChildren<QPushButton*>() : QList<QPushButton*>{};
+        std::sort(buttons.begin(), buttons.end(),
+                  [](const QPushButton* a, const QPushButton* b) { return a->x() < b->x(); });
+        return buttons.isEmpty() ? nullptr : buttons.front();
+    };
+    QPushButton* select = selectButton();
+    expect(select != nullptr, "the Geometry tab has Select");
+    if (select) {
+        select->click();
+        waitFor(300);
+        expect(panel->picking() && drawn() == 0, "Select: no toolpath drawn while it waits");
+        if ((select = selectButton())) {
+            select->click(); // Done
+        }
+        waitFor(300);
+        expect(!panel->picking() && sameMode(), "Done: the toolpath is drawn again");
+    }
+    if ((select = selectButton())) {
+        select->click();
+        waitFor(300);
+        expect(panel->picking() && drawn() == 0, "Select again: no toolpath drawn");
+        escape->trigger();
+        waitFor(300);
+        expect(!panel->picking() && sameMode(), "Esc: the toolpath is drawn again");
+    }
+
+    // The Bottom height's Pick: hidden while it waits; Esc, then a picked face, show it again.
+    showOperationTab(window, QStringLiteral("heights"));
+    QToolButton* pick = PropertyPanelProbe(*panel).heightPick(QStringLiteral("bottom"));
+    expect(pick != nullptr, "the Bottom row has a Pick button");
+    if (pick) {
+        pick->click();
+        waitFor(500);
+        expect(panel->picking() && drawn() == 0, "height Pick: no toolpath drawn while it waits");
+        escape->trigger();
+        waitFor(300);
+        expect(!panel->picking() && sameMode(), "Esc: the toolpath is drawn again");
+    }
+    if ((pick = PropertyPanelProbe(*panel).heightPick(QStringLiteral("bottom")))) {
+        pick->click();
+        waitFor(500);
+        expect(panel->picking() && drawn() == 0, "height Pick again: no toolpath drawn");
+        view->snapView(V3d_Zpos, false);
+        const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+        emit view->selectionChanged(picked); // as a click in the view does
+        std::printf("picked: %s\n", picked.toUtf8().constData());
+        // The height changed: the toolpath is generated again before it is drawn.
+        expect(!panel->picking() && waitDrawn(240000) && sameMode(),
+               "picked: the toolpath is drawn again");
+    }
     return failed == 0 ? 0 : 6;
 }
 
@@ -5876,6 +6006,12 @@ int main(int argc, char** argv) {
                        "height pick hides it while it waits; Esc, a pick or another operation "
                        "shows it again; an error alone does not hide it (#150)."));
     parser.addOption(pickHidesStockTestOption);
+    const QCommandLineOption pickHidesToolpathsTestOption(
+        QStringLiteral("pick-hides-toolpaths-test"),
+        QStringLiteral("With --smoke-test of the sample project: with View > Toolpaths on the "
+                       "selected operation, a geometry Select and a height Pick hide every "
+                       "toolpath while they wait; Done, Esc and a pick show them again (#196)."));
+    parser.addOption(pickHidesToolpathsTestOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -8260,6 +8396,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(pickHidesStockTestOption)) {
                     QApplication::exit(pickHidesStockTest(window));
+                    return;
+                }
+                if (parser.isSet(pickHidesToolpathsTestOption)) {
+                    QApplication::exit(pickHidesToolpathsTest(window));
                     return;
                 }
                 if (parser.isSet(showStockTestOption)) {

@@ -31,7 +31,7 @@ struct Feeds {
     double partOffEnd = 0.0; ///< The end of a part-off.
     double pull = 0.0;       ///< A bar pull, the chuck open (DL-0091).
     double spindle = 0.0;
-    tooling::Coolant coolant = tooling::Coolant::Flood;
+    tooling::CoolantSet coolant = tooling::Coolant::Flood;
 };
 
 /// The feeds of a cutting preset for the given tool, exactly as the preset gives them: the

@@ -1153,6 +1153,13 @@ add_test(NAME gui.pick_hides_stock
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/pick-stock-settings --quiet-windows
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --pick-hides-stock-test)
 set_tests_properties(gui.pick_hides_stock PROPERTIES LABELS gui TIMEOUT 600)
+# The toolpaths while a pick waits (#196): a geometry Select and a height Pick hide them all; Done,
+# Esc and a picked face draw them again in the View > Toolpaths mode chosen.
+add_test(NAME gui.pick_hides_toolpaths
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/pick-toolpaths-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --pick-hides-toolpaths-test)
+set_tests_properties(gui.pick_hides_toolpaths PROPERTIES LABELS gui TIMEOUT 600)
 # View > Show Stock (#163): off hides the box stock and a stock model above the part, so a height
 # pick lands on the part; on shows the stock again; the setting is remembered.
 add_test(NAME gui.show_stock

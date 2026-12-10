@@ -42,4 +42,8 @@ const tooling::Tool& findToolArg(const Project& p, const Json& value, std::strin
 const tooling::CuttingPreset& findPresetArg(const tooling::Tool& tool, const Json& value,
                                             std::string_view command, std::string_view path);
 
+/// A machine's coolants as the commands show them (DL-0116): its basic coolants, its groups and
+/// its options, each with the value an operation's preset_overrides take and its name.
+Json machineCoolantJson(const machine::Machine& machine);
+
 } // namespace ocam::document::commands::detail
