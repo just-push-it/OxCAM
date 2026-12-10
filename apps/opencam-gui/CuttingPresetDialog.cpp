@@ -8,10 +8,12 @@
 
 #include <ocam/tooling/Formulas.hpp>
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -149,9 +151,12 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
     }
     material_->setToolTip(tr("The workpiece material: an ISO 513 group, or your own text"));
     generalForm->addRow(tr("Material"), material_);
-    coolant_ = new QComboBox;
-    const std::pair<tooling::Coolant, QString> coolants[] = {
-        {tooling::Coolant::Off, tr("Off")},
+    // The coolant (DL-0116): any set of the basic coolants, none for off.
+    auto* coolants = new QWidget;
+    auto* coolantGrid = new QGridLayout(coolants);
+    coolantGrid->setContentsMargins(0, 0, 0, 0);
+    int cell = 0;
+    const std::pair<tooling::Coolant, QString> coolantLabels[] = {
         {tooling::Coolant::Flood, tr("Flood")},
         {tooling::Coolant::Mist, tr("Mist")},
         {tooling::Coolant::Air, tr("Air blast")},
@@ -160,10 +165,21 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
         {tooling::Coolant::Mql, tr("MQL")},
         {tooling::Coolant::Vacuum, tr("Vacuum")},
     };
-    for (const auto& [c, label] : coolants) {
-        coolant_->addItem(label, QString::fromUtf8(tooling::toString(c)));
+    for (const auto& [c, label] : coolantLabels) {
+        auto* box = new QCheckBox(label);
+        box->setObjectName(
+            QStringLiteral("presetCoolant_%1").arg(QLatin1String(tooling::toString(c))));
+        coolantGrid->addWidget(box, cell / 2, cell % 2);
+        coolants_.emplace_back(c, box);
+        ++cell;
     }
-    generalForm->addRow(tr("Coolant"), coolant_);
+    coolantShown_ = new QLabel(tr("None checked: coolant off"));
+    coolantShown_->setObjectName(QStringLiteral("presetCoolantShown"));
+    coolantGrid->addWidget(coolantShown_, (cell + 1) / 2, 0, 1, 2);
+    coolants->setToolTip(tr("The coolants this preset turns on together; none for off. An "
+                            "operation can use it only if its machine has the coolant, or the "
+                            "set as one of its coolant groups."));
+    generalForm->addRow(tr("Coolant"), coolants);
     formLayout->addWidget(general);
 
     auto* speeds = new QGroupBox(tr("Speed and feed"));
@@ -340,12 +356,18 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
                                   : material_->currentText().trimmed();
         edit(nullptr, [&](auto& p) { p.materialGroup = ss(value); });
     });
-    connect(coolant_, &QComboBox::currentIndexChanged, this, [this, edit] {
-        edit(nullptr, [&](auto& p) {
-            p.coolant = tooling::parseCoolantSet(coolant_->currentData().toString().toStdString())
-                            .value_or(p.coolant);
+    for (const auto& [basic, box] : coolants_) {
+        connect(box, &QCheckBox::toggled, this, [this, edit, coolant = basic](bool on) {
+            edit(nullptr, [&](auto& p) {
+                if (on) {
+                    p.coolant.insert(coolant);
+                } else {
+                    p.coolant.erase(coolant);
+                }
+            });
+            coolantShown_->setVisible(current() && current()->coolant.off());
         });
-    });
+    }
     const double d = tool_.mill.diameter;
     const int z = std::max(tool_.mill.flutes, 0);
     connect(surfaceSpeed_, &QDoubleSpinBox::valueChanged, this, [edit, unit](double v) {
@@ -485,11 +507,10 @@ void CuttingPresetDialog::load() {
         material_->setCurrentIndex(0);
         material_->setEditText(qs(shown.materialGroup));
     }
-    const QString coolant = QString::fromStdString(tooling::toString(shown.coolant));
-    if (coolant_->findData(coolant) < 0) { // a set of coolants
-        coolant_->addItem(QString::fromStdString(tooling::displayName(shown.coolant)), coolant);
+    for (const auto& [c, box] : coolants_) {
+        box->setChecked(shown.coolant.contains(c));
     }
-    coolant_->setCurrentIndex(coolant_->findData(coolant));
+    coolantShown_->setVisible(shown.coolant.off());
     loading_ = false;
     refreshResults(true);
     showFormulas();

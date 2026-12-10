@@ -272,6 +272,11 @@
 //   --tapping-feed-test             with --select-operation (an M10 x 1.5 tap): the Feed row of
 //                                   the Cutting tab is the posted G84's F with its pitch and
 //                                   speed, also at a new spindle speed (exit 18 when not, #87)
+//   --coolant-test                  with --select-operation: the Cutting tab's Coolant list is
+//                                   the machine's options with its groups' names; a choice is
+//                                   the operation's own (Reset to preset clears it), and a
+//                                   coolant the machine lacks is shown with the refusal (exit 19
+//                                   when not, DL-0116)
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
 //   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
@@ -344,6 +349,7 @@
 #include <ocam/cad/Features.hpp>
 #include <ocam/cad/Section.hpp>
 #include <ocam/cad/SubShape.hpp>
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/LatheFitting.hpp>
 #include <ocam/document/LatheMachine.hpp>
@@ -1477,6 +1483,120 @@ void settleToolpaths(ocam::gui::MainWindow& window) {
             QThread::msleep(10);
         }
     } while (MainWindowProbe(window).toolpathsBusy());
+}
+
+/// The operation selected (--select-operation), its setup's machine given flood, through spindle
+/// and a group "Flood + TSC" of the two (DL-0116): the Cutting tab's Coolant list is off, the two
+/// and the group by its name; choosing the group makes it the operation's own coolant and shows
+/// Reset to preset, which takes it back to the preset's. A machine without the preset's coolant
+/// shows it as not on the machine with the reason generation refuses it. 0 when so, 19 when not.
+int coolantTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    const auto* tree = window.findChild<ocam::gui::ProjectTree*>();
+    if (!panel || !tree) {
+        std::fprintf(stderr, "no property panel\n");
+        return 19;
+    }
+    auto* changing = const_cast<doc::Document*>(MainWindowProbe(window).document());
+    const ocam::Uuid opId = tree->selection().id;
+    const doc::Setup* setup = nullptr;
+    if (!changing->project().findOperation(opId, &setup)) {
+        std::fprintf(stderr, "no operation selected\n");
+        return 19;
+    }
+    const std::string setupId = setup->id.toString();
+    int failures = 0;
+    auto fail = [&](const QString& what) {
+        std::fprintf(stderr, "%s\n", qPrintable(what));
+        ++failures;
+    };
+    auto settle = [&] {
+        settleToolpaths(window);
+        QApplication::processEvents();
+    };
+    auto listed = [&] {
+        QStringList items;
+        if (QComboBox* box = PropertyPanelProbe(*panel).coolant()) {
+            for (int i = 0; i < box->count(); ++i) {
+                items << box->itemData(i).toString() + QLatin1Char('=') + box->itemText(i);
+            }
+        }
+        return items.join(QStringLiteral(", "));
+    };
+    auto overridden = [&]() -> std::optional<ocam::tooling::CoolantSet> {
+        const doc::Operation* o = changing->project().findOperation(opId);
+        return o ? o->presetOverrides.coolant : std::nullopt;
+    };
+    QComboBox* box = PropertyPanelProbe(*panel).coolant();
+    if (!box) {
+        std::fprintf(stderr, "the Cutting tab has no Coolant list\n");
+        return 19;
+    }
+    const QString presetCoolant = box->currentData().toString();
+    std::printf("preset's coolant: %s\n", qPrintable(presetCoolant));
+    doc::commands::run(
+        *changing, "setup.machine_coolant",
+        {{"setup", setupId},
+         {"coolants", {"flood", "through_tool"}},
+         {"groups", ocam::Json::array(
+                        {{{"name", "Flood + TSC"}, {"coolants", {"flood", "through_tool"}}}})}});
+    settle();
+    const QString want = QStringLiteral("off=Off, flood=Flood, through_tool=Through spindle, "
+                                        "flood+through_tool=Flood + TSC");
+    std::printf("listed: %s\n", qPrintable(listed()));
+    if (listed() != want) {
+        fail(QStringLiteral("the list is not the machine's options: want ") + want);
+    }
+    box = PropertyPanelProbe(*panel).coolant();
+    if (box) {
+        box->setCurrentIndex(box->findData(QStringLiteral("flood+through_tool")));
+    }
+    settle();
+    const ocam::tooling::CoolantSet group{ocam::tooling::Coolant::Flood,
+                                          ocam::tooling::Coolant::ThroughTool};
+    box = PropertyPanelProbe(*panel).coolant();
+    if (overridden() != std::optional(group)) {
+        fail(QStringLiteral("choosing the group did not make it the operation's coolant"));
+    }
+    if (!box || box->currentText() != QStringLiteral("Flood + TSC")) {
+        fail(QStringLiteral("the list does not show the group's name"));
+    }
+    if (!PropertyPanelProbe(*panel).presetResetShown()) {
+        fail(QStringLiteral("no Reset to preset for the operation's own coolant"));
+    }
+    PropertyPanelProbe(*panel).resetToPreset();
+    settle();
+    box = PropertyPanelProbe(*panel).coolant();
+    if (overridden()) {
+        fail(QStringLiteral("Reset to preset left the operation's coolant"));
+    }
+    if (!box || box->currentData().toString() != presetCoolant) {
+        fail(QStringLiteral("after Reset to preset the list does not show the preset's coolant"));
+    }
+    // A machine without the preset's coolant: shown, with the reason generation refuses it.
+    const std::optional<ocam::tooling::CoolantSet> preset =
+        ocam::tooling::parseCoolantSet(presetCoolant.toStdString());
+    if (preset && !preset->off() && !preset->contains(ocam::tooling::Coolant::Vacuum)) {
+        doc::commands::run(
+            *changing, "setup.machine_coolant",
+            {{"setup", setupId}, {"coolants", {"vacuum"}}, {"groups", ocam::Json::array()}});
+        settle();
+        box = PropertyPanelProbe(*panel).coolant();
+        const QString problem = PropertyPanelProbe(*panel).coolantProblem();
+        std::printf("not on the machine: \"%s\"; %s\n",
+                    box ? qPrintable(box->currentText()) : "no list", qPrintable(problem));
+        if (!box || !box->currentText().endsWith(QStringLiteral("(not on this machine)"))) {
+            fail(QStringLiteral("the list does not say the coolant is not on the machine"));
+        }
+        if (!problem.contains(QStringLiteral("does not have"))) {
+            fail(QStringLiteral("no reason under the list"));
+        }
+    } else {
+        fail(QStringLiteral("the preset's coolant is off or has vacuum: pick another operation"));
+    }
+    std::fflush(stdout);
+    return failures == 0 ? 0 : 19;
 }
 
 /// The tapping operation selected (--select-operation): its Cutting tab's Feed row shows the
@@ -5719,6 +5839,13 @@ int main(int argc, char** argv) {
                        "shows the posted G84's F, with the pitch and the spindle speed, also at a "
                        "new spindle speed; 18 otherwise."));
     parser.addOption(tappingFeed);
+    const QCommandLineOption coolantCheck(
+        QStringLiteral("coolant-test"),
+        QStringLiteral("With --select-operation, exit 0 when the Cutting tab's Coolant list is the "
+                       "machine's options with its groups' names, a choice is the operation's own "
+                       "until Reset to preset, and a coolant the machine lacks is shown with the "
+                       "refusal; 19 otherwise."));
+    parser.addOption(coolantCheck);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
         QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list (or "
@@ -8219,6 +8346,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(tappingFeed)) {
                     QApplication::exit(tappingFeedTest(window));
+                    return;
+                }
+                if (parser.isSet(coolantCheck)) {
+                    QApplication::exit(coolantTest(window));
                     return;
                 }
                 if (parser.isSet(toolpathIssues)) {
