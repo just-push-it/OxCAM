@@ -1412,6 +1412,17 @@ void MainWindow::updateToolpaths() {
         }
     }
     std::erase_if(toolpaths_, [&](const auto& item) { return !live.contains(item.first); });
+    // In setup order (#200): an operation that works on the stock before it is generated after
+    // the operations before it, each on the stock the ones before it leave.
+    std::map<Uuid, std::size_t> order;
+    for (const auto& setup : project.setups) {
+        for (const auto& op : setup.operations) {
+            order.emplace(op.id, order.size());
+        }
+    }
+    std::stable_sort(jobs_.begin(), jobs_.end(), [&](const ToolpathJob& a, const ToolpathJob& b) {
+        return order[a.operationId] < order[b.operationId];
+    });
     if (jobRunning_ && jobCancel_) {
         auto it = toolpaths_.find(runningJob_.operationId);
         if (it == toolpaths_.end() || it->second.key != runningJob_.key) {
@@ -1436,9 +1447,17 @@ void MainWindow::startNextToolpathJob() {
     if (jobRunning_ || jobs_.empty()) {
         return;
     }
-    runningJob_ = jobs_.front();
-    jobs_.pop_front();
+    // The first job that does not wait for the stock (they are in setup order, so one waits only
+    // for jobs ahead of it).
+    auto next = std::find_if(jobs_.begin(), jobs_.end(),
+                             [&](const ToolpathJob& j) { return waitsFor(j.operationId).empty(); });
+    if (next == jobs_.end()) {
+        next = jobs_.begin();
+    }
+    runningJob_ = *next;
+    jobs_.erase(next);
     jobRunning_ = true;
+    tree_->refreshStates(); // the next one generates, those after it still wait
     auto cancel = std::make_shared<CancelToken>();
     jobCancel_ = cancel;
 
@@ -1529,7 +1548,11 @@ ProjectTree::OperationState MainWindow::toolpathState(const Uuid& operationId) c
         return State::None; // disabled or not generated
     }
     if (it->second.pending) {
-        return State::Generating;
+        // The job running now; one queued to replace it (its inputs changed) may wait.
+        const bool running = jobRunning_ && runningJob_.operationId == operationId &&
+                             runningJob_.key == it->second.key;
+        return !running && !waitsFor(operationId).empty() ? State::WaitingForStock
+                                                          : State::Generating;
     }
     if (!it->second.error.isEmpty()) {
         return State::Error;
@@ -1545,6 +1568,25 @@ ProjectTree::OperationState MainWindow::toolpathState(const Uuid& operationId) c
     return it->second.path->warnings.empty() && it->second.path->fixtureHits.empty()
                ? State::Ready
                : State::Warning;
+}
+
+std::vector<const document::Operation*> MainWindow::waitsFor(const Uuid& operationId) const {
+    std::vector<const document::Operation*> out;
+    const document::Setup* owner = nullptr;
+    const document::Operation* op = doc_->project().findOperation(operationId, &owner);
+    if (!op || !owner || !document::dependsOnStockBefore(*doc_, *owner, *op)) {
+        return out;
+    }
+    for (const document::Operation& other : owner->operations) {
+        if (other.id == operationId) {
+            break;
+        }
+        const auto it = toolpaths_.find(other.id);
+        if (other.enabled && it != toolpaths_.end() && it->second.pending) {
+            out.push_back(&other);
+        }
+    }
+    return out;
 }
 
 ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) const {
@@ -1576,6 +1618,20 @@ ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) co
     const auto it = toolpaths_.find(operationId);
     if (!op->enabled || it == toolpaths_.end()) {
         rows += row(tr("Toolpath"), tr("Disabled: no toolpath"));
+    } else if (it->second.pending &&
+               toolpathState(operationId) == ProjectTree::OperationState::WaitingForStock) {
+        // Named: the operations whose toolpaths the stock it works on waits for (#200).
+        QStringList names;
+        for (const document::Operation* before : waitsFor(operationId)) {
+            names << QString::fromStdString(before->name);
+        }
+        rows += row(tr("Toolpath"), tr("Waiting for the in-process stock"));
+        notes += QStringLiteral("<p>%1</p>")
+                     .arg(tr("Generated again once %1 %2 generated: it works on the stock they "
+                             "leave.")
+                              .arg(names.join(QStringLiteral(", ")),
+                                   names.size() == 1 ? tr("is") : tr("are"))
+                              .toHtmlEscaped());
     } else if (it->second.pending) {
         rows += row(tr("Toolpath"), tr("Generating…"));
     } else if (!it->second.error.isEmpty()) {

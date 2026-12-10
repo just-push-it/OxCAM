@@ -426,6 +426,15 @@ bool MainWindowProbe::toolpathsBusy() const {
     return w_.jobRunning_ || !w_.jobs_.empty();
 }
 
+std::optional<Uuid> MainWindowProbe::generatingOperation() const {
+    return w_.jobRunning_ ? std::optional<Uuid>(w_.runningJob_.operationId) : std::nullopt;
+}
+
+const void* MainWindowProbe::generatingJob() const {
+    // Each job gets its own cancel token, made before the last one's is released.
+    return w_.jobRunning_ ? static_cast<const void*>(w_.jobCancel_.get()) : nullptr;
+}
+
 std::shared_ptr<const toolpath::Toolpath> MainWindowProbe::toolpath(const Uuid& operationId) const {
     const auto it = w_.toolpaths_.find(operationId);
     return it == w_.toolpaths_.end() ? nullptr : it->second.path;

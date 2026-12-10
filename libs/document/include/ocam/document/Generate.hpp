@@ -217,6 +217,12 @@ inline constexpr int kToolpathRevision = 46;
 /// toolpaths.
 std::string toolpathInputKey(const Document& doc, const Setup& setup, const Operation& op);
 
+/// Whether the operation's toolpath depends on the in-process stock its setup's earlier
+/// operations leave (DL-0119), so it is generated after them, on their toolpaths: its strategy
+/// uses that stock (strategies::usesStockBefore: rest machining on), or the setup is on a lathe,
+/// where operations find what earlier holes and turning left (DL-0043).
+bool dependsOnStockBefore(const Document& doc, const Setup& setup, const Operation& op);
+
 /// The toolpath of `op` (in the setup's WCS) from the document's toolpath cache when it holds
 /// one for the current inputs, else generated and stored there. Throws like generateToolpath
 /// (failures are not cached).

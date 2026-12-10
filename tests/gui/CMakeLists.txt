@@ -338,6 +338,13 @@ add_test(NAME gui.operation_coolant
 set_tests_properties(gui.hole_drill_tabs gui.hole_drill_bottom_from_top gui.hole_tap_peck
     gui.hole_tap_feed gui.operation_coolant gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui
     TIMEOUT 300)
+# An edit to a setup's first operation (#200): the operations that work on the stock after it
+# wait (an hourglass) and the setup is generated in its order, each on the latest stock; an
+# edit while the first one runs starts it again and the rest keep waiting.
+add_test(NAME gui.stock_wait
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --stock-wait-test)
+set_tests_properties(gui.stock_wait PROPERTIES LABELS gui TIMEOUT 400)
 # An operation's right-click menu > Show Toolpath Data: its moves, one row each, as the
 # toolpath holds them, each with a kind of move it must list: milling arcs, a turning finish,
 # a canned cycle (one row), a live tool's axis, then one that is refused, and a long toolpath.
