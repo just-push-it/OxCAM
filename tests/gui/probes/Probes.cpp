@@ -286,6 +286,19 @@ std::size_t OcctViewProbe::markedShapes() const {
     return v_.scene_ ? v_.scene_->markedShapesShown() : 0;
 }
 
+std::size_t OcctViewProbe::highlightedShapes() const {
+    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).highlightedShapes() : 0;
+}
+
+std::vector<view::HeightPlane> OcctViewProbe::heightPlanes() const {
+    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).heightPlanes()
+                     : std::vector<view::HeightPlane>{};
+}
+
+std::size_t OcctViewProbe::heightPresentationsDisplayed() const {
+    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).heightPresentationsDisplayed() : 0;
+}
+
 std::size_t OcctViewProbe::contourRuns() const {
     return v_.scene_ ? v_.scene_->contourRunsShown() : 0;
 }
@@ -411,6 +424,15 @@ const document::Document* MainWindowProbe::document() const {
 
 bool MainWindowProbe::toolpathsBusy() const {
     return w_.jobRunning_ || !w_.jobs_.empty();
+}
+
+std::optional<Uuid> MainWindowProbe::generatingOperation() const {
+    return w_.jobRunning_ ? std::optional<Uuid>(w_.runningJob_.operationId) : std::nullopt;
+}
+
+const void* MainWindowProbe::generatingJob() const {
+    // Each job gets its own cancel token, made before the last one's is released.
+    return w_.jobRunning_ ? static_cast<const void*>(w_.jobCancel_.get()) : nullptr;
 }
 
 std::shared_ptr<const toolpath::Toolpath> MainWindowProbe::toolpath(const Uuid& operationId) const {
@@ -2041,3 +2063,21 @@ QString UnitSpinBoxProbe::selectedText() const {
 }
 
 } // namespace ocam::gui::test
+
+namespace ocam::view::test {
+
+std::size_t SceneProbe::heightPresentationsDisplayed() const {
+    return static_cast<std::size_t>(
+        std::count_if(s_.heightPrs_.begin(), s_.heightPrs_.end(),
+                      [&](const auto& prs) { return s_.context_->IsDisplayed(prs); }));
+}
+
+std::size_t SceneProbe::highlightedShapes() const {
+    std::size_t n = 0;
+    for (const auto& [id, mark] : s_.highlightPrs_) {
+        n += mark.second;
+    }
+    return n;
+}
+
+} // namespace ocam::view::test
