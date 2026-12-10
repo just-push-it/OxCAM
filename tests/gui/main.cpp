@@ -4462,7 +4462,8 @@ int heightChipTest(ocam::gui::MainWindow& window, const QString& png) {
 /// The heights of a lathe's spindle drilling (#195), on the bored project's Drill (operation 1,
 /// after a facing pass): its Feed, Hole top and Bottom are rings on the spindle's axis at the
 /// heights its generated cycles have (where generation found the hole from the stock ahead),
-/// not guessed from the part. The exit code of the test.
+/// not guessed from the part: the blind bore's bottom, not the part's back; and with the facing
+/// pass off, the stock's front ahead of the part's. The exit code of the test.
 int heightSpindleTest(ocam::gui::MainWindow& window) {
     namespace doc = ocam::document;
     MainWindowProbe probe(window);
@@ -4480,58 +4481,95 @@ int heightSpindleTest(ocam::gui::MainWindow& window) {
         return 2;
     }
     const doc::Setup& setup = setups.front();
-    const doc::Operation& drill = setup.operations[1];
+    const ocam::Uuid drillId = setup.operations[1].id;
+    const ocam::Uuid faceId = setup.operations[0].id;
     probe.selectOperation(1);
-    QElapsedTimer t;
-    t.start();
-    while ((!probe.toolpath(drill.id) || probe.toolpathsBusy()) && t.elapsed() < 120000) {
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-    }
-    const auto path = probe.toolpath(drill.id);
-    if (!path || path->cycles.empty()) {
-        std::fprintf(stderr, "the drill has no toolpath with a cycle\n");
-        return 2;
-    }
-    if (!showOperationTab(window, QStringLiteral("heights"))) {
-        std::fprintf(stderr, "no Heights tab\n");
-        return 2;
-    }
-    waitFor(500);
-    const ocam::toolpath::DrillCycle& cycle = path->cycles.front();
-    std::printf("cycle: top %.3f, R %.3f, bottom %.3f\n", cycle.topZ, cycle.retractZ,
-                cycle.bottomZ);
-    const ocam::Transform3 toWcs = doc::operationSetup(setup, drill).wcs.toParent().inverse();
-    const std::vector<ocam::view::HeightPlane> shown = OcctViewProbe(*view).heightPlanes();
-    const auto find = [&](const char* prefix) -> const ocam::view::HeightPlane* {
-        for (const auto& p : shown) {
-            if (p.label.rfind(prefix, 0) == 0) {
-                return &p;
+    // The rings against the cycle its toolpath has now: the exit code of a missing toolpath, or 0.
+    const auto check = [&](const std::string& when, ocam::toolpath::DrillCycle* seen) -> int {
+        QElapsedTimer t;
+        t.start();
+        waitFor(300);
+        while ((!probe.toolpath(drillId) || probe.toolpathsBusy()) && t.elapsed() < 120000) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
+        const auto path = probe.toolpath(drillId);
+        if (!path || path->cycles.empty()) {
+            std::fprintf(stderr, "%s: the drill has no toolpath with a cycle\n", when.c_str());
+            return 2;
+        }
+        if (!showOperationTab(window, QStringLiteral("heights"))) {
+            std::fprintf(stderr, "no Heights tab\n");
+            return 2;
+        }
+        waitFor(500);
+        const ocam::toolpath::DrillCycle& cycle = path->cycles.front();
+        *seen = cycle;
+        std::printf("%s: cycle top %.3f, R %.3f, bottom %.3f\n", when.c_str(), cycle.topZ,
+                    cycle.retractZ, cycle.bottomZ);
+        const doc::Setup& now = probe.document()->project().setups.front();
+        const ocam::Transform3 toWcs =
+            doc::operationSetup(now, now.operations[1]).wcs.toParent().inverse();
+        const std::vector<ocam::view::HeightPlane> shown = OcctViewProbe(*view).heightPlanes();
+        const auto find = [&](const char* prefix) -> const ocam::view::HeightPlane* {
+            for (const auto& p : shown) {
+                if (p.label.rfind(prefix, 0) == 0) {
+                    return &p;
+                }
             }
-        }
-        return nullptr;
-    };
-    // A ring at `z` about the spindle's axis: every point at that height, centred on X0 Y0.
-    const auto ringAt = [&](const ocam::view::HeightPlane* p, double z) {
-        if (!p || p->outlines.size() != 1 || p->outlines.front().empty()) {
-            return false;
-        }
-        ocam::Vec3 centre = ocam::Vec3::Zero();
-        for (const ocam::Vec3& v : p->outlines.front()) {
-            const ocam::Vec3 w = toWcs * v;
-            if (std::abs(w.z() - z) > 1e-6) {
+            return nullptr;
+        };
+        // A ring at `z` about the spindle's axis: every point at that height, centred on X0 Y0.
+        const auto ringAt = [&](const ocam::view::HeightPlane* p, double z) {
+            if (!p || p->outlines.size() != 1 || p->outlines.front().empty()) {
                 return false;
             }
-            centre += w;
+            ocam::Vec3 centre = ocam::Vec3::Zero();
+            for (const ocam::Vec3& v : p->outlines.front()) {
+                const ocam::Vec3 w = toWcs * v;
+                if (std::abs(w.z() - z) > 1e-6) {
+                    return false;
+                }
+                centre += w;
+            }
+            centre /= static_cast<double>(p->outlines.front().size());
+            return centre.head<2>().norm() < 1e-6;
+        };
+        for (const auto& p : shown) {
+            std::printf("  %s\n", p.label.c_str());
         }
-        centre /= static_cast<double>(p->outlines.front().size());
-        return centre.head<2>().norm() < 1e-6;
+        expect(ringAt(find("Feed"), cycle.retractZ),
+               when + ": the Feed ring at the cycle's R plane");
+        expect(ringAt(find("Hole top"), cycle.topZ),
+               when + ": the Hole top ring at the cycle's top");
+        expect(ringAt(find("Bottom"), cycle.bottomZ),
+               when + ": the Bottom ring at the cycle's bottom");
+        return 0;
     };
-    for (const auto& p : shown) {
-        std::printf("  %s\n", p.label.c_str());
+
+    // Faced first: the hole starts at the part's front (Z0); the drill stops at the blind bore's
+    // bottom, 35 mm in, not at the part's back (60 mm).
+    ocam::toolpath::DrillCycle faced;
+    if (const int code = check("faced", &faced); code != 0) {
+        return code;
     }
-    expect(ringAt(find("Feed"), cycle.retractZ), "the Feed ring at the cycle's R plane");
-    expect(ringAt(find("Hole top"), cycle.topZ), "the Hole top ring at the cycle's top");
-    expect(ringAt(find("Bottom"), cycle.bottomZ), "the Bottom ring at the cycle's bottom");
+    expect(std::abs(faced.topZ) < 1e-6, "faced: the hole's top at the part's front");
+    expect(std::abs(faced.bottomZ + 35.0) < 1e-3 && faced.bottomZ > -60.0 + 1e-3,
+           "faced: the Bottom at the blind bore's bottom, not the part's back");
+
+    // Not faced: stock ahead of the part's front; the hole starts at the stock's front.
+    probe.modify("Face off", [&](doc::Project& p) {
+        if (doc::Operation* o = p.findOperation(faceId)) {
+            o->enabled = false;
+        }
+    });
+    ocam::toolpath::DrillCycle ahead;
+    if (const int code = check("stock ahead", &ahead); code != 0) {
+        return code;
+    }
+    expect(ahead.topZ > faced.topZ + 1e-3, "stock ahead: the hole's top at the stock's front");
+    expect(std::abs(ahead.bottomZ - faced.bottomZ) < 1e-3,
+           "stock ahead: the Bottom still at the bore's bottom");
+    probe.undo();
     return failed == 0 ? 0 : 6;
 }
 
