@@ -3987,6 +3987,14 @@ template <typename T> T* namedChild(QWidget& root, const QString& name) {
 
 /// The project's lock file while a window has it open (ADR-0010 section 3; --lock-test). The
 /// exit code of the test: 0 when all hold, 15 otherwise.
+/// Where the dome project's spherical face shows in a view seen from the top and fitted to what
+/// it draws: a tenth of the view's height below the centre, clear of the dome's pole. The pole,
+/// a zero-length edge, is the centre itself when nothing but the part and stock is drawn, as
+/// while a pick waits (toolpaths held off, #196).
+QPoint domeFacePoint(const ocam::gui::OcctView& view) {
+    return view.rect().center() + QPoint(0, view.height() / 10);
+}
+
 /// A height measured from a picked face (#89), on the dome project's 3D roughing (operation 0,
 /// which selects no geometry): its Bottom list offers "Picked face / edge…" last. Chosen with
 /// nothing selected, it waits for a pick; Esc puts the list back and changes nothing. Chosen
@@ -4070,7 +4078,7 @@ int heightPickTest(ocam::gui::MainWindow& window) {
     // Chosen again, then a face picked from the top.
     choose();
     view->snapView(V3d_Zpos, false);
-    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    const QString picked = OcctViewProbe(*view).pickAt(domeFacePoint(*view));
     emit view->selectionChanged(picked); // as a click in the view does
     std::printf("picked: %s\n", picked.toUtf8().constData());
     waitFor(1000);
@@ -4202,7 +4210,7 @@ int pickHidesStockTest(ocam::gui::MainWindow& window) {
            "Picked face / edge…: a pick waits");
     expect(!stockShown() && heldOff(), "Picked face / edge…: hidden while the pick waits");
     view->snapView(V3d_Zpos, false);
-    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    const QString picked = OcctViewProbe(*view).pickAt(domeFacePoint(*view));
     emit view->selectionChanged(picked); // as a click in the view does
     std::printf("picked: %s\n", picked.toUtf8().constData());
     expect(waitShown(240000), "picked: the stock is shown again");
