@@ -200,11 +200,13 @@ jobs:
           fi
           cmake --preset ${{ matrix.preset }} $extra
 
-      # Before anything restored runs: every vcpkg package taken from the feed must carry an
-      # attestation from main's CI, or the job fails. On main, the packages this job built and
-      # uploaded are downloaded back for the attest step. The job summary lists the ports
-      # restored and built: a job that builds ports when vcpkg.json did not change means the
-      # cache is not working.
+      # Before anything restored runs, every vcpkg package taken from the feed must carry an
+      # attestation from main's CI. One without is a cache miss: it is removed (with the ports
+      # that depend on it) and the next step builds it from source; on main it is first deleted
+      # from the feed, so the rebuild uploads an attested one. One whose attestation does not
+      # verify fails the job. On main, the packages this job built and uploaded are downloaded
+      # back for the attest step. The job summary lists the ports restored and built: a job that
+      # builds ports when vcpkg.json did not change means the cache is not working.
       - name: Verify vcpkg binaries
         id: vcpkg-binaries
         if: ${{ !cancelled() && steps.configure.outcome != 'skipped' }}
@@ -212,16 +214,36 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          main=""
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            main="--collect --replace"
+          fi
+          if python3 -c 1 2>/dev/null; then py=python3; else py=python; fi
+          "$py" .github/scripts/vcpkg_binaries.py --build-dir "build/${{ matrix.preset }}" \
+            --title "${{ matrix.preset }}" --out "$RUNNER_TEMP/vcpkg-binaries" --verify $main
+
+      # The cached CMake options of the first Configure still apply. It never restores from the
+      # feed (on main it only uploads), so nothing unverified comes back.
+      - name: Build unattested vcpkg ports from source
+        id: vcpkg-rebuilt
+        if: steps.vcpkg-binaries.outputs.rebuild == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VCPKG_REBUILD_SOURCES: ${{ steps.vcpkg-binaries.outputs.rebuild-sources }}
+        run: |
+          export VCPKG_BINARY_SOURCES="$VCPKG_REBUILD_SOURCES"
+          cmake --preset ${{ matrix.preset }}
           collect=""
           if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
             collect="--collect"
           fi
           if python3 -c 1 2>/dev/null; then py=python3; else py=python; fi
           "$py" .github/scripts/vcpkg_binaries.py --build-dir "build/${{ matrix.preset }}" \
-            --title "${{ matrix.preset }}" --out "$RUNNER_TEMP/vcpkg-binaries" --verify $collect
+            --title "${{ matrix.preset }}: unattested ports rebuilt" --out "$RUNNER_TEMP/vcpkg-binaries" $collect
 
       - name: Attest uploaded vcpkg binaries
-        if: steps.vcpkg-binaries.outputs.attest-count > 0
+        if: steps.vcpkg-binaries.outputs.attest-count > 0 || steps.vcpkg-rebuilt.outputs.attest-count > 0
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: ${{ runner.temp }}/vcpkg-binaries/attest/*.nupkg

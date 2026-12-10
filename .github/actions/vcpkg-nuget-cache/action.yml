@@ -11,7 +11,8 @@
 # $VCPKG_ROOT; the job needs `packages: write` to upload (`packages: read` to restore only).
 #
 # vcpkg trusts what it downloads, so CI attests what main uploads and verifies what every job
-# restores (.github/scripts/vcpkg_binaries.py); release builds do not use the feed at all.
+# restores (.github/scripts/vcpkg_binaries.py): an unattested package is rebuilt from source,
+# and on main replaced on the feed. Release builds do not use the feed at all.
 #
 # To clear a port (a bad binary, or old ABI versions taking space): the owner's profile >
 # Packages, or `gh api -X DELETE /user/packages/nuget/<port>_<triplet>`.

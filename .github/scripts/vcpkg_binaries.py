@@ -9,12 +9,21 @@ could replace one. So main's CI attests every package it uploads (a Sigstore-sig
 that ci.yml on refs/heads/main produced that exact file), and every job runs this after
 Configure, before anything restored is executed:
 
-  --verify   downloads each restored package again and checks its attestation with
-             `gh attestation verify`. A package without one fails the job. The exception is a
-             package uploaded by another job of this same run after it started: that job
-             attests it when its own Configure ends, and later runs check it.
-  --collect  downloads the packages this job built (and so uploaded) into --out, for the
-             attest step that follows.
+  --verify   downloads each restored package again and looks up its attestations.
+             - Attested by ci.yml on main: kept.
+             - No attestation (or no longer on the feed): a cache miss. The port and the ports
+               that depend on it are removed from the installed tree, and the workflow
+               configures again to build them from source (outputs rebuild=true, and the binary
+               sources for that second Configure in rebuild-sources).
+             - Attested, but the attestation does not verify (made by another workflow, ref or
+               a self-hosted runner): someone made it on purpose. The job fails.
+  --replace  (main, with --verify) first deletes each unattested version from the feed, so the
+             rebuild uploads an attested one in its place; otherwise the feed keeps the
+             unattested version (GitHub refuses a second upload of a version) and every run
+             rebuilds the port.
+  --collect  downloads the packages this job built and uploaded into --out, for the attest step
+             that follows. A package whose upload failed because the feed already had that
+             version (another job uploaded it first) is left to the job that uploaded it.
 
 It also writes the restored and built counts to the job summary.
 """
@@ -23,11 +32,14 @@ import argparse
 import base64
 import concurrent.futures
 import datetime
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -82,7 +94,12 @@ class Feed:
 
     def find(self, package_id, abi):
         """(version, published, download URL) of the version with this ABI hash, or None."""
-        index = self.get_json(f"{self.registrations}/{package_id.lower()}/index.json")
+        try:
+            index = self.get_json(f"{self.registrations}/{package_id.lower()}/index.json")
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
         suffix = f"-vcpkg{abi}".lower()
         for page in index.get("items", []):
             leaves = page.get("items")
@@ -110,12 +127,14 @@ class StripAuthOnRedirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
+def gh(*args):
+    return subprocess.run(["gh", *args], capture_output=True, text=True)
+
+
 def run_started_at():
-    out = subprocess.run(
-        ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
-         "--jq", ".run_started_at"],
-        capture_output=True, text=True, check=True).stdout.strip()
-    return parse_time(out)
+    out = gh("api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+             "--jq", ".run_started_at")
+    return parse_time(out.stdout.strip()) if out.returncode == 0 else None
 
 
 def parse_time(text):
@@ -124,13 +143,87 @@ def parse_time(text):
     return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def attestation_count(path, repo):
+    """How many attestations the repository holds for the file: 0 on a 404, None if unknown."""
+    digest = sha256(path)
+    for attempt in range(3):
+        result = gh("api", f"repos/{repo}/attestations/sha256:{digest}", "--jq", ".attestations | length")
+        if result.returncode == 0:
+            return int(result.stdout.strip() or 0)
+        if "HTTP 404" in result.stderr:
+            return 0
+        time.sleep(5 * (attempt + 1))
+    return None
+
+
 def verify(path, repo):
-    result = subprocess.run(
-        ["gh", "attestation", "verify", path, "--repo", repo,
-         "--signer-workflow", f"{repo}/.github/workflows/ci.yml",
-         "--source-ref", "refs/heads/main", "--deny-self-hosted-runners"],
-        capture_output=True, text=True)
-    return result.returncode == 0, (result.stderr or result.stdout).strip().splitlines()[-1:] or [""]
+    """Whether one of the file's attestations comes from ci.yml on main, on a hosted runner."""
+    detail = ""
+    for _ in range(2):
+        result = gh("attestation", "verify", path, "--repo", repo,
+                    "--signer-workflow", f"{repo}/.github/workflows/ci.yml",
+                    "--source-ref", "refs/heads/main", "--deny-self-hosted-runners")
+        if result.returncode == 0:
+            return True, ""
+        detail = ((result.stderr or result.stdout).strip().splitlines() or [""])[-1]
+    return False, detail
+
+
+def delete_version(owner, package_id, version):
+    """Deletes one version of a NuGet package with the job's token. Returns an error or None."""
+    kind = gh("api", f"users/{owner}", "--jq", ".type").stdout.strip()
+    base = f"/orgs/{owner}" if kind == "Organization" else f"/users/{owner}"
+    listing = gh("api", "--paginate", f"{base}/packages/nuget/{package_id}/versions",
+                 "--jq", '.[] | "\\(.id) \\(.name)"')
+    if listing.returncode != 0:
+        return f"listing its versions failed: {listing.stderr.strip()}"
+    versions = [line.split(" ", 1) for line in listing.stdout.splitlines() if " " in line]
+    ids = [vid for vid, name in versions if name.lower() == version.lower()]
+    if not ids:
+        return f"version {version} is not listed"
+    # GitHub refuses to delete the last version of a package: delete the package instead.
+    if len(versions) == 1:
+        result = gh("api", "-X", "DELETE", f"{base}/packages/nuget/{package_id}")
+    else:
+        result = gh("api", "-X", "DELETE", f"{base}/packages/nuget/{package_id}/versions/{ids[0]}")
+    return None if result.returncode == 0 else result.stderr.strip()
+
+
+def remove_ports(build_dir, specs):
+    """Removes ports, and the ports that depend on them, from the manifest's installed tree."""
+    vcpkg = os.path.join(os.environ["VCPKG_ROOT"], "vcpkg.exe" if os.name == "nt" else "vcpkg")
+    install_root = os.path.abspath(os.path.join(build_dir, "vcpkg_installed"))
+    # Outside the source tree: vcpkg would find vcpkg.json and refuse to remove in manifest mode.
+    cwd = os.environ.get("RUNNER_TEMP") or os.path.dirname(os.path.dirname(install_root))
+    subprocess.run([vcpkg, "remove", "--recurse", f"--x-install-root={install_root}", *specs],
+                   cwd=cwd, check=True)
+
+
+def push_failed(package_id, failures):
+    pattern = re.compile(r"(?<![\w.-])" + re.escape(package_id) + r"\.", re.I)
+    return any(pattern.search(line) for line in failures)
+
+
+def rebuild_sources(replace):
+    """Binary sources for the Configure that builds the removed ports: never restore from the feed
+    (it may still hold a version that could not be deleted); on main, upload what is built."""
+    if not replace:
+        return "clear"
+    parts = ["clear"]
+    for source in os.environ.get("VCPKG_BINARY_SOURCES", "").split(";"):
+        if source.startswith("nuget,"):
+            parts.append(re.sub(r",(readwrite|read|write)$", "", source) + ",write")
+        elif source.startswith("nugettimeout,"):
+            parts.append(source)
+    return ";".join(parts)
 
 
 def main():
@@ -139,10 +232,12 @@ def main():
     parser.add_argument("--title", required=True)
     parser.add_argument("--out", required=True, help="where downloaded packages go")
     parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--replace", action="store_true")
     parser.add_argument("--collect", action="store_true")
     args = parser.parse_args()
 
     summary = []
+    outputs = {}
     log = log_text(args.build_dir)
     if log is None:
         print(f"No vcpkg-manifest-install.log in {args.build_dir}: vcpkg did not run.")
@@ -189,52 +284,80 @@ def main():
             package_id = f"{port}_{triplet}"
             found = feed.find(package_id, abi)
             if found is None:
-                return package_id, None, None
+                return package_id, None, None, None
             version, published, url = found
             path = os.path.join(directory, f"{package_id}.{version}.nupkg")
             feed.download(url, path)
-            return package_id, path, parse_time(published)
+            return package_id, path, version, parse_time(published)
 
         def check(package):
-            package_id, path, published = fetch(package, verify_dir)
+            """(package id, state, detail, version, whether --replace may delete it)."""
+            package_id, path, version, published = fetch(package, verify_dir)
             if path is None:
-                return package_id, "missing", "not on the feed"
+                return package_id, "miss", "no longer on the feed", None, False
+            count = attestation_count(path, repo)
+            if count is None:
+                return package_id, "miss", "its attestations could not be looked up", version, False
+            if count == 0:
+                # Uploaded by another job of this run, which attests it: leave it on the feed.
+                ours = bool(published and started and published >= started)
+                detail = "no attestation yet (uploaded during this run)" if ours else "no attestation"
+                return package_id, "miss", detail, version, not ours
             ok, detail = verify(path, repo)
-            if ok:
-                return package_id, "ok", ""
-            if published and started and published >= started:
-                return package_id, "pending", "uploaded during this run by another job; later runs verify it"
-            return package_id, "fail", detail[0]
+            return package_id, ("ok" if ok else "fail"), detail, version, False
 
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             checked = list(pool.map(check, to_verify))
             collected = list(pool.map(lambda p: fetch(p, collect_dir), to_collect))
 
-        failed = [c for c in checked if c[1] in ("fail", "missing")]
-        pending = [c for c in checked if c[1] == "pending"]
         if to_verify:
-            summary += ["", f"Verified {len(checked) - len(failed) - len(pending)} of {len(checked)} restored "
-                            "packages against main's attestations."]
-        for package_id, state, detail in failed + pending:
-            kind = "error" if state != "pending" else "warning"
-            print(f"::{kind}::vcpkg binary {package_id}: {detail}")
-            summary.append(f"- **{state}** `{package_id}`: {detail}")
-        if failed:
-            summary += ["", "A restored vcpkg binary has no attestation from main's CI. It may have been "
-                            "replaced on the feed: check the owner's Packages page and security log, delete "
-                            "the package, and rerun."]
-            status = 1
+            ok = [c for c in checked if c[1] == "ok"]
+            misses = [(p, c) for p, c in zip(to_verify, checked) if c[1] == "miss"]
+            failed = [c for c in checked if c[1] == "fail"]
+            summary += ["", f"Verified {len(ok)} of {len(checked)} restored packages against main's attestations."]
+            for package_id, _, detail, _, _ in failed:
+                print(f"::error::vcpkg binary {package_id} has an attestation that does not verify: {detail}")
+                summary.append(f"- **attestation does not verify** `{package_id}`: {detail}")
+            if failed:
+                summary += ["", "A restored vcpkg binary carries an attestation that ci.yml on main did not "
+                                "make: someone made it on purpose. Check the owner's Packages page and "
+                                "security log before deleting the package."]
+                status = 1
+            elif misses:
+                summary += ["", "Not used; built from source instead, with the ports that depend on them:"]
+                for _, (package_id, _, detail, version, deletable) in misses:
+                    line = f"- `{package_id}` {version or ''}: {detail}"
+                    if args.replace and deletable:
+                        error = delete_version(owner, package_id, version)
+                        if error:
+                            print(f"::warning::could not delete the unattested {package_id} {version} "
+                                  f"from the feed: {error}. Every run rebuilds it until it is deleted "
+                                  f"(gh api -X DELETE /user/packages/nuget/{package_id}).")
+                            line += f"; **could not delete it from the feed**: {error}"
+                        else:
+                            line += "; deleted from the feed, the rebuild uploads an attested one"
+                    print(f"vcpkg binary {package_id} {version or ''}: {detail}; building it from source")
+                    summary.append(line)
+                remove_ports(args.build_dir, sorted({f"{p[0]}:{p[1]}" for p, _ in misses}))
+                outputs["rebuild"] = "true"
+                outputs["rebuild-sources"] = rebuild_sources(args.replace)
 
         if to_collect:
-            missing = [c[0] for c in collected if c[1] is None]
-            for package_id in missing:
-                print(f"::warning::built {package_id} but it is not on the feed (upload failed?)")
-            count = len(collected) - len(missing)
-            summary += ["", f"Uploaded and collected for attestation: {count} of {len(collected)} built packages."]
-            if "GITHUB_OUTPUT" in os.environ:
-                with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-                    out.write(f"attest-count={count}\n")
+            attested = 0
+            for package_id, path, _, _ in collected:
+                if path is None:
+                    print(f"::warning::built {package_id} but it is not on the feed (upload failed?)")
+                elif push_failed(package_id, upload_failures):
+                    os.remove(path)
+                    print(f"{package_id}: the feed already had this version; the job that uploaded it attests it")
+                else:
+                    attested += 1
+            summary += ["", f"Uploaded and collected for attestation: {attested} of {len(collected)} built packages."]
+            outputs["attest-count"] = str(attested)
 
+    if "GITHUB_OUTPUT" in os.environ and outputs:
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.writelines(f"{k}={v}\n" for k, v in outputs.items())
     print("\n".join(summary))
     if "GITHUB_STEP_SUMMARY" in os.environ:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:

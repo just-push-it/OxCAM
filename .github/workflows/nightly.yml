@@ -21,6 +21,8 @@ jobs:
       contents: read
       # Restores vcpkg ports from the feed CI fills; only CI on main uploads.
       packages: read
+      # Looks up the attestations of the restored vcpkg packages.
+      attestations: read
     env:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
       FUZZ_SECONDS: 600
@@ -50,13 +52,19 @@ jobs:
       - name: Configure
         run: cmake --preset linux-clang-fuzz
 
-      # As in CI: the restored packages must carry main's attestations before they run.
+      # As in CI: a restored package without main's attestation is not used, but built from
+      # source; one whose attestation does not verify fails the job.
       - name: Verify vcpkg binaries
+        id: vcpkg-binaries
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 .github/scripts/vcpkg_binaries.py --build-dir build/linux-clang-fuzz \
             --title linux-clang-fuzz --out "$RUNNER_TEMP/vcpkg-binaries" --verify
+
+      - name: Build unattested vcpkg ports from source
+        if: steps.vcpkg-binaries.outputs.rebuild == 'true'
+        run: VCPKG_BINARY_SOURCES=clear cmake --preset linux-clang-fuzz
 
       - name: Build
         run: cmake --build --preset linux-clang-fuzz
