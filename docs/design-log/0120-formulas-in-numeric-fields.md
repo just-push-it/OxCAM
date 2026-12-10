@@ -1,4 +1,4 @@
-# DL-0116: Formulas in numeric fields
+# DL-0120: Formulas in numeric fields
 
 - **Status:** implemented (#191)
 - **Module:** libs/foundation (`Formula`), libs/tooling (preset formulas), libs/document
