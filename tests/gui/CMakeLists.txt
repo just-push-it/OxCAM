@@ -325,8 +325,14 @@ add_test(NAME gui.hole_tap_feed
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 1
             --tapping-feed-test)
+# An operation's coolant (DL-0116): the Cutting tab lists the machine's coolants and groups, a
+# choice is the operation's own until Reset to preset, a coolant the machine lacks is refused.
+add_test(NAME gui.operation_coolant
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 1
+            --coolant-test)
 set_tests_properties(gui.hole_drill_tabs gui.hole_drill_bottom_from_top gui.hole_tap_peck
-    gui.hole_tap_feed gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui
+    gui.hole_tap_feed gui.operation_coolant gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui
     TIMEOUT 300)
 # An operation's right-click menu > Show Toolpath Data: its moves, one row each, as the
 # toolpath holds them, each with a kind of move it must list: milling arcs, a turning finish,

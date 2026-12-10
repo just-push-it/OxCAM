@@ -453,6 +453,7 @@ void MachineLibraryDialog::buildUi() {
     limitsForm->addRow(tr("Work offsets"), workOffsets_);
     limitsForm->addRow(tr("Pivot length"), pivot_);
     editorLayout->addWidget(limits);
+    buildCoolantUi(editorLayout);
 
     // Boxes and cylinders: a quick stand-in where there is no CAD, folded away by default.
     simpleToggle_ = new QToolButton;
@@ -969,6 +970,7 @@ void MachineLibraryDialog::loadEditor(const Item& item) {
     toolChangeTime_->setValue(m.toolChangeTime);
     workOffsets_->setValue(m.workOffsets);
     pivot_->setMm(m.pivotLength);
+    loadCoolants(m);
     liveTooling_->setChecked(m.liveTooling);
     liveMaxRpm_->setValue(m.liveTooling ? m.liveMaxSpindle * kPerMinute : 6000.0);
     yAxis_->setChecked(m.hasYAxis());
@@ -1028,6 +1030,102 @@ void MachineLibraryDialog::loadEditor(const Item& item) {
     schedulePreview();
 }
 
+namespace {
+
+/// The basic coolants' names in the machine editor (DL-0116), in basicCoolants() order.
+QStringList coolantLabels() {
+    return {MachineLibraryDialog::tr("Flood"),
+            MachineLibraryDialog::tr("Mist"),
+            MachineLibraryDialog::tr("Air blast"),
+            MachineLibraryDialog::tr("Through spindle"),
+            MachineLibraryDialog::tr("Air through spindle"),
+            MachineLibraryDialog::tr("MQL"),
+            MachineLibraryDialog::tr("Vacuum")};
+}
+
+} // namespace
+
+void MachineLibraryDialog::buildCoolantUi(QVBoxLayout* editorLayout) {
+    // Its coolants (DL-0116): the basic coolants it has, and custom groups of them it runs
+    // together under a name. Operations may use off, each of these and each group.
+    auto* box = new QGroupBox(tr("Coolant"));
+    auto* layout = new QVBoxLayout(box);
+    auto* basicGrid = new QGridLayout;
+    const std::vector<tooling::Coolant> basic = tooling::basicCoolants();
+    const QStringList labels = coolantLabels();
+    for (std::size_t k = 0; k < basic.size(); ++k) {
+        auto* check = new QCheckBox(labels.value(static_cast<int>(k)));
+        check->setObjectName(
+            QStringLiteral("machineCoolant_%1").arg(QLatin1String(tooling::toString(basic[k]))));
+        basicGrid->addWidget(check, static_cast<int>(k) / 4, static_cast<int>(k) % 4);
+        connect(check, &QCheckBox::toggled, this, &MachineLibraryDialog::markDirty);
+        coolantBoxes_.emplace_back(basic[k], check);
+    }
+    layout->addLayout(basicGrid);
+    auto* groupsHelp = new QLabel(
+        tr("Coolant groups: coolants the machine turns on together, under a name (such as "
+           "\"Flood + TSC\"). An operation can use a combination only as one of these groups."));
+    groupsHelp->setWordWrap(true);
+    layout->addWidget(groupsHelp);
+    coolantGroups_ = new QTableWidget(0, static_cast<int>(basic.size()) + 1);
+    coolantGroups_->setObjectName(QStringLiteral("machineCoolantGroups"));
+    coolantGroups_->setHorizontalHeaderLabels(QStringList{tr("Name")} + labels);
+    coolantGroups_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    coolantGroups_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    coolantGroups_->verticalHeader()->hide();
+    coolantGroups_->setMinimumHeight(90);
+    layout->addWidget(coolantGroups_);
+    auto* buttons = new QHBoxLayout;
+    auto* add = new QPushButton(tr("Add group"));
+    add->setObjectName(QStringLiteral("machineCoolantAddGroup"));
+    auto* remove = new QPushButton(tr("Remove group"));
+    buttons->addWidget(add);
+    buttons->addWidget(remove);
+    buttons->addStretch();
+    layout->addLayout(buttons);
+    editorLayout->addWidget(box);
+    connect(add, &QPushButton::clicked, this, [this] {
+        addCoolantGroupRow(
+            {tr("Coolant group %1").arg(coolantGroups_->rowCount() + 1).toStdString(), {}});
+        markDirty();
+    });
+    connect(remove, &QPushButton::clicked, this, [this] {
+        const int row = coolantGroups_->currentRow();
+        if (row >= 0) {
+            coolantGroups_->removeRow(row);
+            markDirty();
+        }
+    });
+    connect(coolantGroups_, &QTableWidget::itemChanged, this, &MachineLibraryDialog::markDirty);
+}
+
+void MachineLibraryDialog::addCoolantGroupRow(const machine::CoolantGroup& group) {
+    const QSignalBlocker block(coolantGroups_);
+    const int row = coolantGroups_->rowCount();
+    coolantGroups_->insertRow(row);
+    coolantGroups_->setItem(row, 0, new QTableWidgetItem(qs(group.name)));
+    const std::vector<tooling::Coolant> basic = tooling::basicCoolants();
+    for (std::size_t k = 0; k < basic.size(); ++k) {
+        auto* cell = new QTableWidgetItem;
+        cell->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable | Qt::ItemIsSelectable);
+        cell->setCheckState(group.coolants.contains(basic[k]) ? Qt::Checked : Qt::Unchecked);
+        coolantGroups_->setItem(row, static_cast<int>(k) + 1, cell);
+    }
+}
+
+void MachineLibraryDialog::loadCoolants(const machine::Machine& m) {
+    for (const auto& [c, check] : coolantBoxes_) {
+        check->setChecked(m.coolants.contains(c));
+    }
+    {
+        const QSignalBlocker block(coolantGroups_);
+        coolantGroups_->setRowCount(0);
+    }
+    for (const machine::CoolantGroup& g : m.coolantGroups) {
+        addCoolantGroupRow(g);
+    }
+}
+
 void MachineLibraryDialog::updateStanding() {
     const auto kinematics = static_cast<machine::Kinematics>(kinematics_->currentData().toInt());
     const machine::MachineOrientation def = machine::defaultOrientation(kinematics);
@@ -1077,6 +1175,25 @@ machine::Machine MachineLibraryDialog::editedMachine() const {
     m.toolChangeTime = toolChangeTime_->value();
     m.workOffsets = workOffsets_->value();
     m.pivotLength = pivot_->mm();
+    m.coolants = {};
+    for (const auto& [c, box] : coolantBoxes_) {
+        if (box->isChecked()) {
+            m.coolants.insert(c);
+        }
+    }
+    for (int r = 0; r < coolantGroups_->rowCount(); ++r) {
+        machine::CoolantGroup g;
+        const QTableWidgetItem* nameItem = coolantGroups_->item(r, 0);
+        g.name = nameItem ? ss(nameItem->text().trimmed()) : std::string();
+        const std::vector<tooling::Coolant> basic = tooling::basicCoolants();
+        for (std::size_t k = 0; k < basic.size(); ++k) {
+            const QTableWidgetItem* cell = coolantGroups_->item(r, static_cast<int>(k) + 1);
+            if (cell && cell->checkState() == Qt::Checked) {
+                g.coolants.insert(basic[k]);
+            }
+        }
+        m.coolantGroups.push_back(std::move(g));
+    }
     if (m.isLathe() && liveTooling_->isChecked()) {
         m.liveTooling = true;
         m.liveMaxSpindle = liveMaxRpm_->value() / kPerMinute;

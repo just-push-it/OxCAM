@@ -11,7 +11,10 @@
 #include <ocam/tooling/Tool.hpp>
 
 #include <QDialog>
+#include <utility>
+#include <vector>
 
+class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QFormLayout;
@@ -62,7 +65,8 @@ private:
     QFormLayout* depthForm_ = nullptr;
     QLineEdit* name_ = nullptr;
     QComboBox* material_ = nullptr;
-    QComboBox* coolant_ = nullptr;
+    std::vector<std::pair<tooling::Coolant, QCheckBox*>> coolants_; ///< DL-0116
+    QLabel* coolantShown_ = nullptr;
     QDoubleSpinBox* surfaceSpeed_ = nullptr;
     QDoubleSpinBox* spindle_ = nullptr;
     QDoubleSpinBox* feedPerTooth_ = nullptr;
