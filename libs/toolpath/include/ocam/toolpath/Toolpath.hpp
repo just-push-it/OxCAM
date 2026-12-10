@@ -305,7 +305,7 @@ struct Toolpath {
     double spindleSpeed = 0.0; ///< rev/s (positive = clockwise, M03).
     bool spindleReverse =
         false; ///< Counter-clockwise (M04): a left-hand tap. The speed stays as it is.
-    tooling::Coolant coolant = tooling::Coolant::Flood;
+    tooling::CoolantSet coolant = tooling::Coolant::Flood;
     Compensation compensation = Compensation::None;
     Vec3 start = Vec3::Zero(); ///< Tool position before the first move (at clearance height).
     std::vector<Move> moves;
