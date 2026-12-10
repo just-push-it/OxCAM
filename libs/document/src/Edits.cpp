@@ -7,6 +7,7 @@
 #include "Queries.hpp"
 #include "Resolve.hpp"
 #include "ocam/document/Commands.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
@@ -34,6 +35,7 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -629,10 +631,63 @@ void pruneParameters(Operation& op, const strategies::StrategyInfo& info) {
             }
         }
     }
+    // And the formulas of the parameters that went (issue #191).
+    for (auto it = op.formulas.begin(); it != op.formulas.end();) {
+        const bool parameter = it->first.find('.') == std::string::npos;
+        it = parameter && !info.find(it->first) ? op.formulas.erase(it) : std::next(it);
+    }
 }
 
+namespace {
+
+/// The values of the fields that have formulas (as shown), to see which ones a command sets.
+std::map<std::string, std::optional<double>> formulaFieldValues(const Project& p,
+                                                                const Operation& op) {
+    std::map<std::string, std::optional<double>> out;
+    for (const auto& [key, text] : op.formulas) {
+        if (const auto field = findOperationField(p, op, key)) {
+            out[key] = operationFieldValue(p, op, *field);
+        }
+    }
+    return out;
+}
+
+/// Sets the formulas given as {field: formula or null}: each checked for its syntax and for a
+/// field the operation has.
+void applyFormulaArgs(const Project& p, Operation& op, const Json& formulas,
+                      std::string_view command) {
+    for (const auto& [key, value] : formulas.items()) {
+        const std::string path = "/formulas/" + key;
+        if (value.is_null()) {
+            op.formulas.erase(key);
+            continue;
+        }
+        if (!value.is_string() || value.get<std::string>().empty()) {
+            refuse(command, path, "a formula is a text, or null to remove it");
+        }
+        if (!findOperationField(p, op, key)) {
+            std::string known;
+            for (const OperationField& f : operationFormulaFields(p, op)) {
+                known += known.empty() ? f.key : ", " + f.key;
+            }
+            refuse(command, path,
+                   fmt::format("the operation has no field '{}' (it has {})", key, known));
+        }
+        const std::string text = value.get<std::string>();
+        try {
+            (void)Formula(text);
+        } catch (const FormulaError& e) {
+            refuse(command, path,
+                   fmt::format("{} (at character {} of '{}')", e.what(), e.position() + 1, text));
+        }
+        op.formulas[key] = text;
+    }
+}
+
+} // namespace
+
 void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, const Json& args,
-                        std::string_view command) {
+                        std::string_view command, const std::set<std::string>& formulasGiven = {}) {
     const Project& p = doc.project();
     if (args.contains("name")) {
         op.name = nameArg(args.at("name"), command, "/name");
@@ -676,6 +731,9 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
             op.presetId = findPresetArg(*tool, args.at("preset"), command, "/preset").id;
         }
     }
+    // A value given for a field with a formula replaces the formula (as typing a number in the
+    // field does), unless the command gives the formula too.
+    const std::map<std::string, std::optional<double>> formulaValues = formulaFieldValues(p, op);
     if (args.contains("parameters")) {
         Json merged = op.parameters;
         mergeParameters(merged, args.at("parameters"));
@@ -691,6 +749,29 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
     }
     if (args.contains("limits")) {
         applyLimits(doc, setup, op, args.at("limits"), command);
+    }
+    std::set<std::string> given = formulasGiven;
+    if (args.contains("formulas")) {
+        for (const auto& [key, value] : args.at("formulas").items()) {
+            given.insert(key);
+        }
+    }
+    for (const auto& [key, was] : formulaFieldValues(p, op)) {
+        const auto before = formulaValues.find(key);
+        if (!given.contains(key) && before != formulaValues.end() && before->second != was) {
+            op.formulas.erase(key);
+        }
+    }
+    if (args.contains("formulas")) {
+        applyFormulaArgs(p, op, args.at("formulas"), command);
+        // A formula given must give its field a value (a cycle, an unknown variable or one
+        // without a value is refused); one an input breaks later is the field's problem.
+        for (const tooling::FormulaProblem& problem : operationFormulaProblems(p, op)) {
+            const Json& formulas = args.at("formulas");
+            if (formulas.contains(problem.field) && !formulas.at(problem.field).is_null()) {
+                refuse(command, "/formulas/" + problem.field, problem.text());
+            }
+        }
     }
     if (args.contains("start_point")) {
         const Json& v = args.at("start_point");
@@ -1882,13 +1963,20 @@ Json operationSet(Document& doc, const Json& args) {
     const OperationIn in =
         findOperationArg(doc.project(), args.at("operation"), command, "/operation");
     Operation op = *in.op;
+    std::set<std::string> formulasGiven;
     if (args.contains("fields")) {
         op = patchedOperation(op, args.at("fields"), command);
+        const Json& fields = args.at("fields");
+        if (fields.contains("formulas") && fields.at("formulas").is_object()) {
+            for (const auto& [key, value] : fields.at("formulas").items()) {
+                formulasGiven.insert(key);
+            }
+        }
     }
     Json rest = args;
     rest.erase("operation");
     rest.erase("fields");
-    applyOperationArgs(doc, *in.setup, op, rest, command);
+    applyOperationArgs(doc, *in.setup, op, rest, command, formulasGiven);
     const Uuid id = op.id;
     DocumentEditor::modify(doc, "Edit " + in.op->name, [&](Project& pr) {
         if (Operation* o = pr.findOperation(id)) {

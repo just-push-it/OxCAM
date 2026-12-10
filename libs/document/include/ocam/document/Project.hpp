@@ -784,6 +784,11 @@ struct Operation {
     /// boundary parameter is "sketch" (DL-0105).
     std::optional<Uuid> boundarySketch;
     std::string comment;
+    /// Formulas of its numeric fields (issue #191), by field key (OperationField in Formulas.hpp:
+    /// a parameter's key, "preset_overrides.<field>", "heights.<height>", "limits.<limit>"). The
+    /// values stay where they are and are what everything reads; the document sets them from
+    /// these (applyFormulas).
+    std::map<std::string, std::string> formulas;
 
     bool operator==(const Operation&) const = default;
 };

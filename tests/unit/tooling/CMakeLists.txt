@@ -5,6 +5,7 @@ ocam_add_test(tooling
     SOURCES
         FusionImportTest.cpp
         LibraryIoTest.cpp
+        PresetFormulaTest.cpp
         ToolTest.cpp)
 
 target_compile_definitions(test_tooling PRIVATE
