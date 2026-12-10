@@ -386,10 +386,12 @@ void Scene::setHeightPlanes(const std::vector<HeightPlane>& planes) {
             label->SetVJustification(Graphic3d_VTA_CENTER);
             label->SetHeight(plane.emphasized ? 16.0 : 13.0);
             label->SetColor(quantity(plane.colour));
-            label->SetDisplayType(Aspect_TODT_SHADOW);
-            label->SetColorSubTitle(Quantity_Color(0.0, 0.0, 0.0, Quantity_TOC_sRGB));
+            // An overlay that reads over the model and the lines: the text in the plane's
+            // colour on an opaque box of the view's dark background, a space either side.
+            label->SetDisplayType(Aspect_TODT_SUBTITLE);
+            label->SetColorSubTitle(quantity(colors_.backgroundBottom));
             label->SetZLayer(Graphic3d_ZLayerId_Topmost);
-            label->SetText(TCollection_ExtendedString(plane.label.c_str(), true));
+            label->SetText(TCollection_ExtendedString((" " + plane.label + " ").c_str(), true));
             context_->Display(label, 0, -1, false);
             context_->Deactivate(label);
             context_->SetLocation(label, TopLoc_Location(toTrsf(viewFromProject_)));
