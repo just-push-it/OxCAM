@@ -9,6 +9,8 @@ ocam_add_executable(oxcam-gui-test
         main.cpp
         AgentAttachCheck.cpp
         AgentAttachCheck.hpp
+        FormulaFieldsCheck.cpp
+        FormulaFieldsCheck.hpp
         HolderEditorCheck.cpp
         HolderEditorCheck.hpp
         ToolFoldersCheck.cpp
@@ -1274,6 +1276,12 @@ add_test(NAME gui.unit_fields
             --quiet-windows --check-unit-fields)
 set_tests_properties(gui.unit_fields PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "unit fields check: all ok")
+# Fields with formulas (issue #191): what the checks do is in FormulaFieldsCheck.cpp.
+add_test(NAME gui.formula_fields
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-formula_fields
+            --quiet-windows --check-formula-fields)
+set_tests_properties(gui.formula_fields PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "formula fields check: all ok")
 add_test(NAME gui.turning_holder_plain
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --screenshot-tools ${PROJECT_BINARY_DIR}/turning_holder_plain.png

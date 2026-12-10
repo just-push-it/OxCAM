@@ -615,10 +615,11 @@ std::vector<ProjectFormulaProblem> applyFormulas(Project& project) {
     return out;
 }
 
-std::vector<FormulaProblem> operationFormulaProblems(const Project& project, const Operation& op) {
+std::vector<FormulaProblem> operationFormulaProblems(const Project& project, const Operation& op,
+                                                     bool withPreset) {
     std::vector<FormulaProblem> out;
     const Context c = contextOf(project, op);
-    if (c.tool && c.preset) {
+    if (withPreset && c.tool && c.preset) {
         out = tooling::presetFormulaProblems(*c.tool, *c.preset);
         for (FormulaProblem& p : out) {
             p.label =

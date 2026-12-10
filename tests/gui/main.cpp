@@ -66,6 +66,9 @@
 //   --check-unit-fields             type values with units into fields: other units of the same
 //                                   quantity convert, others are refused, focus selects the
 //                                   number; then exit (UnitFieldsCheck)
+//   --check-formula-fields          drive a field with a formula: focused it shows the formula,
+//                                   left the value; a formula or a number typed, '#' lists the
+//                                   variables; then exit (FormulaFieldsCheck)
 //   --screenshot-presets <png>      with --screenshot-tools: also save the cutting preset
 //                                   editor of the first tool
 //   --screenshot-holder-import <png> <step>  save the holder import dialog for <step>, then exit
@@ -293,6 +296,7 @@
 #include "ComboLists.hpp"
 #include "CuttingPresetDialog.hpp"
 #include "DocumentProbe.hpp"
+#include "FormulaFieldsCheck.hpp"
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
 #include "ImportReportDialog.hpp"
@@ -1515,12 +1519,7 @@ int tappingFeedTest(ocam::gui::MainWindow& window) {
     };
     check("as saved", QString());
     // A new spindle speed: the page is drawn again with the feed at it.
-    QDoubleSpinBox* speed = nullptr;
-    for (QDoubleSpinBox* s : panel->findChildren<QDoubleSpinBox*>()) {
-        if (s->suffix() == QLatin1String(" rpm")) {
-            speed = s;
-        }
-    }
+    auto* speed = panel->findChild<QDoubleSpinBox*>(QStringLiteral("spindleRpm"));
     if (!speed) {
         std::fprintf(stderr, "no spindle speed on the page\n");
         return 18;
@@ -6148,6 +6147,11 @@ int main(int argc, char** argv) {
         QStringLiteral("check-unit-fields"),
         QStringLiteral("Type values with units into fields, check how they read, then exit"));
     parser.addOption(checkUnitFields);
+    const QCommandLineOption checkFormulaFields(
+        QStringLiteral("check-formula-fields"),
+        QStringLiteral("Type formulas and numbers into a field with a formula, check what it "
+                       "shows and sets, then exit"));
+    parser.addOption(checkFormulaFields);
     parser.addPositionalArgument(QStringLiteral("file"),
                                  QStringLiteral("Project (.ocam) or STEP file."));
     parser.process(app);
@@ -6179,6 +6183,9 @@ int main(int argc, char** argv) {
     }
     if (parser.isSet(checkUnitFields)) {
         return ocam::gui::checkUnitFields();
+    }
+    if (parser.isSet(checkFormulaFields)) {
+        return ocam::gui::checkFormulaFields();
     }
     if (parser.isSet(screenshotTools)) {
         if (files.isEmpty()) {
