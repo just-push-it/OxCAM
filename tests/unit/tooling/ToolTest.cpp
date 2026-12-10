@@ -25,10 +25,54 @@ TEST_CASE("tool type and coolant names round-trip", "[tooling]") {
         CHECK_FALSE(displayName(t).empty());
     }
     CHECK_FALSE(parseToolType("spork").has_value());
-    for (Coolant c :
-         {Coolant::Off, Coolant::Flood, Coolant::Mist, Coolant::Air, Coolant::ThroughTool}) {
+    // The names of files from before DL-0116 are the same.
+    CHECK(toString(Coolant::Off) == "off");
+    CHECK(toString(Coolant::Flood) == "flood");
+    CHECK(toString(Coolant::Mist) == "mist");
+    CHECK(toString(Coolant::Air) == "air");
+    CHECK(toString(Coolant::ThroughTool) == "through_tool");
+    CHECK(basicCoolants().size() == 7);
+    for (Coolant c : basicCoolants()) {
         CHECK(parseCoolant(toString(c)) == c);
+        CHECK_FALSE(displayName(c).empty());
     }
+    CHECK(parseCoolant("off") == Coolant::Off);
+}
+
+TEST_CASE("coolant sets: names, order and files", "[tooling][coolant]") {
+    const CoolantSet off;
+    CHECK(off.off());
+    CHECK(toString(off) == "off");
+    CHECK(displayName(off) == "Off");
+    CHECK(CoolantSet(Coolant::Off) == off);
+    CHECK(coolantJson(off) == "off");
+    // One coolant is its name, in files as before.
+    const CoolantSet flood = Coolant::Flood;
+    CHECK(flood.size() == 1);
+    CHECK(toString(flood) == "flood");
+    CHECK(coolantJson(flood) == "flood");
+    CHECK(coolantFromJson(Json("flood")) == flood);
+    // A set: in the fixed order, whatever order it was made in.
+    const CoolantSet set{Coolant::Vacuum, Coolant::ThroughTool, Coolant::Flood};
+    CHECK(set.size() == 3);
+    CHECK(set.members() ==
+          std::vector<Coolant>{Coolant::Flood, Coolant::ThroughTool, Coolant::Vacuum});
+    CHECK(toString(set) == "flood+through_tool+vacuum");
+    CHECK(displayName(set) == "Flood + Through spindle + Vacuum");
+    CHECK(coolantJson(set) == Json::array({"flood", "through_tool", "vacuum"}));
+    CHECK(coolantFromJson(coolantJson(set)) == set);
+    CHECK(parseCoolantSet("vacuum + flood+through_tool") == set);
+    CHECK(coolantFromJson(Json("flood+through_tool+vacuum")) == set);
+    CHECK(set.includes(CoolantSet{Coolant::Flood, Coolant::Vacuum}));
+    CHECK_FALSE(flood.includes(set));
+    CHECK(flood.includes(off));
+    // Unknown names, off with others, and empty arrays are refused.
+    CHECK_FALSE(parseCoolantSet("fog").has_value());
+    CHECK_FALSE(parseCoolantSet("off+flood").has_value());
+    CHECK_FALSE(parseCoolantSet("flood+").has_value());
+    CHECK_FALSE(coolantFromJson(Json::array()).has_value());
+    CHECK_FALSE(coolantFromJson(Json::array({"off", "flood"})).has_value());
+    CHECK_FALSE(coolantFromJson(Json(3)).has_value());
 }
 
 TEST_CASE("cutting preset speeds and feeds", "[tooling]") {

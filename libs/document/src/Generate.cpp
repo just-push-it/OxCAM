@@ -1527,91 +1527,98 @@ bool liveDrive(const Operation& op) {
         .flag(strategies::kLiveToolKey);
 }
 
+namespace {
+
+/// A tool of type `t` is one an operation of `type` starts with: the operation's own kind of
+/// tool (an end mill for milling, a drill for drilling, and so on).
+bool toolSuitsType(std::string_view type, tooling::ToolType t) {
+    using tooling::ToolType;
+    if (type == "spindle_transfer") { // a transfer has no tool (ADR-0007)
+        return false;
+    }
+    // Probing operations take probes, and nothing else does (DL-0090).
+    const bool probing = type.rfind("probe_", 0) == 0;
+    if (probing || t == ToolType::Probe) {
+        return probing && t == ToolType::Probe;
+    }
+    if (type == "chamfer2d") {
+        return t == ToolType::Chamfer || t == ToolType::Engraver || t == ToolType::SpotDrill;
+    }
+    if (type == "trace2d") {
+        return t == ToolType::Engraver || t == ToolType::Chamfer || t == ToolType::SpotDrill ||
+               t == ToolType::BallEndMill || t == ToolType::FlatEndMill;
+    }
+    if (type == "edgebreak3d") {
+        return t == ToolType::Chamfer || t == ToolType::BallEndMill;
+    }
+    if (type == "backbore") {
+        return t == ToolType::BoringBar;
+    }
+    if (type == "backbore_interpolated") {
+        return t == ToolType::BoringBar || t == ToolType::Lollipop || t == ToolType::SlotCutter;
+    }
+    if (type == "tap") {
+        return t == ToolType::Tap;
+    }
+    if (type == "threadmill") {
+        return t == ToolType::ThreadMill;
+    }
+    if (type == "drill") {
+        return t == ToolType::Drill || t == ToolType::SpotDrill || t == ToolType::CenterDrill;
+    }
+    if (type == "turn_face" || type == "turn_rough" || type == "turn_finish" ||
+        type == "turn_soft_jaws") {
+        return t == ToolType::TurningInsert;
+    }
+    if (type == "turn_groove") {
+        return t == ToolType::GroovingInsert;
+    }
+    if (type == "turn_thread") {
+        return t == ToolType::ThreadingInsert;
+    }
+    if (type == "turn_partoff") {
+        return t == ToolType::PartingInsert;
+    }
+    if (type == "bar_pull") {
+        return t == ToolType::BarPuller;
+    }
+    if (type == "parallel3d" || type == "waterline3d" || type == "contour3d" ||
+        type == "steep_shallow3d" || type == "pencil3d") {
+        return t == ToolType::BallEndMill || t == ToolType::BullNoseEndMill;
+    }
+    if (type == "flat3d") {
+        return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill;
+    }
+    if (type == "facing") {
+        return t == ToolType::FaceMill || t == ToolType::FlatEndMill ||
+               t == ToolType::BullNoseEndMill;
+    }
+    if (type == "multiaxis_finish") {
+        return t == ToolType::BallEndMill;
+    }
+    if (type == "swarf5x") {
+        return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill ||
+               t == ToolType::BallEndMill;
+    }
+    if (type == "bore") {
+        return t == ToolType::BoringBar || t == ToolType::Reamer || t == ToolType::FlatEndMill;
+    }
+    return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill;
+}
+
+} // namespace
+
 const tooling::Tool* defaultToolFor(const Project& project, std::string_view type) {
     const auto& tools = project.tools.tools;
     const tooling::Tool* tool = nullptr;
     if (!tools.empty() && type != "spindle_transfer") { // a transfer has no tool (ADR-0007)
         using tooling::ToolType;
-        // Probing operations take probes, and nothing else does (DL-0090).
         const bool probing = type.rfind("probe_", 0) == 0;
-        auto suits = [&](ToolType t) {
-            if (probing || t == ToolType::Probe) {
-                return probing && t == ToolType::Probe;
-            }
-            if (type == "chamfer2d") {
-                return t == ToolType::Chamfer || t == ToolType::Engraver ||
-                       t == ToolType::SpotDrill;
-            }
-            if (type == "trace2d") {
-                return t == ToolType::Engraver || t == ToolType::Chamfer ||
-                       t == ToolType::SpotDrill || t == ToolType::BallEndMill ||
-                       t == ToolType::FlatEndMill;
-            }
-            if (type == "edgebreak3d") {
-                return t == ToolType::Chamfer || t == ToolType::BallEndMill;
-            }
-            if (type == "backbore") {
-                return t == ToolType::BoringBar;
-            }
-            if (type == "backbore_interpolated") {
-                return t == ToolType::BoringBar || t == ToolType::Lollipop ||
-                       t == ToolType::SlotCutter;
-            }
-            if (type == "tap") {
-                return t == ToolType::Tap;
-            }
-            if (type == "threadmill") {
-                return t == ToolType::ThreadMill;
-            }
-            if (type == "drill") {
-                return t == ToolType::Drill || t == ToolType::SpotDrill ||
-                       t == ToolType::CenterDrill;
-            }
-            if (type == "turn_face" || type == "turn_rough" || type == "turn_finish" ||
-                type == "turn_soft_jaws") {
-                return t == ToolType::TurningInsert;
-            }
-            if (type == "turn_groove") {
-                return t == ToolType::GroovingInsert;
-            }
-            if (type == "turn_thread") {
-                return t == ToolType::ThreadingInsert;
-            }
-            if (type == "turn_partoff") {
-                return t == ToolType::PartingInsert;
-            }
-            if (type == "bar_pull") {
-                return t == ToolType::BarPuller;
-            }
-            if (type == "parallel3d" || type == "waterline3d" || type == "contour3d" ||
-                type == "steep_shallow3d" || type == "pencil3d") {
-                return t == ToolType::BallEndMill || t == ToolType::BullNoseEndMill;
-            }
-            if (type == "flat3d") {
-                return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill;
-            }
-            if (type == "facing") {
-                return t == ToolType::FaceMill || t == ToolType::FlatEndMill ||
-                       t == ToolType::BullNoseEndMill;
-            }
-            if (type == "multiaxis_finish") {
-                return t == ToolType::BallEndMill;
-            }
-            if (type == "swarf5x") {
-                return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill ||
-                       t == ToolType::BallEndMill;
-            }
-            if (type == "bore") {
-                return t == ToolType::BoringBar || t == ToolType::Reamer ||
-                       t == ToolType::FlatEndMill;
-            }
-            return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill;
-        };
         // The first tool that suits the type, else the first of the right kind (turning or
         // milling), else none: a turning operation never starts with a mill, nor the reverse.
         const bool turning = type.rfind("turn_", 0) == 0;
         auto it = std::find_if(tools.begin(), tools.end(),
-                               [&](const tooling::Tool& t) { return suits(t.type); });
+                               [&](const tooling::Tool& t) { return toolSuitsType(type, t.type); });
         if (it == tools.end() && type != "bar_pull") { // only a puller pulls a bar
             it = std::find_if(tools.begin(), tools.end(), [&](const tooling::Tool& t) {
                 return tooling::isTurningTool(t.type) == turning &&
@@ -1626,12 +1633,21 @@ const tooling::Tool* defaultToolFor(const Project& project, std::string_view typ
 }
 
 Operation newOperation(const Project& project, std::string_view type, std::string name,
-                       const Json& parameters) {
+                       const Json& parameters, const Operation* previous) {
     Operation op;
     op.type = std::string(type);
     op.name = std::move(name);
-    // Its first preset until another is chosen, and its Live tool, unless the parameters say.
-    if (const tooling::Tool* tool = defaultToolFor(project, type)) {
+    // The previous operation's tool when it suits the type, with the preset it runs if the tool
+    // still has it; not its overrides (ADR-0004). Else the first suitable tool and its first
+    // preset. Its Live tool is the tool's either way, unless the parameters say.
+    const tooling::Tool* kept =
+        previous && previous->toolId ? project.tools.findTool(*previous->toolId) : nullptr;
+    if (kept && toolSuitsType(type, kept->type)) {
+        assignTool(op, *kept);
+        if (previous->presetId && kept->findPreset(*previous->presetId)) {
+            op.presetId = previous->presetId;
+        }
+    } else if (const tooling::Tool* tool = defaultToolFor(project, type)) {
         assignTool(op, *tool);
     }
     for (const auto& [key, value] : parameters.items()) {
@@ -4486,13 +4502,16 @@ std::shared_ptr<const toolpath::Toolpath> cachedToolpath(const Document& doc, co
 std::shared_ptr<const toolpath::Toolpath>
 cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& op,
                       CancelToken& cancel, ProgressSink& progress) {
-    (void)machineFor(doc.project(), setup); // a toolpath kept from before is refused as well
-    checkFormulas(doc.project(), op);       // and one whose formulas cannot be evaluated
+    // A toolpath kept from before is refused as well: without a machine, or with a coolant it
+    // does not have (the machine is not part of the key).
+    const machine::Machine& onMachine = machineFor(doc.project(), setup);
+    checkFormulas(doc.project(), op); // and one whose formulas cannot be evaluated
     const std::string key = toolpathInputKey(doc, setup, op);
     ToolpathCache& cache = doc.toolpathCache();
     // Generated once: another thread generating the same toolpath is waited for.
     if (auto path = cache.findOrBegin(op.id, key, cancel)) {
         progress.report(1.0, "Cached");
+        checkCoolant(onMachine, op, path->coolant);
         return path;
     }
     std::shared_ptr<const toolpath::Toolpath> path;
@@ -4504,7 +4523,24 @@ cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& 
         throw;
     }
     cache.finish(op.id, key, path);
+    checkCoolant(onMachine, op, path->coolant);
     return path;
+}
+
+void checkCoolant(const machine::Machine& machine, const Operation& op,
+                  tooling::CoolantSet coolant) {
+    if (machine.hasCoolant(coolant)) {
+        return;
+    }
+    // Nothing takes its place (ADR-0004): the program runs the coolant the user chose or none.
+    throw userError(fmt::format(
+        "operation '{}' uses coolant {}, which machine '{}' does not have{}: choose one of the "
+        "machine's coolants in the operation's Cutting tab or in its cutting preset, or add it "
+        "to the machine in the machine library",
+        op.name, tooling::displayName(coolant), machine.name,
+        coolant.size() > 1 && machine.coolants.includes(coolant)
+            ? " as a coolant group (the machine runs a combination only as one of its groups)"
+            : ""));
 }
 
 } // namespace ocam::document

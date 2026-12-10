@@ -48,12 +48,21 @@ constexpr std::array<TypeInfo, 23> kTypes{{
     {ToolType::BarPuller, "bar_puller", "Bar puller"},
 }};
 
-constexpr std::array<std::pair<Coolant, std::string_view>, 5> kCoolants{{
-    {Coolant::Off, "off"},
-    {Coolant::Flood, "flood"},
-    {Coolant::Mist, "mist"},
-    {Coolant::Air, "air"},
-    {Coolant::ThroughTool, "through_tool"},
+struct CoolantName {
+    Coolant coolant;
+    std::string_view id;
+    std::string_view display;
+};
+// The stored names of the first five are those of files from before DL-0116.
+constexpr std::array<CoolantName, 8> kCoolants{{
+    {Coolant::Off, "off", "Off"},
+    {Coolant::Flood, "flood", "Flood"},
+    {Coolant::Mist, "mist", "Mist"},
+    {Coolant::Air, "air", "Air blast"},
+    {Coolant::ThroughTool, "through_tool", "Through spindle"},
+    {Coolant::AirThroughSpindle, "air_through_spindle", "Air through spindle"},
+    {Coolant::Mql, "mql", "MQL"},
+    {Coolant::Vacuum, "vacuum", "Vacuum"},
 }};
 
 bool isDrill(ToolType t) {
@@ -181,21 +190,118 @@ std::optional<InsertLocking> parseInsertLocking(std::string_view text) noexcept 
 }
 
 std::string_view toString(Coolant c) noexcept {
-    for (const auto& [value, id] : kCoolants) {
-        if (value == c) {
-            return id;
+    for (const CoolantName& n : kCoolants) {
+        if (n.coolant == c) {
+            return n.id;
         }
     }
     return "off";
 }
 
 std::optional<Coolant> parseCoolant(std::string_view text) noexcept {
-    for (const auto& [value, id] : kCoolants) {
-        if (id == text) {
-            return value;
+    for (const CoolantName& n : kCoolants) {
+        if (n.id == text) {
+            return n.coolant;
         }
     }
     return std::nullopt;
+}
+
+std::string_view displayName(Coolant c) noexcept {
+    for (const CoolantName& n : kCoolants) {
+        if (n.coolant == c) {
+            return n.display;
+        }
+    }
+    return "Off";
+}
+
+const std::vector<Coolant>& basicCoolants() {
+    // Flood first and extraction last; through the spindle after what flows around the tool
+    // (DL-0116).
+    static const std::vector<Coolant> all{Coolant::Flood,
+                                          Coolant::Mist,
+                                          Coolant::Air,
+                                          Coolant::ThroughTool,
+                                          Coolant::AirThroughSpindle,
+                                          Coolant::Mql,
+                                          Coolant::Vacuum};
+    return all;
+}
+
+int CoolantSet::size() const noexcept {
+    int n = 0;
+    for (unsigned b = bits_; b != 0; b &= b - 1) {
+        ++n;
+    }
+    return n;
+}
+
+std::vector<Coolant> CoolantSet::members() const {
+    std::vector<Coolant> out;
+    for (const Coolant c : basicCoolants()) {
+        if (contains(c)) {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+std::string toString(CoolantSet c) {
+    if (c.off()) {
+        return "off";
+    }
+    std::string out;
+    for (const Coolant m : c.members()) {
+        if (!out.empty()) {
+            out += '+';
+        }
+        out += toString(m);
+    }
+    return out;
+}
+
+std::optional<CoolantSet> parseCoolantSet(std::string_view text) {
+    CoolantSet set;
+    bool sawOff = false;
+    int names = 0;
+    std::size_t start = 0;
+    while (start <= text.size()) {
+        const std::size_t plus = std::min(text.find('+', start), text.size());
+        std::string_view name = text.substr(start, plus - start);
+        while (!name.empty() && name.front() == ' ') {
+            name.remove_prefix(1);
+        }
+        while (!name.empty() && name.back() == ' ') {
+            name.remove_suffix(1);
+        }
+        const auto c = parseCoolant(name);
+        if (!c) {
+            return std::nullopt;
+        }
+        sawOff = sawOff || *c == Coolant::Off;
+        set.insert(*c);
+        ++names;
+        start = plus + 1;
+    }
+    if (sawOff && names > 1) {
+        return std::nullopt;
+    }
+    return set;
+}
+
+std::string displayName(CoolantSet c) {
+    if (c.off()) {
+        return std::string(displayName(Coolant::Off));
+    }
+    std::string out;
+    for (const Coolant m : c.members()) {
+        if (!out.empty()) {
+            out += " + ";
+        }
+        out += displayName(m);
+    }
+    return out;
 }
 
 double CuttingPreset::spindleSpeed(double toolDiameter) const noexcept {

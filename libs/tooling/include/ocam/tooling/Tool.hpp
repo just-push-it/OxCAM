@@ -13,6 +13,7 @@
 #include <ocam/geom2d/Polyline.hpp>
 
 #include <cmath>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <string>
@@ -78,9 +79,58 @@ std::optional<HolderKind> parseHolderKind(std::string_view text) noexcept;
 /// The kind of holder a tool of `type` sits in.
 HolderKind holderKindFor(ToolType type) noexcept;
 
-enum class Coolant { Off, Flood, Mist, Air, ThroughTool };
+/// A basic coolant (DL-0116). Names in files: "off", "flood", "mist", "air" (air blast),
+/// "through_tool" (coolant through the spindle), "air_through_spindle", "mql" (minimum quantity
+/// lubrication), "vacuum" (chip or dust extraction).
+enum class Coolant { Off, Flood, Mist, Air, ThroughTool, AirThroughSpindle, Mql, Vacuum };
 std::string_view toString(Coolant c) noexcept;
 std::optional<Coolant> parseCoolant(std::string_view text) noexcept;
+/// "Off", "Flood", "Mist", "Air blast", "Through spindle", "Air through spindle", "MQL",
+/// "Vacuum".
+std::string_view displayName(Coolant c) noexcept;
+/// The basic coolants but Off, in the fixed order posts turn them on (DL-0116).
+const std::vector<Coolant>& basicCoolants();
+
+/// A coolant setting: a set of basic coolants, none for off (DL-0116). One basic coolant
+/// converts to it.
+class CoolantSet {
+public:
+    constexpr CoolantSet() noexcept = default;
+    // NOLINTNEXTLINE(google-explicit-constructor): a basic coolant is a set of one
+    constexpr CoolantSet(Coolant c) noexcept : bits_(bit(c)) {}
+    CoolantSet(std::initializer_list<Coolant> coolants) noexcept {
+        for (const Coolant c : coolants) {
+            insert(c);
+        }
+    }
+
+    bool off() const noexcept { return bits_ == 0; }
+    bool contains(Coolant c) const noexcept { return c != Coolant::Off && (bits_ & bit(c)) != 0; }
+    void insert(Coolant c) noexcept { bits_ |= bit(c); }
+    void erase(Coolant c) noexcept { bits_ &= static_cast<unsigned>(~bit(c)); }
+    /// How many basic coolants it has.
+    int size() const noexcept;
+    /// Whether every coolant of `other` is one of these.
+    bool includes(CoolantSet other) const noexcept { return (other.bits_ & ~bits_) == 0; }
+    /// Its coolants in basicCoolants() order (none when off).
+    std::vector<Coolant> members() const;
+    bool operator==(const CoolantSet&) const = default;
+
+private:
+    static constexpr unsigned bit(Coolant c) noexcept {
+        return c == Coolant::Off ? 0U : 1U << static_cast<unsigned>(c);
+    }
+    unsigned bits_ = 0;
+};
+
+/// "off", one name ("flood"), or the names in basicCoolants() order joined with "+"
+/// ("flood+through_tool").
+std::string toString(CoolantSet c);
+/// toString()'s form ("+" between names, spaces around them ignored); nullopt for an unknown
+/// name. "off" alone is off; "off" with other names is refused.
+std::optional<CoolantSet> parseCoolantSet(std::string_view text);
+/// "Off", "Flood", "Flood + Through spindle".
+std::string displayName(CoolantSet c);
 
 /// Cutting data for one tool in one workpiece material.
 struct CuttingPreset {
@@ -98,7 +148,7 @@ struct CuttingPreset {
     double partOffEndFeed = 0.0; ///< Feed per revolution over the end of a part-off [mm].
     double leadFeedPerRev = 0.0; ///< Feed per revolution of turning's lead moves [mm].
     double pullFeed = 0.0;       ///< Bar pullers: feed rate of the pull, the chuck open [mm/s].
-    Coolant coolant = Coolant::Flood;
+    CoolantSet coolant = Coolant::Flood;
     /// Formulas of its fields (issue #191), by field key (presetFormulaFields in Formulas.hpp):
     /// the user's rules for those values, evaluated in the tool's unit (applyPresetFormulas). The
     /// values above stay what everything reads: a formula only sets them.

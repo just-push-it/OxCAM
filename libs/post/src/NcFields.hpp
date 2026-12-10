@@ -20,13 +20,14 @@ public:
     virtual void number(const char* key, double value) = 0;
     virtual void integer(const char* key, int value) = 0;
     virtual void boolean(const char* key, bool value) = 0;
+    /// In an array (beginArray), `key` is null and the text is the array's next element.
     virtual void text(const char* key, std::string_view value) = 0;
     virtual void null(const char* key) = 0;
     /// Fields up to endObject() belong to an object under `key`; in an array (beginArray), `key`
     /// is null and the object is the array's next element.
     virtual void beginObject(const char* key) = 0;
     virtual void endObject() = 0;
-    /// An array under `key`, of the objects begun up to endArray().
+    /// An array under `key`, of the objects begun and the texts given up to endArray().
     virtual void beginArray(const char* key) = 0;
     virtual void endArray() = 0;
 

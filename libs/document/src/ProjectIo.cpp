@@ -363,6 +363,9 @@ Json operationJson(const Operation& op) {
                 o[key] = **v;
             }
         }
+        if (po.coolant) {
+            o["coolant"] = tooling::coolantJson(*po.coolant);
+        }
         j["preset_overrides"] = std::move(o);
     }
     if (!op.formulas.empty()) {
@@ -456,6 +459,10 @@ Operation operationFrom(const Json& j) {
             if (o.contains(key)) {
                 *v = o.at(key).get<double>();
             }
+        }
+        if (const auto it = o.find("coolant"); it != o.end()) {
+            // The schema allows only tooling::coolantJson's form.
+            po.coolant = tooling::coolantFromJson(*it);
         }
     }
     op.comment = j.value("comment", "");
