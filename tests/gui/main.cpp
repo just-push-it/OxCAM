@@ -1532,14 +1532,18 @@ int stockWaitTest(ocam::gui::MainWindow& window) {
                             .arg(QString::fromStdString(id.toString()));
         }
     }
-    // The order the jobs ran in; the edit again while the first one runs.
+    // The order the jobs ran in, one entry per job started; the edit again while the first one
+    // runs.
     std::vector<ocam::Uuid> ran;
+    const void* lastJob = nullptr;
     bool editedAgain = false;
     QElapsedTimer timer;
     timer.start();
     while (probe.toolpathsBusy() && timer.elapsed() < 240000) {
         const std::optional<ocam::Uuid> now = probe.generatingOperation();
-        if (now && (ran.empty() || ran.back() != *now)) {
+        const void* job = probe.generatingJob();
+        if (now && job && job != lastJob) {
+            lastJob = job;
             ran.push_back(*now);
             const auto at = std::find(order.begin(), order.end(), *now);
             // Every operation before a waiting one has its toolpath when it starts.
@@ -5953,7 +5957,7 @@ int main(int argc, char** argv) {
         QStringLiteral("stock-wait-test"),
         QStringLiteral("With --smoke-test, change the first operation (and again while it "
                        "generates): exit 0 when the operations that work on the stock wait for "
-                       "it and the toolpaths generate in setup order; 19 otherwise."));
+                       "it and the toolpaths generate in setup order; 20 otherwise."));
     parser.addOption(stockWait);
     const QCommandLineOption tappingFeed(
         QStringLiteral("tapping-feed-test"),

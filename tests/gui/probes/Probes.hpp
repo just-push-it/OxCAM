@@ -142,6 +142,9 @@ public:
     bool toolpathsBusy() const;
     /// The operation whose toolpath is being generated, if one is.
     std::optional<Uuid> generatingOperation() const;
+    /// Tells one generation job from the next while it runs (the same operation started again
+    /// is another), or nullptr when none runs. Compare only with the previous value.
+    const void* generatingJob() const;
     /// The operation's generated toolpath as the window shows it (setup WCS), or nullptr.
     std::shared_ptr<const toolpath::Toolpath> toolpath(const Uuid& operationId) const;
     /// The operation's state in the project tree (ProjectTree::OperationState as an int).

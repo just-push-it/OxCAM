@@ -1534,7 +1534,9 @@ ProjectTree::OperationState MainWindow::toolpathState(const Uuid& operationId) c
         return State::None; // disabled or not generated
     }
     if (it->second.pending) {
-        const bool running = jobRunning_ && runningJob_.operationId == operationId;
+        // The job running now; one queued to replace it (its inputs changed) may wait.
+        const bool running = jobRunning_ && runningJob_.operationId == operationId &&
+                             runningJob_.key == it->second.key;
         return !running && !waitsFor(operationId).empty() ? State::WaitingForStock
                                                           : State::Generating;
     }

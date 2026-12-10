@@ -1208,10 +1208,16 @@ struct RestStock {
 
 std::optional<RestStock> restStockFor(const Document& doc, const Setup& owner, const Operation& op,
                                       CancelToken& cancel, ProgressSink& progress) {
-    if (!restRequested(op)) {
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    if (!info || !info->restMachining) {
         return std::nullopt;
     }
-    const strategies::ParamReader reader(*strategies::findStrategy(op.type), op.parameters);
+    // Read strictly here: usesStockBefore takes a malformed switch as off (for keys and order),
+    // and generation must refuse it rather than cut without the stock.
+    const strategies::ParamReader reader(*info, op.parameters);
+    if (!reader.flag(strategies::kRestMachiningKey)) {
+        return std::nullopt;
+    }
     StockBefore before =
         stockBeforeOperation(doc, owner, op.id, reader.number(strategies::kRestResolutionKey),
                              cancel, progress, operationFrame(op));
