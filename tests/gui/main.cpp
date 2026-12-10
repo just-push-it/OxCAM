@@ -305,6 +305,7 @@
 #include "ComboLists.hpp"
 #include "CuttingPresetDialog.hpp"
 #include "DocumentProbe.hpp"
+#include "Focus.hpp"
 #include "FormulaFieldsCheck.hpp"
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
@@ -9882,8 +9883,7 @@ int main(int argc, char** argv) {
                         box->setValue(1);
                         // The wheel turns a field only once it has the focus (WheelGuard), as
                         // after a click in it.
-                        turret->activateWindow();
-                        box->setFocus(Qt::MouseFocusReason);
+                        ocam::gui::test::takeFocus(box, Qt::MouseFocusReason);
                         settle();
                         const QWidget* focus = QApplication::focusWidget();
                         std::printf("  focus on the box: %s\n",

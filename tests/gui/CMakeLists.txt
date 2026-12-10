@@ -9,6 +9,8 @@ ocam_add_executable(oxcam-gui-test
         main.cpp
         AgentAttachCheck.cpp
         AgentAttachCheck.hpp
+        Focus.cpp
+        Focus.hpp
         FormulaFieldsCheck.cpp
         FormulaFieldsCheck.hpp
         HolderEditorCheck.cpp
