@@ -21,35 +21,33 @@ jobs:
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
-      # Deletes the superseded vcpkg and sccache entries of main (see the "Prune" steps).
+      # Deletes the superseded sccache entry of main (see "Prune old sccache entries").
       actions: write
+      # vcpkg binaries live on GitHub Packages (.github/actions/vcpkg-nuget-cache). Pull
+      # requests from forks get a read-only token and restore without uploading.
+      packages: write
     env:
       # Tests run in parallel, one per core of the hosted runners.
       CTEST_PARALLEL_LEVEL: 4
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
-      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-cache
-      # vcpkg removed the x-gha provider. The files provider plus actions/cache is the
-      # supported way to reuse OpenCASCADE, Qt, and the other ports between runs.
-      # Paths stay inside the workspace: upload-artifact rejects '..'.
-      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-cache,readwrite"
       SCCACHE_DIR: ${{ github.workspace }}/sccache
-      SCCACHE_CACHE_SIZE: 2G
+      # The repository has 10 GB of Actions cache, evicted least recently used first, and
+      # only sccache uses it: one entry per preset, saved by main. 1G keeps the seven
+      # presets well under the limit.
+      SCCACHE_CACHE_SIZE: 1G
     strategy:
       fail-fast: false
       matrix:
         include:
-          # All jobs of one OS and triplet share one vcpkg binary cache. The gui job installs
-          # every port the headless jobs need plus Qt, so it is the one that saves it
-          # (save-vcpkg); the headless jobs restore the same entry.
-          - { os: windows-2022, preset: ci-msvc-headless, triplet: x64-windows, python: true }
-          - { os: ubuntu-24.04, preset: ci-linux-gcc-headless, triplet: x64-linux, python: true }
-          - { os: ubuntu-24.04, preset: ci-linux-clang-headless, triplet: x64-linux }
+          # Linux clang is built by ci-linux-clang-asan (Apple clang by the macOS jobs).
+          - { os: windows-2022, preset: ci-msvc-headless, python: true }
+          - { os: ubuntu-24.04, preset: ci-linux-gcc-headless, python: true }
           # Render draws here too (under xvfb): ASan sees the whole of a render, OpenGL included.
-          - { os: ubuntu-24.04, preset: ci-linux-clang-asan, triplet: x64-linux, test-wrapper: xvfb-run -a, require-render: true }
-          - { os: macos-15, preset: ci-macos-clang-headless, triplet: arm64-osx }
-          - { os: windows-2022, preset: ci-msvc-gui, triplet: x64-windows, save-vcpkg: true }
-          - { os: ubuntu-24.04, preset: ci-linux-gcc-gui, triplet: x64-linux, test-wrapper: xvfb-run -a, save-vcpkg: true, python: true, require-render: true }
-          - { os: macos-15, preset: ci-macos-clang-gui, triplet: arm64-osx, save-vcpkg: true }
+          - { os: ubuntu-24.04, preset: ci-linux-clang-asan, test-wrapper: xvfb-run -a, require-render: true }
+          - { os: macos-15, preset: ci-macos-clang-headless }
+          - { os: windows-2022, preset: ci-msvc-gui }
+          - { os: ubuntu-24.04, preset: ci-linux-gcc-gui, test-wrapper: xvfb-run -a, python: true, require-render: true }
+          - { os: macos-15, preset: ci-macos-clang-gui }
     steps:
       - uses: actions/checkout@v7
 
@@ -108,7 +106,6 @@ jobs:
         shell: bash
         run: |
           git clone --depth 1 https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
-          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
           if [ "$RUNNER_OS" = "Windows" ]; then
             bootstrap=("$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics)
           else
@@ -125,19 +122,15 @@ jobs:
             sleep $((attempt * 30))
           done
 
-      - name: Restore vcpkg binary cache
-        id: vcpkg-cache
-        uses: actions/cache/restore@v6
+      # OpenCASCADE, Qt and the other ports come from the NuGet feed on GitHub Packages, and
+      # vcpkg uploads every port it has to build, from any run of main or of a same-repository
+      # pull request. Ports are keyed by their ABI hash, so a runner image or compiler update
+      # rebuilds (and uploads) only what it changed.
+      - name: Set up the vcpkg binary cache
+        uses: ./.github/actions/vcpkg-nuget-cache
         with:
-          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
-          # After a vcpkg.json change, the previous entry still holds every port whose
-          # ABI did not change.
-          restore-keys: |
-            vcpkg-${{ runner.os }}-${{ matrix.triplet }}-
-
-      - name: Record vcpkg cache result
-        run: echo "vcpkg binary cache exact hit=${{ steps.vcpkg-cache.outputs.cache-hit }}"
+          token: ${{ github.token }}
+          mode: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'readwrite' || 'read' }}
 
       - name: Restore sccache
         id: sccache-cache
@@ -203,58 +196,50 @@ jobs:
           fi
           cmake --preset ${{ matrix.preset }} $extra
 
-      # actions/cache only saves on a green job. Configure is the expensive part (OpenCASCADE,
-      # Qt), so keep that cache when the project itself fails to compile.
-      # The repository has 10 GB of Actions cache, evicted least recently used first. An
-      # entry saved by a PR is only visible to that PR, so PR saves (1-1.5 GB each) only
-      # pushed main's entries out and made every later run rebuild Qt and OpenCASCADE.
-      # Only main saves, one entry per OS; PRs restore main's entry. A PR that changes
-      # vcpkg.json rebuilds the changed ports on each of its runs until it merges.
-      - name: Save vcpkg binary cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.save-vcpkg && steps.configure.outcome == 'success' && steps.vcpkg-cache.outputs.cache-hit != 'true' && !cancelled()
-        id: vcpkg-save
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
-
-      # Keep one vcpkg entry per OS on main: the one just saved. Older vcpkg.json hashes
-      # (and the former per-feature-set entries) would otherwise stay until evicted.
-      - name: Prune old vcpkg entries
-        if: steps.vcpkg-save.outcome == 'success'
+      # What Configure took from the binary cache and what it built: a job that builds ports
+      # when nothing in vcpkg.json changed means the cache is not working.
+      - name: vcpkg ports restored and built
+        if: ${{ !cancelled() && steps.configure.outcome != 'skipped' }}
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          KEEP: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
-          PREFIX: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-
         run: |
-          set -euo pipefail
-          ids=$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/main --key "$PREFIX" \
-            --limit 100 --json id,key --jq ".[] | select(.key != \"$KEEP\") | .id")
-          for id in $ids; do
-            echo "Deleting vcpkg entry $id"
-            gh cache delete "$id" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not delete cache $id"
-          done
+          src="build/${{ matrix.preset }}/vcpkg-manifest-install.log"
+          if [ ! -f "$src" ]; then
+            echo "No $src: vcpkg did not run." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          log="$RUNNER_TEMP/vcpkg-manifest-install.log"
+          tr -d '\r' < "$src" > "$log"
+          total=$(sed -n 's/^Installing 1\/\([0-9]*\) .*/\1/p' "$log" | head -1)
+          restored=$(sed -n 's/^Restored \([0-9]*\) package(s) from.*/\1/p' "$log" | awk '{ n += $1 } END { print n + 0 }')
+          built=$(grep -c '^Building .*\.\.\.$' "$log" || true)
+          # vcpkg warns "<nuget> push ... failed with exit code N" when an upload fails. A
+          # failed "install" is only a restore that did not find every package.
+          failed_uploads=$(grep -cE '[[:space:]]push[[:space:]].*failed with exit code' "$log" || true)
+          {
+            echo "### vcpkg ports: ${{ matrix.preset }}"
+            echo ""
+            echo "| Installed | Restored | Built | Upload failures |"
+            echo "|---|---|---|---|"
+            echo "| ${total:-0} | ${restored} | ${built} | ${failed_uploads} |"
+            if [ "$built" -gt 0 ]; then
+              echo ""
+              echo "Built:"
+              sed -n 's/^Building \(.*\)\.\.\.$/- \1/p' "$log"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "vcpkg ports: ${total:-0} installed, ${restored} restored, ${built} built, ${failed_uploads} upload failures"
+          grep -E '[[:space:]]push[[:space:]].*failed with exit code' "$log" | sed 's/^/::warning::/' || true
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
 
       # The repository has 10 GB of Actions cache and GitHub evicts the least recently used
-      # entries. sccache entries are keyed per commit, so saving them from every PR run
-      # filled the cache and evicted the vcpkg binary caches, which made Configure rebuild
-      # Qt and OpenCASCADE. A PR's cache is only visible to that PR, so only main saves
-      # sccache; PRs restore main's entry through the restore-keys prefix.
-      - name: Save sccache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.configure.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' && !cancelled()
-        id: sccache-save
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ env.SCCACHE_DIR }}
-          key: sccache-${{ runner.os }}-${{ matrix.preset }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-${{ github.sha }}
-
-      # Keep one sccache entry per preset on main: the one just saved.
+      # entries. sccache entries are keyed per commit, and a PR's cache is only visible to
+      # that PR, so only main saves sccache; PRs restore main's entry through the
+      # restore-keys prefix. Main keeps one entry per preset: the previous one is deleted
+      # before the new one is saved, so two copies never exist at once.
       - name: Prune old sccache entries
-        if: steps.sccache-save.outcome == 'success'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.configure.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' && !cancelled()
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -268,6 +253,13 @@ jobs:
             echo "Deleting sccache entry $id"
             gh cache delete "$id" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not delete cache $id"
           done
+
+      - name: Save sccache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.configure.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' && !cancelled()
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-${{ runner.os }}-${{ matrix.preset }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-${{ github.sha }}
 
       - name: sccache stats
         if: ${{ !cancelled() }}
