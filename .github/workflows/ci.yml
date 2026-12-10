@@ -212,7 +212,9 @@ jobs:
           total=$(sed -n 's/^Installing 1\/\([0-9]*\) .*/\1/p' "$log" | head -1)
           restored=$(sed -n 's/^Restored \([0-9]*\) package(s) from.*/\1/p' "$log" | awk '{ n += $1 } END { print n + 0 }')
           built=$(grep -c '^Building .*\.\.\.$' "$log" || true)
-          failed_uploads=$(grep -ciE 'fail.*(push|upload)|(push|upload).*fail' "$log" || true)
+          # vcpkg warns "<nuget> push ... failed with exit code N" when an upload fails. A
+          # failed "install" is only a restore that did not find every package.
+          failed_uploads=$(grep -cE '[[:space:]]push[[:space:]].*failed with exit code' "$log" || true)
           {
             echo "### vcpkg ports: ${{ matrix.preset }}"
             echo ""
@@ -226,7 +228,7 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           echo "vcpkg ports: ${total:-0} installed, ${restored} restored, ${built} built, ${failed_uploads} upload failures"
-          grep -iE 'fail.*(push|upload)|(push|upload).*fail' "$log" | sed 's/^/::warning::/' || true
+          grep -E '[[:space:]]push[[:space:]].*failed with exit code' "$log" | sed 's/^/::warning::/' || true
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
