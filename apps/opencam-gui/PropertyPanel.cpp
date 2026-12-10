@@ -15,6 +15,7 @@
 #include "ToolTips.hpp"
 #include "Translations.hpp"
 #include "Units.hpp"
+#include "ViewColors.hpp"
 #include "WorkholdingLibrary.hpp"
 
 #include <ocam/cad/Features.hpp>
@@ -5480,12 +5481,15 @@ void PropertyPanel::buildHeightPlanes(const document::Operation& op, const Setup
                                       const document::OperationHeightValues& hv) {
     heightPlanes_.clear();
     heightsFromToolpath_ = false;
-    // Each height in its own colour, the order of the rows (top to bottom of the page).
-    constexpr std::uint32_t kClearance = 0xE64D40;
-    constexpr std::uint32_t kRetract = 0xFFB31A;
-    constexpr std::uint32_t kFeed = 0x33CC4D;
-    constexpr std::uint32_t kTop = 0x408CFF;
-    constexpr std::uint32_t kBottom = 0xD959E6;
+    // Each height in the colour of the toolpath moves it governs, as the view's colours are set
+    // (Preferences): rapids at Clearance, links at Retract, plunges from Feed, cuts from Top,
+    // leads down to the Bottom.
+    const view::Colors colours = ViewColors::load().sceneColors();
+    const std::uint32_t kClearance = colours.rapid;
+    const std::uint32_t kRetract = colours.link;
+    const std::uint32_t kFeed = colours.plunge;
+    const std::uint32_t kTop = colours.cut;
+    const std::uint32_t kBottom = colours.lead;
     document::HeightsArea where = document::heightsArea(*doc_, setup, op);
     std::vector<double> cycleFeed; // per hole of a spindle's toolpath: its R plane
     if (where.spindleAxis) {
