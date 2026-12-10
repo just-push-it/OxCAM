@@ -335,13 +335,13 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
                                   : material_->currentText().trimmed();
         edit([&](auto& p) { p.materialGroup = ss(value); });
     });
-    for (const auto& [c, box] : coolants_) {
-        connect(box, &QCheckBox::toggled, this, [this, edit, c = c](bool on) {
+    for (const auto& [basic, box] : coolants_) {
+        connect(box, &QCheckBox::toggled, this, [this, edit, coolant = basic](bool on) {
             edit([&](auto& p) {
                 if (on) {
-                    p.coolant.insert(c);
+                    p.coolant.insert(coolant);
                 } else {
-                    p.coolant.erase(c);
+                    p.coolant.erase(coolant);
                 }
             });
             coolantShown_->setVisible(current() && current()->coolant.off());
