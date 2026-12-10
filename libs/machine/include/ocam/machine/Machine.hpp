@@ -14,6 +14,7 @@
 #include <ocam/foundation/Units.hpp>
 #include <ocam/geom3d/Convex.hpp>
 #include <ocam/geom3d/Mesh.hpp>
+#include <ocam/tooling/Tool.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
 #include <cstdint>
@@ -293,6 +294,18 @@ struct MachineOrientation {
 /// at +X, behind the spindle).
 MachineOrientation defaultOrientation(Kinematics k) noexcept;
 
+/// A custom coolant group of a machine (DL-0116): a name for a set of its basic coolants that it
+/// runs together, such as "Flood + TSC" for flood and coolant through the spindle.
+struct CoolantGroup {
+    std::string name;
+    tooling::CoolantSet coolants;
+    bool operator==(const CoolantGroup&) const = default;
+};
+
+/// The basic coolants of a machine whose file does not say (one from before version 19): those
+/// the posts had codes for then, flood, mist, air blast and through the spindle.
+tooling::CoolantSet legacyMachineCoolants() noexcept;
+
 struct Machine {
     std::string id;
     std::string name;
@@ -333,6 +346,10 @@ struct Machine {
     /// The machine's values of its default post's program options ({id: value}): what setups on
     /// the machine start from, under their own values (document::postSetup, DL-0039).
     Json postOptions = Json::object();
+    /// The basic coolants it has (DL-0116); off it always has.
+    tooling::CoolantSet coolants = legacyMachineCoolants();
+    /// Its custom coolant groups: each a set of its basic coolants under a name.
+    std::vector<CoolantGroup> coolantGroups;
     std::vector<Component> components;
     /// The machine's parts and kinematic tree for the simulation (Model.hpp); empty = none.
     MachineModel model;
@@ -359,6 +376,17 @@ struct Machine {
     }
     /// Rotary axis letters in output order: "A", "AC", "BC" (empty without rotary axes).
     std::string rotaryAxes() const;
+    /// Its coolant options (DL-0116): off, each of its basic coolants, then each group's set, in
+    /// that order.
+    std::vector<tooling::CoolantSet> coolantOptions() const;
+    /// Whether `coolant` is one of its coolant options. A set of two or more is one only as a
+    /// group: the machine may not run every combination of what it has.
+    bool hasCoolant(tooling::CoolantSet coolant) const;
+    /// The first group whose set is `coolant`, or nullptr.
+    const CoolantGroup* coolantGroup(tooling::CoolantSet coolant) const;
+    /// What it calls `coolant`: a group's name where one has that set, otherwise its
+    /// tooling::displayName ("Flood + Mist").
+    std::string coolantName(tooling::CoolantSet coolant) const;
     std::vector<std::string> validate() const;
     bool operator==(const Machine&) const = default;
 };
@@ -385,11 +413,13 @@ struct Machine {
 /// Version 17 added the side the isometric view looks from (`orientation`'s `isometric`).
 /// Version 18 added the unit the machine library shows the machine in (`unit`, "mm" or "in"; the
 /// values stay in mm).
+/// Version 19 added its coolants: the basic coolants it has and its custom groups (`coolant`,
+/// DL-0116). Older files have legacyMachineCoolants() and no groups.
 /// Whether two names of a mount or an interface are the same: ignoring case and spacing, so
 /// "VDI 40", "vdi40" and "VDI  40" are one.
 bool sameMountName(std::string_view a, std::string_view b);
 
-inline constexpr int kMachineVersion = 18;
+inline constexpr int kMachineVersion = 19;
 const FormatSpec& machineFormat();
 const SchemaValidator& machineSchema();
 

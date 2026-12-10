@@ -148,10 +148,13 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
         {tooling::Coolant::Flood, tr("Flood")},
         {tooling::Coolant::Mist, tr("Mist")},
         {tooling::Coolant::Air, tr("Air blast")},
-        {tooling::Coolant::ThroughTool, tr("Through the tool")},
+        {tooling::Coolant::ThroughTool, tr("Through spindle")},
+        {tooling::Coolant::AirThroughSpindle, tr("Air through spindle")},
+        {tooling::Coolant::Mql, tr("MQL")},
+        {tooling::Coolant::Vacuum, tr("Vacuum")},
     };
     for (const auto& [c, label] : coolants) {
-        coolant_->addItem(label, static_cast<int>(c));
+        coolant_->addItem(label, QString::fromUtf8(tooling::toString(c)));
     }
     generalForm->addRow(tr("Coolant"), coolant_);
     formLayout->addWidget(general);
@@ -318,7 +321,8 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
     });
     connect(coolant_, &QComboBox::currentIndexChanged, this, [this, edit] {
         edit([&](auto& p) {
-            p.coolant = static_cast<tooling::Coolant>(coolant_->currentData().toInt());
+            p.coolant = tooling::parseCoolantSet(coolant_->currentData().toString().toStdString())
+                            .value_or(p.coolant);
         });
     });
     const double d = tool_.mill.diameter;
@@ -457,7 +461,11 @@ void CuttingPresetDialog::load() {
         material_->setCurrentIndex(0);
         material_->setEditText(qs(shown.materialGroup));
     }
-    coolant_->setCurrentIndex(coolant_->findData(static_cast<int>(shown.coolant)));
+    const QString coolant = QString::fromStdString(tooling::toString(shown.coolant));
+    if (coolant_->findData(coolant) < 0) { // a set of coolants
+        coolant_->addItem(QString::fromStdString(tooling::displayName(shown.coolant)), coolant);
+    }
+    coolant_->setCurrentIndex(coolant_->findData(coolant));
     rampAngle_->setValue(radToDeg(shown.rampAngle));
     axialDepth_->setValue(shown.axialDepth / lengthFactor());
     radialDepth_->setValue(shown.radialDepth / lengthFactor());

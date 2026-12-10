@@ -31,7 +31,7 @@ Set them in the constructor, after `super(context)`; `programBegin` reads them.
 | `cutterCompOffset` | `"D{tool}"` | `""` |
 | `homeZBlocks` | `["G91 G28 Z0.", "G90"]`: before the table turns without a tool change | |
 | `footer` | `["G91 G28 Z0.", "G90", "M30", "%"]`: `"%"` and `""` without numbers | `["G28 U0.", "G28 W0.", "M30", "%"]` |
-| `coolantCodes` | `{ flood: "M08", mist: "M07", air: "M07", through_tool: "M88", off: "M09" }` | |
+| `coolantCodes` | `{ flood: "M08", mist: "M07", air: "M07", through_tool: "M88", off: "M09" }` | The code that turns each coolant on, and `off` (all off). A coolant with no code (`air_through_spindle`, `mql`, `vacuum` unless a subclass gives one) is refused. |
 | `spindleCw`, `spindleStop` | `"M03"`, `"M05"` | |
 | `spindleOrientBlock` | `"M19 R{angle}"` | Spindle orientation for a back bore played out as moves; `{angle}` in degrees. Controls differ in the word that takes the angle. |
 | `tcpOnOffset`, `tcpOffBlock` | `"G43.4 H{tool}"`, `"G49"` | |
@@ -54,7 +54,7 @@ two digits) and `{tool_name}`; names are cleaned like comments.
 | `polar` | From the `polarOn` and `polarOff` options (blocks separated by `\|`), with `polarY` the letter for Y and `polarXDiameter` whether X is a diameter while it is on; moves there have no C word, and arcs have R. `haas-lathe` starts from `G17`, `G112`, `G113`, `G18`, `Y`, radius; `fanuc-generic-lathe` from `G1 G12.1`, `G13.1`, `C`, diameter. |
 | `wrap` | From the `wrapOn` and `wrapOff` options (blocks separated by `\|`, with `{r}` the radius and `{d}` the diameter), with `wrapLetter` the word for the way around, and `wrapDegrees` whether it is in degrees or a length on the cylinder. `haas-lathe` starts from `G19`, `G107 Y0 C0 R{r}`, `G107`, `G18`, `Y`, a length; `fanuc-generic-lathe` from `G7.1 C{r}`, `G7.1 C0`, `C`, degrees. |
 | `live_tap` | From the `liveTapAxial` and `liveTapRadial` options (`liveTapAxialLeft` and `liveTapRadialLeft` for a left-hand thread): blocks separated by `\|`, with `{rpm}`, `{lead}`, `{x}`, `{y}`, `{z}`, `{c}` and `{r}`. Empty on `fanuc-generic-lathe`, where a live tap is refused until they are set. `haas-lathe` starts from `S{rpm}`, `G18 G95 C{c} Z{z} R{r} F{lead}` and `G19 G195 X{x} F{lead}`. |
-| `coolant` | the `coolantCodes` code |
+| `coolant` | the `coolantCodes` code of each coolant in `coolants` not yet on, in that order; `off` first when one that is on is left out (DL-0116) |
 | `toolLength` | `G0 G43 H<n> Z..` (`tcpOnOffset` when tool centre point control starts) |
 | `rapid` | `G0 X Y Z [A B C]` |
 | `linear` | `[G93/G94] G1 X Y Z [A B C] F`; with a thread lead `G32 X Z F<lead>`. Lathe: with the spindle stopped (a bar pull), `G98` first and feeds per minute, then `G99` when it turns again |

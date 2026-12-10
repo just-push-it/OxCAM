@@ -75,7 +75,9 @@ std::vector<Arg> operationArgs() {
             "plunge_feed_mm_min, ramp_feed_mm_min, lead_feed_mm_min, ...); null removes one. "
             "A turning tool's feed is feed_per_rev_mm, any other tool's feed_per_tooth_mm (a "
             "drill's derived feed_per_rev_mm is that times its flutes). Speeds and feed rates "
-            "must be above 0."),
+            "must be above 0. coolant: a name (off, flood, mist, air, through_tool, "
+            "air_through_spindle, mql, vacuum) or a set of them (an array, or names joined with "
+            "\"+\"), one of the setup's machine's coolant options (setup.get)."),
         arg("heights", ArgType::Object, false,
             "{clearance|retract|feed|top|bottom: {from, offset, shape}}: from is stock_top, "
             "stock_bottom, part_top, part_bottom, geometry, origin, clearance, retract, "
@@ -247,6 +249,20 @@ void addEdits(std::vector<Entry>& r) {
         "Sets a setup's part, machine, work offset, WCS, stock and other fields.",
         with({arg("setup", ArgType::String, true, "The setup's id or unique name.")}, setupFields),
         e::setupSet);
+    addEdit(r, "setup.machine_coolant", "Edit machine coolants",
+            "Sets the coolants of a setup's machine (DL-0116): the basic coolants it has and its "
+            "custom coolant groups, each a name for a set of its basic coolants it runs together. "
+            "An operation's coolant (preset_overrides.coolant) must be one of the machine's "
+            "options: off, one of its basic coolants, or a group's set. The project's copy of the "
+            "machine changes (a built-in machine gets one), and so every setup on it.",
+            {arg("setup", ArgType::String, true, "The setup's id or unique name."),
+             arg("coolants", ArgType::StringList, false,
+                 "Its basic coolants: flood, mist, air, through_tool, air_through_spindle, mql, "
+                 "vacuum (off it always has)."),
+             arg("groups", ArgType::ObjectList, false,
+                 "Its groups, in place of the ones it has: [{\"name\": \"Flood + TSC\", "
+                 "\"coolants\": [\"flood\", \"through_tool\"]}].")},
+            e::setupMachineCoolant);
     addEdit(r, "setup.stock", "Edit stock",
             "Sets a setup's stock: the stock object of the project file, merged into the "
             "setup's.",

@@ -822,3 +822,27 @@ TEST_CASE("single-point thread mills in the file; older files' thread mills are 
     badRange["tools"][1]["geometry"]["min_pitch"] = "fine";
     CHECK(loadError(badRange) == ErrorCode::Parse);
 }
+
+TEST_CASE("a preset's coolant: a set, and the names of older files",
+          "[tooling][library][coolant]") {
+    const ToolLibrary base = sampleLibrary();
+    ToolLibrary lib = base;
+    lib.tools[0].presets[0].coolant = {Coolant::Flood, Coolant::ThroughTool};
+    lib.tools[1].presets[0].coolant = Coolant::Mql;
+    const Json doc = toJson(lib);
+    CHECK(doc.at("version") == kToolLibraryVersion);
+    CHECK(doc.at("tools").at(0).at("presets").at(0).at("coolant") ==
+          Json::array({"flood", "through_tool"}));
+    CHECK(doc.at("tools").at(1).at("presets").at(0).at("coolant") == "mql");
+    CHECK(toolLibraryFromJson(doc) == lib);
+
+    // A version 5 file with one coolant reads as it did.
+    Json old = toJson(base);
+    old["version"] = 5;
+    CHECK(old.at("tools").at(0).at("presets").at(0).at("coolant") == "mist");
+    CHECK(toolLibraryFromJson(old) == base);
+
+    Json wrong = doc;
+    wrong["tools"][0]["presets"][0]["coolant"] = Json::array({"flood"}); // a set of one is a name
+    CHECK(loadError(wrong) != ErrorCode::Internal);
+}

@@ -209,6 +209,13 @@ std::shared_ptr<const toolpath::Toolpath>
 cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& op,
                       CancelToken& cancel, ProgressSink& progress);
 
+/// Refuses (ocam::Error, UserInput) an operation whose toolpath's coolant is not one of the
+/// machine's coolant options (machine::Machine::hasCoolant, DL-0116), naming the operation, the
+/// coolant and the machine. cachedToolpath and cachedToolpathInFrame check it, so generating,
+/// simulating and posting refuse it.
+void checkCoolant(const machine::Machine& machine, const Operation& op,
+                  tooling::CoolantSet coolant);
+
 /// The side a contour or chamfer along a selected face's outline, or along the closed loop a
 /// selected edge belongs to, runs on: the side the outline opens to, where the part is not (just
 /// inside and just outside the outline, a little below and above its height). Default when that
@@ -306,10 +313,14 @@ void assignTool(Operation& op, const tooling::Tool& tool);
 const tooling::Tool* defaultToolFor(const Project& project, std::string_view type);
 
 /// A new operation as "Add operation" makes it: `parameters` (the user's starting values for
-/// the type) set, the tool defaultToolFor gives assigned (assignTool), and its heights as they
-/// are measured (defaultHeights).
+/// the type) set, a tool assigned (assignTool), and its heights as they are measured
+/// (defaultHeights). The tool is `previous`'s (the operation it follows), with the same cutting
+/// preset if the tool still has it, when that tool is the type's own kind of tool; otherwise,
+/// and without `previous`, the one defaultToolFor gives. `previous`'s preset overrides are not
+/// copied.
 Operation newOperation(const Project& project, std::string_view type, std::string name,
-                       const Json& parameters = Json::object());
+                       const Json& parameters = Json::object(),
+                       const Operation* previous = nullptr);
 /// On a lathe: a live tool going around what it cuts rather than straight into a hole (milling,
 /// thread milling, helical boring), on the stock as dexels (DL-0066).
 bool liveGoesAround(const Operation& op, const tooling::Tool& tool);
