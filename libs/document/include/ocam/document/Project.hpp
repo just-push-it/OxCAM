@@ -712,10 +712,14 @@ struct PresetOverrides {
     std::optional<double> partOffEndFeed; ///< Feed per revolution over a part-off's end [mm].
     std::optional<double> leadFeedPerRev; ///< Feed per revolution of turning's lead moves [mm].
     std::optional<double> pullFeed;       ///< A bar pull's feed rate [mm/s].
+    /// The operation's coolant (DL-0116): a basic coolant or a set of them, one of its setup's
+    /// machine's options.
+    std::optional<tooling::CoolantSet> coolant;
 
     bool empty() const noexcept {
         return !surfaceSpeed && !feedPerTooth && !axialDepth && !radialDepth && !plungeFeed &&
-               !rampFeed && !leadFeed && !partOffEndFeed && !leadFeedPerRev && !pullFeed;
+               !rampFeed && !leadFeed && !partOffEndFeed && !leadFeedPerRev && !pullFeed &&
+               !coolant;
     }
     /// The preset with these values applied.
     tooling::CuttingPreset appliedTo(const tooling::CuttingPreset& preset) const;
@@ -780,6 +784,11 @@ struct Operation {
     /// boundary parameter is "sketch" (DL-0105).
     std::optional<Uuid> boundarySketch;
     std::string comment;
+    /// Formulas of its numeric fields (issue #191), by field key (OperationField in Formulas.hpp:
+    /// a parameter's key, "preset_overrides.<field>", "heights.<height>", "limits.<limit>"). The
+    /// values stay where they are and are what everything reads; the document sets them from
+    /// these (applyFormulas).
+    std::map<std::string, std::string> formulas;
 
     bool operator==(const Operation&) const = default;
 };

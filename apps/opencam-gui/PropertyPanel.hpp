@@ -24,6 +24,8 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <string>
+#include <vector>
 
 class QDialog;
 class QFormLayout;
@@ -37,6 +39,9 @@ namespace ocam::gui {
 namespace test {
 class PropertyPanelProbe;
 }
+
+struct FieldFormula;
+class UnitSpinBox;
 
 class PropertyPanel : public QScrollArea {
     Q_OBJECT
@@ -332,6 +337,15 @@ private:
     /// Shows the limits' rings and the heights' planes while the Heights tab is the one open and
     /// no pick waits, none otherwise; the plane of the row hovered or focused emphasised.
     void showHeightsOverlay();
+    /// What the editor of an operation's field `key` needs to take a formula (issue #191), the
+    /// keys of document::operationFormulaFields; nullopt when the operation has no such field.
+    /// `siblings` are the fields that set the same value: setting the formula removes theirs.
+    std::optional<FieldFormula> operationFormula(const document::Operation& op,
+                                                 const std::string& key,
+                                                 std::vector<std::string> siblings = {});
+    /// Lets `box` take the formula of the operation's field `key` (operationFormula).
+    void enableOperationFormula(UnitSpinBox* box, const document::Operation& op,
+                                const std::string& key, std::vector<std::string> siblings = {});
     std::vector<view::LimitRing> limitRings_; ///< Of the operation shown (buildLimits).
     /// Of the operation shown (buildHeightPlanes), and the height row each one is ("clearance").
     std::vector<std::pair<QString, view::HeightPlane>> heightPlanes_;

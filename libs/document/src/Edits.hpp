@@ -51,6 +51,7 @@ Json modelSetDovetailBlank(Document& doc, const Json& args);
 Json setupAdd(Document& doc, const Json& args);
 Json setupSet(Document& doc, const Json& args);
 Json setupStock(Document& doc, const Json& args);
+Json setupMachineCoolant(Document& doc, const Json& args);
 Json setupRemove(Document& doc, const Json& args);
 Json setupDuplicate(Document& doc, const Json& args);
 Json setupMove(Document& doc, const Json& args);

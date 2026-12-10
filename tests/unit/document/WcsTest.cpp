@@ -199,6 +199,29 @@ TEST_CASE("the WCS origin from the stock, the part or a picked point, with an of
     CHECK_THROWS_WITH(resolveWcsOrigin(doc, setup()), ContainsSubstring("no fixtures"));
 }
 
+TEST_CASE("an origin measured again a rounding step away stays where it is (#198)",
+          "[document][wcs]") {
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid model =
+        ::ocam::test::edit(doc).importModel(kFixtures / "block_pocket.step", cancel, progress);
+    const Uuid id = ::ocam::test::edit(doc).addSetup(model);
+    REQUIRE(doc.project().findSetup(id)->originFrom);
+    // Where measuring it again from another origin would put it: a rounding step away. Moving it
+    // there would change every key of the setup on any edit.
+    const Vec3 rounded = doc.project().findSetup(id)->wcs.origin + Vec3(0.0, 0.0, 3e-14);
+    ::ocam::test::edit(doc).modify("rounded",
+                                   [&](Project& p) { p.findSetup(id)->wcs.origin = rounded; });
+    CHECK(doc.project().findSetup(id)->wcs.origin == rounded);
+    ::ocam::test::edit(doc).modify("name", [&](Project& p) { p.findSetup(id)->name = "Other"; });
+    CHECK(doc.project().findSetup(id)->wcs.origin == rounded);
+    // A real change still moves it.
+    ::ocam::test::edit(doc).modify("wider",
+                                   [&](Project& p) { p.findSetup(id)->stock.offsetSide = 5.0; });
+    CHECK(near(doc.project().findSetup(id)->wcs.origin, rounded + Vec3(-4, -4, 0)));
+}
+
 TEST_CASE("X along a picked straight edge, Z from a picked face", "[document][wcs]") {
     using namespace fixtures::block_pocket;
     CancelToken cancel;

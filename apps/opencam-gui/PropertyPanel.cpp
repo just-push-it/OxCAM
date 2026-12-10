@@ -21,6 +21,7 @@
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/FixtureHits.hpp>
+#include <ocam/document/Formulas.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/HoleSelection.hpp>
 #include <ocam/document/LatheMachine.hpp>
@@ -494,6 +495,35 @@ void fillProbeNominals(const document::Document& doc, Project& pr, const Uuid& i
     } catch (const Error&) {
         // not (yet) a feature the operation measures
     }
+}
+
+/// The formula fields of the operation (document::operationFormulaFields) that set an override:
+/// those of one value share it (the cutting speed and the spindle speed, say).
+std::vector<std::string>
+overrideFormulaKeys(std::optional<double> document::PresetOverrides::*field) {
+    using O = document::PresetOverrides;
+    const std::string prefix = "preset_overrides.";
+    if (field == &O::surfaceSpeed) {
+        return {prefix + "surface_speed", prefix + "spindle_rpm"};
+    }
+    if (field == &O::feedPerTooth) {
+        return {prefix + "feed_per_tooth", prefix + "feed_per_rev", prefix + "feed_rate"};
+    }
+    const std::pair<std::optional<double> O::*, const char*> others[] = {
+        {&O::plungeFeed, "plunge_feed"},
+        {&O::rampFeed, "ramp_feed"},
+        {&O::leadFeed, "lead_feed"},
+        {&O::pullFeed, "pull_feed"},
+        {&O::leadFeedPerRev, "lead_feed_per_rev"},
+        {&O::partOffEndFeed, "part_off_end_feed"},
+        {&O::axialDepth, "axial_depth"},
+        {&O::radialDepth, "radial_depth"}};
+    for (const auto& [member, key] : others) {
+        if (field == member) {
+            return {prefix + key};
+        }
+    }
+    return {};
 }
 
 QString qs(const std::string& s) {
@@ -1053,6 +1083,62 @@ void PropertyPanel::commit(const std::string& label, const std::function<void(Pr
         QMessageBox::warning(this, tr("Edit"), QString::fromUtf8(e.what()));
         // The project is as it was: so are the fields (not the refused value left in one).
         refreshLater();
+    }
+}
+
+std::optional<FieldFormula> PropertyPanel::operationFormula(const document::Operation& op,
+                                                            const std::string& key,
+                                                            std::vector<std::string> siblings) {
+    if (!doc_ || !document::findOperationField(doc_->project(), op, key)) {
+        return std::nullopt;
+    }
+    FieldFormula f;
+    f.unit = unit_;
+    if (const auto it = op.formulas.find(key); it != op.formulas.end()) {
+        f.formula = qs(it->second);
+        // Its own problem only: the preset's formulas are the preset editor's.
+        for (const tooling::FormulaProblem& problem :
+             document::operationFormulaProblems(doc_->project(), op, false)) {
+            if (problem.field == key) {
+                f.problem = tr("%1 (at character %2)")
+                                .arg(qs(problem.message))
+                                .arg(static_cast<qulonglong>(problem.position + 1));
+                break;
+            }
+        }
+    }
+    const Uuid id = op.id;
+    // The values when the list is shown: the page may be older than the project.
+    f.variables = [this, id]() -> std::vector<tooling::FormulaVariable> {
+        if (!doc_) {
+            return {};
+        }
+        const document::Operation* o = doc_->project().findOperation(id);
+        return o ? document::operationVariables(doc_->project(), *o)
+                 : std::vector<tooling::FormulaVariable>{};
+    };
+    f.set = [this, id, key, siblings](const std::optional<std::string>& formula) {
+        commit(formula ? "Set formula of " + key : "Remove formula of " + key, [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                if (formula) {
+                    for (const std::string& other : siblings) {
+                        o->formulas.erase(other); // one value, one formula
+                    }
+                    o->formulas[key] = *formula;
+                } else {
+                    o->formulas.erase(key);
+                }
+            }
+        });
+    };
+    return f;
+}
+
+void PropertyPanel::enableOperationFormula(UnitSpinBox* box, const document::Operation& op,
+                                           const std::string& key,
+                                           std::vector<std::string> siblings) {
+    if (std::optional<FieldFormula> f = operationFormula(op, key, std::move(siblings))) {
+        box->enableFormulas(std::move(*f));
     }
 }
 
@@ -3515,14 +3601,6 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                                          const tooling::CuttingPreset& preset,
                                          const tooling::Tool& tool) {
     const Uuid id = op.id;
-    auto editOverrides = [this, id](const std::string& label,
-                                    std::function<void(document::PresetOverrides&)> change) {
-        commit(label, [&](Project& pr) {
-            if (document::Operation* o = pr.findOperation(id)) {
-                change(o->presetOverrides);
-            }
-        });
-    };
     const document::PresetOverrides& po = op.presetOverrides;
     const tooling::CuttingPreset effective = po.appliedTo(preset);
     const bool turning = tooling::isTurningTool(tool.type);
@@ -3538,14 +3616,30 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     const int flutes = std::max(0, tool.mill.flutes);
     const int divisor = std::max(1, flutes);
     const bool inch = unit_ == LengthUnit::Inch;
-    // Values the operation sets for itself; one equal to the preset's is not stored.
-    auto store = [editOverrides](std::optional<double> document::PresetOverrides::*field,
-                                 double presetValue, double v) {
-        editOverrides("Change speeds and feeds", [&](document::PresetOverrides& o) {
-            o.*field = std::abs(v - presetValue) <= 1e-9 * std::max(1.0, std::abs(presetValue))
-                           ? std::nullopt
-                           : std::optional(v);
+    // Values the operation sets for itself; one equal to the preset's is not stored. A value
+    // typed replaces the formulas that set it (issue #191).
+    auto store = [this, id](std::optional<double> document::PresetOverrides::*field,
+                            double presetValue, double v) {
+        commit("Change speeds and feeds", [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                o->presetOverrides.*field =
+                    std::abs(v - presetValue) <= 1e-9 * std::max(1.0, std::abs(presetValue))
+                        ? std::nullopt
+                        : std::optional(v);
+                for (const std::string& key : overrideFormulaKeys(field)) {
+                    o->formulas.erase(key);
+                }
+            }
         });
+    };
+    // A field that may be a formula's: `key` after "preset_overrides.", one of `field`'s.
+    auto formulaOf = [this, &op](UnitSpinBox* box,
+                                 std::optional<double> document::PresetOverrides::*field,
+                                 const char* key) {
+        const std::string own = std::string("preset_overrides.") + key;
+        std::vector<std::string> siblings = overrideFormulaKeys(field);
+        std::erase(siblings, own);
+        enableOperationFormula(box, op, own, std::move(siblings));
     };
     auto setUp = [](QDoubleSpinBox* s, double value, double min, double max, int decimals) {
         s->setDecimals(decimals);
@@ -3557,13 +3651,13 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     // A feed or a speed: a value may be typed in any unit of its quantity.
     auto spin = [setUp](double value, double min, double max, int decimals, Quantity quantity,
                         const QString& unit) {
-        return setUp(new UnitSpinBox(quantity, unit), value, min, max, decimals);
+        return static_cast<UnitSpinBox*>(
+            setUp(new UnitSpinBox(quantity, unit), value, min, max, decimals));
     };
     // The spindle speed (rpm is not a unit fields convert).
     auto rpmSpin = [setUp](double value, double min, double max) {
-        QDoubleSpinBox* s = setUp(new QDoubleSpinBox, value, min, max, 0);
-        s->setSuffix(tr(" rpm"));
-        return s;
+        return static_cast<UnitSpinBox*>(
+            setUp(new UnitSpinBox(Quantity::Length, tr("rpm")), value, min, max, 0));
     };
 
     const auto addReset = [&] {
@@ -3574,8 +3668,16 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         reset->setObjectName(QStringLiteral("presetReset"));
         reset->setToolTip(tr("Values changed here apply to this operation only; the tool's preset "
                              "stays as it is"));
-        connect(reset, &QPushButton::clicked, this, [editOverrides] {
-            editOverrides("Reset speeds and feeds", [](document::PresetOverrides& o) { o = {}; });
+        connect(reset, &QPushButton::clicked, this, [this, id] {
+            commit("Reset speeds and feeds", [&](Project& pr) {
+                if (document::Operation* o = pr.findOperation(id)) {
+                    o->presetOverrides = {};
+                    // And the formulas that set them: they would set them again.
+                    std::erase_if(o->formulas, [](const auto& f) {
+                        return f.first.starts_with("preset_overrides.");
+                    });
+                }
+            });
         });
         form->addRow(QString(), reset);
     };
@@ -3591,6 +3693,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         connect(onto, &QDoubleSpinBox::valueChanged, this, [store, preset, perMinute](double v) {
             store(&document::PresetOverrides::plungeFeed, preset.plungeFeed, v / perMinute);
         });
+        formulaOf(onto, &document::PresetOverrides::plungeFeed, "plunge_feed");
         form->addRow(tr("Feed onto the bar"), onto);
         auto* pull = spin(effective.pullFeed * perMinute, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
                           feedUnit);
@@ -3598,6 +3701,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         connect(pull, &QDoubleSpinBox::valueChanged, this, [store, preset, perMinute](double v) {
             store(&document::PresetOverrides::pullFeed, preset.pullFeed, v / perMinute);
         });
+        formulaOf(pull, &document::PresetOverrides::pullFeed, "pull_feed");
         form->addRow(tr("Pull feed"), pull);
         addReset();
         return;
@@ -3612,6 +3716,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     });
     vc->setToolTip(tr("Surface speed of the cutting edge (vc); the spindle speed follows from "
                       "it and the tool diameter"));
+    formulaOf(vc, &document::PresetOverrides::surfaceSpeed, "surface_speed");
     form->addRow(tr("Cutting speed"), vc);
     if (!turning && d > 0.0) {
         auto* rpm = rpmSpin(effective.spindleSpeed(d) * 60.0, 1.0, 200000.0);
@@ -3619,6 +3724,8 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             store(&document::PresetOverrides::surfaceSpeed, preset.surfaceSpeed,
                   v / 60.0 * kPi * d); // rev/min -> mm/s at the cutting diameter
         });
+        rpm->setObjectName(QStringLiteral("spindleRpm"));
+        formulaOf(rpm, &document::PresetOverrides::surfaceSpeed, "spindle_rpm");
         // On a lathe a live tool's speed is its own: the part stands still.
         const Setup* owner = nullptr;
         doc_->project().findOperation(op.id, &owner);
@@ -3680,6 +3787,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             store(&document::PresetOverrides::feedPerTooth, preset.feedPerTooth, v / divisor);
         });
         fr->setToolTip(tr("How far the tool advances per spindle revolution"));
+        formulaOf(fr, &document::PresetOverrides::feedPerTooth, "feed_per_rev");
         form->addRow(tr("Feed per revolution"), fr);
         auto* vf = spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0,
                         Quantity::Feed, feedUnitText(unit_));
@@ -3691,6 +3799,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                     }
                 });
         vf->setToolTip(tr("The feed into the hole: feed per revolution × spindle speed"));
+        formulaOf(vf, &document::PresetOverrides::feedPerTooth, "feed_rate");
         form->addRow(tr("Plunge feed rate"), vf);
     } else {
         // Chip load and feed rate are one value at that spindle speed: vf = fz z n.
@@ -3701,6 +3810,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         fz->setToolTip(turning ? tr("How far the insert advances per spindle revolution")
                                : tr("Chip load: how far the tool advances per tooth (fz); the "
                                     "feed rate follows from it"));
+        formulaOf(fz, &document::PresetOverrides::feedPerTooth, "feed_per_tooth");
         form->addRow(turning ? tr("Feed per revolution") : tr("Feed per tooth"), fz);
         if (tool.type == tooling::ToolType::TurningInsert) {
             auto* lead = new LengthSpinBox(effective.leadFeedPerRev, unit_, 0.0);
@@ -3709,6 +3819,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             });
             lead->setToolTip(tr("Feed per revolution of the lead-in and lead-out moves on and off "
                                 "the cut"));
+            formulaOf(lead, &document::PresetOverrides::leadFeedPerRev, "lead_feed_per_rev");
             form->addRow(tr("Lead feed per revolution"), lead);
         }
         if (op.type == "turn_partoff") {
@@ -3718,6 +3829,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             });
             end->setToolTip(tr("Feed per revolution over the end of the cut, as the part comes "
                                "off; \"End feed over the last\" sets over how much"));
+            formulaOf(end, &document::PresetOverrides::partOffEndFeed, "part_off_end_feed");
             form->addRow(tr("Part-off end feed"), end);
         }
         if (!turning && d > 0.0) {
@@ -3731,6 +3843,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                         }
                     });
             vf->setToolTip(tr("Cutting feed: feed per tooth × flutes × spindle speed"));
+            formulaOf(vf, &document::PresetOverrides::feedPerTooth, "feed_rate");
             form->addRow(tr("Feed rate"), vf);
         }
     }
@@ -3739,9 +3852,10 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         // The step down and stepover of every strategy are the preset's depths of cut.
         auto addLength = [&](const QString& label, const QString& tip,
                              std::optional<double> document::PresetOverrides::*field,
-                             double presetValue) {
+                             double presetValue, const char* key) {
             auto* s = new LengthSpinBox((po.*field).value_or(presetValue), unit_, 0.0);
             s->setToolTip(tip);
+            formulaOf(s, field, key);
             connect(s, &LengthSpinBox::mmChanged, this,
                     [store, field, presetValue](double v) { store(field, presetValue, v); });
             form->addRow(label, s);
@@ -3752,12 +3866,12 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             addLength(turning ? tr("Depth of cut (ap)") : tr("Axial depth (ap)"),
                       tr("The step down: the depth of each level or pass, from the tool's "
                          "cutting preset"),
-                      &document::PresetOverrides::axialDepth, preset.axialDepth);
+                      &document::PresetOverrides::axialDepth, preset.axialDepth, "axial_depth");
         }
         if (!turning) {
             addLength(tr("Radial depth (ae)"),
                       tr("The stepover: the width of each pass, from the tool's cutting preset"),
-                      &document::PresetOverrides::radialDepth, preset.radialDepth);
+                      &document::PresetOverrides::radialDepth, preset.radialDepth, "radial_depth");
         }
     }
     if (!turning && !drilling) {
@@ -3765,6 +3879,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         auto* plunge = spin(effective.plungeFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
                             feedUnitText(unit_));
         plunge->setToolTip(tr("Feed for plunges straight down into the material"));
+        formulaOf(plunge, &document::PresetOverrides::plungeFeed, "plunge_feed");
         connect(plunge, &QDoubleSpinBox::valueChanged, this, [store, preset, factor](double v) {
             store(&document::PresetOverrides::plungeFeed, preset.plungeFeed, v / factor);
         });
@@ -3773,6 +3888,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         auto* ramp = spin(effective.rampFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
                           feedUnitText(unit_));
         ramp->setToolTip(tr("Feed for ramps and helixes into the material"));
+        formulaOf(ramp, &document::PresetOverrides::rampFeed, "ramp_feed");
         connect(ramp, &QDoubleSpinBox::valueChanged, this, [store, preset, factor](double v) {
             store(&document::PresetOverrides::rampFeed, preset.rampFeed, v / factor);
         });
@@ -3780,6 +3896,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         auto* lead = spin(effective.leadFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
                           feedUnitText(unit_));
         lead->setToolTip(tr("Feed for the lead-in and lead-out moves on and off the wall"));
+        formulaOf(lead, &document::PresetOverrides::leadFeed, "lead_feed");
         connect(lead, &QDoubleSpinBox::valueChanged, this, [store, preset, factor](double v) {
             store(&document::PresetOverrides::leadFeed, preset.leadFeed, v / factor);
         });
@@ -4875,11 +4992,23 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                               row.name));
         }
         const auto field = row.field;
-        auto apply = [this, id, field](HeightSetting setting) {
+        // The offset may be a formula's (issue #191): an offset typed replaces it.
+        using H = document::OperationHeights;
+        const std::string formulaKey =
+            std::string("heights.") + (field == &H::clearance ? "clearance"
+                                       : field == &H::retract ? "retract"
+                                       : field == &H::feed    ? "feed"
+                                       : field == &H::top     ? "top"
+                                                              : "bottom");
+        enableOperationFormula(offset, op, formulaKey);
+        auto apply = [this, id, field, formulaKey](HeightSetting setting, bool typed = false) {
             commit("Change operation heights", [&](Project& pr) {
                 if (document::Operation* o = pr.findOperation(id)) {
                     o->heights = document::effectiveHeights(*o); // all of them as shown
                     o->heights.*field = setting;
+                    if (typed) {
+                        o->formulas.erase(formulaKey);
+                    }
                 }
             });
         };
@@ -4920,9 +5049,9 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                 });
         connect(offset, &LengthSpinBox::mmChanged, this, [shownFrom, apply, current](double v) {
             const HeightRef from = shownFrom();
-            apply(
-                {from, v,
-                 from == HeightRef::Picked ? current.shape : std::optional<document::ShapeRef>{}});
+            apply({from, v,
+                   from == HeightRef::Picked ? current.shape : std::optional<document::ShapeRef>{}},
+                  true);
         });
         connect(pick, &QToolButton::clicked, this, startPick);
         // Hovering the row or editing it emphasises its plane in the view (#195).
@@ -5225,10 +5354,16 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
                 row.name));
         }
         const auto field = row.field;
-        auto apply = [this, id, field](LimitSetting setting) {
+        // The offset may be a formula's (issue #191): an offset typed replaces it.
+        const std::string formulaKey = "limits." + row.key.toStdString();
+        enableOperationFormula(offset, op, formulaKey);
+        auto apply = [this, id, field, formulaKey](LimitSetting setting, bool typed = false) {
             commit("Change operation limits", [&](Project& pr) {
                 if (document::Operation* o = pr.findOperation(id)) {
                     o->limits.*field = setting;
+                    if (typed) {
+                        o->formulas.erase(formulaKey);
+                    }
                 }
             });
         };
@@ -5242,7 +5377,7 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         connect(ref, &QComboBox::currentIndexChanged, this,
                 [apply, settingNow] { apply(settingNow()); });
         connect(offset, &LengthSpinBox::mmChanged, this,
-                [apply, settingNow](double) { apply(settingNow()); });
+                [apply, settingNow](double) { apply(settingNow(), true); });
         connect(end, &QComboBox::currentIndexChanged, this,
                 [apply, settingNow] { apply(settingNow()); });
         const QString limitName = row.key == QStringLiteral("front") ? tr("Front") : tr("Back");
@@ -6625,12 +6760,17 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                                                                                : settings;
             const std::string key = def.key;
             const Json* current = op.parameters.contains(key) ? &op.parameters.at(key) : nullptr;
+            // A number may be a formula's (issue #191): a value typed replaces it.
+            const std::optional<FieldFormula> formula = operationFormula(op, key);
             QWidget* editor = createParamEditor(
                 def, current, unit_,
                 [edit, key](const Json& v) {
-                    edit("Change " + key, [&](document::Operation& o) { o.parameters[key] = v; });
+                    edit("Change " + key, [&](document::Operation& o) {
+                        o.parameters[key] = v;
+                        o.formulas.erase(key);
+                    });
                 },
-                selectedTool);
+                selectedTool, formula ? &*formula : nullptr);
             editor->setObjectName(QStringLiteral("param_") + QString::fromStdString(key));
             tab->addRow(trStrategy(def.label), editor);
             if (boundary && key == strategies::kBoundaryKey &&
@@ -6699,9 +6839,11 @@ void PropertyPanel::buildStepDown(QFormLayout* form, const document::Operation& 
                     std::abs(v - presetValue) <= 1e-9 * std::max(1.0, std::abs(presetValue))
                         ? std::nullopt
                         : std::optional(v);
+                o->formulas.erase("preset_overrides.axial_depth"); // a value typed replaces it
             }
         });
     });
+    enableOperationFormula(s, op, "preset_overrides.axial_depth");
     form->addRow(tr("Step down"), s);
 }
 

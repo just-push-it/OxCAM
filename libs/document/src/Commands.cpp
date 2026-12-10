@@ -5,6 +5,7 @@
 
 #include "Edits.hpp"
 #include "Queries.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/ProjectLock.hpp"
 
 #include <ocam/foundation/Cancel.hpp>
@@ -75,7 +76,9 @@ std::vector<Arg> operationArgs() {
             "plunge_feed_mm_min, ramp_feed_mm_min, lead_feed_mm_min, ...); null removes one. "
             "A turning tool's feed is feed_per_rev_mm, any other tool's feed_per_tooth_mm (a "
             "drill's derived feed_per_rev_mm is that times its flutes). Speeds and feed rates "
-            "must be above 0."),
+            "must be above 0. coolant: a name (off, flood, mist, air, through_tool, "
+            "air_through_spindle, mql, vacuum) or a set of them (an array, or names joined with "
+            "\"+\"), one of the setup's machine's coolant options (setup.get)."),
         arg("heights", ArgType::Object, false,
             "{clearance|retract|feed|top|bottom: {from, offset, shape}}: from is stock_top, "
             "stock_bottom, part_top, part_bottom, geometry, origin, clearance, retract, "
@@ -97,6 +100,23 @@ std::vector<Arg> operationArgs() {
         arg("boundary_sketch", ArgType::String, false,
             "The sketch (id or unique name) whose closed profiles are the machining boundary "
             "while the boundary parameter is \"sketch\"; \"\" for none."),
+        arg("formulas", ArgType::Object, false,
+            "Formulas of the operation's numeric fields, {field: formula}; null removes one "
+            "(issue #191). A field is a parameter's key, preset_overrides.<surface_speed|"
+            "spindle_rpm|feed_per_tooth|feed_per_rev|feed_rate|plunge_feed|ramp_feed|lead_feed|"
+            "pull_feed|lead_feed_per_rev|part_off_end_feed|axial_depth|radial_depth>, "
+            "heights.<clearance|retract|feed|top|bottom> or limits.<front|back> (the offsets). "
+            "A formula has numbers, + - * / ^, parentheses, min max abs sqrt round floor ceil "
+            "sin cos tan atan (degrees), pi, lengths with a unit (0.01in), and variables: "
+            "#tool_diameter, #tool_corner_radius, #tool_flutes, #tool_flute_length, "
+            "#tool_length, #tool_tip_angle, #tool_pitch, #spindle_rpm, #surface_speed, "
+            "#feed_per_tooth, #feed_rate, #plunge_feed, #ramp_feed, #axial_depth, "
+            "#radial_depth and the operation's numeric parameters by key (#peck_depth). Values "
+            "are in the project's display unit, as the fields show them; the field's value is "
+            "the result rounded to its decimals, recomputed when an input changes. A value given "
+            "for a field with a formula (in parameters or preset_overrides) replaces the "
+            "formula. One that cannot be evaluated is listed in formula_problems, and "
+            "generation refuses the operation."),
     };
 }
 
@@ -247,6 +267,20 @@ void addEdits(std::vector<Entry>& r) {
         "Sets a setup's part, machine, work offset, WCS, stock and other fields.",
         with({arg("setup", ArgType::String, true, "The setup's id or unique name.")}, setupFields),
         e::setupSet);
+    addEdit(r, "setup.machine_coolant", "Edit machine coolants",
+            "Sets the coolants of a setup's machine (DL-0116): the basic coolants it has and its "
+            "custom coolant groups, each a name for a set of its basic coolants it runs together. "
+            "An operation's coolant (preset_overrides.coolant) must be one of the machine's "
+            "options: off, one of its basic coolants, or a group's set. The project's copy of the "
+            "machine changes (a built-in machine gets one), and so every setup on it.",
+            {arg("setup", ArgType::String, true, "The setup's id or unique name."),
+             arg("coolants", ArgType::StringList, false,
+                 "Its basic coolants: flood, mist, air, through_tool, air_through_spindle, mql, "
+                 "vacuum (off it always has)."),
+             arg("groups", ArgType::ObjectList, false,
+                 "Its groups, in place of the ones it has: [{\"name\": \"Flood + TSC\", "
+                 "\"coolants\": [\"flood\", \"through_tool\"]}].")},
+            e::setupMachineCoolant);
     addEdit(r, "setup.stock", "Edit stock",
             "Sets a setup's stock: the stock object of the project file, merged into the "
             "setup's.",
@@ -1306,6 +1340,13 @@ const Entry& libraryEntry(std::string_view name) {
 }
 
 /// Runs a library command on `lib`, refused when it adds a problem the library did not have.
+/// The values the presets' formulas give, in each tool's unit (issue #191).
+void applyLibraryFormulas(tooling::ToolLibrary& lib) {
+    for (tooling::Tool& tool : lib.tools) {
+        (void)tooling::applyPresetFormulas(tool);
+    }
+}
+
 Json runOnLibrary(tooling::ToolLibrary& lib, const Entry& e, const Json& given) {
     std::map<std::string, int> before;
     // A library file's tools may have no number or share one (DL-0110).
@@ -1314,6 +1355,7 @@ Json runOnLibrary(tooling::ToolLibrary& lib, const Entry& e, const Json& given) 
     }
     tooling::ToolLibrary next = lib;
     Json result = e.library(next, given);
+    applyLibraryFormulas(next);
     std::string added;
     for (const std::string& problem : next.validate(tooling::ToolNumbers::Optional)) {
         if (--before[problem] < 0) {
@@ -1387,7 +1429,9 @@ tooling::ToolLibrary saveLibraryChange(const std::filesystem::path& path,
     const auto exec = [&](std::string_view name, const Json& args) {
         const Entry& e = libraryEntry(name);
         checkArgs(e.info, args);
-        return e.library(lib, args); // its problems are the window's to show (as before)
+        Json result = e.library(lib, args); // its problems are the window's to show (as before)
+        applyLibraryFormulas(lib);
+        return result;
     };
     // What the commands make of the window's values: each changed or added tool and holder as
     // its file form gives it back (a speed in m/min and back is not always the same double).
@@ -1482,6 +1526,7 @@ tooling::ToolLibrary saveLibraryChange(const std::filesystem::path& path,
     for (std::size_t i = 0; i < edited.holders.size() && i < ordered.holders.size(); ++i) {
         ordered.holders[i] = *lib.findHolder(edited.holders[i].id);
     }
+    applyLibraryFormulas(expected);
     if (!(ordered == expected)) {
         throw Error(ErrorCode::Internal,
                     fmt::format("{}: the tool-library commands did not make the library as "

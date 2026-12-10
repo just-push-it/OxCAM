@@ -1,4 +1,4 @@
-# The NC program (version 8)
+# The NC program (version 9)
 
 What every post receives: a setup's toolpaths, solved against the machine and sequenced into
 typed instructions. It contains no G-code. In a post it is `this.program` (without its
@@ -26,7 +26,7 @@ lowered by `post::lower` and `document::lowerSetup`; the JSON fields are written
 
 | Field | Content |
 |---|---|
-| `format`, `version` | `"oxcam-ncprogram"`, 8 (files of versions 1 to 7 are still read) |
+| `format`, `version` | `"oxcam-ncprogram"`, 9 (files of versions 1 to 8 are still read) |
 | `units` | `{ length: "mm", feed: "mm/min", spindle: "rev/min", time: "s", angle: "deg" }` |
 | `name`, `number` | "*project* *setup*"; 1000 + the setup's index |
 | `project`, `setup` | Names |
@@ -54,7 +54,7 @@ turning tools also `insert`: `{ shape, nose_radius, orientation }`.
 | `name`, `comment` | As in the project |
 | `strategy` | Operation type id: `"facing"`, `"pocket2d"`, `"drill"`, ... |
 | `tool` | Tool number |
-| `coolant` | `"off"`, `"flood"`, `"mist"`, `"air"`, `"through_tool"` |
+| `coolant`, `coolants` | Its coolant ([Coolant](#coolant)): `coolant` is `"off"`, one name (`"flood"`) or the names joined with `"+"` (`"flood+through_tool"`); `coolants` the names in an array, `[]` for off (version 9) |
 | `work_offset` | 1 = G54 ... 6 = G59, 7 and up extended |
 | `orientation` | `"3axis"`, `"indexed"` (with `index`: `{ a, b, c }` degrees) or `"simultaneous"` |
 | `bounds` | `{ min: [x, y, z], max: [x, y, z] }` of its motion (arc extremes and hole bottoms included) |
@@ -85,7 +85,7 @@ Each has `op`; the handler is its camelCase name.
 | `polar` (`polar`) | `on`; on: `x`, `y`, `z` | Version 4, lathes: polar interpolation on or off, around each run of feed moves. While on, moves' `x` and `y` are in the part's frame, with the axis at 0, for the control to turn into X and C, and rapids do not happen. Off, moves are as with any `live_tool`. |
 | `wrap` (`wrap`) | `on`; on: `radius` | Version 4, lathes: cylindrical interpolation on or off, around each run of feed moves that turns C, on the deepest radius of the run. While on, moves' `x` is the radius, `z` as ever, and `c` is degrees, going on past a turn. The toolpath's feed is the one on that cylinder. |
 | `live_tap` (`liveTap`) | `x`, `y`, `z`, `c`, `rpm`, `pitch`, `r_plane`, `radial`, `left_hand` | Version 4, lathes: a rigid tap with a driven tool, from where it stands to here and back, along X if `radial`, else along Z. `r_plane` is where it starts along that direction. `cycle_cancel` follows. |
-| `coolant` | `coolant` | Coolant mode. |
+| `coolant` | `coolant`, `coolants` | The coolants that are on from here: `coolants` in the order to turn them on, `[]` for off; `coolant` the same as one string ([Coolant](#coolant)). |
 | `tool_length` (`toolLength`) | `tool`, `x`, `y`, `z`; `tcp: true` when TCP starts | Rapid to the start height with tool length compensation. |
 | `rapid` | `x`, `y`, `z`; multi-axis `axes`, `a`, `b`, `c` | Rapid move. |
 | `linear` | `x`, `y`, `z`, `feed`, `feed_class`; optional `pitch` (thread lead, mm/rev), `inverse_time`; multi-axis `axes`, `a`, `b`, `c` | Feed move. |
@@ -148,6 +148,30 @@ A live tool's operation has `spindle` 0 and `live_tool` before its first `index`
 `live_tool` 0 first, as does a tool change. After the last operation: `coolant` off, `live_tool` 0, `spindle` 0. Header, safe start, return home and
 program end are the post's. Spindle, coolant, tool, work offset and rotary position appear only
 when they change.
+
+## Coolant
+
+Version 9 (DL-0116). The basic coolants, by the names a post receives:
+
+| Name | Coolant |
+|---|---|
+| `flood` | Flood |
+| `mist` | Mist |
+| `air` | Air blast |
+| `through_tool` | Coolant through the spindle |
+| `air_through_spindle` | Air through the spindle |
+| `mql` | Minimum quantity lubrication |
+| `vacuum` | Vacuum: chip or dust extraction |
+
+An operation's coolant is none of them (`"off"`), one, or a set of them (a machine's coolant
+group, such as flood and through the spindle). `coolants` always lists the set in the order
+above, which is the order to turn them on; a post turns them off again when a `coolant`
+instruction leaves one out, and at the end (`coolants: []`). `coolant` has the same set as one
+string, for posts written before version 9: `"off"`, `"flood"`, or `"flood+through_tool"`.
+OxCAM sends only coolants the setup's machine has: generation refuses an operation whose
+coolant is not one of its machine's options. A post with no code for a coolant refuses it (the
+Fanuc base: one without a `coolantCodes` entry); it may also map a coolant to another code
+([ADR-0004 amendment](../adr/0004-output-is-what-the-user-sees.md)).
 
 ## Probing
 

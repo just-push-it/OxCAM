@@ -129,8 +129,11 @@ struct SetupSimulation {
     std::vector<sim::TurretBlock> turretBlocks; ///< The tooling blocks on its stations (DL-0068).
     bool machineChuck = true;
     std::vector<OperationSimulation> operations; ///< Enabled operations, in program order.
-    geom3d::Mesh part;                           ///< WCS; empty without a model.
-    std::optional<sim::Comparison> comparison;   ///< Final stock against the part.
+    /// The leading operations taken as they were from SimulationOptions::resumeFrom (their
+    /// stock unchanged); the simulation went on from the next one.
+    std::size_t resumedOperations = 0;
+    geom3d::Mesh part;                         ///< WCS; empty without a model.
+    std::optional<sim::Comparison> comparison; ///< Final stock against the part.
     /// The part prepared on the stock grid, for comparisons of playback frames (with
     /// `options.compare` and a part).
     std::shared_ptr<const sim::PartReference> partReference;
@@ -186,6 +189,14 @@ std::string simulationInputKey(const Document& doc, const Setup& setup,
 std::vector<std::string> stockInputKeys(const Document& doc, const Setup& setup,
                                         const SimulationOptions& options = {});
 
+/// Of earlier simulations of a setup (`candidates`, the most recent first), the one a simulation
+/// with `options` goes on from furthest as SimulationOptions::resumeFrom: with the same initial
+/// stock and the most leading operations whose stock is unchanged (simulations up to an earlier
+/// operation included; the most recent of equals). Null when none has the same initial stock.
+std::shared_ptr<const SetupSimulation>
+bestResumeFrom(const Document& doc, const Setup& setup, const SimulationOptions& options,
+               const std::vector<std::shared_ptr<const SetupSimulation>>& candidates);
+
 /// The automatic ray spacing for a stock of the given bounds.
 double automaticResolution(const geom3d::Aabb3& stockBounds);
 
@@ -222,10 +233,15 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
 /// earlier enabled operation generated and simulated (no collision checks). Earlier operations
 /// that fail are skipped and reported in `warnings`. Used by rest machining. The stock is
 /// built in `frame` (given in the setup's WCS: an operation's own frame, operationFrame), its
-/// dexels along the frame's axes.
+/// dexels along the frame's axes. The stocks after each earlier operation are kept in the
+/// document's toolpath cache (ToolpathCache::storeStock) under their simulation keys
+/// (stockInputKeys), with the frame and `resolution`: asked again, it goes on from the last
+/// one whose inputs did not change.
 struct StockBefore {
     sim::Stock stock;
     std::vector<std::string> warnings;
+    /// The earlier operations whose stock was taken as kept (the stock went on from there).
+    std::size_t resumed = 0;
 };
 StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const Uuid& operationId,
                                  double resolution, CancelToken& cancel, ProgressSink& progress,
