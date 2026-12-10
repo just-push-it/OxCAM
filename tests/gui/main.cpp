@@ -2974,8 +2974,11 @@ int limitsTest(ocam::gui::MainWindow& window) {
     auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
     std::vector<ocam::view::LimitRing> rings;
     bool ringsSent = false;
+    // The receiver lives as long as `rings`: the panel sends its rings again when the window
+    // closes at exit, after this function has returned.
+    QObject listener;
     if (panel) {
-        QObject::connect(panel, &ocam::gui::PropertyPanel::limitRingsShown, panel,
+        QObject::connect(panel, &ocam::gui::PropertyPanel::limitRingsShown, &listener,
                          [&](const std::vector<ocam::view::LimitRing>& shown) {
                              rings = shown;
                              ringsSent = true;
