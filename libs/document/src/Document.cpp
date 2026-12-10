@@ -74,6 +74,9 @@ std::map<std::string, cad::Model> importWorkholdingBodies(const WorkholdingPacka
 
 /// The chord deflection of the meshes modelRadius and modelReach measure [mm].
 constexpr double kMeshDeflection = 0.01;
+/// How far apart [mm] a WCS origin measured again from its reference may be from where it is and
+/// still be left there (keepWcsOrigins): rounding, not a change.
+constexpr double kOriginRounding = 1e-9;
 
 /// The vertices of models' meshes in their own frames, made once per file and thread-safe.
 struct Document::MeshPoints {
@@ -338,7 +341,13 @@ void Document::keepWcsOrigins(Project& next) {
     }
     std::swap(project_, next);
     for (const auto& [id, origin] : origins) {
-        next.findSetup(id)->wcs.origin = origin;
+        // Measured again from where the origin is, the point can come out a rounding step away
+        // (#198): moving it would change every key of the setup and of the setups going on from
+        // it, so that any edit generated and simulated them all again.
+        Vec3& kept = next.findSetup(id)->wcs.origin;
+        if ((origin - kept).cwiseAbs().maxCoeff() > kOriginRounding) {
+            kept = origin;
+        }
     }
 }
 

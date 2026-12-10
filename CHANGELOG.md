@@ -54,6 +54,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- After an edit, the in-process stock goes on from the last operation that did not change instead
+  of being worked out from the start of the setup: the stock preview and Simulate (a lathe setup
+  too), and rest machining's generation. A setup whose WCS origin is kept at a reference no longer
+  has every toolpath generated and simulated again on any edit (the origin moved by a rounding
+  step each time) (#198)
 - A generated dovetail blank whose change gives it other faces (a slot more or fewer, a slot
   opening to the other side) keeps what is picked on the faces, edges and corners that are found
   again; picks on what was cut in two or removed are reported, and so are picks on a face that

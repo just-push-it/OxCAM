@@ -18,7 +18,9 @@ that material with a smaller tool. It must not re-cut the whole pocket, and it m
 
 1. **In-process stock.** `stockBeforeOperation` builds the setup's initial stock on a Z-only
    dexel grid (DL-0012). It then generates and simulates every earlier enabled operation of the
-   setup. The ray spacing is the `rest_resolution` parameter, or automatic.
+   setup. The ray spacing is the `rest_resolution` parameter, or automatic. The stock before
+   each earlier operation is kept under its key, so after an edit it goes on from the last
+   operation that did not change (DL-0012, "Resuming after an edit").
 2. **Remaining material per level.** For pocket level z, with the level above at z_above
    (+∞ for the first level), `materialRegions` marks the rays holding more than
    `rest_min_thickness` of material in (z + t, z_above]. It then traces the boundary of those
@@ -76,8 +78,9 @@ that material with a smaller tool. It must not re-cut the whole pocket, and it m
 
 ## Known limitations
 
-- **Cost:** each rest operation re-simulates every earlier operation when its inputs change.
-  Checkpoints are not shared with the simulation dock yet.
+- **Cost:** after an edit, a rest operation re-simulates the operations from the first one
+  changed. Its stocks are on their own grid, not shared with the simulation dock's, and kept in
+  memory only (a reopened project works them out once).
 - **Resolution:** remaining material thinner than about one ray spacing horizontally is ignored.
   Choose `rest_resolution` below the smallest step worth cutting.
 - **Scope:** only `pocket2d` has a rest mode. Contours and facing do not.
