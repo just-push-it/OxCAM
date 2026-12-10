@@ -344,6 +344,11 @@
           },
           "additionalProperties": false
         },
+        "formulas": {
+          "description": "Formulas of the operation's fields (issue #191), by field: a parameter's key, preset_overrides.<field> (and preset_overrides.spindle_rpm, preset_overrides.feed_rate, preset_overrides.feed_per_rev), heights.<height> or limits.<limit>. Evaluated in the project's display unit; the field's value is what the formula computed, rounded as its field shows it.",
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
         "comment": { "type": "string" },
         "folder": {
           "description": "The folder of the setup's 'folders' it is in; absent: the setup's top level.",

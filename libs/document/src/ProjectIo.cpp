@@ -372,6 +372,9 @@ Json operationJson(const Operation& op) {
         }
         j["preset_overrides"] = std::move(o);
     }
+    if (!op.formulas.empty()) {
+        j["formulas"] = op.formulas;
+    }
     return j;
 }
 
@@ -470,6 +473,9 @@ Operation operationFrom(const Json& j) {
         }
     }
     op.comment = j.value("comment", "");
+    if (j.contains("formulas")) {
+        op.formulas = j.at("formulas").get<std::map<std::string, std::string>>();
+    }
     return op;
 }
 

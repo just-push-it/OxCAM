@@ -9,6 +9,8 @@ ocam_add_executable(oxcam-gui-test
         main.cpp
         AgentAttachCheck.cpp
         AgentAttachCheck.hpp
+        FormulaFieldsCheck.cpp
+        FormulaFieldsCheck.hpp
         HolderEditorCheck.cpp
         HolderEditorCheck.hpp
         ToolFoldersCheck.cpp
@@ -325,8 +327,14 @@ add_test(NAME gui.hole_tap_feed
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 1
             --tapping-feed-test)
+# An operation's coolant (DL-0116): the Cutting tab lists the machine's coolants and groups, a
+# choice is the operation's own until Reset to preset, a coolant the machine lacks is refused.
+add_test(NAME gui.operation_coolant
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 1
+            --coolant-test)
 set_tests_properties(gui.hole_drill_tabs gui.hole_drill_bottom_from_top gui.hole_tap_peck
-    gui.hole_tap_feed gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui
+    gui.hole_tap_feed gui.operation_coolant gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui
     TIMEOUT 300)
 # An operation's right-click menu > Show Toolpath Data: its moves, one row each, as the
 # toolpath holds them, each with a kind of move it must list: milling arcs, a turning finish,
@@ -1146,6 +1154,13 @@ add_test(NAME gui.pick_hides_stock
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/pick-stock-settings --quiet-windows
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --pick-hides-stock-test)
 set_tests_properties(gui.pick_hides_stock PROPERTIES LABELS gui TIMEOUT 600)
+# The toolpaths while a pick waits (#196): a geometry Select and a height Pick hide them all; Done,
+# Esc and a picked face draw them again in the View > Toolpaths mode chosen.
+add_test(NAME gui.pick_hides_toolpaths
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/pick-toolpaths-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --pick-hides-toolpaths-test)
+set_tests_properties(gui.pick_hides_toolpaths PROPERTIES LABELS gui TIMEOUT 600)
 # View > Show Stock (#163): off hides the box stock and a stock model above the part, so a height
 # pick lands on the part; on shows the stock again; the setting is remembered.
 add_test(NAME gui.show_stock
@@ -1274,6 +1289,12 @@ add_test(NAME gui.unit_fields
             --quiet-windows --check-unit-fields)
 set_tests_properties(gui.unit_fields PROPERTIES LABELS gui TIMEOUT 60
     PASS_REGULAR_EXPRESSION "unit fields check: all ok")
+# Fields with formulas (issue #191): what the checks do is in FormulaFieldsCheck.cpp.
+add_test(NAME gui.formula_fields
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-formula_fields
+            --quiet-windows --check-formula-fields)
+set_tests_properties(gui.formula_fields PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "formula fields check: all ok")
 add_test(NAME gui.turning_holder_plain
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --screenshot-tools ${PROJECT_BINARY_DIR}/turning_holder_plain.png

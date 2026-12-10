@@ -5,6 +5,7 @@
 
 #include "ocam/document/Commands.hpp"
 #include "ocam/document/Folders.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/MachineImport.hpp"
 #include "ocam/document/ProjectIo.hpp"
@@ -74,6 +75,9 @@ std::map<std::string, cad::Model> importWorkholdingBodies(const WorkholdingPacka
 
 /// The chord deflection of the meshes modelRadius and modelReach measure [mm].
 constexpr double kMeshDeflection = 0.01;
+/// How far apart [mm] a WCS origin measured again from its reference may be from where it is and
+/// still be left there (keepWcsOrigins): rounding, not a change.
+constexpr double kOriginRounding = 1e-9;
 
 /// The vertices of models' meshes in their own frames, made once per file and thread-safe.
 struct Document::MeshPoints {
@@ -93,6 +97,7 @@ Document::Document(Project project)
     }
     keepLinkedWorkholdings(project_);
     keepStockAxes(project_);
+    (void)applyFormulas(project_);
 }
 
 Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
@@ -152,6 +157,8 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
     }
     // Files of earlier versions: the stock stays along the WCS axes it was saved with (DL-0103).
     keepStockAxes(doc.project_);
+    // Formula values as they are now (issue #191): the same as saved unless an input changed.
+    (void)applyFormulas(doc.project_);
     doc.path_ = path;
     doc.stampFile(bytes);
     progress.report(1.0, "Done");
@@ -269,6 +276,8 @@ void Document::modify(const std::string& label, const std::function<void(Project
         }
         normalizeFolders(setup);
     }
+    // Values set by formulas follow what changed, in the same undo step (issue #191).
+    (void)applyFormulas(next);
     if (next == project_) {
         return;
     }
@@ -343,7 +352,13 @@ void Document::keepWcsOrigins(Project& next) {
     }
     std::swap(project_, next);
     for (const auto& [id, origin] : origins) {
-        next.findSetup(id)->wcs.origin = origin;
+        // Measured again from where the origin is, the point can come out a rounding step away
+        // (#198): moving it would change every key of the setup and of the setups going on from
+        // it, so that any edit generated and simulated them all again.
+        Vec3& kept = next.findSetup(id)->wcs.origin;
+        if ((origin - kept).cwiseAbs().maxCoeff() > kOriginRounding) {
+            kept = origin;
+        }
     }
 }
 

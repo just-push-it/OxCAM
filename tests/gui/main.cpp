@@ -66,6 +66,9 @@
 //   --check-unit-fields             type values with units into fields: other units of the same
 //                                   quantity convert, others are refused, focus selects the
 //                                   number; then exit (UnitFieldsCheck)
+//   --check-formula-fields          drive a field with a formula: focused it shows the formula,
+//                                   left the value; a formula or a number typed, '#' lists the
+//                                   variables; then exit (FormulaFieldsCheck)
 //   --screenshot-presets <png>      with --screenshot-tools: also save the cutting preset
 //                                   editor of the first tool
 //   --screenshot-holder-import <png> <step>  save the holder import dialog for <step>, then exit
@@ -200,6 +203,10 @@
 //                                   a height pick hides the stock while it waits; Esc, a pick or
 //                                   another operation shows it again; an error alone does not
 //                                   hide it (#150)
+//   --pick-hides-toolpaths-test     with --smoke-test of the sample project: View > Toolpaths
+//                                   "Selected Operation Only"; a geometry Select and a height
+//                                   Pick hide every toolpath while they wait; Done, Esc and a
+//                                   picked face show them again in the same mode (#196)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -266,6 +273,11 @@
 //   --tapping-feed-test             with --select-operation (an M10 x 1.5 tap): the Feed row of
 //                                   the Cutting tab is the posted G84's F with its pitch and
 //                                   speed, also at a new spindle speed (exit 18 when not, #87)
+//   --coolant-test                  with --select-operation: the Cutting tab's Coolant list is
+//                                   the machine's options with its groups' names; a choice is
+//                                   the operation's own (Reset to preset clears it), and a
+//                                   coolant the machine lacks is shown with the refusal (exit 19
+//                                   when not, DL-0116)
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
 //   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
@@ -294,6 +306,7 @@
 #include "ComboLists.hpp"
 #include "CuttingPresetDialog.hpp"
 #include "DocumentProbe.hpp"
+#include "FormulaFieldsCheck.hpp"
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
 #include "ImportReportDialog.hpp"
@@ -337,6 +350,7 @@
 #include <ocam/cad/Features.hpp>
 #include <ocam/cad/Section.hpp>
 #include <ocam/cad/SubShape.hpp>
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Folders.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/LatheFitting.hpp>
@@ -677,6 +691,20 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         }
         return nullptr;
     };
+    // The same once it is there, up to 5 s. A change rebuilds the page on a later turn of the
+    // event loop, and a new page's rows are shown on the turn after that (QLayout shows a widget
+    // added to a visible page with a queued call): on a loaded machine (CI) one rebuild can take
+    // longer than a fixed wait, which then ends with the page there and its rows not yet shown.
+    const auto waitShown = [&]<typename T>(const QString& name, T* none) -> T* {
+        QElapsedTimer clock;
+        clock.start();
+        T* w = nullptr;
+        while (!(w = shown(name, none)) && clock.elapsed() < 5000) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+        return w;
+    };
     ocam::gui::OcctView* view = probe.view();
     view->snapView(V3d_Zpos, false);
     wait(200);
@@ -699,7 +727,7 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     }
     wait(500);
     QToolButton* open =
-        shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
+        waitShown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
     if (!open ||
         !shown(QStringLiteral("geometryPickContour"), static_cast<QToolButton*>(nullptr))) {
         return {QStringLiteral("no Contour mode bar with Closed and Open while picking")};
@@ -725,7 +753,7 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     }
     click(next);
     QPushButton* finish =
-        shown(QStringLiteral("geometryFinishContour"), static_cast<QPushButton*>(nullptr));
+        waitShown(QStringLiteral("geometryFinishContour"), static_cast<QPushButton*>(nullptr));
     if (!finish || !finish->isEnabled()) {
         return problems << QStringLiteral("no Finish to press");
     }
@@ -743,7 +771,7 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     // The row is the name and a settings button; the settings open in a dialog.
     const auto settingsButton = [&]() -> QToolButton* {
         auto* rows =
-            shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+            waitShown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
         if (!rows || rows->count() != 1) {
             return nullptr;
         }
@@ -759,7 +787,8 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         }
         return nullptr;
     };
-    auto* rows = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+    auto* rows =
+        waitShown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
     if (!rows || rows->count() != 1) {
         problems << QStringLiteral("the list does not show one row");
     } else if (QWidget* row = rows->itemWidget(rows->item(0))) {
@@ -838,7 +867,8 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         wait(300);
     }
     // A double-click on the row opens the settings too; Extend start lengthens the drawing.
-    if (rows = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+    if (rows =
+            waitShown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
         rows && rows->count() == 1) {
         emit rows->itemDoubleClicked(rows->item(0));
         wait(300);
@@ -893,17 +923,9 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
             .arg(tab ? tab->objectName() : QStringLiteral("none"))
             .arg(geometry().size());
     };
-    // A button of the bar once the page shown has it: a page is rebuilt on the next turns of
-    // the event loop after a change, later than a fixed wait on a loaded machine (CI).
-    const auto barButton = [&](const QString& name) -> QToolButton* {
-        QElapsedTimer clock;
-        clock.start();
-        QToolButton* b = nullptr;
-        while (!(b = shown(name, static_cast<QToolButton*>(nullptr))) && clock.elapsed() < 5000) {
-            QApplication::processEvents(QEventLoop::AllEvents, 10);
-            QThread::msleep(5);
-        }
-        return b;
+    // A button of the bar once the page shown has it.
+    const auto barButton = [&](const QString& name) {
+        return waitShown(name, static_cast<QToolButton*>(nullptr));
     };
     // One edge, finished by a double-click: an open contour of its own.
     if (!(open = barButton(QStringLiteral("geometryPickOpen")))) {
@@ -1466,6 +1488,120 @@ void settleToolpaths(ocam::gui::MainWindow& window) {
     } while (MainWindowProbe(window).toolpathsBusy());
 }
 
+/// The operation selected (--select-operation), its setup's machine given flood, through spindle
+/// and a group "Flood + TSC" of the two (DL-0116): the Cutting tab's Coolant list is off, the two
+/// and the group by its name; choosing the group makes it the operation's own coolant and shows
+/// Reset to preset, which takes it back to the preset's. A machine without the preset's coolant
+/// shows it as not on the machine with the reason generation refuses it. 0 when so, 19 when not.
+int coolantTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    const auto* tree = window.findChild<ocam::gui::ProjectTree*>();
+    if (!panel || !tree) {
+        std::fprintf(stderr, "no property panel\n");
+        return 19;
+    }
+    auto* changing = const_cast<doc::Document*>(MainWindowProbe(window).document());
+    const ocam::Uuid opId = tree->selection().id;
+    const doc::Setup* setup = nullptr;
+    if (!changing->project().findOperation(opId, &setup)) {
+        std::fprintf(stderr, "no operation selected\n");
+        return 19;
+    }
+    const std::string setupId = setup->id.toString();
+    int failures = 0;
+    auto fail = [&](const QString& what) {
+        std::fprintf(stderr, "%s\n", qPrintable(what));
+        ++failures;
+    };
+    auto settle = [&] {
+        settleToolpaths(window);
+        QApplication::processEvents();
+    };
+    auto listed = [&] {
+        QStringList items;
+        if (QComboBox* box = PropertyPanelProbe(*panel).coolant()) {
+            for (int i = 0; i < box->count(); ++i) {
+                items << box->itemData(i).toString() + QLatin1Char('=') + box->itemText(i);
+            }
+        }
+        return items.join(QStringLiteral(", "));
+    };
+    auto overridden = [&]() -> std::optional<ocam::tooling::CoolantSet> {
+        const doc::Operation* o = changing->project().findOperation(opId);
+        return o ? o->presetOverrides.coolant : std::nullopt;
+    };
+    QComboBox* box = PropertyPanelProbe(*panel).coolant();
+    if (!box) {
+        std::fprintf(stderr, "the Cutting tab has no Coolant list\n");
+        return 19;
+    }
+    const QString presetCoolant = box->currentData().toString();
+    std::printf("preset's coolant: %s\n", qPrintable(presetCoolant));
+    doc::commands::run(
+        *changing, "setup.machine_coolant",
+        {{"setup", setupId},
+         {"coolants", {"flood", "through_tool"}},
+         {"groups", ocam::Json::array(
+                        {{{"name", "Flood + TSC"}, {"coolants", {"flood", "through_tool"}}}})}});
+    settle();
+    const QString want = QStringLiteral("off=Off, flood=Flood, through_tool=Through spindle, "
+                                        "flood+through_tool=Flood + TSC");
+    std::printf("listed: %s\n", qPrintable(listed()));
+    if (listed() != want) {
+        fail(QStringLiteral("the list is not the machine's options: want ") + want);
+    }
+    box = PropertyPanelProbe(*panel).coolant();
+    if (box) {
+        box->setCurrentIndex(box->findData(QStringLiteral("flood+through_tool")));
+    }
+    settle();
+    const ocam::tooling::CoolantSet group{ocam::tooling::Coolant::Flood,
+                                          ocam::tooling::Coolant::ThroughTool};
+    box = PropertyPanelProbe(*panel).coolant();
+    if (overridden() != std::optional(group)) {
+        fail(QStringLiteral("choosing the group did not make it the operation's coolant"));
+    }
+    if (!box || box->currentText() != QStringLiteral("Flood + TSC")) {
+        fail(QStringLiteral("the list does not show the group's name"));
+    }
+    if (!PropertyPanelProbe(*panel).presetResetShown()) {
+        fail(QStringLiteral("no Reset to preset for the operation's own coolant"));
+    }
+    PropertyPanelProbe(*panel).resetToPreset();
+    settle();
+    box = PropertyPanelProbe(*panel).coolant();
+    if (overridden()) {
+        fail(QStringLiteral("Reset to preset left the operation's coolant"));
+    }
+    if (!box || box->currentData().toString() != presetCoolant) {
+        fail(QStringLiteral("after Reset to preset the list does not show the preset's coolant"));
+    }
+    // A machine without the preset's coolant: shown, with the reason generation refuses it.
+    const std::optional<ocam::tooling::CoolantSet> preset =
+        ocam::tooling::parseCoolantSet(presetCoolant.toStdString());
+    if (preset && !preset->off() && !preset->contains(ocam::tooling::Coolant::Vacuum)) {
+        doc::commands::run(
+            *changing, "setup.machine_coolant",
+            {{"setup", setupId}, {"coolants", {"vacuum"}}, {"groups", ocam::Json::array()}});
+        settle();
+        box = PropertyPanelProbe(*panel).coolant();
+        const QString problem = PropertyPanelProbe(*panel).coolantProblem();
+        std::printf("not on the machine: \"%s\"; %s\n",
+                    box ? qPrintable(box->currentText()) : "no list", qPrintable(problem));
+        if (!box || !box->currentText().endsWith(QStringLiteral("(not on this machine)"))) {
+            fail(QStringLiteral("the list does not say the coolant is not on the machine"));
+        }
+        if (!problem.contains(QStringLiteral("does not have"))) {
+            fail(QStringLiteral("no reason under the list"));
+        }
+    } else {
+        fail(QStringLiteral("the preset's coolant is off or has vacuum: pick another operation"));
+    }
+    std::fflush(stdout);
+    return failures == 0 ? 0 : 19;
+}
+
 /// The tapping operation selected (--select-operation): its Cutting tab's Feed row shows the
 /// feed the posted G84 block's F is, with the pitch and the spindle speed it comes from (#87),
 /// and follows a new spindle speed. 0 when it does, 18 when not.
@@ -1518,12 +1654,7 @@ int tappingFeedTest(ocam::gui::MainWindow& window) {
     };
     check("as saved", QString());
     // A new spindle speed: the page is drawn again with the feed at it.
-    QDoubleSpinBox* speed = nullptr;
-    for (QDoubleSpinBox* s : panel->findChildren<QDoubleSpinBox*>()) {
-        if (s->suffix() == QLatin1String(" rpm")) {
-            speed = s;
-        }
-    }
+    auto* speed = panel->findChild<QDoubleSpinBox*>(QStringLiteral("spindleRpm"));
     if (!speed) {
         std::fprintf(stderr, "no spindle speed on the page\n");
         return 18;
@@ -4070,6 +4201,14 @@ template <typename T> T* namedChild(QWidget& root, const QString& name) {
 
 /// The project's lock file while a window has it open (ADR-0010 section 3; --lock-test). The
 /// exit code of the test: 0 when all hold, 15 otherwise.
+/// Where the dome project's spherical face shows in a view seen from the top and fitted to what
+/// it draws: a tenth of the view's height below the centre, clear of the dome's pole. The pole,
+/// a zero-length edge, is the centre itself when nothing but the part and stock is drawn, as
+/// while a pick waits (toolpaths held off, #196).
+QPoint domeFacePoint(const ocam::gui::OcctView& view) {
+    return view.rect().center() + QPoint(0, view.height() / 10);
+}
+
 /// A height measured from a picked face (#89), on the dome project's 3D roughing (operation 0,
 /// which selects no geometry): its Bottom list offers "Picked face / edge…" last. Chosen with
 /// nothing selected, it waits for a pick; Esc puts the list back and changes nothing. Chosen
@@ -4153,7 +4292,7 @@ int heightPickTest(ocam::gui::MainWindow& window) {
     // Chosen again, then a face picked from the top.
     choose();
     view->snapView(V3d_Zpos, false);
-    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    const QString picked = OcctViewProbe(*view).pickAt(domeFacePoint(*view));
     emit view->selectionChanged(picked); // as a click in the view does
     std::printf("picked: %s\n", picked.toUtf8().constData());
     waitFor(1000);
@@ -4285,7 +4424,7 @@ int pickHidesStockTest(ocam::gui::MainWindow& window) {
            "Picked face / edge…: a pick waits");
     expect(!stockShown() && heldOff(), "Picked face / edge…: hidden while the pick waits");
     view->snapView(V3d_Zpos, false);
-    const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+    const QString picked = OcctViewProbe(*view).pickAt(domeFacePoint(*view));
     emit view->selectionChanged(picked); // as a click in the view does
     std::printf("picked: %s\n", picked.toUtf8().constData());
     expect(waitShown(240000), "picked: the stock is shown again");
@@ -4312,6 +4451,116 @@ int pickHidesStockTest(ocam::gui::MainWindow& window) {
     emit panel->pickPrompt(QStringLiteral("Something went wrong"));
     waitFor(500);
     expect(stockShown() && !heldOff(), "an error with no pick waiting: the stock stays shown");
+    return failed == 0 ? 0 : 6;
+}
+
+/// The toolpaths while a pick waits (#196), on the sample project's Pocket (operation 1) with
+/// View > Toolpaths on "Selected Operation Only": its toolpath is drawn; the Geometry tab's Select
+/// and the Bottom height's Pick hide every toolpath for as long as the pick waits; Done, Esc and
+/// a face picked in the view draw it again, and the mode is still the one chosen. The exit code
+/// of the test.
+int pickHidesToolpathsTest(ocam::gui::MainWindow& window) {
+    MainWindowProbe probe(window);
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto drawn = [&] {
+        return OcctViewProbe(*view).toolpathsDrawn();
+    };
+    // Until the selected operation's toolpath is drawn (it may be generated first), or `ms` pass.
+    const auto waitDrawn = [&](int ms) {
+        QElapsedTimer t;
+        t.start();
+        while (drawn() != 1 && t.elapsed() < ms) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return drawn() == 1;
+    };
+    const ocam::gui::Command* selectedMode =
+        window.commands().find(QStringLiteral("view.toolpaths.selected"));
+    QAction* escape = nullptr;
+    for (QAction* a : window.actions()) {
+        if (a->shortcut() == QKeySequence(Qt::Key_Escape)) {
+            escape = a;
+        }
+    }
+    if (!panel || !selectedMode || !escape ||
+        probe.document()->project().setups.front().operations.size() < 2) {
+        std::fprintf(stderr, "needs the sample project, view.toolpaths.selected and Esc\n");
+        return 2;
+    }
+    selectedMode->action->trigger();
+    probe.selectOperation(1);
+    if (!waitDrawn(240000)) {
+        std::fprintf(stderr, "the toolpath of operation 1 is not drawn (%d drawn)\n", drawn());
+        return 2;
+    }
+    const auto sameMode = [&] {
+        return selectedMode->action->isChecked() && drawn() == 1;
+    };
+    view->selectShapes({}); // nothing selected: a pick waits
+    waitFor(200);
+
+    // The Geometry tab's Select (Done while picking): hidden while it waits; Done, Esc show it.
+    const auto selectButton = [&]() -> QPushButton* {
+        showOperationTab(window, QStringLiteral("geometry"));
+        auto* row = panel->findChild<QWidget*>(QStringLiteral("geometryButtons"));
+        QList<QPushButton*> buttons =
+            row ? row->findChildren<QPushButton*>() : QList<QPushButton*>{};
+        std::sort(buttons.begin(), buttons.end(),
+                  [](const QPushButton* a, const QPushButton* b) { return a->x() < b->x(); });
+        return buttons.isEmpty() ? nullptr : buttons.front();
+    };
+    QPushButton* select = selectButton();
+    expect(select != nullptr, "the Geometry tab has Select");
+    if (select) {
+        select->click();
+        waitFor(300);
+        expect(panel->picking() && drawn() == 0, "Select: no toolpath drawn while it waits");
+        if ((select = selectButton())) {
+            select->click(); // Done
+        }
+        waitFor(300);
+        expect(!panel->picking() && sameMode(), "Done: the toolpath is drawn again");
+    }
+    if ((select = selectButton())) {
+        select->click();
+        waitFor(300);
+        expect(panel->picking() && drawn() == 0, "Select again: no toolpath drawn");
+        escape->trigger();
+        waitFor(300);
+        expect(!panel->picking() && sameMode(), "Esc: the toolpath is drawn again");
+    }
+
+    // The Bottom height's Pick: hidden while it waits; Esc, then a picked face, show it again.
+    showOperationTab(window, QStringLiteral("heights"));
+    QToolButton* pick = PropertyPanelProbe(*panel).heightPick(QStringLiteral("bottom"));
+    expect(pick != nullptr, "the Bottom row has a Pick button");
+    if (pick) {
+        pick->click();
+        waitFor(500);
+        expect(panel->picking() && drawn() == 0, "height Pick: no toolpath drawn while it waits");
+        escape->trigger();
+        waitFor(300);
+        expect(!panel->picking() && sameMode(), "Esc: the toolpath is drawn again");
+    }
+    if ((pick = PropertyPanelProbe(*panel).heightPick(QStringLiteral("bottom")))) {
+        pick->click();
+        waitFor(500);
+        expect(panel->picking() && drawn() == 0, "height Pick again: no toolpath drawn");
+        view->snapView(V3d_Zpos, false);
+        const QString picked = OcctViewProbe(*view).pickAt(view->rect().center());
+        emit view->selectionChanged(picked); // as a click in the view does
+        std::printf("picked: %s\n", picked.toUtf8().constData());
+        // The height changed: the toolpath is generated again before it is drawn.
+        expect(!panel->picking() && waitDrawn(240000) && sameMode(),
+               "picked: the toolpath is drawn again");
+    }
     return failed == 0 ? 0 : 6;
 }
 
@@ -5677,6 +5926,13 @@ int main(int argc, char** argv) {
                        "shows the posted G84's F, with the pitch and the spindle speed, also at a "
                        "new spindle speed; 18 otherwise."));
     parser.addOption(tappingFeed);
+    const QCommandLineOption coolantCheck(
+        QStringLiteral("coolant-test"),
+        QStringLiteral("With --select-operation, exit 0 when the Cutting tab's Coolant list is the "
+                       "machine's options with its groups' names, a choice is the operation's own "
+                       "until Reset to preset, and a coolant the machine lacks is shown with the "
+                       "refusal; 19 otherwise."));
+    parser.addOption(coolantCheck);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
         QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list (or "
@@ -5841,6 +6097,12 @@ int main(int argc, char** argv) {
                        "height pick hides it while it waits; Esc, a pick or another operation "
                        "shows it again; an error alone does not hide it (#150)."));
     parser.addOption(pickHidesStockTestOption);
+    const QCommandLineOption pickHidesToolpathsTestOption(
+        QStringLiteral("pick-hides-toolpaths-test"),
+        QStringLiteral("With --smoke-test of the sample project: with View > Toolpaths on the "
+                       "selected operation, a geometry Select and a height Pick hide every "
+                       "toolpath while they wait; Done, Esc and a pick show them again (#196)."));
+    parser.addOption(pickHidesToolpathsTestOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -6235,6 +6497,11 @@ int main(int argc, char** argv) {
         QStringLiteral("check-unit-fields"),
         QStringLiteral("Type values with units into fields, check how they read, then exit"));
     parser.addOption(checkUnitFields);
+    const QCommandLineOption checkFormulaFields(
+        QStringLiteral("check-formula-fields"),
+        QStringLiteral("Type formulas and numbers into a field with a formula, check what it "
+                       "shows and sets, then exit"));
+    parser.addOption(checkFormulaFields);
     parser.addPositionalArgument(QStringLiteral("file"),
                                  QStringLiteral("Project (.ocam) or STEP file."));
     parser.process(app);
@@ -6266,6 +6533,9 @@ int main(int argc, char** argv) {
     }
     if (parser.isSet(checkUnitFields)) {
         return ocam::gui::checkUnitFields();
+    }
+    if (parser.isSet(checkFormulaFields)) {
+        return ocam::gui::checkFormulaFields();
     }
     if (parser.isSet(screenshotTools)) {
         if (files.isEmpty()) {
@@ -8165,6 +8435,10 @@ int main(int argc, char** argv) {
                     QApplication::exit(tappingFeedTest(window));
                     return;
                 }
+                if (parser.isSet(coolantCheck)) {
+                    QApplication::exit(coolantTest(window));
+                    return;
+                }
                 if (parser.isSet(toolpathIssues)) {
                     settleToolpaths(window);
                     QApplication::processEvents();
@@ -8221,6 +8495,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(pickHidesStockTestOption)) {
                     QApplication::exit(pickHidesStockTest(window));
+                    return;
+                }
+                if (parser.isSet(pickHidesToolpathsTestOption)) {
+                    QApplication::exit(pickHidesToolpathsTest(window));
                     return;
                 }
                 if (parser.isSet(showStockTestOption)) {
