@@ -107,6 +107,8 @@ public:
         /// Where the toolpath reaches the fixtures or workholding (DL-0106), in the setup's WCS:
         /// listed with links that take the simulation there (fixtureHitRequested).
         std::vector<toolpath::FixtureHit> fixtureHits;
+        /// The toolpath as generated (setup WCS), when it is.
+        std::shared_ptr<const toolpath::Toolpath> path;
     };
     using ToolpathIssuesFn = std::function<ToolpathIssues(const Uuid&)>;
     void setToolpathIssuesProvider(ToolpathIssuesFn fn) { toolpathIssues_ = std::move(fn); }
@@ -333,6 +335,9 @@ private:
     std::vector<view::LimitRing> limitRings_; ///< Of the operation shown (buildLimits).
     /// Of the operation shown (buildHeightPlanes), and the height row each one is ("clearance").
     std::vector<std::pair<QString, view::HeightPlane>> heightPlanes_;
+    /// The planes of the operation shown come partly from its toolpath (a lathe's spindle
+    /// drilling): they are built again when its toolpath is (refreshToolpathIssues).
+    bool heightsFromToolpath_ = false;
     QString heightHovered_; ///< The height row under the mouse ("clearance"), if any.
     QString heightFocused_; ///< The height row with the focus, if any.
     /// The height row whose picked feature a click on its chip highlights, while it does.

@@ -114,6 +114,8 @@
 //                                   heights as planes on the Heights tab, and a picked Bottom's
 //                                   chip: highlight, clear in one undo step, missing (#195)
 //                                   (with --screenshot: the view while it highlights)
+//   --height-spindle-test           with --smoke-test of the bored project: its spindle Drill's
+//                                   heights as rings at its generated cycle's heights (#195)
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
 //   --select-adds-test <x,y,z/x,y,z>  with --smoke-test: add a 2D trace, select the edge at the
@@ -4457,6 +4459,82 @@ int heightChipTest(ocam::gui::MainWindow& window, const QString& png) {
     return failed == 0 ? 0 : 6;
 }
 
+/// The heights of a lathe's spindle drilling (#195), on the bored project's Drill (operation 1,
+/// after a facing pass): its Feed, Hole top and Bottom are rings on the spindle's axis at the
+/// heights its generated cycles have (where generation found the hole from the stock ahead),
+/// not guessed from the part. The exit code of the test.
+int heightSpindleTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    MainWindowProbe probe(window);
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const std::string& what) {
+        std::printf("%s: %s\n", what.c_str(), ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto& setups = probe.document()->project().setups;
+    if (setups.empty() || setups.front().operations.size() < 2 ||
+        setups.front().operations[1].type != "drill") {
+        std::fprintf(stderr, "the bored project's second operation is a drill\n");
+        return 2;
+    }
+    const doc::Setup& setup = setups.front();
+    const doc::Operation& drill = setup.operations[1];
+    probe.selectOperation(1);
+    QElapsedTimer t;
+    t.start();
+    while ((!probe.toolpath(drill.id) || probe.toolpathsBusy()) && t.elapsed() < 120000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    }
+    const auto path = probe.toolpath(drill.id);
+    if (!path || path->cycles.empty()) {
+        std::fprintf(stderr, "the drill has no toolpath with a cycle\n");
+        return 2;
+    }
+    if (!showOperationTab(window, QStringLiteral("heights"))) {
+        std::fprintf(stderr, "no Heights tab\n");
+        return 2;
+    }
+    waitFor(500);
+    const ocam::toolpath::DrillCycle& cycle = path->cycles.front();
+    std::printf("cycle: top %.3f, R %.3f, bottom %.3f\n", cycle.topZ, cycle.retractZ,
+                cycle.bottomZ);
+    const ocam::Transform3 toWcs = doc::operationSetup(setup, drill).wcs.toParent().inverse();
+    const std::vector<ocam::view::HeightPlane> shown = OcctViewProbe(*view).heightPlanes();
+    const auto find = [&](const char* prefix) -> const ocam::view::HeightPlane* {
+        for (const auto& p : shown) {
+            if (p.label.rfind(prefix, 0) == 0) {
+                return &p;
+            }
+        }
+        return nullptr;
+    };
+    // A ring at `z` about the spindle's axis: every point at that height, centred on X0 Y0.
+    const auto ringAt = [&](const ocam::view::HeightPlane* p, double z) {
+        if (!p || p->outlines.size() != 1 || p->outlines.front().empty()) {
+            return false;
+        }
+        ocam::Vec3 centre = ocam::Vec3::Zero();
+        for (const ocam::Vec3& v : p->outlines.front()) {
+            const ocam::Vec3 w = toWcs * v;
+            if (std::abs(w.z() - z) > 1e-6) {
+                return false;
+            }
+            centre += w;
+        }
+        centre /= static_cast<double>(p->outlines.front().size());
+        return centre.head<2>().norm() < 1e-6;
+    };
+    for (const auto& p : shown) {
+        std::printf("  %s\n", p.label.c_str());
+    }
+    expect(ringAt(find("Feed"), cycle.retractZ), "the Feed ring at the cycle's R plane");
+    expect(ringAt(find("Hole top"), cycle.topZ), "the Hole top ring at the cycle's top");
+    expect(ringAt(find("Bottom"), cycle.bottomZ), "the Bottom ring at the cycle's bottom");
+    return failed == 0 ? 0 : 6;
+}
+
 /// The in-process stock while a pick waits (#150), on the dome project's 3D roughing (operation
 /// 0) with View > In-Process Stock on: a height pick started from the Bottom row's Pick button
 /// or its "Picked face / edge…" option hides the stock for as long as it waits; Esc, a face
@@ -6105,6 +6183,11 @@ int main(int argc, char** argv) {
                        "as planes on its Heights tab, and a picked Bottom's chip: highlight, "
                        "clear, missing (#195)."));
     parser.addOption(heightChipTestOption);
+    const QCommandLineOption heightSpindleTestOption(
+        QStringLiteral("height-spindle-test"),
+        QStringLiteral("With --smoke-test of the bored project: its spindle Drill's heights are "
+                       "rings on the axis at its generated cycle's heights (#195)."));
+    parser.addOption(heightSpindleTestOption);
     const QCommandLineOption pickHidesStockTestOption(
         QStringLiteral("pick-hides-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: with the in-process stock on, a "
@@ -8487,6 +8570,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(heightPickTestOption)) {
                     QApplication::exit(heightPickTest(window));
+                    return;
+                }
+                if (parser.isSet(heightSpindleTestOption)) {
+                    QApplication::exit(heightSpindleTest(window));
                     return;
                 }
                 if (parser.isSet(heightChipTestOption)) {

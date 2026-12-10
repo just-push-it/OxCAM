@@ -1149,6 +1149,12 @@ add_test(NAME gui.height_chip
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --height-chip-test
             --screenshot ${PROJECT_BINARY_DIR}/height_chip.png)
 set_tests_properties(gui.height_chip PROPERTIES LABELS gui TIMEOUT 300)
+# A lathe's spindle drilling (#195): its heights as rings on the axis at its generated cycle's
+# top, R plane and bottom, after a facing pass moved the hole's top.
+add_test(NAME gui.height_spindle
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/bored_project.ocam --height-spindle-test)
+set_tests_properties(gui.height_spindle PROPERTIES LABELS gui TIMEOUT 300)
 # The in-process stock while a pick waits (#150): a height pick hides it; Esc, a picked face or
 # another operation shows it again; an error prompt with no pick waiting leaves it shown.
 add_test(NAME gui.pick_hides_stock

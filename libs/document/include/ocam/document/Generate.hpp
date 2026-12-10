@@ -137,9 +137,11 @@ struct HeightsArea {
         double bottom = 0.0;   ///< As deep as it goes.
         double diameter = 0.0; ///< 0: unknown.
     };
-    /// Hole operations: the holes (bosses for an outside thread mill) they machine; on a
-    /// lathe's spindle, the one on its axis through the part.
+    /// Hole operations: the holes (bosses for an outside thread mill) they machine.
     std::vector<Hole> holes;
+    /// A hole operation on a lathe's spindle (no live tool): its hole is on the axis, where only
+    /// its generated toolpath says (its cycles' top, R plane and bottom); `holes` is empty.
+    bool spindleAxis = false;
 };
 /// The area and holes of `op`; never throws (what cannot be had is left out).
 HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation& op);

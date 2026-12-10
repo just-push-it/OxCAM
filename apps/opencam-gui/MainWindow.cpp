@@ -470,6 +470,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
                 issues.warnings << QString::fromStdString(w);
             }
             issues.fixtureHits = it->second.path->fixtureHits;
+            issues.path = it->second.path;
         }
         return issues;
     });

@@ -1269,6 +1269,7 @@ void PropertyPanel::showSelection(const Selection& selection) {
     // buildHeightPlanes) and which feature a chip highlights; none until it does.
     limitRings_.clear();
     heightPlanes_.clear();
+    heightsFromToolpath_ = false;
     heightHovered_.clear();
     heightFocused_.clear();
     setChipHighlight({});
@@ -5343,13 +5344,37 @@ void PropertyPanel::buildHeightProblems(QFormLayout* form, const document::Opera
 void PropertyPanel::buildHeightPlanes(const document::Operation& op, const Setup& setup,
                                       const document::OperationHeightValues& hv) {
     heightPlanes_.clear();
+    heightsFromToolpath_ = false;
     // Each height in its own colour, the order of the rows (top to bottom of the page).
     constexpr std::uint32_t kClearance = 0xE64D40;
     constexpr std::uint32_t kRetract = 0xFFB31A;
     constexpr std::uint32_t kFeed = 0x33CC4D;
     constexpr std::uint32_t kTop = 0x408CFF;
     constexpr std::uint32_t kBottom = 0xD959E6;
-    const document::HeightsArea where = document::heightsArea(*doc_, setup, op);
+    document::HeightsArea where = document::heightsArea(*doc_, setup, op);
+    std::vector<double> cycleFeed; // per hole of a spindle's toolpath: its R plane
+    if (where.spindleAxis) {
+        // A lathe's spindle drilling: the hole its toolpath drills, at the heights its cycles
+        // have (generation found them); none until it is generated.
+        heightsFromToolpath_ = true;
+        const ToolpathIssues generated =
+            toolpathIssues_ ? toolpathIssues_(op.id) : ToolpathIssues{};
+        const tooling::Tool* tool =
+            op.toolId ? doc_->project().tools.findTool(*op.toolId) : nullptr;
+        if (generated.path) {
+            const toolpath::Toolpath& path = *generated.path;
+            for (const toolpath::Move& m : path.moves) {
+                if (m.kind != toolpath::MoveKind::Cycle || m.cycle < 0 ||
+                    m.cycle >= static_cast<int>(path.cycles.size())) {
+                    continue;
+                }
+                const toolpath::DrillCycle& c = path.cycles[static_cast<std::size_t>(m.cycle)];
+                where.holes.push_back(
+                    {m.end.head<2>(), c.topZ, c.bottomZ, tool ? tool->mill.diameter : 0.0});
+                cycleFeed.push_back(c.retractZ);
+            }
+        }
+    }
     geom2d::Aabb2 area = where.area;
     if (area.isEmpty()) {
         area.extend(Vec2(-25.0, -25.0)); // nothing to measure: around the WCS zero
@@ -5400,8 +5425,19 @@ void PropertyPanel::buildHeightPlanes(const document::Operation& op, const Setup
     using Hole = document::HeightsArea::Hole;
     plane(QStringLiteral("clearance"), tr("Clearance"), hv.clearance, kClearance);
     plane(QStringLiteral("retract"), tr("Retract"), hv.retract, kRetract);
+    // The heights a spindle's cycles have, as generated: one hole, so its values in the labels.
+    const auto atHole = [&](const Hole& h) {
+        return static_cast<std::size_t>(&h - where.holes.data());
+    };
+    const auto value = [&](double z) {
+        return formatLength(z, unit_, false);
+    };
     if (hv.feed) {
         plane(QStringLiteral("feed"), tr("Feed"), *hv.feed, kFeed);
+    } else if (where.spindleAxis && !cycleFeed.empty()) {
+        marks(
+            QStringLiteral("feed"), tr("Feed (R plane) %1").arg(value(cycleFeed.front())),
+            [&](const Hole& h) { return cycleFeed[atHole(h)]; }, kFeed);
     } else if (hv.holeFeed) {
         const double above = *hv.holeFeed;
         marks(
@@ -5411,11 +5447,20 @@ void PropertyPanel::buildHeightPlanes(const document::Operation& op, const Setup
     }
     if (hv.top) {
         plane(QStringLiteral("top"), tr("Top"), *hv.top, kTop);
+    } else if (where.spindleAxis && !where.holes.empty()) {
+        marks(
+            QStringLiteral("top"), tr("Hole top %1").arg(value(where.holes.front().top)),
+            [](const Hole& h) { return h.top; }, kTop);
     } else if (document::isHoleOperation(op.type)) {
         marks(QStringLiteral("top"), tr("Hole top"), [](const Hole& h) { return h.top; }, kTop);
     }
     if (hv.bottom) {
         plane(QStringLiteral("bottom"), tr("Bottom"), *hv.bottom, kBottom);
+    } else if (where.spindleAxis && !where.holes.empty()) {
+        // The cycle's bottom is the Bottom height as applied: no offset to add.
+        marks(
+            QStringLiteral("bottom"), tr("Bottom %1").arg(value(where.holes.front().bottom)),
+            [](const Hole& h) { return h.bottom; }, kBottom);
     } else if (hv.holeBottomFrom) {
         const bool fromTop = *hv.holeBottomFrom == document::HeightRef::HoleTop;
         const double offset = hv.holeBottomOffset;
@@ -6699,6 +6744,19 @@ void PropertyPanel::buildTransferPickOff(QFormLayout* form, const document::Oper
 }
 
 void PropertyPanel::refreshToolpathIssues() {
+    if (heightsFromToolpath_ && doc_) {
+        // A spindle's rings follow its toolpath: built again with it.
+        const Setup* owner = nullptr;
+        if (const document::Operation* op = doc_->project().findOperation(issuesOperation_, &owner);
+            op && owner) {
+            try {
+                buildHeightPlanes(*op, *owner, document::operationHeights(*doc_, *owner, *op));
+            } catch (const Error&) {
+                heightPlanes_.clear();
+            }
+            showHeightsOverlay();
+        }
+    }
     if (!issuesBox_) {
         return;
     }
