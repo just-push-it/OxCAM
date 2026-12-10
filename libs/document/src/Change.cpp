@@ -6,6 +6,7 @@
 
 #include "Edits.hpp"
 #include "ocam/document/Commands.hpp"
+#include "ocam/document/Folders.hpp"
 #include "ocam/document/Formulas.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/ProjectIo.hpp"
@@ -384,6 +385,14 @@ void applyChange(Document& doc, const std::string& label,
             }
             // And the linked workholdings (DL-0101), from the sources' origins as now kept.
             keepLinkedWorkholdings(expected, &before);
+            // Each folder's operations follow one another, and a folder the change empties keeps
+            // its place, as Document::modify does (#194).
+            for (Setup& s : expected.setups) {
+                if (const Setup* was = before.findSetup(s.id)) {
+                    keepEmptiedFolders(*was, s);
+                }
+                normalizeFolders(s);
+            }
             // And the values formulas set, from the change's inputs (issue #191). A value the
             // change gives a field with a formula it keeps replaces the formula (operation.set).
             for (Setup& s : expected.setups) {

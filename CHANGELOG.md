@@ -97,6 +97,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- A setup's operations can be grouped in **folders** (nestable), saved with the project; they
+  only group the operations, whose order stays the machining order. For agents, the CLI and
+  Python: `folder.add` (also to group operations), `folder.rename`, `folder.remove` (keeping or
+  deleting what is in it), `folder.move`, `folder.duplicate`; `operation.move` and
+  `operation.paste` take a folder; `setup.get` shows the tree; posting takes `--folder` (MCP
+  `folders`). Projects without folders are written as before (#194)
 - An operation that works on the stock the operations before it leave (rest machining on, or
   any operation on a lathe) shows **Waiting for the in-process stock** (an hourglass, its
   tooltip naming the operations it waits for) until they have their toolpaths. A setup's

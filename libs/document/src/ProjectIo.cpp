@@ -3,6 +3,7 @@
 
 #include "ocam/document/ProjectIo.hpp"
 
+#include "ocam/document/Folders.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -295,6 +296,9 @@ Json operationJson(const Operation& op) {
            {"geometry", std::move(geometry)},
            {"parameters", std::move(parameters)},
            {"comment", op.comment}};
+    if (op.folder) {
+        j["folder"] = op.folder->toString();
+    }
     if (op.toolId) {
         j["tool"] = op.toolId->toString();
     }
@@ -380,6 +384,9 @@ Operation operationFrom(const Json& j) {
     op.name = j.value("name", "");
     op.type = j.at("type").get<std::string>();
     op.enabled = j.value("enabled", true);
+    if (j.contains("folder")) {
+        op.folder = uuidFrom(j.at("folder"));
+    }
     if (j.contains("tool")) {
         op.toolId = uuidFrom(j.at("tool"));
     }
@@ -544,6 +551,21 @@ Json setupJson(const Setup& s) {
            {"retract_height", s.retractHeight},
            {"machine", s.machine},
            {"operations", std::move(ops)}};
+    if (!s.folders.empty()) {
+        // Left out without folders: such a setup is written as before them (#194).
+        Json folders = Json::array();
+        for (const OperationFolder& f : s.folders) {
+            Json fj{{"id", f.id.toString()}, {"name", f.name}};
+            if (f.parent) {
+                fj["parent"] = f.parent->toString();
+            }
+            if (f.before) {
+                fj["before"] = f.before->toString();
+            }
+            folders.push_back(std::move(fj));
+        }
+        j["folders"] = std::move(folders);
+    }
     if (const auto& o = s.orientation) {
         j["orientation"] = orientationJson(*o);
     }
@@ -892,6 +914,19 @@ Setup setupFrom(const Json& j) {
     for (const Json& op : j.value("operations", Json::array())) {
         s.operations.push_back(operationFrom(op));
     }
+    for (const Json& fj : j.value("folders", Json::array())) {
+        OperationFolder f;
+        f.id = uuidFrom(fj.at("id"));
+        f.name = fj.value("name", "");
+        if (fj.contains("parent")) {
+            f.parent = uuidFrom(fj.at("parent"));
+        }
+        if (fj.contains("before")) {
+            f.before = uuidFrom(fj.at("before"));
+        }
+        s.folders.push_back(std::move(f));
+    }
+    normalizeFolders(s);
     return s;
 }
 
@@ -1201,9 +1236,21 @@ void adoptExplicitFeeds(Project& p, const Json& doc) {
     }
     const Json& setups = doc.at("setups");
     for (std::size_t s = 0; s < p.setups.size() && s < setups.size(); ++s) {
+        // Each operation with its own JSON, by id: reading may have put them in another order
+        // (normalizeFolders, #194).
+        std::map<Uuid, const Json*> jsonOf;
         const Json ops = setups[s].value("operations", Json::array());
-        for (std::size_t k = 0; k < p.setups[s].operations.size() && k < ops.size(); ++k) {
-            Operation& op = p.setups[s].operations[k];
+        for (const Json& oj : ops) {
+            if (oj.contains("id")) {
+                jsonOf.emplace(uuidFrom(oj.at("id")), &oj);
+            }
+        }
+        for (Operation& op : p.setups[s].operations) {
+            const auto own = jsonOf.find(op.id);
+            if (own == jsonOf.end()) {
+                continue;
+            }
+            const Json& opJson = *own->second;
             const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
             const tooling::CuttingPreset* preset =
                 tool && op.presetId ? tool->findPreset(*op.presetId) : nullptr;
@@ -1226,8 +1273,8 @@ void adoptExplicitFeeds(Project& p, const Json& doc) {
             const double vf =
                 po.appliedTo(*preset).feedRate(tool->mill.diameter, tool->mill.flutes);
             const bool ownFeed = po.surfaceSpeed || po.feedPerTooth;
-            const auto it = ops[k].find("preset_overrides");
-            if (it != ops[k].end() && it->contains("plunge_feed_factor") &&
+            const auto it = opJson.find("preset_overrides");
+            if (it != opJson.end() && it->contains("plunge_feed_factor") &&
                 !it->contains("plunge_feed")) {
                 po.plungeFeed = it->at("plunge_feed_factor").get<double>() * vf;
             } else if (was != old.end() && was->second.plungeShare && ownFeed && !po.plungeFeed) {

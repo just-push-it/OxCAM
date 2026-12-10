@@ -4,6 +4,7 @@
 #include "ocam/document/Document.hpp"
 
 #include "ocam/document/Commands.hpp"
+#include "ocam/document/Folders.hpp"
 #include "ocam/document/Formulas.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/MachineImport.hpp"
@@ -91,6 +92,9 @@ Document::Document()
 Document::Document(Project project)
     : project_(std::move(project)), toolpathCache_(std::make_shared<ToolpathCache>()),
       meshPoints_(std::make_shared<MeshPoints>()) {
+    for (Setup& setup : project_.setups) {
+        normalizeFolders(setup);
+    }
     keepLinkedWorkholdings(project_);
     keepStockAxes(project_);
     (void)applyFormulas(project_);
@@ -265,6 +269,13 @@ void Document::modify(const std::string& label, const std::function<void(Project
     keepLinkedWorkholdings(next, &project_);
     keepStockAxes(next, &project_);
     keepWcsOrigins(next);
+    // Each folder's operations follow one another (#194).
+    for (Setup& setup : next.setups) {
+        if (const Setup* was = project_.findSetup(setup.id)) {
+            keepEmptiedFolders(*was, setup);
+        }
+        normalizeFolders(setup);
+    }
     // Values set by formulas follow what changed, in the same undo step (issue #191).
     (void)applyFormulas(next);
     if (next == project_) {

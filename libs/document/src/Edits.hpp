@@ -91,6 +91,12 @@ Json operationPaste(Document& doc, const Json& args);
 Json operationDuplicate(Document& doc, const Json& args);
 Json operationRemove(Document& doc, const Json& args);
 
+Json folderAdd(Document& doc, const Json& args);
+Json folderRename(Document& doc, const Json& args);
+Json folderRemove(Document& doc, const Json& args);
+Json folderMove(Document& doc, const Json& args);
+Json folderDuplicate(Document& doc, const Json& args);
+
 /// A tool with `patch` (its tool-library form, no id) merged into it; refused (CommandError at
 /// `path`) when the result is not a valid tool.
 tooling::Tool patchTool(const tooling::Tool& tool, const Json& patch, std::string_view command,

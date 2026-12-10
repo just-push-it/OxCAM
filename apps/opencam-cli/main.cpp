@@ -345,6 +345,9 @@ int main(int argc, char** argv) {
                         "Post only this operation of the setup (name or id; repeat for more): a "
                         "complete program of them, in program order; those turned off are not "
                         "posted");
+    postCmd->add_option("--folder", postArgs.folders,
+                        "Post only the operations of this folder of the setup (name or id; repeat "
+                        "for more), as --operation does");
     postCmd->add_option("-o,--output", postArgs.output, "Output file (default: standard output)");
     postCmd->add_option("--ir", postArgs.ir,
                         "Also write the NC program (post API JSON) for external post processors");
