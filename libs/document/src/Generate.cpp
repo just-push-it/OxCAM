@@ -1190,17 +1190,39 @@ bool plansTravelOnTime(const Operation& op) {
     return op.type == "zlevel_rough";
 }
 
+/// The operation's strategy declares that it uses the in-process stock before it (rest
+/// machining on): strategies::usesStockBefore.
 bool restRequested(const Operation& op) {
     const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
-    if (!info || std::none_of(info->params.begin(), info->params.end(),
-                              [](const auto& d) { return d.key == "rest_machining"; })) {
-        return false;
+    return info && strategies::usesStockBefore(*info, op.parameters);
+}
+
+/// The in-process stock before an operation that uses it (restRequested), as its strategy gets
+/// it: built once for every such strategy (DL-0119), in the operation's frame at its
+/// `rest_resolution`, going on from the last unchanged operation (#198).
+struct RestStock {
+    sim::Stock stock;
+    double minThickness = 0.0; ///< The thinnest rest kept (`rest_min_thickness`).
+    std::vector<std::string> warnings;
+};
+
+std::optional<RestStock> restStockFor(const Document& doc, const Setup& owner, const Operation& op,
+                                      CancelToken& cancel, ProgressSink& progress) {
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    if (!info || !info->restMachining) {
+        return std::nullopt;
     }
-    try {
-        return strategies::ParamReader(*info, op.parameters).flag("rest_machining");
-    } catch (const Error&) {
-        return false; // invalid parameters fail at generation; keys just have to be stable
+    // Read strictly here: usesStockBefore takes a malformed switch as off (for keys and order),
+    // and generation must refuse it rather than cut without the stock.
+    const strategies::ParamReader reader(*info, op.parameters);
+    if (!reader.flag(strategies::kRestMachiningKey)) {
+        return std::nullopt;
     }
+    StockBefore before =
+        stockBeforeOperation(doc, owner, op.id, reader.number(strategies::kRestResolutionKey),
+                             cancel, progress, operationFrame(op));
+    return RestStock{std::move(before.stock), reader.number(strategies::kRestMinThicknessKey),
+                     std::move(before.warnings)};
 }
 
 } // namespace
@@ -3101,6 +3123,14 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         keepOut = levelKeepOuts(doc, owner, setup, op, *tool, area, margin, cancel);
     }
 
+    // The in-process stock before the operation, for the strategies that use it: the first half
+    // of the progress, the toolpath the rest.
+    ProgressRange stockRange(progress, 0.0, 0.5);
+    const std::optional<RestStock> restStock = restStockFor(doc, owner, op, cancel, stockRange);
+    ProgressRange cutRange(progress, restStock ? 0.5 : 0.0, 1.0);
+    const Context cutCtx{ctx.tool, ctx.feeds, ctx.heights,  ctx.chordTolerance,
+                         cancel,   cutRange,  ctx.rapidRate};
+
     toolpath::Toolpath tp;
     if (op.type == "facing") {
         if (!setup.modelId || !project.findModel(*setup.modelId)) {
@@ -3123,13 +3153,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     } else if (op.type == "pocket2d") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
         strategies::PocketParams params = strategies::pocketParams(op.parameters, *tool, preset);
-        const strategies::ParamReader reader(*strategies::findStrategy("pocket2d"), op.parameters);
-        std::optional<StockBefore> restStock;
-        if (reader.flag("rest_machining")) {
-            ProgressRange simRange(progress, 0.0, 0.5);
-            restStock = stockBeforeOperation(doc, owner, op.id, reader.number("rest_resolution"),
-                                             cancel, simRange, operationFrame(op));
-            const double minThickness = reader.number("rest_min_thickness");
+        if (restStock) {
+            const double minThickness = restStock->minThickness;
             const sim::Stock* s = &restStock->stock;
             params.restMaterial = [s, minThickness](double z, double zAbove) {
                 return sim::materialRegions(*s, z + minThickness, zAbove, minThickness);
@@ -3137,15 +3162,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             params.restOpening = 0.6 * s->resolution();
         }
         params.keepOut = keepOut;
-        ProgressRange cutRange(progress, restStock ? 0.5 : 0.0, 1.0);
-        const Context cutCtx{ctx.tool, ctx.feeds, ctx.heights,  ctx.chordTolerance,
-                             cancel,   cutRange,  ctx.rapidRate};
         tp = strategies::pocket(floor.regions, hv.top.value_or(stock.top),
                                 hv.bottom.value_or(floor.z), params, cutCtx);
-        if (restStock) {
-            tp.warnings.insert(tp.warnings.begin(), restStock->warnings.begin(),
-                               restStock->warnings.end());
-        }
     } else if (op.type == "plunge_rough") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
         tp = strategies::plungeRough(floor.regions, hv.top.value_or(stock.top),
@@ -3390,16 +3408,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         const geom3d::Aabb3 pb = part.bounds();
         const strategies::StrategyInfo& info = *strategies::findStrategy(op.type);
         const strategies::ParamReader reader(info, op.parameters);
-        std::optional<StockBefore> restStock;
-        const bool rest = restRequested(op);
-        if (rest) {
-            ProgressRange simRange(progress, 0.0, 0.5);
-            restStock = stockBeforeOperation(doc, owner, op.id, reader.number("rest_resolution"),
-                                             cancel, simRange, operationFrame(op));
-        }
-        ProgressRange cutRange(progress, rest ? 0.5 : 0.0, 1.0);
-        const Context cutCtx{ctx.tool, ctx.feeds, ctx.heights,  ctx.chordTolerance,
-                             cancel,   cutRange,  ctx.rapidRate};
+        const bool rest = restStock.has_value();
         const double r = tool->mill.diameter / 2.0;
         const geom2d::ClipOptions clip{ctx.chordTolerance};
         // Everywhere the strategy goes without a boundary, which an outside boundary is cut out
@@ -3420,7 +3429,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         const bool onFaces = !limit.surface.mesh.isEmpty();
         // Rest: where the in-process stock stands above the part, reached by the tool.
         const auto remaining = [&](double reach) {
-            const double minThickness = reader.number("rest_min_thickness");
+            const double minThickness = restStock->minThickness;
             const sim::Comparison cmp = sim::compareToPart(restStock->stock, part, {minThickness});
             return geom2d::offset(sim::excessRegions(restStock->stock, cmp, minThickness), reach,
                                   clip);
@@ -3435,7 +3444,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             strategies::ZLevelRoughParams zp =
                 strategies::zLevelRoughParams(op.parameters, *tool, preset);
             if (restStock) {
-                const double minThickness = reader.number("rest_min_thickness");
+                const double minThickness = restStock->minThickness;
                 const sim::Stock* st = &restStock->stock;
                 zp.material = [st, minThickness](double z, double zAbove) {
                     return sim::materialRegions(*st, z + minThickness, zAbove, minThickness);
@@ -3483,7 +3492,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             if (restStock) {
                 // Rest: where the in-process stock stands above a flat (plus its allowance) by
                 // more than the thinnest rest kept.
-                const double minThickness = reader.number("rest_min_thickness");
+                const double minThickness = restStock->minThickness;
                 const sim::Stock* st = &restStock->stock;
                 fp.restMaterial = [st, minThickness](double z) {
                     return sim::materialRegions(*st, z, std::numeric_limits<double>::infinity(),
@@ -3571,10 +3580,6 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 wp.bottomZ = hv.bottom.value_or(limit.surface.mesh.bounds().min.z());
             }
             tp = strategies::waterline(part, wp, cutCtx);
-        }
-        if (restStock) {
-            tp.warnings.insert(tp.warnings.begin(), restStock->warnings.begin(),
-                               restStock->warnings.end());
         }
     } else if (op.type == "chamfer2d") {
         // One pass per height (highest first) and side, in one toolpath.
@@ -3807,6 +3812,10 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         tp = strategies::swarf(partMeshInWcs(doc, setup, 0.005), walls, floor, sp, ctx);
     } else {
         throw userError(fmt::format("unknown operation type '{}'", op.type));
+    }
+    if (restStock) {
+        tp.warnings.insert(tp.warnings.begin(), restStock->warnings.begin(),
+                           restStock->warnings.end());
     }
     if (liveAround && isWrapped(op.type)) {
         tp.live = true;
@@ -4165,6 +4174,115 @@ std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, con
     }
 }
 
+HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation& op) {
+    HeightsArea out;
+    const Setup frame = operationSetup(setup, op);
+    const Project& project = doc.project();
+    // A model's sub-shapes and boxes in the frame, seen along its Z.
+    const auto addShapes = [&](const std::vector<ShapeRef>& refs, geom2d::Aabb2& box) {
+        for (const ShapeRef& ref : refs) {
+            const ModelEntry* entry = project.findModel(ref.modelId);
+            const cad::Model* model = entry ? doc.model(entry->id) : nullptr;
+            if (!model) {
+                continue;
+            }
+            try {
+                const auto index = cad::matchSubShape(*model, ref.type, ref.signature, ref.index);
+                if (!index) {
+                    continue;
+                }
+                const Transform3 toFrame = modelToWcs(*entry, frame);
+                const Mat3 r = toFrame.linear();
+                const auto [x0, x1] =
+                    cad::subShapeExtent(*model, ref.type, *index, r.transpose() * Vec3::UnitX());
+                const auto [y0, y1] =
+                    cad::subShapeExtent(*model, ref.type, *index, r.transpose() * Vec3::UnitY());
+                const Vec2 t = toFrame.translation().head<2>();
+                box.extend(Vec2(x0, y0) + t);
+                box.extend(Vec2(x1, y1) + t);
+            } catch (const Error&) {
+            }
+        }
+    };
+    const auto partBox = [&](geom2d::Aabb2& box) {
+        const ModelEntry* entry = frame.modelId ? project.findModel(*frame.modelId) : nullptr;
+        const cad::Model* model = entry ? doc.model(entry->id) : nullptr;
+        if (!model) {
+            return;
+        }
+        const geom3d::Aabb3 local = model->info().bounds;
+        const Transform3 toFrame = modelToWcs(*entry, frame);
+        for (int i = 0; i < 8; ++i) {
+            const Vec3 corner((i & 1) ? local.max.x() : local.min.x(),
+                              (i & 2) ? local.max.y() : local.min.y(),
+                              (i & 4) ? local.max.z() : local.min.z());
+            box.extend((toFrame * corner).head<2>());
+        }
+    };
+    const auto stockBox = [&](geom2d::Aabb2& box) {
+        try {
+            for (const geom2d::Region& r : stockInWcs(doc, frame).outline) {
+                box.extend(r.bounds());
+            }
+        } catch (const Error&) {
+        }
+    };
+
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    std::string boundary = "none";
+    if (info && info->find(strategies::kBoundaryKey)) {
+        try {
+            boundary =
+                strategies::ParamReader(*info, op.parameters).choice(strategies::kBoundaryKey);
+        } catch (const Error&) {
+        }
+    }
+    if (boundary == "sketch") {
+        try {
+            for (const geom2d::Region& r : sketchBoundary(doc, frame, op, 1e-2)) {
+                out.area.extend(r.bounds());
+            }
+        } catch (const Error&) {
+        }
+    } else if (boundary == "stock_box") {
+        stockBox(out.area);
+    } else if (boundary == "box" || boundary == "silhouette") {
+        partBox(out.area);
+    }
+    if (out.area.isEmpty()) {
+        addShapes(op.geometry, out.area);
+    }
+    if (out.area.isEmpty()) {
+        stockBox(out.area);
+    }
+    if (out.area.isEmpty()) {
+        partBox(out.area);
+    }
+
+    // No machine to find (none chosen, or missing from the library): not a lathe's spindle here;
+    // generation says what is wrong.
+    const machine::Machine* onMachine = findMachineFor(project, setup);
+    const bool spindle =
+        isHoleOperation(op.type) && onMachine && onMachine->isLathe() && !liveDrive(op);
+    if (spindle && op.geometry.empty()) {
+        // The spindle drills on its axis, where generation finds the hole's top and bottom
+        // from the stock its earlier operations leave (LatheHole): too much to work out here.
+        out.spindleAxis = true;
+    } else if (isHoleOperation(op.type) && !op.geometry.empty()) {
+        try {
+            const bool bosses =
+                op.type == "threadmill" && strategies::threadMillParams(op.parameters).external;
+            std::vector<std::string> warnings;
+            for (const strategies::HoleTarget& h :
+                 selectedHoles(doc, frame, op, warnings, bosses)) {
+                out.holes.push_back({h.position, h.topZ, h.topZ - h.depth, h.diameter});
+            }
+        } catch (const Error&) {
+        }
+    }
+    return out;
+}
+
 namespace {
 
 OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const Operation& op) {
@@ -4346,6 +4464,14 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
 }
 
 } // namespace
+
+bool dependsOnStockBefore(const Document& doc, const Setup& setup, const Operation& op) {
+    if (restRequested(op)) {
+        return true;
+    }
+    const machine::Machine* onMachine = findMachineFor(doc.project(), setup);
+    return onMachine && onMachine->isLathe();
+}
 
 std::string toolpathInputKey(const Document& doc, const Setup& setup, const Operation& op) {
     Sha256 h;

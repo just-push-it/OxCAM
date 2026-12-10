@@ -279,17 +279,19 @@ std::vector<ParamDef> boundaryParams(std::string defaultKind) {
                 key, set))};
 }
 
-/// Rest machining from the setup's simulated in-process stock.
-std::vector<ParamDef> restParams(std::string what) {
-    return {
-        flag("rest_machining", "Rest machining", false, std::move(what)),
-        when(length("rest_resolution", "Rest detection resolution", 0.0, 0.0, 5.0,
-                    "Ray spacing of the simulated in-process stock that finds the rest "
-                    "material: smaller finds thinner rest and takes longer; 0 = from the "
-                    "stock size"),
-             "rest_machining", {"on"}),
-        when(length("rest_min_thickness", "Ignore rest thinner than", 0.05, 0.0, 10.0, kRestThin),
-             "rest_machining", {"on"})};
+/// Rest machining from the setup's simulated in-process stock (DL-0013): the one group every
+/// strategy that offers it has (addRestMachining). `minThickness` is the default of the thinnest
+/// rest kept.
+std::vector<ParamDef> restParams(std::string what, double minThickness) {
+    return {flag(std::string(kRestMachiningKey), "Rest machining", false, std::move(what)),
+            when(length("rest_resolution", "Rest detection resolution", 0.0, 0.0, 5.0,
+                        "Ray spacing of the simulated in-process stock that finds the rest "
+                        "material: smaller finds thinner rest and takes longer; 0 = from the "
+                        "stock size"),
+                 "rest_machining", {"on"}),
+            when(length("rest_min_thickness", "Ignore rest thinner than", minThickness, 0.0, 10.0,
+                        kRestThin),
+                 "rest_machining", {"on"})};
 }
 
 /// Collision detection (DL-0114), shown with the heights: the fixtures and workholding, and the
@@ -379,22 +381,7 @@ std::vector<StrategyInfo> buildStrategies() {
                             return kHelixRadiusShare * 0.5 * toolDiameter(t);
                         }),
                "entry", {"helix"}),
-          choice("direction", "Direction", kDirections, "climb", kDirection),
-          {"rest_machining",
-           "Rest machining",
-           ParamKind::Boolean,
-           0.0,
-           0.0,
-           1.0,
-           {},
-           {},
-           "Cut only material left by earlier operations of the setup (simulated)"},
-          when(length("rest_resolution", "Rest detection resolution", 0.0, 0.0, 5.0,
-                      "Ray spacing of the simulated in-process stock that finds the rest material: "
-                      "smaller finds thinner rest and takes longer; 0 = from the stock size"),
-               "rest_machining", {"on"}),
-          when(length("rest_min_thickness", "Ignore rest thinner than", 0.02, 0.0, 10.0, kRestThin),
-               "rest_machining", {"on"})}});
+          choice("direction", "Direction", kDirections, "climb", kDirection)}});
     all.push_back(
         {"contour2d",
          "2D contour",
@@ -757,22 +744,7 @@ std::vector<StrategyInfo> buildStrategies() {
            "Where a flat area lies between two step-down levels, also cut a partial level at "
            "its height plus the Z allowance, taking what the step-down level under it cannot "
            "reach (the stock over the flat, the stair beside sloped walls); the step-down "
-           "levels stay where the step down puts them"},
-          {"rest_machining",
-           "Rest machining",
-           ParamKind::Boolean,
-           0.0,
-           0.0,
-           1.0,
-           {},
-           {},
-           "Rough only material left by earlier operations of the setup (simulated)"},
-          when(length("rest_resolution", "Rest detection resolution", 0.0, 0.0, 5.0,
-                      "Ray spacing of the simulated in-process stock that finds the rest material: "
-                      "smaller finds thinner rest and takes longer; 0 = from the stock size"),
-               "rest_machining", {"on"}),
-          when(length("rest_min_thickness", "Ignore rest thinner than", 0.05, 0.0, 10.0, kRestThin),
-               "rest_machining", {"on"})}});
+           "levels stay where the step down puts them"}}});
     all.push_back(
         {"parallel3d",
          "3D parallel finishing",
@@ -782,22 +754,7 @@ std::vector<StrategyInfo> buildStrategies() {
           length("sample_step", "Sample spacing", 0.0, 0.0, 5.0, kSampleStep),
           length("stock_to_leave", "Stock to leave", 0.0, -1.0, 20.0, kLeaveSurface),
           choice("pattern", "Pattern", {{"zigzag", "Zig-zag"}, {"one_way", "One way"}}, "zigzag",
-                 kPattern),
-          {"rest_machining",
-           "Rest machining",
-           ParamKind::Boolean,
-           0.0,
-           0.0,
-           1.0,
-           {},
-           {},
-           "Finish only where earlier operations left stock (simulated)"},
-          when(length("rest_resolution", "Rest detection resolution", 0.0, 0.0, 5.0,
-                      "Ray spacing of the simulated in-process stock that finds the rest material: "
-                      "smaller finds thinner rest and takes longer; 0 = from the stock size"),
-               "rest_machining", {"on"}),
-          when(length("rest_min_thickness", "Ignore rest thinner than", 0.05, 0.0, 10.0, kRestThin),
-               "rest_machining", {"on"})}});
+                 kPattern)}});
     all.push_back(
         {"flat3d",
          "3D flat area finishing",
@@ -1354,18 +1311,42 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
         auto boundary = boundaryParams("none");
         s.params.insert(s.params.end(), boundary.begin(), boundary.end());
     }
-    // Rest machining of contour, pencil, steep and shallow and flat area finishing (parallel
-    // finishing has the same group inline).
+    // Rest machining (DL-0013): the same group on every strategy that offers it, which then
+    // uses the in-process stock before it while it is on (usesStockBefore). After `after`, or
+    // last. 2D pocketing keeps the thinner default it has always had.
     {
-        auto rest = restParams("Finish only where earlier operations left stock (simulated)");
+        const auto addRestMachining = [&](std::string_view id, std::string what,
+                                          double minThickness, std::string_view after = {}) {
+            StrategyInfo& info = find(id);
+            auto rest = restParams(std::move(what), minThickness);
+            auto at = info.params.end();
+            if (!after.empty()) {
+                at = std::find_if(info.params.begin(), info.params.end(),
+                                  [&](const ParamDef& d) { return d.key == after; });
+                if (at == info.params.end()) {
+                    throw Error(ErrorCode::Internal, "no parameter " + std::string(after));
+                }
+                ++at;
+            }
+            info.params.insert(at, rest.begin(), rest.end());
+            info.restMachining = true;
+        };
+        addRestMachining("pocket2d",
+                         "Cut only material left by earlier operations of the setup (simulated)",
+                         0.02, "direction");
+        addRestMachining("zlevel_rough",
+                         "Rough only material left by earlier operations of the setup (simulated)",
+                         0.05, "flat_levels");
+        addRestMachining("parallel3d",
+                         "Finish only where earlier operations left stock (simulated)", 0.05,
+                         "pattern");
         for (const char* id : {"contour3d", "pencil3d", "steep_shallow3d"}) {
-            auto& params = find(id).params;
-            params.insert(params.end(), rest.begin(), rest.end());
+            addRestMachining(id, "Finish only where earlier operations left stock (simulated)",
+                             0.05);
         }
-        auto flatRest = restParams(
-            "Finish only the flat areas where earlier operations left stock (simulated)");
-        auto& flat = find("flat3d").params;
-        flat.insert(flat.end(), flatRest.begin(), flatRest.end());
+        addRestMachining(
+            "flat3d", "Finish only the flat areas where earlier operations left stock (simulated)",
+            0.05);
     }
     // Arc output on the milling operations whose paths it changes. Not on facing (straight
     // rasters), plunge roughing (plunges), the hole operations (circles by nature), turning
@@ -1542,6 +1523,17 @@ bool StrategyInfo::applies(const ParamDef& def, const Json& values) const {
         const double value = v && v->is_number() ? v->get<double>() : on->defaultValue;
         return value > def.onlyWhen.above;
     }
+    }
+}
+
+bool usesStockBefore(const StrategyInfo& info, const Json& values) {
+    if (!info.restMachining) {
+        return false;
+    }
+    try {
+        return ParamReader(info, values).flag(kRestMachiningKey);
+    } catch (const Error&) {
+        return false; // invalid parameters fail at generation; keys just have to be stable
     }
 }
 

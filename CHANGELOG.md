@@ -109,6 +109,12 @@ the GitHub release takes its notes from it, so every release needs its section b
   deleting what is in it), `folder.move`, `folder.duplicate`; `operation.move` and
   `operation.paste` take a folder; `setup.get` shows the tree; posting takes `--folder` (MCP
   `folders`). Projects without folders are written as before (#194)
+- An operation that works on the stock the operations before it leave (rest machining on, or
+  any operation on a lathe) shows **Waiting for the in-process stock** (an hourglass, its
+  tooltip naming the operations it waits for) until they have their toolpaths. A setup's
+  toolpaths are generated in its order, each rest operation on the latest stock, and an edit
+  starts them again from the first operation it changes. The rest machining options are the
+  same in every strategy that has them (DL-0119) (#200)
 - The **Holes** group holds the operations that cut along the tool's axis: Drilling, Tapping
   and Back boring. Boring with an end mill on a helix is now **Bore** in the **2D** group, and
   **Thread milling** is there too. Their operations and projects are unchanged (#185)

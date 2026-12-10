@@ -3,6 +3,7 @@
 
 #include "FormulaFieldsCheck.hpp"
 
+#include "Focus.hpp"
 #include "ParamEditors.hpp"
 #include "Units.hpp"
 
@@ -150,7 +151,7 @@ int checkFormulaFields() {
         return 1;
     }
     QLineEdit* edit = e->field->findChild<QLineEdit*>();
-    e->other->setFocus(Qt::TabFocusReason); // shown, the window focused the field
+    test::takeFocus(e->other, Qt::TabFocusReason); // shown, the window focused the field
     settle();
     const QString valueText = e->field->textFromValue(e->field->value());
 
@@ -162,12 +163,12 @@ int checkFormulaFields() {
                  QStringLiteral("the mark's tooltip has the formula (%1)").arg(markTip(e->field)));
 
     // Focused: the formula to edit; left: the value again, nothing set.
-    e->field->setFocus(Qt::TabFocusReason);
+    test::takeFocus(e->field, Qt::TabFocusReason);
     settle();
     check.expect(e->field->hasFocus(), QStringLiteral("the field takes the focus"));
     check.expect(edit->text() == QStringLiteral("#tool_diameter * 0.5"),
                  QStringLiteral("focused, the field shows its formula (%1)").arg(edit->text()));
-    e->other->setFocus(Qt::TabFocusReason);
+    test::takeFocus(e->other, Qt::TabFocusReason);
     settle();
     check.expect(edit->text() == valueText,
                  QStringLiteral("left, it shows its value again (%1)").arg(edit->text()));
@@ -175,7 +176,7 @@ int checkFormulaFields() {
                  QStringLiteral("leaving it unchanged sets nothing"));
 
     // '#' lists the variables with their values; "#to" those it starts.
-    e->field->setFocus(Qt::TabFocusReason);
+    test::takeFocus(e->field, Qt::TabFocusReason);
     settle();
     auto* completer = e->field->findChild<QCompleter*>();
     check.expect(completer != nullptr, QStringLiteral("the field completes variables"));
@@ -221,7 +222,7 @@ int checkFormulaFields() {
     // the formula), the value shown removes it here.
     e->field->enableFormulas(formulaOf(e.get(), QStringLiteral("#tool_diameter * 0.5")));
     e->set.clear();
-    e->field->setFocus(Qt::TabFocusReason);
+    test::takeFocus(e->field, Qt::TabFocusReason);
     settle();
     type(e->field, QStringLiteral("12"));
     press(e->field, Qt::Key_Return);
@@ -229,7 +230,7 @@ int checkFormulaFields() {
     check.expect(
         e->stored == 12.0 && e->set.empty(),
         QStringLiteral("a number typed is stored as the field's value (%1)").arg(e->stored));
-    e->field->setFocus(Qt::TabFocusReason);
+    test::takeFocus(e->field, Qt::TabFocusReason);
     settle();
     type(e->field, QString::number(e->field->value())); // its formula is shown: not the value
     press(e->field, Qt::Key_Return);

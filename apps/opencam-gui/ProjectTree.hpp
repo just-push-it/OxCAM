@@ -62,7 +62,9 @@ public:
     bool dragging() const noexcept { return dragging_; }
 
     /// The toolpath state of an operation, shown as an icon in front of its name.
-    enum class OperationState { None, Generating, Ready, Warning, Error };
+    /// WaitingForStock: to be generated again on the in-process stock before it, once the
+    /// operations before it have their toolpaths (#200).
+    enum class OperationState { None, Generating, Ready, Warning, Error, WaitingForStock };
     void setOperationState(std::function<OperationState(const Uuid&)> state);
     /// What an operation's line shows of its toolpath: the estimated run time after its name
     /// ("3D Rough (1:12)"), and a rich tooltip on hover.

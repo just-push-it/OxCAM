@@ -268,6 +268,10 @@ private:
     /// time, moves, warnings or why it has no toolpath).
     ProjectTree::OperationInfo operationInfo(const Uuid& operationId) const;
     ProjectTree::OperationState toolpathState(const Uuid& operationId) const;
+    /// The earlier operations of its setup an operation waits for (#200): it depends on the
+    /// in-process stock before it (document::dependsOnStockBefore) and their toolpaths are
+    /// still to come. Empty when it does not wait.
+    std::vector<const document::Operation*> waitsFor(const Uuid& operationId) const;
     /// An operation's moves in a window of their own (its right-click menu).
     void showToolpathData(const Uuid& operationId);
     /// Brings the open toolpath data windows up to date with the operations' toolpaths.

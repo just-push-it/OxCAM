@@ -125,6 +125,27 @@ struct ContourRun {
 /// contours themselves.
 std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, const Operation& op);
 
+/// Where an operation's heights are drawn in the view while they are edited (#195), in the
+/// operation's frame (operationSetup), seen along its Z.
+struct HeightsArea {
+    /// The operation's area: its machining boundary's extent, else its geometry's, else the
+    /// stock's, else the part's. Empty when there is none of them.
+    geom2d::Aabb2 area;
+    struct Hole {
+        Vec2 position = Vec2::Zero();
+        double top = 0.0;      ///< Its top (where it opens).
+        double bottom = 0.0;   ///< As deep as it goes.
+        double diameter = 0.0; ///< 0: unknown.
+    };
+    /// Hole operations: the holes (bosses for an outside thread mill) they machine.
+    std::vector<Hole> holes;
+    /// A hole operation on a lathe's spindle (no live tool): its hole is on the axis, where only
+    /// its generated toolpath says (its cycles' top, R plane and bottom); `holes` is empty.
+    bool spindleAxis = false;
+};
+/// The area and holes of `op`; never throws (what cannot be had is left out).
+HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation& op);
+
 /// Bumped whenever the strategies generate different toolpaths from the same inputs (fixes,
 /// new defaults): toolpaths cached by an earlier revision are then generated again.
 // 2: default heights, feed height on entry only; 3: chamfer outlines on the side they open to;
@@ -195,6 +216,12 @@ inline constexpr int kToolpathRevision = 46;
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
 /// toolpaths.
 std::string toolpathInputKey(const Document& doc, const Setup& setup, const Operation& op);
+
+/// Whether the operation's toolpath depends on the in-process stock its setup's earlier
+/// operations leave (DL-0119), so it is generated after them, on their toolpaths: its strategy
+/// uses that stock (strategies::usesStockBefore: rest machining on), or the setup is on a lathe,
+/// where operations find what earlier holes and turning left (DL-0043).
+bool dependsOnStockBefore(const Document& doc, const Setup& setup, const Operation& op);
 
 /// The toolpath of `op` (in the setup's WCS) from the document's toolpath cache when it holds
 /// one for the current inputs, else generated and stored there. Throws like generateToolpath

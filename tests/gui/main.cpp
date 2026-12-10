@@ -113,6 +113,14 @@
 //                                   then stock axes the same: fail unless Z's Flip is enabled,
 //                                   reverses Z and Y and keeps X, and unflipped restores them
 //                                   (#161)
+//   --height-chip-test              with --smoke-test of the dome project: its 3D roughing's
+//                                   heights as planes on the Heights tab, and a picked Bottom's
+//                                   chip: highlight, clear in one undo step, missing (#195)
+//                                   (with --screenshot: the view while it highlights)
+//   --height-holes-test             with --smoke-test of the holes project: its Drill's and Tap's
+//                                   heights from WCS zero as rings at each hole (#195)
+//   --height-spindle-test           with --smoke-test of the bored project: its spindle Drill's
+//                                   heights as rings at its generated cycle's heights (#195)
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
 //   --select-adds-test <x,y,z/x,y,z>  with --smoke-test: add a 2D trace, select the edge at the
@@ -270,6 +278,11 @@
 //   --agent-attach-test <oxcam-cli> with --smoke-test of a project of the test's own: drive
 //                                   `oxcam-cli mcp --attach` against the window
 //                                   (AgentAttachCheck)
+//   --stock-wait-test               with --smoke-test of a project whose first setup has a rest
+//                                   operation after its first operation: change the first, and
+//                                   again while it generates; the rest operation shows waiting
+//                                   for the stock until the ones before it are generated, and
+//                                   the toolpaths generate in setup order (exit 20 when not, #200)
 //   --tapping-feed-test             with --select-operation (an M10 x 1.5 tap): the Feed row of
 //                                   the Cutting tab is the posted G84's F with its pitch and
 //                                   speed, also at a new spindle speed (exit 18 when not, #87)
@@ -306,6 +319,7 @@
 #include "ComboLists.hpp"
 #include "CuttingPresetDialog.hpp"
 #include "DocumentProbe.hpp"
+#include "Focus.hpp"
 #include "FormulaFieldsCheck.hpp"
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
@@ -383,6 +397,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGroupBox>
 #include <QGuiApplication>
 #include <QImage>
@@ -1486,6 +1501,121 @@ void settleToolpaths(ocam::gui::MainWindow& window) {
             QThread::msleep(10);
         }
     } while (MainWindowProbe(window).toolpathsBusy());
+}
+
+/// --stock-wait-test (#200): the first setup's first operation changes, then again while it is
+/// generated. The setup's stock-dependent operations wait (their own state, an hourglass) until
+/// the operations before them have their toolpaths, and the toolpaths are generated in setup
+/// order, the waiting ones once each. 0 when so, 20 when not.
+int stockWaitTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using State = ocam::gui::ProjectTree::OperationState;
+    MainWindowProbe probe(window);
+    settleToolpaths(window);
+    const doc::Document& d = *probe.document();
+    const doc::Setup& setup = d.project().setups.front();
+    std::vector<ocam::Uuid> order;
+    std::vector<ocam::Uuid> waiting;
+    for (const doc::Operation& op : setup.operations) {
+        if (!op.enabled) {
+            continue;
+        }
+        order.push_back(op.id);
+        if (order.size() > 1 && doc::dependsOnStockBefore(d, setup, op)) {
+            waiting.push_back(op.id);
+        }
+    }
+    if (order.size() < 2 || waiting.empty()) {
+        std::fprintf(stderr, "the first setup has no operation that works on the stock\n");
+        return 20;
+    }
+    const ocam::Uuid first = order.front();
+    const auto deeper = [&](double by) {
+        probe.modify("Deeper", [&](doc::Project& p) {
+            doc::Operation& op = *p.findOperation(first);
+            op.presetOverrides.axialDepth = op.presetOverrides.axialDepth.value_or(2.0) + by;
+        });
+    };
+    deeper(0.25);
+    QApplication::processEvents();
+    QStringList problems;
+    for (const ocam::Uuid& id : waiting) {
+        if (probe.operationState(id) != static_cast<int>(State::WaitingForStock)) {
+            problems << QStringLiteral("operation %1 does not wait for the stock after the edit")
+                            .arg(QString::fromStdString(id.toString()));
+        }
+    }
+    // The order the jobs ran in, one entry per job started; the edit again while the first one
+    // runs.
+    std::vector<ocam::Uuid> ran;
+    const void* lastJob = nullptr;
+    bool editedAgain = false;
+    QElapsedTimer timer;
+    timer.start();
+    while (probe.toolpathsBusy() && timer.elapsed() < 240000) {
+        const std::optional<ocam::Uuid> now = probe.generatingOperation();
+        const void* job = probe.generatingJob();
+        if (now && job && job != lastJob) {
+            lastJob = job;
+            ran.push_back(*now);
+            const auto at = std::find(order.begin(), order.end(), *now);
+            // Every operation before a waiting one has its toolpath when it starts.
+            if (std::find(waiting.begin(), waiting.end(), *now) != waiting.end()) {
+                for (auto before = order.begin(); before != at; ++before) {
+                    if (!probe.toolpath(*before)) {
+                        problems << QStringLiteral("a waiting operation started before the "
+                                                   "operations before it were generated");
+                    }
+                }
+            }
+        }
+        if (!editedAgain && now && *now == first) {
+            editedAgain = true;
+            deeper(0.25); // its result would be stale: it starts again, the rest wait on
+            QApplication::processEvents();
+            for (const ocam::Uuid& id : waiting) {
+                if (probe.operationState(id) != static_cast<int>(State::WaitingForStock)) {
+                    problems << QStringLiteral("a waiting operation stopped waiting on an edit");
+                }
+            }
+        }
+        QApplication::processEvents();
+        QThread::msleep(2);
+    }
+    // In setup order (the first operation again after its edit), each waiting one once.
+    std::vector<std::size_t> indices;
+    for (const ocam::Uuid& id : ran) {
+        indices.push_back(
+            static_cast<std::size_t>(std::find(order.begin(), order.end(), id) - order.begin()));
+    }
+    std::printf("generated in order:");
+    for (const std::size_t i : indices) {
+        std::printf(" %zu", i);
+    }
+    std::printf("\n");
+    std::fflush(stdout);
+    for (std::size_t k = 1; k < indices.size(); ++k) {
+        if (indices[k] < indices[k - 1] && !(indices[k] == 0 && k == 1)) {
+            problems << QStringLiteral("generated out of setup order");
+        }
+    }
+    for (const ocam::Uuid& id : waiting) {
+        if (std::count(ran.begin(), ran.end(), id) != 1) {
+            problems << QStringLiteral("a waiting operation was generated %1 times")
+                            .arg(std::count(ran.begin(), ran.end(), id));
+        }
+        const int state = probe.operationState(id);
+        if (state != static_cast<int>(State::Ready) && state != static_cast<int>(State::Warning)) {
+            problems << QStringLiteral("a waiting operation has no toolpath in the end");
+        }
+    }
+    if (!editedAgain) {
+        problems << QStringLiteral("the first operation was not seen generating");
+    }
+    for (const QString& p : problems) {
+        std::fprintf(stderr, "%s\n", qPrintable(p));
+    }
+    return problems.isEmpty() ? 0 : 20;
 }
 
 /// The operation selected (--select-operation), its setup's machine given flood, through spindle
@@ -3101,8 +3231,11 @@ int limitsTest(ocam::gui::MainWindow& window) {
     auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
     std::vector<ocam::view::LimitRing> rings;
     bool ringsSent = false;
+    // The receiver lives as long as `rings`: the panel sends its rings again when the window
+    // closes at exit, after this function has returned.
+    QObject listener;
     if (panel) {
-        QObject::connect(panel, &ocam::gui::PropertyPanel::limitRingsShown, panel,
+        QObject::connect(panel, &ocam::gui::PropertyPanel::limitRingsShown, &listener,
                          [&](const std::vector<ocam::view::LimitRing>& shown) {
                              rings = shown;
                              ringsSent = true;
@@ -4329,6 +4462,622 @@ int heightPickTest(ocam::gui::MainWindow& window) {
            "with a face selected: used at once");
     expect(PropertyPanelProbe(*panel).pendingPick().isEmpty(),
            "with a face selected: no pick waits");
+    return failed == 0 ? 0 : 6;
+}
+
+/// The heights in the view and a picked height's chip (#195), on the dome project's 3D roughing
+/// (operation 0). Its Heights tab shows five planes (clearance, retract, feed, top, bottom), at
+/// the values the heights resolve to, each labelled with its value; a changed offset moves its
+/// plane; hovering a row emphasises its plane; the planes go while a pick waits and when another
+/// tab is shown. A Bottom picked on a face shows a chip naming the face and its Z; hovering the
+/// chip or clicking it highlights the face without selecting it; its × clears the pick in one
+/// undo step, back to the type's default reference with the offset kept; a face no longer in
+/// the model shows the chip as missing. With `png`, saves the view while the chip highlights
+/// the face, the toolpaths hidden. The exit code of the test.
+int heightChipTest(ocam::gui::MainWindow& window, const QString& png) {
+    namespace doc = ocam::document;
+    using doc::HeightRef;
+    MainWindowProbe probe(window);
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const std::string& what) {
+        std::printf("%s: %s\n", what.c_str(), ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto op = [&]() -> const doc::Operation& {
+        return probe.document()->project().setups.front().operations.front();
+    };
+    const auto setup = [&]() -> const doc::Setup& {
+        return probe.document()->project().setups.front();
+    };
+    const auto& setups = probe.document()->project().setups;
+    if (!panel || setups.empty() || setups.front().operations.empty() ||
+        op().type != "zlevel_rough") {
+        std::fprintf(stderr, "the dome project's first operation is a 3D roughing\n");
+        return 2;
+    }
+    probe.selectOperation(0);
+    waitFor(500);
+    if (!showOperationTab(window, QStringLiteral("heights"))) {
+        std::fprintf(stderr, "no Heights tab\n");
+        return 2;
+    }
+    waitFor(300);
+    const auto unit = [&] {
+        return probe.document()->project().displayUnit;
+    };
+    const auto planes = [&] {
+        return OcctViewProbe(*view).heightPlanes();
+    };
+    // Each plane's height in the operation's frame, from its outline's first point.
+    const auto planeZ = [&](const ocam::view::HeightPlane& p) {
+        const ocam::Transform3 toFrame =
+            doc::operationSetup(setup(), op()).wcs.toParent().inverse();
+        return p.outlines.empty() || p.outlines.front().empty()
+                   ? -1.0e9
+                   : (toFrame * p.outlines.front().front()).z();
+    };
+    const auto checkValues = [&](const char* when) {
+        const std::vector<ocam::view::HeightPlane> shown = planes();
+        expect(shown.size() == 5,
+               std::string(when) + ": five planes (" + std::to_string(shown.size()) + ")");
+        doc::OperationHeightValues hv;
+        try {
+            hv = doc::operationHeights(*probe.document(), setup(), op());
+        } catch (const std::exception& e) {
+            std::printf("heights: %s\n", e.what());
+            expect(false, std::string(when) + ": the heights resolve");
+            return;
+        }
+        const std::vector<std::pair<const char*, double>> want = {
+            {"Clearance", hv.clearance},
+            {"Retract", hv.retract},
+            {"Feed", hv.feed.value_or(-1.0e9)},
+            {"Top", hv.top.value_or(-1.0e9)},
+            {"Bottom", hv.bottom.value_or(-1.0e9)}};
+        for (std::size_t i = 0; i < want.size() && i < shown.size(); ++i) {
+            const auto& p = shown[i];
+            const std::string label =
+                QStringLiteral("%1 %2")
+                    .arg(QString::fromLatin1(want[i].first),
+                         ocam::gui::formatLength(want[i].second, unit(), false))
+                    .toStdString();
+            std::printf("  %s at %.3f\n", p.label.c_str(), planeZ(p));
+            bool flat = !p.outlines.empty();
+            for (const auto& loop : p.outlines) {
+                for (const ocam::Vec3& v : loop) {
+                    const ocam::Transform3 toFrame =
+                        doc::operationSetup(setup(), op()).wcs.toParent().inverse();
+                    flat = flat && std::abs((toFrame * v).z() - want[i].second) < 1e-6;
+                }
+            }
+            expect(flat && p.label == label,
+                   std::string(when) + ": " + want[i].first + " plane at its value");
+        }
+    };
+
+    // Five planes at the values shown.
+    checkValues("Heights tab");
+    const std::vector<ocam::view::HeightPlane> first = planes();
+    bool coloured = first.size() == 5;
+    for (std::size_t i = 0; coloured && i < first.size(); ++i) {
+        for (std::size_t j = i + 1; j < first.size(); ++j) {
+            coloured = coloured && first[i].colour != first[j].colour;
+        }
+    }
+    expect(coloured, "each plane has its own colour");
+    expect(OcctViewProbe(*view).heightPresentationsDisplayed() == 10,
+           "the view displays their outlines and labels");
+
+    // An offset changed: its plane follows.
+    auto* clearanceOffset =
+        panel->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("heightOffset_clearance"));
+    expect(clearanceOffset != nullptr, "the Clearance row has an offset");
+    const double clearanceBefore = first.empty() ? 0.0 : planeZ(first.front());
+    if (clearanceOffset) {
+        clearanceOffset->setMm(clearanceOffset->mm() + 7.5);
+    }
+    waitFor(500);
+    checkValues("offset changed");
+    expect(!planes().empty() && std::abs(planeZ(planes().front()) - clearanceBefore - 7.5) < 1e-6,
+           "the Clearance plane moved up 7.5 mm");
+
+    // Hovering a row emphasises its plane.
+    QComboBox* retract = PropertyPanelProbe(*panel).heightFrom(QStringLiteral("retract"));
+    if (retract) {
+        QEvent enter(QEvent::Enter);
+        QCoreApplication::sendEvent(retract, &enter);
+    }
+    waitFor(100);
+    {
+        const auto shown = planes();
+        expect(shown.size() == 5 && shown[1].emphasized && !shown[0].emphasized &&
+                   !shown[2].emphasized,
+               "hovering the Retract row emphasises its plane alone");
+    }
+    if (retract) {
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(retract, &leave);
+    }
+    waitFor(100);
+    {
+        const auto shown = planes();
+        expect(std::none_of(shown.begin(), shown.end(), [](const auto& p) { return p.emphasized; }),
+               "leaving the row: none emphasised");
+    }
+
+    // Another tab: none; back: again.
+    showOperationTab(window, QStringLiteral("settings"));
+    waitFor(200);
+    expect(planes().empty() && OcctViewProbe(*view).heightPresentationsDisplayed() == 0,
+           "another tab: no planes");
+    showOperationTab(window, QStringLiteral("heights"));
+    waitFor(200);
+    expect(planes().size() == 5, "the Heights tab again: the planes");
+
+    // The Properties dock closed: none; opened again: back.
+    QDockWidget* dock = nullptr;
+    for (QWidget* w = panel->parentWidget(); w && !dock; w = w->parentWidget()) {
+        dock = qobject_cast<QDockWidget*>(w);
+    }
+    expect(dock != nullptr, "the panel is in a dock");
+    if (dock) {
+        dock->hide();
+        waitFor(200);
+        expect(planes().empty(), "the dock closed: no planes");
+        dock->show();
+        waitFor(200);
+        expect(planes().size() == 5, "the dock opened again: the planes");
+    }
+
+    // A pick waits: none. Picked from the top: the chip.
+    QComboBox* bottomList = PropertyPanelProbe(*panel).heightFrom(QStringLiteral("bottom"));
+    view->selectShapes({});
+    waitFor(200);
+    if (bottomList) {
+        bottomList->setCurrentIndex(bottomList->findData(static_cast<int>(HeightRef::Picked)));
+    }
+    waitFor(500);
+    expect(PropertyPanelProbe(*panel).pendingPick() == QStringLiteral("height4"),
+           "Picked face / edge…: a pick waits");
+    expect(planes().empty(), "while a pick waits: no planes");
+    view->snapView(V3d_Zpos, false);
+    // A face seen from the top: the centre first, then around it (an edge can lie under the
+    // centre, as the toolpaths, hidden while a pick waits, no longer cover it).
+    QString picked;
+    const QPoint centre = view->rect().center();
+    for (const QPoint step : {QPoint(0, 0), QPoint(1, 1), QPoint(-1, 1), QPoint(2, 0), QPoint(0, 2),
+                              QPoint(-2, -1), QPoint(3, 2)}) {
+        picked = OcctViewProbe(*view).pickAt(centre + step * (view->width() / 16));
+        if (picked.startsWith(QStringLiteral("Face"))) {
+            break;
+        }
+    }
+    std::printf("pick: %s\n", picked.toUtf8().constData());
+    emit view->selectionChanged(picked); // as a click in the view does
+    waitFor(1000);
+    const doc::HeightSetting set = doc::effectiveHeights(op()).bottom;
+    expect(set.from == HeightRef::Picked && set.shape, "the Bottom is measured from a face");
+    expect(planes().size() == 5, "picked: the planes again");
+    checkValues("picked");
+
+    auto* chip = panel->findChild<QFrame*>(QStringLiteral("heightChip_bottom"));
+    auto* chipName = panel->findChild<QToolButton*>(QStringLiteral("heightChipName_bottom"));
+    expect(chip && chipName, "the Bottom row shows a chip");
+    expect(!panel->findChild<QFrame*>(QStringLiteral("heightChip_top")),
+           "no chip on rows that pick nothing");
+    if (chipName) {
+        std::printf("chip: %s\n", chipName->text().toUtf8().constData());
+        const double z =
+            set.shape ? (doc::modelToWcs(*probe.document()->project().findModel(set.shape->modelId),
+                                         doc::operationSetup(setup(), op())) *
+                         set.shape->signature.centroid)
+                            .z()
+                      : 0.0;
+        expect(chipName->text().startsWith(QStringLiteral("Face ")) &&
+                   chipName->text().contains(QStringLiteral("Z ") +
+                                             ocam::gui::formatLength(z, unit(), true)),
+               "the chip names the face and its Z");
+    }
+
+    // Hover and click highlight the face without selecting it.
+    view->selectShapes({});
+    waitFor(200);
+    const auto highlighted = [&] {
+        return OcctViewProbe(*view).highlightedShapes();
+    };
+    expect(highlighted() == 0, "nothing highlighted at first");
+    if (chip) {
+        QEvent enter(QEvent::Enter);
+        QCoreApplication::sendEvent(chip, &enter);
+    }
+    waitFor(200);
+    expect(highlighted() == 1 && view->selectedShapes().empty(),
+           "hovering the chip highlights the face, selecting nothing");
+    if (chip) {
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(chip, &leave);
+    }
+    waitFor(200);
+    expect(highlighted() == 0, "leaving the chip: no highlight");
+    if (chipName) {
+        chipName->click();
+    }
+    waitFor(200);
+    expect(highlighted() == 1 && view->selectedShapes().empty(),
+           "clicking the chip highlights the face, selecting nothing");
+    if (chip) {
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(chip, &leave);
+    }
+    waitFor(200);
+    expect(highlighted() == 1, "clicked: it stays highlighted when the mouse leaves");
+    if (!png.isEmpty()) {
+        // The planes and the face, without the toolpaths over them.
+        const auto trigger = [&](const char* id) {
+            if (const auto* c = window.commands().find(QString::fromLatin1(id))) {
+                c->action->trigger();
+            }
+        };
+        trigger("view.toolpaths.hidden");
+        view->snapView(V3d_XposYnegZpos, false);
+        waitFor(500);
+        expect(OcctViewProbe(*view).dumpImage(png), "the view saved");
+        trigger("view.toolpaths.all");
+        waitFor(200);
+    }
+    if (chipName) {
+        chipName->click();
+    }
+    waitFor(200);
+    expect(highlighted() == 0, "clicked again: no highlight");
+
+    // Two chips: one highlights at a time, each click on the other takes it over.
+    probe.modify("Top from the face", [&](doc::Project& p) {
+        auto& o = p.setups.front().operations.front();
+        o.heights = doc::effectiveHeights(o);
+        o.heights.top = {HeightRef::Picked, 0.0, set.shape};
+    });
+    waitFor(500);
+    const auto chipButton = [&](const char* row) {
+        return panel->findChild<QToolButton*>(QStringLiteral("heightChipName_") +
+                                              QString::fromLatin1(row));
+    };
+    const auto clickChip = [&](const char* row) {
+        if (QToolButton* b = chipButton(row)) {
+            b->click();
+        }
+        waitFor(200);
+    };
+    const auto checked = [&](const char* row) {
+        QToolButton* b = chipButton(row);
+        return b && b->isChecked();
+    };
+    expect(chipButton("top") && chipButton("bottom"), "two chips");
+    clickChip("bottom");
+    clickChip("top");
+    expect(checked("top") && !checked("bottom") && highlighted() == 1,
+           "the second chip clicked: it alone highlights");
+    clickChip("bottom");
+    expect(checked("bottom") && !checked("top") && highlighted() == 1,
+           "the first again: it alone highlights");
+    clickChip("bottom");
+    expect(!checked("bottom") && !checked("top") && highlighted() == 0, "clicked again: none");
+    probe.undo(); // the Top as it was
+    waitFor(500);
+    expect(doc::effectiveHeights(op()).top.from != HeightRef::Picked, "the Top as it was");
+
+    // ×: back to the default reference, the offset kept, in one undo step.
+    const double offsetBefore = 1.25;
+    probe.modify("Bottom offset", [&](doc::Project& p) {
+        p.setups.front().operations.front().heights.bottom.offset = offsetBefore;
+    });
+    waitFor(500);
+    auto* clear = panel->findChild<QToolButton*>(QStringLiteral("heightChipClear_bottom"));
+    expect(clear != nullptr, "the chip has a ×");
+    clickChip("bottom"); // highlighted while it is cleared
+    expect(highlighted() == 1, "highlighted before ×");
+    if (clear) {
+        clear->click();
+    }
+    expect(highlighted() == 0, "×: the highlight goes at once");
+    waitFor(500);
+    const doc::HeightSetting cleared = doc::effectiveHeights(op()).bottom;
+    const doc::HeightSetting def = doc::defaultHeights(op()).bottom;
+    expect(cleared.from == def.from && !cleared.shape && cleared.offset == offsetBefore,
+           "×: the default reference, the offset kept");
+    expect(!panel->findChild<QFrame*>(QStringLiteral("heightChip_bottom")), "×: no chip");
+    expect(highlighted() == 0, "×: no highlight");
+    probe.undo();
+    waitFor(500);
+    const doc::HeightSetting undone = doc::effectiveHeights(op()).bottom;
+    expect(undone.from == HeightRef::Picked && undone.shape && set.shape &&
+               undone.shape->sameShape(*set.shape) && undone.offset == offsetBefore,
+           "one undo puts the pick back");
+
+    // A face the model no longer has: the chip says so.
+    probe.modify("Lose the face", [&](doc::Project& p) {
+        auto& s = p.setups.front().operations.front().heights.bottom.shape;
+        if (s) {
+            s->signature.centroid += ocam::Vec3(1000.0, 1000.0, 1000.0);
+            s->signature.measure = 123456.0;
+            s->index = 100000;
+        }
+    });
+    waitFor(500);
+    chipName = panel->findChild<QToolButton*>(QStringLiteral("heightChipName_bottom"));
+    expect(chipName && chipName->text().contains(QStringLiteral("missing")) &&
+               chipName->styleSheet().contains(QStringLiteral("#c0392b")),
+           "a missing face: the chip says so in the error colour");
+    if (chipName) {
+        std::printf("chip: %s\n", chipName->text().toUtf8().constData());
+    }
+
+    // Another item selected: no planes, no highlight.
+    probe.selectFirstSetup();
+    waitFor(500);
+    expect(planes().empty() && highlighted() == 0, "the setup selected: no planes");
+    return failed == 0 ? 0 : 6;
+}
+
+/// The heights of a lathe's spindle drilling (#195), on the bored project's Drill (operation 1,
+/// after a facing pass): its Feed, Hole top and Bottom are rings on the spindle's axis at the
+/// heights its generated cycles have (where generation found the hole from the stock ahead),
+/// not guessed from the part: the blind bore's bottom, not the part's back; and with the facing
+/// pass off, the stock's front ahead of the part's. The exit code of the test.
+int heightSpindleTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    MainWindowProbe probe(window);
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const std::string& what) {
+        std::printf("%s: %s\n", what.c_str(), ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto& setups = probe.document()->project().setups;
+    if (setups.empty() || setups.front().operations.size() < 2 ||
+        setups.front().operations[1].type != "drill") {
+        std::fprintf(stderr, "the bored project's second operation is a drill\n");
+        return 2;
+    }
+    const doc::Setup& setup = setups.front();
+    const ocam::Uuid drillId = setup.operations[1].id;
+    const ocam::Uuid faceId = setup.operations[0].id;
+    probe.selectOperation(1);
+    // The rings against the cycle its toolpath has now: the exit code of a missing toolpath, or 0.
+    const auto check = [&](const std::string& when, ocam::toolpath::DrillCycle* seen) -> int {
+        QElapsedTimer t;
+        t.start();
+        waitFor(300);
+        while ((!probe.toolpath(drillId) || probe.toolpathsBusy()) && t.elapsed() < 120000) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
+        const auto path = probe.toolpath(drillId);
+        if (!path || path->cycles.empty()) {
+            std::fprintf(stderr, "%s: the drill has no toolpath with a cycle\n", when.c_str());
+            return 2;
+        }
+        if (!showOperationTab(window, QStringLiteral("heights"))) {
+            std::fprintf(stderr, "no Heights tab\n");
+            return 2;
+        }
+        waitFor(500);
+        const ocam::toolpath::DrillCycle& cycle = path->cycles.front();
+        *seen = cycle;
+        std::printf("%s: cycle top %.3f, R %.3f, bottom %.3f\n", when.c_str(), cycle.topZ,
+                    cycle.retractZ, cycle.bottomZ);
+        const doc::Setup& now = probe.document()->project().setups.front();
+        const ocam::Transform3 toWcs =
+            doc::operationSetup(now, now.operations[1]).wcs.toParent().inverse();
+        const std::vector<ocam::view::HeightPlane> shown = OcctViewProbe(*view).heightPlanes();
+        const auto find = [&](const char* prefix) -> const ocam::view::HeightPlane* {
+            for (const auto& p : shown) {
+                if (p.label.rfind(prefix, 0) == 0) {
+                    return &p;
+                }
+            }
+            return nullptr;
+        };
+        // A ring at `z` about the spindle's axis: every point at that height, centred on X0 Y0.
+        const auto ringAt = [&](const ocam::view::HeightPlane* p, double z) {
+            if (!p || p->outlines.size() != 1 || p->outlines.front().empty()) {
+                return false;
+            }
+            ocam::Vec3 centre = ocam::Vec3::Zero();
+            for (const ocam::Vec3& v : p->outlines.front()) {
+                const ocam::Vec3 w = toWcs * v;
+                if (std::abs(w.z() - z) > 1e-6) {
+                    return false;
+                }
+                centre += w;
+            }
+            centre /= static_cast<double>(p->outlines.front().size());
+            return centre.head<2>().norm() < 1e-6;
+        };
+        for (const auto& p : shown) {
+            std::printf("  %s\n", p.label.c_str());
+        }
+        expect(ringAt(find("Feed"), cycle.retractZ),
+               when + ": the Feed ring at the cycle's R plane");
+        expect(ringAt(find("Hole top"), cycle.topZ),
+               when + ": the Hole top ring at the cycle's top");
+        expect(ringAt(find("Bottom"), cycle.bottomZ),
+               when + ": the Bottom ring at the cycle's bottom");
+        return 0;
+    };
+
+    // Faced first: the hole starts at the part's front (Z0); the drill stops at the blind bore's
+    // bottom, 35 mm in, not at the part's back (60 mm).
+    ocam::toolpath::DrillCycle faced;
+    if (const int code = check("faced", &faced); code != 0) {
+        return code;
+    }
+    expect(std::abs(faced.topZ) < 1e-6, "faced: the hole's top at the part's front");
+    expect(std::abs(faced.bottomZ + 35.0) < 1e-3 && faced.bottomZ > -60.0 + 1e-3,
+           "faced: the Bottom at the blind bore's bottom, not the part's back");
+
+    // Not faced: stock ahead of the part's front; the hole starts at the stock's front.
+    probe.modify("Face off", [&](doc::Project& p) {
+        if (doc::Operation* o = p.findOperation(faceId)) {
+            o->enabled = false;
+        }
+    });
+    ocam::toolpath::DrillCycle ahead;
+    if (const int code = check("stock ahead", &ahead); code != 0) {
+        return code;
+    }
+    expect(ahead.topZ > faced.topZ + 1e-3, "stock ahead: the hole's top at the stock's front");
+    expect(std::abs(ahead.bottomZ - faced.bottomZ) < 1e-3,
+           "stock ahead: the Bottom still at the bore's bottom");
+    probe.undo();
+    return failed == 0 ? 0 : 6;
+}
+
+/// The heights of milling hole operations measured from WCS zero (#195), on the holes project's
+/// Drill (operation 0) and Tap (operation 1) with the plate's through hole and blind hole
+/// selected: a Feed height below the holes' tops and a Bottom between the two holes' bottoms are
+/// rings at each hole where generation puts them: the Feed (R plane) at least each hole's top; the
+/// Bottom as set for the drill, no deeper than each hole's bottom for the tap. The exit code of the
+/// test.
+int heightHolesTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using doc::HeightRef;
+    MainWindowProbe probe(window);
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const std::string& what) {
+        std::printf("%s: %s\n", what.c_str(), ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto& setups = probe.document()->project().setups;
+    if (setups.empty() || setups.front().operations.size() < 2 ||
+        setups.front().operations[0].type != "drill" ||
+        setups.front().operations[1].type != "tap") {
+        std::fprintf(stderr, "the holes project's first operations are a drill and a tap\n");
+        return 2;
+    }
+    const ocam::Uuid modelId = probe.document()->project().models.front().id;
+    const ocam::cad::Model* model = probe.document()->model(modelId);
+    if (!model) {
+        std::fprintf(stderr, "no model\n");
+        return 2;
+    }
+    // The through hole and the blind one with a flat bottom: one of each.
+    std::vector<doc::ShapeRef> picked;
+    for (const ocam::cad::HoleBottom kind :
+         {ocam::cad::HoleBottom::Through, ocam::cad::HoleBottom::Flat}) {
+        for (const ocam::cad::Hole& h : ocam::cad::findHoles(*model)) {
+            if (h.bottom == kind && !h.faces.empty()) {
+                const int face = h.faces.front();
+                picked.push_back(
+                    {modelId, ocam::cad::SubShapeType::Face, face,
+                     ocam::cad::signatureOf(*model, ocam::cad::SubShapeType::Face, face)});
+                break;
+            }
+        }
+    }
+    if (picked.size() < 2) {
+        std::fprintf(stderr, "the plate has no through and blind holes\n");
+        return 2;
+    }
+    for (int index : {0, 1}) {
+        const char* name = index == 0 ? "drill" : "tap";
+        const ocam::Uuid id = setups.front().operations[static_cast<std::size_t>(index)].id;
+        probe.modify("Select the holes", [&](doc::Project& p) {
+            if (doc::Operation* o = p.findOperation(id)) {
+                o->geometry = picked;
+            }
+        });
+        const doc::Setup& setup = probe.document()->project().setups.front();
+        const doc::Operation& op = setup.operations[static_cast<std::size_t>(index)];
+        const doc::HeightsArea where = doc::heightsArea(*probe.document(), setup, op);
+        if (where.holes.size() != 2) {
+            std::fprintf(stderr, "%s: %zu holes, want 2\n", name, where.holes.size());
+            return 2;
+        }
+        double lowestTop = where.holes.front().top;
+        double deep = where.holes.front().bottom;
+        double shallow = deep;
+        for (const auto& h : where.holes) {
+            lowestTop = std::min(lowestTop, h.top);
+            deep = std::min(deep, h.bottom);
+            shallow = std::max(shallow, h.bottom);
+        }
+        const double feed = lowestTop - 3.0;          // below every hole's top
+        const double bottom = 0.5 * (deep + shallow); // below the blind hole's bottom
+        probe.modify("Heights from WCS zero", [&](doc::Project& p) {
+            if (doc::Operation* o = p.findOperation(id)) {
+                o->heights = doc::effectiveHeights(*o);
+                o->heights.feed = {HeightRef::Origin, feed, std::nullopt};
+                o->heights.bottom = {HeightRef::Origin, bottom, std::nullopt};
+            }
+        });
+        probe.selectOperation(index);
+        waitFor(500);
+        if (!showOperationTab(window, QStringLiteral("heights"))) {
+            std::fprintf(stderr, "no Heights tab\n");
+            return 2;
+        }
+        waitFor(500);
+        const doc::Setup& now = probe.document()->project().setups.front();
+        const ocam::Transform3 toWcs =
+            doc::operationSetup(now, now.operations[static_cast<std::size_t>(index)])
+                .wcs.toParent()
+                .inverse();
+        const std::vector<ocam::view::HeightPlane> shown = OcctViewProbe(*view).heightPlanes();
+        const auto find = [&](const char* prefix) -> const ocam::view::HeightPlane* {
+            for (const auto& p : shown) {
+                if (p.label.rfind(prefix, 0) == 0) {
+                    return &p;
+                }
+            }
+            return nullptr;
+        };
+        for (const auto& p : shown) {
+            std::printf("  %s: %zu outline(s)\n", p.label.c_str(), p.outlines.size());
+        }
+        // Each hole's ring at `z(hole)`: one ring per hole, flat, centred on it.
+        const auto ringsAt = [&](const ocam::view::HeightPlane* p, auto z) {
+            if (!p || p->outlines.size() != where.holes.size()) {
+                return false;
+            }
+            for (const auto& ring : p->outlines) {
+                if (ring.empty()) {
+                    return false;
+                }
+                ocam::Vec3 centre = ocam::Vec3::Zero();
+                for (const ocam::Vec3& v : ring) {
+                    centre += toWcs * v;
+                }
+                centre /= static_cast<double>(ring.size());
+                const auto hole =
+                    std::find_if(where.holes.begin(), where.holes.end(), [&](const auto& h) {
+                        return (h.position - centre.head<2>()).norm() < 1e-6;
+                    });
+                if (hole == where.holes.end()) {
+                    return false;
+                }
+                for (const ocam::Vec3& v : ring) {
+                    if (std::abs((toWcs * v).z() - z(*hole)) > 1e-6) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        };
+        const std::string what = name;
+        expect(ringsAt(find("Feed"), [&](const auto& h) { return std::max(feed, h.top); }),
+               what + ": the Feed (R plane) rings at each hole's top, above the Feed height");
+        const bool stops = index == 1;
+        expect(ringsAt(find("Bottom"),
+                       [&](const auto& h) { return stops ? std::max(bottom, h.bottom) : bottom; }),
+               what + (stops ? ": the Bottom rings no deeper than each hole's bottom"
+                             : ": the Bottom rings at the Bottom height, past the blind hole"));
+    }
     return failed == 0 ? 0 : 6;
 }
 
@@ -5920,6 +6669,12 @@ int main(int argc, char** argv) {
                        "page shows <kind>: none, warning or error."),
         QStringLiteral("kind"));
     parser.addOption(toolpathIssues);
+    const QCommandLineOption stockWait(
+        QStringLiteral("stock-wait-test"),
+        QStringLiteral("With --smoke-test, change the first operation (and again while it "
+                       "generates): exit 0 when the operations that work on the stock wait for "
+                       "it and the toolpaths generate in setup order; 20 otherwise."));
+    parser.addOption(stockWait);
     const QCommandLineOption tappingFeed(
         QStringLiteral("tapping-feed-test"),
         QStringLiteral("With --select-operation of a tapping operation, exit 0 when its Feed row "
@@ -6091,6 +6846,22 @@ int main(int argc, char** argv) {
                        "its 3D roughing's Bottom height, cancel the pick, choose it again and "
                        "pick a face; then with the face selected (#89)."));
     parser.addOption(heightPickTestOption);
+    const QCommandLineOption heightChipTestOption(
+        QStringLiteral("height-chip-test"),
+        QStringLiteral("With --smoke-test of the dome project: the 3D roughing's heights drawn "
+                       "as planes on its Heights tab, and a picked Bottom's chip: highlight, "
+                       "clear, missing (#195)."));
+    parser.addOption(heightChipTestOption);
+    const QCommandLineOption heightHolesTestOption(
+        QStringLiteral("height-holes-test"),
+        QStringLiteral("With --smoke-test of the holes project: its Drill's and Tap's heights from "
+                       "WCS zero are rings at each hole where generation puts them (#195)."));
+    parser.addOption(heightHolesTestOption);
+    const QCommandLineOption heightSpindleTestOption(
+        QStringLiteral("height-spindle-test"),
+        QStringLiteral("With --smoke-test of the bored project: its spindle Drill's heights are "
+                       "rings on the axis at its generated cycle's heights (#195)."));
+    parser.addOption(heightSpindleTestOption);
     const QCommandLineOption pickHidesStockTestOption(
         QStringLiteral("pick-hides-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: with the in-process stock on, a "
@@ -8435,6 +9206,10 @@ int main(int argc, char** argv) {
                     QApplication::exit(tappingFeedTest(window));
                     return;
                 }
+                if (parser.isSet(stockWait)) {
+                    QApplication::exit(stockWaitTest(window));
+                    return;
+                }
                 if (parser.isSet(coolantCheck)) {
                     QApplication::exit(coolantTest(window));
                     return;
@@ -8491,6 +9266,19 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(heightPickTestOption)) {
                     QApplication::exit(heightPickTest(window));
+                    return;
+                }
+                if (parser.isSet(heightHolesTestOption)) {
+                    QApplication::exit(heightHolesTest(window));
+                    return;
+                }
+                if (parser.isSet(heightSpindleTestOption)) {
+                    QApplication::exit(heightSpindleTest(window));
+                    return;
+                }
+                if (parser.isSet(heightChipTestOption)) {
+                    QApplication::exit(heightChipTest(
+                        window, parser.isSet(screenshot) ? parser.value(screenshot) : QString()));
                     return;
                 }
                 if (parser.isSet(pickHidesStockTestOption)) {
@@ -9969,8 +10757,7 @@ int main(int argc, char** argv) {
                         box->setValue(1);
                         // The wheel turns a field only once it has the focus (WheelGuard), as
                         // after a click in it.
-                        turret->activateWindow();
-                        box->setFocus(Qt::MouseFocusReason);
+                        ocam::gui::test::takeFocus(box, Qt::MouseFocusReason);
                         settle();
                         const QWidget* focus = QApplication::focusWidget();
                         std::printf("  focus on the box: %s\n",

@@ -103,3 +103,12 @@ taking the machine with it. Set `OCAM_MEMORY_CAP_GB` in the environment to chang
 0 means no cap. The test programs compile the cap in (`tests/support/MemoryCap.cpp`). The
 shipped programs never do (ADR-0009): their tests run them through the `oxcam-capped-run`
 launcher, which applies the same cap from outside (`ocam_capped_command`).
+
+**CI caches.** CI gets OpenCASCADE, Qt and the other vcpkg ports from a NuGet feed on
+GitHub Packages (the owner's Packages page, one package per `<port>_<triplet>`), and vcpkg
+uploads any port it has to build from main or from a pull request in this repository.
+Packages are versioned by ABI hash, so a change rebuilds only what it affects; pull requests
+from forks restore without uploading. Each CI job's summary lists the ports it restored and
+built. To clear a bad binary, delete that package (or its version) on the Packages page. The
+Actions cache holds only sccache, one entry per preset, saved by main
+([.github/workflows/ci.yml](.github/workflows/ci.yml)).

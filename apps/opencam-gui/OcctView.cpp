@@ -298,6 +298,12 @@ void OcctView::setLimitRings(const std::vector<view::LimitRing>& rings) {
     requestRedraw();
 }
 
+void OcctView::setHeightPlanes(const std::vector<view::HeightPlane>& planes) {
+    ensureViewer();
+    scene_->setHeightPlanes(planes);
+    requestRedraw();
+}
+
 void OcctView::setToolpaths(const std::vector<ToolpathView>& paths) {
     ensureViewer();
     scene_->setToolpaths(paths);
@@ -393,6 +399,16 @@ void OcctView::markShapes(const std::vector<PickedShape>& shapes) {
         marks.push_back({s.model, s.type, s.index});
     }
     scene_->setMarkedShapes(marks);
+    requestRedraw();
+}
+
+void OcctView::highlightShapes(const std::vector<PickedShape>& shapes) {
+    ensureViewer();
+    std::vector<view::MarkedShape> marks;
+    for (const PickedShape& s : shapes) {
+        marks.push_back({s.model, s.type, s.index});
+    }
+    scene_->setHighlightedShapes(marks);
     requestRedraw();
 }
 

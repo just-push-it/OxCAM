@@ -156,6 +156,9 @@ struct StrategyInfo {
     std::vector<ParamDef> params;
     GeometryUse geometry = GeometryUse::None;
     std::string description; ///< What the strategy is for, in a sentence or two.
+    /// It offers rest machining (kRestMachiningKey and its group, the same on every strategy):
+    /// with it on, its toolpath depends on the in-process stock before it (usesStockBefore).
+    bool restMachining = false;
 
     const ParamDef* find(std::string_view key) const;
     /// Whether a parameter matters for these values (defaults where unset): its condition holds.
@@ -165,6 +168,13 @@ struct StrategyInfo {
 /// The 2D operations (facing, 2D pocket, contour and trace) cut their depth at once unless this
 /// flag is on; then in levels a step down apart (stepDownOf, presetStepDown).
 inline constexpr std::string_view kMultipleStepDownsKey = "multiple_step_downs";
+
+/// Rest machining (DL-0013): cut only what the setup's earlier operations left, found on the
+/// simulated in-process stock at `rest_resolution`, ignoring rest thinner than
+/// `rest_min_thickness`.
+inline constexpr std::string_view kRestMachiningKey = "rest_machining";
+inline constexpr std::string_view kRestResolutionKey = "rest_resolution";
+inline constexpr std::string_view kRestMinThicknessKey = "rest_min_thickness";
 
 /// Drilling, tapping and boring on a lathe: a live tool turns (on), or the spindle turns the part
 /// (off).
@@ -196,6 +206,11 @@ CollisionMode collisionMode(std::string_view strategy, const Json& parameters);
 
 const std::vector<StrategyInfo>& strategies();
 const StrategyInfo* findStrategy(std::string_view id);
+
+/// Whether an operation of this strategy with these parameter values works on the in-process
+/// stock its setup's earlier operations leave: it offers rest machining and has it on. (On a
+/// lathe every operation does as well: document::dependsOnStockBefore.) Invalid values: false.
+bool usesStockBefore(const StrategyInfo& info, const Json& values);
 
 /// Whether an operation with these parameter values reads its selected geometry: the strategy
 /// selects some, and a boundary strategy only while its boundary is selected faces or contours.

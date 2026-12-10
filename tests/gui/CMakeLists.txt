@@ -9,6 +9,8 @@ ocam_add_executable(oxcam-gui-test
         main.cpp
         AgentAttachCheck.cpp
         AgentAttachCheck.hpp
+        Focus.cpp
+        Focus.hpp
         FormulaFieldsCheck.cpp
         FormulaFieldsCheck.hpp
         HolderEditorCheck.cpp
@@ -336,6 +338,13 @@ add_test(NAME gui.operation_coolant
 set_tests_properties(gui.hole_drill_tabs gui.hole_drill_bottom_from_top gui.hole_tap_peck
     gui.hole_tap_feed gui.operation_coolant gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui
     TIMEOUT 300)
+# An edit to a setup's first operation (#200): the operations that work on the stock after it
+# wait (an hourglass) and the setup is generated in its order, each on the latest stock; an
+# edit while the first one runs starts it again and the rest keep waiting.
+add_test(NAME gui.stock_wait
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --stock-wait-test)
+set_tests_properties(gui.stock_wait PROPERTIES LABELS gui TIMEOUT 400)
 # An operation's right-click menu > Show Toolpath Data: its moves, one row each, as the
 # toolpath holds them, each with a kind of move it must list: milling arcs, a turning finish,
 # a canned cycle (one row), a live tool's axis, then one that is refused, and a long toolpath.
@@ -1148,6 +1157,27 @@ add_test(NAME gui.height_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --height-pick-test)
 set_tests_properties(gui.height_pick PROPERTIES LABELS gui TIMEOUT 300)
+# The heights drawn in the view on the Heights tab, and a picked height's chip (#195): five
+# planes at the values, following an offset, gone on another tab or while a pick waits; the
+# chip highlights the face without selecting it, its x clears it in one undo step. Settings of
+# its own: the screenshot switches the toolpath display.
+add_test(NAME gui.height_chip
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/height-chip-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --height-chip-test
+            --screenshot ${PROJECT_BINARY_DIR}/height_chip.png)
+set_tests_properties(gui.height_chip PROPERTIES LABELS gui TIMEOUT 300)
+# Milling hole operations' heights from WCS zero (#195): rings at each hole where generation puts
+# them, the R plane at least each hole's top, a tap's Bottom no deeper than each hole's bottom.
+add_test(NAME gui.height_holes
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --height-holes-test)
+set_tests_properties(gui.height_holes PROPERTIES LABELS gui TIMEOUT 300)
+# A lathe's spindle drilling (#195): its heights as rings on the axis at its generated cycle's
+# top, R plane and bottom, after a facing pass moved the hole's top.
+add_test(NAME gui.height_spindle
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/bored_project.ocam --height-spindle-test)
+set_tests_properties(gui.height_spindle PROPERTIES LABELS gui TIMEOUT 300)
 # The in-process stock while a pick waits (#150): a height pick hides it; Esc, a picked face or
 # another operation shows it again; an error prompt with no pick waiting leaves it shown.
 add_test(NAME gui.pick_hides_stock

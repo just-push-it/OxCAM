@@ -216,6 +216,24 @@ QIcon ProjectTree::stateIcon(OperationState state) const {
         p.drawLine(QPointF(5.3, 5.3), QPointF(10.7, 10.7));
         p.drawLine(QPointF(10.7, 5.3), QPointF(5.3, 10.7));
         break;
+    case OperationState::WaitingForStock: {
+        // An hourglass: it waits for the operations before it.
+        QPainterPath glass;
+        glass.moveTo(3.5, 2.0);
+        glass.lineTo(12.5, 2.0);
+        glass.lineTo(8.0, 8.0);
+        glass.lineTo(12.5, 14.0);
+        glass.lineTo(3.5, 14.0);
+        glass.lineTo(8.0, 8.0);
+        glass.closeSubpath();
+        p.setPen(QPen(QColor(80, 150, 240), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(glass);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(80, 150, 240));
+        p.drawPolygon(QPolygonF({QPointF(5.5, 13.0), QPointF(10.5, 13.0), QPointF(8.0, 10.0)}));
+        break;
+    }
     case OperationState::Generating:
         p.setPen(QPen(QColor(80, 150, 240), 2.2, Qt::SolidLine, Qt::RoundCap));
         p.drawArc(box.adjusted(1, 1, -1, -1), -spinStep_ * 30 * 16, 270 * 16);
