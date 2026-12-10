@@ -605,6 +605,10 @@ MainWindow::~MainWindow() {
     // QWidget's destructor may still close the window, hiding the simulation dock after this
     // class's members are gone: its handler must not run then.
     disconnect(simDock_, nullptr, this, nullptr);
+    // Likewise the Properties panel: hidden then, it takes its height planes, rings and chip
+    // highlight off the view, which may be gone by then too.
+    disconnect(panel_, nullptr, this, nullptr);
+    disconnect(panel_, nullptr, view_, nullptr);
     if (loadCancel_) {
         loadCancel_->requestCancel();
     }
