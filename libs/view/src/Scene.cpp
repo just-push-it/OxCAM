@@ -1013,12 +1013,13 @@ void Scene::applyModelVisibility() {
     modelsHidden_ = hideModels;
     fixturesHidden_ = hideFixtures;
     stockModelsHidden_ = hideStock;
-    bool shownAgain = false;
+    bool changed = false; // a model shown or hidden: its marks and highlights go with it
     for (auto& [id, shown] : shown_) {
         if (shown.stock ? hideStock : shown.fixture ? hideFixtures : hideModels) {
+            changed = changed || context_->IsDisplayed(shown.ais);
             context_->Erase(shown.ais, false);
         } else if (!context_->IsDisplayed(shown.ais)) {
-            shownAgain = true;
+            changed = true;
             if (shown.selectable) {
                 context_->Display(shown.ais, false);
                 activateSelection(shown.ais);
@@ -1028,8 +1029,8 @@ void Scene::applyModelVisibility() {
             }
         }
     }
-    if (shownAgain && !simActive_) {
-        showMarks(); // drawn only on models shown: those back now get theirs
+    if (changed && !simActive_) {
+        showMarks(); // drawn only on models shown: those hidden lose theirs, those back get them
     }
 }
 

@@ -5571,7 +5571,20 @@ void PropertyPanel::buildHeightPlanes(const document::Operation& op, const Setup
     const auto value = [&](double z) {
         return formatLength(z, unit_, false);
     };
-    if (hv.feed) {
+    // A hole operation's heights are at each hole, as generation applies them: a Feed height
+    // (the R plane) never below a hole's top; a tap or a thread mill stops at a hole's bottom.
+    const bool atHoles =
+        document::isHoleOperation(op.type) && !where.spindleAxis && !where.holes.empty();
+    const bool toHoleBottom = op.type == "tap" || op.type == "threadmill";
+    const auto stopAt = [toHoleBottom](const Hole& h, double z) {
+        return toHoleBottom ? std::max(z, h.bottom) : z;
+    };
+    if (hv.feed && atHoles) {
+        const double feed = *hv.feed;
+        marks(
+            QStringLiteral("feed"), tr("Feed %1 (at least each hole's top)").arg(value(feed)),
+            [feed](const Hole& h) { return std::max(feed, h.top); }, kFeed);
+    } else if (hv.feed) {
         plane(QStringLiteral("feed"), tr("Feed"), *hv.feed, kFeed);
     } else if (where.spindleAxis && !cycleFeed.empty()) {
         marks(
@@ -5593,7 +5606,14 @@ void PropertyPanel::buildHeightPlanes(const document::Operation& op, const Setup
     } else if (document::isHoleOperation(op.type)) {
         marks(QStringLiteral("top"), tr("Hole top"), [](const Hole& h) { return h.top; }, kTop);
     }
-    if (hv.bottom) {
+    if (hv.bottom && atHoles) {
+        const double bottom = *hv.bottom;
+        marks(
+            QStringLiteral("bottom"),
+            (toHoleBottom ? tr("Bottom %1 (no deeper than each hole's bottom)") : tr("Bottom %1"))
+                .arg(value(bottom)),
+            [&stopAt, bottom](const Hole& h) { return stopAt(h, bottom); }, kBottom);
+    } else if (hv.bottom) {
         plane(QStringLiteral("bottom"), tr("Bottom"), *hv.bottom, kBottom);
     } else if (where.spindleAxis && !where.holes.empty()) {
         // The cycle's bottom is the Bottom height as applied: no offset to add.
@@ -5608,7 +5628,9 @@ void PropertyPanel::buildHeightPlanes(const document::Operation& op, const Setup
             (fromTop ? tr("Bottom %1 from each hole's top")
                      : tr("Bottom %1 from each hole's bottom"))
                 .arg(formatLength(offset, unit_, false)),
-            [fromTop, offset](const Hole& h) { return (fromTop ? h.top : h.bottom) + offset; },
+            [&stopAt, fromTop, offset](const Hole& h) {
+                return stopAt(h, (fromTop ? h.top : h.bottom) + offset);
+            },
             kBottom);
     }
 }

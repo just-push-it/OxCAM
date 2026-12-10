@@ -117,6 +117,8 @@
 //                                   heights as planes on the Heights tab, and a picked Bottom's
 //                                   chip: highlight, clear in one undo step, missing (#195)
 //                                   (with --screenshot: the view while it highlights)
+//   --height-holes-test             with --smoke-test of the holes project: its Drill's and Tap's
+//                                   heights from WCS zero as rings at each hole (#195)
 //   --height-spindle-test           with --smoke-test of the bored project: its spindle Drill's
 //                                   heights as rings at its generated cycle's heights (#195)
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
@@ -4606,6 +4608,151 @@ int heightSpindleTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// The heights of milling hole operations measured from WCS zero (#195), on the holes project's
+/// Drill (operation 0) and Tap (operation 1) with the plate's through hole and blind hole
+/// selected: a Feed height below the holes' tops and a Bottom between the two holes' bottoms are
+/// rings at each hole where generation puts them: the Feed (R plane) at least each hole's top; the
+/// Bottom as set for the drill, no deeper than each hole's bottom for the tap. The exit code of the
+/// test.
+int heightHolesTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    using doc::HeightRef;
+    MainWindowProbe probe(window);
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const std::string& what) {
+        std::printf("%s: %s\n", what.c_str(), ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto& setups = probe.document()->project().setups;
+    if (setups.empty() || setups.front().operations.size() < 2 ||
+        setups.front().operations[0].type != "drill" ||
+        setups.front().operations[1].type != "tap") {
+        std::fprintf(stderr, "the holes project's first operations are a drill and a tap\n");
+        return 2;
+    }
+    const ocam::Uuid modelId = probe.document()->project().models.front().id;
+    const ocam::cad::Model* model = probe.document()->model(modelId);
+    if (!model) {
+        std::fprintf(stderr, "no model\n");
+        return 2;
+    }
+    // The through hole and the blind one with a flat bottom: one of each.
+    std::vector<doc::ShapeRef> picked;
+    for (const ocam::cad::HoleBottom kind :
+         {ocam::cad::HoleBottom::Through, ocam::cad::HoleBottom::Flat}) {
+        for (const ocam::cad::Hole& h : ocam::cad::findHoles(*model)) {
+            if (h.bottom == kind && !h.faces.empty()) {
+                const int face = h.faces.front();
+                picked.push_back(
+                    {modelId, ocam::cad::SubShapeType::Face, face,
+                     ocam::cad::signatureOf(*model, ocam::cad::SubShapeType::Face, face)});
+                break;
+            }
+        }
+    }
+    if (picked.size() < 2) {
+        std::fprintf(stderr, "the plate has no through and blind holes\n");
+        return 2;
+    }
+    for (int index : {0, 1}) {
+        const char* name = index == 0 ? "drill" : "tap";
+        const ocam::Uuid id = setups.front().operations[static_cast<std::size_t>(index)].id;
+        probe.modify("Select the holes", [&](doc::Project& p) {
+            if (doc::Operation* o = p.findOperation(id)) {
+                o->geometry = picked;
+            }
+        });
+        const doc::Setup& setup = probe.document()->project().setups.front();
+        const doc::Operation& op = setup.operations[static_cast<std::size_t>(index)];
+        const doc::HeightsArea where = doc::heightsArea(*probe.document(), setup, op);
+        if (where.holes.size() != 2) {
+            std::fprintf(stderr, "%s: %zu holes, want 2\n", name, where.holes.size());
+            return 2;
+        }
+        double lowestTop = where.holes.front().top;
+        double deep = where.holes.front().bottom;
+        double shallow = deep;
+        for (const auto& h : where.holes) {
+            lowestTop = std::min(lowestTop, h.top);
+            deep = std::min(deep, h.bottom);
+            shallow = std::max(shallow, h.bottom);
+        }
+        const double feed = lowestTop - 3.0;          // below every hole's top
+        const double bottom = 0.5 * (deep + shallow); // below the blind hole's bottom
+        probe.modify("Heights from WCS zero", [&](doc::Project& p) {
+            if (doc::Operation* o = p.findOperation(id)) {
+                o->heights = doc::effectiveHeights(*o);
+                o->heights.feed = {HeightRef::Origin, feed, std::nullopt};
+                o->heights.bottom = {HeightRef::Origin, bottom, std::nullopt};
+            }
+        });
+        probe.selectOperation(index);
+        waitFor(500);
+        if (!showOperationTab(window, QStringLiteral("heights"))) {
+            std::fprintf(stderr, "no Heights tab\n");
+            return 2;
+        }
+        waitFor(500);
+        const doc::Setup& now = probe.document()->project().setups.front();
+        const ocam::Transform3 toWcs =
+            doc::operationSetup(now, now.operations[static_cast<std::size_t>(index)])
+                .wcs.toParent()
+                .inverse();
+        const std::vector<ocam::view::HeightPlane> shown = OcctViewProbe(*view).heightPlanes();
+        const auto find = [&](const char* prefix) -> const ocam::view::HeightPlane* {
+            for (const auto& p : shown) {
+                if (p.label.rfind(prefix, 0) == 0) {
+                    return &p;
+                }
+            }
+            return nullptr;
+        };
+        for (const auto& p : shown) {
+            std::printf("  %s: %zu outline(s)\n", p.label.c_str(), p.outlines.size());
+        }
+        // Each hole's ring at `z(hole)`: one ring per hole, flat, centred on it.
+        const auto ringsAt = [&](const ocam::view::HeightPlane* p, auto z) {
+            if (!p || p->outlines.size() != where.holes.size()) {
+                return false;
+            }
+            for (const auto& ring : p->outlines) {
+                if (ring.empty()) {
+                    return false;
+                }
+                ocam::Vec3 centre = ocam::Vec3::Zero();
+                for (const ocam::Vec3& v : ring) {
+                    centre += toWcs * v;
+                }
+                centre /= static_cast<double>(ring.size());
+                const auto hole =
+                    std::find_if(where.holes.begin(), where.holes.end(), [&](const auto& h) {
+                        return (h.position - centre.head<2>()).norm() < 1e-6;
+                    });
+                if (hole == where.holes.end()) {
+                    return false;
+                }
+                for (const ocam::Vec3& v : ring) {
+                    if (std::abs((toWcs * v).z() - z(*hole)) > 1e-6) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        };
+        const std::string what = name;
+        expect(ringsAt(find("Feed"), [&](const auto& h) { return std::max(feed, h.top); }),
+               what + ": the Feed (R plane) rings at each hole's top, above the Feed height");
+        const bool stops = index == 1;
+        expect(ringsAt(find("Bottom"),
+                       [&](const auto& h) { return stops ? std::max(bottom, h.bottom) : bottom; }),
+               what + (stops ? ": the Bottom rings no deeper than each hole's bottom"
+                             : ": the Bottom rings at the Bottom height, past the blind hole"));
+    }
+    return failed == 0 ? 0 : 6;
+}
+
 /// The in-process stock while a pick waits (#150), on the dome project's 3D roughing (operation
 /// 0) with View > In-Process Stock on: a height pick started from the Bottom row's Pick button
 /// or its "Picked face / edge…" option hides the stock for as long as it waits; Esc, a face
@@ -6364,6 +6511,11 @@ int main(int argc, char** argv) {
                        "as planes on its Heights tab, and a picked Bottom's chip: highlight, "
                        "clear, missing (#195)."));
     parser.addOption(heightChipTestOption);
+    const QCommandLineOption heightHolesTestOption(
+        QStringLiteral("height-holes-test"),
+        QStringLiteral("With --smoke-test of the holes project: its Drill's and Tap's heights from "
+                       "WCS zero are rings at each hole where generation puts them (#195)."));
+    parser.addOption(heightHolesTestOption);
     const QCommandLineOption heightSpindleTestOption(
         QStringLiteral("height-spindle-test"),
         QStringLiteral("With --smoke-test of the bored project: its spindle Drill's heights are "
@@ -8765,6 +8917,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(heightPickTestOption)) {
                     QApplication::exit(heightPickTest(window));
+                    return;
+                }
+                if (parser.isSet(heightHolesTestOption)) {
+                    QApplication::exit(heightHolesTest(window));
                     return;
                 }
                 if (parser.isSet(heightSpindleTestOption)) {

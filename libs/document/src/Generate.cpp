@@ -4250,8 +4250,11 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
         partBox(out.area);
     }
 
+    // No machine to find (none chosen, or missing from the library): not a lathe's spindle here;
+    // generation says what is wrong.
+    const machine::Machine* onMachine = findMachineFor(project, setup);
     const bool spindle =
-        isHoleOperation(op.type) && machineFor(project, setup).isLathe() && !liveDrive(op);
+        isHoleOperation(op.type) && onMachine && onMachine->isLathe() && !liveDrive(op);
     if (spindle && op.geometry.empty()) {
         // The spindle drills on its axis, where generation finds the hole's top and bottom
         // from the stock its earlier operations leave (LatheHole): too much to work out here.
