@@ -81,9 +81,10 @@ struct ProjectFormulaProblem {
 std::vector<ProjectFormulaProblem> applyFormulas(Project& project);
 
 /// The problems of an operation's formulas (as applyFormulas finds them, `op` as given), and of
-/// the formulas of the cutting preset it uses. The project is not changed.
-std::vector<tooling::FormulaProblem> operationFormulaProblems(const Project& project,
-                                                              const Operation& op);
+/// the formulas of the cutting preset it uses unless `withPreset` is false. The project is not
+/// changed.
+std::vector<tooling::FormulaProblem>
+operationFormulaProblems(const Project& project, const Operation& op, bool withPreset = true);
 
 /// Throws ocam::Error naming the field and the operation when the operation's formulas, or its
 /// preset's, cannot be evaluated: generation refuses then (ADR-0004).

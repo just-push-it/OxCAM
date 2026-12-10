@@ -40,17 +40,18 @@ the GitHub release takes its notes from it, so every release needs its section b
   nothing ("nothing to cut: the contour top is at or below its floor"): for example an operation
   turned over (Tilt 180°) with Top at **Top of part** and Bottom at an edge on the part's bottom
   as clamped now cuts along that edge (#117)
-
 - Coolant (DL-0116): the coolants are Off, Flood, Mist, Air blast, Through spindle, **Air
   through spindle**, **MQL** and **Vacuum**, and a cutting preset's coolant may be a set of
   them. A machine lists the coolants it has and its **coolant groups**, named sets it runs
-  together ("Flood + TSC"); machines saved before have flood, mist, air blast and through
-  spindle. An operation may change its coolant to one of its machine's (`preset_overrides.coolant`;
-  Reset to preset clears it), and an operation whose coolant the machine does not have is
-  refused, naming it. Posts receive the set in a fixed order (`coolants`, NC program version 9):
-  the Fanuc-style post turns each on with its code, and coolant off first when one that was on is
-  left out; the Haas-style mill post has M73/M74 for air through the spindle. Both refuse a
-  coolant they have no code for, where they used to write coolant off for it (#193)
+  together ("Flood + TSC"), set in the machine library; machines saved before have flood, mist,
+  air blast and through spindle. The cutting preset dialog chooses coolants with checkboxes. An
+  operation's Cutting tab has a **Coolant** list of its machine's coolants and groups; a choice
+  there is the operation's own until Reset to preset. An operation whose coolant the machine
+  does not have is refused, naming it. Posts receive the set in a fixed order (`coolants`, NC
+  program version 9): the Fanuc-style post turns each on with its code, and coolant off first
+  when one that was on is left out; the Haas-style mill post has M73/M74 for air through the
+  spindle. Both refuse a coolant they have no code for, where they used to write coolant off for
+  it (#193)
 
 ### Fixes
 

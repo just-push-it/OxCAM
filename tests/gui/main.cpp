@@ -66,6 +66,9 @@
 //   --check-unit-fields             type values with units into fields: other units of the same
 //                                   quantity convert, others are refused, focus selects the
 //                                   number; then exit (UnitFieldsCheck)
+//   --check-formula-fields          drive a field with a formula: focused it shows the formula,
+//                                   left the value; a formula or a number typed, '#' lists the
+//                                   variables; then exit (FormulaFieldsCheck)
 //   --screenshot-presets <png>      with --screenshot-tools: also save the cutting preset
 //                                   editor of the first tool
 //   --screenshot-holder-import <png> <step>  save the holder import dialog for <step>, then exit
@@ -270,10 +273,15 @@
 //                                   operation after its first operation: change the first, and
 //                                   again while it generates; the rest operation shows waiting
 //                                   for the stock until the ones before it are generated, and
-//                                   the toolpaths generate in setup order (exit 19 when not, #200)
+//                                   the toolpaths generate in setup order (exit 20 when not, #200)
 //   --tapping-feed-test             with --select-operation (an M10 x 1.5 tap): the Feed row of
 //                                   the Cutting tab is the posted G84's F with its pitch and
 //                                   speed, also at a new spindle speed (exit 18 when not, #87)
+//   --coolant-test                  with --select-operation: the Cutting tab's Coolant list is
+//                                   the machine's options with its groups' names; a choice is
+//                                   the operation's own (Reset to preset clears it), and a
+//                                   coolant the machine lacks is shown with the refusal (exit 19
+//                                   when not, DL-0116)
 //   --toolpath-issues-test <kind>   with --select-operation: the page's box shows none, warning
 //                                   or error
 //   --color-scheme <scheme>         choose the theme (system, light, dark) as Preferences does
@@ -302,6 +310,7 @@
 #include "ComboLists.hpp"
 #include "CuttingPresetDialog.hpp"
 #include "DocumentProbe.hpp"
+#include "FormulaFieldsCheck.hpp"
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
 #include "ImportReportDialog.hpp"
@@ -345,6 +354,7 @@
 #include <ocam/cad/Features.hpp>
 #include <ocam/cad/Section.hpp>
 #include <ocam/cad/SubShape.hpp>
+#include <ocam/document/Commands.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/LatheFitting.hpp>
 #include <ocam/document/LatheMachine.hpp>
@@ -1483,7 +1493,7 @@ void settleToolpaths(ocam::gui::MainWindow& window) {
 /// --stock-wait-test (#200): the first setup's first operation changes, then again while it is
 /// generated. The setup's stock-dependent operations wait (their own state, an hourglass) until
 /// the operations before them have their toolpaths, and the toolpaths are generated in setup
-/// order, the waiting ones once each. 0 when so, 19 when not.
+/// order, the waiting ones once each. 0 when so, 20 when not.
 int stockWaitTest(ocam::gui::MainWindow& window) {
     namespace doc = ocam::document;
     using State = ocam::gui::ProjectTree::OperationState;
@@ -1504,7 +1514,7 @@ int stockWaitTest(ocam::gui::MainWindow& window) {
     }
     if (order.size() < 2 || waiting.empty()) {
         std::fprintf(stderr, "the first setup has no operation that works on the stock\n");
-        return 19;
+        return 20;
     }
     const ocam::Uuid first = order.front();
     const auto deeper = [&](double by) {
@@ -1588,7 +1598,121 @@ int stockWaitTest(ocam::gui::MainWindow& window) {
     for (const QString& p : problems) {
         std::fprintf(stderr, "%s\n", qPrintable(p));
     }
-    return problems.isEmpty() ? 0 : 19;
+    return problems.isEmpty() ? 0 : 20;
+}
+
+/// The operation selected (--select-operation), its setup's machine given flood, through spindle
+/// and a group "Flood + TSC" of the two (DL-0116): the Cutting tab's Coolant list is off, the two
+/// and the group by its name; choosing the group makes it the operation's own coolant and shows
+/// Reset to preset, which takes it back to the preset's. A machine without the preset's coolant
+/// shows it as not on the machine with the reason generation refuses it. 0 when so, 19 when not.
+int coolantTest(ocam::gui::MainWindow& window) {
+    namespace doc = ocam::document;
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    const auto* tree = window.findChild<ocam::gui::ProjectTree*>();
+    if (!panel || !tree) {
+        std::fprintf(stderr, "no property panel\n");
+        return 19;
+    }
+    auto* changing = const_cast<doc::Document*>(MainWindowProbe(window).document());
+    const ocam::Uuid opId = tree->selection().id;
+    const doc::Setup* setup = nullptr;
+    if (!changing->project().findOperation(opId, &setup)) {
+        std::fprintf(stderr, "no operation selected\n");
+        return 19;
+    }
+    const std::string setupId = setup->id.toString();
+    int failures = 0;
+    auto fail = [&](const QString& what) {
+        std::fprintf(stderr, "%s\n", qPrintable(what));
+        ++failures;
+    };
+    auto settle = [&] {
+        settleToolpaths(window);
+        QApplication::processEvents();
+    };
+    auto listed = [&] {
+        QStringList items;
+        if (QComboBox* box = PropertyPanelProbe(*panel).coolant()) {
+            for (int i = 0; i < box->count(); ++i) {
+                items << box->itemData(i).toString() + QLatin1Char('=') + box->itemText(i);
+            }
+        }
+        return items.join(QStringLiteral(", "));
+    };
+    auto overridden = [&]() -> std::optional<ocam::tooling::CoolantSet> {
+        const doc::Operation* o = changing->project().findOperation(opId);
+        return o ? o->presetOverrides.coolant : std::nullopt;
+    };
+    QComboBox* box = PropertyPanelProbe(*panel).coolant();
+    if (!box) {
+        std::fprintf(stderr, "the Cutting tab has no Coolant list\n");
+        return 19;
+    }
+    const QString presetCoolant = box->currentData().toString();
+    std::printf("preset's coolant: %s\n", qPrintable(presetCoolant));
+    doc::commands::run(
+        *changing, "setup.machine_coolant",
+        {{"setup", setupId},
+         {"coolants", {"flood", "through_tool"}},
+         {"groups", ocam::Json::array(
+                        {{{"name", "Flood + TSC"}, {"coolants", {"flood", "through_tool"}}}})}});
+    settle();
+    const QString want = QStringLiteral("off=Off, flood=Flood, through_tool=Through spindle, "
+                                        "flood+through_tool=Flood + TSC");
+    std::printf("listed: %s\n", qPrintable(listed()));
+    if (listed() != want) {
+        fail(QStringLiteral("the list is not the machine's options: want ") + want);
+    }
+    box = PropertyPanelProbe(*panel).coolant();
+    if (box) {
+        box->setCurrentIndex(box->findData(QStringLiteral("flood+through_tool")));
+    }
+    settle();
+    const ocam::tooling::CoolantSet group{ocam::tooling::Coolant::Flood,
+                                          ocam::tooling::Coolant::ThroughTool};
+    box = PropertyPanelProbe(*panel).coolant();
+    if (overridden() != std::optional(group)) {
+        fail(QStringLiteral("choosing the group did not make it the operation's coolant"));
+    }
+    if (!box || box->currentText() != QStringLiteral("Flood + TSC")) {
+        fail(QStringLiteral("the list does not show the group's name"));
+    }
+    if (!PropertyPanelProbe(*panel).presetResetShown()) {
+        fail(QStringLiteral("no Reset to preset for the operation's own coolant"));
+    }
+    PropertyPanelProbe(*panel).resetToPreset();
+    settle();
+    box = PropertyPanelProbe(*panel).coolant();
+    if (overridden()) {
+        fail(QStringLiteral("Reset to preset left the operation's coolant"));
+    }
+    if (!box || box->currentData().toString() != presetCoolant) {
+        fail(QStringLiteral("after Reset to preset the list does not show the preset's coolant"));
+    }
+    // A machine without the preset's coolant: shown, with the reason generation refuses it.
+    const std::optional<ocam::tooling::CoolantSet> preset =
+        ocam::tooling::parseCoolantSet(presetCoolant.toStdString());
+    if (preset && !preset->off() && !preset->contains(ocam::tooling::Coolant::Vacuum)) {
+        doc::commands::run(
+            *changing, "setup.machine_coolant",
+            {{"setup", setupId}, {"coolants", {"vacuum"}}, {"groups", ocam::Json::array()}});
+        settle();
+        box = PropertyPanelProbe(*panel).coolant();
+        const QString problem = PropertyPanelProbe(*panel).coolantProblem();
+        std::printf("not on the machine: \"%s\"; %s\n",
+                    box ? qPrintable(box->currentText()) : "no list", qPrintable(problem));
+        if (!box || !box->currentText().endsWith(QStringLiteral("(not on this machine)"))) {
+            fail(QStringLiteral("the list does not say the coolant is not on the machine"));
+        }
+        if (!problem.contains(QStringLiteral("does not have"))) {
+            fail(QStringLiteral("no reason under the list"));
+        }
+    } else {
+        fail(QStringLiteral("the preset's coolant is off or has vacuum: pick another operation"));
+    }
+    std::fflush(stdout);
+    return failures == 0 ? 0 : 19;
 }
 
 /// The tapping operation selected (--select-operation): its Cutting tab's Feed row shows the
@@ -1643,12 +1767,7 @@ int tappingFeedTest(ocam::gui::MainWindow& window) {
     };
     check("as saved", QString());
     // A new spindle speed: the page is drawn again with the feed at it.
-    QDoubleSpinBox* speed = nullptr;
-    for (QDoubleSpinBox* s : panel->findChildren<QDoubleSpinBox*>()) {
-        if (s->suffix() == QLatin1String(" rpm")) {
-            speed = s;
-        }
-    }
+    auto* speed = panel->findChild<QDoubleSpinBox*>(QStringLiteral("spindleRpm"));
     if (!speed) {
         std::fprintf(stderr, "no spindle speed on the page\n");
         return 18;
@@ -5842,6 +5961,13 @@ int main(int argc, char** argv) {
                        "shows the posted G84's F, with the pitch and the spindle speed, also at a "
                        "new spindle speed; 18 otherwise."));
     parser.addOption(tappingFeed);
+    const QCommandLineOption coolantCheck(
+        QStringLiteral("coolant-test"),
+        QStringLiteral("With --select-operation, exit 0 when the Cutting tab's Coolant list is the "
+                       "machine's options with its groups' names, a choice is the operation's own "
+                       "until Reset to preset, and a coolant the machine lacks is shown with the "
+                       "refusal; 19 otherwise."));
+    parser.addOption(coolantCheck);
     const QCommandLineOption setChoice(
         QStringLiteral("set-choice"),
         QStringLiteral("With --select-operation, choose <key>=<value> in a parameter's list (or "
@@ -6406,6 +6532,11 @@ int main(int argc, char** argv) {
         QStringLiteral("check-unit-fields"),
         QStringLiteral("Type values with units into fields, check how they read, then exit"));
     parser.addOption(checkUnitFields);
+    const QCommandLineOption checkFormulaFields(
+        QStringLiteral("check-formula-fields"),
+        QStringLiteral("Type formulas and numbers into a field with a formula, check what it "
+                       "shows and sets, then exit"));
+    parser.addOption(checkFormulaFields);
     parser.addPositionalArgument(QStringLiteral("file"),
                                  QStringLiteral("Project (.ocam) or STEP file."));
     parser.process(app);
@@ -6437,6 +6568,9 @@ int main(int argc, char** argv) {
     }
     if (parser.isSet(checkUnitFields)) {
         return ocam::gui::checkUnitFields();
+    }
+    if (parser.isSet(checkFormulaFields)) {
+        return ocam::gui::checkFormulaFields();
     }
     if (parser.isSet(screenshotTools)) {
         if (files.isEmpty()) {
@@ -8338,6 +8472,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(stockWait)) {
                     QApplication::exit(stockWaitTest(window));
+                    return;
+                }
+                if (parser.isSet(coolantCheck)) {
+                    QApplication::exit(coolantTest(window));
                     return;
                 }
                 if (parser.isSet(toolpathIssues)) {
