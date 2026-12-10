@@ -678,6 +678,20 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         }
         return nullptr;
     };
+    // The same once it is there, up to 5 s. A change rebuilds the page on a later turn of the
+    // event loop, and a new page's rows are shown on the turn after that (QLayout shows a widget
+    // added to a visible page with a queued call): on a loaded machine (CI) one rebuild can take
+    // longer than a fixed wait, which then ends with the page there and its rows not yet shown.
+    const auto waitShown = [&]<typename T>(const QString& name, T* none) -> T* {
+        QElapsedTimer clock;
+        clock.start();
+        T* w = nullptr;
+        while (!(w = shown(name, none)) && clock.elapsed() < 5000) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+        return w;
+    };
     ocam::gui::OcctView* view = probe.view();
     view->snapView(V3d_Zpos, false);
     wait(200);
@@ -700,7 +714,7 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     }
     wait(500);
     QToolButton* open =
-        shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
+        waitShown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
     if (!open ||
         !shown(QStringLiteral("geometryPickContour"), static_cast<QToolButton*>(nullptr))) {
         return {QStringLiteral("no Contour mode bar with Closed and Open while picking")};
@@ -726,7 +740,7 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     }
     click(next);
     QPushButton* finish =
-        shown(QStringLiteral("geometryFinishContour"), static_cast<QPushButton*>(nullptr));
+        waitShown(QStringLiteral("geometryFinishContour"), static_cast<QPushButton*>(nullptr));
     if (!finish || !finish->isEnabled()) {
         return problems << QStringLiteral("no Finish to press");
     }
@@ -744,7 +758,7 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     // The row is the name and a settings button; the settings open in a dialog.
     const auto settingsButton = [&]() -> QToolButton* {
         auto* rows =
-            shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+            waitShown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
         if (!rows || rows->count() != 1) {
             return nullptr;
         }
@@ -760,7 +774,8 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         }
         return nullptr;
     };
-    auto* rows = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+    auto* rows =
+        waitShown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
     if (!rows || rows->count() != 1) {
         problems << QStringLiteral("the list does not show one row");
     } else if (QWidget* row = rows->itemWidget(rows->item(0))) {
@@ -839,7 +854,8 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         wait(300);
     }
     // A double-click on the row opens the settings too; Extend start lengthens the drawing.
-    if (rows = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+    if (rows =
+            waitShown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
         rows && rows->count() == 1) {
         emit rows->itemDoubleClicked(rows->item(0));
         wait(300);
@@ -894,17 +910,9 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
             .arg(tab ? tab->objectName() : QStringLiteral("none"))
             .arg(geometry().size());
     };
-    // A button of the bar once the page shown has it: a page is rebuilt on the next turns of
-    // the event loop after a change, later than a fixed wait on a loaded machine (CI).
-    const auto barButton = [&](const QString& name) -> QToolButton* {
-        QElapsedTimer clock;
-        clock.start();
-        QToolButton* b = nullptr;
-        while (!(b = shown(name, static_cast<QToolButton*>(nullptr))) && clock.elapsed() < 5000) {
-            QApplication::processEvents(QEventLoop::AllEvents, 10);
-            QThread::msleep(5);
-        }
-        return b;
+    // A button of the bar once the page shown has it.
+    const auto barButton = [&](const QString& name) {
+        return waitShown(name, static_cast<QToolButton*>(nullptr));
     };
     // One edge, finished by a double-click: an open contour of its own.
     if (!(open = barButton(QStringLiteral("geometryPickOpen")))) {

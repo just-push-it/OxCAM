@@ -324,6 +324,18 @@
             "part_off_end_feed": { "description": "mm per revolution", "type": "number", "minimum": 0 },
             "lead_feed_per_rev": { "description": "mm per revolution", "type": "number", "minimum": 0 },
             "pull_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
+            "coolant": {
+              "description": "The operation's coolant (DL-0116): a basic coolant, or a set of two or more of them.",
+              "oneOf": [
+                { "enum": ["off", "flood", "mist", "air", "through_tool", "air_through_spindle", "mql", "vacuum"] },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "uniqueItems": true,
+                  "items": { "enum": ["flood", "mist", "air", "through_tool", "air_through_spindle", "mql", "vacuum"] }
+                }
+              ]
+            },
             "plunge_feed_factor": {
               "description": "Older files: a share of the cutting feed.",
               "type": "number",
@@ -331,6 +343,11 @@
             }
           },
           "additionalProperties": false
+        },
+        "formulas": {
+          "description": "Formulas of the operation's fields (issue #191), by field: a parameter's key, preset_overrides.<field> (and preset_overrides.spindle_rpm, preset_overrides.feed_rate, preset_overrides.feed_per_rev), heights.<height> or limits.<limit>. Evaluated in the project's display unit; the field's value is what the formula computed, rounded as its field shows it.",
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
         },
         "comment": { "type": "string" }
       },

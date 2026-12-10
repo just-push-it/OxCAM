@@ -331,12 +331,19 @@ int agentAttachTest(MainWindow& window, const QString& cli) {
               "the next agent is answered without asking");
         check(link.question() == nullptr, "and the user is not asked again");
 
-        // Disconnect in the status bar: the agent goes, and the next connection is asked about.
+        // Disconnect in the status bar, with a request of the agent's running: the agent goes,
+        // and the next connection is asked about.
+        agent.send(agent.call(4, "simulate", {{"resolution", 0.1}}, {{"progressToken", "sim-4"}}));
+        check(agent.progressed("sim-4", 60000), "a simulation runs when the user disconnects");
         link.clickDisconnect();
         check(pumpUntil([&] { return link.connected() == 0; }, 5000),
               "Disconnect ends the agent's session");
         check(!link.indicatorShown(), "the indicator goes");
-        QApplication::processEvents();
+        // The window has closed its end; oxcam-cli sees that on its own thread, later. Its answer
+        // to the running request says it has: until then a request would still go to the
+        // closed connection (and be answered Disconnected, not asked about).
+        check(errorCode(agent.answer(4, 20000)) == "Disconnected",
+              "the request running at Disconnect: Disconnected");
         agent.send(agent.call(3, "query", {{"command", "project.get"}}));
         check(pumpUntil([&] { return link.question() != nullptr; }, 20000),
               "after Disconnect, the window asks again");

@@ -41,8 +41,24 @@ the GitHub release takes its notes from it, so every release needs its section b
   turned over (Tilt 180°) with Top at **Top of part** and Bottom at an edge on the part's bottom
   as clamped now cuts along that edge (#117)
 
+- Coolant (DL-0116): the coolants are Off, Flood, Mist, Air blast, Through spindle, **Air
+  through spindle**, **MQL** and **Vacuum**, and a cutting preset's coolant may be a set of
+  them. A machine lists the coolants it has and its **coolant groups**, named sets it runs
+  together ("Flood + TSC"); machines saved before have flood, mist, air blast and through
+  spindle. An operation may change its coolant to one of its machine's (`preset_overrides.coolant`;
+  Reset to preset clears it), and an operation whose coolant the machine does not have is
+  refused, naming it. Posts receive the set in a fixed order (`coolants`, NC program version 9):
+  the Fanuc-style post turns each on with its code, and coolant off first when one that was on is
+  left out; the Haas-style mill post has M73/M74 for air through the spindle. Both refuse a
+  coolant they have no code for, where they used to write coolant off for it (#193)
+
 ### Fixes
 
+- After an edit, the in-process stock goes on from the last operation that did not change instead
+  of being worked out from the start of the setup: the stock preview and Simulate (a lathe setup
+  too), and rest machining's generation. A setup whose WCS origin is kept at a reference no longer
+  has every toolpath generated and simulated again on any edit (the origin moved by a rounding
+  step each time) (#198)
 - A generated dovetail blank whose change gives it other faces (a slot more or fewer, a slot
   opening to the other side) keeps what is picked on the faces, edges and corners that are found
   again; picks on what was cut in two or removed are reported, and so are picks on a face that

@@ -7,6 +7,7 @@
 #include "Queries.hpp"
 #include "Resolve.hpp"
 #include "ocam/document/Commands.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
@@ -34,6 +35,7 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -359,11 +361,24 @@ const OverrideKey kOverrideKeys[] = {
     {"pull_feed_mm_min", &PresetOverrides::pullFeed, kPerMinute, true},
 };
 
+/// The names of a machine's coolant options, for a refusal: "off, flood, Flood + TSC".
+std::string coolantOptionNames(const machine::Machine& machine) {
+    std::string names;
+    for (const tooling::CoolantSet c : machine.coolantOptions()) {
+        const machine::CoolantGroup* g = machine.coolantGroup(c);
+        names += (names.empty() ? "" : ", ") +
+                 (g && c.size() > 1 ? fmt::format("{} ({})", tooling::toString(c), g->name)
+                                    : tooling::toString(c));
+    }
+    return names;
+}
+
 /// Applies preset overrides to an operation whose tool (`tool`, null for none) is already set:
 /// a turning tool's feed is feed_per_rev_mm, any other tool's feed_per_tooth_mm (a drill's feed
-/// per revolution, as operation.get derives it, is that times its flutes).
-void applyOverrides(PresetOverrides& o, const tooling::Tool* tool, const Json& given,
-                    std::string_view command) {
+/// per revolution, as operation.get derives it, is that times its flutes). A coolant must be one
+/// of the setup's machine's options (`machine`, null when the setup has none).
+void applyOverrides(PresetOverrides& o, const tooling::Tool* tool, const machine::Machine* machine,
+                    const Json& given, std::string_view command) {
     const bool turning = tool && tooling::isTurningTool(tool->type);
     if (given.contains("feed_per_tooth_mm") && given.contains("feed_per_rev_mm")) {
         refuse(command, "/preset_overrides/feed_per_rev_mm",
@@ -371,6 +386,27 @@ void applyOverrides(PresetOverrides& o, const tooling::Tool* tool, const Json& g
     }
     for (const auto& [key, value] : given.items()) {
         const std::string at = "/preset_overrides/" + key;
+        if (key == "coolant") { // DL-0116
+            if (value.is_null()) {
+                o.coolant = std::nullopt; // the preset's coolant again
+                continue;
+            }
+            const auto coolant = tooling::coolantFromJson(value);
+            if (!coolant) {
+                refuse(command, at,
+                       "coolant is a name (off, flood, mist, air, through_tool, "
+                       "air_through_spindle, mql, vacuum), names joined with \"+\" or an array "
+                       "of names; null takes the preset's coolant");
+            }
+            if (machine && !machine->hasCoolant(*coolant)) {
+                refuse(command, at,
+                       fmt::format("machine '{}' has no coolant {}: its coolants are {}",
+                                   machine->name, tooling::toString(*coolant),
+                                   coolantOptionNames(*machine)));
+            }
+            o.coolant = *coolant;
+            continue;
+        }
         const auto it = std::find_if(std::begin(kOverrideKeys), std::end(kOverrideKeys),
                                      [&](const OverrideKey& k) { return key == k.key; });
         if (it == std::end(kOverrideKeys)) {
@@ -378,6 +414,7 @@ void applyOverrides(PresetOverrides& o, const tooling::Tool* tool, const Json& g
             for (const OverrideKey& k : kOverrideKeys) {
                 known += known.empty() ? std::string(k.key) : ", " + std::string(k.key);
             }
+            known += ", coolant";
             refuse(command, at, fmt::format("no preset override '{}' (there are {})", key, known));
         }
         if (key == "feed_per_rev_mm" && !turning) {
@@ -594,10 +631,63 @@ void pruneParameters(Operation& op, const strategies::StrategyInfo& info) {
             }
         }
     }
+    // And the formulas of the parameters that went (issue #191).
+    for (auto it = op.formulas.begin(); it != op.formulas.end();) {
+        const bool parameter = it->first.find('.') == std::string::npos;
+        it = parameter && !info.find(it->first) ? op.formulas.erase(it) : std::next(it);
+    }
 }
 
+namespace {
+
+/// The values of the fields that have formulas (as shown), to see which ones a command sets.
+std::map<std::string, std::optional<double>> formulaFieldValues(const Project& p,
+                                                                const Operation& op) {
+    std::map<std::string, std::optional<double>> out;
+    for (const auto& [key, text] : op.formulas) {
+        if (const auto field = findOperationField(p, op, key)) {
+            out[key] = operationFieldValue(p, op, *field);
+        }
+    }
+    return out;
+}
+
+/// Sets the formulas given as {field: formula or null}: each checked for its syntax and for a
+/// field the operation has.
+void applyFormulaArgs(const Project& p, Operation& op, const Json& formulas,
+                      std::string_view command) {
+    for (const auto& [key, value] : formulas.items()) {
+        const std::string path = "/formulas/" + key;
+        if (value.is_null()) {
+            op.formulas.erase(key);
+            continue;
+        }
+        if (!value.is_string() || value.get<std::string>().empty()) {
+            refuse(command, path, "a formula is a text, or null to remove it");
+        }
+        if (!findOperationField(p, op, key)) {
+            std::string known;
+            for (const OperationField& f : operationFormulaFields(p, op)) {
+                known += known.empty() ? f.key : ", " + f.key;
+            }
+            refuse(command, path,
+                   fmt::format("the operation has no field '{}' (it has {})", key, known));
+        }
+        const std::string text = value.get<std::string>();
+        try {
+            (void)Formula(text);
+        } catch (const FormulaError& e) {
+            refuse(command, path,
+                   fmt::format("{} (at character {} of '{}')", e.what(), e.position() + 1, text));
+        }
+        op.formulas[key] = text;
+    }
+}
+
+} // namespace
+
 void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, const Json& args,
-                        std::string_view command) {
+                        std::string_view command, const std::set<std::string>& formulasGiven = {}) {
     const Project& p = doc.project();
     if (args.contains("name")) {
         op.name = nameArg(args.at("name"), command, "/name");
@@ -641,6 +731,9 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
             op.presetId = findPresetArg(*tool, args.at("preset"), command, "/preset").id;
         }
     }
+    // A value given for a field with a formula replaces the formula (as typing a number in the
+    // field does), unless the command gives the formula too.
+    const std::map<std::string, std::optional<double>> formulaValues = formulaFieldValues(p, op);
     if (args.contains("parameters")) {
         Json merged = op.parameters;
         mergeParameters(merged, args.at("parameters"));
@@ -649,13 +742,36 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
     }
     if (args.contains("preset_overrides")) {
         applyOverrides(op.presetOverrides, op.toolId ? p.tools.findTool(*op.toolId) : nullptr,
-                       args.at("preset_overrides"), command);
+                       findMachineFor(p, setup), args.at("preset_overrides"), command);
     }
     if (args.contains("heights")) {
         applyHeights(doc, op, args.at("heights"), command);
     }
     if (args.contains("limits")) {
         applyLimits(doc, setup, op, args.at("limits"), command);
+    }
+    std::set<std::string> given = formulasGiven;
+    if (args.contains("formulas")) {
+        for (const auto& [key, value] : args.at("formulas").items()) {
+            given.insert(key);
+        }
+    }
+    for (const auto& [key, was] : formulaFieldValues(p, op)) {
+        const auto before = formulaValues.find(key);
+        if (!given.contains(key) && before != formulaValues.end() && before->second != was) {
+            op.formulas.erase(key);
+        }
+    }
+    if (args.contains("formulas")) {
+        applyFormulaArgs(p, op, args.at("formulas"), command);
+        // A formula given must give its field a value (a cycle, an unknown variable or one
+        // without a value is refused); one an input breaks later is the field's problem.
+        for (const tooling::FormulaProblem& problem : operationFormulaProblems(p, op)) {
+            const Json& formulas = args.at("formulas");
+            if (formulas.contains(problem.field) && !formulas.at(problem.field).is_null()) {
+                refuse(command, "/formulas/" + problem.field, problem.text());
+            }
+        }
     }
     if (args.contains("start_point")) {
         const Json& v = args.at("start_point");
@@ -1461,6 +1577,74 @@ Json setupStock(Document& doc, const Json& args) {
     return setSetup(doc, args, "setup.stock");
 }
 
+Json setupMachineCoolant(Document& doc, const Json& args) {
+    constexpr std::string_view command = "setup.machine_coolant";
+    const Project& p = doc.project();
+    const Setup& setup = findSetupArg(p, args.at("setup"), command, "/setup");
+    const machine::Machine* onMachine = findMachineFor(p, setup);
+    if (!onMachine) {
+        refuse(command, "/setup", machineProblem(p, setup));
+    }
+    machine::Machine next = *onMachine;
+    const auto setOf = [&](const Json& names, const std::string& at) {
+        tooling::CoolantSet set;
+        if (!names.is_array()) {
+            refuse(command, at, "a list of basic coolants' names");
+        }
+        for (const Json& n : names) {
+            const auto c =
+                n.is_string() ? tooling::parseCoolant(n.get<std::string>()) : std::nullopt;
+            if (!c || *c == tooling::Coolant::Off) {
+                refuse(command, at,
+                       "the basic coolants are flood, mist, air, through_tool, "
+                       "air_through_spindle, mql and vacuum (off the machine always has)");
+            }
+            set.insert(*c);
+        }
+        return set;
+    };
+    if (args.contains("coolants")) {
+        next.coolants = setOf(args.at("coolants"), "/coolants");
+    }
+    if (args.contains("groups")) {
+        next.coolantGroups.clear();
+        const Json& groups = args.at("groups");
+        for (std::size_t k = 0; k < groups.size(); ++k) {
+            const std::string at = fmt::format("/groups/{}", k);
+            const Json& g = groups[k];
+            if (!g.is_object() || !g.contains("name") || !g.at("name").is_string() ||
+                !g.contains("coolants")) {
+                refuse(command, at, "a group is {\"name\": ..., \"coolants\": [...]}");
+            }
+            next.coolantGroups.push_back(
+                {g.at("name").get<std::string>(), setOf(g.at("coolants"), at + "/coolants")});
+        }
+    }
+    if (const auto issues = next.validate(); !issues.empty()) {
+        refuse(command, args.contains("groups") ? "/groups" : "/coolants", issues.front());
+    }
+    const bool builtIn = !p.findMachine(setup.machine);
+    DocumentEditor::modify(doc, "Edit machine coolants", [&](Project& pr) {
+        if (builtIn) {
+            // A built-in machine becomes the project's own copy, which the setups on it then
+            // use (they may name it another way: "" is the generic mill).
+            for (Setup& s : pr.setups) {
+                if (!pr.findMachine(s.machine) && machine::builtinMachine(s.machine) == onMachine) {
+                    s.machine = next.id;
+                }
+            }
+        }
+        const auto it = std::find_if(pr.machines.begin(), pr.machines.end(),
+                                     [&](const machine::Machine& m) { return m.id == next.id; });
+        if (it == pr.machines.end()) {
+            pr.machines.push_back(next);
+        } else {
+            *it = next;
+        }
+    });
+    return machineCoolantJson(next);
+}
+
 Json setupAdd(Document& doc, const Json& args) {
     constexpr std::string_view command = "setup.add";
     const Project& p = doc.project();
@@ -1736,8 +1920,10 @@ Json operationAdd(Document& doc, const Json& args) {
               });
     const Json parameters = args.value("parameters", Json::object());
     checkParameters(type, name, parameters, parameters, command, "/parameters");
-    // As the GUI's Add operation: the first suitable tool, its first preset, measured heights.
-    Operation op = newOperation(p, type, name, parameters);
+    // As the GUI's Add operation: the setup's last operation's tool and preset when the tool
+    // suits the type, else the first suitable tool and its first preset; measured heights.
+    Operation op = newOperation(p, type, name, parameters,
+                                setup.operations.empty() ? nullptr : &setup.operations.back());
     op.limits = newOperationLimits(setup, type);
     Json rest = args;
     for (const char* done : {"setup", "type", "name", "parameters", "geometry"}) {
@@ -1777,13 +1963,20 @@ Json operationSet(Document& doc, const Json& args) {
     const OperationIn in =
         findOperationArg(doc.project(), args.at("operation"), command, "/operation");
     Operation op = *in.op;
+    std::set<std::string> formulasGiven;
     if (args.contains("fields")) {
         op = patchedOperation(op, args.at("fields"), command);
+        const Json& fields = args.at("fields");
+        if (fields.contains("formulas") && fields.at("formulas").is_object()) {
+            for (const auto& [key, value] : fields.at("formulas").items()) {
+                formulasGiven.insert(key);
+            }
+        }
     }
     Json rest = args;
     rest.erase("operation");
     rest.erase("fields");
-    applyOperationArgs(doc, *in.setup, op, rest, command);
+    applyOperationArgs(doc, *in.setup, op, rest, command, formulasGiven);
     const Uuid id = op.id;
     DocumentEditor::modify(doc, "Edit " + in.op->name, [&](Project& pr) {
         if (Operation* o = pr.findOperation(id)) {

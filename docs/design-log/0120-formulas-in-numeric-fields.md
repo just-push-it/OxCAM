@@ -1,0 +1,99 @@
+# DL-0120: Formulas in numeric fields
+
+- **Status:** implemented in part (#191: the evaluator, the document's values and the refusal;
+  the fields' editing follows)
+- **Module:** libs/foundation (`Formula`), libs/tooling (preset formulas), libs/document
+  (operation formulas)
+- **Patent gate:** low (citation only); arithmetic expression evaluation
+- **Author(s):** OxCAM contributors
+
+## Problem
+
+A numeric field may hold a formula instead of a number, so that a value follows the values it
+comes from: a dwell of one spindle revolution (`60 / #spindle_rpm`), a helix radius of half the
+tool (`#tool_diameter * 0.5`). The output drives machine tools, so the value a toolpath uses must
+be exactly the value the field shows (ADR-0004): a formula may never be a hidden derivation.
+
+## Approach
+
+**The value is stored, the formula is the user's rule for it.** The formula's result, rounded to
+the field's decimals, is stored as the field's value where values always live
+(`Operation::parameters`, its preset overrides, height and limit offsets, a `CuttingPreset`'s
+fields). Generation, posting, `ParamReader`, the CLI, MCP and Python read that value and never
+evaluate a formula. The formulas are kept beside the values (`Operation::formulas`,
+`CuttingPreset::formulas`, by field key), written to `project.json` and tool libraries only when
+there are some: files without formulas read and write as before.
+
+**Recomputed with every change.** `Document::modify` evaluates every formula of the project after
+each change, in the same undo step, and opening a project does it once; `applyChange` expects the
+same, and the tool-library commands evaluate the library's preset formulas. A tool, preset,
+spindle speed or parameter that changes changes the values that follow it, and the project is
+modified: what is shown and what is cut never differ.
+
+**No fallback.** A formula that cannot be evaluated (a syntax error, an unknown variable, one
+without a value such as `#tool_pitch` of a drill, a division by zero, a result outside the
+field's range, a reference cycle) leaves the stored value as it was and is a problem of its
+field. `operation.get` lists it, and generation refuses the operation with a message naming the
+field, the operation and where in the formula it fails. A formula given to `operation.set` or
+`operation.add` is refused if it has such a problem; one that an input breaks later (the tool
+taken away) stays, as the field's problem. A value given for a field with a formula replaces the
+formula, as typing a number in the field does.
+
+**Units.** Every value is in the unit its field shows: a formula of an operation is evaluated in
+the project's display unit (mm or in, mm/min or in/min, m/min or ft/min, rpm, degrees, seconds),
+a cutting preset's in its tool's unit, as the preset editor shows it. Variables have those units
+too, and the result is read as a number typed into the field. A length constant therefore means
+different things in a millimetre and an inch project: `#tool_diameter - 0.01` takes 0.01 mm off
+in one and 0.01 in in the other. A constant with a length unit right after it (`0.01in`, `0.2mm`,
+the units #158's fields take) is that length in either.
+
+**Variables.** The tool's: `#tool_diameter`, `#tool_corner_radius`, `#tool_flutes`,
+`#tool_flute_length`, `#tool_length` (stick-out), `#tool_tip_angle`, `#tool_pitch` (taps and
+thread mills). An operation's formulas also have its cutting values after its preset and
+overrides (`#spindle_rpm`, `#surface_speed`, `#feed_per_tooth`, `#feed_rate`, `#plunge_feed`,
+`#ramp_feed`, `#axial_depth`, `#radial_depth`) and its numeric parameters by key (`#peck_depth`,
+`#stock_to_leave`); an operation's own parameter of the same name as a cutting value is the one
+used. A preset's formulas have the tool's variables only.
+
+**Dependencies.** An operation's formulas are evaluated on demand: a variable whose value comes
+from fields with formulas (a parameter's key, or `#spindle_rpm` from the cutting speed and
+spindle speed fields) evaluates those first, and one reached again while it is being evaluated is
+a cycle. The presets' formulas come before the operations', which see their values.
+
+**Syntax.** Numbers (`.5`, `1e-3`), lengths with a unit, variables, `+ - * / ^` (power,
+right-associative and tighter than a unary minus), parentheses, unary signs, `min`, `max`, `abs`,
+`sqrt`, `round` (to a whole number, or `round(x, n)` to n decimals), `floor`, `ceil`, `sin`, `cos`,
+`tan`, `atan` in degrees, and `pi`; an optional leading `=`. The evaluator is a recursive-descent
+parser into a small tree, written for this: no scripting engine, no `eval`. Every error carries
+its place in the text.
+
+**Rounding.** Half away from zero on the value's own decimal digits (as a field's text shows it:
+2.675, which is 2.67499999… in binary, is 2.67).
+
+## Sources
+
+- A. V. Aho, M. S. Lam, R. Sethi, J. D. Ullman, *Compilers: Principles, Techniques, and Tools*,
+  2nd ed., Addison-Wesley, 2006, ch. 2 and 4 (recursive-descent parsing of expressions with
+  precedence). ISBN 978-0-321-48681-3.
+
+## Deviations from sources
+
+None of substance: one function per precedence level, with the power operator right-associative.
+
+## Correctness and tests
+
+`tests/unit/foundation/FormulaTest.cpp`: precedence and associativity, functions, variables,
+errors and their places, numbers with units, rounding. `tests/unit/tooling/PresetFormulaTest.cpp`:
+preset formulas in millimetre and inch tools, the spindle speed and feed rate fields, problems,
+library files. `tests/unit/document/FormulaDocTest.cpp`: a dwell that follows the spindle speed
+(and undo), a typed value replacing a formula, refusals (syntax, unknown field or variable,
+cycles), generation refusing a broken formula by name, inch projects, preset formulas seen by an
+operation, the project file round trip and files without formulas.
+
+## Known limitations
+
+- A preset field and the field derived from it (cutting speed and spindle speed, feed per tooth
+  and feed rate) set the same value: a preset or operation with formulas for both takes the later
+  one in the order of `presetFormulaFields` and `operationFormulaFields`.
+- A preset's formulas use the tool's variables only, not other preset fields.
+- The number formats are ASCII: the decimal point in a formula is always ".".

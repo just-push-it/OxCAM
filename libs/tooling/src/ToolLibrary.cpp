@@ -11,10 +11,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view toolLibrarySchemaV5;
+extern const std::string_view toolLibrarySchemaV6;
 }
 
 namespace ocam::tooling {
@@ -42,21 +43,25 @@ struct Writer {
     double len(double mm) const { return fromMm(mm, unit); }
 
     Json preset(const CuttingPreset& p) const {
-        return {{"id", p.id.toString()},
-                {"name", p.name},
-                {"material_group", p.materialGroup},
-                {"surface_speed", speedToFile(p.surfaceSpeed, unit)},
-                {"feed_per_tooth", len(p.feedPerTooth)},
-                {"axial_depth", len(p.axialDepth)},
-                {"radial_depth", len(p.radialDepth)},
-                {"ramp_angle_deg", radToDeg(p.rampAngle)},
-                {"plunge_feed", mmPerSecToFeedPerMin(p.plungeFeed, unit)},
-                {"ramp_feed", mmPerSecToFeedPerMin(p.rampFeed, unit)},
-                {"lead_feed", mmPerSecToFeedPerMin(p.leadFeed, unit)},
-                {"part_off_end_feed", len(p.partOffEndFeed)},
-                {"lead_feed_per_rev", len(p.leadFeedPerRev)},
-                {"pull_feed", mmPerSecToFeedPerMin(p.pullFeed, unit)},
-                {"coolant", std::string(toString(p.coolant))}};
+        Json j{{"id", p.id.toString()},
+               {"name", p.name},
+               {"material_group", p.materialGroup},
+               {"surface_speed", speedToFile(p.surfaceSpeed, unit)},
+               {"feed_per_tooth", len(p.feedPerTooth)},
+               {"axial_depth", len(p.axialDepth)},
+               {"radial_depth", len(p.radialDepth)},
+               {"ramp_angle_deg", radToDeg(p.rampAngle)},
+               {"plunge_feed", mmPerSecToFeedPerMin(p.plungeFeed, unit)},
+               {"ramp_feed", mmPerSecToFeedPerMin(p.rampFeed, unit)},
+               {"lead_feed", mmPerSecToFeedPerMin(p.leadFeed, unit)},
+               {"part_off_end_feed", len(p.partOffEndFeed)},
+               {"lead_feed_per_rev", len(p.leadFeedPerRev)},
+               {"pull_feed", mmPerSecToFeedPerMin(p.pullFeed, unit)},
+               {"coolant", coolantJson(p.coolant)}};
+        if (!p.formulas.empty()) {
+            j["formulas"] = p.formulas;
+        }
+        return j;
     }
 
     Json tool(const Tool& t) const {
@@ -242,7 +247,13 @@ struct Reader {
         p.partOffEndFeed = len(j, "part_off_end_feed");
         p.leadFeedPerRev = len(j, "lead_feed_per_rev");
         p.pullFeed = feedPerMinToMmPerSec(j.value("pull_feed", 0.0), unit);
-        p.coolant = parseCoolant(j.value("coolant", "flood")).value_or(Coolant::Flood);
+        // The schema allows only coolantJson()'s form.
+        p.coolant = j.contains("coolant")
+                        ? coolantFromJson(j.at("coolant")).value_or(Coolant::Flood)
+                        : CoolantSet(Coolant::Flood);
+        if (j.contains("formulas")) {
+            p.formulas = j.at("formulas").get<std::map<std::string, std::string>>();
+        }
         return p;
     }
 
@@ -644,6 +655,35 @@ bool ToolFilter::matches(const Tool& tool) const {
     return tool.number > 0 && (needle == number || needle == "t" + number);
 }
 
+Json coolantJson(CoolantSet coolant) {
+    if (coolant.size() <= 1) {
+        return toString(coolant);
+    }
+    Json names = Json::array();
+    for (const Coolant c : coolant.members()) {
+        names.push_back(std::string(toString(c)));
+    }
+    return names;
+}
+
+std::optional<CoolantSet> coolantFromJson(const Json& j) {
+    if (j.is_string()) {
+        return parseCoolantSet(j.get<std::string>());
+    }
+    if (!j.is_array() || j.empty()) {
+        return std::nullopt;
+    }
+    CoolantSet set;
+    for (const Json& name : j) {
+        const auto c = name.is_string() ? parseCoolant(name.get<std::string>()) : std::nullopt;
+        if (!c || *c == Coolant::Off) {
+            return std::nullopt;
+        }
+        set.insert(*c);
+    }
+    return set;
+}
+
 const FormatSpec& toolLibraryFormat() {
     static const FormatSpec spec = [] {
         FormatSpec s{"oxcam.toollib", kToolLibraryVersion, {}, {"opencam.toollib"}};
@@ -661,6 +701,10 @@ const FormatSpec& toolLibraryFormat() {
         // ("gauge_line"). Version 4 holders have none: the top of the outline, as before.
         s.migrations[4] = [](Json&) {
         };
+        // Version 6 added coolants and presets with a set of them (DL-0116): version 5 names
+        // are the same.
+        s.migrations[5] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -668,7 +712,7 @@ const FormatSpec& toolLibraryFormat() {
 
 const SchemaValidator& toolLibrarySchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::toolLibrarySchemaV5, "toollib.v5.schema.json"));
+        parseJson(embedded::toolLibrarySchemaV6, "toollib.v6.schema.json"));
     return validator;
 }
 

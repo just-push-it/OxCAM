@@ -4,6 +4,7 @@
 #include "ocam/toolpath/Toolpath.hpp"
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/tooling/ToolLibrary.hpp>
 
 #include <fmt/format.h>
 
@@ -871,7 +872,7 @@ Json toJson(const Toolpath& path) {
              {"tool_number", path.toolNumber},
              {"tool_diameter", round6(path.toolDiameter)},
              {"spindle_rpm", round6(path.spindleSpeed * 60.0)},
-             {"coolant", std::string(tooling::toString(path.coolant))},
+             {"coolant", tooling::coolantJson(path.coolant)},
              {"compensation", path.compensation == Compensation::Left    ? "left"
                               : path.compensation == Compensation::Right ? "right"
                                                                          : "none"},
@@ -949,7 +950,9 @@ Toolpath toolpathFromJson(const Json& doc) {
         p.toolDiameter = doc.value("tool_diameter", 0.0);
         p.spindleSpeed = doc.value("spindle_rpm", 0.0) / 60.0;
         p.coolant =
-            tooling::parseCoolant(doc.value("coolant", "flood")).value_or(tooling::Coolant::Flood);
+            doc.contains("coolant")
+                ? tooling::coolantFromJson(doc.at("coolant")).value_or(tooling::Coolant::Flood)
+                : tooling::CoolantSet(tooling::Coolant::Flood);
         p.live = doc.value("live", false);
         const std::string axes = doc.value("live_axes", "");
         p.liveAxes = axes == "polar"    ? LiveAxes::Polar

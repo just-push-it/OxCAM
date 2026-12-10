@@ -13,6 +13,7 @@ ocam_add_library(foundation
     SOURCES
         src/Cancel.cpp
         src/Error.cpp
+        src/Formula.cpp
         src/Json.cpp
         src/Log.cpp
         src/Progress.cpp
