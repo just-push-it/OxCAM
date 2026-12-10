@@ -1,6 +1,6 @@
 # DL-0116: Coolant: basic coolants, sets, the machine's coolants and the operation's
 
-- **Status:** in progress (#193: the model, files, generation, posts and commands; the GUI next)
+- **Status:** implemented (#193)
 - **Module:** libs/tooling (`Coolant`, `CoolantSet`), libs/machine, libs/document, libs/post,
   the built-in posts
 - **Patent gate:** low (citation only); coolant on/off codes are common machine-tool practice
@@ -64,6 +64,13 @@ an array; null for the preset's), refused unless it is one of the machine's opti
 `operation.get` gives the operation's coolant, its name on the machine and whether the machine
 has it; `setup.get` the machine's coolants, groups and options; `setup.machine_coolant` sets the
 machine's basic coolants and groups.
+
+**Editors.** The machine library dialog has a Coolant box: a checkbox for each basic coolant
+the machine has, and a table of its groups (a name, then a checkbox for each basic coolant). The
+cutting preset dialog chooses the preset's coolants with checkboxes, none for off. The Cutting tab
+of an operation has a Coolant list of the machine's options, a group by its name; a choice that
+differs from the preset's is the operation's own and shows Reset to preset. A coolant the machine
+does not have stays shown, marked as not on the machine, with the refusal under it.
 
 ## Alternatives considered
 

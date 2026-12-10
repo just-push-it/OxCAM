@@ -20,6 +20,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class QComboBox;
@@ -185,6 +186,13 @@ private:
     QDoubleSpinBox* toolChangeTime_ = nullptr;
     QSpinBox* workOffsets_ = nullptr;
     MachineLengthBox* pivot_ = nullptr;
+    // Its coolants (DL-0116): the basic coolants it has and its custom groups (a name, then one
+    // checkable column per basic coolant).
+    std::vector<std::pair<tooling::Coolant, QCheckBox*>> coolantBoxes_;
+    QTableWidget* coolantGroups_ = nullptr;
+    void buildCoolantUi(QVBoxLayout* editorLayout);
+    void addCoolantGroupRow(const machine::CoolantGroup& group);
+    void loadCoolants(const machine::Machine& m);
     // Lathes: what the turret can do.
     QGroupBox* latheBox_ = nullptr;
     QCheckBox* liveTooling_ = nullptr;

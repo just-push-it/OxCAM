@@ -390,6 +390,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     // While a pick waits the in-process stock is hidden, so the part can be picked (#150): by the
     // pick state, not the prompt, which also carries messages with no pick waiting.
     connect(panel_, &PropertyPanel::pickingChanged, simPanel_, &SimulationPanel::setSuppressed);
+    // So are the toolpaths and their marks (#196); they come back by View > Toolpaths after.
+    connect(panel_, &PropertyPanel::pickingChanged, this, [this](bool on) {
+        toolpathsHeldOff_ = on;
+        refreshToolpathDisplay();
+    });
     // After edits the preview follows once things settle.
     previewTimer_ = new QTimer(this);
     previewTimer_->setSingleShot(true);
@@ -1483,7 +1488,7 @@ void MainWindow::refreshToolpathDisplay() {
     std::vector<OcctView::ToolpathView> views;
     const auto setupId = currentSetupId();
     const document::Setup* setup = setupId ? doc_->project().findSetup(*setupId) : nullptr;
-    if (setup) {
+    if (setup && !toolpathsHeldOff_) {
         const Selection selected = tree_->selection();
         const std::vector<Uuid> chosen =
             selected.kind == Selection::Kind::Operation ? selected.all() : std::vector<Uuid>{};

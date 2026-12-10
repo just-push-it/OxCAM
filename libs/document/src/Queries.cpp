@@ -6,6 +6,7 @@
 #include "Resolve.hpp"
 #include "ocam/document/Commands.hpp"
 #include "ocam/document/Folders.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
@@ -988,6 +989,31 @@ Json operationGet(const Document& doc, const Json& args) {
     j["geometry"] = geometry;
     if (op.startPoint) {
         j["start_point"] = shapeRefJson(doc, *op.startPoint);
+    }
+    // Formulas (issue #191): each with the value it gives the field, as the field shows it.
+    if (!op.formulas.empty()) {
+        Json formulas = Json::array();
+        for (const auto& [key, text] : op.formulas) {
+            Json f{{"field", key}, {"formula", text}};
+            if (const auto field = findOperationField(p, op, key)) {
+                f["label"] = field->label;
+                if (const auto value = operationFieldValue(p, op, *field)) {
+                    f["value"] = num(*value);
+                }
+                f["unit"] = tooling::quantityUnit(field->quantity, p.displayUnit);
+            }
+            formulas.push_back(std::move(f));
+        }
+        j["formulas"] = std::move(formulas);
+    }
+    // What cannot be evaluated (also of its preset's formulas): generation refuses it.
+    const std::vector<tooling::FormulaProblem> problems = operationFormulaProblems(p, op);
+    if (!problems.empty()) {
+        Json list = Json::array();
+        for (const tooling::FormulaProblem& problem : problems) {
+            list.push_back(problem.text());
+        }
+        j["formula_problems"] = std::move(list);
     }
     return j;
 }

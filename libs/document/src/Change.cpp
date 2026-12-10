@@ -7,6 +7,7 @@
 #include "Edits.hpp"
 #include "ocam/document/Commands.hpp"
 #include "ocam/document/Folders.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Wcs.hpp"
@@ -388,6 +389,25 @@ void applyChange(Document& doc, const std::string& label,
             for (Setup& s : expected.setups) {
                 normalizeFolders(s);
             }
+            // And the values formulas set, from the change's inputs (issue #191). A value the
+            // change gives a field with a formula it keeps replaces the formula (operation.set).
+            for (Setup& s : expected.setups) {
+                for (Operation& op : s.operations) {
+                    const Operation* was = before.findOperation(op.id);
+                    const Operation* now = doc.project().findOperation(op.id);
+                    if (!was || !now) {
+                        continue;
+                    }
+                    for (auto it = op.formulas.begin(); it != op.formulas.end();) {
+                        const auto kept = was->formulas.find(it->first);
+                        const bool dropped = kept != was->formulas.end() &&
+                                             kept->second == it->second &&
+                                             !now->formulas.contains(it->first);
+                        it = dropped ? op.formulas.erase(it) : std::next(it);
+                    }
+                }
+            }
+            (void)applyFormulas(expected);
             if (!(doc.project() == expected)) {
                 throw NotTheChange{};
             }

@@ -786,6 +786,11 @@ struct Operation {
     std::string comment;
     /// The folder of Setup::folders it is in (#194); unset: the setup's top level.
     std::optional<Uuid> folder;
+    /// Formulas of its numeric fields (issue #191), by field key (OperationField in Formulas.hpp:
+    /// a parameter's key, "preset_overrides.<field>", "heights.<height>", "limits.<limit>"). The
+    /// values stay where they are and are what everything reads; the document sets them from
+    /// these (applyFormulas).
+    std::map<std::string, std::string> formulas;
 
     bool operator==(const Operation&) const = default;
 };

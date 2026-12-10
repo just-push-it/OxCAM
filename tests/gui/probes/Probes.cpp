@@ -26,10 +26,12 @@
 #include "WorkholdingWizard.hpp"
 
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/view/ToolpathPrs.hpp>
 
 #include <AIS_ManipulatorOwner.hxx>
 #include <AIS_ViewCube.hxx>
 #include <Graphic3d_Camera.hxx>
+#include <NCollection_List.hxx>
 #include <QAbstractButton>
 #include <QCheckBox>
 #include <QComboBox>
@@ -378,6 +380,19 @@ bool OcctViewProbe::drawsModel(const Uuid& id) const {
 
 bool OcctViewProbe::drawsStockOverlay() const {
     return v_.scene_ && v_.scene_->stockOverlayShown();
+}
+
+int OcctViewProbe::toolpathsDrawn() const {
+    if (!v_.context_) {
+        return 0;
+    }
+    NCollection_List<occ::handle<AIS_InteractiveObject>> shown;
+    v_.context_->DisplayedObjects(shown);
+    int count = 0;
+    for (const occ::handle<AIS_InteractiveObject>& object : shown) {
+        count += object->IsKind(STANDARD_TYPE(view::ToolpathPrs)) ? 1 : 0;
+    }
+    return count;
 }
 
 // -- MainWindow -------------------------------------------------------------------------------
@@ -1918,6 +1933,28 @@ void PropertyPanelProbe::setStartPoint(const Uuid& id,
 QString PropertyPanelProbe::tappingFeed() const {
     const auto* label = d_.findChild<QLabel*>(QStringLiteral("tappingFeed"));
     return label ? label->text() : QString();
+}
+
+QComboBox* PropertyPanelProbe::coolant() const {
+    return d_.findChild<QComboBox*>(QStringLiteral("operationCoolant"));
+}
+
+QString PropertyPanelProbe::coolantProblem() const {
+    const auto* label = d_.findChild<QLabel*>(QStringLiteral("operationCoolantProblem"));
+    return label ? label->text() : QString();
+}
+
+bool PropertyPanelProbe::presetResetShown() const {
+    return d_.findChild<QPushButton*>(QStringLiteral("presetReset")) != nullptr;
+}
+
+bool PropertyPanelProbe::resetToPreset() {
+    auto* reset = d_.findChild<QPushButton*>(QStringLiteral("presetReset"));
+    if (!reset) {
+        return false;
+    }
+    reset->click();
+    return true;
 }
 
 std::optional<QPoint> ProjectTreeProbe::setupPoint(const Uuid& id) {
