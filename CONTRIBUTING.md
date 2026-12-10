@@ -105,10 +105,12 @@ shipped programs never do (ADR-0009): their tests run them through the `oxcam-ca
 launcher, which applies the same cap from outside (`ocam_capped_command`).
 
 **CI caches.** CI gets OpenCASCADE, Qt and the other vcpkg ports from a NuGet feed on
-GitHub Packages (the owner's Packages page, one package per `<port>_<triplet>`), and vcpkg
-uploads any port it has to build from main or from a pull request in this repository.
-Packages are versioned by ABI hash, so a change rebuilds only what it affects; pull requests
-from forks restore without uploading. Each CI job's summary lists the ports it restored and
-built. To clear a bad binary, delete that package (or its version) on the Packages page. The
-Actions cache holds only sccache, one entry per preset, saved by main
-([.github/workflows/ci.yml](.github/workflows/ci.yml)).
+GitHub Packages (the owner's Packages page, one package per `<port>_<triplet>`). Packages are
+versioned by ABI hash, so a change rebuilds only what it affects. Only CI on main uploads, and
+it signs a provenance attestation for each package it uploads; every job checks the packages
+it restored against those attestations before building and fails on one without
+([.github/scripts/vcpkg_binaries.py](.github/scripts/vcpkg_binaries.py)). Release builds
+compile every port from source. Each CI job's summary lists the ports it restored and built.
+To clear a bad binary, delete that package (or its version) on the Packages page; the next
+main run rebuilds and attests it. The Actions cache holds only sccache, one entry per preset,
+saved by main ([.github/workflows/ci.yml](.github/workflows/ci.yml)).

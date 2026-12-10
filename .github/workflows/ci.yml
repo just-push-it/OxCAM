@@ -23,9 +23,13 @@ jobs:
       contents: read
       # Deletes the superseded sccache entry of main (see "Prune old sccache entries").
       actions: write
-      # vcpkg binaries live on GitHub Packages (.github/actions/vcpkg-nuget-cache). Pull
-      # requests from forks get a read-only token and restore without uploading.
+      # vcpkg binaries live on GitHub Packages (.github/actions/vcpkg-nuget-cache). Only
+      # main uploads; pull requests restore (from forks, with a read-only token).
       packages: write
+      # Main signs a provenance attestation for every vcpkg package it uploads, and every
+      # job verifies the packages it restored against them (.github/scripts/vcpkg_binaries.py).
+      id-token: write
+      attestations: write
     env:
       # Tests run in parallel, one per core of the hosted runners.
       CTEST_PARALLEL_LEVEL: 4
@@ -122,15 +126,15 @@ jobs:
             sleep $((attempt * 30))
           done
 
-      # OpenCASCADE, Qt and the other ports come from the NuGet feed on GitHub Packages, and
-      # vcpkg uploads every port it has to build, from any run of main or of a same-repository
-      # pull request. Ports are keyed by their ABI hash, so a runner image or compiler update
-      # rebuilds (and uploads) only what it changed.
+      # OpenCASCADE, Qt and the other ports come from the NuGet feed on GitHub Packages.
+      # Ports are keyed by their ABI hash, so a runner image or compiler update rebuilds only
+      # what it changed. Only main uploads what it builds: a pull request that changes
+      # vcpkg.json rebuilds the changed ports on each run until it merges.
       - name: Set up the vcpkg binary cache
         uses: ./.github/actions/vcpkg-nuget-cache
         with:
           token: ${{ github.token }}
-          mode: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'readwrite' || 'read' }}
+          mode: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'readwrite' || 'read' }}
 
       - name: Restore sccache
         id: sccache-cache
@@ -196,39 +200,31 @@ jobs:
           fi
           cmake --preset ${{ matrix.preset }} $extra
 
-      # What Configure took from the binary cache and what it built: a job that builds ports
-      # when nothing in vcpkg.json changed means the cache is not working.
-      - name: vcpkg ports restored and built
+      # Before anything restored runs: every vcpkg package taken from the feed must carry an
+      # attestation from main's CI, or the job fails. On main, the packages this job built and
+      # uploaded are downloaded back for the attest step. The job summary lists the ports
+      # restored and built: a job that builds ports when vcpkg.json did not change means the
+      # cache is not working.
+      - name: Verify vcpkg binaries
+        id: vcpkg-binaries
         if: ${{ !cancelled() && steps.configure.outcome != 'skipped' }}
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          src="build/${{ matrix.preset }}/vcpkg-manifest-install.log"
-          if [ ! -f "$src" ]; then
-            echo "No $src: vcpkg did not run." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
+          collect=""
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            collect="--collect"
           fi
-          log="$RUNNER_TEMP/vcpkg-manifest-install.log"
-          tr -d '\r' < "$src" > "$log"
-          total=$(sed -n 's/^Installing 1\/\([0-9]*\) .*/\1/p' "$log" | head -1)
-          restored=$(sed -n 's/^Restored \([0-9]*\) package(s) from.*/\1/p' "$log" | awk '{ n += $1 } END { print n + 0 }')
-          built=$(grep -c '^Building .*\.\.\.$' "$log" || true)
-          # vcpkg warns "<nuget> push ... failed with exit code N" when an upload fails. A
-          # failed "install" is only a restore that did not find every package.
-          failed_uploads=$(grep -cE '[[:space:]]push[[:space:]].*failed with exit code' "$log" || true)
-          {
-            echo "### vcpkg ports: ${{ matrix.preset }}"
-            echo ""
-            echo "| Installed | Restored | Built | Upload failures |"
-            echo "|---|---|---|---|"
-            echo "| ${total:-0} | ${restored} | ${built} | ${failed_uploads} |"
-            if [ "$built" -gt 0 ]; then
-              echo ""
-              echo "Built:"
-              sed -n 's/^Building \(.*\)\.\.\.$/- \1/p' "$log"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          echo "vcpkg ports: ${total:-0} installed, ${restored} restored, ${built} built, ${failed_uploads} upload failures"
-          grep -E '[[:space:]]push[[:space:]].*failed with exit code' "$log" | sed 's/^/::warning::/' || true
+          if python3 -c 1 2>/dev/null; then py=python3; else py=python; fi
+          "$py" .github/scripts/vcpkg_binaries.py --build-dir "build/${{ matrix.preset }}" \
+            --title "${{ matrix.preset }}" --out "$RUNNER_TEMP/vcpkg-binaries" --verify $collect
+
+      - name: Attest uploaded vcpkg binaries
+        if: steps.vcpkg-binaries.outputs.attest-count > 0
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: ${{ runner.temp }}/vcpkg-binaries/attest/*.nupkg
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}

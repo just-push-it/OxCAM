@@ -19,12 +19,12 @@ jobs:
   package:
     name: ${{ matrix.preset }}
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-      # Uploads the vcpkg ports it builds (see "Set up the vcpkg binary cache").
-      packages: write
     env:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      # The archives bundle Qt, OpenCASCADE and the other ports, so a release builds every
+      # port from source and depends only on git and the upstream sources, never on the
+      # binary cache CI uses (a package there could be replaced without a trace in git).
+      VCPKG_BINARY_SOURCES: clear
     strategy:
       fail-fast: false
       matrix:
@@ -106,13 +106,6 @@ jobs:
           else
             "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
           fi
-
-      # vcpkg binaries come from (and rebuilt ports go to) the NuGet feed on GitHub Packages
-      # that CI fills: see .github/actions/vcpkg-nuget-cache.
-      - name: Set up the vcpkg binary cache
-        uses: ./.github/actions/vcpkg-nuget-cache
-        with:
-          token: ${{ github.token }}
 
       - name: Configure
         id: configure
