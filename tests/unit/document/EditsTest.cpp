@@ -1083,3 +1083,105 @@ TEST_CASE("a 3D finishing operation's heights change with its boundary left unse
         Json{{"operation", "Flats"}, {"fields", {{"parameters", {{"boundary", "none"}}}}}});
     CHECK(f.doc.project().findOperation(id)->parameters.value("boundary", "") == "none");
 }
+
+TEST_CASE("coolant: the operation's from its preset or its own, one of its machine's options",
+          "[document][commands][edits][coolant]") {
+    using tooling::Coolant;
+    using tooling::CoolantSet;
+    Built f;
+    const Json holes = cmd::query(f.doc, "model.holes", Json{{"setup", "Op 1"}});
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"},
+                        {"type", "drill"},
+                        {"name", "Drill"},
+                        {"geometry", {{"set", Json::array({holes.at("holes").at(0).at("id")})}}}});
+    const auto overrides = [&](const Json& given) {
+        return Json{{"operation", "Drill"}, {"preset_overrides", given}};
+    };
+    const auto op = [&]() -> const Operation& {
+        return f.doc.project().setups.front().operations.front();
+    };
+    // The preset's (a new tool's: flood), until the operation changes it.
+    Json got = cmd::query(f.doc, "operation.get", Json{{"operation", "Drill"}});
+    CHECK(got.at("coolant").at("coolant") == "flood");
+    CHECK(got.at("coolant").at("name") == "Flood");
+    CHECK(got.at("coolant").at("on_machine") == true);
+
+    // The machine's options: a built-in machine has flood, mist, air and through the spindle.
+    Json setup = cmd::query(f.doc, "setup.get", Json{{"setup", "Op 1"}});
+    CHECK(setup.at("machine").at("coolant").at("coolants") ==
+          Json::array({"flood", "mist", "air", "through_tool"}));
+    CHECK(setup.at("machine").at("coolant").at("options").size() == 5); // and off
+
+    // A combination is one only as a group of the machine.
+    cmd::CommandError no =
+        refused(f.doc, "operation.set", overrides({{"coolant", "flood+through_tool"}}));
+    CHECK(no.path() == "/preset_overrides/coolant");
+    CHECK_THAT(std::string(no.what()), ContainsSubstring("has no coolant flood+through_tool"));
+    CHECK(refused(f.doc, "operation.set", overrides({{"coolant", "vacuum"}})).path() ==
+          "/preset_overrides/coolant");
+    CHECK(refused(f.doc, "operation.set", overrides({{"coolant", "fog"}})).path() ==
+          "/preset_overrides/coolant");
+    const Json machine =
+        cmd::run(f.doc, "setup.machine_coolant",
+                 Json{{"setup", "Op 1"},
+                      {"coolants", Json::array({"flood", "through_tool", "air", "vacuum"})},
+                      {"groups",
+                       Json::array({Json{{"name", "Flood + TSC"},
+                                         {"coolants", Json::array({"through_tool", "flood"})}}})}});
+    CHECK(machine.at("options").back().at("name") == "Flood + TSC");
+    CHECK(refused(f.doc, "setup.machine_coolant",
+                  Json{{"setup", "Op 1"},
+                       {"groups", Json::array({Json{{"name", "Mist + air"},
+                                                    {"coolants", Json::array({"mist", "air"})}}})}})
+              .path() == "/groups");
+    got = cmd::run(f.doc, "operation.set",
+                   overrides({{"coolant", Json::array({"through_tool", "flood"})}}));
+    CHECK(op().presetOverrides.coolant == CoolantSet{Coolant::Flood, Coolant::ThroughTool});
+    CHECK(got.at("preset_overrides").at("coolant") == "flood+through_tool");
+    CHECK(got.at("coolant").at("name") == "Flood + TSC");
+
+    // It generates, with its coolant; saved and opened again, it is the same.
+    const auto generate = [&] {
+        CancelToken cancel;
+        NullProgress progress;
+        return cachedToolpath(f.doc, f.doc.project().setups.front(), op(), cancel, progress);
+    };
+    CHECK(generate()->coolant == CoolantSet{Coolant::Flood, Coolant::ThroughTool});
+    const auto path = std::filesystem::temp_directory_path() / "oxcam-coolant-test.ocam";
+    std::filesystem::remove(path);
+    const std::u8string text = path.u8string();
+    (void)cmd::runAction(f.doc, "save_as", Json{{"path", std::string(text.begin(), text.end())}});
+    {
+        CancelToken cancel;
+        NullProgress progress;
+        const Document reopened = Document::open(path, cancel, progress);
+        const Operation& again = reopened.project().setups.front().operations.front();
+        CHECK(again.presetOverrides.coolant == op().presetOverrides.coolant);
+        CHECK(reopened.project().machines == f.doc.project().machines);
+    }
+    std::filesystem::remove(path);
+
+    // The machine loses the group: the kept toolpath is refused, naming all three.
+    (void)cmd::run(f.doc, "setup.machine_coolant",
+                   Json{{"setup", "Op 1"}, {"groups", Json::array()}});
+    try {
+        (void)generate();
+        FAIL("expected the coolant to be refused");
+    } catch (const Error& e) {
+        CHECK_THAT(std::string(e.what()),
+                   ContainsSubstring("operation 'Drill' uses coolant Flood + Through spindle, "
+                                     "which machine '"));
+        CHECK_THAT(std::string(e.what()), ContainsSubstring("as a coolant group"));
+    }
+
+    // Reset to preset: no override, the preset's coolant again.
+    (void)cmd::run(f.doc, "operation.set", overrides({{"coolant", nullptr}}));
+    CHECK(op().presetOverrides.empty());
+    CHECK(generate()->coolant == Coolant::Flood);
+    // A preset's coolant the machine lacks is refused as well.
+    (void)cmd::run(
+        f.doc, "preset.set",
+        Json{{"tool", "6 mm drill"}, {"preset", "Default"}, {"fields", {{"coolant", "mql"}}}});
+    CHECK_THROWS_WITH(generate(), ContainsSubstring("uses coolant MQL"));
+}

@@ -165,4 +165,26 @@ const tooling::CuttingPreset& findPresetArg(const tooling::Tool& tool, const Jso
     return *found;
 }
 
+Json machineCoolantJson(const machine::Machine& machine) {
+    const auto names = [](tooling::CoolantSet set) {
+        Json j = Json::array();
+        for (const tooling::Coolant c : set.members()) {
+            j.push_back(std::string(tooling::toString(c)));
+        }
+        return j;
+    };
+    Json groups = Json::array();
+    for (const machine::CoolantGroup& g : machine.coolantGroups) {
+        groups.push_back(Json{{"name", g.name}, {"coolants", names(g.coolants)}});
+    }
+    Json options = Json::array();
+    for (const tooling::CoolantSet c : machine.coolantOptions()) {
+        options.push_back(
+            Json{{"coolant", tooling::toString(c)}, {"name", machine.coolantName(c)}});
+    }
+    return Json{{"coolants", names(machine.coolants)},
+                {"groups", std::move(groups)},
+                {"options", std::move(options)}};
+}
+
 } // namespace ocam::document::commands::detail

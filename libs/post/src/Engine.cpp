@@ -398,7 +398,12 @@ public:
                 define(key, JS_NewBool(box_.ctx(), v));
             }
             void text(const char* key, std::string_view v) override {
-                define(key, JS_NewStringLen(box_.ctx(), v.data(), v.size()));
+                const JSValue value = JS_NewStringLen(box_.ctx(), v.data(), v.size());
+                if (key) {
+                    define(key, value);
+                } else {
+                    append(value); // the next element of an array
+                }
             }
             void null(const char* key) override { define(key, JS_NULL); }
             void beginObject(const char* key) override { open(key, JS_NewObject(box_.ctx())); }

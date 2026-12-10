@@ -209,6 +209,13 @@ std::shared_ptr<const toolpath::Toolpath>
 cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& op,
                       CancelToken& cancel, ProgressSink& progress);
 
+/// Refuses (ocam::Error, UserInput) an operation whose toolpath's coolant is not one of the
+/// machine's coolant options (machine::Machine::hasCoolant, DL-0116), naming the operation, the
+/// coolant and the machine. cachedToolpath and cachedToolpathInFrame check it, so generating,
+/// simulating and posting refuse it.
+void checkCoolant(const machine::Machine& machine, const Operation& op,
+                  tooling::CoolantSet coolant);
+
 /// The side a contour or chamfer along a selected face's outline, or along the closed loop a
 /// selected edge belongs to, runs on: the side the outline opens to, where the part is not (just
 /// inside and just outside the outline, a little below and above its height). Default when that
