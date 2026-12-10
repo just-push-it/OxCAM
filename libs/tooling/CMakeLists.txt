@@ -3,6 +3,7 @@
 
 ocam_add_library(tooling
     SOURCES
+        src/Formulas.cpp
         src/FusionImport.cpp
         src/Profile.cpp
         src/Turning.cpp

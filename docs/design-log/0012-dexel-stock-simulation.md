@@ -174,6 +174,31 @@ GUI picks a position (operation, move):
 
 Playing forward is therefore incremental.
 
+### Resuming after an edit (#198)
+
+Every stock of a setup's simulation has a key (`stockInputKeys`): the initial stock's covers the
+setup, its stock's source setups, the machine and the options; the stock after operation k adds
+the toolpath keys of the enabled operations up to k. Equal keys mean equal stocks, so:
+
+- **Simulations:** `simulateSetup` with `resumeFrom` takes the leading operations whose keys are
+  unchanged as they are (tiles shared, `resumedOperations` counts them) and goes on from the last
+  of them; a lathe setup does the same with its profile, and its milled dexels where a live tool
+  mills. The GUI resumes from its recent simulation of the setup that reaches furthest
+  (`bestResumeFrom`), a preview up to an earlier operation included.
+- **Rest machining:** `stockBeforeOperation` keeps the stock before each earlier operation in
+  the document's toolpath cache under that key, the frame and the ray spacing, and goes on from
+  the last one kept. Its grid (Z only, in the operation's frame, at `rest_resolution`) is not
+  the simulation's, so it does not take the dock's checkpoints: that would change the stock rest
+  machining sees, and its toolpaths. Regenerate Toolpaths drops the kept stocks with the
+  toolpaths.
+- **Keys must not move by themselves:** a WCS origin kept at a reference is measured again on
+  every edit. It is left where it is when the new point is within 1e-9 mm, since moving it by a
+  rounding step changed every key of the setup and of the setups after it, so that any edit
+  generated and simulated them all again.
+
+The display mesh is built again for a new simulation; on the measured project that takes tens
+of milliseconds against seconds per simulated operation, so it does not follow the resume.
+
 ## Sources
 
 - T. Van Hook, *Real-time shaded NC milling display*, Computer Graphics (SIGGRAPH '86) 20(4),

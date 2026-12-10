@@ -7,6 +7,7 @@
 #include "ocam/document/LatheMachine.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/ToolpathCache.hpp"
 #include "ocam/document/Workholding.hpp"
 
 #include <ocam/cad/Tessellation.hpp>
@@ -579,6 +580,8 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
     const Project& project = doc.project();
     SetupSimulation out;
     out.setupId = setup.id;
+    const std::vector<std::string> keys = stockInputKeys(doc, setup, options);
+    out.initialKey = keys.front();
     const LatheGeometry geometry = latheGeometry(doc, setup, cancel);
     sim::LatheStock current(geometry.stock);
     current.takeCuts(geometry.carriedCuts, Transform3::Identity());
@@ -632,6 +635,15 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
     if (mills) {
         out.initialStock = sim::latheStockDexels(current, out.resolution, options.triDexel);
     }
+    // An earlier simulation of the setup with the same initial stock, milled or not as this one
+    // is: it goes on from the last of its leading operations whose stock is still the same.
+    const SetupSimulation* resume =
+        options.resumeFrom && options.resumeFrom->setupId == setup.id &&
+                options.resumeFrom->initialKey == out.initialKey &&
+                options.resumeFrom->latheInitial &&
+                (options.resumeFrom->initialStock.grid(2).nu() > 0) == mills
+            ? options.resumeFrom.get()
+            : nullptr;
     std::optional<sim::Stock> milled;
     if (source) {
         const Setup& from = *sources.back();
@@ -673,10 +685,31 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
         }
         const double f0 = opShare * static_cast<double>(i) / static_cast<double>(ops.size());
         const double f1 = opShare * static_cast<double>(i + 1) / static_cast<double>(ops.size());
+        // Unchanged since the earlier simulation (and so is everything before it): taken as it is.
+        if (resume && i == out.operations.size() && i < resume->operations.size() &&
+            resume->operations[i].inputKey == keys[i + 1] && resume->operations[i].latheAfter) {
+            OperationSimulation os = resume->operations[i];
+            os.name = op.name;
+            current = *os.latheAfter;
+            if (resume->milledFrom && *resume->milledFrom <= i) {
+                milled = os.stockAfter;
+                out.milledFrom = resume->milledFrom;
+            }
+            if (op.type == "turn_soft_jaws") {
+                out.warnings.push_back(fmt::format(
+                    "'{}' bores the soft jaws: it is not simulated against the work or the jaws",
+                    op.name));
+            }
+            out.operations.push_back(std::move(os));
+            out.resumedOperations = out.operations.size();
+            progress.report(f1, "Simulating");
+            continue;
+        }
         ProgressRange genRange(progress, f0, f0 + 0.5 * (f1 - f0));
         OperationSimulation os;
         os.operationId = op.id;
         os.name = op.name;
+        os.inputKey = keys[i + 1];
         os.latheAfter = std::make_shared<const sim::LatheStock>(current);
         try {
             os.toolpath = toolpathOf(doc, setup, op, options, cancel, genRange);
@@ -1039,6 +1072,35 @@ std::vector<std::string> stockInputKeys(const Document& doc, const Setup& setup,
     return keys;
 }
 
+std::shared_ptr<const SetupSimulation>
+bestResumeFrom(const Document& doc, const Setup& setup, const SimulationOptions& options,
+               const std::vector<std::shared_ptr<const SetupSimulation>>& candidates) {
+    std::shared_ptr<const SetupSimulation> best;
+    std::size_t bestCount = 0;
+    std::vector<std::string> keys;
+    for (const auto& c : candidates) {
+        if (!c || c->setupId != setup.id) {
+            continue;
+        }
+        if (keys.empty()) {
+            keys = stockInputKeys(doc, setup, options);
+        }
+        if (c->initialKey != keys.front()) {
+            continue;
+        }
+        std::size_t count = 0;
+        while (count < c->operations.size() && count + 1 < keys.size() &&
+               c->operations[count].inputKey == keys[count + 1]) {
+            ++count;
+        }
+        if (!best || count > bestCount) {
+            best = c;
+            bestCount = count;
+        }
+    }
+    return best;
+}
+
 SimulationOptions sourceOptions(const SimulationOptions& options) {
     SimulationOptions out = options;
     out.lastOperation.reset();
@@ -1386,6 +1448,7 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
             }
             current = os.stockAfter;
             out.operations.push_back(std::move(os));
+            out.resumedOperations = out.operations.size();
             progress.report(f1, "Simulating");
             continue;
         }
@@ -1477,20 +1540,8 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
 StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const Uuid& operationId,
                                  double resolution, CancelToken& cancel, ProgressSink& progress,
                                  const Transform3& frame) {
-    std::optional<geom3d::Mesh> stockMesh = stockMeshInWcs(doc, setup);
-    if (!stockMesh) {
-        throw Error(ErrorCode::InvalidArgument, unresolvedStock(doc, setup));
-    }
     const Transform3 toFrame = frame.inverse();
     const bool inWcs = frame.isApprox(Transform3::Identity(), 1e-12);
-    if (!inWcs) {
-        stockMesh->transform(toFrame);
-    }
-    const geom3d::Aabb3 bounds = stockMesh->bounds();
-    const double h = resolution > 0.0 ? resolution : automaticResolution(bounds);
-    StockBefore out{sim::Stock::fromMesh(*stockMesh, bounds, h, false), {}};
-    // Stock from an earlier setup: what that setup cut first.
-    carryEarlierSetups(doc, setup, out.stock, cancel, out.warnings, frame);
     std::vector<const Operation*> earlier;
     for (const Operation& op : setup.operations) {
         if (op.id == operationId) {
@@ -1500,13 +1551,64 @@ StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const 
             earlier.push_back(&op);
         }
     }
+    // The stock before each earlier operation and after the last is kept under its simulation's
+    // key (stockInputKeys) in this frame and at this ray spacing: the stock goes on from the
+    // last one whose inputs did not change (#198), and comes out as it would from the start.
+    SimulationOptions keyOptions;
+    keyOptions.lastOperation = operationId;
+    const std::vector<std::string> keys = stockInputKeys(doc, setup, keyOptions);
+    std::string within = fmt::format("rest stock|{:.17g}|", resolution);
+    for (int k = 0; k < 12; ++k) {
+        within += fmt::format("{:.17g} ", frame.matrix().data()[k]);
+    }
+    const auto checkpointKey = [&](std::size_t k) {
+        return hashed(within + keys[k]);
+    };
+    ToolpathCache& cache = doc.toolpathCache();
+    // Before anything is read from the cache: a Regenerate Toolpaths meanwhile (forget) drops
+    // the toolpaths this stock may come from, and it is not kept.
+    const std::uint64_t epoch = cache.stockEpoch();
+    const auto keep = [&](std::size_t k, const StockBefore& stock) {
+        cache.storeStock(
+            checkpointKey(k),
+            std::make_shared<const StockCheckpoint>(StockCheckpoint{stock.stock, stock.warnings}),
+            epoch);
+    };
+
+    StockBefore out;
+    std::size_t from = earlier.size() + 1;
+    while (from-- > 0) {
+        if (const ToolpathCache::Checkpoint kept = cache.findStock(checkpointKey(from))) {
+            out.stock = kept->stock;
+            out.warnings = kept->warnings;
+            out.resumed = from;
+            break;
+        }
+    }
+    if (from > earlier.size()) {
+        from = 0;
+        std::optional<geom3d::Mesh> stockMesh = stockMeshInWcs(doc, setup);
+        if (!stockMesh) {
+            throw Error(ErrorCode::InvalidArgument, unresolvedStock(doc, setup));
+        }
+        if (!inWcs) {
+            stockMesh->transform(toFrame);
+        }
+        const geom3d::Aabb3 bounds = stockMesh->bounds();
+        const double h = resolution > 0.0 ? resolution : automaticResolution(bounds);
+        out.stock = sim::Stock::fromMesh(*stockMesh, bounds, h, false);
+        // Stock from an earlier setup: what that setup cut first.
+        carryEarlierSetups(doc, setup, out.stock, cancel, out.warnings, frame);
+        keep(0, out);
+    }
     sim::SimulateOptions options;
     options.checkCollisions = false;
     const Project& project = doc.project();
-    for (std::size_t i = 0; i < earlier.size(); ++i) {
+    for (std::size_t i = from; i < earlier.size(); ++i) {
         const Operation& op = *earlier[i];
-        ProgressRange range(progress, static_cast<double>(i) / static_cast<double>(earlier.size()),
-                            static_cast<double>(i + 1) / static_cast<double>(earlier.size()));
+        ProgressRange range(
+            progress, static_cast<double>(i - from) / static_cast<double>(earlier.size() - from),
+            static_cast<double>(i + 1 - from) / static_cast<double>(earlier.size() - from));
         try {
             auto tp = cachedToolpath(doc, setup, op, cancel, range);
             if (!inWcs) {
@@ -1524,6 +1626,7 @@ StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const 
             out.warnings.push_back(
                 fmt::format("rest stock ignores '{}', which failed: {}", op.name, e.what()));
         }
+        keep(i + 1, out);
     }
     return out;
 }

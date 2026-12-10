@@ -993,13 +993,15 @@ SimulationPanel::simulationOptions(const std::shared_ptr<const document::Documen
     if (toolpaths_) {
         options.toolpathFor = toolpathsFrom(toolpaths_(*doc, setup.id));
     }
-    // The setup's latest simulation: what has not changed since is not simulated again.
+    // The setup's recent simulation that goes furthest with its stock unchanged (a preview up to
+    // an earlier operation included): what has not changed since is not simulated again (#198).
+    std::vector<std::shared_ptr<const document::SetupSimulation>> earlier;
     for (const Recent& r : recent_) {
         if (r.setupId == setup.id) {
-            options.resumeFrom = r.sim;
-            break;
+            earlier.push_back(r.sim);
         }
     }
+    options.resumeFrom = document::bestResumeFrom(*doc, setup, options, earlier);
     context = std::make_shared<StockSourceContext>();
     context->epoch = simulationEpoch.load();
     context->doc = doc;

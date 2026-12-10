@@ -12,6 +12,7 @@ ocam_add_test(document
         EditsTest.cpp
         ItemCommandsTest.cpp
         FixturePostTest.cpp
+        FormulaDocTest.cpp
         GenerateTest.cpp
         HoleSelectionTest.cpp
         LegacyFormatTest.cpp
@@ -33,6 +34,7 @@ ocam_add_test(document
         SketchTest.cpp
         SwarfTest.cpp
         SmoothStockBench.cpp
+        StockResumeBench.cpp
         TransferTest.cpp
         TurningBench.cpp
         WcsTest.cpp

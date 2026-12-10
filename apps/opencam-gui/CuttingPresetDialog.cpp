@@ -6,6 +6,8 @@
 #include "Translations.hpp"
 #include "Units.hpp"
 
+#include <ocam/tooling/Formulas.hpp>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -45,6 +47,18 @@ QWidget* withNote(QWidget* field, QLabel* note) {
     return row;
 }
 
+/// The preset fields that set one value (tooling::presetFormulaFields): a formula of one replaces
+/// the others', and a value typed replaces them all.
+std::vector<std::string> sameValue(const std::string& key) {
+    if (key == "surface_speed" || key == "spindle_rpm") {
+        return {"surface_speed", "spindle_rpm"};
+    }
+    if (key == "feed_per_tooth" || key == "feed_rate") {
+        return {"feed_per_tooth", "feed_rate"};
+    }
+    return {key};
+}
+
 void setUp(QDoubleSpinBox* s, double max, int decimals) {
     s->setRange(0.0, max);
     s->setDecimals(decimals);
@@ -52,18 +66,11 @@ void setUp(QDoubleSpinBox* s, double max, int decimals) {
     s->setMinimumWidth(140);
 }
 
-/// A field with a unit: a value may be typed in any unit of its quantity.
-QDoubleSpinBox* spin(double max, int decimals, Quantity quantity, const QString& unit) {
+/// A field with a unit: a value may be typed in any unit of its quantity; or with a unit that is
+/// not one of a quantity (rpm), typed after the number or not.
+UnitSpinBox* spin(double max, int decimals, Quantity quantity, const QString& unit) {
     auto* s = new UnitSpinBox(quantity, unit);
     setUp(s, max, decimals);
-    return s;
-}
-
-/// A field with a suffix that is not a unit of a quantity (rpm).
-QDoubleSpinBox* spin(double max, int decimals, const QString& suffix) {
-    auto* s = new QDoubleSpinBox;
-    setUp(s, max, decimals);
-    s->setSuffix(suffix);
     return s;
 }
 
@@ -180,7 +187,7 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
     surfaceSpeed_ = spin(100000.0, 1, Quantity::SurfaceSpeed, surfaceSpeedUnitText(unit));
     surfaceSpeed_->setToolTip(tr("Cutting speed vc at the tool's diameter"));
     speedForm_->addRow(tr("Cutting speed"), surfaceSpeed_);
-    spindle_ = spin(1000000.0, 0, tr(" rpm"));
+    spindle_ = spin(1000000.0, 0, Quantity::Length, tr("rpm"));
     spindle_->setToolTip(tr("Spindle speed n for this tool's diameter; typing it sets the "
                             "cutting speed"));
     speedForm_->addRow(tr("Spindle speed"), spindle_);
@@ -315,29 +322,43 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
     connect(up_, &QPushButton::clicked, this, [move] { move(-1); });
     connect(down_, &QPushButton::clicked, this, [move] { move(1); });
 
-    // Field edits go straight into the preset.
-    auto edit = [this](const std::function<void(tooling::CuttingPreset&)>& change) {
+    // Field edits go straight into the preset. A value typed in field `key` replaces the
+    // formulas that set it, and the formulas using it are computed again.
+    auto edit = [this](const char* key,
+                       const std::function<void(tooling::CuttingPreset&)>& change) {
         tooling::CuttingPreset* p = current();
         if (loading_ || !p) {
             return;
         }
         change(*p);
+        const bool hadFormulas = !p->formulas.empty();
+        if (key) {
+            for (const std::string& k : sameValue(key)) {
+                p->formulas.erase(k);
+            }
+        }
+        if (hadFormulas) {
+            (void)tooling::applyPresetFormulas(tool_);
+        }
         refreshItem();
         refreshResults(false);
+        if (hadFormulas) {
+            showFormulas();
+        }
     };
     connect(name_, &QLineEdit::textEdited, this,
-            [edit](const QString& t) { edit([&](auto& p) { p.name = ss(t); }); });
+            [edit](const QString& t) { edit(nullptr, [&](auto& p) { p.name = ss(t); }); });
     connect(material_, &QComboBox::currentTextChanged, this, [this, edit] {
         // A listed group stores its letter; anything typed is kept as it is.
         const int i = material_->currentIndex();
         const QString value = i > 0 && material_->currentText() == material_->itemText(i)
                                   ? material_->itemData(i).toString()
                                   : material_->currentText().trimmed();
-        edit([&](auto& p) { p.materialGroup = ss(value); });
+        edit(nullptr, [&](auto& p) { p.materialGroup = ss(value); });
     });
     for (const auto& [basic, box] : coolants_) {
         connect(box, &QCheckBox::toggled, this, [this, edit, coolant = basic](bool on) {
-            edit([&](auto& p) {
+            edit(nullptr, [&](auto& p) {
                 if (on) {
                     p.coolant.insert(coolant);
                 } else {
@@ -350,24 +371,25 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
     const double d = tool_.mill.diameter;
     const int z = std::max(tool_.mill.flutes, 0);
     connect(surfaceSpeed_, &QDoubleSpinBox::valueChanged, this, [edit, unit](double v) {
-        edit([&](auto& p) { p.surfaceSpeed = surfaceSpeedToMmPerSecond(v, unit); });
+        edit("surface_speed",
+             [&](auto& p) { p.surfaceSpeed = surfaceSpeedToMmPerSecond(v, unit); });
     });
     connect(spindle_, &QDoubleSpinBox::valueChanged, this, [edit, d](double rpm) {
         if (d > 0.0) {
-            edit([&](auto& p) { p.surfaceSpeed = rpm / 60.0 * kPi * d; });
+            edit("spindle_rpm", [&](auto& p) { p.surfaceSpeed = rpm / 60.0 * kPi * d; });
         }
     });
     connect(feedPerTooth_, &QDoubleSpinBox::valueChanged, this, [this, edit](double v) {
-        edit([&](auto& p) { p.feedPerTooth = v * lengthFactor(); });
+        edit("feed_per_tooth", [&](auto& p) { p.feedPerTooth = v * lengthFactor(); });
     });
     connect(leadFeedPerRev_, &QDoubleSpinBox::valueChanged, this, [this, edit](double v) {
-        edit([&](auto& p) { p.leadFeedPerRev = v * lengthFactor(); });
+        edit("lead_feed_per_rev", [&](auto& p) { p.leadFeedPerRev = v * lengthFactor(); });
     });
     connect(partOffEndFeed_, &QDoubleSpinBox::valueChanged, this, [this, edit](double v) {
-        edit([&](auto& p) { p.partOffEndFeed = v * lengthFactor(); });
+        edit("part_off_end_feed", [&](auto& p) { p.partOffEndFeed = v * lengthFactor(); });
     });
     connect(feedRate_, &QDoubleSpinBox::valueChanged, this, [this, edit, d, z](double v) {
-        edit([&](auto& p) {
+        edit("feed_rate", [&](auto& p) {
             const double n = p.spindleSpeed(d);
             if (n > 0.0 && z > 0) {
                 p.feedPerTooth = v * lengthFactor() / 60.0 / (z * n);
@@ -375,23 +397,25 @@ CuttingPresetDialog::CuttingPresetDialog(const tooling::Tool& tool, int index, Q
         });
     });
     connect(plungeFeed_, &QDoubleSpinBox::valueChanged, this, [this, edit](double v) {
-        edit([&](auto& p) { p.plungeFeed = v * lengthFactor() / 60.0; });
+        edit("plunge_feed", [&](auto& p) { p.plungeFeed = v * lengthFactor() / 60.0; });
     });
     connect(rampFeed_, &QDoubleSpinBox::valueChanged, this, [this, edit](double v) {
-        edit([&](auto& p) { p.rampFeed = v * lengthFactor() / 60.0; });
+        edit("ramp_feed", [&](auto& p) { p.rampFeed = v * lengthFactor() / 60.0; });
     });
     connect(leadFeed_, &QDoubleSpinBox::valueChanged, this, [this, edit](double v) {
-        edit([&](auto& p) { p.leadFeed = v * lengthFactor() / 60.0; });
+        edit("lead_feed", [&](auto& p) { p.leadFeed = v * lengthFactor() / 60.0; });
     });
     connect(pullFeed_, &QDoubleSpinBox::valueChanged, this, [this, edit](double v) {
-        edit([&](auto& p) { p.pullFeed = v * lengthFactor() / 60.0; });
+        edit("pull_feed", [&](auto& p) { p.pullFeed = v * lengthFactor() / 60.0; });
     });
     connect(rampAngle_, &QDoubleSpinBox::valueChanged, this,
-            [edit](double v) { edit([&](auto& p) { p.rampAngle = degToRad(v); }); });
-    connect(axialDepth_, &QDoubleSpinBox::valueChanged, this,
-            [this, edit](double v) { edit([&](auto& p) { p.axialDepth = v * lengthFactor(); }); });
-    connect(radialDepth_, &QDoubleSpinBox::valueChanged, this,
-            [this, edit](double v) { edit([&](auto& p) { p.radialDepth = v * lengthFactor(); }); });
+            [edit](double v) { edit("ramp_angle", [&](auto& p) { p.rampAngle = degToRad(v); }); });
+    connect(axialDepth_, &QDoubleSpinBox::valueChanged, this, [this, edit](double v) {
+        edit("axial_depth", [&](auto& p) { p.axialDepth = v * lengthFactor(); });
+    });
+    connect(radialDepth_, &QDoubleSpinBox::valueChanged, this, [this, edit](double v) {
+        edit("radial_depth", [&](auto& p) { p.radialDepth = v * lengthFactor(); });
+    });
 
     rebuildList();
     select(index >= 0 && index < static_cast<int>(tool_.presets.size()) ? index
@@ -487,11 +511,73 @@ void CuttingPresetDialog::load() {
         box->setChecked(shown.coolant.contains(c));
     }
     coolantShown_->setVisible(shown.coolant.off());
-    rampAngle_->setValue(radToDeg(shown.rampAngle));
-    axialDepth_->setValue(shown.axialDepth / lengthFactor());
-    radialDepth_->setValue(shown.radialDepth / lengthFactor());
     loading_ = false;
     refreshResults(true);
+    showFormulas();
+}
+
+void CuttingPresetDialog::showFormulas() {
+    const tooling::CuttingPreset* p = current();
+    const std::vector<tooling::FormulaProblem> problems =
+        p ? tooling::presetFormulaProblems(tool_, *p) : std::vector<tooling::FormulaProblem>{};
+    const std::pair<UnitSpinBox*, const char*> fields[] = {{surfaceSpeed_, "surface_speed"},
+                                                           {spindle_, "spindle_rpm"},
+                                                           {feedPerTooth_, "feed_per_tooth"},
+                                                           {feedRate_, "feed_rate"},
+                                                           {plungeFeed_, "plunge_feed"},
+                                                           {rampFeed_, "ramp_feed"},
+                                                           {leadFeed_, "lead_feed"},
+                                                           {pullFeed_, "pull_feed"},
+                                                           {leadFeedPerRev_, "lead_feed_per_rev"},
+                                                           {partOffEndFeed_, "part_off_end_feed"},
+                                                           {rampAngle_, "ramp_angle"},
+                                                           {axialDepth_, "axial_depth"},
+                                                           {radialDepth_, "radial_depth"}};
+    for (const auto& [box, name] : fields) {
+        const std::string key = name;
+        FieldFormula f;
+        f.unit = tool_.unit;
+        if (p) {
+            if (const auto it = p->formulas.find(key); it != p->formulas.end()) {
+                f.formula = qs(it->second);
+            }
+            for (const tooling::FormulaProblem& problem : problems) {
+                if (problem.field == key) {
+                    f.problem = tr("%1 (at character %2)")
+                                    .arg(qs(problem.message))
+                                    .arg(static_cast<qulonglong>(problem.position + 1));
+                    break;
+                }
+            }
+        }
+        // The tool's values; the preset's as they are when the list is shown.
+        f.variables = [this] {
+            return tooling::toolVariables(tool_, tool_.unit);
+        };
+        f.set = [this, key](const std::optional<std::string>& formula) {
+            setFormula(key, formula);
+        };
+        box->enableFormulas(std::move(f));
+    }
+}
+
+void CuttingPresetDialog::setFormula(const std::string& key,
+                                     const std::optional<std::string>& formula) {
+    tooling::CuttingPreset* p = current();
+    if (!p) {
+        return;
+    }
+    if (formula) {
+        for (const std::string& other : sameValue(key)) {
+            p->formulas.erase(other); // one value, one formula
+        }
+        p->formulas[key] = *formula;
+    } else {
+        p->formulas.erase(key);
+    }
+    // A formula that cannot be evaluated leaves the value as it was: its field shows why.
+    (void)tooling::applyPresetFormulas(tool_);
+    load();
 }
 
 void CuttingPresetDialog::refreshResults(bool all) {
@@ -504,7 +590,7 @@ void CuttingPresetDialog::refreshResults(bool all) {
     const int z = std::max(tool_.mill.flutes, 0);
     const double n = shown.spindleSpeed(d); // rev/s
     const double vf = shown.feedRate(d, z); // mm/s
-    auto set = [all](QDoubleSpinBox* box, double value) {
+    auto set = [all](UnitSpinBox* box, double value) {
         if (all || !box->hasFocus()) {
             const QSignalBlocker block(box);
             box->setValue(value);
@@ -520,6 +606,9 @@ void CuttingPresetDialog::refreshResults(bool all) {
     set(rampFeed_, shown.rampFeed * 60.0 / lengthFactor());
     set(leadFeed_, shown.leadFeed * 60.0 / lengthFactor());
     set(pullFeed_, shown.pullFeed * 60.0 / lengthFactor());
+    set(rampAngle_, radToDeg(shown.rampAngle));
+    set(axialDepth_, shown.axialDepth / lengthFactor());
+    set(radialDepth_, shown.radialDepth / lengthFactor());
 
     plungeShare_->setText(vf > 0.0 && shown.plungeFeed > 0.0
                               ? tr("%1 % of the feed").arg(100.0 * shown.plungeFeed / vf, 0, 'f', 0)
@@ -595,6 +684,13 @@ void CuttingPresetDialog::refreshResults(bool all) {
         }
         if (!turning_ && d > 0.0 && shown.radialDepth > d + 1e-9) {
             problems << tr("The stepover is wider than the tool.");
+        }
+    }
+    if (p) {
+        for (const tooling::FormulaProblem& problem : tooling::presetFormulaProblems(tool_, *p)) {
+            problems << tr("The formula of %1 cannot be evaluated: %2")
+                            .arg(qs(problem.label.empty() ? problem.field : problem.label),
+                                 qs(problem.message));
         }
     }
     problems_->setText(problems.join(QLatin1Char('\n')));
