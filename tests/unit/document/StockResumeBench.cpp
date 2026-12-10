@@ -7,7 +7,7 @@
 // machining's generation). Hidden (timing); run with
 //   OXCAM_RESUME_BENCH=<project.ocam> test_document "[stockresumebench]"
 // It uses the project's last setup with a rest operation and changes the operation just before
-// the last rest operation, then the last operation of the setup.
+// the last rest operation (when there is one), then the last operation of the setup.
 
 #include "DocumentProbe.hpp"
 
@@ -27,6 +27,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -45,17 +46,23 @@ bool restOn(const Operation& op) {
            op.parameters["rest_machining"].get<bool>();
 }
 
-/// Changes an operation so that its toolpath changes: its dwell, its step-downs or its tolerance.
+/// Changes an operation so that its toolpath changes: its dwell, its step-downs, its tolerance
+/// when its strategy has one, else its step-down (a new value each time).
 void touch(Document& doc, const Uuid& opId) {
     ::ocam::test::edit(doc).modify("bench edit", [&](Project& p) {
         Operation* op = p.findOperation(opId);
+        const strategies::StrategyInfo* info = strategies::findStrategy(op->type);
+        REQUIRE(info);
         if (op->type == "drill") {
             op->parameters["dwell"] = op->parameters.value("dwell", 0.0) + 0.1;
         } else if (op->type == "contour2d") {
             op->parameters["multiple_step_downs"] =
                 !op->parameters.value("multiple_step_downs", false);
+        } else if (info->find("tolerance")) {
+            const strategies::ParamReader reader(*info, op->parameters);
+            op->parameters["tolerance"] = reader.number("tolerance") * 0.9;
         } else {
-            op->parameters["tolerance"] = 0.011;
+            op->presetOverrides.axialDepth = op->presetOverrides.axialDepth.value_or(2.0) + 0.25;
         }
     });
 }
@@ -170,13 +177,21 @@ TEST_CASE("stock resume timings", "[.][stockresumebench]") {
     auto previewSim = simulate(doc, setupId, preview, "preview up to the first rest operation");
     auto whole = simulate(doc, setupId, base, "whole setup");
 
-    for (const Uuid& changed : {*beforeLastRest, *last}) {
+    std::vector<Uuid> changes;
+    if (beforeLastRest) { // none when the last rest operation is the first one
+        changes.push_back(*beforeLastRest);
+    }
+    changes.push_back(*last);
+    for (const Uuid& changed : changes) {
         const Operation* op = doc.project().findOperation(changed);
         std::cout << "after changing '" << op->name << "':\n";
         touch(doc, changed);
         const Setup& s = *doc.project().findSetup(setupId);
-        restStocks(doc, s);
+        // Generation first, rest stocks included (as the programs do it); then the rest stocks
+        // alone, which find them kept.
         generateAll(doc, s, "regenerate");
+        std::cout << "  rest stocks after the generation:\n";
+        restStocks(doc, s);
         SimulationOptions fromPreview = base;
         fromPreview.resumeFrom = previewSim;
         (void)simulate(doc, setupId, fromPreview, "Simulate resuming from the preview");

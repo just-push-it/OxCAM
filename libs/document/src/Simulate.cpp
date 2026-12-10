@@ -1565,9 +1565,14 @@ StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const 
         return hashed(within + keys[k]);
     };
     ToolpathCache& cache = doc.toolpathCache();
+    // Before anything is read from the cache: a Regenerate Toolpaths meanwhile (forget) drops
+    // the toolpaths this stock may come from, and it is not kept.
+    const std::uint64_t epoch = cache.stockEpoch();
     const auto keep = [&](std::size_t k, const StockBefore& stock) {
-        cache.storeStock(checkpointKey(k), std::make_shared<const StockCheckpoint>(
-                                               StockCheckpoint{stock.stock, stock.warnings}));
+        cache.storeStock(
+            checkpointKey(k),
+            std::make_shared<const StockCheckpoint>(StockCheckpoint{stock.stock, stock.warnings}),
+            epoch);
     };
 
     StockBefore out;

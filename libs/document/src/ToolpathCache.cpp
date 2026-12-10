@@ -90,6 +90,7 @@ void ToolpathCache::clear() {
     const std::scoped_lock lock(mutex_);
     entries_.clear();
     stocks_.clear();
+    ++epoch_;
 }
 
 void ToolpathCache::forget(const Uuid& operationId) {
@@ -97,23 +98,33 @@ void ToolpathCache::forget(const Uuid& operationId) {
     entries_.erase(operationId);
     // Worked out from the toolpaths kept under the same keys: no telling which.
     stocks_.clear();
+    ++epoch_;
 }
 
 ToolpathCache::Checkpoint ToolpathCache::findStock(const std::string& key) const {
     const std::scoped_lock lock(mutex_);
-    for (const auto& [k, stock] : stocks_) {
-        if (k == key) {
-            return stock;
-        }
+    const auto it =
+        std::find_if(stocks_.begin(), stocks_.end(), [&](const auto& e) { return e.first == key; });
+    if (it == stocks_.end()) {
+        return nullptr;
     }
-    return nullptr;
+    stocks_.splice(stocks_.begin(), stocks_, it); // used: the last to go
+    return stocks_.front().second;
 }
 
-void ToolpathCache::storeStock(const std::string& key, Checkpoint stock) {
+std::uint64_t ToolpathCache::stockEpoch() const {
+    const std::scoped_lock lock(mutex_);
+    return epoch_;
+}
+
+void ToolpathCache::storeStock(const std::string& key, Checkpoint stock, std::uint64_t epoch) {
     if (!stock) {
         return;
     }
     const std::scoped_lock lock(mutex_);
+    if (epoch != epoch_) {
+        return;
+    }
     std::erase_if(stocks_, [&](const auto& e) { return e.first == key; });
     stocks_.emplace_front(key, std::move(stock));
     if (stocks_.size() > kStocks) {

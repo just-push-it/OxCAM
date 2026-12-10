@@ -1533,6 +1533,35 @@ TEST_CASE("rest machining's stock goes on from the last unchanged operation (#19
     CHECK(stockBefore().resumed == 0);
 }
 
+TEST_CASE("stock checkpoints: the used ones stay, none from before a forget (#198)",
+          "[resume][rest][cache]") {
+    ToolpathCache cache;
+    const auto checkpoint = std::make_shared<const StockCheckpoint>(StockCheckpoint{
+        sim::Stock::box(geom3d::Aabb3{Vec3(0, 0, 0), Vec3(1, 1, 1)}, 0.5), {}});
+    std::uint64_t epoch = cache.stockEpoch();
+    cache.storeStock("used", checkpoint, epoch);
+    // The one found again is the last to go, however many are kept after it.
+    for (int i = 0; i < 100; ++i) {
+        cache.storeStock("other " + std::to_string(i), checkpoint, epoch);
+        REQUIRE(cache.findStock("used"));
+    }
+    CHECK(cache.findStock("other 0") == nullptr);
+    CHECK(cache.stockCount() < 100);
+
+    // Worked out from toolpaths read before Regenerate Toolpaths dropped them: not kept.
+    const std::uint64_t before = cache.stockEpoch();
+    cache.forget(Uuid::generate());
+    CHECK(cache.stockCount() == 0);
+    cache.storeStock("stale", checkpoint, before);
+    CHECK(cache.findStock("stale") == nullptr);
+    epoch = cache.stockEpoch();
+    cache.storeStock("fresh", checkpoint, epoch);
+    CHECK(cache.findStock("fresh") != nullptr);
+    cache.clear();
+    cache.storeStock("stale", checkpoint, epoch);
+    CHECK(cache.stockCount() == 0);
+}
+
 TEST_CASE("a lathe simulation goes on from the operations that did not change (#198)",
           "[document][simulate][lathe][resume]") {
     using namespace fixtures::shaft;

@@ -20,6 +20,7 @@
 #include <ocam/toolpath/Toolpath.hpp>
 
 #include <condition_variable>
+#include <cstdint>
 #include <list>
 #include <map>
 #include <memory>
@@ -67,11 +68,16 @@ public:
 
     using Checkpoint = std::shared_ptr<const StockCheckpoint>;
     /// The stock checkpoint stored under `key` (a key of everything the stock depends on), or
-    /// nullptr.
+    /// nullptr. A checkpoint found counts as used.
     Checkpoint findStock(const std::string& key) const;
+    /// Counts clear() and forget() calls. Read it before reading the checkpoints and toolpaths
+    /// a stock is worked out from and give it to storeStock.
+    std::uint64_t stockEpoch() const;
     /// Keeps a stock checkpoint; the least recently used go past kStocks. Stocks worked out one
     /// from another share their unchanged tiles, so a run of them costs little more than one.
-    void storeStock(const std::string& key, Checkpoint stock);
+    /// Not kept when the cache was cleared or forgot toolpaths since `epoch` (stockEpoch): the
+    /// stock may come from a toolpath that was dropped to be generated again.
+    void storeStock(const std::string& key, Checkpoint stock, std::uint64_t epoch);
     std::size_t stockCount() const;
 
     /// The entries whose key is the operation's current one (operation -> key), as saved in the
@@ -94,7 +100,9 @@ private:
     std::condition_variable finished_;
     std::map<Uuid, std::vector<Entry>> entries_; ///< Latest first.
     std::set<std::pair<Uuid, std::string>> generating_;
-    std::list<std::pair<std::string, Checkpoint>> stocks_; ///< Most recently used first.
+    /// Most recently used first; findStock moves what it finds to the front.
+    mutable std::list<std::pair<std::string, Checkpoint>> stocks_;
+    std::uint64_t epoch_ = 0; ///< stockEpoch().
 };
 
 } // namespace ocam::document
