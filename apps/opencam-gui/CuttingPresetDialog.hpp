@@ -11,9 +11,10 @@
 #include <ocam/tooling/Tool.hpp>
 
 #include <QDialog>
+#include <optional>
+#include <string>
 
 class QComboBox;
-class QDoubleSpinBox;
 class QFormLayout;
 class QLabel;
 class QLineEdit;
@@ -21,6 +22,8 @@ class QListWidget;
 class QPushButton;
 
 namespace ocam::gui {
+
+class UnitSpinBox;
 
 class CuttingPresetDialog : public QDialog {
     Q_OBJECT
@@ -43,6 +46,11 @@ private:
     void refreshResults(bool all);
     void refreshItem();
     tooling::CuttingPreset* current();
+    /// Lets the fields take the current preset's formulas (issue #191), in the tool's unit.
+    void showFormulas();
+    /// Sets the current preset's formula of field `key` (a tooling::PresetField's), or removes
+    /// it; the presets' values are computed again.
+    void setFormula(const std::string& key, const std::optional<std::string>& formula);
     double lengthFactor() const;
     bool partsOff() const;    ///< The tool takes a part-off, so its presets have an end feed.
     bool leadsPerRev() const; ///< The tool turns with lead moves, set per revolution.
@@ -63,21 +71,21 @@ private:
     QLineEdit* name_ = nullptr;
     QComboBox* material_ = nullptr;
     QComboBox* coolant_ = nullptr;
-    QDoubleSpinBox* surfaceSpeed_ = nullptr;
-    QDoubleSpinBox* spindle_ = nullptr;
-    QDoubleSpinBox* feedPerTooth_ = nullptr;
-    QDoubleSpinBox* feedRate_ = nullptr;
-    QDoubleSpinBox* plungeFeed_ = nullptr;
-    QDoubleSpinBox* rampFeed_ = nullptr;
-    QDoubleSpinBox* leadFeed_ = nullptr;
-    QDoubleSpinBox* pullFeed_ = nullptr; ///< Bar pullers (DL-0091).
-    QDoubleSpinBox* leadFeedPerRev_ = nullptr;
+    UnitSpinBox* surfaceSpeed_ = nullptr;
+    UnitSpinBox* spindle_ = nullptr;
+    UnitSpinBox* feedPerTooth_ = nullptr;
+    UnitSpinBox* feedRate_ = nullptr;
+    UnitSpinBox* plungeFeed_ = nullptr;
+    UnitSpinBox* rampFeed_ = nullptr;
+    UnitSpinBox* leadFeed_ = nullptr;
+    UnitSpinBox* pullFeed_ = nullptr; ///< Bar pullers (DL-0091).
+    UnitSpinBox* leadFeedPerRev_ = nullptr;
     QLabel* leadPerRevShare_ = nullptr;
-    QDoubleSpinBox* partOffEndFeed_ = nullptr;
+    UnitSpinBox* partOffEndFeed_ = nullptr;
     QLabel* partOffShare_ = nullptr;
-    QDoubleSpinBox* rampAngle_ = nullptr;
-    QDoubleSpinBox* axialDepth_ = nullptr;
-    QDoubleSpinBox* radialDepth_ = nullptr;
+    UnitSpinBox* rampAngle_ = nullptr;
+    UnitSpinBox* axialDepth_ = nullptr;
+    UnitSpinBox* radialDepth_ = nullptr;
     QLabel* axialRatio_ = nullptr;
     QLabel* radialRatio_ = nullptr;
     QLabel* plungeShare_ = nullptr;

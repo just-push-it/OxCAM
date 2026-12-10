@@ -1,7 +1,6 @@
 # DL-0120: Formulas in numeric fields
 
-- **Status:** implemented in part (#191: the evaluator, the document's values and the refusal;
-  the fields' editing follows)
+- **Status:** implemented (#191)
 - **Module:** libs/foundation (`Formula`), libs/tooling (preset formulas), libs/document
   (operation formulas)
 - **Patent gate:** low (citation only); arithmetic expression evaluation
@@ -67,6 +66,18 @@ right-associative and tighter than a unary minus), parentheses, unary signs, `mi
 parser into a small tree, written for this: no scripting engine, no `eval`. Every error carries
 its place in the text.
 
+**Editing (the GUI).** The operation editor's numeric fields (the strategy's parameters, the
+speeds and feeds, the step down, the height and limit offsets) and the cutting preset editor's
+take a formula (`UnitSpinBox::enableFormulas`). Unfocused, a field shows its stored value with an
+italic *f* before it, the formula in its tooltip, red with the reason when it cannot be evaluated.
+Focused, it shows the formula to edit. Text that does not read as a value is a formula, set when
+it is entered (Enter, or leaving the field); a number typed replaces the formula, the value shown
+included. Typing `#` lists the variables with their current values, those of the word typed so
+far. Setting one of a value's fields (the spindle speed, say) removes the formulas of the others
+(the cutting speed): one value, one formula. The operation's formulas are edits of the project,
+one undo step each; the preset editor's go into the presets it edits, and their values follow at
+once.
+
 **Rounding.** Half away from zero on the value's own decimal digits (as a field's text shows it:
 2.675, which is 2.67499999… in binary, is 2.67).
 
@@ -88,7 +99,9 @@ preset formulas in millimetre and inch tools, the spindle speed and feed rate fi
 library files. `tests/unit/document/FormulaDocTest.cpp`: a dwell that follows the spindle speed
 (and undo), a typed value replacing a formula, refusals (syntax, unknown field or variable,
 cycles), generation refusing a broken formula by name, inch projects, preset formulas seen by an
-operation, the project file round trip and files without formulas.
+operation, the project file round trip and files without formulas. `oxcam-gui-test
+--check-formula-fields` (`tests/gui/FormulaFieldsCheck.cpp`): focus shows the formula and leaving
+shows the value, a formula typed is set, a number typed replaces it, `#` lists the variables.
 
 ## Known limitations
 
