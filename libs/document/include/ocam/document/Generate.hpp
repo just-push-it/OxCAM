@@ -137,7 +137,8 @@ struct HeightsArea {
         double bottom = 0.0;   ///< As deep as it goes.
         double diameter = 0.0; ///< 0: unknown.
     };
-    /// Hole operations: the holes (bosses for an outside thread mill) they machine.
+    /// Hole operations: the holes (bosses for an outside thread mill) they machine; on a
+    /// lathe's spindle, the one on its axis through the part.
     std::vector<Hole> holes;
 };
 /// The area and holes of `op`; never throws (what cannot be had is left out).

@@ -196,6 +196,10 @@ public:
 protected:
     /// A combo box of the page showing its entry cut short: its tooltip shows the whole entry.
     bool eventFilter(QObject* watched, QEvent* event) override;
+    /// The heights' planes and a chip's highlight show only while the panel does (its dock
+    /// closed, they go; opened again, they come back as its tab and picks have them).
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     /// Chooses a row of the turret table: marks it and says so (turretStationSelected).

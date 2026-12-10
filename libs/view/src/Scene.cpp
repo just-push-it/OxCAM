@@ -602,14 +602,6 @@ void Scene::setHighlightedShapes(const std::vector<MarkedShape>& shapes) {
     showMarks();
 }
 
-std::size_t Scene::highlightedShapesShown() const {
-    std::size_t n = 0;
-    for (const auto& [id, mark] : highlightPrs_) {
-        n += mark.second;
-    }
-    return n;
-}
-
 void Scene::setContourRuns(const std::vector<ContourRunMark>& runs) {
     if (runs == runs_) {
         return;
@@ -1019,10 +1011,12 @@ void Scene::applyModelVisibility() {
     modelsHidden_ = hideModels;
     fixturesHidden_ = hideFixtures;
     stockModelsHidden_ = hideStock;
+    bool shownAgain = false;
     for (auto& [id, shown] : shown_) {
         if (shown.stock ? hideStock : shown.fixture ? hideFixtures : hideModels) {
             context_->Erase(shown.ais, false);
         } else if (!context_->IsDisplayed(shown.ais)) {
+            shownAgain = true;
             if (shown.selectable) {
                 context_->Display(shown.ais, false);
                 activateSelection(shown.ais);
@@ -1031,6 +1025,9 @@ void Scene::applyModelVisibility() {
                 context_->Display(shown.ais, AIS_Shaded, -1, false);
             }
         }
+    }
+    if (shownAgain && !simActive_) {
+        showMarks(); // drawn only on models shown: those back now get theirs
     }
 }
 

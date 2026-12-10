@@ -4231,7 +4231,30 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
         partBox(out.area);
     }
 
-    if (isHoleOperation(op.type) && !op.geometry.empty()) {
+    const bool spindle =
+        isHoleOperation(op.type) && machineFor(project, setup).isLathe() && !liveDrive(op);
+    if (spindle && op.geometry.empty()) {
+        // The spindle drills on its axis (LatheHole): from the part's front to its back, as far
+        // as the drawing goes (generation finds where the hole really starts and ends).
+        const ModelEntry* entry = frame.modelId ? project.findModel(*frame.modelId) : nullptr;
+        const cad::Model* model = entry ? doc.model(entry->id) : nullptr;
+        if (model) {
+            const geom3d::Aabb3 local = model->info().bounds;
+            const Transform3 toFrame = modelToWcs(*entry, frame);
+            double lo = std::numeric_limits<double>::infinity();
+            double hi = -lo;
+            for (int i = 0; i < 8; ++i) {
+                const Vec3 corner((i & 1) ? local.max.x() : local.min.x(),
+                                  (i & 2) ? local.max.y() : local.min.y(),
+                                  (i & 4) ? local.max.z() : local.min.z());
+                const double z = (toFrame * corner).z();
+                lo = std::min(lo, z);
+                hi = std::max(hi, z);
+            }
+            const tooling::Tool* tool = op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
+            out.holes.push_back({Vec2::Zero(), hi, lo, tool ? tool->mill.diameter : 0.0});
+        }
+    } else if (isHoleOperation(op.type) && !op.geometry.empty()) {
         try {
             const bool bosses =
                 op.type == "threadmill" && strategies::threadMillParams(op.parameters).external;

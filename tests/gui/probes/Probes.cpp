@@ -285,11 +285,16 @@ std::size_t OcctViewProbe::markedShapes() const {
 }
 
 std::size_t OcctViewProbe::highlightedShapes() const {
-    return v_.scene_ ? v_.scene_->highlightedShapesShown() : 0;
+    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).highlightedShapes() : 0;
 }
 
 std::vector<view::HeightPlane> OcctViewProbe::heightPlanes() const {
-    return v_.scene_ ? v_.scene_->heightPlanes() : std::vector<view::HeightPlane>{};
+    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).heightPlanes()
+                     : std::vector<view::HeightPlane>{};
+}
+
+std::size_t OcctViewProbe::heightPresentationsDisplayed() const {
+    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).heightPresentationsDisplayed() : 0;
 }
 
 std::size_t OcctViewProbe::contourRuns() const {
@@ -2012,3 +2017,21 @@ QString UnitSpinBoxProbe::selectedText() const {
 }
 
 } // namespace ocam::gui::test
+
+namespace ocam::view::test {
+
+std::size_t SceneProbe::heightPresentationsDisplayed() const {
+    return static_cast<std::size_t>(
+        std::count_if(s_.heightPrs_.begin(), s_.heightPrs_.end(),
+                      [&](const auto& prs) { return s_.context_->IsDisplayed(prs); }));
+}
+
+std::size_t SceneProbe::highlightedShapes() const {
+    std::size_t n = 0;
+    for (const auto& [id, mark] : s_.highlightPrs_) {
+        n += mark.second;
+    }
+    return n;
+}
+
+} // namespace ocam::view::test

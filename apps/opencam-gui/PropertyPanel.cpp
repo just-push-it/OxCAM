@@ -48,6 +48,7 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -60,6 +61,7 @@
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QScrollBar>
+#include <QShowEvent>
 #include <QSpinBox>
 #include <QStandardItemModel>
 #include <QStyleOptionComboBox>
@@ -4995,8 +4997,7 @@ void PropertyPanel::buildHeightChip(QFormLayout* form, const document::Operation
                            : tr("Picked edge is missing: pick it again"));
         name->setStyleSheet(QStringLiteral("color: #c0392b;"));
         name->setToolTip(tr("The model no longer has the face or edge this height was picked "
-                            "on: toolpaths cannot be generated until it is picked again or "
-                            "cleared"));
+                            "on: pick it again, or clear it with ×"));
         name->setCheckable(false); // nothing to show
     }
     auto* clear = new QToolButton;
@@ -5025,7 +5026,19 @@ void PropertyPanel::buildHeightChip(QFormLayout* form, const document::Operation
         setChipHighlight(on ? shown : std::vector<document::ShapeRef>{});
     });
     watch->watch(chip);
-    connect(name, &QToolButton::toggled, this, [this, key, shown](bool on) {
+    connect(name, &QToolButton::toggled, this, [this, name, key, shown](bool on) {
+        if (on) {
+            // One chip highlights at a time: the one pinned before lets go.
+            for (auto* other : widget()->findChildren<QToolButton*>()) {
+                if (other != name && other->isChecked() &&
+                    other->objectName().startsWith(QStringLiteral("heightChipName_"))) {
+                    const QSignalBlocker block(other);
+                    other->setChecked(false);
+                }
+            }
+        } else if (chipPinned_ != key) {
+            return; // let go for another chip
+        }
         chipPinned_ = on && !shown.empty() ? key : QString();
         setChipHighlight(on ? shown : std::vector<document::ShapeRef>{});
     });
@@ -5050,13 +5063,26 @@ void PropertyPanel::setChipHighlight(const std::vector<document::ShapeRef>& shap
         return;
     }
     chipHighlight_ = shapes;
-    emit featureHighlighted(shapes);
+    emit featureHighlighted(isVisible() ? shapes : std::vector<document::ShapeRef>{});
+}
+
+void PropertyPanel::showEvent(QShowEvent* event) {
+    QScrollArea::showEvent(event);
+    showHeightsOverlay();
+    emit featureHighlighted(chipHighlight_);
+}
+
+void PropertyPanel::hideEvent(QHideEvent* event) {
+    QScrollArea::hideEvent(event);
+    showHeightsOverlay();
+    emit featureHighlighted({});
 }
 
 void PropertyPanel::showHeightsOverlay() {
     const QWidget* tab = tabs_ ? tabs_->currentWidget() : nullptr;
-    const bool onHeights =
-        tab && tab->objectName() == QStringLiteral("tab_heights") && !pending_.has_value();
+    const bool onHeights = isVisible() && tab &&
+                           tab->objectName() == QStringLiteral("tab_heights") &&
+                           !pending_.has_value();
     emit limitRingsShown(onHeights ? limitRings_ : std::vector<view::LimitRing>{});
     std::vector<view::HeightPlane> planes;
     if (onHeights) {

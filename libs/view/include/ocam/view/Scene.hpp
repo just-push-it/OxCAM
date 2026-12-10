@@ -181,7 +181,13 @@ occ::handle<V3d_Viewer> makeViewer(const occ::handle<Graphic3d_GraphicDriver>& d
 /// A view's own settings: multisampling and the background gradient in `colors`.
 void styleView(const occ::handle<V3d_View>& view, const Colors& colors);
 
+namespace test {
+class SceneProbe;
+}
+
 class Scene {
+    friend class test::SceneProbe;
+
 public:
     /// The scene's presentations go into a context of `viewer` made here, with the selection and
     /// hover highlight styles.
@@ -211,8 +217,6 @@ public:
     void setLimitRings(const std::vector<LimitRing>& rings);
     /// The heights being edited (#195), or none.
     void setHeightPlanes(const std::vector<HeightPlane>& planes);
-    /// The planes setHeightPlanes was given last.
-    const std::vector<HeightPlane>& heightPlanes() const noexcept { return heightPlanes_; }
     /// Shows exactly these toolpaths (unchanged ones are not re-displayed).
     void setToolpaths(const std::vector<ToolpathView>& paths);
     /// Shows a machine, or none. The machine library's preview uses it alone; the simulation sets
@@ -240,8 +244,6 @@ public:
     /// Draws these faces and edges in the selection colour without selecting them (a height's
     /// picked feature, #195); they take no picks. Hidden while simulating.
     void setHighlightedShapes(const std::vector<MarkedShape>& shapes);
-    /// How many faces and edges setHighlightedShapes draws now.
-    std::size_t highlightedShapesShown() const;
     /// Draws how these contours are cut (each path, the cutter at its start, an arrow the way it
     /// goes); none removes them. Hidden while simulating.
     void setContourRuns(const std::vector<ContourRunMark>& runs);

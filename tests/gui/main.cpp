@@ -4138,7 +4138,9 @@ int heightChipTest(ocam::gui::MainWindow& window, const QString& png) {
     const auto setup = [&]() -> const doc::Setup& {
         return probe.document()->project().setups.front();
     };
-    if (!panel || op().type != "zlevel_rough") {
+    const auto& setups = probe.document()->project().setups;
+    if (!panel || setups.empty() || setups.front().operations.empty() ||
+        op().type != "zlevel_rough") {
         std::fprintf(stderr, "the dome project's first operation is a 3D roughing\n");
         return 2;
     }
@@ -4212,6 +4214,8 @@ int heightChipTest(ocam::gui::MainWindow& window, const QString& png) {
         }
     }
     expect(coloured, "each plane has its own colour");
+    expect(OcctViewProbe(*view).heightPresentationsDisplayed() == 10,
+           "the view displays their outlines and labels");
 
     // An offset changed: its plane follows.
     auto* clearanceOffset =
@@ -4253,10 +4257,26 @@ int heightChipTest(ocam::gui::MainWindow& window, const QString& png) {
     // Another tab: none; back: again.
     showOperationTab(window, QStringLiteral("settings"));
     waitFor(200);
-    expect(planes().empty(), "another tab: no planes");
+    expect(planes().empty() && OcctViewProbe(*view).heightPresentationsDisplayed() == 0,
+           "another tab: no planes");
     showOperationTab(window, QStringLiteral("heights"));
     waitFor(200);
     expect(planes().size() == 5, "the Heights tab again: the planes");
+
+    // The Properties dock closed: none; opened again: back.
+    QDockWidget* dock = nullptr;
+    for (QWidget* w = panel->parentWidget(); w && !dock; w = w->parentWidget()) {
+        dock = qobject_cast<QDockWidget*>(w);
+    }
+    expect(dock != nullptr, "the panel is in a dock");
+    if (dock) {
+        dock->hide();
+        waitFor(200);
+        expect(planes().empty(), "the dock closed: no planes");
+        dock->show();
+        waitFor(200);
+        expect(planes().size() == 5, "the dock opened again: the planes");
+    }
 
     // A pick waits: none. Picked from the top: the chip.
     QComboBox* bottomList = PropertyPanelProbe(*panel).heightFrom(QStringLiteral("bottom"));
@@ -4349,6 +4369,41 @@ int heightChipTest(ocam::gui::MainWindow& window, const QString& png) {
     waitFor(200);
     expect(highlighted() == 0, "clicked again: no highlight");
 
+    // Two chips: one highlights at a time, each click on the other takes it over.
+    probe.modify("Top from the face", [&](doc::Project& p) {
+        auto& o = p.setups.front().operations.front();
+        o.heights = doc::effectiveHeights(o);
+        o.heights.top = {HeightRef::Picked, 0.0, set.shape};
+    });
+    waitFor(500);
+    const auto chipButton = [&](const char* row) {
+        return panel->findChild<QToolButton*>(QStringLiteral("heightChipName_") +
+                                              QString::fromLatin1(row));
+    };
+    const auto clickChip = [&](const char* row) {
+        if (QToolButton* b = chipButton(row)) {
+            b->click();
+        }
+        waitFor(200);
+    };
+    const auto checked = [&](const char* row) {
+        QToolButton* b = chipButton(row);
+        return b && b->isChecked();
+    };
+    expect(chipButton("top") && chipButton("bottom"), "two chips");
+    clickChip("bottom");
+    clickChip("top");
+    expect(checked("top") && !checked("bottom") && highlighted() == 1,
+           "the second chip clicked: it alone highlights");
+    clickChip("bottom");
+    expect(checked("bottom") && !checked("top") && highlighted() == 1,
+           "the first again: it alone highlights");
+    clickChip("bottom");
+    expect(!checked("bottom") && !checked("top") && highlighted() == 0, "clicked again: none");
+    probe.undo(); // the Top as it was
+    waitFor(500);
+    expect(doc::effectiveHeights(op()).top.from != HeightRef::Picked, "the Top as it was");
+
     // ×: back to the default reference, the offset kept, in one undo step.
     const double offsetBefore = 1.25;
     probe.modify("Bottom offset", [&](doc::Project& p) {
@@ -4357,9 +4412,12 @@ int heightChipTest(ocam::gui::MainWindow& window, const QString& png) {
     waitFor(500);
     auto* clear = panel->findChild<QToolButton*>(QStringLiteral("heightChipClear_bottom"));
     expect(clear != nullptr, "the chip has a ×");
+    clickChip("bottom"); // highlighted while it is cleared
+    expect(highlighted() == 1, "highlighted before ×");
     if (clear) {
         clear->click();
     }
+    expect(highlighted() == 0, "×: the highlight goes at once");
     waitFor(500);
     const doc::HeightSetting cleared = doc::effectiveHeights(op()).bottom;
     const doc::HeightSetting def = doc::defaultHeights(op()).bottom;
