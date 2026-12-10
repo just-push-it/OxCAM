@@ -113,6 +113,7 @@
 //   --height-chip-test              with --smoke-test of the dome project: its 3D roughing's
 //                                   heights as planes on the Heights tab, and a picked Bottom's
 //                                   chip: highlight, clear in one undo step, missing (#195)
+//                                   (with --screenshot: the view while it highlights)
 //   --trace-pick-test <x,y,z/...>   with --smoke-test: add a 2D trace, pick its edges at those
 //                                   project points in the top view; fail unless one open chain
 //   --select-adds-test <x,y,z/x,y,z>  with --smoke-test: add a 2D trace, select the edge at the
@@ -4117,8 +4118,9 @@ int heightPickTest(ocam::gui::MainWindow& window) {
 /// tab is shown. A Bottom picked on a face shows a chip naming the face and its Z; hovering the
 /// chip or clicking it highlights the face without selecting it; its × clears the pick in one
 /// undo step, back to the type's default reference with the offset kept; a face no longer in
-/// the model shows the chip as missing. The exit code of the test.
-int heightChipTest(ocam::gui::MainWindow& window) {
+/// the model shows the chip as missing. With `png`, saves the view while the chip highlights
+/// the face, the toolpaths hidden. The exit code of the test.
+int heightChipTest(ocam::gui::MainWindow& window, const QString& png) {
     namespace doc = ocam::document;
     using doc::HeightRef;
     MainWindowProbe probe(window);
@@ -4327,6 +4329,20 @@ int heightChipTest(ocam::gui::MainWindow& window) {
     }
     waitFor(200);
     expect(highlighted() == 1, "clicked: it stays highlighted when the mouse leaves");
+    if (!png.isEmpty()) {
+        // The planes and the face, without the toolpaths over them.
+        const auto trigger = [&](const char* id) {
+            if (const auto* c = window.commands().find(QString::fromLatin1(id))) {
+                c->action->trigger();
+            }
+        };
+        trigger("view.toolpaths.hidden");
+        view->snapView(V3d_XposYnegZpos, false);
+        waitFor(500);
+        expect(OcctViewProbe(*view).dumpImage(png), "the view saved");
+        trigger("view.toolpaths.all");
+        waitFor(200);
+    }
     if (chipName) {
         chipName->click();
     }
@@ -8416,7 +8432,8 @@ int main(int argc, char** argv) {
                     return;
                 }
                 if (parser.isSet(heightChipTestOption)) {
-                    QApplication::exit(heightChipTest(window));
+                    QApplication::exit(heightChipTest(
+                        window, parser.isSet(screenshot) ? parser.value(screenshot) : QString()));
                     return;
                 }
                 if (parser.isSet(pickHidesStockTestOption)) {
