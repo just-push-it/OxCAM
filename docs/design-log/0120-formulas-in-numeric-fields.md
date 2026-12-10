@@ -1,4 +1,4 @@
-# DL-0116: Formulas in numeric fields
+# DL-0120: Formulas in numeric fields
 
 - **Status:** implemented in part (#191: the evaluator, the document's values and the refusal;
   the fields' editing follows)
