@@ -26,10 +26,12 @@
 #include "WorkholdingWizard.hpp"
 
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/view/ToolpathPrs.hpp>
 
 #include <AIS_ManipulatorOwner.hxx>
 #include <AIS_ViewCube.hxx>
 #include <Graphic3d_Camera.hxx>
+#include <NCollection_List.hxx>
 #include <QAbstractButton>
 #include <QCheckBox>
 #include <QComboBox>
@@ -378,6 +380,19 @@ bool OcctViewProbe::drawsModel(const Uuid& id) const {
 
 bool OcctViewProbe::drawsStockOverlay() const {
     return v_.scene_ && v_.scene_->stockOverlayShown();
+}
+
+int OcctViewProbe::toolpathsDrawn() const {
+    if (!v_.context_) {
+        return 0;
+    }
+    NCollection_List<occ::handle<AIS_InteractiveObject>> shown;
+    v_.context_->DisplayedObjects(shown);
+    int count = 0;
+    for (const occ::handle<AIS_InteractiveObject>& object : shown) {
+        count += object->IsKind(STANDARD_TYPE(view::ToolpathPrs)) ? 1 : 0;
+    }
+    return count;
 }
 
 // -- MainWindow -------------------------------------------------------------------------------
