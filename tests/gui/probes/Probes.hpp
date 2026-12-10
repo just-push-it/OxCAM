@@ -39,6 +39,25 @@ class QToolButton;
 class QTreeWidgetItem;
 class QWidget;
 
+namespace ocam::view::test {
+
+/// What the 3D scene draws, for the probes of the views that show one.
+class SceneProbe {
+public:
+    explicit SceneProbe(const Scene& scene) : s_(scene) {}
+    /// The heights it was given to draw (#195), and how many of their presentations (outlines
+    /// and labels) the view displays now.
+    std::vector<HeightPlane> heightPlanes() const { return s_.heightPlanes_; }
+    std::size_t heightPresentationsDisplayed() const;
+    /// How many faces and edges it highlights without selecting them (setHighlightedShapes).
+    std::size_t highlightedShapes() const;
+
+private:
+    const Scene& s_;
+};
+
+} // namespace ocam::view::test
+
 namespace ocam::cad {
 class Model;
 }
@@ -99,6 +118,13 @@ public:
     /// How many faces and edges the view draws as the shown operation's geometry (in their own
     /// colour, apart from the selection).
     std::size_t markedShapes() const;
+    /// How many faces and edges the view highlights without selecting them (a height's picked
+    /// feature, #195).
+    std::size_t highlightedShapes() const;
+    /// The heights the view was given to draw (#195), and how many of their presentations it
+    /// displays now.
+    std::vector<view::HeightPlane> heightPlanes() const;
+    std::size_t heightPresentationsDisplayed() const;
     /// How many contour runs the view draws (the side and direction of each contour, #117).
     std::size_t contourRuns() const;
     /// The runs the view was given to draw.

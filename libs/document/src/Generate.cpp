@@ -4165,6 +4165,115 @@ std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, con
     }
 }
 
+HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation& op) {
+    HeightsArea out;
+    const Setup frame = operationSetup(setup, op);
+    const Project& project = doc.project();
+    // A model's sub-shapes and boxes in the frame, seen along its Z.
+    const auto addShapes = [&](const std::vector<ShapeRef>& refs, geom2d::Aabb2& box) {
+        for (const ShapeRef& ref : refs) {
+            const ModelEntry* entry = project.findModel(ref.modelId);
+            const cad::Model* model = entry ? doc.model(entry->id) : nullptr;
+            if (!model) {
+                continue;
+            }
+            try {
+                const auto index = cad::matchSubShape(*model, ref.type, ref.signature, ref.index);
+                if (!index) {
+                    continue;
+                }
+                const Transform3 toFrame = modelToWcs(*entry, frame);
+                const Mat3 r = toFrame.linear();
+                const auto [x0, x1] =
+                    cad::subShapeExtent(*model, ref.type, *index, r.transpose() * Vec3::UnitX());
+                const auto [y0, y1] =
+                    cad::subShapeExtent(*model, ref.type, *index, r.transpose() * Vec3::UnitY());
+                const Vec2 t = toFrame.translation().head<2>();
+                box.extend(Vec2(x0, y0) + t);
+                box.extend(Vec2(x1, y1) + t);
+            } catch (const Error&) {
+            }
+        }
+    };
+    const auto partBox = [&](geom2d::Aabb2& box) {
+        const ModelEntry* entry = frame.modelId ? project.findModel(*frame.modelId) : nullptr;
+        const cad::Model* model = entry ? doc.model(entry->id) : nullptr;
+        if (!model) {
+            return;
+        }
+        const geom3d::Aabb3 local = model->info().bounds;
+        const Transform3 toFrame = modelToWcs(*entry, frame);
+        for (int i = 0; i < 8; ++i) {
+            const Vec3 corner((i & 1) ? local.max.x() : local.min.x(),
+                              (i & 2) ? local.max.y() : local.min.y(),
+                              (i & 4) ? local.max.z() : local.min.z());
+            box.extend((toFrame * corner).head<2>());
+        }
+    };
+    const auto stockBox = [&](geom2d::Aabb2& box) {
+        try {
+            for (const geom2d::Region& r : stockInWcs(doc, frame).outline) {
+                box.extend(r.bounds());
+            }
+        } catch (const Error&) {
+        }
+    };
+
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    std::string boundary = "none";
+    if (info && info->find(strategies::kBoundaryKey)) {
+        try {
+            boundary =
+                strategies::ParamReader(*info, op.parameters).choice(strategies::kBoundaryKey);
+        } catch (const Error&) {
+        }
+    }
+    if (boundary == "sketch") {
+        try {
+            for (const geom2d::Region& r : sketchBoundary(doc, frame, op, 1e-2)) {
+                out.area.extend(r.bounds());
+            }
+        } catch (const Error&) {
+        }
+    } else if (boundary == "stock_box") {
+        stockBox(out.area);
+    } else if (boundary == "box" || boundary == "silhouette") {
+        partBox(out.area);
+    }
+    if (out.area.isEmpty()) {
+        addShapes(op.geometry, out.area);
+    }
+    if (out.area.isEmpty()) {
+        stockBox(out.area);
+    }
+    if (out.area.isEmpty()) {
+        partBox(out.area);
+    }
+
+    // No machine to find (none chosen, or missing from the library): not a lathe's spindle here;
+    // generation says what is wrong.
+    const machine::Machine* onMachine = findMachineFor(project, setup);
+    const bool spindle =
+        isHoleOperation(op.type) && onMachine && onMachine->isLathe() && !liveDrive(op);
+    if (spindle && op.geometry.empty()) {
+        // The spindle drills on its axis, where generation finds the hole's top and bottom
+        // from the stock its earlier operations leave (LatheHole): too much to work out here.
+        out.spindleAxis = true;
+    } else if (isHoleOperation(op.type) && !op.geometry.empty()) {
+        try {
+            const bool bosses =
+                op.type == "threadmill" && strategies::threadMillParams(op.parameters).external;
+            std::vector<std::string> warnings;
+            for (const strategies::HoleTarget& h :
+                 selectedHoles(doc, frame, op, warnings, bosses)) {
+                out.holes.push_back({h.position, h.topZ, h.topZ - h.depth, h.diameter});
+            }
+        } catch (const Error&) {
+        }
+    }
+    return out;
+}
+
 namespace {
 
 OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const Operation& op) {

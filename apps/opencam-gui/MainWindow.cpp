@@ -475,6 +475,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
                 issues.warnings << QString::fromStdString(w);
             }
             issues.fixtureHits = it->second.path->fixtureHits;
+            issues.path = it->second.path;
         }
         return issues;
     });
@@ -501,6 +502,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     });
     connect(panel_, &PropertyPanel::limitRingsShown, this,
             [this](const std::vector<view::LimitRing>& rings) { view_->setLimitRings(rings); });
+    connect(panel_, &PropertyPanel::heightPlanesShown, view_, &OcctView::setHeightPlanes);
+    connect(panel_, &PropertyPanel::featureHighlighted, this,
+            [this](const std::vector<document::ShapeRef>& shapes) {
+                std::vector<OcctView::PickedShape> shown;
+                for (const auto& s : shapes) {
+                    shown.push_back({s.modelId, s.type, s.index});
+                }
+                view_->highlightShapes(shown);
+            });
     connect(panel_, &PropertyPanel::highlightShapes, this,
             [this](const std::vector<document::ShapeRef>& shapes) {
                 std::vector<OcctView::PickedShape> picked;
@@ -600,6 +610,10 @@ MainWindow::~MainWindow() {
     // QWidget's destructor may still close the window, hiding the simulation dock after this
     // class's members are gone: its handler must not run then.
     disconnect(simDock_, nullptr, this, nullptr);
+    // Likewise the Properties panel: hidden then, it takes its height planes, rings and chip
+    // highlight off the view, which may be gone by then too.
+    disconnect(panel_, nullptr, this, nullptr);
+    disconnect(panel_, nullptr, view_, nullptr);
     if (loadCancel_) {
         loadCancel_->requestCancel();
     }

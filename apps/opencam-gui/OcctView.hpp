@@ -63,6 +63,8 @@ public:
     void setToolAxis(const std::optional<document::Frame>& frame, const QString& label = {});
     /// The limits along the rotary axis being edited (DL-0108), or none.
     void setLimitRings(const std::vector<view::LimitRing>& rings);
+    /// The heights being edited (#195), or none.
+    void setHeightPlanes(const std::vector<view::HeightPlane>& planes);
 
     using ToolpathView = view::ToolpathView;
     /// Shows exactly these toolpaths (unchanged ones are not re-displayed).
@@ -98,6 +100,9 @@ public:
     /// Draws these faces and edges in the geometry colour, apart from the selection: what the
     /// operation shown holds.
     void markShapes(const std::vector<PickedShape>& shapes);
+    /// Draws these faces and edges in the selection colour without selecting them (a height's
+    /// picked feature, #195); none removes them.
+    void highlightShapes(const std::vector<PickedShape>& shapes);
     /// Draws how the contours of the operation shown are cut (#117); none removes them.
     void setContourRuns(const std::vector<view::ContourRunMark>& runs);
     /// The view as it shows now, drawn again offscreen at its size (an AI agent's screenshot).
