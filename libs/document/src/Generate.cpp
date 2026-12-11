@@ -3977,7 +3977,7 @@ namespace {
 /// A stock-dependent operation in a pattern (DL-0121) is generated once, on the stock before
 /// its instance 1: right only while no two instances reach into one another. Refuses, naming
 /// two instances, when their cuts (feed moves, sampled) come within a tool diameter.
-void checkCopiesApart(const Setup& setup, const Operation& op, const toolpath::Toolpath& wcs,
+void checkCopiesApart(const Setup& setup, const toolpath::Toolpath& wcs,
                       const std::vector<MachiningStep>& copies) {
     const double reach = std::max(wcs.toolDiameter, 1e-3);
     std::vector<Vec3> cuts;
@@ -4063,7 +4063,7 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
     const toolpath::Toolpath wcs =
         op.orientation ? toolpath::transformed(inFrame, frame, 1e-3, &toWcs) : inFrame;
     if (dependsOnStockBefore(doc, setup, op)) {
-        checkCopiesApart(setup, op, wcs, copies);
+        checkCopiesApart(setup, wcs, copies);
     }
     // A copy the pattern turns away from the setup's Z is indexed for (a circular pattern about
     // the 4th axis): refused here when the machine cannot reach it.
