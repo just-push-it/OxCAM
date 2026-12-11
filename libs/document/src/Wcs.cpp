@@ -252,13 +252,14 @@ void keepStockAxes(Project& project, const Project* before) {
     }
 }
 
-void keepPlacementsInPlace(const Project& before, Project& next) {
+void keepPlacementsInPlace(const Document& doc, const Project& before, Project& next) {
+    std::vector<std::pair<Setup*, Vec3>> pins;
     for (Setup& s : next.setups) {
         const Setup* was = before.findSetup(s.id);
         if (!was || !s.placement || s.placement != was->placement) {
             continue; // none, new, or placed by this change
         }
-        SetupPlacement& p = *s.placement;
+        const SetupPlacement& p = *s.placement;
         if (p.workPoint ||
             (p.mountPoint != MountPoint::WcsOrigin && p.mountPoint != MountPoint::Picked)) {
             continue; // a point of the work: it does not hang on the WCS
@@ -273,11 +274,32 @@ void keepPlacementsInPlace(const Project& before, Project& next) {
         const bool wcsSet = (axesOf(was->wcs) - axesOf(s.wcs)).norm() > 1e-12 ||
                             was->orientation != s.orientation || was->originFrom != s.originFrom ||
                             (!s.originFrom && (was->wcs.origin - s.wcs.origin).norm() > 1e-12);
-        if (!wcsSet || (was->wcs.origin - s.wcs.origin).norm() <= 1e-9) {
-            continue; // the origin followed the work, or did not move
+        if (!wcsSet) {
+            continue; // an origin that moved followed the work, and carries it
         }
+        // Where the WCS as it was puts the origin on the project as it now is: the point the work
+        // hung on, moved with the part, stock or workholding by the same change.
+        Vec3 hung = was->wcs.origin;
+        if (was->originFrom) {
+            Setup old = s;
+            old.wcs = was->wcs;
+            old.orientation = was->orientation;
+            old.originFrom = was->originFrom;
+            try {
+                hung = *resolveWcsOrigin(doc, old);
+            } catch (const Error&) {
+                continue; // cannot be found: the setup's page says why
+            }
+        }
+        if ((hung - s.wcs.origin).cwiseAbs().maxCoeff() <= 1e-9) {
+            continue; // the origin did not move
+        }
+        pins.emplace_back(&s, hung);
+    }
+    for (auto& [s, point] : pins) {
+        SetupPlacement& p = *s->placement;
         p.mountPoint = MountPoint::Picked;
-        p.workPoint = was->wcs.origin;
+        p.workPoint = point;
         p.workPointOn = "where the WCS origin was";
     }
 }

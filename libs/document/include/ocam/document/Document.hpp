@@ -275,6 +275,9 @@ private:
     void record(const std::string& label, Project before);
     /// Moves the WCS origins kept at a reference (Setup::originFrom) there, in `next`.
     void keepWcsOrigins(Project& next);
+    /// Keeps a setup placed by its WCS origin on the machine through a change of the WCS
+    /// (keepPlacementsInPlace in Wcs.hpp), measured on `next`.
+    void keepPlacementsInPlace(Project& next);
     ModelEntry cacheImported(ImportedModel& imported);
     void notify();
 

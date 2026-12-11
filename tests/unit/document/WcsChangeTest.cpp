@@ -330,6 +330,66 @@ TEST_CASE("the setup page's WCS change, through the commands, keeps the placemen
     checkSame(start, physical(f.doc, f.id));
 }
 
+TEST_CASE("a part moved and the WCS set in one change, through the commands",
+          "[document][wcs][wcs-change][commands]") {
+    // The part box's centre as origin: moving the part moves the origin with it, and the WCS
+    // turned about that point leaves it there. One change of both moves the work only with the
+    // part, as the same edits one after the other do.
+    auto placed = [](Setup& s) {
+        WcsOrigin o;
+        o.from = OriginFrom::PartBox;
+        o.box = {1, 1, 1};
+        s.originFrom = o;
+        SetupPlacement p;
+        p.target = Vec3(100, 50, 0);
+        s.placement = p;
+    };
+    InVise f;     // the change in one go, through the commands
+    InVise apart; // the same edits one after the other
+    f.change("placed", placed);
+    apart.change("placed", placed);
+    auto moved = [](Project& p) {
+        p.models.front().placement.origin += Vec3(10, 0, 0);
+    };
+    const WcsOrientation turned = picked(Vec3::UnitZ(), Vec3::UnitY());
+
+    SECTION("a turn about the origin") {
+        commands::applyChange(f.doc, "Move and turn", [&](Project& p) {
+            moved(p);
+            setOrientation(*p.findSetup(f.id), turned);
+        });
+        ::ocam::test::edit(apart.doc).modify("Move", moved);
+        const Physical partMoved = physical(apart.doc, apart.id);
+        apart.orient(turned);
+        checkSame(partMoved, physical(apart.doc, apart.id));
+        checkSame(partMoved, physical(f.doc, f.id));
+        CHECK(f.setup().placement == apart.setup().placement);
+        CHECK(f.setup().placement->mountPoint == MountPoint::WcsOrigin);
+    }
+    SECTION("a new Origin from") {
+        auto stockBox = [](Setup& s) {
+            WcsOrigin o;
+            o.from = OriginFrom::StockBox;
+            o.box = {0, 0, 2};
+            s.originFrom = o;
+        };
+        commands::applyChange(f.doc, "Move and set the origin", [&](Project& p) {
+            moved(p);
+            stockBox(*p.findSetup(f.id));
+        });
+        ::ocam::test::edit(apart.doc).modify("Move", moved);
+        const Physical partMoved = physical(apart.doc, apart.id);
+        const Vec3 centre = apart.setup().wcs.origin;
+        apart.change("origin", stockBox);
+        checkSame(partMoved, physical(apart.doc, apart.id));
+        checkSame(partMoved, physical(f.doc, f.id));
+        // Placed by the moved part's centre, where the origin was once the part had moved.
+        REQUIRE(f.setup().placement->workPoint);
+        CHECK(near(*f.setup().placement->workPoint, centre));
+        CHECK(f.setup().placement == apart.setup().placement);
+    }
+}
+
 TEST_CASE("a vise kept from the source setup stays where it closed through WCS turns",
           "[document][wcs][wcs-change][keep-workholding]") {
     InVise f;

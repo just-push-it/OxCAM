@@ -73,10 +73,13 @@ without a point, put the WCS origin on the machine, so a new origin would move t
 change sets the WCS (its axes, orientation, Origin from or a typed origin) and the origin moves,
 while the placement and the stock axes stay as they were, `keepPlacementsInPlace` (run by
 `Document::modify` after the origins are kept) places the setup by the point where the origin was
-(`MountPoint::Picked`, "where the WCS origin was"): the work stays on the machine. An origin that
-only follows the stock or the workholding (a resized stock, a moved vise) still carries the work
-with it, as it was placed by it. The setup page's edits go through the commands
-(`commands::applyChange`, ADR-0010), whose expected result keeps the placement the same way.
+(`MountPoint::Picked`, "where the WCS origin was"): the work stays on the machine. That point is
+where the WCS as it was puts the origin on the project as changed, so a part, stock or vise moved
+in the same change still carries the work with it; an origin that only follows them (a resized
+stock, a moved vise) carries it as it was placed by it. The setup page's edits go through the
+commands (`commands::applyChange`, ADR-0010), one after the other (models, then setups); their
+expected result keeps the placement the same way, measured on the project the commands made, so a
+change that moves the part and sets the WCS gives what the two edits one after the other give.
 Lathes are left as they are: their WCS Z is the spindle axis.
 
 **Files of earlier versions.** A setup without `stock_axes` had its stock along its WCS. When a
@@ -135,7 +138,8 @@ second setup keeping the first's vise (DL-0101). A placement by the WCS origin, 
 a picked placement without a point, by a stock box point and by the workholding's mount: through
 every turn, a new Origin from and a typed origin, the work stays on the machine, and a placement
 by the origin is now by the point where it was; a resized stock still carries it. The same turns
-through the commands, as the setup page commits them.
+through the commands, as the setup page commits them, and a part moved in the same change as a
+turn or a new Origin from, through the commands, as the two edits one after the other.
 
 The GUI check `--wcs-turn-test` (`tests/gui`, ctest `gui.wcs_turn_keeps_vise`) places the vise
 project's setup by its WCS origin, chooses the WCS axes "X and Z from picks", picks X on the

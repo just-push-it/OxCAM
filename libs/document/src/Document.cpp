@@ -269,7 +269,7 @@ void Document::modify(const std::string& label, const std::function<void(Project
     keepLinkedWorkholdings(next, &project_);
     keepStockAxes(next, &project_);
     keepWcsOrigins(next);
-    keepPlacementsInPlace(project_, next);
+    keepPlacementsInPlace(next);
     // Each folder's operations follow one another (#194).
     for (Setup& setup : next.setups) {
         if (const Setup* was = project_.findSetup(setup.id)) {
@@ -361,6 +361,18 @@ void Document::keepWcsOrigins(Project& next) {
             kept = origin;
         }
     }
+}
+
+void Document::keepPlacementsInPlace(Project& next) {
+    // Measured on the project being made, as keepWcsOrigins does.
+    std::swap(project_, next);
+    try {
+        ocam::document::keepPlacementsInPlace(*this, next, project_);
+    } catch (...) {
+        std::swap(project_, next);
+        throw;
+    }
+    std::swap(project_, next);
 }
 
 std::string Document::undoLabel() const {
