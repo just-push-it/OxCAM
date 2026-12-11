@@ -1019,10 +1019,81 @@ struct StationBlock {
     bool operator==(const StationBlock&) const = default;
 };
 
+/// Toolpath patterns (#220, DL-0121): a pattern folder machines its operations at every
+/// instance of a linear or circular pattern.
+enum class PatternKind { Linear, Circular };
+std::string_view toString(PatternKind kind) noexcept;
+std::optional<PatternKind> parsePatternKind(std::string_view text) noexcept;
+
+/// What a direction's spacing is: between neighbouring instances, or from the first instance to
+/// the last (CAD patterns' "spacing" and "extent").
+enum class PatternSpacing { Between, Total };
+std::string_view toString(PatternSpacing spacing) noexcept;
+std::optional<PatternSpacing> parsePatternSpacing(std::string_view text) noexcept;
+
+/// The order the instances are machined in: each operation at every instance, then the next
+/// operation (fewer tool changes); or every operation at an instance, then the next instance.
+enum class PatternOrder { ByOperation, ByInstance };
+std::string_view toString(PatternOrder order) noexcept;
+std::optional<PatternOrder> parsePatternOrder(std::string_view text) noexcept;
+
+/// Where a linear pattern's direction comes from: a WCS axis or a picked edge or face.
+enum class PatternAxis { X, Y, Z, Picked };
+std::string_view toString(PatternAxis axis) noexcept;
+std::optional<PatternAxis> parsePatternAxis(std::string_view text) noexcept;
+
+/// The axis a circular pattern turns about: the setup's WCS Z through a centre point, the
+/// rotary axis of a 4th-axis mill (the WCS X axis through the WCS origin), or the axis of a
+/// picked cylindrical face or circular edge.
+enum class CircularAxis { SetupZ, Rotary, Picked };
+std::string_view toString(CircularAxis axis) noexcept;
+std::optional<CircularAxis> parseCircularAxis(std::string_view text) noexcept;
+
+/// One direction of a linear pattern.
+struct PatternDirection {
+    PatternAxis axis = PatternAxis::X;
+    /// With PatternAxis::Picked: a straight edge (its direction) or a planar face (its normal).
+    std::optional<ShapeRef> shape;
+    bool flip = false;     ///< The other way along the axis or the picked edge or face.
+    int count = 2;         ///< Instances along it, the first included (1: none but the first).
+    double spacing = 10.0; ///< [mm] Between neighbours, or first to last (`spacingIs`).
+    PatternSpacing spacingIs = PatternSpacing::Between;
+
+    bool operator==(const PatternDirection&) const = default;
+};
+
+/// A pattern folder's pattern (DL-0121). Instance 1 is the operations as they are and is always
+/// machined; the others are copies of their toolpaths, moved. Linear instances are numbered
+/// along direction 1 first: instance i + j * count1 + 1 is i steps along direction 1 and j along
+/// direction 2 (from 0). Circular instance k + 1 is turned k steps.
+struct OperationPattern {
+    PatternKind kind = PatternKind::Linear;
+    // Linear.
+    PatternDirection first;
+    std::optional<PatternDirection> second; ///< Unset: one direction.
+    // Circular.
+    CircularAxis axis = CircularAxis::SetupZ;
+    Vec3 centre = Vec3::Zero();        ///< SetupZ: the point the axis goes through (WCS) [mm].
+    std::optional<ShapeRef> axisShape; ///< Picked: a cylindrical face or a circular edge.
+    int count = 4;
+    /// [deg] With equalSpacing the total angle (360: all round, count steps of 360 / count;
+    /// less: first to last), else the angle between neighbouring instances.
+    double angle = 360.0;
+    bool equalSpacing = true;
+    /// Seen from the axis's positive end looking back along it (from above for the setup's Z).
+    bool clockwise = false;
+    // Both.
+    std::vector<int> skip; ///< Instances (2, 3, ...) not machined.
+    PatternOrder order = PatternOrder::ByOperation;
+
+    bool operator==(const OperationPattern&) const = default;
+};
+
 /// A folder of a setup's operations in the project tree (#194). Folders only group the setup's
 /// operations: Setup::operations stays the order they are machined, generated, simulated and
 /// posted in, and the operations of a folder (with those of the folders in it) follow one
-/// another there (normalizeFolders, Folders.hpp).
+/// another there (normalizeFolders, Folders.hpp). A pattern folder (#220) machines them at
+/// every instance of its pattern (Patterns.hpp).
 struct OperationFolder {
     Uuid id = Uuid::generate();
     std::string name;
@@ -1031,6 +1102,7 @@ struct OperationFolder {
     /// of; unset (or not there): at the end of its parent. A folder with operations is where
     /// its first operation is.
     std::optional<Uuid> before;
+    std::optional<OperationPattern> pattern; ///< Unset: a plain folder.
 
     bool operator==(const OperationFolder&) const = default;
 };

@@ -20,6 +20,7 @@ ocam_add_test(document
         MachineStepTest.cpp
         MillLinkTest.cpp
         FoldersTest.cpp
+        PatternsTest.cpp
         MoveCopyTest.cpp
         ModelPlacementTest.cpp
         PlacementTest.cpp

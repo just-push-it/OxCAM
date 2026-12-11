@@ -9,6 +9,7 @@
 #include "ocam/document/HoleSelection.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/LatheMachine.hpp"
+#include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Probing.hpp"
 #include "ocam/document/ProjectIo.hpp"
@@ -4600,6 +4601,14 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             subset.machines.push_back(*m);
         }
     }
+    // Folders only group operations in the tree (#219): out of the key. A pattern folder's
+    // pattern is hashed below, for its own operations.
+    for (Setup& s : subset.setups) {
+        s.folders.clear();
+        for (Operation& o : s.operations) {
+            o.folder.reset();
+        }
+    }
     h.update(fmt::format("opencam {} toolpaths r{}|", kVersionString, kToolpathRevision));
     // The machine's rapid rate, for the one clearing that plans its travel with it (DL-0093);
     // no other toolpath depends on it, so no other key changes with it.
@@ -4610,6 +4619,19 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // Fixture hits are kept in mm and said in it when shown, so no other key changes with it.
     if (op.type == "multiaxis_finish" || op.type == "swarf5x") {
         h.update(fmt::format("unit {}|", toString(p.displayUnit)));
+    }
+    // Toolpath patterns (DL-0121): the copies are checked with the toolpath, so the patterns of
+    // the folders it is in are among its inputs; plain folders are not. The stock an operation
+    // works on holds the copies of the operations before it, so their patterns count too.
+    for (const Operation& o : subset.setups.back().operations) {
+        const auto in = std::find_if(setup.operations.begin(), setup.operations.end(),
+                                     [&](const Operation& s) { return s.id == o.id; });
+        if (in == setup.operations.end()) {
+            continue;
+        }
+        if (const std::string key = patternKey(setup, *in); !key.empty()) {
+            h.update(fmt::format("{} {}", o.id.toString(), key));
+        }
     }
     h.update(dumpJson(toJson(subset)));
     return Sha256::toHex(h.finish());

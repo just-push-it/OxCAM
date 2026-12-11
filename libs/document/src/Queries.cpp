@@ -10,6 +10,7 @@
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
+#include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Workholding.hpp"
@@ -188,6 +189,41 @@ Json shapeRefJson(const Document& doc, const ShapeRef& ref) {
     }
     return j;
 }
+
+} // namespace
+
+Json patternJson(const Document& doc, const OperationPattern& pattern) {
+    Json j = patternToJson(pattern);
+    // Picked shapes as ids, the way they are given (operation geometry's form).
+    const auto picked = [&](Json& at, const std::optional<ShapeRef>& shape) {
+        at.erase("shape");
+        if (shape) {
+            const Json ref = shapeRefJson(doc, *shape);
+            at["axis"] = ref.contains("id") ? ref.at("id") : Json("picked");
+            if (ref.value("broken", false)) {
+                at["axis_broken"] = ref.value("reason", "");
+            }
+        }
+    };
+    if (pattern.kind == PatternKind::Linear) {
+        picked(j["direction1"], pattern.first.shape);
+        if (pattern.second) {
+            picked(j["direction2"], pattern.second->shape);
+        }
+    } else {
+        picked(j, pattern.axisShape);
+        j.erase("clockwise");
+        j["direction"] = pattern.clockwise ? "clockwise" : "anticlockwise";
+    }
+    j["instances"] = instanceCount(pattern);
+    j["summary"] = patternSummary(pattern, doc.project().displayUnit);
+    if (const std::string problem = patternProblem(pattern); !problem.empty()) {
+        j["problem"] = problem;
+    }
+    return j;
+}
+
+namespace {
 
 /// The frame sub-shapes are given in: the setup's WCS, or the project frame.
 Transform3 outputFrame(const Document& doc, const ModelEntry& entry, const Json& args,
@@ -914,9 +950,13 @@ Json setupGet(const Document& doc, const Json& args) {
                 for (const SetupItem& item : items) {
                     if (item.isFolder) {
                         const OperationFolder* f = findFolder(s, item.id);
-                        out.push_back(Json{{"folder", f ? f->name : std::string()},
-                                           {"id", item.id.toString()},
-                                           {"items", tree(item.items)}});
+                        Json fj{{"folder", f ? f->name : std::string()},
+                                {"id", item.id.toString()},
+                                {"items", tree(item.items)}};
+                        if (f && f->pattern) {
+                            fj["pattern"] = patternJson(doc, *f->pattern);
+                        }
+                        out.push_back(std::move(fj));
                     } else {
                         for (const Operation& op : s.operations) {
                             if (op.id == item.id) {
