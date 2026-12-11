@@ -2274,10 +2274,15 @@ void MainWindow::postProcess(const Uuid& setupId, const std::vector<Uuid>& only)
                 result->error = QString::fromUtf8(e.what());
             }
         },
-        [this, result, name, progressDialog] {
-            // Closed now, with its timer: deleteLater would wait for the main event loop, and the
-            // timer would show it again during the program dialog's own loop.
-            delete progressDialog;
+        [this, result, name, progressDialog, poll] {
+            // Closed now, its timers stopped, so that nothing shows it again during the program
+            // dialog's own loop. Deleted later, never here: a window-modal progress dialog runs
+            // the event loop inside setValue, so this can run inside its poll's setValue, which
+            // would go on with a deleted dialog.
+            poll->stop();
+            QObject::disconnect(progressDialog, &QProgressDialog::canceled, nullptr, nullptr);
+            progressDialog->cancel(); // hides it and stops its own timer to show itself
+            progressDialog->deleteLater();
             if (result->cancelled) {
                 statusBar()->showMessage(tr("Post processing cancelled"));
                 return;
