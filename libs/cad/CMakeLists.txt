@@ -16,6 +16,7 @@ ocam_add_library(cad
         src/Chain.cpp
         src/Datum.cpp
         src/EdgeFaces.cpp
+        src/EdgePath.cpp
         src/Features.cpp
         src/Model.cpp
         src/Primitives.cpp

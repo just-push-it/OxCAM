@@ -67,6 +67,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- While a pick waits in the view (an operation's geometry, a height, a start point, a setup's WCS
+  or an alignment), no stock covers the part: the stock box and stock models are hidden as well
+  as the in-process stock, where the box used to show in place of the in-process stock. When the
+  pick ends the view shows the stock as before, and View > Show Stock is not changed. A height
+  pick and an alignment keep the stock models, which they may pick on. The new
+  **View > Stock Outline While Picking** (off by default) draws the initial stock's outline, with
+  no fill, while a pick waits (#225)
 - Posting no longer crashes now and then when the post finishes just as its progress dialog
   updates
 - Adding, renaming or nesting a folder, or moving an operation into or out of one without changing
@@ -78,6 +85,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   too), and rest machining's generation. A setup whose WCS origin is kept at a reference no longer
   has every toolpath generated and simulated again on any edit (the origin moved by a rounding
   step each time) (#198)
+- A WCS origin kept at a reference is measured again only when what it is measured from changes:
+  the part, the stock, the workholding, the setup's WCS or Origin from, or an earlier setup.
+  Other edits (operations, tools, names, folders) leave it exactly where it is, without the
+  1e-9 mm tolerance #198 used (#205)
 - A generated dovetail blank whose change gives it other faces (a slot more or fewer, a slot
   opening to the other side) keeps what is picked on the faces, edges and corners that are found
   again; picks on what was cut in two or removed are reported, and so are picks on a face that
@@ -115,6 +126,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Picking an **open contour**, a click on an edge away from its ends adds the edges of the
+  shortest run of the model's edges that joins it to an end, and the edge clicked, in one click
+  (when the contour and the edge are at one height, the shortest run at that height when there is
+  one); hovering an edge shows what a click would add. An open contour never closes: an edge
+  that would close it is refused with a prompt (the Closed mode picks closed contours), where it
+  used to finish it as a closed contour (#212)
 - **Folders in the project tree**: **New Folder** and **Group in Folder** in the context menu,
   rename with F2 or a double-click, collapse and expand. Operations and folders drag in, out
   and between folders and setups; the tree's order is the machining order. A folder's menu

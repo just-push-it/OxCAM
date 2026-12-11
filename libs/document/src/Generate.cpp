@@ -862,6 +862,68 @@ std::optional<ContourChain> contourChain(const Document& doc, const Setup& setup
     return out;
 }
 
+OpenContourJoin joinOpenContour(const Document& doc, const Setup& setup,
+                                const std::vector<ShapeRef>& chain, const ShapeRef& edge,
+                                const std::vector<ShapeRef>& excluded, double tolerance) {
+    OpenContourJoin out;
+    const ModelEntry* entry = doc.project().findModel(edge.modelId);
+    const cad::Model* model = doc.model(edge.modelId);
+    if (!entry || !model || edge.type != cad::SubShapeType::Edge) {
+        return out;
+    }
+    // Every edge looked up at once: the clicked one, the chain's, then the excluded ones of this
+    // model. An edge of the chain on another model, or not found, makes no chain.
+    std::vector<std::pair<cad::ShapeSignature, int>> wanted{{edge.signature, edge.index}};
+    for (const ShapeRef& ref : chain) {
+        if (ref.modelId != edge.modelId || ref.type != cad::SubShapeType::Edge) {
+            return out;
+        }
+        wanted.emplace_back(ref.signature, ref.index);
+    }
+    for (const ShapeRef& ref : excluded) {
+        if (ref.modelId == edge.modelId && ref.type == cad::SubShapeType::Edge) {
+            wanted.emplace_back(ref.signature, ref.index);
+        }
+    }
+    const std::vector<std::optional<int>> found =
+        cad::matchSubShapes(*model, cad::SubShapeType::Edge, wanted);
+    if (!found.front()) {
+        return out;
+    }
+    const int clicked = *found.front();
+    std::vector<int> indices;
+    for (std::size_t k = 1; k <= chain.size(); ++k) {
+        if (!found[k]) {
+            return out;
+        }
+        indices.push_back(*found[k]);
+    }
+    std::vector<int> skipped;
+    for (std::size_t k = chain.size() + 1; k < found.size(); ++k) {
+        if (found[k]) {
+            skipped.push_back(*found[k]);
+        }
+    }
+    // The setup's Z in model coordinates; ends meet as contourChain's edges do.
+    const Vec3 axis = modelToWcs(*entry, setup).linear().transpose() * Vec3::UnitZ();
+    const cad::OpenChainJoin join = cad::openChainJoin(*model, indices, clicked, skipped, axis,
+                                                       cad::chainJoinTolerance(tolerance));
+    out.result = join.result;
+    out.added = join.added;
+    for (const int index : join.chain) {
+        const auto was = std::find(indices.begin(), indices.end(), index);
+        if (was != indices.end()) {
+            out.chain.push_back(chain[static_cast<std::size_t>(was - indices.begin())]);
+        } else if (index == clicked) {
+            out.chain.push_back(edge);
+        } else {
+            out.chain.push_back({edge.modelId, cad::SubShapeType::Edge, index,
+                                 cad::signatureOf(*model, cad::SubShapeType::Edge, index)});
+        }
+    }
+    return out;
+}
+
 GeometrySide automaticContourSide(const Document& doc, const Setup& setup,
                                   const std::vector<ShapeRef>& item) {
     constexpr double tol = 0.01;
