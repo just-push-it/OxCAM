@@ -20,7 +20,6 @@
 #include <map>
 #include <optional>
 #include <queue>
-#include <set>
 #include <utility>
 
 namespace ocam::cad {
@@ -31,26 +30,40 @@ namespace {
 constexpr double kPerEdge = 1e-6;
 
 struct EdgeInfo {
-    int a = -1; ///< The points its ends are at (indices into the points met).
-    int b = -1;
+    std::array<Vec3, 2> end{Vec3::Zero(), Vec3::Zero()}; ///< Its first and last vertex.
     double length = 0.0;
     double low = 0.0; ///< How far it reaches along the axis.
     double high = 0.0;
+    bool valid = false;     ///< Not degenerate, with two vertices.
+    bool closed = false;    ///< Its ends meet: closed on itself (a whole circle).
     bool alongAxis = false; ///< A straight line along the axis.
-    bool walkable = false;  ///< Neither degenerate nor closed on itself.
 };
 
-/// Points that meet: any two within `tolerance` of one another are one point, and so are the
-/// points joined to it that way (each pair measured, the grid only finding the near ones).
-class Points {
+/// The ends of every edge (end k: edge k / 2 + 1, its first end for an even k), to find those
+/// within the tolerance of a point. Each is measured from the point itself: two ends meet only
+/// when they are that near each other, never through a third.
+class Ends {
 public:
-    explicit Points(double tolerance) : tol_(std::max(tolerance, 1e-9)) {}
+    Ends(const std::vector<EdgeInfo>& infos, double tolerance)
+        : infos_(infos), tol_(std::max(tolerance, 1e-9)) {
+        for (std::size_t e = 0; e < infos.size(); ++e) {
+            if (infos[e].valid) {
+                for (std::size_t side = 0; side < 2; ++side) {
+                    grid_[cellOf(infos[e].end[side])].push_back(static_cast<int>(2 * e + side));
+                }
+            }
+        }
+    }
 
-    /// Adds a point; its index.
-    int add(const Vec3& p) {
-        const int k = static_cast<int>(points_.size());
-        points_.push_back(p);
-        parent_.push_back(k);
+    const Vec3& at(int k) const {
+        return infos_[static_cast<std::size_t>(k / 2)].end[static_cast<std::size_t>(k % 2)];
+    }
+
+    bool meet(const Vec3& p, const Vec3& q) const { return (p - q).norm() <= tol_; }
+
+    /// The ends within the tolerance of `p`.
+    std::vector<int> around(const Vec3& p) const {
+        std::vector<int> out;
         const std::array<long long, 3> cell = cellOf(p);
         for (long long dx = -1; dx <= 1; ++dx) {
             for (long long dy = -1; dy <= 1; ++dy) {
@@ -59,52 +72,26 @@ public:
                     if (it == grid_.end()) {
                         continue;
                     }
-                    for (const int j : it->second) {
-                        if ((points_[static_cast<std::size_t>(j)] - p).norm() <= tol_) {
-                            parent_[static_cast<std::size_t>(root(j))] = root(k);
+                    for (const int k : it->second) {
+                        if (meet(at(k), p)) {
+                            out.push_back(k);
                         }
                     }
                 }
             }
         }
-        grid_[cell].push_back(k);
-        return k;
-    }
-
-    /// The meeting points, numbered 0, 1, ...: `place` of each point added, and how many there are.
-    std::size_t places(std::vector<int>& place) {
-        place.assign(points_.size(), -1);
-        std::vector<int> number(points_.size(), -1);
-        int count = 0;
-        for (std::size_t k = 0; k < points_.size(); ++k) {
-            const auto r = static_cast<std::size_t>(root(static_cast<int>(k)));
-            if (number[r] < 0) {
-                number[r] = count++;
-            }
-            place[k] = number[r];
-        }
-        return static_cast<std::size_t>(count);
+        return out;
     }
 
 private:
-    int root(int k) {
-        while (parent_[static_cast<std::size_t>(k)] != k) {
-            auto& up = parent_[static_cast<std::size_t>(k)];
-            up = parent_[static_cast<std::size_t>(up)];
-            k = up;
-        }
-        return k;
-    }
-
     std::array<long long, 3> cellOf(const Vec3& p) const {
         return {static_cast<long long>(std::floor(p.x() / tol_)),
                 static_cast<long long>(std::floor(p.y() / tol_)),
                 static_cast<long long>(std::floor(p.z() / tol_))};
     }
 
+    const std::vector<EdgeInfo>& infos_;
     double tol_;
-    std::vector<Vec3> points_;
-    std::vector<int> parent_;
     std::map<std::array<long long, 3>, std::vector<int>> grid_;
 };
 
@@ -112,12 +99,10 @@ Vec3 vec(const gp_Pnt& p) {
     return {p.X(), p.Y(), p.Z()};
 }
 
-/// Every edge of the model (index 0 for edge 1), its ends joined where they meet.
-std::vector<EdgeInfo> edgeInfos(const Model& model, const Vec3& axis, double tolerance,
-                                std::size_t& pointCount) {
+/// Every edge of the model (index 0 for edge 1).
+std::vector<EdgeInfo> edgeInfos(const Model& model, const Vec3& axis, double tolerance) {
     ShapeIndexMap edges;
     TopExp::MapShapes(model.impl().shape, TopAbs_EDGE, edges);
-    Points points(tolerance);
     std::vector<EdgeInfo> out(static_cast<std::size_t>(edges.Extent()));
     for (int i = 1; i <= edges.Extent(); ++i) {
         EdgeInfo& info = out[static_cast<std::size_t>(i - 1)];
@@ -128,14 +113,13 @@ std::vector<EdgeInfo> edgeInfos(const Model& model, const Vec3& axis, double tol
         if (BRep_Tool::Degenerated(edge) || first.IsNull() || last.IsNull()) {
             continue;
         }
-        const Vec3 p0 = vec(BRep_Tool::Pnt(first));
-        const Vec3 p1 = vec(BRep_Tool::Pnt(last));
-        info.a = points.add(p0); // the points added for now; their meeting points below
-        info.b = points.add(p1);
+        info.valid = true;
+        info.end = {vec(BRep_Tool::Pnt(first)), vec(BRep_Tool::Pnt(last))};
+        info.closed = (info.end[0] - info.end[1]).norm() <= tolerance;
         const BRepAdaptor_Curve curve(edge);
         info.length = GCPnts_AbscissaPoint::Length(curve);
-        info.low = std::min(axis.dot(p0), axis.dot(p1));
-        info.high = std::max(axis.dot(p0), axis.dot(p1));
+        info.low = std::min(axis.dot(info.end[0]), axis.dot(info.end[1]));
+        info.high = std::max(axis.dot(info.end[0]), axis.dot(info.end[1]));
         if (curve.GetType() == GeomAbs_Line) {
             const gp_Dir d = curve.Line().Direction();
             info.alongAxis = std::abs(axis.dot(Vec3(d.X(), d.Y(), d.Z()))) > 1.0 - 1e-9;
@@ -150,21 +134,12 @@ std::vector<EdgeInfo> edgeInfos(const Model& model, const Vec3& axis, double tol
             }
         }
     }
-    std::vector<int> place;
-    pointCount = points.places(place);
-    for (EdgeInfo& info : out) {
-        if (info.a >= 0) {
-            info.a = place[static_cast<std::size_t>(info.a)];
-            info.b = place[static_cast<std::size_t>(info.b)];
-            info.walkable = info.a != info.b;
-        }
-    }
     return out;
 }
 
 struct Run {
-    int start = -1;         ///< The chain's end it starts from.
-    std::vector<int> edges; ///< 1-based, from `start` on.
+    bool fromBack = true;   ///< Starts from the chain's last end (else its first).
+    std::vector<int> edges; ///< 1-based, from that end on.
     double cost = std::numeric_limits<double>::infinity();
 };
 
@@ -178,8 +153,7 @@ OpenChainJoin openChainJoin(const Model& model, const std::vector<int>& chain, i
         return out;
     }
     const Vec3 axis = axisIn.normalized();
-    std::size_t pointCount = 0;
-    const std::vector<EdgeInfo> infos = edgeInfos(model, axis, tolerance, pointCount);
+    const std::vector<EdgeInfo> infos = edgeInfos(model, axis, tolerance);
     const int count = static_cast<int>(infos.size());
     const auto info = [&](int e) -> const EdgeInfo& {
         return infos[static_cast<std::size_t>(e - 1)];
@@ -187,13 +161,12 @@ OpenChainJoin openChainJoin(const Model& model, const std::vector<int>& chain, i
     const auto inRange = [&](int e) {
         return e >= 1 && e <= count;
     };
-    if (!inRange(edge) || std::find(chain.begin(), chain.end(), edge) != chain.end()) {
+    if (!inRange(edge) || std::find(chain.begin(), chain.end(), edge) != chain.end() ||
+        !info(edge).valid) {
         return out;
     }
-    if (!info(edge).walkable) {
-        if (info(edge).a >= 0 && info(edge).a == info(edge).b) {
-            out.result = OpenChainJoin::Result::Closes; // a whole circle: closed by itself
-        }
+    if (info(edge).closed) {
+        out.result = OpenChainJoin::Result::Closes; // a whole circle: closed by itself
         return out;
     }
     if (chain.empty()) {
@@ -202,62 +175,79 @@ OpenChainJoin openChainJoin(const Model& model, const std::vector<int>& chain, i
         out.added = 1;
         return out;
     }
+    const Ends ends(infos, tolerance);
 
-    // The chain end to end: each point it passes through once, two ends.
-    std::map<int, std::vector<int>> around; // point -> the chain's edges there
+    // The chain end to end. Each end of its edges meets the end of at most one other of them;
+    // two ends meet none: the chain's ends.
+    const std::size_t n = chain.size();
     for (const int e : chain) {
-        if (!inRange(e) || !info(e).walkable) {
+        if (!inRange(e) || !info(e).valid || info(e).closed) {
             return out;
         }
-        around[info(e).a].push_back(e);
-        around[info(e).b].push_back(e);
     }
-    std::vector<int> ends;
-    for (const auto& [point, at] : around) {
-        if (at.size() > 2) {
-            return out; // branched
-        }
-        if (at.size() == 1) {
-            ends.push_back(point);
+    const auto chainEnd = [&](std::size_t i, std::size_t side) -> const Vec3& {
+        return info(chain[i]).end[side];
+    };
+    // For end (i, side): the (edge, side) of the chain it meets, or none.
+    std::vector<std::array<std::optional<std::pair<std::size_t, std::size_t>>, 2>> next(n);
+    std::vector<std::pair<std::size_t, std::size_t>> loose;
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t side = 0; side < 2; ++side) {
+            for (std::size_t j = 0; j < n; ++j) {
+                for (std::size_t other = 0; other < 2 && j != i; ++other) {
+                    if (ends.meet(chainEnd(i, side), chainEnd(j, other))) {
+                        if (next[i][side]) {
+                            return out; // branched
+                        }
+                        next[i][side] = std::pair{j, other};
+                    }
+                }
+            }
+            if (!next[i][side]) {
+                loose.emplace_back(i, side);
+            }
         }
     }
-    if (ends.size() != 2) {
+    if (loose.size() != 2) {
         return out; // closed, or more than one run
     }
     // Walked from an end of its first edge, so a chain already in order keeps its order.
-    int at = ends.front();
-    for (const int p : {info(chain.front()).a, info(chain.front()).b}) {
-        if (std::find(ends.begin(), ends.end(), p) != ends.end()) {
-            at = p;
+    std::pair<std::size_t, std::size_t> at =
+        loose.front().first == 0 ? loose.front() : loose.back();
+    std::vector<int> ordered;
+    std::vector<bool> taken(n, false);
+    const Vec3 front = chainEnd(at.first, at.second);
+    Vec3 back = front;
+    while (true) {
+        const auto [i, side] = at;
+        if (taken[i]) {
+            return out;
+        }
+        taken[i] = true;
+        ordered.push_back(chain[i]);
+        back = chainEnd(i, 1 - side);
+        if (!next[i][1 - side]) {
             break;
         }
+        at = *next[i][1 - side];
     }
-    std::vector<int> ordered;
-    std::vector<int> through{at};
-    std::set<int> taken;
-    while (ordered.size() < chain.size()) {
-        int next = 0;
-        for (const int e : around[at]) {
-            if (!taken.contains(e)) {
-                next = e;
-                break;
+    if (ordered.size() != n) {
+        return out; // more than one run
+    }
+    // A point of the chain: an end of one of its edges.
+    const auto onChain = [&](const Vec3& p) {
+        for (std::size_t i = 0; i < n; ++i) {
+            if (ends.meet(p, chainEnd(i, 0)) || ends.meet(p, chainEnd(i, 1))) {
+                return true;
             }
         }
-        if (next == 0) {
-            return out; // more than one run
-        }
-        taken.insert(next);
-        ordered.push_back(next);
-        at = info(next).a == at ? info(next).b : info(next).a;
-        through.push_back(at);
-    }
-    const int front = through.front();
-    const int back = through.back();
-    const std::set<int> chainPoints(through.begin(), through.end());
+        return false;
+    };
 
     std::vector<bool> walkable(infos.size(), false);
     for (int e = 1; e <= count; ++e) {
-        walkable[static_cast<std::size_t>(e - 1)] = info(e).walkable && !info(e).alongAxis;
+        walkable[static_cast<std::size_t>(e - 1)] =
+            info(e).valid && !info(e).closed && !info(e).alongAxis;
     }
     for (const int e : chain) {
         walkable[static_cast<std::size_t>(e - 1)] = false;
@@ -268,92 +258,108 @@ OpenChainJoin openChainJoin(const Model& model, const std::vector<int>& chain, i
         }
     }
     walkable[static_cast<std::size_t>(edge - 1)] = false;
-    std::vector<std::vector<int>> graph(pointCount); // point -> edges walkable from it
-    for (int e = 1; e <= count; ++e) {
-        if (walkable[static_cast<std::size_t>(e - 1)]) {
-            graph[static_cast<std::size_t>(info(e).a)].push_back(e);
-            graph[static_cast<std::size_t>(info(e).b)].push_back(e);
-        }
-    }
 
-    // The shortest run from `from` to `to` on edges `allowed` takes, through no point of
-    // `blocked`; nullopt when there is none.
-    const auto shortest = [&](int from, int to, const std::set<int>& blocked,
-                              const std::function<bool(int)>& allowed) -> std::optional<Run> {
-        Run run;
-        run.start = from;
-        if (from == to) {
-            run.cost = 0.0;
-            return run;
+    // The shortest run from `from` to `to` on the edges `allowed` takes: each edge starts at an
+    // end that meets where the last one ended (the first at `from`), and none ends where
+    // `blocked` says, until one ends at `to`. nullopt when there is none.
+    const auto shortest =
+        [&](const Vec3& from, const Vec3& to, const std::function<bool(const Vec3&)>& blocked,
+            const std::function<bool(int)>& allowed) -> std::optional<std::vector<int>> {
+        if (ends.meet(from, to)) {
+            return std::vector<int>{};
         }
-        std::vector<double> dist(pointCount, std::numeric_limits<double>::infinity());
-        std::vector<int> via(pointCount, 0); // the edge each point was reached by
-        using Item = std::pair<double, int>;
+        const std::size_t size = 2 * infos.size();
+        std::vector<double> dist(size, std::numeric_limits<double>::infinity());
+        std::vector<int> prev(size, -1); // the end the edge into each end started from; -1: `from`
+        using Item = std::pair<double, int>; // (cost, the end reached)
         std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
-        dist[static_cast<std::size_t>(from)] = 0.0;
-        queue.emplace(0.0, from);
+        std::optional<int> reached;
+        double best = std::numeric_limits<double>::infinity();
+        // From the point `p` (reached at cost `d` by end `via`, -1 at the start): every edge
+        // with an end there, to its other end.
+        const auto step = [&](const Vec3& p, double d, int via) {
+            for (const int k : ends.around(p)) {
+                const int e = k / 2 + 1;
+                if (!walkable[static_cast<std::size_t>(e - 1)] || !allowed(e)) {
+                    continue;
+                }
+                const int arrive = k ^ 1;
+                const double nd = d + info(e).length + kPerEdge;
+                if (nd >= dist[static_cast<std::size_t>(arrive)]) {
+                    continue;
+                }
+                const Vec3& q = ends.at(arrive);
+                if (ends.meet(q, to)) {
+                    dist[static_cast<std::size_t>(arrive)] = nd;
+                    prev[static_cast<std::size_t>(arrive)] = via;
+                    if (nd < best) {
+                        best = nd;
+                        reached = arrive;
+                    }
+                    continue;
+                }
+                if (blocked(q)) {
+                    continue;
+                }
+                dist[static_cast<std::size_t>(arrive)] = nd;
+                prev[static_cast<std::size_t>(arrive)] = via;
+                queue.emplace(nd, arrive);
+            }
+        };
+        step(from, 0.0, -1);
         while (!queue.empty()) {
-            const auto [d, p] = queue.top();
+            const auto [d, k] = queue.top();
             queue.pop();
-            if (d > dist[static_cast<std::size_t>(p)]) {
+            if (d > dist[static_cast<std::size_t>(k)] || d >= best) {
                 continue;
             }
-            if (p == to) {
-                break;
-            }
-            for (const int e : graph[static_cast<std::size_t>(p)]) {
-                if (!allowed(e)) {
-                    continue;
-                }
-                const int q = info(e).a == p ? info(e).b : info(e).a;
-                if (q != to && blocked.contains(q)) {
-                    continue;
-                }
-                const double nd = d + info(e).length + kPerEdge;
-                if (nd < dist[static_cast<std::size_t>(q)]) {
-                    dist[static_cast<std::size_t>(q)] = nd;
-                    via[static_cast<std::size_t>(q)] = e;
-                    queue.emplace(nd, q);
-                }
-            }
+            step(ends.at(k), d, k);
         }
-        if (!std::isfinite(dist[static_cast<std::size_t>(to)])) {
+        if (!reached) {
             return std::nullopt;
         }
-        run.cost = dist[static_cast<std::size_t>(to)];
-        for (int p = to; p != from;) {
-            const int e = via[static_cast<std::size_t>(p)];
-            run.edges.push_back(e);
-            p = info(e).a == p ? info(e).b : info(e).a;
+        std::vector<int> run;
+        for (int k = *reached; k >= 0; k = prev[static_cast<std::size_t>(k)]) {
+            run.push_back(k / 2 + 1);
         }
-        std::reverse(run.edges.begin(), run.edges.end());
+        std::reverse(run.begin(), run.end());
         return run;
     };
 
-    // From either end of the chain to either end of the edge, its far end and every point of
-    // the chain but the end left out: the shortest.
+    // From either end of the chain to either end of the edge, never ending an edge on the chain
+    // or (`mayClose` false) at the edge's far end, whose far end is no point of the chain: the
+    // shortest.
     const auto best = [&](const std::function<bool(int)>& allowed, bool mayClose) {
         std::optional<Run> found;
-        for (const int start : {back, front}) {
-            const int other = start == back ? front : back;
-            for (const auto& [near, far] :
-                 {std::pair{info(edge).a, info(edge).b}, std::pair{info(edge).b, info(edge).a}}) {
-                if (!mayClose && chainPoints.contains(far)) {
+        for (const bool fromBack : {true, false}) {
+            const Vec3& start = fromBack ? back : front;
+            const Vec3& other = fromBack ? front : back;
+            for (const std::size_t nearSide : {std::size_t{0}, std::size_t{1}}) {
+                const Vec3& nearEnd = info(edge).end[nearSide];
+                const Vec3& farEnd = info(edge).end[1 - nearSide];
+                if (!mayClose && onChain(farEnd)) {
                     continue;
                 }
-                if (near != start && chainPoints.contains(near)) {
+                if (!ends.meet(nearEnd, start) && onChain(nearEnd)) {
                     continue;
                 }
-                std::set<int> blocked = chainPoints;
-                blocked.erase(start);
-                if (mayClose) {
-                    blocked.erase(other);
-                } else {
-                    blocked.insert(far);
+                const auto blocked = [&](const Vec3& p) {
+                    if (mayClose) {
+                        return onChain(p) && !ends.meet(p, other);
+                    }
+                    return onChain(p) || ends.meet(p, farEnd);
+                };
+                const std::optional<std::vector<int>> run =
+                    shortest(start, nearEnd, blocked, allowed);
+                if (!run) {
+                    continue;
                 }
-                const std::optional<Run> run = shortest(start, near, blocked, allowed);
-                if (run && (!found || run->cost < found->cost)) {
-                    found = run;
+                double cost = 0.0;
+                for (const int e : *run) {
+                    cost += info(e).length + kPerEdge;
+                }
+                if (!found || cost < found->cost) {
+                    found = Run{fromBack, *run, cost};
                 }
             }
         }
@@ -381,7 +387,7 @@ OpenChainJoin openChainJoin(const Model& model, const std::vector<int>& chain, i
     }
     std::vector<int> joined = run->edges;
     joined.push_back(edge);
-    if (run->start == back) {
+    if (run->fromBack) {
         out.chain = ordered;
         out.chain.insert(out.chain.end(), joined.begin(), joined.end());
     } else {

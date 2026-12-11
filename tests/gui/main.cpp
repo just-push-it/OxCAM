@@ -1069,10 +1069,57 @@ QStringList openContourPathCheck(ocam::gui::MainWindow& window, const ocam::Vec3
                                    "the first and the one between)")
                         .arg(marked);
     }
+    // The edge of the part at a project point, for the hover.
+    const auto edgeAt = [&](const ocam::Vec3& p) {
+        const auto& project = probe.document()->project();
+        const ocam::Uuid modelId = project.setups.front().modelId.value_or(ocam::Uuid());
+        const ocam::document::ModelEntry* entry = project.findModel(modelId);
+        const ocam::cad::Model* model = probe.document()->model(modelId);
+        int found = 0;
+        double nearest = 1e-3;
+        for (int i = 1;
+             entry && model && i <= ocam::cad::subShapeCount(*model, ocam::cad::SubShapeType::Edge);
+             ++i) {
+            const ocam::Vec3 c =
+                entry->placement.toParent() *
+                ocam::cad::signatureOf(*model, ocam::cad::SubShapeType::Edge, i).centroid;
+            if ((c - p).norm() < nearest) {
+                nearest = (c - p).norm();
+                found = i;
+            }
+        }
+        return std::pair{modelId, found};
+    };
+    ocam::gui::PropertyPanel* panel = probe.propertyPanel();
     bool refusedClosing = false;
     for (const ocam::Vec3& side : {sideA, sideB}) {
+        // Hovered (the refusal shows for the edge that would close), clicked, then left for
+        // empty space: what the click said stays (#212).
+        const auto [modelId, index] = edgeAt(side);
+        if (index == 0) {
+            problems << QStringLiteral("no edge of the part at (%1, %2, %3)")
+                            .arg(side.x())
+                            .arg(side.y())
+                            .arg(side.z());
+            continue;
+        }
+        panel->hoverOutline(modelId, index);
+        const QString hovered = window.statusBar()->currentMessage();
         const QString said = click(side);
+        panel->hoverOutline(ocam::Uuid(), 0);
+        const QString left = window.statusBar()->currentMessage();
+        std::printf("hovered: \"%s\"; left: \"%s\"\n", qPrintable(hovered), qPrintable(left));
+        if (left != said) {
+            problems << QStringLiteral("leaving the edge replaced what the click said (\"%1\") "
+                                       "with \"%2\"")
+                            .arg(said, left);
+        }
         refusedClosing = refusedClosing || said.contains(QStringLiteral("would close"));
+        if (said.contains(QStringLiteral("would close")) &&
+            !hovered.contains(QStringLiteral("would close"))) {
+            problems << QStringLiteral("hovering the edge that would close the contour did not "
+                                       "say so");
+        }
         if (const std::size_t marked = OcctViewProbe(*view).markedShapes(); marked != 3) {
             problems << QStringLiteral("a click on a side changed the open contour to %1 edges")
                             .arg(marked);

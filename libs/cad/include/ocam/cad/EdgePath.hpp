@@ -34,8 +34,9 @@ struct OpenChainJoin {
 /// order; empty to start one) with edge `edge` joined to one of its ends, by the edges of the
 /// shortest run of the model's edges from that end to `edge` when it does not touch it.
 ///
-/// The edges walked meet where their ends are within `tolerance` of one another (or of ends that
-/// meet them): edgeChains' rule, chainJoinTolerance of its curve tolerance. They are none of
+/// One edge goes on from another where their ends are within `tolerance` of each other, measured
+/// between those two ends (never through a third end near both): edgeChains' rule,
+/// chainJoinTolerance of its curve tolerance. The edges walked are none of
 /// `chain` or `excluded`, and none that runs straight along `axis` (model coordinates), closes on
 /// itself or is degenerate. The run never passes through a point of the chain other than the end it
 /// starts from, nor through the far end of `edge`; and `edge`'s far end is no point of the chain:

@@ -25,6 +25,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 class QDialog;
@@ -428,6 +429,9 @@ private:
     static std::vector<PickMode> pickModes(const document::Operation& op);
     /// The status bar shows why the edge hovered cannot join the open contour (hoverOutline).
     bool hoverRefused_ = false;
+    /// The edge (model, index) the status bar speaks of, from a click on it or a hover's
+    /// refusal: hovering it again leaves the status bar as it is.
+    std::optional<std::pair<Uuid, int>> promptEdge_;
     /// The open contour being picked: edges that join end to end, in order from one end.
     std::vector<document::ShapeRef> openChain_;
     /// The status bar's prompt while picking in `mode`.

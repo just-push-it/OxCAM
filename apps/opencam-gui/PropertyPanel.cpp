@@ -4733,11 +4733,21 @@ std::vector<int> PropertyPanel::hoverOutline(const Uuid& model, int edgeIndex) {
     }
     // Open contour: what a click would add (#212). A refusal shown for the edge hovered goes when
     // the hover leaves it; other prompts (a click's) stay.
+    // The edge the status bar speaks of hovered again (the view hovers it anew after a click):
+    // what it says stays.
+    const bool spokenOf = edgeIndex > 0 && promptEdge_ == std::pair{model, edgeIndex};
     const auto refuse = [&](const QString& why) {
-        hoverRefused_ = true;
-        emit pickPrompt(why);
+        if (!spokenOf) {
+            hoverRefused_ = true;
+            promptEdge_ = std::pair{model, edgeIndex};
+            emit pickPrompt(why);
+        }
     };
     const auto accept = [&] {
+        if (spokenOf) {
+            return;
+        }
+        promptEdge_.reset();
         if (hoverRefused_) {
             hoverRefused_ = false;
             emit pickPrompt(pickPromptFor(PickMode::OpenContour));
@@ -4883,6 +4893,8 @@ void PropertyPanel::setOpenChain(std::vector<document::ShapeRef> chain) {
 
 void PropertyPanel::openContourClick(const document::Operation& op, const Setup& setup,
                                      const document::ShapeRef& ref) {
+    hoverRefused_ = false; // what the click says replaces what the hover said, and stays
+    promptEdge_ = std::pair{ref.modelId, ref.index};
     if (ref.type != cad::SubShapeType::Edge) {
         emit pickPrompt(tr("An open contour is made of edges: click an edge"));
         return;

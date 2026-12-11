@@ -209,3 +209,31 @@ TEST_CASE("edge ends meet as contour chains' do (#212)", "[cad][edgepath]") {
     CHECK(join.added == 1);
     CHECK(open(model, join.chain));
 }
+
+TEST_CASE("an end near two others joins neither to the other (#212)", "[cad][edgepath]") {
+    // The chain's tip at x = 0, an end of an excluded block at x = 0.0075 and the clicked edge's
+    // near end at x = 0.015, at a tolerance of 0.01 mm: the tip and the clicked end are 0.015 mm
+    // apart and do not meet, whatever is between them (edgeChains would not chain them).
+    const cad::Model model = cad::compound({cad::boxSolid(Vec3(-10, 0, 0), Vec3(10, 10, 10)),
+                                            cad::boxSolid(Vec3(0.0075, -10, 10), Vec3(5, 10, 5)),
+                                            cad::boxSolid(Vec3(0.015, 0, 0), Vec3(10, 10, 10))});
+    int chainEdge = 0;
+    int clicked = 0;
+    std::vector<int> between; // every edge of the middle block
+    for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Edge); ++i) {
+        const Vec3 c = cad::signatureOf(model, cad::SubShapeType::Edge, i).centroid;
+        if ((c - Vec3(-5, 0, 10)).norm() < 1e-6) {
+            chainEdge = i;
+        } else if ((c - Vec3(5.015, 0, 10)).norm() < 1e-6) {
+            clicked = i;
+        } else if (c.y() < -1e-9 || c.z() > 10 + 1e-9 || (c - Vec3(2.5075, 0, 10)).norm() < 1e-6) {
+            between.push_back(i);
+        }
+    }
+    REQUIRE(chainEdge > 0);
+    REQUIRE(clicked > 0);
+    REQUIRE(between.size() == 12);
+    const auto join = cad::openChainJoin(model, {chainEdge}, clicked, between, Vec3::UnitZ(), 0.01);
+    CHECK(join.result == Result::NoPath);
+    CHECK(join.chain.empty());
+}
