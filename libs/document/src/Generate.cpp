@@ -4600,6 +4600,15 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             subset.machines.push_back(*m);
         }
     }
+    // Folders only group operations in the project tree (#194): nothing generated depends on
+    // them, so adding, renaming or nesting one, or moving an operation into one, keeps the keys
+    // (#219). The order of Setup::operations, which rest machining and the stock follow, stays.
+    for (Setup& s : subset.setups) {
+        s.folders.clear();
+        for (Operation& o : s.operations) {
+            o.folder.reset();
+        }
+    }
     h.update(fmt::format("opencam {} toolpaths r{}|", kVersionString, kToolpathRevision));
     // The machine's rapid rate, for the one clearing that plans its travel with it (DL-0093);
     // no other toolpath depends on it, so no other key changes with it.
