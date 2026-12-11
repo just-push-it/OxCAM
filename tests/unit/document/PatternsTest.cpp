@@ -7,18 +7,27 @@
 
 #include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
+#include "TestProject.hpp"
 
+#include <ocam/cad/Features.hpp>
 #include <ocam/document/Commands.hpp>
+#include <ocam/document/FixtureHits.hpp>
 #include <ocam/document/Folders.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/Patterns.hpp>
+#include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectIo.hpp>
+#include <ocam/document/Simulate.hpp>
+#include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Progress.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <numbers>
@@ -28,6 +37,7 @@
 using namespace ocam;
 using namespace ocam::document;
 namespace cmd = ocam::document::commands;
+using Names = std::vector<std::string>;
 using Catch::Matchers::ContainsSubstring;
 
 namespace {
@@ -352,4 +362,245 @@ TEST_CASE("plain folders stay out of toolpath keys; patterns only of their opera
     CHECK(f.key("B") != b2);
     CHECK(f.key("A") == a);
     CHECK(f.key("D") == d);
+}
+
+namespace {
+
+/// The first cutting point of a toolpath (the first feed move's end).
+Vec3 firstCut(const toolpath::Toolpath& tp) {
+    for (const auto& run : toolpath::sampleRuns(tp, 0.01)) {
+        if (run.feedClass != toolpath::FeedClass::Rapid && !run.points.empty()) {
+            return run.points.back();
+        }
+    }
+    FAIL("no cut");
+    return Vec3::Zero();
+}
+
+/// The lines of a program that name a job ("(B)", "(B, instance 2)"), in order.
+std::vector<std::string> jobComments(const std::string& gcode, const std::vector<std::string>& of) {
+    std::vector<std::string> out;
+    std::size_t at = 0;
+    while (at < gcode.size()) {
+        const std::size_t end = std::min(gcode.find('\n', at), gcode.size());
+        const std::string line = gcode.substr(at, end - at);
+        for (const std::string& name : of) {
+            if (line.find("(" + name) != std::string::npos) {
+                const std::size_t close = line.find(')', line.find("(" + name));
+                out.push_back(
+                    line.substr(line.find("(" + name) + 1, close - line.find("(" + name) - 1));
+                break;
+            }
+        }
+        at = end + 1;
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("every instance is posted, in the folder's order", "[document][patterns][post]") {
+    Program f;
+    const Json two{{"type", "linear"},
+                   {"direction1", {{"axis", "x"}, {"count", 3}, {"spacing", 50}}},
+                   {"skip", {3}}};
+    (void)f.run(
+        "folder.add",
+        Json{{"setup", "Op 1"}, {"name", "P"}, {"operations", {"B", "C"}}, {"pattern", two}});
+    CancelToken cancel;
+    NullProgress progress;
+    const auto post = [&] {
+        const PostOutput out = postSetup(f.doc, f.setup().id,
+                                         machineFor(f.doc.project(), f.setup()), cancel, progress);
+        INFO(fmt::format("{}", fmt::join(out.errors, "\n")));
+        REQUIRE(out.errors.empty());
+        return out;
+    };
+    const Names named{"A", "B", "C", "D"};
+    SECTION("by operation: fewer tool changes; instance 3 skipped") {
+        const PostOutput out = post();
+        CHECK(jobComments(out.gcode, named) ==
+              Names{"A", "B", "B, INSTANCE 2", "C", "C, INSTANCE 2", "D"}); // posts write capitals
+        REQUIRE(out.toolpaths.size() == 6);
+        // The copy is the same cut 50 mm along X.
+        CHECK(near(firstCut(out.toolpaths[2]) - firstCut(out.toolpaths[1]), Vec3(50, 0, 0)));
+        // Feeds and speeds as set (ADR-0004).
+        CHECK(out.toolpaths[2].spindleSpeed == out.toolpaths[1].spindleSpeed);
+    }
+    SECTION("by instance") {
+        (void)f.run("folder.set", Json{{"folder", "P"}, {"pattern", {{"order", "by_instance"}}}});
+        CHECK(jobComments(post().gcode, named) ==
+              Names{"A", "B", "C", "B, INSTANCE 2", "C, INSTANCE 2", "D"});
+    }
+    SECTION("the simulation cuts every instance") {
+        SimulationOptions options;
+        options.compare = false;
+        const SetupSimulation sim = simulateSetup(f.doc, f.setup().id, options, cancel, progress);
+        Names names;
+        for (const OperationSimulation& os : sim.operations) {
+            names.push_back(os.name);
+            CHECK(os.error.empty());
+        }
+        CHECK(names == Names{"A", "B", "B, instance 2", "C", "C, instance 2", "D"});
+        CHECK(sim.operations[2].instance.translation().isApprox(Vec3(50, 0, 0)));
+        CHECK(stockInputKeys(f.doc, f.setup()).size() == 7);
+    }
+}
+
+TEST_CASE("a copy reaching the part with its holder is reported on the operation",
+          "[document][patterns][collisions]") {
+    using namespace fixtures::block_pocket;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid model = test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
+    const Uuid setupId = test::edit(doc).addSetup(model);
+    tooling::Tool mill = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 6.0, 50.0));
+    mill.stickout = 20.0;
+    tooling::HolderDimensions nose;
+    nose.noseDiameter = 30.0;
+    const tooling::Holder chuck = tooling::makeHolder("ER32", nose);
+    mill.holderId = chuck.id;
+    ShapeRef floor;
+    for (const auto& face : cad::findPlanarFaces(*doc.model(model))) {
+        if (std::abs(face.height - (kHeight - kPocketDepth)) < 1e-6) {
+            floor = {model, cad::SubShapeType::Face, face.face,
+                     cad::signatureOf(*doc.model(model), cad::SubShapeType::Face, face.face)};
+        }
+    }
+    REQUIRE(floor.index > 0);
+    OperationFolder folder;
+    folder.name = "Down";
+    folder.pattern = OperationPattern{};
+    // Instance 2 is the pocket 20 mm lower: the holder's nose goes into the block.
+    folder.pattern->first = PatternDirection{PatternAxis::Z, std::nullopt, true, 2, 20.0};
+    Operation op;
+    op.name = "Pocket";
+    op.type = "pocket2d";
+    op.toolId = mill.id;
+    op.presetId = mill.presets.front().id;
+    op.geometry = {floor};
+    op.folder = folder.id;
+    test::edit(doc).modify("op", [&](Project& p) {
+        p.tools.tools.push_back(mill);
+        p.tools.holders.push_back(chuck);
+        p.findSetup(setupId)->folders.push_back(folder);
+        p.findSetup(setupId)->operations.push_back(op);
+    });
+    const auto setup = [&]() -> const Setup& {
+        return *doc.project().findSetup(setupId);
+    };
+
+    const toolpath::Toolpath tp =
+        *cachedToolpath(doc, setup(), setup().operations.front(), cancel, progress);
+    const auto atCopy = std::find_if(tp.fixtureHits.begin(), tp.fixtureHits.end(),
+                                     [](const toolpath::FixtureHit& h) { return h.copy == 1; });
+    REQUIRE(atCopy != tp.fixtureHits.end());
+    CHECK(atCopy->instance == "instance 2");
+    CHECK(atCopy->part);
+    CHECK(atCopy->contact);
+    // Instance 1 is clear: only the copy's hits.
+    CHECK(std::all_of(tp.fixtureHits.begin(), tp.fixtureHits.end(),
+                      [](const toolpath::FixtureHit& h) { return h.copy == 1; }));
+    CHECK_THAT(fixtureHitMessages(tp.fixtureHits, LengthUnit::Millimeter).front(),
+               ContainsSubstring("instance 2"));
+
+    // Posting refuses the copy's contact, naming the instance.
+    const PostOutput out =
+        postSetup(doc, setupId, machineFor(doc.project(), setup()), cancel, progress);
+    REQUIRE_FALSE(out.errors.empty());
+    CHECK_THAT(out.errors.front(), ContainsSubstring("Pocket, instance 2"));
+
+    // Collision detection Fail refuses the operation.
+    test::edit(doc).modify("fail", [&](Project& p) {
+        // Fail checks instance 1 for the shank too: off, so only the copy's holder fails.
+        p.findSetup(setupId)->operations.front().parameters["collision_detection"] = "fail";
+        p.findSetup(setupId)->operations.front().parameters["check_shank"] = false;
+    });
+    try {
+        (void)generateToolpath(doc, setup(), setup().operations.front(), cancel, progress);
+        FAIL("expected the copy's collision to refuse the operation");
+    } catch (const Error& e) {
+        CHECK_THAT(e.what(), ContainsSubstring("instance 2"));
+    }
+}
+
+TEST_CASE("rest machining in a pattern is refused when its instances overlap",
+          "[document][patterns][stock]") {
+    using namespace fixtures::block_pocket;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid model = test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
+    const Uuid setupId = test::edit(doc).addSetup(model);
+    tooling::Tool mill = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 6.0, 50.0));
+    mill.stickout = 30.0;
+    ShapeRef floor;
+    for (const auto& face : cad::findPlanarFaces(*doc.model(model))) {
+        if (std::abs(face.height - (kHeight - kPocketDepth)) < 1e-6) {
+            floor = {model, cad::SubShapeType::Face, face.face,
+                     cad::signatureOf(*doc.model(model), cad::SubShapeType::Face, face.face)};
+        }
+    }
+    REQUIRE(floor.index > 0);
+    OperationFolder folder;
+    folder.name = "Row";
+    folder.pattern = OperationPattern{};
+    folder.pattern->first = PatternDirection{PatternAxis::X, std::nullopt, false, 2, 5.0};
+    Operation op;
+    op.name = "Rest";
+    op.type = "pocket2d";
+    op.toolId = mill.id;
+    op.presetId = mill.presets.front().id;
+    op.geometry = {floor};
+    op.parameters = Json{{"rest_machining", true}};
+    op.folder = folder.id;
+    test::edit(doc).modify("op", [&](Project& p) {
+        p.tools.tools.push_back(mill);
+        p.findSetup(setupId)->folders.push_back(folder);
+        p.findSetup(setupId)->operations.push_back(op);
+    });
+    const auto setup = [&]() -> const Setup& {
+        return *doc.project().findSetup(setupId);
+    };
+    try {
+        (void)generateToolpath(doc, setup(), setup().operations.front(), cancel, progress);
+        FAIL("expected the overlapping instances to be refused");
+    } catch (const Error& e) {
+        CHECK_THAT(e.what(), ContainsSubstring("instance 1 and instance 2"));
+    }
+    // Far enough apart, the instance-1 toolpath serves every copy.
+    test::edit(doc).modify("apart", [&](Project& p) {
+        p.findSetup(setupId)->folders.front().pattern->first.spacing = 500.0;
+    });
+    CHECK_FALSE(
+        generateToolpath(doc, setup(), setup().operations.front(), cancel, progress).moves.empty());
+}
+
+TEST_CASE("a circular pattern about the 4th axis indexes A for each copy",
+          "[document][patterns][post]") {
+    Program f;
+    test::edit(f.doc).modify("4th axis",
+                             [](Project& p) { p.setups.front().machine = "generic-4axis-vmc"; });
+    (void)f.run(
+        "folder.add",
+        Json{{"setup", "Op 1"},
+             {"name", "Round"},
+             {"operations", {"B"}},
+             {"pattern", {{"type", "circular"}, {"axis", "rotary"}, {"count", 4}, {"skip", {4}}}}});
+    CancelToken cancel;
+    NullProgress progress;
+    const PostOutput out =
+        postSetup(f.doc, f.setup().id, machineFor(f.doc.project(), f.setup()), cancel, progress);
+    INFO(fmt::format("{}", fmt::join(out.errors, "\n")));
+    REQUIRE(out.errors.empty());
+    // (Instance 4, turned 270°, would drill into the part's side: the check refuses it.)
+    CHECK(jobComments(out.gcode, {"B"}) == Names{"B", "B, INSTANCE 2", "B, INSTANCE 3"});
+    INFO(out.gcode);
+    // Each copy at its own index (the machine turns A the other way round).
+    CHECK(out.gcode.find("G0 A-90.") != std::string::npos);
+    CHECK((out.gcode.find("G0 A-180.") != std::string::npos ||
+           out.gcode.find("G0 A180.") != std::string::npos));
 }

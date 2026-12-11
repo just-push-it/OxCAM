@@ -6,6 +6,7 @@
 #include "ocam/document/FixtureHits.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/LatheMachine.hpp"
+#include "ocam/document/Patterns.hpp"
 #include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -96,13 +97,19 @@ bool sameOrigin(const machine::WorkOrigin& a, const machine::WorkOrigin& b) {
 } // namespace
 
 OperationIndex operationIndex(const Setup& setup, const Operation& op,
-                              const machine::Machine& machine) {
+                              const machine::Machine& machine, const Transform3& instance) {
     OperationIndex out;
-    if (!op.orientation) {
+    const bool copy = !instance.isApprox(Transform3::Identity(), 1e-12);
+    if (!op.orientation && !copy) {
         throw userError("internal: the operation has no tool orientation of its own");
     }
-    const Transform3 frame = operationFrame(op);
-    const bool ownOffset = op.orientation->workOffset > 0;
+    const Transform3 frame = instance * operationFrame(op);
+    const bool ownOffset = op.orientation && op.orientation->workOffset > 0;
+    if (ownOffset && copy) {
+        // Measured at one origin and index (DL-0121): a copy elsewhere cannot use it.
+        throw userError("its tool orientation has a work offset of its own, which a pattern "
+                        "cannot move to its other instances: use the setup's work offset");
+    }
     out.workOffset = ownOffset ? op.orientation->workOffset : setup.workOffset;
     if (!machine.hasRotary()) {
         // Without rotary axes the setup's WCS is the machine's: only turns about its Z.
@@ -579,49 +586,66 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
         const Transform3 wcs = wcsInTable(*setup, machine);
         // Work offsets of operations with an orientation of their own, and where each is measured.
         std::map<int, std::pair<machine::WorkOrigin, std::string>> ownOffsets;
-        const auto count = static_cast<double>(std::max<std::size_t>(1, setup->operations.size()));
-        for (std::size_t i = 0; i < setup->operations.size(); ++i) {
-            const Operation& op = setup->operations[i];
+        // Every operation at every instance of its pattern folders, in their order (DL-0121).
+        const std::vector<MachiningStep> steps = machiningSteps(doc, *setup);
+        const auto count = static_cast<double>(std::max<std::size_t>(1, steps.size()));
+        for (std::size_t i = 0; i < steps.size(); ++i) {
+            const MachiningStep& step = steps[i];
+            const Operation& op = setup->operations[step.operation];
             if (!op.enabled || !chosen(op)) {
                 continue;
             }
+            const std::string label = instanceLabel(*setup, step);
+            const std::string name =
+                label.empty() ? op.name : fmt::format("{}, {}", op.name, label);
             cancel.throwIfCancelled();
             try {
                 ProgressRange range(progress, i / count, (i + 1) / count);
                 // The toolpath shown for the operation, when its inputs are unchanged. With a tool
                 // orientation of its own it is posted from its own frame (3+2: arcs and cycles
-                // kept).
+                // kept); so is a copy that a pattern turns about the 4th axis (indexed on A).
                 toolpath::Toolpath tp = *cachedToolpathInFrame(doc, *setup, op, cancel, range);
+                const bool copy = !step.transform.isApprox(Transform3::Identity(), 1e-12);
+                const bool tilts = (step.transform.linear().col(2) - Vec3::UnitZ()).norm() > 1e-9;
+                MachiningStep inPlace = step; // the step's fixture hits, the moves left as they are
+                inPlace.transform = Transform3::Identity();
                 std::optional<OperationIndex> positional;
-                if (op.orientation) {
+                if (op.orientation || (copy && tilts)) {
                     if (toolpath::isMultiAxis(tp) || machine.isLathe()) {
-                        tp = toolpathInWcs(tp, op);
+                        tp = stepToolpath(toolpathInWcs(tp, op), step);
                     } else {
-                        positional = operationIndex(*setup, op, machine);
+                        positional = operationIndex(*setup, op, machine, step.transform);
+                        tp = stepToolpath(tp, inPlace);
                     }
+                } else {
+                    tp = stepToolpath(tp, step);
                 }
-                for (const auto& w : tp.warnings) {
-                    out.warnings.push_back(fmt::format("{}: {}", op.name, w));
+                if (step.copy == 0) {
+                    for (const auto& w : tp.warnings) {
+                        out.warnings.push_back(fmt::format("{}: {}", op.name, w));
+                    }
                 }
                 // Where it reaches the fixtures or workholding (DL-0106): a contact is not
                 // posted; closer than the clearance is said and posted.
                 if (!tp.fixtureHits.empty()) {
                     // Said in the setup's WCS (a positional toolpath is still in its own frame).
                     const std::vector<toolpath::FixtureHit> hits =
-                        positional ? toolpathInWcs(tp, op).fixtureHits : tp.fixtureHits;
+                        positional ? toolpath::transformed(tp, step.transform * operationFrame(op))
+                                         .fixtureHits
+                                   : tp.fixtureHits;
                     if (tp.hasFixtureContact()) {
                         out.errors.push_back(
-                            fixtureContactRefusal(op.name, hits, project.displayUnit));
+                            fixtureContactRefusal(name, hits, project.displayUnit));
                         continue;
                     }
                     for (const std::string& m : fixtureHitMessages(hits, project.displayUnit)) {
-                        out.warnings.push_back(fmt::format("{}: {}", op.name, m));
+                        out.warnings.push_back(fmt::format("{}: {}", name, m));
                     }
                 }
                 if (tp.transfer) {
                     // The transfer: Z2 and the spindles, no tool (ADR-0007).
                     post::PostJob job;
-                    job.name = op.name;
+                    job.name = name;
                     job.path = tp;
                     job.workOffset = setup->workOffset;
                     job.comment = op.comment;
@@ -630,7 +654,7 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                     continue;
                 }
                 if (tp.moves.empty()) {
-                    out.warnings.push_back(fmt::format("{}: no toolpath; skipped", op.name));
+                    out.warnings.push_back(fmt::format("{}: no toolpath; skipped", name));
                     continue;
                 }
                 // The WCS in the table frame (where the setup's placement puts it): 3+2 indexing on
@@ -656,7 +680,7 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                     }
                 }
                 const int workOffset = positional ? positional->workOffset : setup->workOffset;
-                if (positional && op.orientation->workOffset > 0) {
+                if (positional && op.orientation && op.orientation->workOffset > 0) {
                     // A work offset of its own is measured at its frame's origin at its index: it
                     // cannot be the setup's, nor another operation's measured elsewhere.
                     if (workOffset == setup->workOffset) {
@@ -675,12 +699,12 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                     }
                 }
                 for (const auto& w : solved.warnings) {
-                    out.warnings.push_back(fmt::format("{}: {}", op.name, w));
+                    out.warnings.push_back(fmt::format("{}: {}", name, w));
                 }
                 for (const auto& e : solved.errors) {
-                    out.errors.push_back(fmt::format("{}: {}", op.name, e));
+                    out.errors.push_back(fmt::format("{}: {}", name, e));
                 }
-                post::PostJob job{op.name,      solved.path,  tool ? tool->name : std::string(),
+                post::PostJob job{name,         solved.path,  tool ? tool->name : std::string(),
                                   workOffset,   solved.index, {},
                                   solved.rotary};
                 if (!machine.hasRotary()) {
@@ -704,7 +728,7 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
             } catch (const OperationCancelled&) {
                 throw;
             } catch (const Error& e) {
-                out.errors.push_back(fmt::format("{}: {}", op.name, e.what()));
+                out.errors.push_back(fmt::format("{}: {}", name, e.what()));
             }
         }
     }

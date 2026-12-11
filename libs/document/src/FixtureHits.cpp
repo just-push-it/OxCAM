@@ -124,10 +124,20 @@ std::vector<std::string> fixtureHitMessages(const std::vector<toolpath::FixtureH
         if (onPart) {
             // The shank or holder on the part (DL-0114): one short line.
             const bool several = parts.size() > 1;
-            out.push_back(fmt::format("{} {} the part", capitalized(both(parts)),
-                                      contact
-                                          ? (several ? "hit" : "hits")
-                                          : (several ? "are too close to" : "is too close to")));
+            // At copies of a pattern (DL-0121): which instances.
+            std::vector<std::string> instances;
+            for (const auto* h : group) {
+                if (!h->instance.empty() &&
+                    std::find(instances.begin(), instances.end(), h->instance) == instances.end()) {
+                    instances.push_back(h->instance);
+                }
+            }
+            out.push_back(fmt::format("{} {} the part{}", capitalized(both(parts)),
+                                      contact ? (several ? "hit" : "hits")
+                                              : (several ? "are too close to" : "is too close to"),
+                                      instances.empty()
+                                          ? std::string()
+                                          : fmt::format(" at {}", fmt::join(instances, ", "))));
             continue;
         }
         std::vector<std::string> bodies;
