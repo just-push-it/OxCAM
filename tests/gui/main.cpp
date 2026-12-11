@@ -5327,9 +5327,9 @@ int pickHidesToolpathsTest(ocam::gui::MainWindow& window) {
 /// drawn again after Done or Esc. With View > Stock Outline While Picking on (off by default),
 /// a waiting pick draws the box as its outline only, with In-Process on or off, and Done brings
 /// back what was drawn before. A model imported from `step` and made the setup's stock is hidden
-/// while a geometry pick waits, with the option on or off, and stays drawn for a height pick and
-/// for aligning it, which may land on it. Show Stock stays on throughout. The exit code of the
-/// test.
+/// while a geometry pick waits, with the option on or off. A height pick and aligning it keep it
+/// drawn, and a click in the view picks it: the height is measured from its face, and it is
+/// aligned with the part. Show Stock stays on throughout. The exit code of the test.
 int pickHidesAllStockTest(ocam::gui::MainWindow& window, const QString& step) {
     namespace doc = ocam::document;
     MainWindowProbe probe(window);
@@ -5537,31 +5537,94 @@ int pickHidesAllStockTest(ocam::gui::MainWindow& window, const QString& step) {
     expect(show->isChecked(), "stock model: Show Stock is still on");
 
     // A height pick may land on a stock model, and an alignment may move one or align with it:
-    // they keep the stock models (the box stays hidden).
+    // they keep the stock models (the box stays hidden), and a click in the view picks them. The
+    // stock model is lifted above the part, so from the top its faces are the first hit.
+    probe.modify("Lift the stock model", [&](doc::Project& p) {
+        for (doc::ModelEntry& m : p.models) {
+            if (m.id == stockId) {
+                m.placement = doc::Frame{};
+                m.placement.origin = ocam::Vec3(0.0, 0.0, 500.0);
+            }
+        }
+    });
+    probe.selectOperation(1);
+    waitFor(500);
+    view->selectShapes({});
+    waitFor(300);
+    view->snapView(V3d_Zpos, false);
+    waitFor(300);
+    // Clicks across the view, as a user would, until one picks a face of the stock model; then
+    // the click is reported as the view does. False when no click reaches it.
+    const auto clickStockModel = [&] {
+        const QRect r = view->rect();
+        for (int y = 1; y < 16; ++y) {
+            for (int x = 1; x < 16; ++x) {
+                const QPoint at(r.left() + r.width() * x / 16, r.top() + r.height() * y / 16);
+                const QString picked = OcctViewProbe(*view).pickAt(at);
+                const auto shapes = view->selectedShapes();
+                if (!shapes.empty() && shapes.front().model == stockId &&
+                    shapes.front().type == ocam::cad::SubShapeType::Face) {
+                    std::printf("picked: %s\n", picked.toUtf8().constData());
+                    emit view->selectionChanged(picked); // as a click in the view does
+                    return true;
+                }
+            }
+        }
+        view->selectShapes({});
+        return false;
+    };
+    const auto opBottom = [&] {
+        return doc::effectiveHeights(d.project().setups.front().operations.at(1)).bottom;
+    };
     showOperationTab(window, QStringLiteral("heights"));
     if (QToolButton* pick = PropertyPanelProbe(*panel).heightPick(QStringLiteral("bottom"))) {
         pick->click();
         waitFor(500);
         expect(panel->picking() && OcctViewProbe(*view).drawsModel(stockId),
-               "stock model, height Pick: drawn, it can be picked");
+               "stock model, height Pick: drawn");
         expect(!box(), "stock model, height Pick: no box");
-        escape->trigger();
-        waitFor(300);
-        expect(!panel->picking() && OcctViewProbe(*view).drawsModel(stockId),
-               "stock model, height Pick, Esc: drawn");
+        expect(clickStockModel(), "stock model, height Pick: a click picks its face");
+        waitFor(500);
+        const doc::HeightSetting bottom = opBottom();
+        expect(!panel->picking() && bottom.from == doc::HeightRef::Picked && bottom.shape &&
+                   bottom.shape->modelId == stockId,
+               "stock model, height Pick: the Bottom is measured from its face");
+        expect(OcctViewProbe(*view).drawsModel(stockId), "stock model, height picked: drawn");
     } else {
         expect(false, "stock model: the Bottom row has a Pick button");
     }
+
+    // Aligning the stock model: a face of it, then a face of the part; it is placed.
+    const doc::Frame lifted = d.project().findModel(stockId)->placement;
+    const ocam::Uuid partId = *d.project().setups.front().modelId;
+    int partFace = 0;
+    if (const ocam::cad::Model* part = d.model(partId)) {
+        for (int i = 1; i <= ocam::cad::subShapeCount(*part, ocam::cad::SubShapeType::Face); ++i) {
+            if (ocam::cad::subShapeGeometry(*part, ocam::cad::SubShapeType::Face, i).kind ==
+                ocam::cad::SubShapeGeometry::Kind::Plane) {
+                partFace = i;
+                break;
+            }
+        }
+    }
+    expect(partFace > 0, "the part has a flat face");
     probe.selectModel(stockId);
     waitFor(300);
+    view->selectShapes({});
     PropertyPanelProbe(*panel).startAlignPick(stockId);
     waitFor(300);
     expect(panel->picking() && OcctViewProbe(*view).drawsModel(stockId),
-           "stock model, aligning it: drawn, it can be picked");
-    escape->trigger();
+           "stock model, aligning it: drawn");
+    expect(clickStockModel(), "stock model, aligning it: a click picks its face");
     waitFor(300);
-    expect(!panel->picking() && OcctViewProbe(*view).drawsModel(stockId),
-           "stock model, aligning it, Esc: drawn");
+    expect(panel->picking(), "stock model, aligning it: waits for the face to align it with");
+    view->selectShapes({{partId, ocam::cad::SubShapeType::Face, partFace}});
+    emit view->selectionChanged(QString()); // as a click in the view does
+    waitFor(500);
+    expect(!panel->picking(), "stock model, aligned: no pick waits");
+    expect(!(d.project().findModel(stockId)->placement == lifted),
+           "stock model, aligned: it was placed");
+    expect(OcctViewProbe(*view).drawsModel(stockId), "stock model, aligned: drawn");
     std::printf("pick hides all stock test: %s\n", failed == 0 ? "all ok" : "FAILED");
     std::fflush(stdout);
     return failed == 0 ? 0 : 6;
