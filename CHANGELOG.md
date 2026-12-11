@@ -55,6 +55,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- Adding, renaming or nesting a folder, or moving an operation into or out of one without changing
+  its place in the setup's order, no longer generates the setup's toolpaths again, nor those of
+  the setups that take its stock. A project saved with folders generates its toolpaths once more
+  when first opened (#219)
 - After an edit, the in-process stock goes on from the last operation that did not change instead
   of being worked out from the start of the setup: the stock preview and Simulate (a lathe setup
   too), and rest machining's generation. A setup whose WCS origin is kept at a reference no longer
