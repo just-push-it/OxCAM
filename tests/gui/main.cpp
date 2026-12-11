@@ -1103,7 +1103,9 @@ QStringList openContourPathCheck(ocam::gui::MainWindow& window, const ocam::Vec3
         })) {
         problems << QStringLiteral("finishing did not make one contour of three edges");
     }
-    const auto chain = ocam::document::contourChain(*probe.document(), setup, list, 1e-3);
+    // The project now (the commits replaced the one `setup` was in).
+    const auto chain = ocam::document::contourChain(
+        *probe.document(), probe.document()->project().setups.front(), list, 1e-3);
     if (!chain || chain->path.isClosed()) {
         problems << QStringLiteral("the contour added is not one open chain");
     }
