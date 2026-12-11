@@ -5,10 +5,12 @@
 // of operations stays the machining order and is always the order the tree shows; projects
 // without folders read and write as before; each command is one undo step.
 
+#include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
 
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/Folders.hpp>
+#include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectIo.hpp>
 #include <ocam/foundation/Cancel.hpp>
@@ -23,6 +25,7 @@
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -523,5 +526,74 @@ TEST_CASE("empty folders keep the places they are given", "[folders]") {
         (void)cmd::run(doc, "folder.add",
                        Json{{"setup", "Op 1"}, {"name", "G"}, {"operations", {"D"}}});
         CHECK(prog.tree("Op 1") == "[D] A B C [G: D] E F");
+    }
+}
+
+TEST_CASE("folders leave the toolpath keys as they are", "[document][folders][generate]") {
+    Program f;
+    // R, a rest-machining pocket at the end of Op 1, depends on every operation before it; Op 2
+    // starts from the stock Op 1 leaves, so its operation G depends on Op 1 too.
+    ::ocam::test::edit(f.doc).modify("rest and stock", [&](Project& p) {
+        Setup* one = nullptr;
+        Setup* two = nullptr;
+        for (Setup& s : p.setups) {
+            (s.name == "Op 1" ? one : two) = &s;
+        }
+        Operation r;
+        r.name = "R";
+        r.type = "pocket2d";
+        r.toolId = one->operations.front().toolId;
+        r.parameters = Json{{"rest_machining", true}};
+        one->operations.push_back(r);
+        two->stock.kind = StockKind::FromSetup;
+        two->stock.sourceSetup = one->id;
+        Operation g;
+        g.name = "G";
+        g.type = "facing";
+        g.toolId = r.toolId;
+        two->operations.push_back(g);
+    });
+    const auto keys = [&] {
+        std::map<std::string, std::string> out;
+        for (const Setup& s : f.doc.project().setups) {
+            for (const Operation& op : s.operations) {
+                out[op.name] = toolpathInputKey(f.doc, s, op);
+            }
+        }
+        return out;
+    };
+    const auto before = keys();
+    REQUIRE(before.size() == 8);
+
+    SECTION("adding, renaming and nesting a folder: in its setup, and the setup taking its stock") {
+        (void)f.run("folder.add", Json{{"setup", "Op 1"}, {"name", "F1"}});
+        CHECK(keys() == before);
+        (void)f.run("folder.rename", Json{{"folder", "F1"}, {"name", "Bores"}});
+        CHECK(keys() == before);
+        (void)f.run("folder.add",
+                    Json{{"setup", "Op 1"}, {"name", "Outer"}, {"folders", {"Bores"}}});
+        REQUIRE(f.tree("Op 1") == "A B C D E F R [Outer: [Bores]]");
+        CHECK(keys() == before);
+        (void)f.run("folder.add",
+                    Json{{"setup", "Op 2"}, {"name", "There"}, {"operations", {"G"}}});
+        CHECK(keys() == before);
+    }
+    SECTION("into a folder in the same place: no key changes, the rest operation's neither") {
+        (void)f.run("folder.add", Json{{"setup", "Op 1"}, {"name", "F1"}, {"operations", {"A"}}});
+        (void)f.run("operation.move", Json{{"operation", "B"}, {"folder", "F1"}});
+        REQUIRE(f.tree("Op 1") == "[F1: A B] C D E F R");
+        CHECK(keys() == before);
+        (void)f.run("operation.move", Json{{"operation", "B"}, {"before", "C"}});
+        REQUIRE(f.tree("Op 1") == "[F1: A] B C D E F R");
+        CHECK(keys() == before);
+    }
+    SECTION("into a folder in another place: the order changes the rest operation's key") {
+        (void)f.run("folder.add", Json{{"setup", "Op 1"}, {"name", "F1"}, {"operations", {"E"}}});
+        CHECK(keys() == before);
+        (void)f.run("operation.move", Json{{"operation", "A"}, {"folder", "F1"}});
+        REQUIRE(f.tree("Op 1") == "B C D [F1: E A] F R");
+        const auto after = keys();
+        CHECK(after.at("R") != before.at("R"));
+        CHECK(after.at("A") == before.at("A"));
     }
 }
