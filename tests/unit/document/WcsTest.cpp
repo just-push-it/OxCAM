@@ -299,6 +299,10 @@ TEST_CASE("a WCS origin is measured again only when what it is measured from cha
          [&](Project& p) {
              p.findSetup(second)->workOffset = 2;
          }},
+        {"model name", false,
+         [&](Project& p) {
+             p.models.front().name = "Block";
+         }},
         {"setup name", false,
          [&](Project& p) {
              p.findSetup(first)->name = "Other";
@@ -383,6 +387,45 @@ TEST_CASE("a WCS origin is measured again only when what it is measured from cha
         CHECK(near(setup(first).wcs.origin, firstAt, 1e-9));
         CHECK(setup(first).wcs.origin != firstAt + Vec3(7, 0, 0));
     }
+}
+
+TEST_CASE("a lathe setup's origin follows the cuts of the setup its stock goes on from (#205)",
+          "[document][wcs][lathe]") {
+    // chuck_project: a shaft turned on a lathe, held in a chuck. A second side carries over what
+    // the first left (DL-0044), flipped, its origin at the chuck's box: the chuck closes on the
+    // carried stock, so the first side's operations are inputs of that origin.
+    Document doc = Document::open(kFixtures / "chuck_project.ocam");
+    const Uuid first = doc.project().setups.front().id;
+    Uuid second;
+    ::ocam::test::edit(doc).modify("Second side", [&](Project& p) {
+        Setup two = *p.findSetup(first);
+        two.id = Uuid::generate();
+        two.name = "Second side";
+        two.operations.clear();
+        two.stock.kind = StockKind::FromSetup;
+        two.stock.sourceSetup = first;
+        two.wcs.origin -= 80.0 * two.wcs.zAxis;
+        two.wcs.zAxis = -two.wcs.zAxis;
+        WcsOrigin o;
+        o.from = OriginFrom::FixtureBox;
+        o.box = {1, 1, 2};
+        two.originFrom = o;
+        p.setups.push_back(two);
+        second = two.id;
+    });
+    auto origin = [&] {
+        return doc.project().findSetup(second)->wcs.origin;
+    };
+    REQUIRE(resolveWcsOrigin(doc, *doc.project().findSetup(second)));
+    const Vec3 before = origin();
+    // Without the first side's facing, the carried stock is longer where the chuck holds it.
+    ::ocam::test::edit(doc).modify("Without facing", [&](Project& p) {
+        for (Operation& op : p.findSetup(first)->operations) {
+            op.enabled = op.type != "turn_face";
+        }
+    });
+    CHECK(near(origin(), *resolveWcsOrigin(doc, *doc.project().findSetup(second)), 1e-9));
+    CHECK_FALSE(near(origin(), before, 1e-6));
 }
 
 TEST_CASE("X along a picked straight edge, Z from a picked face", "[document][wcs]") {

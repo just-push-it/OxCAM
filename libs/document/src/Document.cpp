@@ -8,6 +8,7 @@
 #include "ocam/document/Formulas.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/MachineImport.hpp"
+#include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/ResizedModel.hpp"
 #include "ocam/document/ToolpathCache.hpp"
@@ -102,6 +103,18 @@ struct NotOriginInputs {
         std::swap(postOptions, s.postOptions);
     }
 };
+
+/// Whether two states of the project's models are alike for measuring a WCS origin: equal but
+/// for their names and where they were imported from.
+bool sameMeasuredModels(const std::vector<ModelEntry>& a, const std::vector<ModelEntry>& b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(),
+                      [](const ModelEntry& x, const ModelEntry& y) {
+                          ModelEntry named = y;
+                          named.name = x.name;
+                          named.sourcePath = x.sourcePath;
+                          return x == named;
+                      });
+}
 
 /// Whether `a` and `b`, two states of a setup, measure its WCS origin from the same inputs: equal
 /// but for NotOriginInputs, which are set aside (moved, not copied) while comparing.
@@ -369,19 +382,29 @@ void Document::keepWcsOrigins(Project& next) {
                      [](const Setup& s) { return s.originFrom.has_value(); })) {
         return;
     }
-    // Measured again only when what it is measured from changed (#205): the models, machines,
-    // workholdings and fittings, the setup itself (its stock, part, fixtures, workholding, WCS,
-    // Origin from) or an earlier one (stock and workholding go on from earlier setups). Measuring
-    // an unchanged origin again can put it a rounding step away (#198), which would change every
-    // key of the setup and of the setups going on from it.
+    // Measured again only when what it is measured from changed (#205): the models (but for
+    // their names), machines, workholdings and fittings, the setup itself (its stock, part,
+    // fixtures, workholding, WCS, Origin from) or an earlier one (stock and workholding go on from
+    // earlier setups). Measuring an unchanged origin again can put it a rounding step away
+    // (#198), which would change every key of the setup and of the setups going on from it.
     // project_ is the project as it was until the measurement swaps it with `next`.
-    bool sameEarlier = project_.models == next.models && project_.machines == next.machines &&
-                       project_.workholdings == next.workholdings &&
-                       project_.fittings == next.fittings;
+    bool sameEarlier =
+        sameMeasuredModels(project_.models, next.models) && project_.machines == next.machines &&
+        project_.workholdings == next.workholdings && project_.fittings == next.fittings;
+    // On a lathe, stock from an earlier setup is what that setup left (DL-0044) and its chuck
+    // closes on it: the earlier setups' operations, and the tools and sketches they cut with, are
+    // inputs of such a setup too.
+    bool sameEarlierCuts = project_.tools == next.tools && project_.sketches == next.sketches;
     for (std::size_t i = 0; i < next.setups.size(); ++i) {
         Setup& s = next.setups[i];
-        const bool same = sameEarlier && i < project_.setups.size() &&
-                          project_.setups[i].id == s.id && sameOriginInputs(project_.setups[i], s);
+        const bool sameSetup = i < project_.setups.size() && project_.setups[i].id == s.id;
+        const machine::Machine* machine = findMachineFor(next, s);
+        const bool carriesCuts =
+            s.stock.kind == StockKind::FromSetup && machine && machine->isLathe();
+        const bool same = sameEarlier && sameSetup && (!carriesCuts || sameEarlierCuts) &&
+                          sameOriginInputs(project_.setups[i], s);
+        sameEarlierCuts =
+            sameEarlierCuts && sameSetup && project_.setups[i].operations == s.operations;
         // Once one changed, every setup after it is measured again: its origin may have moved.
         sameEarlier = same;
         if (same || !s.originFrom) {
