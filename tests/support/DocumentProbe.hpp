@@ -49,6 +49,9 @@ public:
         return doc_.importModel(path, cancel, progress);
     }
     Uuid addSetup(const std::optional<Uuid>& modelId) { return doc_.addSetup(modelId); }
+    /// Puts `project` in place as it is, not kept by modify (a WCS origin left where it is), and
+    /// not undoable: as a file read with it would.
+    void putProject(document::Project project) { doc_.project_ = std::move(project); }
 
 private:
     document::Document& doc_;
