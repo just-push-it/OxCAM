@@ -2316,6 +2316,7 @@ void MainWindow::postProcess(const Uuid& setupId, const std::vector<Uuid>& only)
             poll->stop();
             QObject::disconnect(progressDialog, &QProgressDialog::canceled, nullptr, nullptr);
             progressDialog->cancel(); // hides it and stops its own timer to show itself
+            progressDialog->hide();
             progressDialog->deleteLater();
             if (result->cancelled) {
                 statusBar()->showMessage(tr("Post processing cancelled"));

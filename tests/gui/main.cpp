@@ -12083,8 +12083,9 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(screenshotPost)) {
                         // The post dialog is modal: capture it from a timer while it is open.
-                        // The progress dialog must be gone by then (left alive, its timer shows
-                        // it again over the program).
+                        // The progress dialog must be gone by then: hidden, and cancelled so
+                        // that nothing shows it again over the program (left live, its timer
+                        // would). It may still wait for its deleteLater.
                         auto* capture = new QTimer(&app);
                         QObject::connect(capture, &QTimer::timeout, &app, [&, capture] {
                             // First the post settings: captured if asked, then accepted.
@@ -12106,7 +12107,8 @@ int main(int argc, char** argv) {
                             const auto tops = QApplication::topLevelWidgets();
                             const bool progressLeft =
                                 std::any_of(tops.begin(), tops.end(), [](const QWidget* w) {
-                                    return qobject_cast<const QProgressDialog*>(w) != nullptr;
+                                    const auto* p = qobject_cast<const QProgressDialog*>(w);
+                                    return p && (p->isVisible() || !p->wasCanceled());
                                 });
                             if (progressLeft) {
                                 std::fprintf(stderr, "the progress dialog is still there\n");
