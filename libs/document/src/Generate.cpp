@@ -4,6 +4,8 @@
 #include "ocam/document/Generate.hpp"
 
 #include "BreakEdges.hpp"
+#include "ocam/document/FixtureHits.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/HoleSelection.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/LatheMachine.hpp"
@@ -43,6 +45,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <tuple>
 
@@ -297,6 +300,18 @@ SelectedSurface selectedSurface(const Document& doc, const Setup& setup, const O
     return out;
 }
 
+/// The edges of an operation's geometry numbered as contours (ShapeRef::contour), each chained
+/// in the setup's WCS (DL-0109), in the order the geometry lists them.
+struct NumberedContour {
+    std::vector<std::size_t> refs; ///< Its edges' places in the geometry.
+    ContourChain chain;
+};
+
+/// Chains each numbered contour of the operation's geometry. Throws a user error naming what is
+/// wrong with one whose edges do not make one contour.
+std::vector<NumberedContour> numberedContours(const Document& doc, const Setup& setup,
+                                              const Operation& op, double tol);
+
 /// The selected contours of a machining boundary (DL-0103), in the setup's WCS seen along its Z:
 /// closed chains of edges (several, on any model: the part or a fixture), and faces by their
 /// outer outline (any face: its plan view).
@@ -305,6 +320,12 @@ geom2d::Regions selectedContours(const Document& doc, const Setup& setup, const 
     if (op.geometry.empty()) {
         throw userError("select the closed chains of edges, or the faces, whose outline is the "
                         "machining boundary");
+    }
+    for (const NumberedContour& c : numberedContours(doc, setup, op, tol)) {
+        if (!c.chain.path.isClosed()) {
+            throw userError("an open contour does not enclose an area: the machining boundary "
+                            "takes closed contours and faces; remove the open one");
+        }
     }
     geom2d::Regions out;
     std::map<Uuid, std::vector<int>> edges; // by model, chained into loops
@@ -391,6 +412,10 @@ geom2d::Regions sketchBoundary(const Document& doc, const Setup& setup, const Op
     return geom2d::buildRegions(std::move(loops), tol);
 }
 
+/// The refusal of a stock bounding box boundary on a setup whose stock cannot be had.
+constexpr const char* kNoStockForBoundary =
+    "the setup has no stock: set one, or choose another machining boundary";
+
 /// The machining boundary of a 3D operation (DL-0103), in the operation's frame: where the tool
 /// centre may go. None (`centres` unset) means everywhere.
 struct MachiningBoundary {
@@ -428,6 +453,15 @@ MachiningBoundary machiningBoundary(const Document& doc, const Setup& setup, con
             shape.push_back({std::move(piece.outer), {}});
         }
         shape = geom2d::unite(shape, {}, {tol});
+    } else if (out.kind == "stock_box") {
+        // The rectangle around the stock along the tool axis (round or hex stock: its box, a
+        // prepared box: the box), in the operation's frame as the part is.
+        const std::optional<geom3d::Mesh> stockMesh = stockMeshInWcs(doc, setup, false);
+        if (!stockMesh || stockMesh->isEmpty()) {
+            throw userError(kNoStockForBoundary);
+        }
+        const geom3d::Aabb3 b = stockMesh->bounds();
+        shape = {{geom2d::Polyline::rectangle(b.min.head<2>(), b.max.head<2>()), {}}};
     } else {
         const geom3d::Aabb3 b = part.bounds();
         shape = {{geom2d::Polyline::rectangle(b.min.head<2>(), b.max.head<2>()), {}}};
@@ -497,14 +531,111 @@ struct ContourOutline {
     GeometrySide side = GeometrySide::Default;
 };
 
-/// The selection of a contour or chamfer grouped by the side each face or loop of edges runs on
-/// and, with `byHeight` (chamfers: each at its own height), by height; highest first. Outlines
-/// without a side of their own take the side they open to (automaticSide); outside when that
-/// cannot be told.
-std::vector<ContourOutline> contourOutlines(const Document& doc, const Setup& setup,
-                                            const Operation& op, double tol, bool byHeight) {
+/// An open contour of a contour or chamfer (DL-0109), on its side.
+struct OpenOutline {
+    strategies::OpenContour contour;
+    double z = 0.0; ///< Its lowest point.
+};
+
+/// The open contours of a 2D contour as it cuts them: those in line whose extensions reach across
+/// the gap between them joined into one (#151), at the lowest of their heights.
+std::vector<OpenOutline> joinedOpen(const std::vector<OpenOutline>& open,
+                                    strategies::CutDirection direction, double tol) {
+    std::vector<strategies::OpenContour> contours;
+    std::vector<double> z;
+    for (const OpenOutline& o : open) {
+        contours.push_back(o.contour);
+        z.push_back(o.z);
+    }
+    std::vector<OpenOutline> out;
+    for (auto& joined : strategies::joinInLine(contours, z, direction, tol)) {
+        double lowest = z[joined.members.front()];
+        for (const std::size_t k : joined.members) {
+            lowest = std::min(lowest, z[k]);
+        }
+        out.push_back({std::move(joined.contour), lowest});
+    }
+    return out;
+}
+
+std::vector<NumberedContour> numberedContours(const Document& doc, const Setup& setup,
+                                              const Operation& op, double tol) {
+    std::vector<std::pair<int, NumberedContour>> found;
+    for (std::size_t k = 0; k < op.geometry.size(); ++k) {
+        const ShapeRef& ref = op.geometry[k];
+        if (ref.contour <= 0 || ref.type != cad::SubShapeType::Edge) {
+            continue;
+        }
+        auto it = std::find_if(found.begin(), found.end(),
+                               [&](const auto& f) { return f.first == ref.contour; });
+        if (it == found.end()) {
+            found.push_back({ref.contour, {}});
+            it = std::prev(found.end());
+        }
+        it->second.refs.push_back(k);
+    }
+    std::vector<NumberedContour> out;
+    for (auto& [number, contour] : found) {
+        std::vector<ShapeRef> item;
+        for (const std::size_t k : contour.refs) {
+            item.push_back(op.geometry[k]);
+        }
+        for (const ShapeRef& ref : item) {
+            if (!doc.project().findModel(ref.modelId)) {
+                throw userError("the operation refers to a model that is no longer in the project");
+            }
+            if (!cad::matchSubShape(requireModel(doc, ref.modelId), ref.type, ref.signature,
+                                    ref.index)) {
+                throw userError("a selected edge no longer exists in the model; select it again");
+            }
+        }
+        std::optional<ContourChain> chain = contourChain(doc, setup, item, tol);
+        if (!chain) {
+            throw userError("the edges of a contour do not join end to end into one contour (or "
+                            "run along the tool axis): pick it again");
+        }
+        contour.chain = std::move(*chain);
+        out.push_back(std::move(contour));
+    }
+    return out;
+}
+
+/// The selection of a contour or chamfer: its closed outlines and its open contours.
+struct ContourSelection {
+    std::vector<ContourOutline> closed;
+    std::vector<OpenOutline> open; ///< In the order of the geometry.
+};
+
+/// The selection of a contour or chamfer. The faces and closed loops of edges grouped by the
+/// side each runs on and, with `byHeight` (chamfers: each at its own height), by height; highest
+/// first. Outlines without a side of their own take the side they open to (automaticSide);
+/// outside when that cannot be told. The open contours (DL-0109) each on its side, the one it
+/// opens to unless flipped.
+ContourSelection contourOutlines(const Document& doc, const Setup& setup, const Operation& op,
+                                 double tol, bool byHeight) {
     if (op.geometry.empty()) {
         throw userError("select the faces or the edges (closed loops) to follow");
+    }
+    ContourSelection selection;
+    // Open contours run on their own; the closed ones join the loops below.
+    std::vector<bool> open(op.geometry.size(), false);
+    for (const NumberedContour& c : numberedContours(doc, setup, op, tol)) {
+        if (c.chain.path.isClosed()) {
+            continue;
+        }
+        const ShapeRef& first = op.geometry[c.refs.front()];
+        std::vector<ShapeRef> item;
+        for (const std::size_t k : c.refs) {
+            open[k] = true;
+            item.push_back(op.geometry[k]);
+        }
+        const GeometrySide side =
+            first.side == GeometrySide::Left || first.side == GeometrySide::Right
+                ? first.side
+                : automaticContourSide(doc, setup, item);
+        selection.open.push_back({{c.chain.path, side != GeometrySide::Right, first.reverse,
+                                   first.extendStart, first.extendEnd},
+                                  c.chain.z});
     }
     // Outlines without a side of their own (not flipped): the side each opens to.
     const auto sideOf = [&](const ShapeRef& ref) {
@@ -524,7 +655,11 @@ std::vector<ContourOutline> contourOutlines(const Document& doc, const Setup& se
     };
     // Edges by model, side and (chamfers) height: each group chains into closed loops.
     std::map<std::tuple<Uuid, GeometrySide, long long>, std::vector<int>> edges;
-    for (const ShapeRef& ref : op.geometry) {
+    for (std::size_t k = 0; k < op.geometry.size(); ++k) {
+        const ShapeRef& ref = op.geometry[k];
+        if (open[k]) {
+            continue;
+        }
         if (ref.type == cad::SubShapeType::Face) {
             Operation one = op;
             one.geometry = {ref};
@@ -556,14 +691,14 @@ std::vector<ContourOutline> contourOutlines(const Document& doc, const Setup& se
                          : std::string(e.what()));
         }
     }
-    std::vector<ContourOutline> out;
+    std::vector<ContourOutline>& out = selection.closed;
     for (auto& [level, g] : groups) {
         out.push_back(std::move(g));
     }
     std::stable_sort(out.begin(), out.end(), [](const ContourOutline& a, const ContourOutline& b) {
         return a.outline.z > b.outline.z;
     });
-    return out;
+    return selection;
 }
 
 /// The selected edges of a trace, chained open or closed per model, in the setup's WCS.
@@ -603,6 +738,45 @@ std::vector<strategies::TraceChain> traceChains(const Document& doc, const Setup
 
 } // namespace
 
+namespace {
+
+/// Which side of a path on the part is air at the middle of its longest segment (`pts`, a
+/// closed loop's points or an open path's, in the WCS): +1 its left, -1 its right, 0 when that
+/// cannot be told. Points 0.05 mm to either side are tested against the part's solid, just below
+/// its height first (a top edge: the part under one side), then just above (a floor's edge: a
+/// wall rising on one side).
+int airSide(const cad::Model& model, const Transform3& toWcs, const std::vector<Vec2>& pts,
+            bool closed, double z) {
+    const std::size_t segments = closed ? pts.size() : pts.size() - 1;
+    std::size_t longest = 0;
+    for (std::size_t k = 0; k < segments; ++k) {
+        if ((pts[(k + 1) % pts.size()] - pts[k]).norm() >
+            (pts[(longest + 1) % pts.size()] - pts[longest]).norm()) {
+            longest = k;
+        }
+    }
+    const Vec2 a = pts[longest];
+    const Vec2 b = pts[(longest + 1) % pts.size()];
+    const Vec2 mid = 0.5 * (a + b);
+    const Vec2 t = (b - a).normalized();
+    const Vec2 left(-t.y(), t.x());
+    const Transform3 toModel = toWcs.inverse();
+    constexpr double step = 0.05; // across the path and in height
+    const auto solid = [&](const Vec2& xy, double h) {
+        return cad::containsPoint(model, toModel * Vec3(xy.x(), xy.y(), h));
+    };
+    for (const double dz : {-step, step}) {
+        const bool onLeft = solid(mid + step * left, z + dz);
+        const bool onRight = solid(mid - step * left, z + dz);
+        if (onLeft != onRight) {
+            return onLeft ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
+} // namespace
+
 GeometrySide automaticSide(const Document& doc, const Setup& setup, const ShapeRef& ref) {
     const ModelEntry* entry = doc.project().findModel(ref.modelId);
     const cad::Model* model = doc.model(ref.modelId);
@@ -630,7 +804,7 @@ GeometrySide automaticSide(const Document& doc, const Setup& setup, const ShapeR
     if (outline.regions.empty()) {
         return GeometrySide::Default;
     }
-    // A point on the outline (the middle of its longest segment) and the way into it.
+    // The outline counter-clockwise: its inside on the left.
     geom2d::Polyline loop = outline.regions.front().outer;
     if (loop.signedArea() < 0.0) {
         loop.reverse();
@@ -639,33 +813,72 @@ GeometrySide automaticSide(const Document& doc, const Setup& setup, const ShapeR
     if (pts.size() < 3) {
         return GeometrySide::Default;
     }
-    std::size_t longest = 0;
-    for (std::size_t k = 0; k < pts.size(); ++k) {
-        if ((pts[(k + 1) % pts.size()] - pts[k]).norm() >
-            (pts[(longest + 1) % pts.size()] - pts[longest]).norm()) {
-            longest = k;
+    const int air = airSide(*model, toWcs, pts, true, outline.z);
+    return air < 0 ? GeometrySide::Outside : air > 0 ? GeometrySide::Inside : GeometrySide::Default;
+}
+
+std::optional<ContourChain> contourChain(const Document& doc, const Setup& setup,
+                                         const std::vector<ShapeRef>& item, double tolerance) {
+    if (item.empty()) {
+        return std::nullopt;
+    }
+    const ModelEntry* entry = doc.project().findModel(item.front().modelId);
+    const cad::Model* model = doc.model(item.front().modelId);
+    if (!entry || !model) {
+        return std::nullopt;
+    }
+    std::vector<int> indices;
+    for (const ShapeRef& ref : item) {
+        if (ref.modelId != item.front().modelId || ref.type != cad::SubShapeType::Edge) {
+            return std::nullopt;
+        }
+        const auto index = cad::matchSubShape(*model, ref.type, ref.signature, ref.index);
+        if (!index) {
+            return std::nullopt;
+        }
+        indices.push_back(*index);
+    }
+    std::vector<cad::EdgeChain> chains;
+    try {
+        chains = cad::edgeChains(*model, indices, modelToWcs(*entry, setup), tolerance);
+    } catch (const Error&) {
+        return std::nullopt;
+    }
+    if (chains.size() != 1) {
+        return std::nullopt;
+    }
+    ContourChain out{std::move(chains.front().path), chains.front().z};
+    if (!out.path.isClosed()) {
+        // From its end with the lower X (then Y): the way Left and Right look along it.
+        const Vec2 a = out.path.vertices().front().p;
+        const Vec2 b = out.path.vertices().back().p;
+        constexpr double eps = 1e-6;
+        if (a.x() > b.x() + eps || (std::abs(a.x() - b.x()) <= eps && a.y() > b.y())) {
+            out.path.reverse();
         }
     }
-    const Vec2 a = pts[longest];
-    const Vec2 b = pts[(longest + 1) % pts.size()];
-    const Vec2 mid = 0.5 * (a + b);
-    const Vec2 t = (b - a).normalized();
-    const Vec2 in(-t.y(), t.x()); // counter-clockwise: the inside on the left
-    const Transform3 toModel = toWcs.inverse();
-    constexpr double step = 0.05; // across the outline and in height
-    const auto solid = [&](const Vec2& xy, double z) {
-        return cad::containsPoint(*model, toModel * Vec3(xy.x(), xy.y(), z));
-    };
-    // Just below its height first (a top edge: the part under one side), then just above (a
-    // floor's edge: a wall rising on one side).
-    for (const double dz : {-step, step}) {
-        const bool inside = solid(mid + step * in, outline.z + dz);
-        const bool outside = solid(mid - step * in, outline.z + dz);
-        if (inside != outside) {
-            return inside ? GeometrySide::Outside : GeometrySide::Inside;
-        }
+    return out;
+}
+
+GeometrySide automaticContourSide(const Document& doc, const Setup& setup,
+                                  const std::vector<ShapeRef>& item) {
+    constexpr double tol = 0.01;
+    const std::optional<ContourChain> chain = contourChain(doc, setup, item, tol);
+    if (!chain) {
+        return item.empty() ? GeometrySide::Default : automaticSide(doc, setup, item.front());
     }
-    return GeometrySide::Default;
+    if (chain->path.isClosed()) {
+        return automaticSide(doc, setup, item.front());
+    }
+    const std::vector<Vec2> pts = chain->path.discretize(tol);
+    const ModelEntry* entry = doc.project().findModel(item.front().modelId);
+    const cad::Model* model = doc.model(item.front().modelId);
+    if (pts.size() < 2 || !entry || !model) {
+        return GeometrySide::Left;
+    }
+    return airSide(*model, modelToWcs(*entry, setup), pts, false, chain->z) < 0
+               ? GeometrySide::Right
+               : GeometrySide::Left;
 }
 
 namespace {
@@ -977,17 +1190,39 @@ bool plansTravelOnTime(const Operation& op) {
     return op.type == "zlevel_rough";
 }
 
+/// The operation's strategy declares that it uses the in-process stock before it (rest
+/// machining on): strategies::usesStockBefore.
 bool restRequested(const Operation& op) {
     const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
-    if (!info || std::none_of(info->params.begin(), info->params.end(),
-                              [](const auto& d) { return d.key == "rest_machining"; })) {
-        return false;
+    return info && strategies::usesStockBefore(*info, op.parameters);
+}
+
+/// The in-process stock before an operation that uses it (restRequested), as its strategy gets
+/// it: built once for every such strategy (DL-0119), in the operation's frame at its
+/// `rest_resolution`, going on from the last unchanged operation (#198).
+struct RestStock {
+    sim::Stock stock;
+    double minThickness = 0.0; ///< The thinnest rest kept (`rest_min_thickness`).
+    std::vector<std::string> warnings;
+};
+
+std::optional<RestStock> restStockFor(const Document& doc, const Setup& owner, const Operation& op,
+                                      CancelToken& cancel, ProgressSink& progress) {
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    if (!info || !info->restMachining) {
+        return std::nullopt;
     }
-    try {
-        return strategies::ParamReader(*info, op.parameters).flag("rest_machining");
-    } catch (const Error&) {
-        return false; // invalid parameters fail at generation; keys just have to be stable
+    // Read strictly here: usesStockBefore takes a malformed switch as off (for keys and order),
+    // and generation must refuse it rather than cut without the stock.
+    const strategies::ParamReader reader(*info, op.parameters);
+    if (!reader.flag(strategies::kRestMachiningKey)) {
+        return std::nullopt;
     }
+    StockBefore before =
+        stockBeforeOperation(doc, owner, op.id, reader.number(strategies::kRestResolutionKey),
+                             cancel, progress, operationFrame(op));
+    return RestStock{std::move(before.stock), reader.number(strategies::kRestMinThicknessKey),
+                     std::move(before.warnings)};
 }
 
 } // namespace
@@ -1314,84 +1549,98 @@ bool liveDrive(const Operation& op) {
         .flag(strategies::kLiveToolKey);
 }
 
+namespace {
+
+/// A tool of type `t` is one an operation of `type` starts with: the operation's own kind of
+/// tool (an end mill for milling, a drill for drilling, and so on).
+bool toolSuitsType(std::string_view type, tooling::ToolType t) {
+    using tooling::ToolType;
+    if (type == "spindle_transfer") { // a transfer has no tool (ADR-0007)
+        return false;
+    }
+    // Probing operations take probes, and nothing else does (DL-0090).
+    const bool probing = type.rfind("probe_", 0) == 0;
+    if (probing || t == ToolType::Probe) {
+        return probing && t == ToolType::Probe;
+    }
+    if (type == "chamfer2d") {
+        return t == ToolType::Chamfer || t == ToolType::Engraver || t == ToolType::SpotDrill;
+    }
+    if (type == "trace2d") {
+        return t == ToolType::Engraver || t == ToolType::Chamfer || t == ToolType::SpotDrill ||
+               t == ToolType::BallEndMill || t == ToolType::FlatEndMill;
+    }
+    if (type == "edgebreak3d") {
+        return t == ToolType::Chamfer || t == ToolType::BallEndMill;
+    }
+    if (type == "backbore") {
+        return t == ToolType::BoringBar;
+    }
+    if (type == "backbore_interpolated") {
+        return t == ToolType::BoringBar || t == ToolType::Lollipop || t == ToolType::SlotCutter;
+    }
+    if (type == "tap") {
+        return t == ToolType::Tap;
+    }
+    if (type == "threadmill") {
+        return t == ToolType::ThreadMill;
+    }
+    if (type == "drill") {
+        return t == ToolType::Drill || t == ToolType::SpotDrill || t == ToolType::CenterDrill;
+    }
+    if (type == "turn_face" || type == "turn_rough" || type == "turn_finish" ||
+        type == "turn_soft_jaws") {
+        return t == ToolType::TurningInsert;
+    }
+    if (type == "turn_groove") {
+        return t == ToolType::GroovingInsert;
+    }
+    if (type == "turn_thread") {
+        return t == ToolType::ThreadingInsert;
+    }
+    if (type == "turn_partoff") {
+        return t == ToolType::PartingInsert;
+    }
+    if (type == "bar_pull") {
+        return t == ToolType::BarPuller;
+    }
+    if (type == "parallel3d" || type == "waterline3d" || type == "contour3d" ||
+        type == "steep_shallow3d" || type == "pencil3d") {
+        return t == ToolType::BallEndMill || t == ToolType::BullNoseEndMill;
+    }
+    if (type == "flat3d") {
+        return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill;
+    }
+    if (type == "facing") {
+        return t == ToolType::FaceMill || t == ToolType::FlatEndMill ||
+               t == ToolType::BullNoseEndMill;
+    }
+    if (type == "multiaxis_finish") {
+        return t == ToolType::BallEndMill;
+    }
+    if (type == "swarf5x") {
+        return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill ||
+               t == ToolType::BallEndMill;
+    }
+    if (type == "bore") {
+        return t == ToolType::BoringBar || t == ToolType::Reamer || t == ToolType::FlatEndMill;
+    }
+    return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill;
+}
+
+} // namespace
+
 const tooling::Tool* defaultToolFor(const Project& project, std::string_view type) {
     const auto& tools = project.tools.tools;
     const tooling::Tool* tool = nullptr;
     if (!tools.empty() && type != "spindle_transfer") { // a transfer has no tool (ADR-0007)
         using tooling::ToolType;
-        // Probing operations take probes, and nothing else does (DL-0090).
         const bool probing = type.rfind("probe_", 0) == 0;
-        auto suits = [&](ToolType t) {
-            if (probing || t == ToolType::Probe) {
-                return probing && t == ToolType::Probe;
-            }
-            if (type == "chamfer2d") {
-                return t == ToolType::Chamfer || t == ToolType::Engraver ||
-                       t == ToolType::SpotDrill;
-            }
-            if (type == "trace2d") {
-                return t == ToolType::Engraver || t == ToolType::Chamfer ||
-                       t == ToolType::SpotDrill || t == ToolType::BallEndMill ||
-                       t == ToolType::FlatEndMill;
-            }
-            if (type == "edgebreak3d") {
-                return t == ToolType::Chamfer || t == ToolType::BallEndMill;
-            }
-            if (type == "backbore") {
-                return t == ToolType::BoringBar || t == ToolType::Lollipop ||
-                       t == ToolType::SlotCutter;
-            }
-            if (type == "tap") {
-                return t == ToolType::Tap;
-            }
-            if (type == "threadmill") {
-                return t == ToolType::ThreadMill;
-            }
-            if (type == "drill") {
-                return t == ToolType::Drill || t == ToolType::SpotDrill ||
-                       t == ToolType::CenterDrill;
-            }
-            if (type == "turn_face" || type == "turn_rough" || type == "turn_finish" ||
-                type == "turn_soft_jaws") {
-                return t == ToolType::TurningInsert;
-            }
-            if (type == "turn_groove") {
-                return t == ToolType::GroovingInsert;
-            }
-            if (type == "turn_thread") {
-                return t == ToolType::ThreadingInsert;
-            }
-            if (type == "turn_partoff") {
-                return t == ToolType::PartingInsert;
-            }
-            if (type == "bar_pull") {
-                return t == ToolType::BarPuller;
-            }
-            if (type == "parallel3d" || type == "waterline3d" || type == "contour3d" ||
-                type == "steep_shallow3d" || type == "pencil3d") {
-                return t == ToolType::BallEndMill || t == ToolType::BullNoseEndMill;
-            }
-            if (type == "flat3d") {
-                return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill;
-            }
-            if (type == "multiaxis_finish") {
-                return t == ToolType::BallEndMill;
-            }
-            if (type == "swarf5x") {
-                return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill ||
-                       t == ToolType::BallEndMill;
-            }
-            if (type == "bore") {
-                return t == ToolType::BoringBar || t == ToolType::Reamer ||
-                       t == ToolType::FlatEndMill;
-            }
-            return t == ToolType::FlatEndMill || t == ToolType::BullNoseEndMill;
-        };
         // The first tool that suits the type, else the first of the right kind (turning or
         // milling), else none: a turning operation never starts with a mill, nor the reverse.
         const bool turning = type.rfind("turn_", 0) == 0;
         auto it = std::find_if(tools.begin(), tools.end(),
-                               [&](const tooling::Tool& t) { return suits(t.type); });
+                               [&](const tooling::Tool& t) { return toolSuitsType(type, t.type); });
         if (it == tools.end() && type != "bar_pull") { // only a puller pulls a bar
             it = std::find_if(tools.begin(), tools.end(), [&](const tooling::Tool& t) {
                 return tooling::isTurningTool(t.type) == turning &&
@@ -1406,12 +1655,21 @@ const tooling::Tool* defaultToolFor(const Project& project, std::string_view typ
 }
 
 Operation newOperation(const Project& project, std::string_view type, std::string name,
-                       const Json& parameters) {
+                       const Json& parameters, const Operation* previous) {
     Operation op;
     op.type = std::string(type);
     op.name = std::move(name);
-    // Its first preset until another is chosen, and its Live tool, unless the parameters say.
-    if (const tooling::Tool* tool = defaultToolFor(project, type)) {
+    // The previous operation's tool when it suits the type, with the preset it runs if the tool
+    // still has it; not its overrides (ADR-0004). Else the first suitable tool and its first
+    // preset. Its Live tool is the tool's either way, unless the parameters say.
+    const tooling::Tool* kept =
+        previous && previous->toolId ? project.tools.findTool(*previous->toolId) : nullptr;
+    if (kept && toolSuitsType(type, kept->type)) {
+        assignTool(op, *kept);
+        if (previous->presetId && kept->findPreset(*previous->presetId)) {
+            op.presetId = previous->presetId;
+        }
+    } else if (const tooling::Tool* tool = defaultToolFor(project, type)) {
         assignTool(op, *tool);
     }
     for (const auto& [key, value] : parameters.items()) {
@@ -1799,7 +2057,9 @@ class LatheHole {
 public:
     LatheHole(const Document& doc, const Setup& setup, const Operation& op,
               const tooling::Tool& tool, CancelToken& cancel)
-        : doc_(doc), setup_(setup), tool_(tool), cancel_(cancel) {
+        : doc_(doc), setup_(setup), tool_(tool), cancel_(cancel),
+          checked_(strategies::collisionMode(op.type, op.parameters) !=
+                   strategies::CollisionMode::Disabled) {
         using tooling::ToolType;
         const ToolType t = tool.type;
         if (!op.geometry.empty()) {
@@ -1916,8 +2176,8 @@ public:
                 "to Z{:.3f}",
                 tool_.number, bottom));
         }
-        if (!hasFixtures(setup_)) {
-            return;
+        if (!hasFixtures(setup_) || !checked_) {
+            return; // the chuck is not checked with Collision detection Disabled (DL-0114)
         }
         const toolpath::Toolpath moves = latheMoves(tp, tool_);
         const geom2d::Polyline outline = tooling::holeToolOutline(tool_);
@@ -1980,6 +2240,7 @@ private:
     const Setup& setup_;
     const tooling::Tool& tool_;
     CancelToken& cancel_;
+    bool checked_ = true; ///< Collision detection is not Disabled.
     geom2d::Regions part_;
     std::vector<std::string> warnings_;
     sim::LatheStock before_;
@@ -2176,7 +2437,9 @@ void wrappedSelection(const Document& doc, const Setup& setup, const Operation& 
     if (op.geometry.empty()) {
         throw userError("select the edges to follow, or a slot's floor, around the part");
     }
-    std::vector<std::pair<Uuid, std::vector<int>>> edges;
+    // Edges by model and contour (DL-0109): each numbered contour chains on its own, the others
+    // of a model together.
+    std::vector<std::pair<std::pair<Uuid, int>, std::vector<int>>> edges;
     for (const ShapeRef& ref : op.geometry) {
         const ModelEntry* entry = doc.project().findModel(ref.modelId);
         if (!entry) {
@@ -2210,15 +2473,17 @@ void wrappedSelection(const Document& doc, const Setup& setup, const Operation& 
             slot->faces.push_back(std::move(face));
             continue;
         }
-        auto it = std::find_if(edges.begin(), edges.end(),
-                               [&](const auto& e) { return e.first == ref.modelId; });
+        const std::pair<Uuid, int> key{ref.modelId, std::max(0, ref.contour)};
+        auto it =
+            std::find_if(edges.begin(), edges.end(), [&](const auto& e) { return e.first == key; });
         if (it == edges.end()) {
-            edges.push_back({ref.modelId, {}});
+            edges.push_back({key, {}});
             it = std::prev(edges.end());
         }
         it->second.push_back(*index);
     }
-    for (const auto& [modelId, indices] : edges) {
+    for (const auto& [key, indices] : edges) {
+        const Uuid& modelId = key.first;
         const Transform3 toFrame =
             wcsToFrame * modelToWcs(*doc.project().findModel(modelId), setup);
         for (const cad::Chain3& c :
@@ -2485,6 +2750,262 @@ toolpath::Toolpath transferToolpath(const Document& doc, const Setup& owner, con
     return tp;
 }
 
+/// The lowest height above the tip, less its clearance, of what of the tool assembly is above its
+/// cutting part and can reach the part: a shank wider than the cutting part or the holder (at
+/// `holderClearance`), and with `checkShank` the rest of the shank and the neck (at
+/// strategies::kShankTouch); infinity: none.
+double aboveCutter(const sim::ToolShape& shape, double holderClearance, bool checkShank) {
+    double above = std::numeric_limits<double>::infinity();
+    for (const sim::SolidPiece& p : shape.shankPieces()) {
+        if (std::max(p.r0, p.r1) > shape.cutRadius() + 1e-6) {
+            above = std::min(above, p.h0 - holderClearance);
+        } else if (checkShank) {
+            above = std::min(above, p.h0 - strategies::kShankTouch);
+        }
+    }
+    for (const sim::SolidPiece& p : shape.holderPieces()) {
+        above = std::min(above, p.h0 - holderClearance);
+    }
+    return above;
+}
+
+/// The strategies that plan around obstacles level by level (DL-0034): under Avoid / trim they
+/// get the places the tool may not go (levelKeepOuts), and avoidObstacles finds nothing to trim
+/// on them.
+bool plansAroundObstacles(const std::string& type) {
+    return type == "zlevel_rough" || type == "pocket2d" || type == "flat3d";
+}
+
+/// Under Collision detection's Avoid / trim, the places a level-based 3-axis operation's tool may
+/// not go at each height (DL-0034, DL-0114): the fixtures and workholding at the setup's fixture
+/// clearance, and the part for the shank and holder at the operation's holder clearance, within
+/// `area` (WCS XY). Each level's passes are planned around them, entries, leads and links
+/// included; `margin` [mm] keeps a path that follows their edge (smoothed after) clear.
+std::vector<strategies::KeepOut> levelKeepOuts(const Document& doc, const Setup& owner,
+                                               const Setup& setup, const Operation& op,
+                                               const tooling::Tool& tool, const geom2d::Aabb2& area,
+                                               double margin, CancelToken& cancel) {
+    std::vector<strategies::KeepOut> out;
+    if (!plansAroundObstacles(op.type) ||
+        strategies::collisionMode(op.type, op.parameters) != strategies::CollisionMode::Avoid) {
+        return out;
+    }
+    const Project& project = doc.project();
+    const tooling::Holder* holder =
+        tool.holderId ? project.tools.findHolder(*tool.holderId) : nullptr;
+    const auto add = [&](std::shared_ptr<const strategies::ObstacleField> field) {
+        if (field->isEmpty()) {
+            return;
+        }
+        auto map = std::make_shared<const strategies::KeepOutMap>(*field, area, margin, cancel);
+        out.push_back({[field, map](double z) {
+            return map->at(z);
+        }});
+    };
+    if (hasFixtures(setup)) {
+        // Placed on the setup, moved into the operation's frame.
+        add(std::make_shared<const strategies::ObstacleField>(
+            fixtureMeshInWcs(doc, owner, operationFrame(op)), tool, holder,
+            setup.fixtureClearance));
+    }
+    const ModelEntry* model = setup.modelId ? project.findModel(*setup.modelId) : nullptr;
+    // The holder and a shank wider than the cutting part. The neck and a shank no wider than it
+    // (Shank / neck) would rub only beside the cutter's own reach, closer than the map's margin:
+    // the trim keeps them off exactly.
+    const double holderClearance =
+        strategies::ParamReader(*strategies::findStrategy(op.type), op.parameters)
+            .number(strategies::kHolderClearanceKey);
+    if (model &&
+        !std::isinf(aboveCutter(sim::ToolShape::fromTool(tool, holder), holderClearance, false))) {
+        add(std::make_shared<const strategies::ObstacleField>(partMeshInWcs(doc, setup, 0.005),
+                                                              tool, holder, holderClearance,
+                                                              strategies::ToolReach::AboveCutter));
+    }
+    return out;
+}
+
+/// How avoidObstacles enters a trimmed cut again: by the operation's entry (its Entry, else a
+/// ramp at the cutting preset's ramp angle), from its feed height (#174).
+strategies::ReEntry reEntryOf(const Operation& op, const tooling::Tool& tool,
+                              const tooling::CuttingPreset& preset, const OperationHeightValues& hv,
+                              double entryTop) {
+    const strategies::StrategyInfo& info = *strategies::findStrategy(op.type);
+    const strategies::ParamReader reader(info, op.parameters);
+    strategies::ReEntry re;
+    re.entry = strategies::EntryKind::Ramp;
+    if (info.find("entry")) {
+        const std::string entry = reader.choice("entry");
+        re.entry = entry == "plunge"  ? strategies::EntryKind::Plunge
+                   : entry == "helix" ? strategies::EntryKind::Helix
+                                      : strategies::EntryKind::Ramp;
+    }
+    re.rampAngle = info.find("ramp_angle")
+                       ? strategies::numberOrPreset(reader, "ramp_angle", &preset)
+                       : preset.rampAngle;
+    re.minRampLength = tool.mill.diameter / 2.0;
+    re.feedHeight = hv.feed.value_or(hv.retract);
+    re.materialTop = entryTop;
+    return re;
+}
+
+/// Collision detection (DL-0114) on a finished milling toolpath `tp` (in the operation's frame,
+/// `setup` that frame's setup, `owner` the setup itself): the fixtures and workholding
+/// (DL-0034, DL-0035) against the tool, its shank and its holder at the setup's fixture
+/// clearance, and the part against the shank and holder at the operation's holder clearance.
+/// Avoid / trim keeps a 3-axis toolpath clear (strategies::avoidObstacles, without a warning) and
+/// keeps the places on a multi-axis or wrapped one, which cannot go around them
+/// (Toolpath::fixtureHits, DL-0106). Fail refuses the toolpath at any place, naming it.
+void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup,
+                     const Operation& op, const tooling::Tool& tool,
+                     const tooling::CuttingPreset& preset, const OperationHeightValues& hv,
+                     double entryTop, const strategies::Context& ctx, bool onLathe,
+                     strategies::CollisionMode mode, toolpath::Toolpath& tp, CancelToken& cancel) {
+    const Project& project = doc.project();
+    if (tp.moves.empty()) {
+        return;
+    }
+    const tooling::Holder* holder =
+        tool.holderId ? project.tools.findHolder(*tool.holderId) : nullptr;
+    const bool fixtures = hasFixtures(setup);
+    const strategies::ParamReader params(*strategies::findStrategy(op.type), op.parameters);
+    const double holderClearance = params.number(strategies::kHolderClearanceKey);
+    // The neck, and a shank no wider than the cutting part, must not rub the part.
+    const bool checkShank = params.flag(strategies::kCheckShankKey);
+    const Transform3 frame = operationFrame(op);
+    // With cutter compensation the path is the contour: the tool centre is a radius off.
+    const double offset =
+        tp.compensation != toolpath::Compensation::None ? tool.mill.diameter / 2.0 : 0.0;
+    const bool flagged = toolpath::isMultiAxis(tp) || isWrapped(op.type);
+    const sim::ToolShape shape = sim::ToolShape::fromTool(tool, holder);
+
+    // The part, where anything above the cutting part can reach it: a shank wider than the
+    // cutting part, or the holder, and with Shank / neck the rest of the shank and the neck; on
+    // a 3-axis toolpath, only if it comes down low enough for that to reach the part's top.
+    const ModelEntry* model = setup.modelId ? project.findModel(*setup.modelId) : nullptr;
+    const double above = aboveCutter(shape, holderClearance, checkShank);
+    if (model && std::isinf(above)) {
+        model = nullptr;
+    } else if (model && !flagged) {
+        const geom3d::Aabb3 local = requireModel(doc, model->id).info().bounds;
+        const Transform3 toFrame = modelToWcs(*model, setup);
+        double top = -std::numeric_limits<double>::infinity();
+        for (int i = 0; i < 8; ++i) {
+            const Vec3 corner((i & 1) ? local.max.x() : local.min.x(),
+                              (i & 2) ? local.max.y() : local.min.y(),
+                              (i & 4) ? local.max.z() : local.min.z());
+            top = std::max(top, (toFrame * corner).z());
+        }
+        if (toolpath::computeStats(tp).bounds.min.z() + above - offset > top) {
+            model = nullptr;
+        }
+    }
+    if (!fixtures && !model) {
+        return;
+    }
+
+    if (flagged || mode == strategies::CollisionMode::Fail) {
+        // The tool is checked at every pose, tilted as the rotary axes turn the work and what
+        // holds it (a chuck on a 4th axis, DL-0100).
+        std::vector<std::size_t> firstOf;
+        const toolpath::Toolpath expanded = toolpath::expandCycles(tp, {}, &firstOf);
+        std::vector<toolpath::FixtureHit> hits;
+        const auto check = [&](const std::vector<sim::FixtureBody>& bodies, double clearance,
+                               bool part) {
+            sim::FixtureCheckOptions options;
+            options.clearance = clearance + offset;
+            options.cutter = !part;
+            options.narrowShank = part && checkShank;
+            options.narrowClearance = strategies::kShankTouch + offset;
+            for (const sim::FixtureCollision& c :
+                 sim::checkFixtures(expanded, bodies, shape, options, &cancel)) {
+                toolpath::FixtureHit h;
+                h.firstMove = toolpath::moveBeforeExpansion(firstOf, c.firstMove);
+                h.lastMove =
+                    std::max(h.firstMove, toolpath::moveBeforeExpansion(firstOf, c.lastMove));
+                h.toolPart = c.toolPart;
+                h.body = c.body;
+                h.distance = std::max(0.0, c.distance - offset);
+                h.clearance = c.clearance - offset;
+                h.contact = c.contact || (offset > 0.0 && h.distance <= 0.0);
+                h.part = part;
+                h.position = c.position;
+                const toolpath::Move& m =
+                    expanded.moves.at(std::min(c.firstMove, expanded.moves.size() - 1));
+                h.tip = m.end;
+                if (flagged) {
+                    // The rotary axis's angle there, as the setup's WCS reads it: a 4th axis
+                    // turns the work about WCS X to bring the tool axis up (as
+                    // machine::indexAngles does), a lathe's C turns it about the spindle to
+                    // where the tool is.
+                    const Vec3 axis = (frame.linear() * m.axis).normalized();
+                    const Vec3 at = frame * m.end;
+                    const auto degrees = [](double a) {
+                        const double d = std::fmod(radToDeg(a) + 360.0, 360.0);
+                        return d >= 359.9995 ? 0.0 : d;
+                    };
+                    if (onLathe) {
+                        h.rotary = "C";
+                        h.angle = degrees(std::atan2(at.y(), at.x()));
+                    } else if (std::abs(axis.x()) < 1e-6) {
+                        h.rotary = "A";
+                        h.angle = degrees(std::atan2(axis.y(), axis.z()));
+                    }
+                }
+                hits.push_back(std::move(h));
+            }
+        };
+        if (fixtures) {
+            std::vector<sim::FixtureBody> bodies = fixtureBodiesInWcs(doc, owner);
+            if (!frame.isApprox(Transform3::Identity(), 1e-12)) {
+                for (sim::FixtureBody& body : bodies) {
+                    body.mesh.transform(frame.inverse());
+                }
+            }
+            check(bodies, setup.fixtureClearance, false);
+        }
+        if (model) {
+            check({{model->name, partMeshInWcs(doc, setup, 0.005)}}, holderClearance, true);
+        }
+        if (mode == strategies::CollisionMode::Fail && !hits.empty()) {
+            // Said in the setup's WCS.
+            for (toolpath::FixtureHit& h : hits) {
+                h.position = frame * h.position;
+                h.tip = frame * h.tip;
+            }
+            throw userError(collisionFailure(hits, firstOf));
+        }
+        if (flagged) {
+            // They cannot go around: the toolpath keeps the places (DL-0106), the operation
+            // shows them and posting refuses a contact.
+            tp.fixtureHits = std::move(hits);
+        }
+        return;
+    }
+
+    // 3-axis, Avoid / trim: kept clear of the fixtures, then the shank and holder of the part.
+    // A trimmed cut is entered again as the operation enters material (#174). (The level-based
+    // strategies planned around them already: nothing is left to trim on them.)
+    strategies::AvoidanceParams ap;
+    ap.retract = hv.retract;
+    ap.plungeFeed = ctx.feeds.plunge;
+    ap.rampFeed = ctx.feeds.ramp;
+    ap.reEntry = reEntryOf(op, tool, preset, hv, entryTop);
+    ap.chordTolerance = ctx.chordTolerance;
+    if (fixtures) {
+        // Placed on the setup, moved into the operation's frame.
+        const strategies::ObstacleField field(fixtureMeshInWcs(doc, owner, frame), tool, holder,
+                                              setup.fixtureClearance + offset);
+        strategies::avoidObstacles(tp, field, ap, cancel);
+    }
+    if (model) {
+        const strategies::ObstacleField field(
+            partMeshInWcs(doc, setup, 0.005), tool, holder, holderClearance + offset,
+            checkShank ? strategies::ToolReach::AboveFlutes : strategies::ToolReach::AboveCutter,
+            strategies::kShankTouch + offset);
+        strategies::avoidObstacles(tp, field, ap, cancel);
+    }
+}
+
 /// The toolpath of `op` in its own frame. `setup` is the setup as the operation sees it
 /// (operationSetup); `owner` the setup itself, whose earlier operations rest machining
 /// simulates.
@@ -2536,6 +3057,15 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                     tooling::isTurningTool(tool->type) ? "revolution" : "tooth"));
     }
 
+    if (!doc.stockShape(setup.id)) {
+        // A stock bounding box says why it needs the stock, before the stock's own refusal.
+        const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+        if (info && info->geometry == strategies::GeometryUse::Containment &&
+            strategies::ParamReader(*info, op.parameters).choice(strategies::kBoundaryKey) ==
+                "stock_box") {
+            throw userError(kNoStockForBoundary);
+        }
+    }
     const StockInWcs stock = stockInWcs(doc, setup);
     const OperationHeightValues hv = heightsIn(doc, setup, op);
     strategies::Heights heights;
@@ -2571,6 +3101,36 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                     op.type == "rotary_pocket" ? "pocket" : "contour"));
     }
 
+    // Under Avoid / trim the level-based strategies plan each level around the fixtures and,
+    // for the shank and holder, the part (DL-0034): within the stock and the tool's reach of
+    // it, and with room for the smoothing after.
+    std::vector<strategies::KeepOut> keepOut;
+    if (plansAroundObstacles(op.type) && !stock.outline.empty()) {
+        geom2d::Aabb2 area;
+        for (const geom2d::Region& piece : stock.outline) {
+            area.extend(piece.bounds());
+        }
+        area.min -= Vec2::Constant(2.0 * tool->mill.diameter + 10.0);
+        area.max += Vec2::Constant(2.0 * tool->mill.diameter + 10.0);
+        double margin = 0.05 + ctx.chordTolerance;
+        if (const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+            info && info->find("smoothing")) {
+            const strategies::ParamReader reader(*info, op.parameters);
+            if (reader.flag("smoothing")) {
+                margin += reader.number("smoothing_tolerance");
+            }
+        }
+        keepOut = levelKeepOuts(doc, owner, setup, op, *tool, area, margin, cancel);
+    }
+
+    // The in-process stock before the operation, for the strategies that use it: the first half
+    // of the progress, the toolpath the rest.
+    ProgressRange stockRange(progress, 0.0, 0.5);
+    const std::optional<RestStock> restStock = restStockFor(doc, owner, op, cancel, stockRange);
+    ProgressRange cutRange(progress, restStock ? 0.5 : 0.0, 1.0);
+    const Context cutCtx{ctx.tool, ctx.feeds, ctx.heights,  ctx.chordTolerance,
+                         cancel,   cutRange,  ctx.rapidRate};
+
     toolpath::Toolpath tp;
     if (op.type == "facing") {
         if (!setup.modelId || !project.findModel(*setup.modelId)) {
@@ -2593,28 +3153,17 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     } else if (op.type == "pocket2d") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
         strategies::PocketParams params = strategies::pocketParams(op.parameters, *tool, preset);
-        const strategies::ParamReader reader(*strategies::findStrategy("pocket2d"), op.parameters);
-        std::optional<StockBefore> restStock;
-        if (reader.flag("rest_machining")) {
-            ProgressRange simRange(progress, 0.0, 0.5);
-            restStock = stockBeforeOperation(doc, owner, op.id, reader.number("rest_resolution"),
-                                             cancel, simRange, operationFrame(op));
-            const double minThickness = reader.number("rest_min_thickness");
+        if (restStock) {
+            const double minThickness = restStock->minThickness;
             const sim::Stock* s = &restStock->stock;
             params.restMaterial = [s, minThickness](double z, double zAbove) {
                 return sim::materialRegions(*s, z + minThickness, zAbove, minThickness);
             };
             params.restOpening = 0.6 * s->resolution();
         }
-        ProgressRange cutRange(progress, restStock ? 0.5 : 0.0, 1.0);
-        const Context cutCtx{ctx.tool, ctx.feeds, ctx.heights,  ctx.chordTolerance,
-                             cancel,   cutRange,  ctx.rapidRate};
+        params.keepOut = keepOut;
         tp = strategies::pocket(floor.regions, hv.top.value_or(stock.top),
                                 hv.bottom.value_or(floor.z), params, cutCtx);
-        if (restStock) {
-            tp.warnings.insert(tp.warnings.begin(), restStock->warnings.begin(),
-                               restStock->warnings.end());
-        }
     } else if (op.type == "plunge_rough") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance);
         tp = strategies::plungeRough(floor.regions, hv.top.value_or(stock.top),
@@ -2631,14 +3180,24 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             }
             cp.start = (modelToWcs(*entry, setup) * op.startPoint->signature.centroid).head<2>();
         }
-        // One pass per side, each from the clearance height.
+        // One pass per side, each from the clearance height, then each open contour.
         const strategies::ContourSide operationSide = cp.side;
-        for (std::size_t k = 0; k < outlines.size(); ++k) {
-            cp.side = sideOf(outlines[k].side, operationSide);
+        const auto& closed = outlines.closed;
+        for (std::size_t k = 0; k < closed.size(); ++k) {
+            cp.side = sideOf(closed[k].side, operationSide);
             appendPass(tp,
-                       strategies::contour(outlines[k].outline.regions, hv.top.value_or(stock.top),
-                                           hv.bottom.value_or(outlines[k].outline.z), cp, ctx),
+                       strategies::contour(closed[k].outline.regions, hv.top.value_or(stock.top),
+                                           hv.bottom.value_or(closed[k].outline.z), cp, ctx),
                        k == 0);
+        }
+        const std::vector<OpenOutline> open =
+            joinedOpen(outlines.open, cp.direction, ctx.chordTolerance);
+        for (std::size_t k = 0; k < open.size(); ++k) {
+            const OpenOutline& o = open[k];
+            appendPass(tp,
+                       strategies::openContour(o.contour, hv.top.value_or(stock.top),
+                                               hv.bottom.value_or(o.z), cp, ctx),
+                       closed.empty() && k == 0);
         }
     } else if (op.type.rfind("turn_", 0) == 0) {
         if (!tooling::isTurningTool(tool->type)) {
@@ -2849,16 +3408,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         const geom3d::Aabb3 pb = part.bounds();
         const strategies::StrategyInfo& info = *strategies::findStrategy(op.type);
         const strategies::ParamReader reader(info, op.parameters);
-        std::optional<StockBefore> restStock;
-        const bool rest = restRequested(op);
-        if (rest) {
-            ProgressRange simRange(progress, 0.0, 0.5);
-            restStock = stockBeforeOperation(doc, owner, op.id, reader.number("rest_resolution"),
-                                             cancel, simRange, operationFrame(op));
-        }
-        ProgressRange cutRange(progress, rest ? 0.5 : 0.0, 1.0);
-        const Context cutCtx{ctx.tool, ctx.feeds, ctx.heights,  ctx.chordTolerance,
-                             cancel,   cutRange,  ctx.rapidRate};
+        const bool rest = restStock.has_value();
         const double r = tool->mill.diameter / 2.0;
         const geom2d::ClipOptions clip{ctx.chordTolerance};
         // Everywhere the strategy goes without a boundary, which an outside boundary is cut out
@@ -2879,7 +3429,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         const bool onFaces = !limit.surface.mesh.isEmpty();
         // Rest: where the in-process stock stands above the part, reached by the tool.
         const auto remaining = [&](double reach) {
-            const double minThickness = reader.number("rest_min_thickness");
+            const double minThickness = restStock->minThickness;
             const sim::Comparison cmp = sim::compareToPart(restStock->stock, part, {minThickness});
             return geom2d::offset(sim::excessRegions(restStock->stock, cmp, minThickness), reach,
                                   clip);
@@ -2894,7 +3444,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             strategies::ZLevelRoughParams zp =
                 strategies::zLevelRoughParams(op.parameters, *tool, preset);
             if (restStock) {
-                const double minThickness = reader.number("rest_min_thickness");
+                const double minThickness = restStock->minThickness;
                 const sim::Stock* st = &restStock->stock;
                 zp.material = [st, minThickness](double z, double zAbove) {
                     return sim::materialRegions(*st, z + minThickness, zAbove, minThickness);
@@ -2907,6 +3457,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             if (limit.centres) {
                 zp.boundary = *limit.centres;
             }
+            zp.keepOut = keepOut;
             const double bottom = hv.bottom.value_or(std::max(stock.bottom, pb.min.z()));
             tp = strategies::zLevelRough(part, stock.outline, hv.top.value_or(stock.top), bottom,
                                          zp, cutCtx);
@@ -2938,6 +3489,21 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             if (limit.centres) {
                 fp.boundary = *limit.centres;
             }
+            if (restStock) {
+                // Rest: where the in-process stock stands above a flat (plus its allowance) by
+                // more than the thinnest rest kept.
+                const double minThickness = restStock->minThickness;
+                const sim::Stock* st = &restStock->stock;
+                fp.restMaterial = [st, minThickness](double z) {
+                    return sim::materialRegions(*st, z, std::numeric_limits<double>::infinity(),
+                                                minThickness);
+                };
+                fp.restTop = [st, minThickness](const Vec2& centre, double radius, double z) {
+                    return sim::materialTop(*st, centre, radius, z, minThickness);
+                };
+                fp.restOpening = 0.6 * st->resolution();
+            }
+            fp.keepOut = keepOut;
             tp = strategies::flatFinish(part, hv.top.value_or(pb.max.z()),
                                         hv.bottom.value_or(pb.min.z()), fp, cutCtx);
         } else if (op.type == "pencil3d" || op.type == "steep_shallow3d") {
@@ -3015,22 +3581,29 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             }
             tp = strategies::waterline(part, wp, cutCtx);
         }
-        if (restStock) {
-            tp.warnings.insert(tp.warnings.begin(), restStock->warnings.begin(),
-                               restStock->warnings.end());
-        }
     } else if (op.type == "chamfer2d") {
         // One pass per height (highest first) and side, in one toolpath.
         const auto outlines = contourOutlines(doc, setup, op, ctx.chordTolerance, true);
         strategies::ChamferParams cp = strategies::chamferParams(op.parameters);
         const strategies::ContourSide operationSide = cp.side;
-        entryTop = outlines.front().outline.z;
-        for (std::size_t k = 0; k < outlines.size(); ++k) {
-            cp.side = sideOf(outlines[k].side, operationSide);
-            appendPass(
-                tp,
-                strategies::chamfer(outlines[k].outline.regions, outlines[k].outline.z, cp, ctx),
-                k == 0);
+        const auto& closed = outlines.closed;
+        // Open contours each at its own height, highest first, after the closed outlines.
+        std::vector<OpenOutline> open = outlines.open;
+        std::stable_sort(open.begin(), open.end(),
+                         [](const OpenOutline& a, const OpenOutline& b) { return a.z > b.z; });
+        entryTop = closed.empty() ? open.front().z : closed.front().outline.z;
+        if (!closed.empty() && !open.empty()) {
+            entryTop = std::max(entryTop, open.front().z);
+        }
+        for (std::size_t k = 0; k < closed.size(); ++k) {
+            cp.side = sideOf(closed[k].side, operationSide);
+            appendPass(tp,
+                       strategies::chamfer(closed[k].outline.regions, closed[k].outline.z, cp, ctx),
+                       k == 0);
+        }
+        for (std::size_t k = 0; k < open.size(); ++k) {
+            appendPass(tp, strategies::chamferOpen(open[k].contour, open[k].z, cp, ctx),
+                       closed.empty() && k == 0);
         }
     } else if (op.type == "trace2d") {
         const auto chains = traceChains(doc, setup, op, ctx.chordTolerance);
@@ -3110,8 +3683,24 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         // A feed height replaces the R plane above each hole.
         if (op.type == "drill") {
             strategies::DrillParams dp = strategies::drillParams(op.parameters);
-            if (lathe && dp.cycle == toolpath::CycleType::Tap) {
+            if (lathe && (dp.cycle == toolpath::CycleType::Tap ||
+                          dp.cycle == toolpath::CycleType::TapPeck)) {
                 throw userError("a tap cycle on a lathe needs the Tap operation and a tap");
+            }
+            // Fine boring stops the tool's spindle at an angle, which a lathe's cannot do for it.
+            if (onLathe && dp.cycle == toolpath::CycleType::FineBore) {
+                throw userError("fine boring needs an oriented stop of the tool's spindle, which "
+                                "a lathe has not: choose Boring (stop + rapid out) or Bore / ream "
+                                "(feed out) on the operation's Cutting tab");
+            }
+            if (live && dp.cycle == toolpath::CycleType::BoreStop) {
+                throw userError("Boring (stop + rapid out) stops the spindle, not a live tool: "
+                                "choose Bore / ream (feed out) on the operation's Cutting tab");
+            }
+            if (dp.cycle == toolpath::CycleType::TapPeck) {
+                requirePostCycle(project, setup,
+                                 tool->mill.leftHand ? toolpath::CycleType::TapLeftPeck
+                                                     : toolpath::CycleType::TapPeck);
             }
             findHoles();
             if (lathe && lathe->tipAtBottom()) {
@@ -3154,16 +3743,19 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                 checkTapHoles(doc, setup, op, *tool, tp, cancel);
             }
         }
-    } else if (op.type == "backbore" || op.type == "edgebreak3d") {
+    } else if (op.type == "backbore" || op.type == "backbore_interpolated" ||
+               op.type == "edgebreak3d") {
         // The far side of through holes, and edges of any shape (DL-0083).
+        const bool back = op.type != "edgebreak3d";
         if (onLathe) {
-            throw userError(fmt::format("{} needs a milling machine", op.type == "backbore"
-                                                                          ? "back boring"
-                                                                          : "3D edge breaking"));
+            throw userError(fmt::format("{} needs a milling machine",
+                                        back ? "back boring" : "3D edge breaking"));
         }
-        if (op.type == "backbore") {
-            strategies::BackBoreParams bp =
-                strategies::backBoreParams(op.parameters, *tool, preset);
+        if (back) {
+            strategies::BackBoreParams bp = strategies::backBoreParams(
+                op.parameters, *tool, preset,
+                op.type == "backbore" ? strategies::BackBoreMethod::Oriented
+                                      : strategies::BackBoreMethod::Interpolated);
             std::vector<std::string> found;
             const auto holes = selectedHoles(doc, setup, op, found);
             bp.rPlaneZ = hv.feed;
@@ -3221,6 +3813,10 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
     } else {
         throw userError(fmt::format("unknown operation type '{}'", op.type));
     }
+    if (restStock) {
+        tp.warnings.insert(tp.warnings.begin(), restStock->warnings.begin(),
+                           restStock->warnings.end());
+    }
     if (liveAround && isWrapped(op.type)) {
         tp.live = true;
         tp.liveAxes = toolpath::LiveAxes::Wrap;
@@ -3247,84 +3843,20 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             toolpath::linearizeArcs(tp, ctx.chordTolerance);
         }
     }
-    // Fixtures (DL-0034) and the workholding (DL-0035): the tool, its shank and its holder keep
-    // clear of them.
     if (hasFixtures(setup)) {
-        const std::string what = setup.fixtures.empty() ? "workholding" : "fixtures";
         if (const auto pose = setupWorkholdingPose(doc, owner)) {
             tp.warnings.insert(tp.warnings.end(), pose->warnings.begin(), pose->warnings.end());
         }
-        if (tp.isTurning() || (onLathe && isHoleOperation(op.type))) {
-            // Kept clear above, as the areas they sweep turning with the spindle.
-        } else if (toolpath::isMultiAxis(tp) || isWrapped(op.type)) {
-            // They cannot go around it: the tool is checked at every pose, tilted as the rotary
-            // axes turn the work and what holds it (a chuck on a 4th axis, DL-0100). Where it
-            // comes within the clearance, or touches, the toolpath keeps the places (DL-0106):
-            // the operation shows them and posting refuses a contact.
-            const tooling::Holder* holder =
-                tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;
-            std::vector<sim::FixtureBody> bodies = fixtureBodiesInWcs(doc, owner);
-            const Transform3 frame = operationFrame(op);
-            if (!frame.isApprox(Transform3::Identity(), 1e-12)) {
-                for (sim::FixtureBody& body : bodies) {
-                    body.mesh.transform(frame.inverse());
-                }
-            }
-            sim::FixtureCheckOptions options;
-            options.clearance = setup.fixtureClearance;
-            std::vector<std::size_t> firstOf;
-            const toolpath::Toolpath expanded = toolpath::expandCycles(tp, {}, &firstOf);
-            for (const sim::FixtureCollision& c : sim::checkFixtures(
-                     expanded, bodies, sim::ToolShape::fromTool(*tool, holder), options, &cancel)) {
-                toolpath::FixtureHit h;
-                h.firstMove = toolpath::moveBeforeExpansion(firstOf, c.firstMove);
-                h.lastMove =
-                    std::max(h.firstMove, toolpath::moveBeforeExpansion(firstOf, c.lastMove));
-                h.toolPart = c.toolPart;
-                h.body = c.body;
-                h.distance = c.distance;
-                h.clearance = setup.fixtureClearance;
-                h.contact = c.contact;
-                h.position = c.position;
-                const toolpath::Move& m =
-                    expanded.moves.at(std::min(c.firstMove, expanded.moves.size() - 1));
-                h.tip = m.end;
-                // The rotary axis's angle there, as the setup's WCS reads it: a 4th axis turns
-                // the work about WCS X to bring the tool axis up (as machine::indexAngles does),
-                // a lathe's C turns it about the spindle to where the tool is.
-                const Vec3 axis = (frame.linear() * m.axis).normalized();
-                const Vec3 at = frame * m.end;
-                const auto degrees = [](double a) {
-                    const double d = std::fmod(radToDeg(a) + 360.0, 360.0);
-                    return d >= 359.9995 ? 0.0 : d;
-                };
-                if (onLathe) {
-                    h.rotary = "C";
-                    h.angle = degrees(std::atan2(at.y(), at.x()));
-                } else if (std::abs(axis.x()) < 1e-6) {
-                    h.rotary = "A";
-                    h.angle = degrees(std::atan2(axis.y(), axis.z()));
-                }
-                tp.fixtureHits.push_back(std::move(h));
-            }
-        } else {
-            const tooling::Holder* holder =
-                tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;
-            // With cutter compensation the path is the contour: the tool centre is a radius off.
-            const double clearance =
-                setup.fixtureClearance +
-                (tp.compensation != toolpath::Compensation::None ? tool->mill.diameter / 2.0 : 0.0);
-            // Placed on the setup, moved into the operation's frame.
-            const strategies::ObstacleField field(fixtureMeshInWcs(doc, owner, operationFrame(op)),
-                                                  *tool, holder, clearance);
-            strategies::AvoidanceParams ap;
-            ap.retract = hv.retract;
-            ap.plungeFeed = ctx.feeds.plunge;
-            ap.chordTolerance = ctx.chordTolerance;
-            ap.clearance = setup.fixtureClearance;
-            ap.name = what;
-            strategies::avoidObstacles(tp, field, ap, cancel);
-        }
+    }
+    // Collision detection (DL-0114): the fixtures and workholding (DL-0034, DL-0035), and the
+    // part against the shank and holder. Turning and holes on a lathe's axis keep clear of the
+    // chuck above, as the areas they sweep turning with the spindle.
+    if (const strategies::CollisionMode collisions =
+            strategies::collisionMode(op.type, op.parameters);
+        collisions != strategies::CollisionMode::Disabled && !tp.isTurning() &&
+        !(onLathe && isHoleOperation(op.type))) {
+        checkCollisions(doc, owner, setup, op, *tool, *preset, hv, entryTop, ctx, onLathe,
+                        collisions, tp, cancel);
     }
     // Feeds are output exactly as set: a feed move whose feed is zero would stop the machine
     // (or alarm), so the toolpath is refused and the value to set is named.
@@ -3378,11 +3910,74 @@ Setup operationSetup(const Setup& setup, const Operation& op) {
     return local;
 }
 
+std::string collisionDetection(const Operation& op) {
+    switch (strategies::collisionMode(op.type, op.parameters)) {
+    case strategies::CollisionMode::Disabled:
+        return "disabled";
+    case strategies::CollisionMode::Fail:
+        return "fail";
+    case strategies::CollisionMode::Avoid:
+        break;
+    }
+    return "avoid";
+}
+
+std::vector<std::string> dovetailCutterWarnings(const Project& project, const Setup& setup,
+                                                const Operation& op) {
+    std::vector<std::string> warnings;
+    const tooling::Tool* tool = op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
+    if (!tool || tool->type != tooling::ToolType::Dovetail) {
+        return warnings;
+    }
+    std::vector<Uuid> models;
+    for (const ShapeRef& g : op.geometry) {
+        if (std::find(models.begin(), models.end(), g.modelId) == models.end()) {
+            models.push_back(g.modelId);
+        }
+    }
+    if (models.empty() && setup.modelId) {
+        models.push_back(*setup.modelId);
+    }
+    // The angle the cutter is named by: its edge's, from the plane across its axis.
+    const double cutter = 90.0 - radToDeg(tool->mill.taperAngle);
+    for (const Uuid& id : models) {
+        const ModelEntry* model = project.findModel(id);
+        if (!model || !model->blank) {
+            continue;
+        }
+        const double a = radToDeg(model->blank->tenon.angleA);
+        const double b = radToDeg(model->blank->tenon.angleB);
+        if (std::abs(cutter - a) > 0.01 && std::abs(cutter - b) > 0.01) {
+            warnings.push_back(fmt::format(
+                "T{} is a {:.4g} degree dovetail cutter, and the flanks of the blank '{}' are at "
+                "{:.4g} and {:.4g} degrees: it does not cut them to the fixture's angle",
+                tool->number, cutter, model->name, a, b));
+        }
+    }
+    return warnings;
+}
+
+namespace {
+
+/// The toolpath with what dovetailCutterWarnings says of its operation.
+toolpath::Toolpath withCutterWarnings(const Document& doc, const Setup& setup, const Operation& op,
+                                      toolpath::Toolpath tp) {
+    for (std::string& w : dovetailCutterWarnings(doc.project(), setup, op)) {
+        tp.warnings.push_back(std::move(w));
+    }
+    return tp;
+}
+
+} // namespace
+
 toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& setup,
                                            const Operation& op, CancelToken& cancel,
                                            ProgressSink& progress) {
+    // A field whose formula cannot be evaluated has no value to cut with (ADR-0004, #191).
+    checkFormulas(doc.project(), op);
     if (!op.orientation) {
-        return generateIn(doc, setup, setup, op, cancel, progress);
+        return withCutterWarnings(doc, setup, op,
+                                  generateIn(doc, setup, setup, op, cancel, progress));
     }
     if (op.type.rfind("turn_", 0) == 0 || op.type == "bar_pull" || op.type == "spindle_transfer") {
         throw userError("turning operations cannot have a tool orientation of their own");
@@ -3398,7 +3993,8 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
         // Refused here already when the machine cannot index to it (throws).
         (void)operationIndex(setup, op, machineFor(doc.project(), setup));
     }
-    return generateIn(doc, setup, operationSetup(setup, op), op, cancel, progress);
+    return withCutterWarnings(
+        doc, setup, op, generateIn(doc, setup, operationSetup(setup, op), op, cancel, progress));
 }
 
 toolpath::Toolpath toolpathInWcs(const toolpath::Toolpath& inFrame, const Operation& op) {
@@ -3491,13 +4087,200 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
         const strategies::ChamferParams cp = strategies::chamferParams(op.parameters);
         const double depth = strategies::chamferGeometry(*tool, cp.width, cp.tipOffset).depth;
         std::vector<ChamferZone> zones;
-        for (const ContourOutline& o : contourOutlines(doc, setup, op, 1e-3, true)) {
+        const ContourSelection selection = contourOutlines(doc, setup, op, 1e-3, true);
+        for (const ContourOutline& o : selection.closed) {
             zones.push_back({o.outline.regions, o.outline.z, cp.width, depth});
+        }
+        for (const OpenOutline& o : selection.open) {
+            // Open: the chamfer's width either side of its edge (DL-0109).
+            ChamferZone zone{{}, o.z, cp.width, depth};
+            zone.band =
+                geom2d::sweep({strategies::extendedPath(o.contour, cp.direction).discretize(1e-3)},
+                              cp.width, {1e-3});
+            zones.push_back(std::move(zone));
         }
         return zones;
     } catch (const Error&) {
         return {}; // not generated either: nothing it cut
     }
+}
+
+std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, const Operation& op) {
+    const bool chamfer = op.type == "chamfer2d";
+    if (op.type != "contour2d" && !chamfer) {
+        return {};
+    }
+    try {
+        const Setup frame = operationSetup(setup, op);
+        constexpr double tol = 0.01;
+        const tooling::Tool* tool = op.toolId ? doc.project().tools.findTool(*op.toolId) : nullptr;
+        const bool milling = tool && !tooling::isTurningTool(tool->type);
+        strategies::ContourParams cp;
+        double radius = 0.0;
+        if (chamfer) {
+            const strategies::ChamferParams ch = strategies::chamferParams(op.parameters);
+            cp.side = ch.side;
+            cp.direction = ch.direction;
+            if (milling) {
+                try {
+                    radius =
+                        strategies::chamferGeometry(*tool, ch.width, ch.tipOffset).centreOffset;
+                } catch (const Error&) {
+                    radius = 0.0; // not a chamfer tool: drawn on the edges
+                }
+            }
+        } else {
+            cp = strategies::contourParams(op.parameters, tool ? *tool : tooling::Tool{}, nullptr);
+            radius = milling ? tool->mill.diameter / 2.0 : 0.0;
+        }
+        if (op.startPoint) {
+            if (const ModelEntry* entry = doc.project().findModel(op.startPoint->modelId)) {
+                cp.start =
+                    (modelToWcs(*entry, frame) * op.startPoint->signature.centroid).head<2>();
+            }
+        }
+        const ContourSelection selection = contourOutlines(doc, frame, op, tol, chamfer);
+        const Transform3 toProject = frame.wcs.toParent();
+        const Vec3 axis = toProject.linear().col(2).normalized();
+        std::vector<ContourRun> runs;
+        const auto add = [&](const std::vector<geom2d::Polyline>& paths, double z) {
+            for (const geom2d::Polyline& path : paths) {
+                ContourRun run;
+                run.closed = path.isClosed();
+                run.toolRadius = radius;
+                run.axis = axis;
+                for (const Vec2& p : path.discretize(tol)) {
+                    run.path.push_back(toProject * Vec3(p.x(), p.y(), z));
+                }
+                if (run.path.size() >= 2) {
+                    runs.push_back(std::move(run));
+                }
+            }
+        };
+        const strategies::ContourSide operationSide = cp.side;
+        for (const ContourOutline& o : selection.closed) {
+            cp.side = sideOf(o.side, operationSide);
+            add(strategies::contourPreview(o.outline.regions, cp, radius, tol), o.outline.z);
+        }
+        // A contour cuts open contours in line as one (#151); a chamfer each on its own.
+        const std::vector<OpenOutline> open =
+            chamfer ? selection.open : joinedOpen(selection.open, cp.direction, tol);
+        for (const OpenOutline& o : open) {
+            add(strategies::openContourPreview(o.contour, cp, radius, tol), o.z);
+        }
+        return runs;
+    } catch (const Error&) {
+        return {}; // not generated either: nothing to show
+    }
+}
+
+HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation& op) {
+    HeightsArea out;
+    const Setup frame = operationSetup(setup, op);
+    const Project& project = doc.project();
+    // A model's sub-shapes and boxes in the frame, seen along its Z.
+    const auto addShapes = [&](const std::vector<ShapeRef>& refs, geom2d::Aabb2& box) {
+        for (const ShapeRef& ref : refs) {
+            const ModelEntry* entry = project.findModel(ref.modelId);
+            const cad::Model* model = entry ? doc.model(entry->id) : nullptr;
+            if (!model) {
+                continue;
+            }
+            try {
+                const auto index = cad::matchSubShape(*model, ref.type, ref.signature, ref.index);
+                if (!index) {
+                    continue;
+                }
+                const Transform3 toFrame = modelToWcs(*entry, frame);
+                const Mat3 r = toFrame.linear();
+                const auto [x0, x1] =
+                    cad::subShapeExtent(*model, ref.type, *index, r.transpose() * Vec3::UnitX());
+                const auto [y0, y1] =
+                    cad::subShapeExtent(*model, ref.type, *index, r.transpose() * Vec3::UnitY());
+                const Vec2 t = toFrame.translation().head<2>();
+                box.extend(Vec2(x0, y0) + t);
+                box.extend(Vec2(x1, y1) + t);
+            } catch (const Error&) {
+            }
+        }
+    };
+    const auto partBox = [&](geom2d::Aabb2& box) {
+        const ModelEntry* entry = frame.modelId ? project.findModel(*frame.modelId) : nullptr;
+        const cad::Model* model = entry ? doc.model(entry->id) : nullptr;
+        if (!model) {
+            return;
+        }
+        const geom3d::Aabb3 local = model->info().bounds;
+        const Transform3 toFrame = modelToWcs(*entry, frame);
+        for (int i = 0; i < 8; ++i) {
+            const Vec3 corner((i & 1) ? local.max.x() : local.min.x(),
+                              (i & 2) ? local.max.y() : local.min.y(),
+                              (i & 4) ? local.max.z() : local.min.z());
+            box.extend((toFrame * corner).head<2>());
+        }
+    };
+    const auto stockBox = [&](geom2d::Aabb2& box) {
+        try {
+            for (const geom2d::Region& r : stockInWcs(doc, frame).outline) {
+                box.extend(r.bounds());
+            }
+        } catch (const Error&) {
+        }
+    };
+
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    std::string boundary = "none";
+    if (info && info->find(strategies::kBoundaryKey)) {
+        try {
+            boundary =
+                strategies::ParamReader(*info, op.parameters).choice(strategies::kBoundaryKey);
+        } catch (const Error&) {
+        }
+    }
+    if (boundary == "sketch") {
+        try {
+            for (const geom2d::Region& r : sketchBoundary(doc, frame, op, 1e-2)) {
+                out.area.extend(r.bounds());
+            }
+        } catch (const Error&) {
+        }
+    } else if (boundary == "stock_box") {
+        stockBox(out.area);
+    } else if (boundary == "box" || boundary == "silhouette") {
+        partBox(out.area);
+    }
+    if (out.area.isEmpty()) {
+        addShapes(op.geometry, out.area);
+    }
+    if (out.area.isEmpty()) {
+        stockBox(out.area);
+    }
+    if (out.area.isEmpty()) {
+        partBox(out.area);
+    }
+
+    // No machine to find (none chosen, or missing from the library): not a lathe's spindle here;
+    // generation says what is wrong.
+    const machine::Machine* onMachine = findMachineFor(project, setup);
+    const bool spindle =
+        isHoleOperation(op.type) && onMachine && onMachine->isLathe() && !liveDrive(op);
+    if (spindle && op.geometry.empty()) {
+        // The spindle drills on its axis, where generation finds the hole's top and bottom
+        // from the stock its earlier operations leave (LatheHole): too much to work out here.
+        out.spindleAxis = true;
+    } else if (isHoleOperation(op.type) && !op.geometry.empty()) {
+        try {
+            const bool bosses =
+                op.type == "threadmill" && strategies::threadMillParams(op.parameters).external;
+            std::vector<std::string> warnings;
+            for (const strategies::HoleTarget& h :
+                 selectedHoles(doc, frame, op, warnings, bosses)) {
+                out.holes.push_back({h.position, h.topZ, h.topZ - h.depth, h.diameter});
+            }
+        } catch (const Error&) {
+        }
+    }
+    return out;
 }
 
 namespace {
@@ -3682,6 +4465,14 @@ OperationHeightValues heightsIn(const Document& doc, const Setup& setup, const O
 
 } // namespace
 
+bool dependsOnStockBefore(const Document& doc, const Setup& setup, const Operation& op) {
+    if (restRequested(op)) {
+        return true;
+    }
+    const machine::Machine* onMachine = findMachineFor(doc.project(), setup);
+    return onMachine && onMachine->isLathe();
+}
+
 std::string toolpathInputKey(const Document& doc, const Setup& setup, const Operation& op) {
     Sha256 h;
     const Project& p = doc.project();
@@ -3740,8 +4531,9 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
                 if (!subset.tools.findTool(tool->id)) {
                     subset.tools.tools.push_back(*tool);
                 }
-                // Holders matter to the simulation (rest) and to fixture avoidance.
-                if ((rest || hasFixtures(setup)) && tool->holderId) {
+                // Holders matter to the simulation (rest) and to collision detection: the
+                // fixtures, and the part (DL-0114).
+                if (tool->holderId) {
                     if (const auto* holder = p.tools.findHolder(*tool->holderId)) {
                         if (!subset.tools.findHolder(holder->id)) {
                             subset.tools.holders.push_back(*holder);
@@ -3757,6 +4549,15 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     subset.setups.insert(subset.setups.begin(), sources.size(), Setup{});
     for (std::size_t k = 0; k < sources.size(); ++k) {
         subset.setups[k] = *sources[k];
+        // Stock prepared for a dovetail is cut to its setup's holding (DL-0113): the tenon and
+        // the slots are part of the stock this setup starts from.
+        if (sources[k]->stock.prepared && sources[k]->workholding) {
+            const WorkholdingTemplate* held =
+                p.findWorkholding(sources[k]->workholding->templateId);
+            if (held && !subset.findWorkholding(held->id)) {
+                subset.workholdings.push_back(*held);
+            }
+        }
         if (!rest && !lathe) {
             continue;
         }
@@ -3799,6 +4600,15 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             subset.machines.push_back(*m);
         }
     }
+    // Folders only group operations in the project tree (#194): nothing generated depends on
+    // them, so adding, renaming or nesting one, or moving an operation into one, keeps the keys
+    // (#219). The order of Setup::operations, which rest machining and the stock follow, stays.
+    for (Setup& s : subset.setups) {
+        s.folders.clear();
+        for (Operation& o : s.operations) {
+            o.folder.reset();
+        }
+    }
     h.update(fmt::format("opencam {} toolpaths r{}|", kVersionString, kToolpathRevision));
     // The machine's rapid rate, for the one clearing that plans its travel with it (DL-0093);
     // no other toolpath depends on it, so no other key changes with it.
@@ -3827,12 +4637,16 @@ std::shared_ptr<const toolpath::Toolpath> cachedToolpath(const Document& doc, co
 std::shared_ptr<const toolpath::Toolpath>
 cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& op,
                       CancelToken& cancel, ProgressSink& progress) {
-    (void)machineFor(doc.project(), setup); // a toolpath kept from before is refused as well
+    // A toolpath kept from before is refused as well: without a machine, or with a coolant it
+    // does not have (the machine is not part of the key).
+    const machine::Machine& onMachine = machineFor(doc.project(), setup);
+    checkFormulas(doc.project(), op); // and one whose formulas cannot be evaluated
     const std::string key = toolpathInputKey(doc, setup, op);
     ToolpathCache& cache = doc.toolpathCache();
     // Generated once: another thread generating the same toolpath is waited for.
     if (auto path = cache.findOrBegin(op.id, key, cancel)) {
         progress.report(1.0, "Cached");
+        checkCoolant(onMachine, op, path->coolant);
         return path;
     }
     std::shared_ptr<const toolpath::Toolpath> path;
@@ -3844,7 +4658,24 @@ cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& 
         throw;
     }
     cache.finish(op.id, key, path);
+    checkCoolant(onMachine, op, path->coolant);
     return path;
+}
+
+void checkCoolant(const machine::Machine& machine, const Operation& op,
+                  tooling::CoolantSet coolant) {
+    if (machine.hasCoolant(coolant)) {
+        return;
+    }
+    // Nothing takes its place (ADR-0004): the program runs the coolant the user chose or none.
+    throw userError(fmt::format(
+        "operation '{}' uses coolant {}, which machine '{}' does not have{}: choose one of the "
+        "machine's coolants in the operation's Cutting tab or in its cutting preset, or add it "
+        "to the machine in the machine library",
+        op.name, tooling::displayName(coolant), machine.name,
+        coolant.size() > 1 && machine.coolants.includes(coolant)
+            ? " as a coolant group (the machine runs a combination only as one of its groups)"
+            : ""));
 }
 
 } // namespace ocam::document

@@ -28,6 +28,7 @@
 #include <filesystem>
 #include <iterator>
 #include <numbers>
+#include <regex>
 #include <set>
 #include <thread>
 
@@ -113,7 +114,7 @@ struct Fixture {
 
 TEST_CASE("generate facing, pocket and contour on the block fixture", "[document][generate]") {
     using namespace fixtures::block_pocket;
-    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
     // Default setup: stock 1 mm proud on sides and top; WCS origin at the stock's top corner.
     const Vec3 wcsOrigin = f.setup().wcs.origin;
     CHECK((wcsOrigin - Vec3(-1, -1, kHeight + 1)).norm() < 1e-6);
@@ -184,6 +185,48 @@ TEST_CASE("generate facing, pocket and contour on the block fixture", "[document
         CHECK_THROWS_WITH(f.generate(noTool), ContainsSubstring("choose a tool"));
         CHECK_THROWS_WITH(f.generate(f.addOperation("laser")),
                           ContainsSubstring("unknown operation type"));
+    }
+}
+
+TEST_CASE("a face mill with a lead angle is laid out by its theoretical corner",
+          "[document][generate]") {
+    // DL-0111: the corner where its bottom and its leaning edge meet is at its diameter, so
+    // every operation lays it out as a sharp-cornered end mill of that diameter.
+    using namespace fixtures::block_pocket;
+    tooling::Tool mill = tooling::makeDefaultTool(tooling::ToolType::FaceMill, 1, 4.0);
+    REQUIRE(mill.mill.taperAngle > 0.0);
+    REQUIRE(mill.validate().empty());
+    tooling::Tool flat =
+        tooling::makeDefaultTool(tooling::ToolType::FlatEndMill, 1, mill.mill.diameter);
+    flat.mill.fluteLength = mill.mill.fluteLength;
+    flat.mill.overallLength = mill.mill.overallLength;
+    REQUIRE(flat.validate().empty());
+
+    const auto cutPoints = [](const tooling::Tool& tool, const char* type, bool face) {
+        Fixture f("block_pocket.step", tool);
+        // The pocket enters by a plunge: the strip of tool centres in it has no room for a helix.
+        const Json params =
+            std::string(type) == "pocket2d" ? Json{{"entry", "plunge"}} : Json::object();
+        const Uuid op =
+            face ? f.addOperation(type, {f.faceAtHeight(kHeight)}, params) : f.addOperation(type);
+        std::vector<Vec3> points;
+        for (const auto& m : f.generate(op).moves) {
+            if (m.feedClass == toolpath::FeedClass::Cut) {
+                points.push_back(m.end);
+            }
+        }
+        return points;
+    };
+    for (const auto& [type, face] :
+         {std::pair{"facing", false}, std::pair{"pocket2d", true}, std::pair{"contour2d", true}}) {
+        CAPTURE(type);
+        const std::vector<Vec3> a = cutPoints(mill, type, face);
+        const std::vector<Vec3> b = cutPoints(flat, type, face);
+        REQUIRE_FALSE(a.empty());
+        REQUIRE(a.size() == b.size());
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            CHECK((a[i] - b[i]).norm() < 1e-9);
+        }
     }
 }
 
@@ -639,8 +682,9 @@ TEST_CASE("toolpaths keep clear of the setup's fixtures", "[document][generate][
     const std::string k0 = key();
 
     const toolpath::Toolpath tp = f.generate(op);
-    REQUIRE_FALSE(tp.warnings.empty());
-    CHECK_THAT(tp.warnings.front(), ContainsSubstring("fixtures"));
+    CHECK(std::none_of(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+        return w.find("trimmed") != std::string::npos; // no warning under Avoid / trim (#176)
+    }));
     // WCS: the pin's axis at (51, 31); its wide part ends at z = 50 - 31 = 19, its top at 49.
     const Vec2 axis(51, 31);
     bool cutNearby = false;
@@ -805,9 +849,10 @@ TEST_CASE("generate tapping, thread milling, boring and chamfers", "[document][g
             }
         }
         // The plate's top and bottom outlines, from outside: the top first, then the bottom
-        // (WCS -21), both in one toolpath.
-        const auto outer =
-            f.generate(f.addOperation("chamfer2d", outerEdges, Json{{"width", 0.5}}));
+        // (WCS -21), both in one toolpath. (Its shank would rub the plate's side at the bottom,
+        // as its cone would cut it: a check of the heights only, with Shank / neck off.)
+        const auto outer = f.generate(
+            f.addOperation("chamfer2d", outerEdges, Json{{"width", 0.5}, {"check_shank", false}}));
         CHECK(cutLevels(outer) == std::vector<double>{-2.0, -22.0});
 
         // Each outline on its own side: the hole's edge inside, the plate's top outside, at
@@ -1123,7 +1168,7 @@ TEST_CASE("operation heights and per-operation cutting values", "[document][gene
 
 TEST_CASE("contour outlines each on their own side", "[document][generate]") {
     using namespace fixtures::block_pocket;
-    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
     const cad::Model& model = *f.doc.model(f.modelId);
     // The block's bottom outline (the operation's side: outside) and the pocket's rim (inside).
     std::vector<ShapeRef> geometry;
@@ -1195,7 +1240,7 @@ TEST_CASE("outlines open to the side away from the part", "[document][generate]"
 
 TEST_CASE("contour from edge loops and simulating up to an operation", "[document][generate]") {
     using namespace fixtures::block_pocket;
-    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
     const cad::Model& model = *f.doc.model(f.modelId);
     // The four edges around the bottom of the block.
     std::vector<ShapeRef> bottomEdges;
@@ -1310,8 +1355,57 @@ TEST_CASE("flat area finishing on selected faces", "[document][generate][flat]")
         return z;
     };
     CHECK(levels(f.generate(f.addOperation("flat3d"))) == std::set<double>{-11.0, -1.0});
-    CHECK(levels(f.generate(f.addOperation("flat3d", {f.faceAtHeight(20.0)}))) ==
+    CHECK(levels(f.generate(
+              f.addOperation("flat3d", {f.faceAtHeight(20.0)}, Json{{"boundary", "faces"}}))) ==
           std::set<double>{-11.0});
+}
+
+TEST_CASE("older files' 3D finishing keeps its selected faces as the boundary",
+          "[document][generate][boundary][io]") {
+    // Before #141 3D finishing's boundary defaulted to the selected faces, and files kept only
+    // values set: an operation of such a file with faces and no boundary loads with the faces as
+    // its boundary, and cuts as it did.
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    const ShapeRef floor = f.faceAtHeight(20.0);
+    const Uuid faces = f.addOperation("flat3d", {floor}, Json{{"boundary", "faces"}});
+    const Uuid none = f.addOperation("flat3d", {floor});
+    const Uuid everywhere = f.addOperation("flat3d");
+    const toolpath::Toolpath onFaces = f.generate(faces);
+    const toolpath::Toolpath unbounded = f.generate(none);
+    CHECK(toolpath::computeStats(unbounded).cutLength >
+          1.5 * toolpath::computeStats(onFaces).cutLength); // the top too
+
+    // Written now, the boundary is there even while unset (none).
+    Json doc = toJson(f.doc.project());
+    Json& ops = doc.at("setups").at(0).at("operations");
+    REQUIRE(ops.size() == 3);
+    CHECK(ops.at(0).at("parameters").at("boundary") == "faces");
+    CHECK(ops.at(1).at("parameters").at("boundary") == "none");
+    CHECK(ops.at(2).at("parameters").at("boundary") == "none");
+    {
+        const Project back = projectFromJson(doc);
+        CHECK(back == f.doc.project()); // none as written is unset again
+    }
+
+    // An older file: no boundary in any of them.
+    for (Json& op : ops) {
+        op.at("parameters").erase("boundary");
+    }
+    const Project older = projectFromJson(doc);
+    const auto& read = older.setups.front().operations;
+    CHECK(read.at(0).parameters.at("boundary") == "faces");
+    CHECK(read.at(1).parameters.at("boundary") == "faces"); // it relied on the old default
+    // Without faces the old default meant everywhere, as none does: left unset.
+    CHECK_FALSE(read.at(2).parameters.contains("boundary"));
+    for (const Operation& op : read) {
+        CAPTURE(op.name);
+        const toolpath::Toolpath expected = op.geometry.empty() ? f.generate(everywhere) : onFaces;
+        const toolpath::Toolpath tp = generateToolpath(f.doc, f.setup(), op, f.cancel, f.progress);
+        REQUIRE(tp.moves.size() == expected.moves.size());
+        for (std::size_t k = 0; k < tp.moves.size(); ++k) {
+            CHECK(tp.moves[k].end == expected.moves[k].end);
+        }
+    }
 }
 
 TEST_CASE("3D operations keep to their machining boundary", "[document][generate][boundary]") {
@@ -1411,6 +1505,180 @@ TEST_CASE("3D operations keep to their machining boundary", "[document][generate
     }
 }
 
+TEST_CASE("a machining boundary of the stock's box", "[document][generate][boundary]") {
+    using namespace fixtures::block_pocket;
+    const double r = 3.0;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 2.0 * r, 15.0, 50.0));
+    // The block in stock 10 mm larger on every side, 1 mm over its top and 5 mm under it.
+    const auto setStock = [&](const Stock& stock) {
+        ::ocam::test::edit(f.doc).modify(
+            "stock", [&](Project& p) { p.findSetup(f.setupId)->stock = stock; });
+    };
+    Stock larger;
+    larger.offsetSide = 10.0;
+    larger.offsetTop = 1.0;
+    larger.offsetBottom = 5.0;
+    setStock(larger);
+    const Vec3 origin = f.setup().wcs.origin; // model = WCS + origin
+    {
+        const auto mesh = stockMeshInWcs(f.doc, f.setup());
+        REQUIRE(mesh);
+        const geom3d::Aabb3 b = mesh->bounds();
+        CHECK(b.min.isApprox(Vec3(-10.0, -10.0, -5.0) - origin, 1e-9));
+        CHECK(b.max.isApprox(Vec3(kLength + 10.0, kWidth + 10.0, kHeight + 1.0) - origin, 1e-9));
+    }
+    const double stockTop = kHeight + 1.0;
+    // Every point of the toolpath under the stock's top, in model coordinates.
+    const auto below = [&](const toolpath::Toolpath& tp) {
+        std::vector<Vec3> out;
+        for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+            for (const Vec3& q : run.points) {
+                const Vec3 at = q + origin;
+                if (at.z() < stockTop - 1e-6) {
+                    out.push_back(at);
+                }
+            }
+        }
+        return out;
+    };
+    const auto rough = [&](Json boundary) {
+        Json params{{"fine_step_down", 0.0}, {"flat_levels", false}};
+        params.update(boundary);
+        return f.addOperation("zlevel_rough", {}, params, testing::stepDown(12.0));
+    };
+    // The extent of the points in X and Y.
+    const auto extent = [](const std::vector<Vec3>& points) {
+        geom2d::Aabb2 b;
+        for (const Vec3& q : points) {
+            b.extend(q.head<2>());
+        }
+        return b;
+    };
+    SECTION("inside, the tool's centre on it: past the part's box out to the stock's") {
+        const auto points =
+            below(f.generate(rough(Json{{"boundary", "stock_box"}, {"boundary_tool", "center"}})));
+        REQUIRE(points.size() > 100);
+        const geom2d::Aabb2 b = extent(points);
+        CHECK(b.min.x() >= -10.0 - 1e-3);
+        CHECK(b.min.y() >= -10.0 - 1e-3);
+        CHECK(b.max.x() <= kLength + 10.0 + 1e-3);
+        CHECK(b.max.y() <= kWidth + 10.0 + 1e-3);
+        // Out to the stock's sides, well past the part's.
+        CHECK(b.min.x() < -9.0);
+        CHECK(b.min.y() < -9.0);
+        CHECK(b.max.x() > kLength + 9.0);
+        CHECK(b.max.y() > kWidth + 9.0);
+    }
+    SECTION("the tool outside it: its edge reaches the stock's edge") {
+        const auto points =
+            below(f.generate(rough(Json{{"boundary", "stock_box"}, {"boundary_tool", "outside"}})));
+        REQUIRE(points.size() > 100);
+        const geom2d::Aabb2 b = extent(points);
+        // The tool's centre goes past the stock's edge (its centre on the box never does), and
+        // stays within the box grown by a little more than the radius.
+        const double grown = 10.0 + r + 0.05 * r + 1e-3;
+        CHECK(b.min.x() < -10.5);
+        CHECK(b.min.y() < -10.5);
+        CHECK(b.max.x() > kLength + 10.5);
+        CHECK(b.max.y() > kWidth + 10.5);
+        CHECK(b.min.x() >= -grown);
+        CHECK(b.min.y() >= -grown);
+        CHECK(b.max.x() <= kLength + grown);
+        CHECK(b.max.y() <= kWidth + grown);
+    }
+    SECTION("machining outside it cuts nothing: all of the stock is inside") {
+        const auto tp =
+            f.generate(rough(Json{{"boundary", "stock_box"}, {"boundary_side", "outside"}}));
+        CHECK(below(tp).empty());
+        for (const toolpath::Move& m : tp.moves) {
+            CHECK(m.feedClass != toolpath::FeedClass::Cut);
+        }
+    }
+    SECTION("round stock: its box, not its outline") {
+        // A bar of 140 mm along Z, its top 1 mm over the part's.
+        Stock bar;
+        bar.kind = StockKind::Cylinder;
+        bar.size = StockSize::Fixed;
+        bar.axis = 2;
+        bar.diameter = 140.0;
+        bar.length = kHeight + 1.0;
+        bar.position = {StockPosition{}, StockPosition{}, StockPosition{StockSide::Max, 1.0}};
+        setStock(bar);
+        const auto mesh = stockMeshInWcs(f.doc, f.setup());
+        REQUIRE(mesh);
+        const geom3d::Aabb3 b = mesh->bounds();
+        const Vec2 centre = (b.center() + origin).head<2>();
+        CHECK_THAT(b.max.x() - b.min.x(), WithinAbs(140.0, 0.1));
+        CHECK_THAT(b.max.y() - b.min.y(), WithinAbs(140.0, 0.1));
+        // 20 mm in from its box: the corners of that are beyond the bar's outline 20 mm in (a
+        // radius of 50), but still in the bar.
+        const Vec2 lo = (b.min + origin).head<2>() + Vec2::Constant(20.0);
+        const Vec2 hi = (b.max + origin).head<2>() - Vec2::Constant(20.0);
+        const auto points = below(f.generate(rough(Json{
+            {"boundary", "stock_box"}, {"boundary_tool", "center"}, {"boundary_offset", -20.0}})));
+        REQUIRE(points.size() > 100);
+        double farthest = 0.0;
+        for (const Vec3& q : points) {
+            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
+            CHECK(q.x() >= lo.x() - 1e-3);
+            CHECK(q.x() <= hi.x() + 1e-3);
+            CHECK(q.y() >= lo.y() - 1e-3);
+            CHECK(q.y() <= hi.y() + 1e-3);
+            farthest = std::max(farthest, (q.head<2>() - centre).norm());
+        }
+        CHECK(farthest > 60.0);
+    }
+    SECTION("an operation with its own orientation: the box along its tool axis") {
+        // From the front (Tilt 90 about X, on a 4th axis): seen along -Y the stock's box is
+        // x -10..110 and z -5..31, where the part's is x 0..100 and z 0..30.
+        ::ocam::test::edit(f.doc).modify(
+            "4th axis", [&](Project& p) { p.findSetup(f.setupId)->machine = "generic-4axis-vmc"; });
+        const Uuid id = rough(Json{{"boundary", "stock_box"}, {"boundary_tool", "center"}});
+        ::ocam::test::edit(f.doc).modify("from the front", [&](Project& p) {
+            p.findOperation(id)->orientation =
+                ToolOrientation::fromAngles({degToRad(90.0), 0.0, 0.0});
+        });
+        const Operation& op = *f.doc.project().findOperation(id);
+        CHECK(operationSetup(f.setup(), op).wcs.zAxis.normalized().isApprox(-Vec3::UnitY(), 1e-9));
+        const toolpath::Toolpath tp = f.generate(id);
+        // In front of the part's front face, cut into the stock.
+        std::vector<Vec3> points;
+        for (const auto& run : toolpath::sampleRuns(tp, 0.001)) {
+            for (const Vec3& q : run.points) {
+                const Vec3 at = q + origin;
+                if (at.y() > -10.0 + 1e-6) {
+                    points.push_back(at);
+                }
+            }
+        }
+        REQUIRE(points.size() > 100);
+        double minX = 1e9;
+        double maxX = -1e9;
+        double minZ = 1e9;
+        for (const Vec3& q : points) {
+            INFO("at " << q.x() << ", " << q.y() << ", " << q.z());
+            CHECK(q.x() >= -10.0 - 1e-3);
+            CHECK(q.x() <= kLength + 10.0 + 1e-3);
+            CHECK(q.z() >= -5.0 - 1e-3);
+            CHECK(q.z() <= stockTop + 1e-3);
+            minX = std::min(minX, q.x());
+            maxX = std::max(maxX, q.x());
+            minZ = std::min(minZ, q.z());
+        }
+        CHECK(minX < -9.0);
+        CHECK(maxX > kLength + 9.0);
+        CHECK(minZ < -4.0); // under the part: the stock's box, not the part's
+    }
+    SECTION("a setup without stock is refused, saying so") {
+        Stock none;
+        none.kind = StockKind::Model; // no model: nothing to resolve
+        setStock(none);
+        CHECK_THROWS_WITH(
+            f.generate(f.addOperation("parallel3d", {}, Json{{"boundary", "stock_box"}})),
+            "the setup has no stock: set one, or choose another machining boundary");
+    }
+}
+
 TEST_CASE("a machining boundary of selected contours", "[document][generate][boundary]") {
     using namespace fixtures::block_pocket;
     const double r = 3.0;
@@ -1472,6 +1740,230 @@ TEST_CASE("a machining boundary of selected contours", "[document][generate][bou
     SECTION("no contours selected is refused") {
         const Uuid op = f.addOperation("zlevel_rough", {}, inside, testing::stepDown(12.0));
         CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("select the closed chains of edges"));
+    }
+}
+
+TEST_CASE("a contour and a chamfer along one edge and an open run of edges (DL-0109)",
+          "[document][generate][open]") {
+    using namespace fixtures::block_pocket;
+    const double r = 3.0;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 2.0 * r, 35.0, 50.0));
+    const cad::Model& model = *f.doc.model(f.modelId);
+    const Vec3 origin = f.setup().wcs.origin; // model = WCS + origin
+    // The block's bottom edges along its front (y = 0) and up its right side (x = kLength), each
+    // picked as (part of) contour 1: the contour cuts down to them.
+    const auto bottomEdge = [&](const auto& test) {
+        for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Edge); ++i) {
+            const auto sig = cad::signatureOf(model, cad::SubShapeType::Edge, i);
+            if (std::abs(sig.direction.z()) < 1e-9 && std::abs(sig.centroid.z()) < 1e-6 &&
+                test(sig.centroid)) {
+                ShapeRef ref{f.modelId, cad::SubShapeType::Edge, i, sig};
+                ref.contour = 1;
+                return ref;
+            }
+        }
+        FAIL("no such edge");
+        return ShapeRef{};
+    };
+    const ShapeRef front = bottomEdge([](const Vec3& c) { return std::abs(c.y()) < 1e-6; });
+    const ShapeRef right =
+        bottomEdge([](const Vec3& c) { return std::abs(c.x() - kLength) < 1e-6; });
+    // The ends of the cut moves and of the leads, in model coordinates.
+    const auto ends = [&](const toolpath::Toolpath& tp, toolpath::FeedClass feedClass) {
+        std::vector<Vec3> out;
+        for (const auto& m : tp.moves) {
+            if (m.kind != toolpath::MoveKind::Rapid && m.feedClass == feedClass) {
+                out.push_back(m.end + origin);
+            }
+        }
+        return out;
+    };
+    const auto cutStart = [&](const toolpath::Toolpath& tp) {
+        for (std::size_t i = 0; i + 1 < tp.moves.size(); ++i) {
+            if (tp.moves[i].feedClass == toolpath::FeedClass::LeadIn &&
+                tp.moves[i + 1].feedClass == toolpath::FeedClass::Cut) {
+                return Vec3(tp.moves[i].end + origin);
+            }
+        }
+        FAIL("no lead-in on to a cut");
+        return Vec3(Vec3::Zero());
+    };
+
+    SECTION("a contour along one edge runs on the side away from the block") {
+        CHECK(automaticContourSide(f.doc, f.setup(), {front}) == GeometrySide::Right);
+        const auto tp = f.generate(
+            f.addOperation("contour2d", {front}, Json::object(), testing::stepDown(40.0)));
+        const auto cuts = ends(tp, toolpath::FeedClass::Cut);
+        REQUIRE_FALSE(cuts.empty());
+        for (const Vec3& q : cuts) {
+            CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
+            CHECK(q.x() > -1e-3);
+            CHECK(q.x() < kLength + 1e-3);
+        }
+        CHECK_FALSE(ends(tp, toolpath::FeedClass::LeadIn).empty());
+        CHECK_FALSE(ends(tp, toolpath::FeedClass::LeadOut).empty());
+        for (const Vec3& q : ends(tp, toolpath::FeedClass::LeadOut)) {
+            CHECK(q.y() < -r + 1e-3);
+        }
+        // Climb with the block on the edge's left: against the edge's direction (-X).
+        CHECK_THAT(cutStart(tp).x(), WithinAbs(kLength, 1e-3));
+    }
+    SECTION("flipped, and reversed") {
+        ShapeRef flipped = front;
+        flipped.side = GeometrySide::Left;
+        const auto tp = f.generate(
+            f.addOperation("contour2d", {flipped}, Json::object(), testing::stepDown(40.0)));
+        for (const Vec3& q : ends(tp, toolpath::FeedClass::Cut)) {
+            CHECK_THAT(q.y(), WithinAbs(r, 1e-3));
+        }
+        ShapeRef reversed = front;
+        reversed.reverse = true;
+        const auto back = f.generate(
+            f.addOperation("contour2d", {reversed}, Json::object(), testing::stepDown(40.0)));
+        CHECK_THAT(cutStart(back).x(), WithinAbs(0.0, 1e-3));
+        for (const Vec3& q : ends(back, toolpath::FeedClass::Cut)) {
+            CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
+        }
+    }
+    SECTION("Extend start and Extend end run it past its ends (#117)") {
+        ShapeRef extended = front;
+        extended.extendStart = 4.0;
+        extended.extendEnd = 2.0;
+        const auto tp = f.generate(
+            f.addOperation("contour2d", {extended}, Json::object(), testing::stepDown(40.0)));
+        double minX = 1e9;
+        for (const Vec3& q : ends(tp, toolpath::FeedClass::Cut)) {
+            CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
+            minX = std::min(minX, q.x());
+        }
+        // Climb against the edge's direction: it starts 4 mm past x = kLength, stops 2 mm past 0.
+        CHECK_THAT(cutStart(tp).x(), WithinAbs(kLength + 4.0, 1e-3));
+        CHECK_THAT(minX, WithinAbs(-2.0, 1e-3));
+    }
+    SECTION("its run, as the view draws it, beside the edge on its side (#117)") {
+        const Uuid id =
+            f.addOperation("contour2d", {front}, Json::object(), testing::stepDown(40.0));
+        const Setup& s = f.setup();
+        const Transform3 toModel = f.doc.project().findModel(f.modelId)->placement.toParent();
+        const auto runs = contourRuns(f.doc, s, *f.doc.project().findOperation(id));
+        REQUIRE(runs.size() == 1);
+        CHECK_FALSE(runs.front().closed);
+        CHECK_THAT(runs.front().toolRadius, WithinAbs(r, 1e-9));
+        for (const Vec3& p : runs.front().path) {
+            const Vec3 q = toModel.inverse() * p;
+            CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
+            CHECK_THAT(q.z(), WithinAbs(0.0, 1e-3));
+        }
+        // From where the cut starts.
+        CHECK_THAT((toModel.inverse() * runs.front().path.front()).x(), WithinAbs(kLength, 1e-3));
+        ::ocam::test::edit(f.doc).modify("other side", [&](Project& p) {
+            p.findOperation(id)->geometry.front().side = GeometrySide::Left;
+        });
+        const auto left = contourRuns(f.doc, s, *f.doc.project().findOperation(id));
+        REQUIRE(left.size() == 1);
+        CHECK_THAT((toModel.inverse() * left.front().path.front()).y(), WithinAbs(r, 1e-3));
+    }
+    SECTION("turned over (Tilt 180), Top of part and Bottom at an edge on the part's bottom: one "
+            "level along it (#117)") {
+        ::ocam::test::edit(f.doc).modify(
+            "4th axis", [&](Project& p) { p.findSetup(f.setupId)->machine = "generic-4axis-vmc"; });
+        const Uuid id =
+            f.addOperation("contour2d", {front}, Json::object(), testing::stepDown(40.0));
+        ::ocam::test::edit(f.doc).modify("turn over", [&](Project& p) {
+            Operation* o = p.findOperation(id);
+            o->orientation = ToolOrientation::fromAngles({degToRad(180.0), 0.0, 0.0});
+            o->heights.top = {HeightRef::PartTop, 0.0};
+            o->heights.bottom = {HeightRef::Geometry, 0.0};
+        });
+        const Operation& op = *f.doc.project().findOperation(id);
+        // A click on the edge takes its whole outline as it does unturned: the tool axis in the
+        // model's coordinates, as the pick takes it, finds the bottom face's loop of 4 edges.
+        const Vec3 axis =
+            f.doc.project().findModel(f.modelId)->placement.toParent().linear().transpose() *
+            operationSetup(f.setup(), op).wcs.zAxis.normalized();
+        CHECK(axis.isApprox(-Vec3::UnitZ(), 1e-9));
+        CHECK(cad::edgeLoopOf(model, front.index, axis).size() == 4);
+        // Along the operation's Z (the setup's -Z) the part's top is its bottom, where the edge is.
+        const auto hv = operationHeights(f.doc, f.setup(), op);
+        REQUIRE(hv.top);
+        REQUIRE(hv.bottom);
+        CHECK_THAT(*hv.top, WithinAbs(*hv.bottom, 1e-6));
+        Operation onTop = op;
+        onTop.geometry = {f.faceAtHeight(kHeight)};
+        const auto fromTop = operationHeights(f.doc, f.setup(), onTop);
+        REQUIRE(fromTop.bottom);
+        CHECK_THAT(*fromTop.top - *fromTop.bottom, WithinAbs(kHeight, 1e-6)); // the top face
+        const auto tp = f.generate(id);
+        for (const std::string& w : tp.warnings) {
+            CHECK(w.find("nothing to cut") == std::string::npos);
+        }
+        const auto cuts = ends(tp, toolpath::FeedClass::Cut);
+        REQUIRE_FALSE(cuts.empty());
+        for (const Vec3& q : cuts) {
+            // Along the edge, beside it away from the block, at its height.
+            CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
+            CHECK_THAT(q.z(), WithinAbs(0.0, 1e-3));
+        }
+    }
+    SECTION("an open run of edges round the block's corner") {
+        const auto tp = f.generate(
+            f.addOperation("contour2d", {front, right}, Json::object(), testing::stepDown(40.0)));
+        const auto cuts = ends(tp, toolpath::FeedClass::Cut);
+        REQUIRE_FALSE(cuts.empty());
+        double minX = 1e9;
+        for (const Vec3& q : cuts) {
+            // Outside the block, the tool's radius from it.
+            const double dx = std::max({0.0, -q.x(), q.x() - kLength});
+            const double dy = std::max({0.0, -q.y(), q.y() - kWidth});
+            CHECK_THAT(std::hypot(dx, dy), WithinAbs(r, 1e-3));
+            minX = std::min(minX, q.x());
+        }
+        CHECK_THAT(minX, WithinAbs(0.0, 1e-3));
+        // Climb, outside: from the far end of the right side, round the corner, along the front.
+        const Vec3 start = cutStart(tp);
+        CHECK_THAT(start.x(), WithinAbs(kLength + r, 1e-3));
+        CHECK_THAT(start.y(), WithinAbs(kWidth, 1e-3));
+    }
+    SECTION("edges that do not join end to end are refused") {
+        ShapeRef back = bottomEdge([](const Vec3& c) { return std::abs(c.y() - kWidth) < 1e-6; });
+        const Uuid op =
+            f.addOperation("contour2d", {front, back}, Json::object(), testing::stepDown(40.0));
+        CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("do not join end to end"));
+    }
+    SECTION("a machining boundary refuses an open contour") {
+        const Json inside{{"boundary", "contours"}, {"boundary_tool", "inside"}};
+        const Uuid op =
+            f.addOperation("zlevel_rough", {front, right}, inside, testing::stepDown(12.0));
+        CHECK_THROWS_WITH(f.generate(op), ContainsSubstring("an open contour does not enclose"));
+    }
+    SECTION("a chamfer along one edge, off the block's side") {
+        Fixture c("block_pocket.step",
+                  tooling::makeChamferMill(1, 12.0, 0.0, degToRad(90.0), 60.0));
+        const cad::Model& m = *c.doc.model(c.modelId);
+        ShapeRef edge;
+        for (int i = 1; i <= cad::subShapeCount(m, cad::SubShapeType::Edge); ++i) {
+            const auto sig = cad::signatureOf(m, cad::SubShapeType::Edge, i);
+            if (std::abs(sig.direction.z()) < 1e-9 && std::abs(sig.centroid.z() - kHeight) < 1e-6 &&
+                std::abs(sig.centroid.y()) < 1e-6) {
+                edge = {c.modelId, cad::SubShapeType::Edge, i, sig};
+                edge.contour = 1;
+            }
+        }
+        REQUIRE(edge.index > 0);
+        const Vec3 at = c.setup().wcs.origin;
+        const auto tp = c.generate(c.addOperation(
+            "chamfer2d", {edge}, Json{{"width", 1.0}, {"tip_offset", 0.5}}, PresetOverrides{}));
+        std::size_t cut = 0;
+        for (const auto& mv : tp.moves) {
+            if (mv.feedClass != toolpath::FeedClass::Cut) {
+                continue;
+            }
+            ++cut;
+            const Vec3 q = mv.end + at;
+            CHECK_THAT(q.y(), WithinAbs(-0.5, 1e-3));
+            CHECK_THAT(q.z(), WithinAbs(kHeight - 1.5, 1e-3));
+        }
+        CHECK(cut > 0);
     }
 }
 
@@ -1836,6 +2328,76 @@ TEST_CASE("operations with tool orientations of their own in one setup",
     }
 }
 
+TEST_CASE("a turned-over operation on a 4th axis posts the work turned by A, on the setup's "
+          "work offset",
+          "[document][generate][orientation][post]") {
+    // #118: the A index turns the work, not the WCS. The program cuts the turned work where it
+    // is in machine space, relative to the setup's work offset as measured at A0.
+    using namespace fixtures::block_pocket;
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    ::ocam::test::edit(f.doc).modify("4th axis on G55", [&](Project& p) {
+        Setup* s = p.findSetup(f.setupId);
+        s->machine = "generic-4axis-vmc";
+        s->workOffset = 2;
+    });
+    // A 2D contour turned over: from under the part, around its top face's outline.
+    const Uuid under = f.addOperation("contour2d", {f.faceAtHeight(kHeight)}, Json::object(),
+                                      testing::stepDown(10.0));
+    ::ocam::test::edit(f.doc).modify("turn over", [&](Project& p) {
+        p.findOperation(under)->orientation =
+            ToolOrientation::fromAngles({degToRad(180.0), 0.0, 0.0});
+    });
+    const Operation& op = *f.doc.project().findOperation(under);
+    const machine::Machine& m = machineFor(f.doc.project(), f.setup());
+    // A turn of the WCS about its origin: no origin of its own.
+    const Transform3 frame = operationFrame(op);
+    CHECK(frame.translation().isZero());
+    const auto inFrame = generateToolpathInFrame(f.doc, f.setup(), op, f.cancel, f.progress);
+    REQUIRE_FALSE(inFrame.moves.empty());
+
+    // By hand: the table frame's origin is where A turns (Component::Attach::Table). A point of
+    // the part at WCS p (A0) is on the table at q = W p; after A 180 it is at R q, R the half
+    // turn about X. G55 is measured at the WCS origin with A at 0: W 0. So the program has it at
+    // R W p - W 0, whichever way A turns.
+    const Transform3 wcsOnTable = wcsInTable(f.setup(), m);
+    const Mat3 halfTurn = Eigen::AngleAxisd(std::numbers::pi, Vec3::UnitX()).toRotationMatrix();
+    const Vec3 g55 = wcsOnTable.translation();
+    for (const char* postId : {"fanuc-generic-mill-4axis", "haas-classic-mill"}) {
+        CAPTURE(postId);
+        CancelToken cancel;
+        NullProgress progress;
+        const auto out =
+            postSetup(f.doc, f.setupId, m, post::builtinPost(postId), cancel, progress);
+        INFO((out.errors.empty() ? std::string() : out.errors.front()));
+        REQUIRE(out.ok());
+        // One work offset, the setup's, and the table indexed half a turn.
+        CHECK_THAT(out.gcode, ContainsSubstring("G55"));
+        for (const char* other : {"G54", "G56", "G57", "G58", "G59", "G10", "G154"}) {
+            CAPTURE(other);
+            CHECK(out.gcode.find(other) == std::string::npos);
+        }
+        CHECK((out.gcode.find("A-180.") != std::string::npos ||
+               out.gcode.find("A180.") != std::string::npos));
+        REQUIRE(out.toolpaths.size() == 1);
+        const toolpath::Toolpath& posted = out.toolpaths.front();
+        REQUIRE(posted.moves.size() == inFrame.moves.size());
+        for (std::size_t k = 0; k < posted.moves.size(); ++k) {
+            const Vec3 p = frame * inFrame.moves[k].end; // the setup's WCS
+            const Vec3 expected = halfTurn * (wcsOnTable * p) - g55;
+            const Vec3& at = posted.moves[k].end;
+            INFO(fmt::format(
+                "move {}: WCS ({}, {}, {}), expected ({}, {}, {}), posted ({}, {}, {})", k, p.x(),
+                p.y(), p.z(), expected.x(), expected.y(), expected.z(), at.x(), at.y(), at.z()));
+            CHECK((posted.moves[k].end - expected).norm() < 1e-6);
+        }
+        // The program back-plotted through the machine: positions and tool axes match.
+        post::BackplotOptions options;
+        options.machine = &m;
+        const auto plotted = post::backplot(out.gcode, options);
+        CHECK(post::compareBackplot(out.toolpaths, plotted.path, 2e-3).value_or("") == "");
+    }
+}
+
 TEST_CASE("rest machining in an operation's own frame", "[document][generate][orientation]") {
     using namespace fixtures::block_pocket;
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
@@ -1849,6 +2411,8 @@ TEST_CASE("rest machining in an operation's own frame", "[document][generate][or
         op.toolId = big.id;
         op.presetId = big.presets.front().id;
         op.geometry = {floor};
+        // A ramp: the strip of the big tool's centres in the pocket has no room for a helix.
+        op.parameters = Json{{"entry", "ramp"}};
         p.findSetup(f.setupId)->operations.push_back(op);
     });
     const Json rest{{"rest_machining", true}, {"rest_resolution", 0.25}};
@@ -1909,6 +2473,72 @@ TEST_CASE("lowerSetup gives the NC program its project, tools, operations and ma
     CHECK(program.operations[0].tool == 1);
     CHECK(program.operations[0].orientation == post::NcOrientation::ThreeAxis);
     CHECK(program.operations[0].boundsMax.z() > program.operations[0].boundsMin.z());
+}
+
+TEST_CASE("a program of some operations: only those turned on, in program order, a complete "
+          "program (#140)",
+          "[document][post]") {
+    Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    const Uuid first = f.addOperation("facing");
+    const Uuid second = f.addOperation("facing");
+    const Uuid third = f.addOperation("facing");
+    ::ocam::test::edit(f.doc).modify("names", [&](Project& p) {
+        p.findOperation(first)->name = "First";
+        p.findOperation(second)->name = "Second";
+        p.findOperation(third)->name = "Third";
+    });
+    const machine::Machine& machine = machineFor(f.doc.project(), f.setup());
+    const PostOutput full = postSetup(f.doc, f.setupId, machine, f.cancel, f.progress);
+    REQUIRE(full.ok());
+    // Asked for out of order: posted in the program's.
+    const PostOutput some =
+        postSetup(f.doc, f.setupId, machine, f.cancel, f.progress, {third, first});
+    REQUIRE(some.ok());
+    REQUIRE(some.program.operations.size() == 2);
+    CHECK(some.program.operations[0].name == "First");
+    CHECK(some.program.operations[1].name == "Third");
+    CHECK(some.toolpaths.size() == 2);
+    CHECK(some.gcode.find("(SECOND)") == std::string::npos);
+    CHECK(some.gcode.find("(THIRD)") != std::string::npos);
+    // Otherwise the whole program's: its name, number and ending.
+    CHECK(some.program.name == full.program.name);
+    // Its last lines, without their block numbers (a shorter program numbers fewer blocks).
+    const auto tail = [](const std::string& text) {
+        static const std::regex number("(^|\n)N[0-9]+ ");
+        const std::string plain = std::regex_replace(text, number, "$1");
+        return plain.substr(plain.size() - 30);
+    };
+    CHECK(tail(some.gcode) == tail(full.gcode));
+
+    // One turned off is not posted (a warning says so); all turned off: nothing is.
+    ::ocam::test::edit(f.doc).modify("off",
+                                     [&](Project& p) { p.findOperation(third)->enabled = false; });
+    const PostOutput withOff =
+        postSetup(f.doc, f.setupId, machine, f.cancel, f.progress, {first, third});
+    REQUIRE(withOff.ok());
+    REQUIRE(withOff.program.operations.size() == 1);
+    CHECK(withOff.program.operations[0].name == "First");
+    CHECK(std::ranges::any_of(withOff.warnings, [](const std::string& w) {
+        return w.find("Third: turned off; not posted") != std::string::npos;
+    }));
+    const PostOutput allOff = postSetup(f.doc, f.setupId, machine, f.cancel, f.progress, {third});
+    REQUIRE_FALSE(allOff.ok());
+    CHECK_THAT(allOff.errors.front(), ContainsSubstring("turned off"));
+    CHECK(allOff.gcode.empty());
+
+    // An operation of another setup is not in this setup's program.
+    const Uuid other = ::ocam::test::edit(f.doc).addSetup(f.modelId);
+    Operation elsewhere;
+    elsewhere.name = "Elsewhere";
+    elsewhere.type = "facing";
+    elsewhere.toolId = f.toolId;
+    elsewhere.presetId = f.presetId;
+    ::ocam::test::edit(f.doc).modify(
+        "op", [&](Project& p) { p.findSetup(other)->operations.push_back(elsewhere); });
+    const PostOutput foreign =
+        postSetup(f.doc, f.setupId, machine, f.cancel, f.progress, {first, elsewhere.id});
+    REQUIRE_FALSE(foreign.ok());
+    CHECK_THAT(foreign.errors.front(), ContainsSubstring("'Elsewhere' is in setup"));
 }
 
 TEST_CASE("a post is refused for machines it does not declare", "[document][post]") {

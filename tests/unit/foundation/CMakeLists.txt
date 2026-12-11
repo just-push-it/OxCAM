@@ -4,6 +4,7 @@
 ocam_add_test(foundation
     SOURCES
         CancelProgressTest.cpp
+        FormulaTest.cpp
         JsonShaTest.cpp
         LogTest.cpp
         MemoryCapTest.cpp

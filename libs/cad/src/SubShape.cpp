@@ -14,6 +14,7 @@
 #include <BRepGProp.hxx>
 #include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
 #include <NCollection_IndexedDataMap.hxx>
@@ -22,6 +23,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Vertex.hxx>
@@ -228,6 +230,27 @@ int subShapeIndex(const Model& model, const TopoDS_Shape& subShape) {
     return 0;
 }
 
+TopoDS_Shape subShapesCompound(const Model& model,
+                               std::span<const std::pair<SubShapeType, int>> subShapes) {
+    ShapeIndexMap faces;
+    ShapeIndexMap edges;
+    TopExp::MapShapes(model.impl().shape, TopAbs_FACE, faces);
+    TopExp::MapShapes(model.impl().shape, TopAbs_EDGE, edges);
+    TopoDS_Compound compound;
+    BRep_Builder builder;
+    builder.MakeCompound(compound);
+    bool any = false;
+    for (const auto& [type, index] : subShapes) {
+        const ShapeIndexMap& map = type == SubShapeType::Face ? faces : edges;
+        if (type == SubShapeType::Vertex || index < 1 || index > map.Extent()) {
+            continue;
+        }
+        builder.Add(compound, map(index));
+        any = true;
+    }
+    return any ? TopoDS_Shape(compound) : TopoDS_Shape();
+}
+
 int subShapeCount(const Model& model, SubShapeType type) {
     return mapOf(model, type).Extent();
 }
@@ -345,6 +368,67 @@ std::vector<int> faceEdges(const Model& model, int faceIndex) {
         }
     }
     return out;
+}
+
+std::pair<int, int> edgeVertices(const Model& model, int edgeIndex) {
+    const ShapeIndexMap edges = mapOf(model, SubShapeType::Edge);
+    if (edgeIndex < 1 || edgeIndex > edges.Extent()) {
+        return {0, 0};
+    }
+    const ShapeIndexMap vertices = mapOf(model, SubShapeType::Vertex);
+    TopoDS_Vertex first;
+    TopoDS_Vertex last;
+    TopExp::Vertices(TopoDS::Edge(edges(edgeIndex)), first, last);
+    if (first.IsNull() || last.IsNull()) {
+        return {0, 0};
+    }
+    const int a = vertices.FindIndex(first);
+    const int b = vertices.FindIndex(last);
+    return {std::min(a, b), std::max(a, b)};
+}
+
+std::pair<double, double> subShapeExtent(const Model& model, SubShapeType type, int index,
+                                         const Vec3& direction) {
+    const ShapeIndexMap map = mapOf(model, type);
+    if (index < 1 || index > map.Extent()) {
+        throw Error(ErrorCode::InvalidArgument, "sub-shape index out of range");
+    }
+    const TopoDS_Shape& shape = map(index);
+    // A face is measured by its boundary, which holds its extremes only when it is flat.
+    if (type == SubShapeType::Face &&
+        BRepAdaptor_Surface(TopoDS::Face(shape)).GetType() != GeomAbs_Plane) {
+        throw Error(ErrorCode::InvalidArgument, "the extent of a face that is not flat is not "
+                                                "measured");
+    }
+    double lo = std::numeric_limits<double>::infinity();
+    double hi = -lo;
+    const auto take = [&](const gp_Pnt& p) {
+        const double at = p.X() * direction.x() + p.Y() * direction.y() + p.Z() * direction.z();
+        lo = std::min(lo, at);
+        hi = std::max(hi, at);
+    };
+    for (TopExp_Explorer v(shape, TopAbs_VERTEX); v.More(); v.Next()) {
+        take(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())));
+    }
+    for (TopExp_Explorer e(shape, TopAbs_EDGE); e.More(); e.Next()) {
+        const TopoDS_Edge& edge = TopoDS::Edge(e.Current());
+        if (BRep_Tool::Degenerated(edge)) {
+            continue;
+        }
+        const BRepAdaptor_Curve curve(edge);
+        if (curve.GetType() == GeomAbs_Line) {
+            continue; // its ends are vertices
+        }
+        constexpr int kSamples = 64;
+        for (int i = 0; i <= kSamples; ++i) {
+            take(curve.Value(curve.FirstParameter() +
+                             (curve.LastParameter() - curve.FirstParameter()) * i / kSamples));
+        }
+    }
+    if (lo > hi) {
+        throw Error(ErrorCode::InvalidArgument, "the sub-shape has no points");
+    }
+    return {lo, hi};
 }
 
 std::vector<int> facesAround(const Model& model, SubShapeType type, int index) {

@@ -19,6 +19,7 @@
 #include <ocam/tooling/Tool.hpp>
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -89,6 +90,9 @@ struct Move {
     /// Set: the spindle stands still, oriented at this angle [rad], for the whole move, so the
     /// tool cuts nothing (a back-boring bar passing through its hole off centre, DL-0083).
     std::optional<double> orient;
+    /// The spindle stands still, not oriented, for the whole move: a bore's rapid out after its
+    /// spindle stop (CycleType::BoreStop). The tool cuts nothing.
+    bool spindleStop = false;
     int probe = -1;       ///< Probe: index into Toolpath::probes.
     bool measure = false; ///< Probe: a measuring move, else a protected positioning move.
     /// Dwell: what the machine does before the dwell's seconds (DL-0091).
@@ -115,6 +119,11 @@ enum class CycleType {
     /// the R plane, and reverses out to the R plane after each, until it reaches bottomZ.
     TapPeck,
     TapLeftPeck, ///< Peck tapping of a left-hand thread (G74 with a peck depth).
+    BoreDwell,   ///< Feed in, dwell, feed out (G89).
+    BoreStop,    ///< Feed in, spindle stop, rapid out (G86); the spindle starts again after.
+    /// Fine boring (G76): feed in, dwell, the spindle orients at `orient` and the tool shifts by
+    /// `shift` off the wall, rapid out to the R plane, shift back; the spindle starts again after.
+    FineBore,
 };
 
 constexpr bool isTap(CycleType type) noexcept {
@@ -130,6 +139,24 @@ constexpr bool isPeckTap(CycleType type) noexcept {
 std::string_view toString(CycleType type) noexcept;
 std::optional<CycleType> parseCycleType(std::string_view text) noexcept;
 
+/// The chip break retract a post's chip break cycle (G73) is taken to make when the post does
+/// not declare CycleFeature::ChipBreakRetract: the control's own setting, assumed to be this.
+inline constexpr double kControlChipBreakRetract = 0.5;
+
+/// What a cycle asks of a post beyond its type: a post takes a cycle only when it declares every
+/// feature the cycle uses (its manifest's `cycleFeatures`); otherwise the cycle becomes moves.
+enum class CycleFeature {
+    PeckReduction,  ///< Peck, ChipBreak: pecks getting shallower down to a minimum (I, J, K).
+    CumulativePeck, ///< ChipBreak: a full retract after a cumulative depth (K with Q).
+    /// ChipBreak: a peck reduction and a cumulative depth together.
+    CumulativeReducingPeck,
+    PeckDwell,        ///< Peck, ChipBreak: a dwell at the bottom (P).
+    ChipBreakRetract, ///< ChipBreak: a retract other than kControlChipBreakRetract.
+};
+
+std::string_view toString(CycleFeature feature) noexcept;
+std::optional<CycleFeature> parseCycleFeature(std::string_view text) noexcept;
+
 struct DrillCycle {
     CycleType type = CycleType::Drill;
     double topZ = 0.0;    ///< Hole top (WCS Z). BackBore: where the cut ends.
@@ -137,18 +164,30 @@ struct DrillCycle {
     /// R plane: rapid level between holes (WCS Z). BackBore: the initial plane above the hole
     /// that the cycle starts from and returns to.
     double retractZ = 0.0;
-    double peck = 0.0; ///< Peck depth for Peck, ChipBreak, TapPeck and TapLeftPeck.
-    double chipBreakRetract = 0.5;
-    double dwell = 0.0;    ///< Seconds at the bottom (Dwell cycle).
+    double peck = 0.0; ///< Peck depth (the first) for Peck, ChipBreak, TapPeck and TapLeftPeck.
+    /// Peck, ChipBreak: each peck this much shallower than the one before (0: every peck is
+    /// `peck`), down to `minPeck` (> 0 with a reduction; at most `peck`).
+    double peckReduction = 0.0;
+    double minPeck = 0.0;
+    /// ChipBreak: once the pecks since the last full retract add up to this, the tool goes back
+    /// to the R plane to clear the chips (0: never).
+    double cumulativeDepth = 0.0;
+    /// ChipBreak: how far the tool backs off after each peck to break the chip [mm].
+    double chipBreakRetract = kControlChipBreakRetract;
+    /// Seconds at the bottom (Dwell, Peck, ChipBreak, BoreDwell, FineBore; BackBore at the top).
+    double dwell = 0.0;
     double feedRate = 0.0; ///< mm/s
     double pitch = 0.0;    ///< Tap pitch [mm/rev].
-    /// BackBore: the tool's offset from the hole's axis while the spindle stands oriented, in
-    /// the program's X and Y [mm]; it points away from the cutting edge.
+    /// BackBore, FineBore: the tool's offset from the hole's axis while the spindle stands
+    /// oriented, in the program's X and Y [mm]; it points away from the cutting edge.
     Vec2 shift = Vec2::Zero();
-    double orient = 0.0; ///< BackBore: the spindle's orientation angle [rad].
+    double orient = 0.0; ///< BackBore, FineBore: the spindle's orientation angle [rad].
 
     bool operator==(const DrillCycle&) const = default;
 };
+
+/// The features `cycle` uses (see CycleFeature).
+std::vector<CycleFeature> featuresOf(const DrillCycle& cycle);
 
 /// What a probing cycle measures (DL-0090).
 enum class ProbeFeature {
@@ -230,9 +269,11 @@ struct SpindleTransfer {
 };
 
 /// A place where the tool, its shank or its holder reaches the fixtures or the workholding
-/// (DL-0106): within the setup's fixture clearance, or touching or cutting into them. Multi-axis
-/// and wrapped toolpaths cannot go around them, so they keep these instead of being refused: the
-/// operation shows them, the simulation goes to them, and posting refuses a contact.
+/// (DL-0106): within the setup's fixture clearance, or touching or cutting into them; or where
+/// the shank or holder reaches the part (`part`, DL-0114): within the operation's holder
+/// clearance of it. Multi-axis and wrapped toolpaths cannot go around them, so they keep these
+/// instead of being refused: the operation shows them, the simulation goes to them, and posting
+/// refuses a contact.
 struct FixtureHit {
     std::size_t firstMove = 0; ///< Index into Toolpath::moves.
     std::size_t lastMove = 0;
@@ -240,7 +281,10 @@ struct FixtureHit {
     std::string body;       ///< The fixture or workholding part, by the name the user gave it.
     double distance = 0.0;  ///< Closest the part comes [mm]; 0 when it touches or cuts in.
     double clearance = 0.0; ///< The setup's fixture clearance it was checked with [mm].
-    bool contact = false;   ///< Touches or cuts into it (else only within the clearance).
+    /// The body is the part model (`body` its name), checked against the shank and holder at the
+    /// operation's holder clearance (`clearance`), not a fixture.
+    bool part = false;
+    bool contact = false;         ///< Touches or cuts into it (else only within the clearance).
     Vec3 position = Vec3::Zero(); ///< A point of it on the body (the toolpath's frame).
     Vec3 tip = Vec3::Zero();      ///< The tool tip at the end of firstMove (the toolpath's frame).
     /// Where it is as the machine turns: the rotary axis ("A" about the WCS X axis on a 4th
@@ -261,14 +305,15 @@ struct Toolpath {
     double spindleSpeed = 0.0; ///< rev/s (positive = clockwise, M03).
     bool spindleReverse =
         false; ///< Counter-clockwise (M04): a left-hand tap. The speed stays as it is.
-    tooling::Coolant coolant = tooling::Coolant::Flood;
+    tooling::CoolantSet coolant = tooling::Coolant::Flood;
     Compensation compensation = Compensation::None;
     Vec3 start = Vec3::Zero(); ///< Tool position before the first move (at clearance height).
     std::vector<Move> moves;
     std::vector<DrillCycle> cycles;
     std::vector<ProbeCycle> probes; ///< Probing cycles (MoveKind::Probe moves index them).
     std::vector<std::string> warnings;
-    /// Where it reaches the fixtures or workholding (multi-axis and wrapped toolpaths, DL-0106).
+    /// Where it reaches the fixtures or workholding, or the shank or holder the part (multi-axis
+    /// and wrapped toolpaths, DL-0106, DL-0114).
     std::vector<FixtureHit> fixtureHits;
 
     // Turning (phase 8). Coordinates are then (x = radius, y = 0, z = axial position) in the
@@ -292,7 +337,8 @@ struct Toolpath {
     bool isTurning() const noexcept { return tipQuadrant != 0; }
     /// A spindle probe's toolpath: it has probing cycles.
     bool isProbing() const noexcept { return !probes.empty(); }
-    /// A fixture hit touches or cuts into the fixtures or workholding: it is not posted.
+    /// A fixture hit touches or cuts into the fixtures, workholding or (the holder or shank) the
+    /// part: it is not posted.
     bool hasFixtureContact() const noexcept {
         return std::any_of(fixtureHits.begin(), fixtureHits.end(),
                            [](const FixtureHit& h) { return h.contact; });
@@ -343,6 +389,10 @@ Vec3 slerp(const Vec3& a, const Vec3& b, double t);
 /// became (one more entry at the end: the result's move count).
 Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep = {},
                       std::vector<std::size_t>* firstOf = nullptr);
+
+/// As expandCycles, keeping the cycles for which `keep` is true.
+Toolpath expandOtherCycles(const Toolpath& path, const std::function<bool(const DrillCycle&)>& keep,
+                           std::vector<std::size_t>* firstOf = nullptr);
 
 /// The move of `path` that move `expanded` of expandCycles(path) comes from, given its `firstOf`.
 std::size_t moveBeforeExpansion(const std::vector<std::size_t>& firstOf, std::size_t expanded);

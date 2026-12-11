@@ -5,7 +5,9 @@
 
 #include "AgentLink.hpp"
 #include "DocumentProbe.hpp"
+#include "ImportReportDialog.hpp"
 #include "LatheFittingsDialog.hpp"
+#include "MachineLengthBox.hpp"
 #include "MachineLibraryDialog.hpp"
 #include "MachinePartsImportDialog.hpp"
 #include "MainWindow.hpp"
@@ -16,27 +18,34 @@
 #include "SimulationPanel.hpp"
 #include "SketchEditor.hpp"
 #include "ToolLibraryDialog.hpp"
+#include "ToolProfileView.hpp"
 #include "TurretPreview.hpp"
+#include "Units.hpp"
 #include "WorkholdingLibraryDialog.hpp"
 #include "WorkholdingSetupDialog.hpp"
 #include "WorkholdingWizard.hpp"
 
 #include <ocam/document/PostSetup.hpp>
+#include <ocam/view/ToolpathPrs.hpp>
 
 #include <AIS_ManipulatorOwner.hxx>
 #include <AIS_ViewCube.hxx>
 #include <Graphic3d_Camera.hxx>
+#include <NCollection_List.hxx>
 #include <QAbstractButton>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDialog>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QEventLoop>
 #include <QFile>
+#include <QFormLayout>
 #include <QGroupBox>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -55,6 +64,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -227,6 +237,17 @@ QString OcctViewProbe::cubeAxes() const {
     return names.join(QLatin1Char(' '));
 }
 
+Mat3 OcctViewProbe::cubeAxesInView() const {
+    const gp_Trsf t = v_.viewCube_->LocalTransformation();
+    Mat3 m;
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            m(r, c) = t.Value(r + 1, c + 1);
+        }
+    }
+    return m;
+}
+
 bool OcctViewProbe::dumpImage(const QString& path) {
     v_.ensureViewer();
     v_.view_->Redraw();
@@ -259,6 +280,36 @@ int OcctViewProbe::hoverAt(const QPoint& position) {
                            Aspect_VKeyFlags_NONE, false);
     v_.FlushViewEvents(v_.context_, v_.view_, true);
     return static_cast<int>(v_.hoverOwners_.size());
+}
+
+std::size_t OcctViewProbe::markedShapes() const {
+    return v_.scene_ ? v_.scene_->markedShapesShown() : 0;
+}
+
+std::size_t OcctViewProbe::highlightedShapes() const {
+    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).highlightedShapes() : 0;
+}
+
+std::vector<view::HeightPlane> OcctViewProbe::heightPlanes() const {
+    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).heightPlanes()
+                     : std::vector<view::HeightPlane>{};
+}
+
+std::size_t OcctViewProbe::heightPresentationsDisplayed() const {
+    return v_.scene_ ? view::test::SceneProbe(*v_.scene_).heightPresentationsDisplayed() : 0;
+}
+
+std::size_t OcctViewProbe::contourRuns() const {
+    return v_.scene_ ? v_.scene_->contourRunsShown() : 0;
+}
+
+std::vector<view::ContourRunMark> OcctViewProbe::contourRunMarks() const {
+    return v_.scene_ ? v_.scene_->contourRuns() : std::vector<view::ContourRunMark>{};
+}
+
+void OcctViewProbe::setLastClick(bool shift, bool second) {
+    v_.lastClickShift_ = shift;
+    v_.lastClickDouble_ = second;
 }
 
 bool OcctViewProbe::handleShown() const {
@@ -332,6 +383,31 @@ bool OcctViewProbe::showsAsStock(const Uuid& id) const {
     return it != v_.scene_->models().end() && it->second.stock;
 }
 
+bool OcctViewProbe::drawsModel(const Uuid& id) const {
+    if (!v_.scene_) {
+        return false;
+    }
+    const auto it = v_.scene_->models().find(id);
+    return it != v_.scene_->models().end() && v_.context_->IsDisplayed(it->second.ais);
+}
+
+bool OcctViewProbe::drawsStockOverlay() const {
+    return v_.scene_ && v_.scene_->stockOverlayShown();
+}
+
+int OcctViewProbe::toolpathsDrawn() const {
+    if (!v_.context_) {
+        return 0;
+    }
+    NCollection_List<occ::handle<AIS_InteractiveObject>> shown;
+    v_.context_->DisplayedObjects(shown);
+    int count = 0;
+    for (const occ::handle<AIS_InteractiveObject>& object : shown) {
+        count += object->IsKind(STANDARD_TYPE(view::ToolpathPrs)) ? 1 : 0;
+    }
+    return count;
+}
+
 // -- MainWindow -------------------------------------------------------------------------------
 
 OcctView* MainWindowProbe::view() const {
@@ -348,6 +424,15 @@ const document::Document* MainWindowProbe::document() const {
 
 bool MainWindowProbe::toolpathsBusy() const {
     return w_.jobRunning_ || !w_.jobs_.empty();
+}
+
+std::optional<Uuid> MainWindowProbe::generatingOperation() const {
+    return w_.jobRunning_ ? std::optional<Uuid>(w_.runningJob_.operationId) : std::nullopt;
+}
+
+const void* MainWindowProbe::generatingJob() const {
+    // Each job gets its own cancel token, made before the last one's is released.
+    return w_.jobRunning_ ? static_cast<const void*>(w_.jobCancel_.get()) : nullptr;
 }
 
 std::shared_ptr<const toolpath::Toolpath> MainWindowProbe::toolpath(const Uuid& operationId) const {
@@ -398,6 +483,10 @@ void MainWindowProbe::selectSetup(const Uuid& id) {
     w_.tree_->select({Selection::Kind::Setup, id});
 }
 
+void MainWindowProbe::regenerateToolpaths(const Uuid& setupId) {
+    w_.regenerateToolpaths(setupId);
+}
+
 void MainWindowProbe::selectOperationById(const Uuid& id) {
     w_.tree_->select({Selection::Kind::Operation, id});
 }
@@ -445,6 +534,10 @@ void MainWindowProbe::renameFirstOperation(const std::string& name) {
     ::ocam::test::edit(*w_.doc_).modify("Rename operation", [&](document::Project& p) {
         p.setups.front().operations.front().name = name;
     });
+}
+
+bool MainWindowProbe::contextMenu(QMenu& menu, const Selection& selection) {
+    return w_.fillContextMenu(menu, selection, QString());
 }
 
 void MainWindowProbe::modify(const std::string& label,
@@ -558,7 +651,9 @@ QImage MachineLibraryDialogProbe::snapshot() {
 void MachineLibraryDialogProbe::jogPreview(const std::string& axis, double value) {
     d_.updatePreview();
     if (const auto it = d_.jog_.find(axis); it != d_.jog_.end()) {
-        it->second->setValue(static_cast<int>(std::lround(value)));
+        // A linear axis's slider moves in steps of 1 mm or 0.01 in.
+        const double step = machine::isRotaryAxis(axis) ? 1.0 : d_.jogSteps_.at(axis);
+        it->second->setValue(static_cast<int>(std::lround(value / step)));
     }
     d_.updatePreview();
 }
@@ -669,6 +764,92 @@ std::string MachineLibraryDialogProbe::standingReport() {
         .toStdString();
 }
 
+std::string MachineLibraryDialogProbe::chooseUnit(const QString& unit) {
+    const auto choose = [&](const QString& name) {
+        d_.unitBox_->setCurrentIndex(std::max(
+            0, d_.unitBox_->findText(QStringLiteral("(%1)").arg(name), Qt::MatchEndsWith)));
+    };
+    const auto same = [&](const machine::Machine& before) {
+        machine::Machine now = d_.editedMachine();
+        now.unit = before.unit; // the one thing that changes
+        return now == before;
+    };
+    const machine::Machine before = d_.editedMachine();
+    const QString other =
+        unit == QStringLiteral("in") ? QStringLiteral("mm") : QStringLiteral("in");
+    choose(unit);
+    bool unchanged = same(before);
+    choose(other);
+    unchanged = unchanged && same(before);
+    choose(unit);
+    unchanged = unchanged && same(before);
+    // The Motion Preview sliders were made again: shown once the events are handled.
+    QCoreApplication::processEvents();
+    const machine::Machine after = d_.editedMachine();
+    QString xMax;
+    for (int r = 0; r < d_.axes_->rowCount(); ++r) {
+        if (d_.axes_->item(r, 0) && d_.axes_->item(r, 0)->text() == QStringLiteral("X")) {
+            xMax = d_.axes_->item(r, 2)->text();
+        }
+    }
+    return QStringLiteral("unit: %1; machine unchanged: %2; X max %3; rapid %4; gauge point %5 "
+                          "%6 %7; mesh tolerance %8; axes title: %9")
+        .arg(QString::fromLatin1(toString(after.unit).data()),
+             unchanged ? QStringLiteral("yes") : QStringLiteral("NO"), xMax, d_.rapid_->text(),
+             d_.spindlePoint_[0]->text(), d_.spindlePoint_[1]->text(), d_.spindlePoint_[2]->text(),
+             d_.meshTolerance_->text(), d_.axesBox_->title())
+        .toStdString();
+}
+
+std::string MachineLibraryDialogProbe::layoutReport() const {
+    QStringList titles;
+    for (const QGroupBox* box : d_.findChildren<QGroupBox*>()) {
+        if (!box->title().isEmpty()) {
+            titles << box->title();
+        }
+    }
+    // What the issue took out: the long notes and the old names.
+    const QStringList removed = {QStringLiteral("Stands"),
+                                 QStringLiteral("Jog the axes"),
+                                 QStringLiteral("Build the machine from its maker's CAD"),
+                                 QStringLiteral("With several rows selected"),
+                                 QStringLiteral("Where the tool holder seats"),
+                                 QStringLiteral("Triads:"),
+                                 QStringLiteral("Parts stand as they do"),
+                                 QStringLiteral("what each axis carries"),
+                                 QStringLiteral("collision geometry and simulation")};
+    QStringList still;
+    QStringList texts = titles;
+    for (const QLabel* label : d_.findChildren<QLabel*>()) {
+        texts << label->text();
+    }
+    for (const QString& r : removed) {
+        for (const QString& t : texts) {
+            if (t.contains(r)) {
+                still << r;
+                break;
+            }
+        }
+    }
+    QStringList orientation;
+    for (const QGroupBox* box : d_.findChildren<QGroupBox*>()) {
+        if (box->objectName() == QStringLiteral("machineOrientation")) {
+            const auto* form = qobject_cast<const QFormLayout*>(box->layout());
+            for (int r = 0; form && r < form->rowCount(); ++r) {
+                if (const QLayoutItem* item = form->itemAt(r, QFormLayout::LabelRole)) {
+                    if (const auto* label = qobject_cast<const QLabel*>(item->widget())) {
+                        orientation << label->text();
+                    }
+                }
+            }
+        }
+    }
+    return QStringLiteral("groups: %1; orientation rows: %2; removed texts still shown: %3")
+        .arg(titles.join(QStringLiteral(" | ")), orientation.join(QStringLiteral(", ")),
+             still.isEmpty() ? QStringLiteral("none") : still.join(QStringLiteral(", ")))
+        .toStdString();
+}
+
 // -- LatheFittingsDialog ----------------------------------------------------------------------
 
 QImage LatheFittingsDialogProbe::snapshot() {
@@ -757,6 +938,77 @@ QString WorkholdingLibraryDialogProbe::pickUp(const std::string& partName, cad::
 
 QString WorkholdingLibraryDialogProbe::upWarningText() const {
     return d_.seatUp_ ? d_.upWarning_->text() : QString();
+}
+
+void WorkholdingLibraryDialogProbe::setType(document::FixtureType type) {
+    d_.type_->setCurrentIndex(d_.type_->findData(static_cast<int>(type)));
+}
+
+QString WorkholdingLibraryDialogProbe::typeNote() const {
+    return d_.typeNote_->text();
+}
+
+QStringList WorkholdingLibraryDialogProbe::shownSections() const {
+    QStringList out;
+    for (const QGroupBox* box : {d_.holdsBox_, d_.sizeBox_, d_.pinsBox_, d_.machineBox_}) {
+        if (box->isVisible()) {
+            out << box->title();
+        }
+    }
+    return out;
+}
+
+QStringList WorkholdingLibraryDialogProbe::roleLabels() const {
+    QStringList out;
+    for (const auto& row : d_.roles_) {
+        if (row.column >= 0 && row.row->isVisible()) {
+            out << row.label->text();
+        }
+    }
+    return out;
+}
+
+QString WorkholdingLibraryDialogProbe::pickRole(const QString& label, const std::string& partName,
+                                                cad::SubShapeType type, int index) {
+    const auto row = std::find_if(d_.roles_.begin(), d_.roles_.end(),
+                                  [&](const auto& r) { return r.label->text() == label; });
+    const std::vector<document::WorkholdingPart> parts = d_.editedParts();
+    const auto part =
+        std::find_if(parts.begin(), parts.end(),
+                     [&](const document::WorkholdingPart& p) { return p.name == partName; });
+    const cad::Model* model = part == parts.end() ? nullptr : d_.modelOf(part->sha256);
+    if (row == d_.roles_.end() || !model) {
+        return {};
+    }
+    row->pick->click();
+    const QString note = d_.pickedForRole(*part, *model, type, index);
+    d_.pickNote_->setText(note);
+    return note;
+}
+
+QString WorkholdingLibraryDialogProbe::pickPin(const std::string& partName, cad::SubShapeType type,
+                                               int index) {
+    const std::vector<document::WorkholdingPart> parts = d_.editedParts();
+    const auto part =
+        std::find_if(parts.begin(), parts.end(),
+                     [&](const document::WorkholdingPart& p) { return p.name == partName; });
+    if (part == parts.end()) {
+        return {};
+    }
+    if (!d_.pickPins_->isChecked()) {
+        d_.pickPins_->click();
+    }
+    const QString note = d_.pickedPin(*part, type, index);
+    d_.pickNote_->setText(note);
+    return note;
+}
+
+QString WorkholdingLibraryDialogProbe::asReadText() const {
+    return d_.asRead_->text();
+}
+
+QString WorkholdingLibraryDialogProbe::resultText() const {
+    return d_.result_->text();
 }
 
 // -- WorkholdingWizard ------------------------------------------------------------------------
@@ -1151,6 +1403,22 @@ double SimulationPanelProbe::simulationProgress() const {
     return d_.simRunning_ && d_.simProgress_ ? d_.simProgress_->load() : 0.0;
 }
 
+bool SimulationPanelProbe::suppressed() const {
+    return d_.suppressed_;
+}
+
+void SimulationPanelProbe::setMachineFixed(bool fixed) {
+    {
+        const QSignalBlocker block(d_.machineFixed_);
+        d_.machineFixed_->setChecked(fixed);
+    }
+    d_.requestFrame();
+}
+
+void SimulationPanelProbe::setMachineShown(bool shown) {
+    d_.showMachine_->setChecked(shown);
+}
+
 void SimulationPanelProbe::setStopOnCollision(bool on) {
     const QSignalBlocker block(d_.stopOnCollision_);
     d_.stopOnCollision_->setChecked(on);
@@ -1191,6 +1459,45 @@ SimulationPanelProbe::collisionPositions() const {
     return at;
 }
 
+SimulationPanelProbe::Shown SimulationPanelProbe::shown() const {
+    Shown out;
+    if (!d_.sim_ || d_.sim_->operations.empty()) {
+        return out;
+    }
+    const SimulationPanel::Position at =
+        d_.playTimer_->isActive() ? d_.playAt_ : d_.shownPosition();
+    out.op = at.op;
+    out.move = at.move;
+    out.fraction = at.fraction;
+    out.between = at.between;
+    if (const auto tool = d_.toolAt(at)) {
+        for (std::size_t k = 0; k < d_.sim_->operations.size(); ++k) {
+            if (d_.sim_->operations[k].tool == tool) {
+                out.toolOp = static_cast<int>(k);
+                break;
+            }
+        }
+    }
+    out.label = d_.moveLabel_->text().toStdString();
+    return out;
+}
+
+std::size_t SimulationPanelProbe::moves(int op) const {
+    return d_.movesOf(op);
+}
+
+void SimulationPanelProbe::setSpeed(double speed) {
+    int best = 0;
+    for (int i = 1; i < d_.speedCombo_->count(); ++i) {
+        if (std::abs(d_.speedCombo_->itemData(i).toDouble() - speed) <
+            std::abs(d_.speedCombo_->itemData(best).toDouble() - speed)) {
+            best = i;
+        }
+    }
+    const QSignalBlocker block(d_.speedCombo_);
+    d_.speedCombo_->setCurrentIndex(best);
+}
+
 bool SimulationPanelProbe::hasSimulation() const {
     return static_cast<bool>(d_.sim_);
 }
@@ -1227,6 +1534,32 @@ void ToolLibraryDialogProbe::showHolderTab() {
     d_.lists_->setCurrentIndex(1);
 }
 
+ToolProfileView& ToolLibraryDialogProbe::preview() {
+    return *d_.preview_;
+}
+
+std::vector<int> ToolProfileViewProbe::highlighted() const {
+    return v_.highlighted_;
+}
+
+double ToolProfileViewProbe::gauge() const {
+    return v_.gauge_;
+}
+
+QImage ToolProfileViewProbe::render() const {
+    return v_.grab().toImage();
+}
+
+QPoint ToolProfileViewProbe::widgetPoint(const Vec2& point) const {
+    return v_.toWidget_.map(QPointF(point.x(), point.y() + v_.holderBase_)).toPoint();
+}
+
+void ToolProfileViewProbe::click(const QPoint& at) {
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(at), v_.mapToGlobal(QPointF(at)),
+                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&v_, &press);
+}
+
 bool ToolLibraryDialogProbe::selectToolNumber(int number) {
     for (int i = 0; i < static_cast<int>(d_.lib_.tools.size()); ++i) {
         const int row = d_.rowOfTool(i);
@@ -1250,16 +1583,85 @@ QStringList ToolLibraryDialogProbe::toolLines() const {
     return lines;
 }
 
+bool ToolLibraryDialogProbe::highlightPreset(int row) {
+    const tooling::Tool* t = d_.currentTool();
+    if (!t || row < 0 || row >= static_cast<int>(t->presets.size()) ||
+        row >= d_.presets_->count()) {
+        return false;
+    }
+    d_.presets_->setCurrentRow(row, QItemSelectionModel::ClearAndSelect);
+    return true;
+}
+
 QString ToolLibraryDialogProbe::currentToolName() const {
     const tooling::Tool* t = d_.currentTool();
     return t ? QString::fromStdString(t->name) : QString();
+}
+
+Uuid ToolLibraryDialogProbe::currentToolId() const {
+    const tooling::Tool* t = d_.currentTool();
+    return t ? t->id : Uuid{};
+}
+
+Uuid ImportReportDialogProbe::toolOf(const QTreeWidgetItem* row) const {
+    const auto* detail = d_.noteOf(row);
+    return detail ? detail->note.tool : Uuid{};
 }
 
 void ToolLibraryDialogProbe::setCurrentNumber(int number) {
     d_.number_->setValue(number);
 }
 
+bool ToolLibraryDialogProbe::foldersShown() const {
+    return d_.folders_ && d_.folders_->isVisible();
+}
+
+QStringList ToolLibraryDialogProbe::folderLines() const {
+    QStringList lines;
+    if (!d_.folders_) {
+        return lines;
+    }
+    for (QTreeWidgetItemIterator it(d_.folders_); *it; ++it) {
+        int depth = 0;
+        for (const QTreeWidgetItem* p = (*it)->parent(); p; p = p->parent()) {
+            ++depth;
+        }
+        lines << QString(2 * depth, QLatin1Char(' ')) + (*it)->text(0);
+    }
+    return lines;
+}
+
+bool ToolLibraryDialogProbe::selectToolNamed(const QString& name) {
+    for (int i = 0; i < static_cast<int>(d_.lib_.tools.size()); ++i) {
+        const int row = d_.rowOfTool(i);
+        if (QString::fromStdString(d_.lib_.tools[static_cast<std::size_t>(i)].name) == name &&
+            row >= 0 && !d_.table_->isRowHidden(row)) {
+            d_.selectTool(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ToolLibraryDialogProbe::selectFirstShown() {
+    for (int r = 0; r < d_.table_->rowCount(); ++r) {
+        if (!d_.table_->isRowHidden(r)) {
+            d_.table_->selectRow(r);
+            return true;
+        }
+    }
+    return false;
+}
+
 // -- PropertyPanel ----------------------------------------------------------------------------
+
+QDialog* PropertyPanelProbe::contourSettings() const {
+    return d_.contourSettings_.data();
+}
+
+std::optional<QPoint> PropertyPanelProbe::contourSettingsPos() const {
+    return d_.contourSettingsPos_;
+}
 
 int PropertyPanelProbe::turretStation() const {
     return d_.turretStation_;
@@ -1320,6 +1722,37 @@ QString overflowOf(QScrollArea& area, const QString& where) {
         }
     };
     walk(page);
+    // No widget too wide on its own: the form rows whose label, gap and fields together reach
+    // farthest right (the page's margin then takes it past the edge), the widest first.
+    if (past.isEmpty()) {
+        std::vector<std::pair<int, QString>> rows;
+        for (QFormLayout* form : page->findChildren<QFormLayout*>()) {
+            QWidget* owner = form->parentWidget();
+            if (!owner || !owner->isVisible()) {
+                continue;
+            }
+            for (int row = 0; row < form->rowCount(); ++row) {
+                QLayoutItem* field = form->itemAt(row, QFormLayout::FieldRole);
+                if (!field) {
+                    field = form->itemAt(row, QFormLayout::SpanningRole);
+                }
+                if (!field || field->isEmpty()) {
+                    continue;
+                }
+                const int left = owner->mapTo(page, field->geometry().topLeft()).x();
+                QLayoutItem* label = form->itemAt(row, QFormLayout::LabelRole);
+                QWidget* named = label && label->widget() ? label->widget() : field->widget();
+                rows.emplace_back(left + field->minimumSize().width(),
+                                  named ? describeWidget(named)
+                                        : QStringLiteral("row %1").arg(row));
+            }
+        }
+        std::sort(rows.begin(), rows.end(),
+                  [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (std::size_t k = 0; k < rows.size() && k < 3; ++k) {
+            past << QStringLiteral("row %1 reaches %2").arg(rows[k].second).arg(rows[k].first);
+        }
+    }
     return QStringLiteral("%1: %2 px wide in %3 px; past the edge: %4")
         .arg(where)
         .arg(page->width())
@@ -1380,8 +1813,147 @@ QComboBox* PropertyPanelProbe::heightFrom(const QString& row) const {
     return page ? page->findChild<QComboBox*>(QStringLiteral("heightFrom_") + row) : nullptr;
 }
 
+QToolButton* PropertyPanelProbe::heightPick(const QString& row) const {
+    QWidget* page = d_.widget();
+    return page ? page->findChild<QToolButton*>(QStringLiteral("heightPick_") + row) : nullptr;
+}
+
 QString PropertyPanelProbe::pendingPick() const {
     return d_.pending_ ? d_.pending_->id : QString();
+}
+
+std::optional<Uuid> PropertyPanelProbe::geometryPicking() const {
+    return d_.geometryPick_;
+}
+
+QStringList PropertyPanelProbe::geometryTabProblems() const {
+    // Apart: at least this many pixels between rows and between buttons side by side.
+    constexpr int kApart = 4;
+    QStringList problems;
+    QWidget* page = d_.widget();
+    const auto shown = [page]<typename T>(const QString& name, T*) -> T* {
+        if (!page) {
+            return nullptr;
+        }
+        for (T* w : page->findChildren<T*>(name)) {
+            if (w->isVisible()) {
+                return w;
+            }
+        }
+        return nullptr;
+    };
+    // A widget's rectangle in the page's coordinates.
+    const auto at = [page](const QWidget* w) {
+        return QRect(w->mapTo(page, QPoint(0, 0)), w->size());
+    };
+    auto* list = shown(QStringLiteral("operationGeometryList"), static_cast<QListWidget*>(nullptr));
+    if (!list) {
+        return {QStringLiteral("no geometry list shown")};
+    }
+    // The rows of the list's form, one under another, apart.
+    QWidget* tab = list->parentWidget();
+    const auto* form = tab ? tab->findChild<QFormLayout*>(QStringLiteral("tabForm")) : nullptr;
+    if (!form) {
+        return {QStringLiteral("the geometry list is not on a tab")};
+    }
+    int above = -1;
+    QString aboveName;
+    for (int row = 0; row < form->rowCount(); ++row) {
+        QRect field;
+        QString name;
+        for (const auto role :
+             {QFormLayout::LabelRole, QFormLayout::FieldRole, QFormLayout::SpanningRole}) {
+            QLayoutItem* item = form->itemAt(row, role);
+            if (!item || item->isEmpty()) {
+                continue;
+            }
+            field = field.united(item->geometry());
+            if (QWidget* w = item->widget(); w && name.isEmpty()) {
+                name = describeWidget(w);
+            }
+        }
+        if (field.isEmpty()) {
+            continue;
+        }
+        if (above >= 0 && field.top() - above < kApart) {
+            problems << QStringLiteral("row %1 (%2) is %3 px under the row above (%4)")
+                            .arg(row)
+                            .arg(name)
+                            .arg(field.top() - above)
+                            .arg(aboveName);
+        }
+        above = field.bottom() + 1;
+        aboveName = name;
+    }
+    // Select, Remove and Clear: under the list, apart from it and from each other.
+    auto* buttons = shown(QStringLiteral("geometryButtons"), static_cast<QWidget*>(nullptr));
+    if (!buttons) {
+        problems << QStringLiteral("no Select, Remove and Clear row");
+    } else {
+        QList<QPushButton*> row = buttons->findChildren<QPushButton*>();
+        std::sort(row.begin(), row.end(),
+                  [](const QPushButton* a, const QPushButton* b) { return a->x() < b->x(); });
+        if (row.size() != 3) {
+            problems << QStringLiteral("%1 buttons under the list, not 3").arg(row.size());
+        }
+        for (int k = 1; k < row.size(); ++k) {
+            const int gap = at(row[k]).left() - at(row[k - 1]).right() - 1;
+            if (gap < kApart) {
+                problems << QStringLiteral("%1 and %2 are %3 px apart")
+                                .arg(row[k - 1]->text(), row[k]->text())
+                                .arg(gap);
+            }
+        }
+        if (!row.isEmpty()) {
+            const int gap = at(row.front()).top() - at(list).bottom() - 1;
+            if (gap < kApart) {
+                problems << QStringLiteral("the buttons are %1 px under the list").arg(gap);
+            }
+        }
+    }
+    // Closed and Open: one segmented control, touching, on one line; Finish under it, apart.
+    auto* closed = shown(QStringLiteral("geometryPickContour"), static_cast<QToolButton*>(nullptr));
+    auto* open = shown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
+    if (closed && open) {
+        if (at(open).left() != at(closed).right() + 1 || at(open).top() != at(closed).top()) {
+            problems << QStringLiteral("Closed and Open are not one segmented control");
+        }
+        if (auto* finish = shown(QStringLiteral("geometryFinishContour"),
+                                 static_cast<QPushButton*>(nullptr))) {
+            const int gap = at(finish).top() - at(open).bottom() - 1;
+            if (gap < kApart) {
+                problems << QStringLiteral("Finish is %1 px under Closed and Open").arg(gap);
+            }
+        }
+    }
+    // The start point: its value once, Pick, and a reset only while a point is set.
+    if (auto* value = shown(QStringLiteral("startPointValue"), static_cast<QLabel*>(nullptr))) {
+        const QString automatic =
+            QCoreApplication::translate("ocam::gui::PropertyPanel", "Automatic");
+        const bool set = value->text() != automatic;
+        const QString autoText = QCoreApplication::translate("ocam::gui::PropertyPanel", "Auto");
+        for (auto* b : page->findChildren<QAbstractButton*>()) {
+            if (b->isVisible() && b->text() == autoText) {
+                problems << QStringLiteral("a button still says Auto");
+            }
+        }
+        auto* reset = shown(QStringLiteral("startPointReset"), static_cast<QToolButton*>(nullptr));
+        if (set != (reset != nullptr)) {
+            problems << QStringLiteral("the start point is %1 and its reset is %2")
+                            .arg(value->text(),
+                                 reset ? QStringLiteral("shown") : QStringLiteral("hidden"));
+        }
+    }
+    return problems;
+}
+
+void PropertyPanelProbe::setStartPoint(const Uuid& id,
+                                       const std::optional<document::ShapeRef>& point) {
+    d_.commit(point ? "Set start point" : "Clear start point", [&](document::Project& p) {
+        if (document::Operation* o = p.findOperation(id)) {
+            o->startPoint = point;
+        }
+    });
 }
 
 QString PropertyPanelProbe::tappingFeed() const {
@@ -1389,8 +1961,30 @@ QString PropertyPanelProbe::tappingFeed() const {
     return label ? label->text() : QString();
 }
 
+QComboBox* PropertyPanelProbe::coolant() const {
+    return d_.findChild<QComboBox*>(QStringLiteral("operationCoolant"));
+}
+
+QString PropertyPanelProbe::coolantProblem() const {
+    const auto* label = d_.findChild<QLabel*>(QStringLiteral("operationCoolantProblem"));
+    return label ? label->text() : QString();
+}
+
+bool PropertyPanelProbe::presetResetShown() const {
+    return d_.findChild<QPushButton*>(QStringLiteral("presetReset")) != nullptr;
+}
+
+bool PropertyPanelProbe::resetToPreset() {
+    auto* reset = d_.findChild<QPushButton*>(QStringLiteral("presetReset"));
+    if (!reset) {
+        return false;
+    }
+    reset->click();
+    return true;
+}
+
 std::optional<QPoint> ProjectTreeProbe::setupPoint(const Uuid& id) {
-    QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id});
+    QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id, {}});
     if (!item) {
         return std::nullopt;
     }
@@ -1400,30 +1994,51 @@ std::optional<QPoint> ProjectTreeProbe::setupPoint(const Uuid& id) {
 }
 
 bool ProjectTreeProbe::setupExpanded(const Uuid& id) const {
-    const QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id});
+    const QTreeWidgetItem* item = t_.findItem({Selection::Kind::Setup, id, {}});
     return item && item->isExpanded();
 }
 
 namespace {
 
-void sendMouse(QWidget* target, QEvent::Type type, const QPoint& point, Qt::MouseButtons buttons) {
+void sendMouse(QWidget* target, QEvent::Type type, const QPoint& point, Qt::MouseButtons buttons,
+               Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
     const QPointF local(point);
-    QMouseEvent event(type, local, target->mapToGlobal(local), Qt::LeftButton, buttons,
-                      Qt::NoModifier);
+    QMouseEvent event(type, local, target->mapToGlobal(local), Qt::LeftButton, buttons, modifiers);
     QCoreApplication::sendEvent(target, &event);
 }
 
 } // namespace
 
-void ProjectTreeProbe::click(const QPoint& point) {
+std::optional<QPoint> ProjectTreeProbe::itemPoint(int kind, const Uuid& id) {
+    QTreeWidgetItem* item = t_.findItem({static_cast<Selection::Kind>(kind), id, {}});
+    if (!item) {
+        return std::nullopt;
+    }
+    t_.scrollToItem(item);
+    const QRect line = t_.visualItemRect(item);
+    return QPoint(line.left() + 12, line.center().y());
+}
+
+void ProjectTreeProbe::click(const QPoint& point, Qt::KeyboardModifiers modifiers) {
     QWidget* viewport = t_.viewport();
-    sendMouse(viewport, QEvent::MouseButtonPress, point, Qt::LeftButton);
-    sendMouse(viewport, QEvent::MouseButtonRelease, point, Qt::NoButton);
+    sendMouse(viewport, QEvent::MouseButtonPress, point, Qt::LeftButton, modifiers);
+    sendMouse(viewport, QEvent::MouseButtonRelease, point, Qt::NoButton, modifiers);
+}
+
+bool ProjectTreeProbe::dropAt(const QPoint& point, int where) {
+    const ProjectTree::DropIndicatorPosition position = where == 0   ? ProjectTree::AboveItem
+                                                        : where == 1 ? ProjectTree::BelowItem
+                                                                     : ProjectTree::OnItem;
+    const auto target = t_.dropTarget(point, position);
+    if (target) {
+        t_.requestDrop(*target);
+    }
+    return target.has_value();
 }
 
 QStringList ProjectTreeProbe::toolLines(const Uuid& anyTool) const {
     QStringList lines;
-    const QTreeWidgetItem* tool = t_.findItem({Selection::Kind::Tool, anyTool});
+    const QTreeWidgetItem* tool = t_.findItem({Selection::Kind::Tool, anyTool, {}});
     if (const QTreeWidgetItem* group = tool ? tool->parent() : nullptr) {
         for (int i = 0; i < group->childCount(); ++i) {
             lines << group->child(i)->text(0);
@@ -1447,4 +2062,26 @@ void ProjectTreeProbe::doubleClick(const QPoint& point) {
     sendMouse(viewport, QEvent::MouseButtonRelease, point, Qt::NoButton);
 }
 
+QString UnitSpinBoxProbe::selectedText() const {
+    return b_.lineEdit()->selectedText();
+}
+
 } // namespace ocam::gui::test
+
+namespace ocam::view::test {
+
+std::size_t SceneProbe::heightPresentationsDisplayed() const {
+    return static_cast<std::size_t>(
+        std::count_if(s_.heightPrs_.begin(), s_.heightPrs_.end(),
+                      [&](const auto& prs) { return s_.context_->IsDisplayed(prs); }));
+}
+
+std::size_t SceneProbe::highlightedShapes() const {
+    std::size_t n = 0;
+    for (const auto& [id, mark] : s_.highlightPrs_) {
+        n += mark.second;
+    }
+    return n;
+}
+
+} // namespace ocam::view::test

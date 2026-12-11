@@ -15,6 +15,7 @@
 #include <ocam/foundation/Uuid.hpp>
 #include <ocam/machine/Model.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
+#include <ocam/view/Scene.hpp>
 
 #include <QImage>
 #include <QPoint>
@@ -32,8 +33,31 @@
 #include <vector>
 
 class QComboBox;
+class QDialog;
+class QMenu;
 class QMessageBox;
+class QToolButton;
+class QTreeWidgetItem;
 class QWidget;
+
+namespace ocam::view::test {
+
+/// What the 3D scene draws, for the probes of the views that show one.
+class SceneProbe {
+public:
+    explicit SceneProbe(const Scene& scene) : s_(scene) {}
+    /// The heights it was given to draw (#195), and how many of their presentations (outlines
+    /// and labels) the view displays now.
+    std::vector<HeightPlane> heightPlanes() const { return s_.heightPlanes_; }
+    std::size_t heightPresentationsDisplayed() const;
+    /// How many faces and edges it highlights without selecting them (setHighlightedShapes).
+    std::size_t highlightedShapes() const;
+
+private:
+    const Scene& s_;
+};
+
+} // namespace ocam::view::test
 
 namespace ocam::cad {
 class Model;
@@ -50,11 +74,15 @@ class OcctView;
 class LatheFittingsDialog;
 class ProjectTree;
 class PropertyPanel;
+struct Selection;
 class SetupPlacementPanel;
 class SimulationPanel;
 class SketchEditor;
+class ImportReportDialog;
 class ToolLibraryDialog;
+class ToolProfileView;
 class TurretPreview;
+class UnitSpinBox;
 class WorkholdingLibraryDialog;
 class WorkholdingSetupDialog;
 class WorkholdingWizard;
@@ -79,15 +107,33 @@ public:
     Vec3 viewDirection() const;
     Vec3 viewUp() const;
     QString cubeAxes() const;
+    /// How the view cube stands in the view frame: its right, back and top as columns.
+    Mat3 cubeAxesInView() const;
     /// Renders the current view into an image file (PNG on Windows; PPM everywhere).
     bool dumpImage(const QString& path);
     /// Whether the view draws into the window it has now: false once Qt gave the widget another
     /// native window (its top-level window closed and shown again), which it never follows.
     bool drawsIntoItsWindow() const;
     /// Picks at a widget position as a click would and returns what was selected (empty when
-    /// nothing). `toggle`: as a click while picking an operation's geometry, adding to the
-    /// selection or taking out of it.
+    /// nothing). `toggle`: adds to the selection or takes out of it instead of replacing it.
     QString pickAt(const QPoint& position, bool toggle = false);
+    /// How many faces and edges the view draws as the shown operation's geometry (in their own
+    /// colour, apart from the selection).
+    std::size_t markedShapes() const;
+    /// How many faces and edges the view highlights without selecting them (a height's picked
+    /// feature, #195).
+    std::size_t highlightedShapes() const;
+    /// The heights the view was given to draw (#195), and how many of their presentations it
+    /// displays now.
+    std::vector<view::HeightPlane> heightPlanes() const;
+    std::size_t heightPresentationsDisplayed() const;
+    /// How many contour runs the view draws (the side and direction of each contour, #117).
+    std::size_t contourRuns() const;
+    /// The runs the view was given to draw.
+    std::vector<view::ContourRunMark> contourRunMarks() const;
+    /// Makes the next selectionChanged read as a click with Shift held and/or as the second
+    /// click of a double-click (as the mouse would have it).
+    void setLastClick(bool shift, bool second);
     /// Moves the cursor to `position` (widget pixels) and returns how many edges the outline
     /// hover highlights besides the one under the cursor.
     int hoverAt(const QPoint& position);
@@ -101,6 +147,12 @@ public:
     /// Whether the view shows a model, and shows it as a setup's stock (a stock model).
     bool showsModel(const Uuid& id) const;
     bool showsAsStock(const Uuid& id) const;
+    /// Whether a shown model is drawn now (not hidden, as hidden stock is: View > Show Stock).
+    bool drawsModel(const Uuid& id) const;
+    /// Whether the stock overlay (a box, cylinder or hex stock) is drawn now.
+    bool drawsStockOverlay() const;
+    /// How many toolpaths the view draws now (each with its marks), hidden ones not counted.
+    int toolpathsDrawn() const;
 
 private:
     OcctView& v_;
@@ -116,6 +168,11 @@ public:
     const document::Document* document() const;
     /// True while toolpaths are being generated or queued.
     bool toolpathsBusy() const;
+    /// The operation whose toolpath is being generated, if one is.
+    std::optional<Uuid> generatingOperation() const;
+    /// Tells one generation job from the next while it runs (the same operation started again
+    /// is another), or nullptr when none runs. Compare only with the previous value.
+    const void* generatingJob() const;
     /// The operation's generated toolpath as the window shows it (setup WCS), or nullptr.
     std::shared_ptr<const toolpath::Toolpath> toolpath(const Uuid& operationId) const;
     /// The operation's state in the project tree (ProjectTree::OperationState as an int).
@@ -131,7 +188,12 @@ public:
     void selectOperation(int index);
     /// Selects a setup or an operation (of any setup) by its id in the project tree.
     void selectSetup(const Uuid& id);
+    /// Regenerates the setup's toolpaths, as its right-click menu does.
+    void regenerateToolpaths(const Uuid& setupId);
     void selectOperationById(const Uuid& id);
+    /// Fills `menu` as a right-click on the project tree's selection does (#194); its actions
+    /// do what the menu's do. False when there is no menu.
+    bool contextMenu(QMenu& menu, const Selection& selection);
     /// The Properties dock's page.
     PropertyPanel* propertyPanel() const;
     /// Selects a model in the project tree (its page shows).
@@ -209,10 +271,17 @@ public:
     /// The lines of the Tools group ("T1  Flat drill"), top to bottom, found from one of its
     /// tools; empty when the tree has no line for that tool.
     QStringList toolLines(const Uuid& anyTool) const;
+    /// Where an item's line shows (viewport pixels, on its name), scrolled into view; nullopt
+    /// when the tree has no line for it.
+    std::optional<QPoint> itemPoint(int kind, const Uuid& id);
     /// A left click, and a double-click (its press, release, double-click and release), at a
-    /// viewport point, as the mouse sends them.
-    void click(const QPoint& point);
+    /// viewport point, as the mouse sends them; the click with keys held (Ctrl, Shift).
+    void click(const QPoint& point, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
     void doubleClick(const QPoint& point);
+    /// Drops what is selected at a viewport point, above (0) or below (1) the line there, or on
+    /// it (2), as a drag ending there does: false where the tree takes no drop (it shows no
+    /// drop indicator there), else the move is asked for (#140).
+    bool dropAt(const QPoint& point, int where);
 
 private:
     ProjectTree& t_;
@@ -279,6 +348,12 @@ public:
     /// axes the view cube's triad names along the world's right, back and up.
     void chooseStanding(const QString& up, const QString& front);
     std::string standingReport();
+    /// Chooses the unit ("mm" or "in") as a user would, then the other one and back, and says
+    /// whether the machine edited stayed the same through the switches and what the fields
+    /// show: the X axis's travel, the rapid rate, the gauge point and the mesh tolerance.
+    std::string chooseUnit(const QString& unit);
+    /// The editor's group titles, and the texts issue #110 took out that it still shows.
+    std::string layoutReport() const;
 
 private:
     MachineLibraryDialog& d_;
@@ -316,6 +391,23 @@ public:
     /// shown; the warning shown when it disagrees with the jaw tops (empty: none).
     QString pickUp(const std::string& partName, cad::SubShapeType type, int index);
     QString upWarningText() const;
+    /// Chooses the kind of workholding, as its list does.
+    void setType(document::FixtureType type);
+    /// The note beside the kind (it asks for one while none is chosen).
+    QString typeNote() const;
+    /// The titles of the kind's sections that are shown, in their order.
+    QStringList shownSections() const;
+    /// The names of the datum rows shown under "What holds the stock".
+    QStringList roleLabels() const;
+    /// Presses the Pick of the datum row called `label`, then clicks a part's face, edge or
+    /// vertex in the preview; the note shown.
+    QString pickRole(const QString& label, const std::string& partName, cad::SubShapeType type,
+                     int index);
+    /// With Pick pins on, clicks a part's face; the note shown.
+    QString pickPin(const std::string& partName, cad::SubShapeType type, int index);
+    /// "Read from the model: ..." under the datum rows, and "Stock is cut to ...".
+    QString asReadText() const;
+    QString resultText() const;
 
 private:
     WorkholdingLibraryDialog& d_;
@@ -456,8 +548,15 @@ public:
     /// How far the simulation running has got, 0 to 1 (0 when none runs).
     double simulationProgress() const;
     bool hasSimulation() const;
+    /// The in-process stock is held off the view while a pick waits (#150).
+    bool suppressed() const;
     /// Shows or hides a part of the simulated machine, as its check box in the list does.
     void setMachinePartShown(const std::string& name, bool shown);
+    /// Machine fixed (the part turns with the table) or not (the machine turns around the part),
+    /// as its check box sets it, not saved in the settings.
+    void setMachineFixed(bool fixed);
+    /// Shows or hides the machine, as its check box does (saved in the settings).
+    void setMachineShown(bool shown);
     /// Shows the operation chosen `seconds` into the machine's moves before its first one
     /// (DL-0099), as playback passes it, and says what is there: the time those moves take, the
     /// tool tip (WCS), whether the tool is the operation before it's and the machine's axes.
@@ -479,9 +578,37 @@ public:
     /// operation's start for a collision in the machine's moves before it; with the number of
     /// collisions at each.
     std::map<std::pair<int, std::size_t>, std::size_t> collisionPositions() const;
+    /// What playback shows, playing or paused: the position (`between` not negative in the
+    /// machine's moves before the operation's first), the operation whose tool is in the spindle
+    /// (-1: none of theirs) and the text under the slider.
+    struct Shown {
+        int op = 0;
+        std::size_t move = 0;
+        double fraction = 0.0;
+        double between = -1.0;
+        int toolOp = -1;
+        std::string label;
+    };
+    Shown shown() const;
+    /// The number of moves of an operation.
+    std::size_t moves(int op) const;
+    /// Plays at the speed the speed box offers nearest to `speed`, not saved in the settings.
+    void setSpeed(double speed);
 
 private:
     SimulationPanel& d_;
+};
+
+class ImportReportDialogProbe {
+public:
+    explicit ImportReportDialogProbe(ImportReportDialog& dialog) : d_(dialog) {}
+
+    /// The id of the imported tool the note of this row is about; nil for a group's row and for
+    /// a note with no tool in the library.
+    Uuid toolOf(const QTreeWidgetItem* row) const;
+
+private:
+    ImportReportDialog& d_;
 };
 
 class ToolLibraryDialogProbe {
@@ -494,20 +621,60 @@ public:
     bool selectToolNumber(int number);
     /// The tool list's rows the filters show, top to bottom, as "T<number>  <name>".
     QStringList toolLines() const;
+    /// Highlights row `row` of the current tool's Cutting presets list, as a click does; false
+    /// when the list has no such preset.
+    bool highlightPreset(int row);
     /// The current tool's name; empty when there is none.
     QString currentToolName() const;
+    /// The current tool's id; nil when there is none.
+    Uuid currentToolId() const;
     /// Types `number` in the current tool's Number field.
     void setCurrentNumber(int number);
     /// Clicks the tool list's header on `column` (0: T, 1: Name, 2: Type, 3: diameter).
     void clickHeader(int column);
+    /// True when the folder list is shown (a library with folders).
+    bool foldersShown() const;
+    /// The folder list's rows, top to bottom, each indented by two spaces per level.
+    QStringList folderLines() const;
+    /// Selects the tool named `name` (when the list shows it); false when there is none.
+    bool selectToolNamed(const QString& name);
+    /// Selects the first tool the list shows; false when it shows none.
+    bool selectFirstShown();
+    /// The drawing of the tool or holder beside the editors.
+    ToolProfileView& preview();
 
 private:
     ToolLibraryDialog& d_;
 };
 
+class ToolProfileViewProbe {
+public:
+    explicit ToolProfileViewProbe(ToolProfileView& view) : v_(view) {}
+
+    /// The holder outline's points highlighted (with a holder on its own).
+    std::vector<int> highlighted() const;
+    /// Height of the gauge line drawn, above the tip or a holder's tool face (0 = none).
+    double gauge() const;
+    /// The view as drawn now.
+    QImage render() const;
+    /// Where the point (radius, height) of a holder on its own is drawn in the widget, as last
+    /// painted.
+    QPoint widgetPoint(const Vec2& point) const;
+    /// Clicks the left mouse button at `at` in the widget.
+    void click(const QPoint& at);
+
+private:
+    ToolProfileView& v_;
+};
+
 class PropertyPanelProbe {
 public:
     explicit PropertyPanelProbe(PropertyPanel& panel) : d_(panel) {}
+
+    /// The contour settings open now, or nullptr; and where the user last moved them, if they
+    /// did this session (#149).
+    QDialog* contourSettings() const;
+    std::optional<QPoint> contourSettingsPos() const;
 
     /// The station chosen in the setup's turret table.
     int turretStation() const;
@@ -519,14 +686,44 @@ public:
     /// The "from" list of an operation page's height row (clearance, retract, feed, top,
     /// bottom); nullptr when the page has none.
     QComboBox* heightFrom(const QString& row) const;
+    /// The Pick button of an operation page's height row; nullptr when the page has none.
+    QToolButton* heightPick(const QString& row) const;
     /// The id of the pick that waits for a face or edge in the view ("height4": the fifth
     /// height row's); empty when none waits.
     QString pendingPick() const;
     /// The text of a tapping operation's Feed row on the Cutting tab (none without one).
     QString tappingFeed() const;
+    /// The Coolant list of an operation's Cutting tab (DL-0116); nullptr when the page has none.
+    QComboBox* coolant() const;
+    /// Why generation refuses the operation's coolant, under the list (none when it does not).
+    QString coolantProblem() const;
+    /// Whether the Cutting tab shows Reset to preset (the operation has values of its own).
+    bool presetResetShown() const;
+    /// Presses Reset to preset; false when the page has none.
+    bool resetToPreset();
+    /// The operation whose geometry is being picked (Select is down); none when none is.
+    std::optional<Uuid> geometryPicking() const;
+    /// The Geometry tab's spacing (#142), on the tab shown now: what is cramped. Its rows are
+    /// apart; the list's Select, Remove and Clear are under it and apart from each other; the
+    /// Contour mode's Closed and Open touch (one segmented control) and its Finish is under them
+    /// apart; the Start point row shows its value once, with a reset only while a point is set.
+    /// Empty when nothing is wrong.
+    QStringList geometryTabProblems() const;
+    /// Sets the start point of operation `id` as a pick does (one undo step); none: automatic.
+    void setStartPoint(const Uuid& id, const std::optional<document::ShapeRef>& point);
 
 private:
     PropertyPanel& d_;
+};
+
+/// A field with a unit (issue #158): what is selected in its text.
+class UnitSpinBoxProbe {
+public:
+    explicit UnitSpinBoxProbe(UnitSpinBox& box) : b_(box) {}
+    QString selectedText() const;
+
+private:
+    UnitSpinBox& b_;
 };
 
 } // namespace test

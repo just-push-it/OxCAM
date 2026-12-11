@@ -30,8 +30,8 @@ whichever is higher). At each level z:
      children, then its island loops, each one stepover from a loop already cut. A loop that
      cannot be reached at depth (a sibling behind an island) is entered by a plunge into the
      slot its enclosing loop has just cut.
-   - **Closed** (a pocket): cut inside out like a 2D pocket, entered by a helix at the innermost
-     loop, or a ramp or plunge when the helix does not fit or the parameters ask for one.
+   - **Closed** (a pocket): cut inside out like a 2D pocket, entered by the chosen entry only
+     (helix, ramp or plunge); where it does not fit the pocket is left (DL-0007, #169).
    - A residual clean-up targets M ∩ (A ⊕ r).
 
 Because A excludes F, every centre position is clear of the part at the level height and at any

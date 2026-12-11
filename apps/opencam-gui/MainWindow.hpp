@@ -20,6 +20,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <utility>
+#include <vector>
 
 class QAction;
 class QDockWidget;
@@ -27,6 +29,7 @@ class QStackedWidget;
 class QHBoxLayout;
 class QMenu;
 class QLabel;
+class QThread;
 class QTimer;
 
 namespace ocam::gui {
@@ -59,6 +62,9 @@ public:
 
     /// Posts the current setup and shows the program (Setup > Post Process).
     void postProcessSetup();
+    /// Posts only the toolpaths selected in the project tree, of one setup, as a complete
+    /// program (Post Selected, #140). Those turned off are not posted.
+    void postSelected();
 
     /// The setup's post and its option values (the setup page's Configure button); true when
     /// the user saved them.
@@ -158,6 +164,9 @@ private:
     CommandRegistry commands_;
     QAction* simulateAction_ = nullptr;
     QAction* postAction_ = nullptr;
+    QAction* postSelectedAction_ = nullptr;
+    QAction* copyAction_ = nullptr;
+    QAction* pasteAction_ = nullptr;
     QAction* deleteAction_ = nullptr;
     QAction* renameAction_ = nullptr;
     /// Simulation mode (the simulation dock is open): editing actions and the property panel
@@ -165,6 +174,10 @@ private:
     void setSimulationMode(bool on);
     bool simulationMode_ = false;
     bool workholdingPickable_ = false; ///< The workholding's parts take picks (a WCS origin).
+    /// The operation the view last turned to on selection, and its orientation then (#129): the
+    /// view turns again only when either changes.
+    std::optional<Uuid> orientedOperation_;
+    std::optional<document::ToolOrientation> orientedTurns_;
     std::vector<QAction*> editActions_;
     std::vector<QWidget*> editWidgets_;
     QLabel* simulationBanner_ = nullptr;
@@ -177,6 +190,38 @@ private:
     void checkForUpdatesNow();
     bool updateCheckPending_ = false;
     void deleteSelected();
+    /// Posts a setup, or with `only` just those of its operations (#140), and shows the program.
+    void postProcess(const Uuid& setupId, const std::vector<Uuid>& only);
+    /// The operations selected in the project tree, in program order, or a selected folder's
+    /// (none when other items are).
+    std::vector<Uuid> selectedOperations() const;
+    /// Moves operations (in program order) to a setup, in front of the operation or folder
+    /// `before`, or at the end of `folder` (unset: of the setup), as one undo step (#140, #194).
+    void moveOperations(const std::vector<Uuid>& operations, const Uuid& setup,
+                        const std::optional<Uuid>& before, const std::optional<Uuid>& folder);
+    /// Folders of operations (#194): moved as moveOperations moves operations; a new empty one
+    /// (in `parent`, in front of `before`); one holding operations; a copy; deleted, asking
+    /// whether its operations go too.
+    void moveFolder(const Uuid& folder, const Uuid& setup, const std::optional<Uuid>& before,
+                    const std::optional<Uuid>& parent);
+    void newFolder(const Uuid& setup, const std::optional<Uuid>& parent,
+                   const std::optional<Uuid>& before);
+    void groupInFolder(const Uuid& setup, const std::vector<Uuid>& operations);
+    void duplicateFolder(const Uuid& folder);
+    void deleteFolder(const Uuid& folder);
+    /// Copies the selected operations to the clipboard, and pastes them after the selected one or
+    /// at the end of the selected setup (#140).
+    void copySelected();
+    void pasteOperations();
+    void setOperationsEnabled(const std::vector<Uuid>& operations, bool on);
+    void duplicateOperations(const std::vector<Uuid>& operations);
+    /// Generates the operations' toolpaths again (not looked up in the cache).
+    void regenerateOperations(const std::vector<Uuid>& operations);
+    /// Runs project edits as one undo step (commands::runBatch); a refusal is shown and changes
+    /// nothing. Returns the batch's result, null when refused.
+    Json runBatch(const std::string& label, const Json& commands);
+    /// Shows what the edits' results say in "notes" (operations turned off by a move).
+    void showNotes(const QString& title, const Json& results);
     /// Runs an edit of the command layer (ADR-0010) as one undo step labelled `label`; a refusal
     /// is shown and changes nothing. Returns the command's result, null when refused.
     Json runCommand(const std::string& label, std::string_view command, const Json& args);
@@ -185,6 +230,8 @@ private:
     bool changeProject(const std::string& label,
                        const std::function<void(document::Project&)>& change);
     void showContextMenu(const Selection& selection, const QString& group, const QPoint& pos);
+    /// The project tree's menu for an item or a group; false when there is none.
+    bool fillContextMenu(QMenu& menu, const Selection& selection, const QString& group);
     void renameSelected();
     void duplicateSetup(const Uuid& setupId);
     void duplicateOperation(const Uuid& operationId);
@@ -208,6 +255,11 @@ private:
     void updateStockPreview();
     void editProjectTools();
 
+    /// Runs `work` on a thread of its own and `done` on the GUI thread afterwards; `cancel`
+    /// stops the work. The window cancels what still runs as it closes and waits for it.
+    template <typename Work, typename Done>
+    void runInBackground(std::shared_ptr<CancelToken> cancel, Work work, Done done);
+
     // Toolpaths: generated in the background, cached by input key.
     void updateToolpaths();
     void startNextToolpathJob();
@@ -216,6 +268,10 @@ private:
     /// time, moves, warnings or why it has no toolpath).
     ProjectTree::OperationInfo operationInfo(const Uuid& operationId) const;
     ProjectTree::OperationState toolpathState(const Uuid& operationId) const;
+    /// The earlier operations of its setup an operation waits for (#200): it depends on the
+    /// in-process stock before it (document::dependsOnStockBefore) and their toolpaths are
+    /// still to come. Empty when it does not wait.
+    std::vector<const document::Operation*> waitsFor(const Uuid& operationId) const;
     /// An operation's moves in a window of their own (its right-click menu).
     void showToolpathData(const Uuid& operationId);
     /// Brings the open toolpath data windows up to date with the operations' toolpaths.
@@ -261,6 +317,8 @@ private:
     int listener_ = 0;
     bool refreshPending_ = false;
     std::shared_ptr<CancelToken> loadCancel_;
+    /// The threads runInBackground started that have not finished, each with what cancels it.
+    std::vector<std::pair<QThread*, std::shared_ptr<CancelToken>>> background_;
 
     OcctView* view_ = nullptr;
     ProjectTree* tree_ = nullptr;
@@ -285,9 +343,12 @@ private:
     /// Toolpaths shown in the view: 0 = every operation of the setup, 1 = the selected
     /// operation only, 2 = none.
     int toolpathMode_ = 0;
+    /// No toolpath is shown while a pick waits in the view (#196), whatever toolpathMode_ says.
+    bool toolpathsHeldOff_ = false;
     /// The View > Toolpaths modes, also shown as the toolbar's Toolpath Display section.
     std::array<QAction*, 3> toolpathModeActions_{};
     QAction* previewAction_ = nullptr;
+    QAction* showStockAction_ = nullptr;
     QAction* transparentStockAction_ = nullptr;
     QTimer* previewTimer_ = nullptr;
 };

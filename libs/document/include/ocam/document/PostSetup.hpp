@@ -14,6 +14,7 @@
 #include <ocam/post/Post.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -50,6 +51,22 @@ const machine::Machine& machineFor(const Project& project, const Setup& setup);
 /// rate of the setup's machine where it has one that says it, else the default assumed. Only
 /// for estimating time: nothing in a toolpath or a program comes from it.
 toolpath::MachineLimits machineLimitsFor(const Project& project, const Setup& setup);
+
+/// What the tool changes of a setup's program add to a time estimate of it (#172).
+struct ToolChangeEstimate {
+    int count = 0;     ///< Tool changes, the first tool's load included.
+    double each = 0.0; ///< [s] The machine's tool change time (Machine::toolChangeTime).
+    double total() const noexcept { return count * each; }
+};
+
+/// The tool changes of the setup's program, as posting has them: its operations in their order,
+/// those turned off and the transfer left out, one change for each whose tool number differs
+/// from the one before it, the first one counted (its tool is loaded with M06). `counted`, when
+/// given, leaves out the operations it returns false for too (those without a toolpath). Each
+/// takes the tool change time of the setup's machine (findMachineFor), 0 without one. Only for
+/// estimating time.
+ToolChangeEstimate toolChangeEstimate(const Project& project, const Setup& setup,
+                                      const std::function<bool(const Operation&)>& counted = {});
 
 /// Where a setup without a placement sits on the machine, as setups sat before placements
 /// existed and as the setup's properties show it: the work on the end of the table chain
@@ -164,23 +181,30 @@ struct LoweredSetup {
     bool ok() const noexcept { return errors.empty(); }
 };
 
-/// Generates, solves and lowers all enabled operations of a setup, in order.
+/// Generates, solves and lowers all enabled operations of a setup, in order. With `only`, the
+/// program has just those of them (#140), still in program order and otherwise as the whole
+/// setup's: operations of the setup, or of the sub-spindle setup a transfer of its program
+/// hands the part to (then with the transfer). Of those, the ones turned off are not posted (a
+/// warning names them); when all are turned off, or one is not in the setup's program, `errors`
+/// says so. Empty: every enabled operation.
 LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine::Machine& machine,
                         const post::LowerOptions& options, CancelToken& cancel,
-                        ProgressSink& progress);
+                        ProgressSink& progress, const std::vector<Uuid>& only = {});
 
 /// Posts all enabled operations of a setup, in order, with a JavaScript post (DL-0039) and the
 /// values of its options, given as Setup::postOptions is: {"program": {id: value},
 /// "operations": {operation id: {id: value}}}; the post's defaults for the rest. No partial
 /// program is produced: if any operation fails, or the post refuses or fails, `errors` lists why
 /// and `gcode` stays empty. Throws OperationCancelled when cancelled.
+/// With `only`, a complete program of just those operations, as lowerSetup takes them.
 PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Machine& machine,
                      const post::PostScript& post, CancelToken& cancel, ProgressSink& progress,
-                     const Json& options = Json::object());
+                     const Json& options = Json::object(), const std::vector<Uuid>& only = {});
 
 /// The same with the setup's own post (postFor) and option values (postOptionsFor). Work
 /// offsets the post does not declare or beyond the machine's count are errors.
 PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Machine& machine,
-                     CancelToken& cancel, ProgressSink& progress);
+                     CancelToken& cancel, ProgressSink& progress,
+                     const std::vector<Uuid>& only = {});
 
 } // namespace ocam::document

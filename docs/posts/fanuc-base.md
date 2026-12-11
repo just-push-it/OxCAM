@@ -31,7 +31,7 @@ Set them in the constructor, after `super(context)`; `programBegin` reads them.
 | `cutterCompOffset` | `"D{tool}"` | `""` |
 | `homeZBlocks` | `["G91 G28 Z0.", "G90"]`: before the table turns without a tool change | |
 | `footer` | `["G91 G28 Z0.", "G90", "M30", "%"]`: `"%"` and `""` without numbers | `["G28 U0.", "G28 W0.", "M30", "%"]` |
-| `coolantCodes` | `{ flood: "M08", mist: "M07", air: "M07", through_tool: "M88", off: "M09" }` | |
+| `coolantCodes` | `{ flood: "M08", mist: "M07", air: "M07", through_tool: "M88", off: "M09" }` | The code that turns each coolant on, and `off` (all off). A coolant with no code (`air_through_spindle`, `mql`, `vacuum` unless a subclass gives one) is refused. |
 | `spindleCw`, `spindleStop` | `"M03"`, `"M05"` | |
 | `spindleOrientBlock` | `"M19 R{angle}"` | Spindle orientation for a back bore played out as moves; `{angle}` in degrees. Controls differ in the word that takes the angle. |
 | `tcpOnOffset`, `tcpOffBlock` | `"G43.4 H{tool}"`, `"G49"` | |
@@ -54,13 +54,13 @@ two digits) and `{tool_name}`; names are cleaned like comments.
 | `polar` | From the `polarOn` and `polarOff` options (blocks separated by `\|`), with `polarY` the letter for Y and `polarXDiameter` whether X is a diameter while it is on; moves there have no C word, and arcs have R. `haas-lathe` starts from `G17`, `G112`, `G113`, `G18`, `Y`, radius; `fanuc-generic-lathe` from `G1 G12.1`, `G13.1`, `C`, diameter. |
 | `wrap` | From the `wrapOn` and `wrapOff` options (blocks separated by `\|`, with `{r}` the radius and `{d}` the diameter), with `wrapLetter` the word for the way around, and `wrapDegrees` whether it is in degrees or a length on the cylinder. `haas-lathe` starts from `G19`, `G107 Y0 C0 R{r}`, `G107`, `G18`, `Y`, a length; `fanuc-generic-lathe` from `G7.1 C{r}`, `G7.1 C0`, `C`, degrees. |
 | `live_tap` | From the `liveTapAxial` and `liveTapRadial` options (`liveTapAxialLeft` and `liveTapRadialLeft` for a left-hand thread): blocks separated by `\|`, with `{rpm}`, `{lead}`, `{x}`, `{y}`, `{z}`, `{c}` and `{r}`. Empty on `fanuc-generic-lathe`, where a live tap is refused until they are set. `haas-lathe` starts from `S{rpm}`, `G18 G95 C{c} Z{z} R{r} F{lead}` and `G19 G195 X{x} F{lead}`. |
-| `coolant` | the `coolantCodes` code |
+| `coolant` | the `coolantCodes` code of each coolant in `coolants` not yet on, in that order; `off` first when one that is on is left out (DL-0116) |
 | `toolLength` | `G0 G43 H<n> Z..` (`tcpOnOffset` when tool centre point control starts) |
 | `rapid` | `G0 X Y Z [A B C]` |
 | `linear` | `[G93/G94] G1 X Y Z [A B C] F`; with a thread lead `G32 X Z F<lead>`. Lathe: with the spindle stopped (a bar pull), `G98` first and feeds per minute, then `G99` when it turns again |
 | `arc` | `G2`/`G3 X Y [Z] I J F` (`I K` in G18, `J K` in G19, or `R`); a plane change writes `G17`/`G18`/`G19` |
 | `dwell` | `G4 P<ms>` or `G4 X<s>` |
-| `cycle` | first hole: `G99 G81..G85/G73 X Y Z<bottom> R<retract> [Q<peck>] [P<ms>] F`; next holes of the same cycle: `X Y`. Peck tapping (`tap_peck`, `tap_left_peck`) is `G84`/`G74` with `Q<peck>` on a mill, for a control whose peck tapping is on. A left-hand tap (`tap_left`) is `G74` on a mill; on a lathe it is the `tapLeft` option, and refused while that is empty |
+| `cycle` | first hole: `G99 G81..G86/G73/G89 X Y Z<bottom> R<retract> [Q<peck>] [P<ms>] F` (P for `dwell` and `bore_dwell`); `fine_bore` is `G76 .. Q<shift> [P<ms>]`, the shift's direction and the spindle's angle being the control's settings, so a post declares it only for a machine whose settings match the operation's (the generic posts do not: it arrives as moves with `spindle_orient`); next holes of the same cycle: `X Y`. The base declares no `cycleFeatures`: a peck or chip break with a peck reduction, a cumulative depth, a dwell or another chip break retract arrives as moves (a subclass that writes them declares them and extends `cycle`). Peck tapping (`tap_peck`, `tap_left_peck`) is `G84`/`G74` with `Q<peck>` on a mill, for a control whose peck tapping is on. A left-hand tap (`tap_left`) is `G74` on a mill; on a lathe it is the `tapLeft` option, and refused while that is empty |
 | `cycleCancel` | `G80` |
 | `compensationOn` / `compensationOff` | `G41`/`G42` + `cutterCompOffset`, or `G40`, merged into the next move |
 | `index` | `G0 A.. C..` (all rotary axes) |

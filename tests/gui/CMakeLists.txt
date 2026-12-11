@@ -9,8 +9,16 @@ ocam_add_executable(oxcam-gui-test
         main.cpp
         AgentAttachCheck.cpp
         AgentAttachCheck.hpp
+        Focus.cpp
+        Focus.hpp
+        FormulaFieldsCheck.cpp
+        FormulaFieldsCheck.hpp
         HolderEditorCheck.cpp
         HolderEditorCheck.hpp
+        ToolFoldersCheck.cpp
+        ToolFoldersCheck.hpp
+        UnitFieldsCheck.cpp
+        UnitFieldsCheck.hpp
         probes/Probes.cpp
         probes/Probes.hpp
     DEPS
@@ -202,6 +210,19 @@ add_test(NAME gui.lathe_setup_turret
 set_tests_properties(gui.lathe_live_bolt_circle gui.lathe_live_cross_hole gui.lathe_live_panel
     gui.lathe_live_panel_spindle gui.lathe_setup_turret
     PROPERTIES LABELS gui TIMEOUT 300)
+# Collision detection (DL-0114) on the Heights tab, with the holder clearance; Disabled hides the
+# clearance.
+add_test(NAME gui.collision_detection
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/fixture_project.ocam --select-operation 0
+            --expect-params collision_detection@heights,holder_clearance@heights)
+add_test(NAME gui.collision_detection_disabled
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/fixture_project.ocam --select-operation 0
+            --panel-tab heights --set-choice collision_detection=disabled
+            --expect-params collision_detection@heights --expect-no-params holder_clearance)
+set_tests_properties(gui.collision_detection gui.collision_detection_disabled
+    PROPERTIES LABELS gui TIMEOUT 300)
 # A contour's holding tabs: their settings are on its page only once Holding tabs is ticked,
 # the count or the spacing as placed. Redrawn for the change, the page stays on its
 # Settings tab.
@@ -223,9 +244,10 @@ add_test(NAME gui.contour_tabs_by_spacing
             --expect-params tab_spacing --expect-no-params tab_count)
 set_tests_properties(gui.contour_tabs_off gui.contour_tabs_on gui.contour_tabs_by_spacing
     PROPERTIES LABELS gui TIMEOUT 300)
-# The machining boundary (DL-0103) on the Geometry tab: 3D roughing has none, so nothing else of
-# it shows; the part's silhouette shows its side, tool containment and offset but no faces;
-# selected contours show their list; finishing keeps its selected faces.
+# The machining boundary (DL-0103) on the Geometry tab: 3D roughing and finishing have none by
+# default (#141), so nothing else of it shows; the part's silhouette shows its side, tool
+# containment and offset but no faces; selected contours show their list; finishing with
+# Selected faces shows the face list.
 add_test(NAME gui.boundary_rough_none
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
@@ -242,9 +264,15 @@ add_test(NAME gui.boundary_rough_contours
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 0
             --panel-tab geometry --set-choice boundary=contours
             --expect-params boundary@geometry,boundary_tool@geometry,operationGeometryList@geometry)
+add_test(NAME gui.boundary_finish_none
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
+            --expect-params boundary@geometry
+            --expect-no-params boundary_side,boundary_tool,boundary_offset,operationGeometryList)
 add_test(NAME gui.boundary_finish_faces
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --select-operation 2
+            --panel-tab geometry --set-choice boundary=faces
             --expect-params boundary@geometry,operationGeometryList@geometry,boundary_tool@geometry
             --screenshot-window ${PROJECT_BINARY_DIR}/boundary_finish_faces.png)
 add_test(NAME gui.boundary_rough_sketch
@@ -259,7 +287,8 @@ add_test(NAME gui.sketch_mode
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam
             --sketch-test ${PROJECT_BINARY_DIR}/sketch_mode.png)
 set_tests_properties(gui.boundary_rough_none gui.boundary_rough_silhouette
-    gui.boundary_rough_contours gui.boundary_finish_faces gui.boundary_rough_sketch
+    gui.boundary_rough_contours gui.boundary_finish_none gui.boundary_finish_faces
+    gui.boundary_rough_sketch
     gui.sketch_mode PROPERTIES LABELS gui TIMEOUT 300)
 # The hole operations (issue #20): the cycle, its peck depth and dwell on the Cutting tab; the
 # Bottom height measured per hole, the drill's depth mode and the breakthrough on Heights; no
@@ -300,9 +329,22 @@ add_test(NAME gui.hole_tap_feed
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 1
             --tapping-feed-test)
+# An operation's coolant (DL-0116): the Cutting tab lists the machine's coolants and groups, a
+# choice is the operation's own until Reset to preset, a coolant the machine lacks is refused.
+add_test(NAME gui.operation_coolant
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --select-operation 1
+            --coolant-test)
 set_tests_properties(gui.hole_drill_tabs gui.hole_drill_bottom_from_top gui.hole_tap_peck
-    gui.hole_tap_feed gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui
+    gui.hole_tap_feed gui.operation_coolant gui.hole_bore_tabs gui.contour_post_smoothing PROPERTIES LABELS gui
     TIMEOUT 300)
+# An edit to a setup's first operation (#200): the operations that work on the stock after it
+# wait (an hourglass) and the setup is generated in its order, each on the latest stock; an
+# edit while the first one runs starts it again and the rest keep waiting.
+add_test(NAME gui.stock_wait
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --stock-wait-test)
+set_tests_properties(gui.stock_wait PROPERTIES LABELS gui TIMEOUT 400)
 # An operation's right-click menu > Show Toolpath Data: its moves, one row each, as the
 # toolpath holds them, each with a kind of move it must list: milling arcs, a turning finish,
 # a canned cycle (one row), a live tool's axis, then one that is refused, and a long toolpath.
@@ -342,12 +384,23 @@ add_test(NAME gui.project_view
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --project-view-test ${PROJECT_BINARY_DIR}/project_view_tools.png)
-# Choosing a library tool for an operation: Select, blue, left of Close, gives it the tool (#43).
+# Choosing a library tool for an operation: Select, blue, left of Close, gives it the tool (#43)
+# and the preset highlighted, the first with none (#181).
 add_test(NAME gui.choose_tool
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-choose-tool
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --tool-library ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
             --choose-tool-test ${PROJECT_BINARY_DIR}/choose_tool.png)
+# A hole operation's holes are picked next once it has a tool (#182): a new drilling operation
+# given one (Tool list, or Select from library) shows its Geometry tab, picking; the one with
+# holes stays on Cutting.
+add_test(NAME gui.tool_picks_holes
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool-picks-holes
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam
+            --tool-library ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
+            --tool-picks-holes-test ${PROJECT_BINARY_DIR}/tool_picks_holes.png)
+set_tests_properties(gui.tool_picks_holes PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "tool picks holes: ok")
 # The box at the top of the operation's page: hidden on a clean toolpath, the reason when
 # it could not be generated.
 # The theme: chosen light or dark, the interface shows it, whatever the platform's mode.
@@ -573,6 +626,14 @@ add_test(NAME gui.setup_double_click
             --setup-double-click-test)
 set_tests_properties(gui.setup_double_click PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "setup double-click test: all ok")
+# Organizing the program in the project tree (#140): several toolpaths selected, dragged, copied,
+# pasted and deleted together; setups dragged.
+add_test(NAME gui.tree_organize
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tree_organize
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam
+            --tree-organize-test)
+set_tests_properties(gui.tree_organize PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "tree organize test: all ok")
 # The Properties dock at the default window size fits every page, with no horizontal scroll bar
 # (#85): a 4th-axis setup with a WCS of an earlier version, and a second setup keeping the vise
 # of the first ("Workholding: same as source setup").
@@ -596,6 +657,30 @@ add_test(NAME gui.isometric_side
             --isometric-side-test)
 set_tests_properties(gui.isometric_side PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "isometric side test: all ok")
+# Alt+7 while simulating an operation turned over on a 4th axis (A at 180°) keeps the machine
+# upright, with the work turned on it (#118).
+add_test(NAME gui.turned_over_sim
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-turned_over_sim
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --select-setup
+            --turned-over-sim-test ${PROJECT_BINARY_DIR}/turned_over_sim.png)
+set_tests_properties(gui.turned_over_sim PROPERTIES LABELS gui TIMEOUT 600
+    PASS_REGULAR_EXPRESSION "turned over simulation test: all ok")
+# A setup whose WCS Z is the model's -Z: the simulation opens on the machine upright, and Machine
+# fixed, showing the machine and closing carry the camera with the view's frame (#152).
+add_test(NAME gui.flipped_wcs_sim
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-flipped_wcs_sim
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
+            --flipped-wcs-sim-test ${PROJECT_BINARY_DIR}/flipped_wcs_sim.png)
+set_tests_properties(gui.flipped_wcs_sim PROPERTIES LABELS gui TIMEOUT 600
+    PASS_REGULAR_EXPRESSION "flipped WCS simulation test: all ok")
+# Selecting an operation orients the view to its tool axis, as a preference (#129): on, a facing
+# turned over is seen from the tool's side; off, selecting never moves the view.
+add_test(NAME gui.toolpath_orient
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-toolpath_orient
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/rotary_project.ocam --select-setup
+            --toolpath-orient-test ${PROJECT_BINARY_DIR}/toolpath_orient)
+set_tests_properties(gui.toolpath_orient PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "toolpath orient test: all ok")
 # Tools are listed by number, then name, in the project tree and the tool library window (#86).
 add_test(NAME gui.tool_order
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool_order
@@ -631,7 +716,7 @@ set_tests_properties(gui.lathe_machine_rough gui.lathe_machine_collisions
     gui.lathe_machine_tailstock gui.lathe_machine_sub_spindle gui.lathe_machine_setup_turret
     gui.lathe_machine_live
     PROPERTIES LABELS gui TIMEOUT 300)
-# Playback from the start of the part-off: the index, the rapid and the cut, and frames coming.
+# Playback from the start of the part-off: its cut, and frames coming.
 add_test(NAME gui.lathe_machine_play
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --smoke-test ${OCAM_FIXTURE_DIR}/turret_project.ocam --sim-position 3:0
@@ -644,6 +729,24 @@ add_test(NAME gui.lathe_simulation_play
             --sim-play 3 --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_simulation_play.png)
 set_tests_properties(gui.lathe_simulation_play PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "playback: from 1:0 to [1-4]:[0-9]+, [0-9]+ frames")
+# Play from an operation's start begins at its first move, as the paused frame shows it, with its
+# tool (#146); playing into it from the operation before shows the machine's moves between them,
+# named: the facing tool's retract and the tool change, then the pocket's tool coming down.
+add_test(NAME gui.simulation_play_op_start
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --sim-position 1:0
+            --sim-play-op-start
+            --screenshot-sim ${PROJECT_BINARY_DIR}/simulation_play_op_start.png)
+set_tests_properties(gui.simulation_play_op_start PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "across: into 1:[0-9]+, between: Tool change: T[0-9]+ .+ T[0-9]+ \\(last tool\\), .*Moving to the first cut \\(next tool\\)")
+# The same on the lathe: the part-off from its start, then the turret's index into it.
+add_test(NAME gui.lathe_play_op_start
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
+            --smoke-test ${OCAM_FIXTURE_DIR}/turret_project.ocam --sim-position 3:0
+            --sim-play-op-start
+            --screenshot-sim ${PROJECT_BINARY_DIR}/lathe_play_op_start.png)
+set_tests_properties(gui.lathe_play_op_start PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "across: into 3:[0-9]+, between: .*Tool change")
 # Stop on collision: playback pauses at each of the turret's collisions in turn, naming it.
 add_test(NAME gui.simulation_stop_on_collision
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
@@ -681,6 +784,45 @@ add_test(NAME gui.trace_pick_open_chain
             --screenshot-window ${PROJECT_BINARY_DIR}/trace_pick_open_chain.png)
 set_tests_properties(gui.trace_pick_open_chain PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "trace edges: 2, chains: 1, open: 1")
+# The pick bar's Open contour on a 2D contour: the block's front top edge, its back top edge
+# (refused: it does not join) and its right top edge make one open contour, drawn with its side
+# and direction, with a side choice and Extend start and end; a double-click, and a Shift-click
+# in Contour mode, then add the back edge on its own (#112, #117).
+add_test(NAME gui.open_contour_pick
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --open-contour-test 50,0,30/50,60,30/100,30,30
+            --screenshot-window ${PROJECT_BINARY_DIR}/open_contour_pick.png)
+set_tests_properties(gui.open_contour_pick PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "open contour pick: ok")
+# A contour's settings open against the 3D view's left edge, inside it, not over the part, and
+# not modal; moved, the next open where they were left while that is on a screen (#149). The
+# block's front top edge made an open contour of its own.
+add_test(NAME gui.contour_settings_place
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --contour-settings-place-test 50,0,30)
+set_tests_properties(gui.contour_settings_place PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "contour settings place: ok")
+# The Geometry tab of a 2D contour is not cramped (#142): its rows apart, the list's buttons under
+# it and apart, Closed and Open one segmented control with Finish under it only while an open
+# contour is being built (the block's front top edge), the start point shown once with a reset
+# only while one is set. Saves the panel while picking and with a start point.
+add_test(NAME gui.geometry_tab_spacing
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --geometry-tab-test 50,0,30:${PROJECT_BINARY_DIR}/geometry_tab_spacing.png)
+set_tests_properties(gui.geometry_tab_spacing PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "geometry tab: ok")
+# Select adds what is selected in the view to the operation's geometry once and deselects it;
+# each later click adds or removes one edge and leaves nothing selected (#112).
+add_test(NAME gui.select_adds_then_deselects
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --select-adds-test 50,0,30/100,30,30
+            --screenshot-window ${PROJECT_BINARY_DIR}/select_adds_then_deselects.png)
+set_tests_properties(gui.select_adds_then_deselects PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "select adds then deselects: ok")
 # Picking one hole with "Select all holes of the same size" selects the six Ø6 holes drillable
 # from the top, on both levels; with "Only on the same Z level" the three on the picked hole's
 # level. Each is a row of the Geometry list, removed on its own (#19).
@@ -826,6 +968,15 @@ add_test(NAME gui.machine_gauge_pick
             --screenshot-machines ${PROJECT_BINARY_DIR}/machine_gauge_pick.png
             --machine trunnion-demo --select-part "spindle nose" --isolate
             "--pick-gauge=0,-55,505;20,10,450")
+# The machine editor in inch (#110): switching mm and inch converts what the fields show and
+# leaves the machine as it was; the long notes are gone and its orientation has a group of its
+# own (not saved).
+add_test(NAME gui.machine_library_inch
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
+            --screenshot-machines ${PROJECT_BINARY_DIR}/machine_library_inch.png
+            --machine trunnion-demo --machine-unit in)
+set_tests_properties(gui.machine_library_inch PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "unit: in[;] machine unchanged: yes.*orientation rows: Up, Front, Isometric view[;] removed texts still shown: none")
 # How a machine stands, chosen in its editor (DL-0077): the demo trunnion stood on its side,
 # Y up and its front at +Z (not saved).
 add_test(NAME gui.machine_library_orientation
@@ -887,7 +1038,7 @@ set_tests_properties(gui.setup_placement_box PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "box pick: machine hidden: yes, 27 points drawn, chosen \\(2, 0, 2\\), machine back: yes")
 # On the STEP part's exact geometry: the rim's cylinder, radius exactly the table's.
 set_tests_properties(gui.machine_axis_pick PROPERTIES LABELS gui TIMEOUT 60
-    PASS_REGULAR_EXPRESSION "round face of 'rotary table' \\(radius 210\\.00 mm\\): pivot \\(0\\.0, 0\\.0, -25\\.0\\), direction \\(0\\.0, 0\\.0, 1\\.0\\)")
+    PASS_REGULAR_EXPRESSION "round face of 'rotary table' \\(radius 210\\.000 mm\\): pivot \\(0\\.0, 0\\.0, -25\\.0\\) mm, direction \\(0\\.0, 0\\.0, 1\\.0\\)")
 # The C axis from the round table's top edge, a circle of the B-rep: at the table's top.
 add_test(NAME gui.machine_axis_pick_edge
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-machines
@@ -895,7 +1046,7 @@ add_test(NAME gui.machine_axis_pick_edge
             --machine trunnion-demo --select-part "rotary table" --isolate
             --pick-axis C@0,-210,0)
 set_tests_properties(gui.machine_axis_pick_edge PROPERTIES LABELS gui TIMEOUT 60
-    PASS_REGULAR_EXPRESSION "circular edge of 'rotary table' \\(radius 210\\.00 mm\\): pivot \\(0\\.0, 0\\.0, 0\\.0\\), direction \\(0\\.0, 0\\.0, 1\\.0\\)")
+    PASS_REGULAR_EXPRESSION "circular edge of 'rotary table' \\(radius 210\\.000 mm\\): pivot \\(0\\.0, 0\\.0, 0\\.0\\) mm, direction \\(0\\.0, 0\\.0, 1\\.0\\)")
 # The library lists the test vise (vise.ocamhold among the fixtures) and edits it.
 add_test(NAME gui.workholding_library
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding_library
@@ -972,6 +1123,37 @@ add_test(NAME gui.model_stock
             --model-stock-test ${OCAM_FIXTURE_DIR}/block_pocket.step
             --screenshot-window ${PROJECT_BINARY_DIR}/model_stock.png)
 set_tests_properties(gui.model_stock PROPERTIES LABELS gui TIMEOUT 120)
+# Stock prepared for a dovetail fixture: the setup page's tenon, the stock added as a model,
+# and the model resized on its page (DL-0113).
+add_test(NAME gui.dovetail_blank
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-dovetail_blank
+            --smoke-test ${OCAM_FIXTURE_DIR}/dovetail_project.ocam
+            --dovetail-blank-test ${PROJECT_BINARY_DIR}/dovetail_blank)
+set_tests_properties(gui.dovetail_blank PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "dovetail blank test: all ok")
+# The editor's page for a kind of workholding: a template without a kind asks for one; a
+# dovetail's flanks, seat and pin picked on the model, its tenon and slot (DL-0035, DL-0113).
+add_test(NAME gui.workholding_editor_kind
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding_kind
+            --workholding-folder ${PROJECT_BINARY_DIR}/test-workholding-kind-library
+            --workholding-editor-test ${PROJECT_BINARY_DIR}/workholding_editor_kind.png
+            --workholding-step ${OCAM_FIXTURE_DIR}/dovetail_pins_assembly.step)
+set_tests_properties(gui.workholding_editor_kind PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "workholding editor test: all ok")
+# The wizard's dovetail: a wrong click cleared, the flanks and the seat, a locating pin clicked
+# for the tenon's slot (DL-0113).
+add_test(NAME gui.workholding_wizard_dovetail
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-workholding
+            --wizard-dovetail-test ${PROJECT_BINARY_DIR}/workholding_wizard_dovetail.png
+            --workholding-step ${OCAM_FIXTURE_DIR}/dovetail_pins_assembly.step)
+set_tests_properties(gui.workholding_wizard_dovetail PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "wizard dovetail test: all ok")
+# The prepared stock in the 3D view: the tenon and the slots under the block, on the fixture.
+add_test(NAME gui.dovetail_stock_view
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-dovetail_blank
+            --smoke-test ${OCAM_FIXTURE_DIR}/dovetail_project.ocam --select-setup
+            --screenshot ${PROJECT_BINARY_DIR}/dovetail_stock_view.png)
+set_tests_properties(gui.dovetail_stock_view PROPERTIES LABELS gui TIMEOUT 120)
 # The WCS origin picked in the view: a face of the part, shown on the setup page.
 add_test(NAME gui.wcs_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
@@ -984,6 +1166,54 @@ add_test(NAME gui.height_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
             --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --height-pick-test)
 set_tests_properties(gui.height_pick PROPERTIES LABELS gui TIMEOUT 300)
+# The heights drawn in the view on the Heights tab, and a picked height's chip (#195): five
+# planes at the values, following an offset, gone on another tab or while a pick waits; the
+# chip highlights the face without selecting it, its x clears it in one undo step. Settings of
+# its own: the screenshot switches the toolpath display.
+add_test(NAME gui.height_chip
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/height-chip-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --height-chip-test
+            --screenshot ${PROJECT_BINARY_DIR}/height_chip.png)
+set_tests_properties(gui.height_chip PROPERTIES LABELS gui TIMEOUT 300)
+# Milling hole operations' heights from WCS zero (#195): rings at each hole where generation puts
+# them, the R plane at least each hole's top, a tap's Bottom no deeper than each hole's bottom.
+add_test(NAME gui.height_holes
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/holes_project.ocam --height-holes-test)
+set_tests_properties(gui.height_holes PROPERTIES LABELS gui TIMEOUT 300)
+# A lathe's spindle drilling (#195): its heights as rings on the axis at its generated cycle's
+# top, R plane and bottom, after a facing pass moved the hole's top.
+add_test(NAME gui.height_spindle
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/bored_project.ocam --height-spindle-test)
+set_tests_properties(gui.height_spindle PROPERTIES LABELS gui TIMEOUT 300)
+# The in-process stock while a pick waits (#150): a height pick hides it; Esc, a picked face or
+# another operation shows it again; an error prompt with no pick waiting leaves it shown.
+add_test(NAME gui.pick_hides_stock
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/pick-stock-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam --pick-hides-stock-test)
+set_tests_properties(gui.pick_hides_stock PROPERTIES LABELS gui TIMEOUT 600)
+# The toolpaths while a pick waits (#196): a geometry Select and a height Pick hide them all; Done,
+# Esc and a picked face draw them again in the View > Toolpaths mode chosen.
+add_test(NAME gui.pick_hides_toolpaths
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/pick-toolpaths-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --pick-hides-toolpaths-test)
+set_tests_properties(gui.pick_hides_toolpaths PROPERTIES LABELS gui TIMEOUT 600)
+# View > Show Stock (#163): off hides the box stock and a stock model above the part, so a height
+# pick lands on the part; on shows the stock again; the setting is remembered.
+add_test(NAME gui.show_stock
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/show-stock-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam
+            --show-stock-test ${OCAM_FIXTURE_DIR}/block_pocket.step)
+set_tests_properties(gui.show_stock PROPERTIES LABELS gui TIMEOUT 300)
+# The Stock toggles (#179): Show, In-Process, Transparent in the ribbon and the View menu; Show
+# off draws no stock, the in-process one included; Show on brings the in-process stock back.
+add_test(NAME gui.stock_toggles
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/stock-toggles-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/dome_project.ocam
+            --stock-toggles-test ${PROJECT_BINARY_DIR}/stock-toggles)
+set_tests_properties(gui.stock_toggles PROPERTIES LABELS gui TIMEOUT 600)
 # X from a picked edge of the part (its top edge along Y at X 0): X along the edge. Flipped, it
 # runs the other way and the stock stays as it was (DL-0103).
 add_test(NAME gui.wcs_axis_pick
@@ -993,6 +1223,15 @@ add_test(NAME gui.wcs_axis_pick
 set_tests_properties(gui.wcs_axis_pick PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "WCS X: [-]?0\\.000000 [-]?1\\.000000 [-]?0\\.000000"
     FAIL_REGULAR_EXPRESSION "FLIP MOVED THE STOCK")
+# Flip on an axis with no pick (#161): with X and Z from picks and none made, the WCS's and then
+# the stock's Z Flip is enabled, reverses Z and Y and keeps X, and unflipped puts them back.
+add_test(NAME gui.wcs_flip_unpicked
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --select-setup
+            --wcs-flip-unpicked-test)
+set_tests_properties(gui.wcs_flip_unpicked PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "flip without a pick: ok"
+    FAIL_REGULAR_EXPRESSION "FLIP WITHOUT A PICK FAILED")
 # Settings of their own: the preferences of whoever runs the tests stay untouched.
 add_test(NAME gui.preferences
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
@@ -1059,11 +1298,42 @@ add_test(NAME gui.solid_boring_bar
             ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
             --new-tool solid_boring_bar)
 set_tests_properties(gui.solid_boring_bar PROPERTIES LABELS gui TIMEOUT 60)
+# A new face mill and a new dovetail cutter in the editor, with their previews (DL-0111).
+add_test(NAME gui.tool_face_mill
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-new_tools
+            --quiet-windows --screenshot-tools ${PROJECT_BINARY_DIR}/tool_face_mill.png
+            ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
+            --new-tool face_mill)
+add_test(NAME gui.tool_dovetail
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-new_tools
+            --quiet-windows --screenshot-tools ${PROJECT_BINARY_DIR}/tool_dovetail.png
+            ${PROJECT_SOURCE_DIR}/data/tool-libraries/sample-metric.ocamtools
+            --new-tool dovetail_cutter)
+set_tests_properties(gui.tool_face_mill gui.tool_dovetail PROPERTIES LABELS gui TIMEOUT 60)
 # The holder editor driven through its widgets: what the checks do is in HolderEditorCheck.cpp.
 add_test(NAME gui.holder_editor
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --check-holder-editor ${PROJECT_BINARY_DIR}/holder_editor)
 set_tests_properties(gui.holder_editor PROPERTIES LABELS gui TIMEOUT 60)
+# The tool library window's Import and folders (DL-0110): what the checks do is in
+# ToolFoldersCheck.cpp.
+add_test(NAME gui.tool_folders
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-tool_folders
+            --quiet-windows --check-tool-folders ${PROJECT_BINARY_DIR}/tool_folders)
+set_tests_properties(gui.tool_folders PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "tool folders check: all ok")
+# Values typed with units in fields (issue #158): what the checks do is in UnitFieldsCheck.cpp.
+add_test(NAME gui.unit_fields
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-unit_fields
+            --quiet-windows --check-unit-fields)
+set_tests_properties(gui.unit_fields PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "unit fields check: all ok")
+# Fields with formulas (issue #191): what the checks do is in FormulaFieldsCheck.cpp.
+add_test(NAME gui.formula_fields
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-formula_fields
+            --quiet-windows --check-formula-fields)
+set_tests_properties(gui.formula_fields PROPERTIES LABELS gui TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "formula fields check: all ok")
 add_test(NAME gui.turning_holder_plain
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --screenshot-tools ${PROJECT_BINARY_DIR}/turning_holder_plain.png

@@ -59,8 +59,10 @@ Report checkToolLibrary(const std::filesystem::path& path);
 Report projectInfo(const document::Document& doc);
 
 /// Generates the toolpaths of every enabled operation, or of one setup's, or of one operation.
-/// `jsonDir`: also write each toolpath there. Setup and operation by id or name. `cancel` and
-/// `progress` (optional) stop it and follow it; stopped, it throws OperationCancelled.
+/// `jsonDir`: also write each toolpath there. Without `operation`, each setup also has its
+/// estimated "time": its operations' times and its program's tool changes ("tool_changes" of
+/// "tool_change_time" each, document::toolChangeEstimate). Setup and operation by id or name.
+/// `cancel` and `progress` (optional) stop it and follow it; stopped, it throws OperationCancelled.
 Report projectToolpaths(const document::Document& doc, const std::string& jsonDir,
                         const std::string& setup = {}, const std::string& operation = {},
                         CancelToken* cancel = nullptr, ProgressSink* progress = nullptr);
@@ -72,6 +74,11 @@ struct PostArgs {
     std::vector<std::string> options;   ///< name=value
     Json optionValues = Json::object(); ///< {name: value}, over `options`.
     std::string machine;
+    /// Post only these operations of the setup (ids or names), in program order (#140); the
+    /// ones turned off are not posted. Empty: every enabled operation.
+    std::vector<std::string> operations;
+    /// And the operations of these folders of the setup (ids or names, #194).
+    std::vector<std::string> folders;
     std::string output;
     std::string ir;
     bool verify = false;

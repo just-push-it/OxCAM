@@ -10,8 +10,31 @@
 #include <array>
 #include <functional>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace ocam::document {
+
+/// Box stock prepared for the setup's dovetail holding (Stock::prepared, DL-0113): the box with
+/// the holding's tenon and locating slots on the side the workholding is on. `tenon` and `size`
+/// are what dovetailBlank (Workholding.hpp) takes.
+struct PreparedStock {
+    /// The holding's tenon as the setup has it (a typed tenon width), its slots where the pins
+    /// are in this stock: the holding's positions less the setup's shift along the dovetail.
+    DovetailTenon tenon;
+    /// The blank's axes in the project frame (orthonormal columns): X across the dovetail from
+    /// flank A to flank B, Y along it, Z the workholding's up.
+    Mat3 frame = Mat3::Identity();
+    Vec3 origin = Vec3::Zero(); ///< The middle of the tenon's bottom, project frame.
+    Vec3 size = Vec3::Zero();   ///< The stock's box across, along and up [mm].
+    /// Why the blank cannot be made (no dovetail holding, a tenon wider than the stock, a slot
+    /// off its length): the stock then has no solid. Empty: it can.
+    std::string problem;
+
+    /// From the blank's coordinates to the project frame.
+    Transform3 toProject() const;
+    bool operator==(const PreparedStock&) const = default;
+};
 
 /// Initial stock as concrete geometry: a box, a cylinder (with a bore: a tube) or a hexagonal
 /// bar in the project frame, or a model of the project (its exact geometry is the model's B-rep
@@ -34,6 +57,9 @@ struct StockShape {
     double diameter = 0.0;      ///< Cylinder: the diameter. Hex: the size across flats.
     double length = 0.0;        ///< Cylinder, hex: along the axis.
     double innerDiameter = 0.0; ///< Cylinder: the bore's diameter (a tube); 0 = solid.
+    /// Box: prepared for the setup's dovetail holding. The box is the stock's extent (what it
+    /// was before the tenon was cut); the solid is dovetailBlank of this, where it puts it.
+    std::optional<PreparedStock> prepared;
 
     /// Cylinder: the radius. Hex: the radius of its corners (across corners / 2), the circle
     /// that holds it.
@@ -111,11 +137,12 @@ int hexFlatsAxis(const Stock& stock) noexcept;
 /// needs `modelRadius` for a cylinder or tube; a hex bar is sized from the part's reach towards
 /// each of its six flats (`modelReach`; without it, from the part's bounds along the flats'
 /// normals (`modelBounds`), which are larger than the part unless its own axes line up with them;
-/// DL-0098). Model stock is the model where its placement
-/// puts it (its bounds from `modelBounds` with identity axes). FromSetup resolves the source
-/// setup's initial stock (the simulation carries what that setup cut). Returns nullopt when the
-/// definition cannot be resolved (missing model, invalid reference, a bore not inside the stock,
-/// a stock model that is the setup's part).
+/// DL-0098). Box stock with Stock::prepared carries the tenon and slots of the setup's dovetail
+/// holding (`prepared`; a problem there does not fail the box). Model stock is the model where its
+/// placement puts it (its bounds from `modelBounds` with identity axes). FromSetup resolves the
+/// source setup's initial stock (the simulation carries what that setup cut). Returns nullopt when
+/// the definition cannot be resolved (missing model, invalid reference, a bore not inside the
+/// stock, a stock model that is the setup's part).
 std::optional<StockShape> resolveStock(const Project& project, const Setup& setup,
                                        const ModelBoundsFn& modelBounds,
                                        const ModelRadiusFn& modelRadius = {},

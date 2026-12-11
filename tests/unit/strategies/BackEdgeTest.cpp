@@ -348,6 +348,42 @@ TEST_CASE("back boring parameters", "[strategies][backbore][params]") {
     CHECK_THAT(info->find("shift")->toolDefault(bar), WithinAbs(2.0, 1e-12));
 }
 
+TEST_CASE("back boring's two methods are two operations (#185)", "[strategies][backbore][params]") {
+    const StrategyInfo* oriented = findStrategy("backbore");
+    const StrategyInfo* interpolated = findStrategy("backbore_interpolated");
+    REQUIRE(oriented != nullptr);
+    REQUIRE(interpolated != nullptr);
+    CHECK(interpolated->label == "Back bore (interpolated)");
+    CHECK(interpolated->geometry == GeometryUse::Holes);
+    // No choice of method: each has its own parameters, shown without a condition on it.
+    for (const StrategyInfo* s : {oriented, interpolated}) {
+        CHECK_FALSE(s->find("method"));
+        for (const ParamDef& d : s->params) {
+            CHECK(d.onlyWhen.key != "method");
+        }
+        for (const char* key : {"feature", "depth", "chamfer_width", "clearance_below"}) {
+            CHECK(s->find(key));
+        }
+    }
+    for (const char* key : {"shift", "shift_direction", "orient_angle", "dwell"}) {
+        CHECK(oriented->find(key));
+        CHECK_FALSE(interpolated->find(key));
+    }
+    for (const char* key : {"diameter", "chamfer_angle", "helix_pitch", "direction"}) {
+        CHECK_FALSE(oriented->find(key));
+        CHECK(interpolated->find(key));
+    }
+    // Each reads its own values.
+    const tooling::Tool bar = backBar();
+    const BackBoreParams p = backBoreParams(
+        Json{{"diameter", 15.0}, {"helix_pitch", 0.4}, {"direction", "conventional"}}, bar, nullptr,
+        BackBoreMethod::Interpolated);
+    CHECK(p.method == BackBoreMethod::Interpolated);
+    CHECK(p.diameter == 15.0);
+    CHECK(p.helixPitch == 0.4);
+    CHECK(p.direction == CutDirection::Conventional);
+}
+
 TEST_CASE("break poses hold the width across the edge", "[strategies][edgebreak]") {
     const tooling::Tool mill90 = tooling::makeChamferMill(1, 8.0, 0.0, degToRad(90.0), 50.0);
     SECTION("a horizontal square edge: a 45° chamfer under the cone") {

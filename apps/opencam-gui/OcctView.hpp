@@ -53,11 +53,18 @@ public:
 
     /// Translucent stock overlay, or none.
     void setStock(const std::optional<document::StockShape>& stock);
+    /// Whether the stock shows (View > Show Stock): off, neither the stock overlay nor a stock
+    /// model is drawn or picked. The simulated stock is not affected.
+    void setStockShown(bool on);
 
     /// Work coordinate system triad, or none.
     void setWcs(const std::optional<document::Frame>& wcs);
+    /// An operation's own tool axis, labelled `label` (view::Scene::setToolAxis), or none.
+    void setToolAxis(const std::optional<document::Frame>& frame, const QString& label = {});
     /// The limits along the rotary axis being edited (DL-0108), or none.
     void setLimitRings(const std::vector<view::LimitRing>& rings);
+    /// The heights being edited (#195), or none.
+    void setHeightPlanes(const std::vector<view::HeightPlane>& planes);
 
     using ToolpathView = view::ToolpathView;
     /// Shows exactly these toolpaths (unchanged ones are not re-displayed).
@@ -87,14 +94,20 @@ public:
         int index = 0;
     };
     std::vector<PickedShape> selectedShapes() const;
-    /// Selects exactly these faces and edges in the view (to show an operation's geometry).
+    /// Selects exactly these faces and edges in the view (rows of an operation's geometry list);
+    /// none clears the selection.
     void selectShapes(const std::vector<PickedShape>& shapes);
+    /// Draws these faces and edges in the geometry colour, apart from the selection: what the
+    /// operation shown holds.
+    void markShapes(const std::vector<PickedShape>& shapes);
+    /// Draws these faces and edges in the selection colour without selecting them (a height's
+    /// picked feature, #195); none removes them.
+    void highlightShapes(const std::vector<PickedShape>& shapes);
+    /// Draws how the contours of the operation shown are cut (#117); none removes them.
+    void setContourRuns(const std::vector<view::ContourRunMark>& runs);
     /// The view as it shows now, drawn again offscreen at its size (an AI agent's screenshot).
     /// Null when OpenGL cannot draw it.
     QImage picture();
-    /// While on, a plain click adds or removes the face or edge under the cursor instead of
-    /// replacing the selection (picking an operation's geometry).
-    void setToggleSelection(bool on);
     /// Vertices become pickable too (picking a start point).
     void setVertexPicking(bool on);
     /// While set, hovering an edge (without Shift) also highlights the other edges `outline`
@@ -103,6 +116,8 @@ public:
     void setOutlineHover(OutlineFn outline);
     /// Shift was held for the last click in the view.
     bool lastClickWithShift() const noexcept { return lastClickShift_; }
+    /// The last click was the second of a double-click.
+    bool lastClickWasDouble() const noexcept { return lastClickDouble_; }
     /// Transparency of the simulated stock (0 = opaque). While it is see-through, the part
     /// shows in its "under transparent stock" colour.
     void setStockTransparency(double transparency);
@@ -122,7 +137,8 @@ public:
     /// identity for a machine with Z up and its front at -Y). The view cube stands as the machine
     /// does, its triad naming the setup's axes. `isometric` is the side the machine's isometric
     /// view looks from (DL-0107). True when the standing or that side changed (the caller turns
-    /// the view to it).
+    /// the view to it). While a simulation that follows the machine is shown, its machine's axes
+    /// take the place of `axes` (SimulationScene::machineAxes).
     bool setReferenceFrame(const Mat3& axes, const Mat3& standing = Mat3::Identity(),
                            machine::IsometricSide isometric = machine::IsometricSide::FrontRight);
     /// The machine's isometric view, or its rear one: what Alt+7 and Alt+8 turn to
@@ -133,6 +149,11 @@ public:
     /// the view cube; V3d_Zpos is the top view, looking down; V3d_Yneg the front, from where the
     /// operator stands) and fits all.
     void snapView(V3d_TypeOfOrientation orientation, bool animate = true);
+    /// Turns the view to the machine's isometric view (isometricView()) taken in `axes` (columns,
+    /// project frame) instead of the reference frame, as the machine stands in them, and fits all:
+    /// an operation's own axes put its tool axis up the view (#129). The reference frame, the
+    /// standard views and the view cube do not change.
+    void snapIsometric(const Mat3& axes, bool animate = true);
     /// Looks from `eye`, a direction in the world as the machine stands (x right, y away from the
     /// operator, z up), with up up the view. Does not fit.
     void lookFromWorld(const Vec3& eye);
@@ -166,6 +187,7 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
 
@@ -189,16 +211,23 @@ private:
     /// The scene (made with the viewer); context_ is its context.
     std::unique_ptr<view::Scene> scene_;
     bool simulating_ = false; ///< The scene shows a simulation.
+    /// The simulation shown draws in the machine's frame (SimulationScene::machineFixed), and its
+    /// project frame in the view: what the camera is carried back through when that changes.
+    bool machineFixed_ = false;
+    Transform3 simViewFromProject_ = Transform3::Identity();
     occ::handle<AIS_InteractiveContext> context_;
     occ::handle<Aspect_NeutralWindow> window_;
     ViewColors colors_;
     /// The scene's settings given before the viewer is made.
     double stockTransparency_ = 0.0;
+    bool stockShown_ = true;
     bool vertexPicking_ = false;
     /// The background in colors_.
     void applyViewColors();
     std::optional<Vec3> lastPick_;
     bool lastClickShift_ = false;
+    bool doubleClick_ = false; ///< The button went down for a double-click.
+    bool lastClickDouble_ = false;
     OutlineFn outlineHover_;
     std::pair<Uuid, int> hoverKey_{Uuid(), 0};
     std::vector<occ::handle<SelectMgr_EntityOwner>> hoverOwners_;
@@ -218,12 +247,20 @@ private:
     bool emitMachinePick(const occ::handle<AIS_InteractiveContext>& context);
     occ::handle<AIS_InteractiveObject> viewCube_;
     Mat3 reference_ = Mat3::Identity();
+    /// The simulated machine's axes in the view, in place of reference_ while it is shown.
+    std::optional<Mat3> machineAxes_;
     Mat3 standing_ = Mat3::Identity(); ///< setReferenceFrame's standing.
     machine::IsometricSide isometric_ = machine::IsometricSide::FrontRight; ///< and its side.
     /// Names the cube's triad with the machine's axes as it stands.
     void labelCube();
+    /// The axes standard views are taken in: the simulated machine's, else reference_.
+    Mat3 referenceAxes() const { return machineAxes_.value_or(reference_); }
+    /// Stands the view cube in referenceAxes() and standing_.
+    void placeCube();
     /// Turns to a direction in the world (from the target towards the eye) and fits all.
     void snapWorld(const Vec3& worldEye, bool animate);
+    /// Looks from `worldEye` in `world` (as view::lookFromWorld), fits all, animated or not.
+    void snapCamera(const Mat3& world, const Vec3& worldEye, bool animate);
     LengthUnit unit_ = LengthUnit::Millimeter;
 };
 

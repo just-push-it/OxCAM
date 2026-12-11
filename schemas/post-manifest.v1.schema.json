@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://oxcam.invalid/schemas/post-manifest.v1.schema.json",
   "title": "OxCAM post processor exports, engine version 1",
-  "description": "The 'manifest' and 'options' exports of a JavaScript post processor (DL-0039). Angles in degrees, lengths in mm. Declarations change what OxCAM sends the post: arcs in planes not listed, helical arcs when 'helical' is false, and arcs longer than 'maxSweep' are split or become lines within 'tolerance'; cycle types not listed are expanded into moves; 'multiAxis' chooses tool centre point control ('tcp') or machine positions with inverse-time feeds ('machine').",
+  "description": "The 'manifest' and 'options' exports of a JavaScript post processor (DL-0039). Angles in degrees, lengths in mm. Declarations change what OxCAM sends the post: arcs in planes not listed, helical arcs when 'helical' is false, and arcs longer than 'maxSweep' are split or become lines within 'tolerance'; cycle types not listed are expanded into moves; 'multiAxis' chooses tool centre point control ('tcp') or machine positions with inverse-time feeds ('machine'). Coolant needs no declaration: a post receives each operation's coolants by their names, off, flood, mist, air, through_tool, air_through_spindle, mql and vacuum, as a set in a fixed order (coolants, docs/posts/nc-program.md, DL-0116), and refuses those it has no code for.",
   "type": "object",
   "required": ["manifest", "options"],
   "properties": {
@@ -41,7 +41,13 @@
         "cycles": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "enum": ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "tap_peck", "tap_left_peck", "bore", "back_bore"] }
+          "items": { "enum": ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "tap_peck", "tap_left_peck", "bore", "bore_dwell", "bore_stop", "fine_bore", "back_bore"] }
+        },
+        "cycleFeatures": {
+          "description": "What the post writes in its cycles beyond the plain cycle: a cycle using a feature not listed here is expanded into moves. Without it: none.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["peck_reduction", "cumulative_peck", "cumulative_reducing_peck", "peck_dwell", "chip_break_retract"] }
         },
         "multiAxis": { "enum": ["tcp", "machine"] },
         "verify": { "enum": ["fanuc-mill", "fanuc-lathe", null] },

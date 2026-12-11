@@ -35,6 +35,7 @@
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/FixtureHits.hpp>
+#include <ocam/document/Folders.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/GeometryIds.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -46,9 +47,12 @@
 #include <ocam/strategies/Common.hpp>
 #include <ocam/view/ProjectScene.hpp>
 
+#include <fmt/format.h>
+
 #include <QActionGroup>
 #include <QApplication>
 #include <QBuffer>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDockWidget>
@@ -60,6 +64,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPainter>
 #include <QProgressDialog>
 #include <QPushButton>
@@ -81,6 +86,16 @@
 
 namespace ocam::gui {
 namespace {
+
+/// The setup a folder of operations is in (#194), or nullptr.
+const document::Setup* setupOfFolder(const document::Project& p, const Uuid& folder) {
+    for (const document::Setup& s : p.setups) {
+        if (document::findFolder(s, folder)) {
+            return &s;
+        }
+    }
+    return nullptr;
+}
 
 /// Transparency of the simulated stock with View > Transparent Stock: enough to see the part
 /// inside, solid enough to see where stock is left.
@@ -112,17 +127,6 @@ public:
 private:
     std::shared_ptr<std::atomic<double>> value_;
 };
-
-// Runs `work` on a worker thread and `done` on the GUI thread afterwards.
-template <typename Work, typename Done>
-void runInBackground(QObject* context, Work work, Done done) {
-    QThread* worker = QThread::create(std::move(work));
-    QObject::connect(worker, &QThread::finished, context, [worker, done = std::move(done)] {
-        worker->deleteLater();
-        done();
-    });
-    worker->start();
-}
 
 } // namespace
 
@@ -207,8 +211,14 @@ public:
         case Selection::Kind::Sketch:
             s.kind = "sketch";
             break;
+        case Selection::Kind::Folder:
+            s.kind = "folder";
+            break;
         }
         s.id = item.id;
+        if (item.several()) {
+            s.ids = item.ids;
+        }
         for (const auto& picked : w_.view_->selectedShapes()) {
             s.shapes.push_back({picked.model, picked.type, picked.index});
         }
@@ -229,6 +239,8 @@ public:
             item.kind = Selection::Kind::Operation;
         } else if (s.kind == "sketch") {
             item.kind = Selection::Kind::Sketch;
+        } else if (s.kind == "folder") {
+            item.kind = Selection::Kind::Folder;
         }
         item.id = s.id;
         if (item.kind != Selection::Kind::None) {
@@ -391,9 +403,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     statusBar()->addPermanentWidget(agentLink_->indicator());
     connect(agentLink_, &AgentLink::message, this,
             [this](const QString& text) { statusBar()->showMessage(text, 8000); });
-    // Picking geometry hides the in-process stock, so the part can be picked.
-    connect(panel_, &PropertyPanel::pickPrompt, this,
-            [this](const QString& prompt) { simPanel_->setSuppressed(!prompt.isEmpty()); });
+    // While a pick waits the in-process stock is hidden, so the part can be picked (#150): by the
+    // pick state, not the prompt, which also carries messages with no pick waiting.
+    connect(panel_, &PropertyPanel::pickingChanged, simPanel_, &SimulationPanel::setSuppressed);
+    // So are the toolpaths and their marks (#196); they come back by View > Toolpaths after.
+    connect(panel_, &PropertyPanel::pickingChanged, this, [this](bool on) {
+        toolpathsHeldOff_ = on;
+        refreshToolpathDisplay();
+    });
     // After edits the preview follows once things settle.
     previewTimer_ = new QTimer(this);
     previewTimer_->setSingleShot(true);
@@ -421,29 +438,55 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
             isometric->action->trigger();
         }
     });
-    connect(tree_, &ProjectTree::operationMoveRequested, this,
-            [this](const Uuid& op, const Uuid& setup, int index) {
-                if (simulationMode_) {
-                    return;
-                }
-                const document::Setup* from = nullptr;
-                const document::Operation* o = doc_->project().findOperation(op, &from);
-                if (!o || !doc_->project().findSetup(setup)) {
-                    return;
-                }
-                if (from->id == setup) {
-                    const auto at = static_cast<int>(o - from->operations.data());
-                    if (index == at || index == at + 1) {
-                        return; // dropped where it already was
-                    }
-                }
-                runCommand("Move operation", "operation.move",
-                           Json{{"operation", op.toString()},
-                                {"setup", setup.toString()},
-                                {"index", std::max(0, index)}});
-            });
+    connect(tree_, &ProjectTree::operationsMoveRequested, this, &MainWindow::moveOperations);
+    connect(tree_, &ProjectTree::folderMoveRequested, this, &MainWindow::moveFolder);
+    // A double-click on a folder renames it (#194).
+    connect(tree_, &ProjectTree::folderDoubleClicked, this, [this](const Uuid& id) {
+        if (!simulationMode_) {
+            tree_->select({Selection::Kind::Folder, id});
+            renameSelected();
+        }
+    });
+    connect(tree_, &ProjectTree::setupMoveRequested, this, [this](const Uuid& id, int index) {
+        if (simulationMode_) {
+            return;
+        }
+        const auto& setups = doc_->project().setups;
+        const auto it = std::find_if(setups.begin(), setups.end(),
+                                     [&](const document::Setup& st) { return st.id == id; });
+        if (it == setups.end()) {
+            return;
+        }
+        const auto at = static_cast<int>(it - setups.begin());
+        if (index == at || index == at + 1) {
+            return; // dropped where it already was
+        }
+        // In front of `index` counted before the move: its place once it has left its own.
+        runCommand("Move setup", "setup.move",
+                   Json{{"setup", id.toString()}, {"index", index > at ? index - 1 : index}});
+        tree_->rebuild(doc_->project());
+        tree_->select({Selection::Kind::Setup, id, {}});
+    });
     tree_->setOperationState([this](const Uuid& id) { return toolpathState(id); });
     tree_->setOperationInfo([this](const Uuid& id) { return operationInfo(id); });
+    tree_->setSetupInfo([this](const Uuid& id) {
+        ProjectTree::SetupInfo info;
+        const document::Setup* setup = doc_ ? doc_->project().findSetup(id) : nullptr;
+        if (!setup) {
+            return info;
+        }
+        // The operations the setup's total has a time of: those with a toolpath.
+        const document::ToolChangeEstimate changes = document::toolChangeEstimate(
+            doc_->project(), *setup, [this](const document::Operation& op) {
+                const auto it = toolpaths_.find(op.id);
+                return it != toolpaths_.end() && !it->second.pending &&
+                       it->second.error.isEmpty() && it->second.path &&
+                       !it->second.path->moves.empty();
+            });
+        info.toolChanges = changes.count;
+        info.toolChangeTime = changes.each;
+        return info;
+    });
     panel_->setToolpathIssuesProvider([this](const Uuid& id) {
         PropertyPanel::ToolpathIssues issues;
         const auto it = toolpaths_.find(id);
@@ -456,6 +499,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
                 issues.warnings << QString::fromStdString(w);
             }
             issues.fixtureHits = it->second.path->fixtureHits;
+            issues.path = it->second.path;
         }
         return issues;
     });
@@ -478,10 +522,19 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     connect(view_, &OcctView::selectionChanged, this, [this](const QString& text) {
         statusBar()->showMessage(text);
         // May finish a "pick then apply" action; Shift picks single edges.
-        panel_->viewSelectionChanged(view_->lastClickWithShift());
+        panel_->viewSelectionChanged(view_->lastClickWithShift(), view_->lastClickWasDouble());
     });
     connect(panel_, &PropertyPanel::limitRingsShown, this,
             [this](const std::vector<view::LimitRing>& rings) { view_->setLimitRings(rings); });
+    connect(panel_, &PropertyPanel::heightPlanesShown, view_, &OcctView::setHeightPlanes);
+    connect(panel_, &PropertyPanel::featureHighlighted, this,
+            [this](const std::vector<document::ShapeRef>& shapes) {
+                std::vector<OcctView::PickedShape> shown;
+                for (const auto& s : shapes) {
+                    shown.push_back({s.modelId, s.type, s.index});
+                }
+                view_->highlightShapes(shown);
+            });
     connect(panel_, &PropertyPanel::highlightShapes, this,
             [this](const std::vector<document::ShapeRef>& shapes) {
                 std::vector<OcctView::PickedShape> picked;
@@ -490,8 +543,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
                 }
                 view_->selectShapes(picked);
             });
-    connect(panel_, &PropertyPanel::toggleSelectionRequested, this, [this](bool on) {
-        view_->setToggleSelection(on);
+    connect(panel_, &PropertyPanel::markShapes, this,
+            [this](const std::vector<document::ShapeRef>& shapes) {
+                std::vector<OcctView::PickedShape> marked;
+                for (const auto& s : shapes) {
+                    marked.push_back({s.modelId, s.type, s.index});
+                }
+                view_->markShapes(marked);
+            });
+    connect(panel_, &PropertyPanel::contourRunsShown, view_, &OcctView::setContourRuns);
+    connect(panel_, &PropertyPanel::geometryPickingRequested, this, [this](bool on) {
         // Contours: hovering an edge shows its whole outline.
         view_->setOutlineHover(on && panel_->pickingOutlines()
                                    ? OcctView::OutlineFn([this](const Uuid& model, int edge) {
@@ -511,6 +572,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
         }
         return picks;
     });
+    // A contour's settings open against the 3D view's left edge, inside this window (#149).
+    panel_->setDialogAreaProvider([this] {
+        return PropertyPanel::DialogArea{QRect(view_->mapToGlobal(QPoint(0, 0)), view_->size()),
+                                         geometry()};
+    });
     connect(panel_, &PropertyPanel::pickPrompt, this, [this](const QString& prompt) {
         if (prompt.isEmpty()) {
             statusBar()->clearMessage();
@@ -522,6 +588,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     cancelPick->setShortcut(QKeySequence(Qt::Key_Escape));
     connect(cancelPick, &QAction::triggered, panel_, &PropertyPanel::cancelPick);
     addAction(cancelPick);
+    // Enter ends an open contour being picked (#112); only then, so it takes no other Enter.
+    auto* finishContour = new QAction(this);
+    finishContour->setShortcuts({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
+    finishContour->setEnabled(false);
+    connect(finishContour, &QAction::triggered, panel_, &PropertyPanel::finishOpenContour);
+    connect(panel_, &PropertyPanel::openContourPicking, finishContour, &QAction::setEnabled);
+    addAction(finishContour);
     panel_->setPickedShapesProvider([this] {
         std::vector<document::ShapeRef> refs;
         for (const auto& picked : view_->selectedShapes()) {
@@ -542,6 +615,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     statusBar()->showMessage(tr("Import a STEP model (File > Import STEP) or open a project."));
 }
 
+template <typename Work, typename Done>
+void MainWindow::runInBackground(std::shared_ptr<CancelToken> cancel, Work work, Done done) {
+    QThread* worker = QThread::create(std::move(work));
+    background_.emplace_back(worker, std::move(cancel));
+    connect(worker, &QThread::finished, this, [this, worker, done = std::move(done)] {
+        std::erase_if(background_, [worker](const auto& b) { return b.first == worker; });
+        worker->deleteLater();
+        done();
+    });
+    worker->start();
+}
+
 MainWindow::~MainWindow() {
     // Agents' sessions end before the project they act on.
     delete agentLink_;
@@ -549,12 +634,30 @@ MainWindow::~MainWindow() {
     // QWidget's destructor may still close the window, hiding the simulation dock after this
     // class's members are gone: its handler must not run then.
     disconnect(simDock_, nullptr, this, nullptr);
+    // Likewise the Properties panel: hidden then, it takes its height planes, rings and chip
+    // highlight off the view, which may be gone by then too.
+    disconnect(panel_, nullptr, this, nullptr);
+    disconnect(panel_, nullptr, view_, nullptr);
     if (loadCancel_) {
         loadCancel_->requestCancel();
     }
     if (jobCancel_) {
         jobCancel_->requestCancel();
     }
+    // Work still running (a toolpath being generated, a file being read) stops, and the window
+    // waits for it: it must not outlive the program's statics (OCCT's thread pool), nor run
+    // its `done` on a window that is gone.
+    for (const auto& [worker, cancel] : background_) {
+        if (cancel) {
+            cancel->requestCancel();
+        }
+    }
+    for (const auto& [worker, cancel] : background_) {
+        disconnect(worker, nullptr, this, nullptr);
+        worker->wait();
+        delete worker;
+    }
+    background_.clear();
     if (doc_) {
         doc_->removeListener(listener_);
     }
@@ -621,6 +724,13 @@ void MainWindow::createActions() {
                         }
                     }));
     edit->addSeparator();
+    copyAction_ =
+        command("edit.copy", editCategory, tr("Copy"),
+                edit->addAction(tr("&Copy"), QKeySequence::Copy, this, &MainWindow::copySelected));
+    pasteAction_ = command(
+        "edit.paste", editCategory, tr("Paste"),
+        edit->addAction(tr("&Paste"), QKeySequence::Paste, this, &MainWindow::pasteOperations));
+    editActions_.push_back(pasteAction_);
     deleteAction_ = command(
         "edit.delete", editCategory, tr("Delete"),
         edit->addAction(tr("&Delete"), QKeySequence::Delete, this, &MainWindow::deleteSelected));
@@ -646,6 +756,9 @@ void MainWindow::createActions() {
         command("setup.post", setupCategory, tr("Post Process"),
                 setup->addAction(tr("&Post Process"), QKeySequence(QStringLiteral("Ctrl+P")), this,
                                  &MainWindow::postProcessSetup));
+    postSelectedAction_ =
+        command("setup.postSelected", setupCategory, tr("Post Selected"),
+                setup->addAction(tr("Post Se&lected"), this, &MainWindow::postSelected));
     editActions_.push_back(command("setup.regenerate", setupCategory, tr("Regenerate Toolpaths"),
                                    setup->addAction(tr("&Regenerate Toolpaths"), this, [this] {
                                        if (const auto id = currentSetupId()) {
@@ -727,13 +840,32 @@ void MainWindow::createActions() {
                       QStringLiteral("views"));
     }
     viewMenu->addSeparator();
+    // Show, In-Process, Transparent (#179): Show is the master switch, off no stock is drawn;
+    // In-Process only chooses which stock Show draws: the initial one or the one after the
+    // selected operation. View only: hidden stock is still generated against and simulated.
+    showStockAction_ = viewMenu->addAction(tr("Show Stoc&k"));
+    showStockAction_->setCheckable(true);
+    showStockAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+K")));
+    showStockAction_->setToolTip(
+        formatToolTip(tr("Show the setup's stock: the initial stock, or with In-Process on the "
+                         "stock after the selected operation. Hidden, no stock is drawn and it "
+                         "takes no picks: they reach the part inside a stock model"),
+                      tr("Show Stock")));
+    showStockAction_->setChecked(QSettings().value(QStringLiteral("showStock"), true).toBool());
+    view_->setStockShown(showStockAction_->isChecked());
+    connect(showStockAction_, &QAction::toggled, this, [this](bool on) {
+        QSettings().setValue(QStringLiteral("showStock"), on);
+        view_->setStockShown(on);
+        updateStockPreview(); // the in-process stock follows Show
+    });
+    command("view.showStock", viewCategory, tr("Show Stock"), showStockAction_);
     previewAction_ =
         viewMenu->addAction(tr("In-Process &Stock"), this, [this] { updateStockPreview(); });
     previewAction_->setCheckable(true);
     previewAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
     previewAction_->setToolTip(
-        formatToolTip(tr("Show the stock after the selected operation and the ones before it "
-                         "(simulated as needed)"),
+        formatToolTip(tr("With Show on, show the stock after the selected operation and the ones "
+                         "before it (simulated as needed) in place of the initial stock"),
                       tr("In-Process Stock")));
     previewAction_->setChecked(QSettings().value(QStringLiteral("stockPreview"), false).toBool());
     connect(previewAction_, &QAction::toggled, this,
@@ -799,7 +931,10 @@ void MainWindow::createActions() {
         {"help.checkForUpdates", QT_TR_NOOP("Ask GitHub whether a newer release of OxCAM is out")},
         {"edit.undo", QT_TR_NOOP("Undo the last change")},
         {"edit.redo", QT_TR_NOOP("Redo the change undone last")},
-        {"edit.delete", QT_TR_NOOP("Delete the item selected in the project tree")},
+        {"edit.delete", QT_TR_NOOP("Delete the items selected in the project tree")},
+        {"edit.copy", QT_TR_NOOP("Copy the toolpaths selected in the project tree")},
+        {"edit.paste", QT_TR_NOOP("Paste the toolpaths copied: after the selected toolpath, or "
+                                  "at the end of the selected setup")},
         {"edit.rename", QT_TR_NOOP("Rename the item selected in the project tree")},
         {"edit.preferences", QT_TR_NOOP("Units, language, keyboard shortcuts, toolbar buttons and "
                                         "the starting values of new operations")},
@@ -809,6 +944,9 @@ void MainWindow::createActions() {
                                       "removal, gouges and machine collisions")},
         {"setup.post", QT_TR_NOOP("Choose the post and its options, then post process the "
                                   "current setup into an NC program for its machine")},
+        {"setup.postSelected", QT_TR_NOOP("Post only the toolpaths selected in the project tree, "
+                                          "of one setup, as a complete program; those turned "
+                                          "off are not posted")},
         {"setup.regenerate", QT_TR_NOOP("Generate the toolpaths of the current setup again")},
         {"sketch.new", QT_TR_NOOP("Draw a boundary sketch: on the flat face picked in the view, "
                                   "or on the current setup's XY plane")},
@@ -847,8 +985,8 @@ const std::vector<OperationGroup>& operationGroups() {
         {QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "2D"),
          QT_TRANSLATE_NOOP(
              "ocam::gui::MainWindow",
-             "Machining from above: facing, pockets, contours, chamfers, traces along edges and "
-             "plunge roughing"),
+             "Machining from above: facing, pockets, contours, chamfers, traces along edges, "
+             "plunge roughing, and bores and threads milled on a helix"),
          {{"facing", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Facing"),
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Facing")},
           {"pocket2d", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "2D pocket"),
@@ -860,20 +998,25 @@ const std::vector<OperationGroup>& operationGroups() {
           {"trace2d", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "2D trace"),
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Trace")},
           {"plunge_rough", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Plunge roughing"),
-           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Plunge rough")}}},
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Plunge rough")},
+          // They go around the hole on a helix or a circle: milling, not a cycle along the
+          // tool's axis.
+          {"bore", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Bore"),
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Bore")},
+          {"threadmill", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Thread milling"),
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Thread mill")},
+          {"backbore_interpolated",
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Back bore (interpolated)"),
+           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Interpolated back bore")}}},
         {QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Holes"),
          QT_TRANSLATE_NOOP(
              "ocam::gui::MainWindow",
-             "Hole making: drilling cycles, tapping, thread milling, boring, and back boring and "
-             "chamfering"),
+             "Cycles that cut along the tool's axis: drilling, pecking, reaming and boring "
+             "cycles, tapping, and back boring and chamfering"),
          {{"drill", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Drilling"),
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Drill")},
           {"tap", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Tapping"),
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Tap")},
-          {"threadmill", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Thread milling"),
-           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Thread mill")},
-          {"bore", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Boring"),
-           QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Bore")},
           {"backbore", QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Back boring"),
            QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "Back bore")}}},
         {QT_TRANSLATE_NOOP("ocam::gui::MainWindow", "3D"),
@@ -1059,9 +1202,11 @@ void MainWindow::createToolBar() {
     }
     section(tr("Toolpaths"), toolpathButtons);
     section(tr("Simulation"), {actionButton(simulateAction_)});
+    showStockAction_->setIconText(tr("Show"));
     previewAction_->setIconText(tr("In-Process"));
     transparentStockAction_->setIconText(tr("Transparent"));
-    section(tr("Stock"), {actionButton(previewAction_), actionButton(transparentStockAction_)});
+    section(tr("Stock"), {actionButton(showStockAction_), actionButton(previewAction_),
+                          actionButton(transparentStockAction_)});
     // The View > Toolpaths modes: which operations' toolpaths the view draws.
     const char* const modeNames[] = {QT_TR_NOOP("All"), QT_TR_NOOP("Selected"),
                                      QT_TR_NOOP("Hidden")};
@@ -1212,7 +1357,8 @@ void MainWindow::refreshView() {
         return; // the view shows the machine
     }
     // The scene render() draws too (libs/view): a model's page shows every model, to place it
-    // against any other (DL-0096), and the triad shows the selected operation's tool axis.
+    // against any other (DL-0096), and the selected operation's own tool axis shows beside the
+    // setup's WCS triad.
     view::ProjectSceneOptions options;
     options.setup = currentSetupId();
     const Selection selected = tree_->selection();
@@ -1228,10 +1374,42 @@ void MainWindow::refreshView() {
     simPanel_->setCurrentSetup(setup ? std::optional(setup->id) : std::nullopt);
     view_->setStock(scene.stock);
     view_->setWcs(scene.wcs);
+    view_->setToolAxis(scene.toolAxis, tr("Tool axis"));
     // Standard views and the view cube follow the current setup's WCS, and how its machine stands
     // (DL-0077). Another machine's standing turns the view to it.
-    if (view_->setReferenceFrame(scene.frame, scene.standing, scene.isometric)) {
-        view_->snapView(view_->isometricView());
+    const bool turned = view_->setReferenceFrame(scene.frame, scene.standing, scene.isometric);
+    const document::Operation* op = selected.kind == Selection::Kind::Operation
+                                        ? doc_->project().findOperation(selected.id)
+                                        : nullptr;
+    if (simulationMode_) {
+        if (turned) {
+            view_->snapView(view_->isometricView());
+        }
+    } else if (op) {
+        // Selecting another operation, or turning the selected one, turns the view to its tool
+        // axis (#129): the machine's isometric view in the operation's own axes, the setup's
+        // without an orientation. Editing or regenerating it leaves the view where it is, and
+        // with the preference off selecting an operation never moves the view.
+        const bool changed = orientedOperation_ != op->id || orientedTurns_ != op->orientation;
+        orientedOperation_ = op->id;
+        orientedTurns_ = op->orientation;
+        if ((changed || turned) && orientViewToToolpath()) {
+            Mat3 axes = scene.frame;
+            if (scene.toolAxis) {
+                try {
+                    axes = scene.toolAxis->normalized().toParent().linear();
+                } catch (const Error&) {
+                    // an invalid orientation keeps the setup's axes
+                }
+            }
+            view_->snapIsometric(axes);
+        }
+    } else {
+        orientedOperation_.reset();
+        orientedTurns_.reset();
+        if (turned) {
+            view_->snapView(view_->isometricView());
+        }
     }
     view_->setDisplayUnit(doc_->project().displayUnit);
     simPanel_->setDisplayUnit(doc_->project().displayUnit);
@@ -1258,6 +1436,17 @@ void MainWindow::updateToolpaths() {
         }
     }
     std::erase_if(toolpaths_, [&](const auto& item) { return !live.contains(item.first); });
+    // In setup order (#200): an operation that works on the stock before it is generated after
+    // the operations before it, each on the stock the ones before it leave.
+    std::map<Uuid, std::size_t> order;
+    for (const auto& setup : project.setups) {
+        for (const auto& op : setup.operations) {
+            order.emplace(op.id, order.size());
+        }
+    }
+    std::stable_sort(jobs_.begin(), jobs_.end(), [&](const ToolpathJob& a, const ToolpathJob& b) {
+        return order[a.operationId] < order[b.operationId];
+    });
     if (jobRunning_ && jobCancel_) {
         auto it = toolpaths_.find(runningJob_.operationId);
         if (it == toolpaths_.end() || it->second.key != runningJob_.key) {
@@ -1282,9 +1471,17 @@ void MainWindow::startNextToolpathJob() {
     if (jobRunning_ || jobs_.empty()) {
         return;
     }
-    runningJob_ = jobs_.front();
-    jobs_.pop_front();
+    // The first job that does not wait for the stock (they are in setup order, so one waits only
+    // for jobs ahead of it).
+    auto next = std::find_if(jobs_.begin(), jobs_.end(),
+                             [&](const ToolpathJob& j) { return waitsFor(j.operationId).empty(); });
+    if (next == jobs_.end()) {
+        next = jobs_.begin();
+    }
+    runningJob_ = *next;
+    jobs_.erase(next);
     jobRunning_ = true;
+    tree_->refreshStates(); // the next one generates, those after it still wait
     auto cancel = std::make_shared<CancelToken>();
     jobCancel_ = cancel;
 
@@ -1298,7 +1495,7 @@ void MainWindow::startNextToolpathJob() {
     auto snapshot = std::make_shared<const document::Document>(doc_->snapshot());
     const ToolpathJob job = runningJob_;
     runInBackground(
-        this,
+        cancel,
         [result, snapshot, job, cancel] {
             try {
                 const document::Setup* setup = snapshot->project().findSetup(job.setupId);
@@ -1348,13 +1545,14 @@ void MainWindow::refreshToolpathDisplay() {
     std::vector<OcctView::ToolpathView> views;
     const auto setupId = currentSetupId();
     const document::Setup* setup = setupId ? doc_->project().findSetup(*setupId) : nullptr;
-    if (setup) {
+    if (setup && !toolpathsHeldOff_) {
         const Selection selected = tree_->selection();
+        // The selected operations, or a selected folder's (#194).
+        const std::vector<Uuid> chosen = selectedOperations();
         const Transform3 wcsToProject = setup->wcs.toParent();
         for (const auto& op : setup->operations) {
             auto it = toolpaths_.find(op.id);
-            const bool isSelected =
-                selected.kind == Selection::Kind::Operation && selected.id == op.id;
+            const bool isSelected = std::find(chosen.begin(), chosen.end(), op.id) != chosen.end();
             if (toolpathMode_ == 2 || (toolpathMode_ == 1 && !isSelected)) {
                 continue;
             }
@@ -1374,7 +1572,11 @@ ProjectTree::OperationState MainWindow::toolpathState(const Uuid& operationId) c
         return State::None; // disabled or not generated
     }
     if (it->second.pending) {
-        return State::Generating;
+        // The job running now; one queued to replace it (its inputs changed) may wait.
+        const bool running = jobRunning_ && runningJob_.operationId == operationId &&
+                             runningJob_.key == it->second.key;
+        return !running && !waitsFor(operationId).empty() ? State::WaitingForStock
+                                                          : State::Generating;
     }
     if (!it->second.error.isEmpty()) {
         return State::Error;
@@ -1390,6 +1592,25 @@ ProjectTree::OperationState MainWindow::toolpathState(const Uuid& operationId) c
     return it->second.path->warnings.empty() && it->second.path->fixtureHits.empty()
                ? State::Ready
                : State::Warning;
+}
+
+std::vector<const document::Operation*> MainWindow::waitsFor(const Uuid& operationId) const {
+    std::vector<const document::Operation*> out;
+    const document::Setup* owner = nullptr;
+    const document::Operation* op = doc_->project().findOperation(operationId, &owner);
+    if (!op || !owner || !document::dependsOnStockBefore(*doc_, *owner, *op)) {
+        return out;
+    }
+    for (const document::Operation& other : owner->operations) {
+        if (other.id == operationId) {
+            break;
+        }
+        const auto it = toolpaths_.find(other.id);
+        if (other.enabled && it != toolpaths_.end() && it->second.pending) {
+            out.push_back(&other);
+        }
+    }
+    return out;
 }
 
 ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) const {
@@ -1421,6 +1642,20 @@ ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) co
     const auto it = toolpaths_.find(operationId);
     if (!op->enabled || it == toolpaths_.end()) {
         rows += row(tr("Toolpath"), tr("Disabled: no toolpath"));
+    } else if (it->second.pending &&
+               toolpathState(operationId) == ProjectTree::OperationState::WaitingForStock) {
+        // Named: the operations whose toolpaths the stock it works on waits for (#200).
+        QStringList names;
+        for (const document::Operation* before : waitsFor(operationId)) {
+            names << QString::fromStdString(before->name);
+        }
+        rows += row(tr("Toolpath"), tr("Waiting for the in-process stock"));
+        notes += QStringLiteral("<p>%1</p>")
+                     .arg(tr("Generated again once %1 %2 generated: it works on the stock they "
+                             "leave.")
+                              .arg(names.join(QStringLiteral(", ")),
+                                   names.size() == 1 ? tr("is") : tr("are"))
+                              .toHtmlEscaped());
     } else if (it->second.pending) {
         rows += row(tr("Toolpath"), tr("Generating…"));
     } else if (!it->second.error.isEmpty()) {
@@ -1451,11 +1686,15 @@ ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) co
             notes += QStringLiteral("</ul>");
         }
         if (!path->fixtureHits.empty()) {
-            // Where it reaches the workholding (DL-0106): the places are listed in its page.
-            notes += QStringLiteral("<p><b>%1</b></p><ul style='margin-left:-20px'>")
-                         .arg((path->hasFixtureContact() ? tr("Runs into the workholding")
-                                                         : tr("Close to the workholding"))
-                                  .toHtmlEscaped());
+            // Where it reaches the workholding or the part (DL-0106, DL-0114): the places are
+            // listed in its page.
+            const bool contact = path->hasFixtureContact();
+            const QString bodies =
+                QString::fromStdString(document::fixtureHitBodies(path->fixtureHits, contact));
+            notes +=
+                QStringLiteral("<p><b>%1</b></p><ul style='margin-left:-20px'>")
+                    .arg((contact ? tr("Runs into %1").arg(bodies) : tr("Close to %1").arg(bodies))
+                             .toHtmlEscaped());
             for (const std::string& m :
                  document::fixtureHitMessages(path->fixtureHits, p.displayUnit)) {
                 notes +=
@@ -1542,6 +1781,11 @@ std::optional<Uuid> MainWindow::currentSetupId() const {
             return owner->id;
         }
     }
+    if (s.kind == Selection::Kind::Folder) {
+        if (const document::Setup* owner = setupOfFolder(p, s.id)) {
+            return owner->id;
+        }
+    }
     if (!p.setups.empty()) {
         return p.setups.front().id;
     }
@@ -1621,7 +1865,7 @@ void MainWindow::importStep(const QString& path, std::optional<Uuid> fixtureFor)
     auto result = std::make_shared<Result>();
     const std::filesystem::path file = toPath(path);
     runInBackground(
-        this,
+        cancel,
         [result, file, cancel] {
             try {
                 NullProgress progress;
@@ -1692,7 +1936,7 @@ void MainWindow::openProject(const QString& path) {
     auto result = std::make_shared<Result>();
     const std::filesystem::path file = toPath(path);
     runInBackground(
-        this,
+        cancel,
         [result, file, cancel] {
             try {
                 NullProgress progress;
@@ -1790,6 +2034,11 @@ void MainWindow::simulateCurrentSetup() {
         doc_->project().findOperation(selected.id, &owner) && owner && owner->id == *setupId) {
         startAt = selected.id;
     }
+    // A folder's: at its first (#194).
+    if (const std::vector<Uuid> ops = selectedOperations();
+        selected.kind == Selection::Kind::Folder && !ops.empty()) {
+        startAt = ops.front();
+    }
     simDock_->show();
     simDock_->raise();
     simPanel_->simulate(*setupId, std::nullopt, startAt);
@@ -1865,11 +2114,25 @@ void MainWindow::deleteSelected() {
     const Selection s = tree_->selection();
     const document::Project& p = doc_->project();
     switch (s.kind) {
-    case Selection::Kind::Operation:
-        runCommand("Delete operation", "operation.remove", Json{{"operation", s.id.toString()}});
+    case Selection::Kind::Operation: {
+        if (!s.several()) {
+            runCommand("Delete operation", "operation.remove",
+                       Json{{"operation", s.id.toString()}});
+            break;
+        }
+        Json commands = Json::array();
+        for (const Uuid& id : s.all()) {
+            commands.push_back(Json{{"command", "operation.remove"},
+                                    {"args", Json{{"operation", id.toString()}}}});
+        }
+        (void)runBatch(fmt::format("Delete {} operations", commands.size()), commands);
         break;
+    }
     case Selection::Kind::Setup:
         runCommand("Delete setup", "setup.remove", Json{{"setup", s.id.toString()}});
+        break;
+    case Selection::Kind::Folder:
+        deleteFolder(s.id);
         break;
     case Selection::Kind::Sketch:
         runCommand("Delete sketch", "sketch.remove", Json{{"sketch", s.id.toString()}});
@@ -1908,14 +2171,61 @@ void MainWindow::postProcessSetup() {
                                  tr("Add a setup with operations first."));
         return;
     }
-    // Choose the post and set its options first; they are stored with the setup (one undo step)
-    // so the project posts the same anywhere.
-    if (!configurePost(*setupId, true)) {
+    postProcess(*setupId, {});
+}
+
+void MainWindow::postSelected() {
+    const std::vector<Uuid> ids = selectedOperations();
+    const document::Project& p = doc_->project();
+    if (ids.empty()) {
+        QMessageBox::information(this, tr("Post Selected"),
+                                 tr("Select the toolpaths to post in the project tree first."));
         return;
     }
-    const document::Setup* setup = doc_->project().findSetup(*setupId);
-    const QString name = QString::fromStdString(doc_->project().name + "_" + setup->name)
-                             .replace(QLatin1Char(' '), QLatin1Char('_'));
+    // One program is one setup's, as Post Process posts it.
+    std::vector<Uuid> setups;
+    bool anyOn = false;
+    for (const Uuid& id : ids) {
+        const document::Setup* owner = nullptr;
+        if (const document::Operation* op = p.findOperation(id, &owner)) {
+            anyOn = anyOn || op->enabled;
+            if (std::find(setups.begin(), setups.end(), owner->id) == setups.end()) {
+                setups.push_back(owner->id);
+            }
+        }
+    }
+    if (setups.size() > 1) {
+        QMessageBox::information(
+            this, tr("Post Selected"),
+            tr("The selected toolpaths are in %1 setups. A program is one setup's: select "
+               "toolpaths of one setup to post them.")
+                .arg(setups.size()));
+        return;
+    }
+    if (!anyOn) {
+        QMessageBox::information(this, tr("Post Selected"),
+                                 tr("The selected toolpaths are turned off, and toolpaths turned "
+                                    "off are not posted. Turn on the ones to post."));
+        return;
+    }
+    postProcess(setups.front(), ids);
+}
+
+void MainWindow::postProcess(const Uuid& setupId, const std::vector<Uuid>& only) {
+    // Choose the post and set its options first; they are stored with the setup (one undo step)
+    // so the project posts the same anywhere.
+    if (!configurePost(setupId, true)) {
+        return;
+    }
+    const document::Setup* setup = doc_->project().findSetup(setupId);
+    if (!setup) {
+        return;
+    }
+    // A program of some of the setup's toolpaths says so in its name (#140).
+    const QString name =
+        QString::fromStdString(doc_->project().name + "_" + setup->name +
+                               (only.empty() ? std::string() : std::string("_partial")))
+            .replace(QLatin1Char(' '), QLatin1Char('_'));
     statusBar()->showMessage(tr("Post processing %1...").arg(QString::fromStdString(setup->name)));
 
     struct Result {
@@ -1925,7 +2235,7 @@ void MainWindow::postProcessSetup() {
     };
     auto result = std::make_shared<Result>();
     auto snapshot = std::make_shared<const document::Document>(doc_->snapshot());
-    const Uuid id = *setupId;
+    const Uuid id = setupId;
     const machine::Machine machine = document::machineFor(doc_->project(), *setup);
     // Operations whose toolpaths are not generated yet are generated first: that can take a
     // while, so the progress shows and the post can be cancelled.
@@ -1951,12 +2261,13 @@ void MainWindow::postProcessSetup() {
         poll->stop();
     });
     runInBackground(
-        this,
-        [result, snapshot, id, machine, cancel, fraction] {
+        cancel,
+        [result, snapshot, id, machine, cancel, fraction, only] {
             try {
                 AtomicProgress progress(fraction);
                 // The setup's post and option values.
-                result->output = document::postSetup(*snapshot, id, machine, *cancel, progress);
+                result->output =
+                    document::postSetup(*snapshot, id, machine, *cancel, progress, only);
             } catch (const OperationCancelled&) {
                 result->cancelled = true;
             } catch (const std::exception& e) {
@@ -2030,8 +2341,9 @@ bool MainWindow::configurePost(const Uuid& setupId, bool forPosting) {
 void MainWindow::updateStockPreview() {
     const Selection s = tree_->selection();
     const document::Setup* owner = nullptr;
-    const bool on = previewAction_ && previewAction_->isChecked() && doc_ &&
-                    s.kind == Selection::Kind::Operation &&
+    // Show off: no stock, the in-process one included (#179).
+    const bool on = previewAction_ && previewAction_->isChecked() && showStockAction_ &&
+                    showStockAction_->isChecked() && doc_ && s.kind == Selection::Kind::Operation &&
                     doc_->project().findOperation(s.id, &owner) && owner;
     if (!on) {
         simPanel_->stopPreview();
@@ -2062,6 +2374,7 @@ void MainWindow::openToolLibraryWindow(bool project,
                                        const std::optional<Uuid>& forOperation) {
     ToolLibrariesDialog::ProjectHooks hooks;
     QPointer<ToolLibrariesDialog> window;
+    bool toolChosen = false; // the operation got a tool from the library
     // While simulating the program cannot change: the project's tools are not listed.
     if (!simulationMode_) {
         hooks.tools = [this] {
@@ -2071,9 +2384,14 @@ void MainWindow::openToolLibraryWindow(bool project,
             return changeProject("Edit project tools",
                                  [&](document::Project& p) { p.tools = edited; });
         };
-        hooks.copy = [this, forOperation, &window](const std::vector<tooling::Tool>& tools,
-                                                   const std::vector<tooling::Holder>& holders) {
+        hooks.copy = [this, forOperation, &window,
+                      &toolChosen](const std::vector<tooling::Tool>& tools,
+                                   const std::vector<tooling::Holder>& holders,
+                                   const std::optional<Uuid>& preset) {
             QString chosen;
+            QString presetName;    // the highlighted preset the operation uses
+            QString missing;       // the highlighted preset the project's tool lacks
+            bool fallback = false; // the operation took the tool's first preset instead
             changeProject(forOperation ? "Use library tool" : "Add tools to project",
                           [&](document::Project& p) {
                               for (const auto& h : holders) {
@@ -2086,8 +2404,11 @@ void MainWindow::openToolLibraryWindow(bool project,
                                       continue;
                                   }
                                   tooling::Tool copy = t;
+                                  copy.folder.clear(); // folders organize a library
+                                  // A library tool with no number (0), or with one the project
+                                  // has, gets the next free one.
                                   if (const auto* clash = p.tools.findToolByNumber(copy.number);
-                                      clash && clash->id != copy.id) {
+                                      copy.number < 1 || (clash && clash->id != copy.id)) {
                                       copy.number = p.tools.nextFreeNumber();
                                   }
                                   p.tools.tools.push_back(std::move(copy));
@@ -2108,15 +2429,47 @@ void MainWindow::openToolLibraryWindow(bool project,
                                   // its Live tool.
                                   document::assignTool(*op, *t);
                                   chosen = QString::fromStdString(t->name);
+                                  // The preset highlighted in the library, when it is this
+                                  // tool's and the project's tool has it (#181). A project that
+                                  // had the tool keeps its own presets: without that one, the
+                                  // first stays.
+                                  const tooling::CuttingPreset* highlighted =
+                                      preset ? picked.findPreset(*preset) : nullptr;
+                                  const QString name =
+                                      highlighted && !highlighted->name.empty()
+                                          ? QString::fromStdString(highlighted->name)
+                                          : tr("(unnamed)");
+                                  if (highlighted && t->findPreset(*preset)) {
+                                      op->presetId = *preset;
+                                      presetName = name;
+                                  } else if (highlighted) {
+                                      missing = name;
+                                      fallback = !t->presets.empty();
+                                  }
                                   break;
                               }
                           });
             if (forOperation) {
-                statusBar()->showMessage(
-                    chosen.isEmpty()
-                        ? tr("Added %n tool(s) to the project; none suits this operation", nullptr,
-                             static_cast<int>(tools.size()))
-                        : tr("The operation uses %1 now").arg(chosen));
+                QString message;
+                if (chosen.isEmpty()) {
+                    message = tr("Added %n tool(s) to the project; none suits this operation",
+                                 nullptr, static_cast<int>(tools.size()));
+                } else if (!missing.isEmpty() && fallback) {
+                    message = tr("The operation uses %1 now, with its first cutting preset: the "
+                                 "project's %1 has no preset \"%2\"")
+                                  .arg(chosen, missing);
+                } else if (!missing.isEmpty()) {
+                    message = tr("The operation uses %1 now; the project's %1 has no cutting "
+                                 "preset \"%2\"")
+                                  .arg(chosen, missing);
+                } else if (!presetName.isEmpty()) {
+                    message = tr("The operation uses %1 now, with the cutting preset \"%2\"")
+                                  .arg(chosen, presetName);
+                } else {
+                    message = tr("The operation uses %1 now").arg(chosen);
+                }
+                statusBar()->showMessage(message);
+                toolChosen = toolChosen || !chosen.isEmpty();
                 if (!chosen.isEmpty() && window) {
                     QMetaObject::invokeMethod(window, &QDialog::reject, Qt::QueuedConnection);
                 }
@@ -2136,6 +2489,9 @@ void MainWindow::openToolLibraryWindow(bool project,
     }
     dialog.exec();
     panel_->showSelection(tree_->selection()); // the project's tools in the tool pickers
+    if (forOperation && toolChosen) {
+        panel_->pickHolesAfterToolChoice(*forOperation); // a new hole operation's holes next
+    }
 }
 
 void MainWindow::setSimulationMode(bool on) {
@@ -2164,8 +2520,14 @@ void MainWindow::showContextMenu(const Selection& selection, const QString& grou
         statusBar()->showMessage(tr("Close the simulation to edit the program."), 4000);
         return;
     }
-    const document::Project& p = doc_->project();
     QMenu menu(this);
+    if (fillContextMenu(menu, selection, group)) {
+        menu.exec(pos);
+    }
+}
+
+bool MainWindow::fillContextMenu(QMenu& menu, const Selection& selection, const QString& group) {
+    const document::Project& p = doc_->project();
     if (group == QStringLiteral("setups")) {
         menu.addAction(tr("Add Setup"), this, &MainWindow::addSetup);
     } else if (group == QStringLiteral("sketches")) {
@@ -2205,6 +2567,8 @@ void MainWindow::showContextMenu(const Selection& selection, const QString& grou
         case Selection::Kind::Setup: {
             const Uuid id = selection.id;
             populateOperationMenu(menu.addMenu(tr("Add Operation")));
+            menu.addAction(tr("New Folder"), this, [this, id] { newFolder(id, {}, {}); })
+                ->setObjectName(QStringLiteral("newFolder"));
             menu.addAction(tr("Import Fixture"), this, [this, id] { importFixtureDialog(id); });
             menu.addSeparator();
             // The commands themselves, so the menu shows the user's shortcuts.
@@ -2217,6 +2581,7 @@ void MainWindow::showContextMenu(const Selection& selection, const QString& grou
             menu.addAction(tr("Workholding"), this, &MainWindow::showWorkholdingLibrary);
             menu.addAction(renameAction_);
             menu.addAction(tr("Duplicate"), this, [this, id] { duplicateSetup(id); });
+            menu.addAction(pasteAction_);
             menu.addSeparator();
             menu.addAction(deleteAction_);
             break;
@@ -2226,37 +2591,99 @@ void MainWindow::showContextMenu(const Selection& selection, const QString& grou
             const document::Setup* owner = nullptr;
             const document::Operation* op = p.findOperation(id, &owner);
             if (!op) {
-                return;
+                return false;
             }
+            // With several selected, what applies to all of them (#140).
+            const std::vector<Uuid> ids = selectedOperations();
+            const bool several = ids.size() > 1;
+            const bool allOn = std::all_of(ids.begin(), ids.end(), [&](const Uuid& o) {
+                const document::Operation* each = p.findOperation(o);
+                return each && each->enabled;
+            });
             QAction* enabled = menu.addAction(tr("Enabled"));
             enabled->setCheckable(true);
-            enabled->setChecked(op->enabled);
+            enabled->setChecked(several ? allOn : op->enabled);
             enabled->setObjectName(QStringLiteral("operationEnabled"));
-            connect(enabled, &QAction::toggled, this, [this, id](bool on) {
-                runCommand(on ? "Enable operation" : "Disable operation", "operation.set",
-                           Json{{"operation", id.toString()}, {"enabled", on}});
-            });
-            const Uuid setupId = owner->id;
-            menu.addAction(tr("Regenerate Toolpath"), this, [this, id, setupId] {
-                toolpaths_.erase(id);
-                regenerateToolpaths(setupId);
-            });
-            menu.addAction(tr("Show Toolpath Data"), this, [this, id] { showToolpathData(id); })
-                ->setObjectName(QStringLiteral("showToolpathData"));
+            connect(enabled, &QAction::toggled, this,
+                    [this, ids](bool on) { setOperationsEnabled(ids, on); });
+            menu.addAction(several ? tr("Regenerate Toolpaths") : tr("Regenerate Toolpath"), this,
+                           [this, ids] { regenerateOperations(ids); });
+            if (!several) {
+                menu.addAction(tr("Show Toolpath Data"), this, [this, id] { showToolpathData(id); })
+                    ->setObjectName(QStringLiteral("showToolpathData"));
+            }
             menu.addSeparator();
-            menu.addAction(renameAction_);
-            menu.addAction(tr("Duplicate"), this, [this, id] { duplicateOperation(id); });
+            if (!several) {
+                menu.addAction(renameAction_);
+            }
+            menu.addAction(tr("Duplicate"), this, [this, ids] { duplicateOperations(ids); });
+            menu.addAction(copyAction_);
+            menu.addAction(pasteAction_);
+            // Folders (#194): an empty one after it, or one holding the selected operations.
+            const Uuid setupId = owner->id;
+            const std::optional<Uuid> container = document::containerOf(*owner, id);
+            const std::optional<Uuid> after = document::itemAfter(*owner, id);
+            menu.addAction(
+                    tr("New Folder"), this,
+                    [this, setupId, container, after] { newFolder(setupId, container, after); })
+                ->setObjectName(QStringLiteral("newFolder"));
+            menu.addAction(tr("Group in Folder"), this,
+                           [this, setupId, ids] { groupInFolder(setupId, ids); })
+                ->setObjectName(QStringLiteral("groupInFolder"));
             menu.addSeparator();
             menu.addAction(simulateAction_);
+            menu.addAction(postSelectedAction_);
+            menu.addSeparator();
+            menu.addAction(deleteAction_);
+            break;
+        }
+        case Selection::Kind::Folder: {
+            // What the operations' menu offers, for all of the folder's operations (#194).
+            const Uuid id = selection.id;
+            const document::Setup* owner = setupOfFolder(p, id);
+            if (!owner) {
+                return false;
+            }
+            const Uuid setupId = owner->id;
+            const std::vector<Uuid> ids = document::folderOperations(*owner, id);
+            const bool allOn = std::all_of(ids.begin(), ids.end(), [&](const Uuid& o) {
+                const document::Operation* each = p.findOperation(o);
+                return each && each->enabled;
+            });
+            QAction* enabled = menu.addAction(tr("Enabled"));
+            enabled->setCheckable(true);
+            enabled->setChecked(!ids.empty() && allOn);
+            enabled->setEnabled(!ids.empty());
+            enabled->setObjectName(QStringLiteral("folderEnabled"));
+            connect(enabled, &QAction::toggled, this,
+                    [this, ids](bool on) { setOperationsEnabled(ids, on); });
+            menu.addAction(tr("Regenerate Toolpaths"), this,
+                           [this, ids] { regenerateOperations(ids); })
+                ->setEnabled(!ids.empty());
+            menu.addSeparator();
+            menu.addAction(tr("New Folder"), this,
+                           [this, setupId, id] { newFolder(setupId, id, {}); })
+                ->setObjectName(QStringLiteral("newFolder"));
+            menu.addAction(renameAction_);
+            menu.addAction(tr("Duplicate"), this, [this, id] { duplicateFolder(id); })
+                ->setObjectName(QStringLiteral("duplicateFolder"));
+            menu.addAction(copyAction_);
+            menu.addAction(pasteAction_);
+            menu.addSeparator();
+            menu.addAction(simulateAction_);
+            // Post: as Post Selected with exactly the folder's operations.
+            QAction* post = menu.addAction(tr("Post"), this, &MainWindow::postSelected);
+            post->setObjectName(QStringLiteral("folderPost"));
+            post->setEnabled(!ids.empty());
             menu.addSeparator();
             menu.addAction(deleteAction_);
             break;
         }
         case Selection::Kind::None:
-            return;
+            return false;
         }
     }
-    menu.exec(pos);
+    return true;
 }
 
 void MainWindow::renameSelected() {
@@ -2287,6 +2714,11 @@ void MainWindow::renameSelected() {
             current = QString::fromStdString(sk->name);
         }
         break;
+    case Selection::Kind::Folder:
+        if (const document::Setup* owner = setupOfFolder(p, s.id)) {
+            current = QString::fromStdString(document::findFolder(*owner, s.id)->name);
+        }
+        break;
     default:
         return;
     }
@@ -2313,6 +2745,9 @@ void MainWindow::renameSelected() {
         break;
     case Selection::Kind::Sketch:
         runCommand("Rename", "sketch.set", Json{{"sketch", s.id.toString()}, {"name", n}});
+        break;
+    case Selection::Kind::Folder:
+        runCommand("Rename", "folder.rename", Json{{"folder", s.id.toString()}, {"name", n}});
         break;
     default:
         break;
@@ -2359,6 +2794,438 @@ void MainWindow::duplicateOperation(const Uuid& operationId) {
     }
     tree_->rebuild(doc_->project());
     tree_->select({Selection::Kind::Operation, *Uuid::parse(copy.at("id").get<std::string>())});
+}
+
+namespace {
+
+/// The clipboard's form of copied operations (#140): {"project": id, "operations": [{"setup":
+/// id, "operation": project-file operation, "post_options": values}]}.
+const QString kOperationsMime = QStringLiteral("application/x-oxcam-operations+json");
+
+} // namespace
+
+std::vector<Uuid> MainWindow::selectedOperations() const {
+    const Selection s = tree_->selection();
+    if (s.kind == Selection::Kind::Folder) {
+        // A folder's (#194).
+        const document::Setup* owner = setupOfFolder(doc_->project(), s.id);
+        return owner ? document::folderOperations(*owner, s.id) : std::vector<Uuid>{};
+    }
+    if (s.kind != Selection::Kind::Operation) {
+        return {};
+    }
+    const std::vector<Uuid> chosen = s.all();
+    std::vector<Uuid> ordered;
+    for (const auto& setup : doc_->project().setups) {
+        for (const auto& op : setup.operations) {
+            if (std::find(chosen.begin(), chosen.end(), op.id) != chosen.end()) {
+                ordered.push_back(op.id);
+            }
+        }
+    }
+    return ordered;
+}
+
+Json MainWindow::runBatch(const std::string& label, const Json& commands) {
+    try {
+        return document::commands::runBatch(*doc_, commands, label);
+    } catch (const Error& e) {
+        QMessageBox::warning(this, QString::fromStdString(label), QString::fromUtf8(e.what()));
+        return Json();
+    }
+}
+
+void MainWindow::showNotes(const QString& title, const Json& results) {
+    QStringList notes;
+    if (results.is_object() && results.contains("results")) {
+        for (const Json& r : results.at("results")) {
+            if (r.is_object() && r.contains("notes")) {
+                for (const Json& n : r.at("notes")) {
+                    notes << QString::fromStdString(n.get<std::string>());
+                }
+            }
+        }
+    }
+    if (!notes.isEmpty()) {
+        QMessageBox::information(this, title, notes.join(QStringLiteral("\n\n")));
+    }
+}
+
+void MainWindow::moveOperations(const std::vector<Uuid>& operations, const Uuid& setupId,
+                                const std::optional<Uuid>& before,
+                                const std::optional<Uuid>& folder) {
+    const document::Project& p = doc_->project();
+    if (simulationMode_ || !p.findSetup(setupId) || operations.empty()) {
+        return;
+    }
+    std::vector<Uuid> ordered;
+    for (const auto& setup : p.setups) {
+        for (const auto& op : setup.operations) {
+            if (std::find(operations.begin(), operations.end(), op.id) != operations.end()) {
+                ordered.push_back(op.id);
+            }
+        }
+    }
+    // In front of `before` one after the other, or each at the end of the folder (or setup).
+    // Dropped where they already are, nothing changes and no undo step is made.
+    Json commands = Json::array();
+    for (const Uuid& id : ordered) {
+        Json args{{"operation", id.toString()}, {"setup", setupId.toString()}};
+        if (before) {
+            args["before"] = before->toString();
+        } else {
+            args["folder"] = folder ? folder->toString() : std::string();
+        }
+        commands.push_back(Json{{"command", "operation.move"}, {"args", args}});
+    }
+    const Json result = runBatch(
+        ordered.size() == 1 ? "Move operation" : fmt::format("Move {} operations", ordered.size()),
+        commands);
+    if (result.is_null()) {
+        return;
+    }
+    tree_->rebuild(doc_->project());
+    tree_->select({Selection::Kind::Operation, ordered.front(), ordered});
+    showNotes(tr("Move"), result);
+}
+
+void MainWindow::moveFolder(const Uuid& folderId, const Uuid& setupId,
+                            const std::optional<Uuid>& before, const std::optional<Uuid>& parent) {
+    if (simulationMode_ || !doc_->project().findSetup(setupId)) {
+        return;
+    }
+    Json args{{"folder", folderId.toString()}, {"setup", setupId.toString()}};
+    if (before) {
+        args["before"] = before->toString();
+    } else {
+        args["parent"] = parent ? parent->toString() : std::string();
+    }
+    const Json result =
+        runBatch("Move folder", Json::array({Json{{"command", "folder.move"}, {"args", args}}}));
+    if (result.is_null()) {
+        return;
+    }
+    tree_->rebuild(doc_->project());
+    tree_->select({Selection::Kind::Folder, folderId});
+    showNotes(tr("Move"), result);
+}
+
+void MainWindow::newFolder(const Uuid& setupId, const std::optional<Uuid>& parent,
+                           const std::optional<Uuid>& before) {
+    Json args{{"setup", setupId.toString()}};
+    if (parent) {
+        args["parent"] = parent->toString();
+    }
+    if (before) {
+        args["before"] = before->toString();
+    }
+    const Json added = runCommand("New folder", "folder.add", args);
+    if (added.is_null()) {
+        return;
+    }
+    tree_->rebuild(doc_->project());
+    if (const auto id = Uuid::parse(added.value("id", std::string()))) {
+        tree_->select({Selection::Kind::Folder, *id});
+    }
+}
+
+void MainWindow::groupInFolder(const Uuid& setupId, const std::vector<Uuid>& operations) {
+    Json ids = Json::array();
+    for (const Uuid& id : operations) {
+        ids.push_back(id.toString());
+    }
+    const Json added = runCommand("Group in folder", "folder.add",
+                                  Json{{"setup", setupId.toString()}, {"operations", ids}});
+    if (added.is_null()) {
+        return;
+    }
+    tree_->rebuild(doc_->project());
+    if (const auto id = Uuid::parse(added.value("id", std::string()))) {
+        tree_->select({Selection::Kind::Folder, *id});
+    }
+}
+
+void MainWindow::duplicateFolder(const Uuid& folderId) {
+    const Json copy =
+        runCommand("Duplicate folder", "folder.duplicate", Json{{"folder", folderId.toString()}});
+    if (copy.is_null()) {
+        return;
+    }
+    tree_->rebuild(doc_->project());
+    if (const auto id = Uuid::parse(copy.value("id", std::string()))) {
+        tree_->select({Selection::Kind::Folder, *id});
+    }
+}
+
+void MainWindow::deleteFolder(const Uuid& folderId) {
+    const document::Setup* owner = setupOfFolder(doc_->project(), folderId);
+    if (!owner) {
+        return;
+    }
+    const std::size_t count = document::folderOperations(*owner, folderId).size();
+    std::string what = "keep";
+    if (count > 0 || owner->folders.size() > 1) {
+        // Its operations go with it, or move up to where it was (#194).
+        QMessageBox box(QMessageBox::Question, tr("Delete folder"),
+                        tr("Delete the folder's %n operations too, or keep them where the folder "
+                           "was?",
+                           nullptr, static_cast<int>(count)),
+                        QMessageBox::Cancel, this);
+        QPushButton* deleteAll =
+            box.addButton(tr("Delete Operations"), QMessageBox::DestructiveRole);
+        QPushButton* keep = box.addButton(tr("Keep Operations"), QMessageBox::AcceptRole);
+        deleteAll->setObjectName(QStringLiteral("deleteOperations"));
+        keep->setObjectName(QStringLiteral("keepOperations"));
+        box.setDefaultButton(keep);
+        box.exec();
+        if (box.clickedButton() == deleteAll) {
+            what = "delete";
+        } else if (box.clickedButton() != keep) {
+            return;
+        }
+    }
+    runCommand("Delete folder", "folder.remove",
+               Json{{"folder", folderId.toString()}, {"operations", what}});
+}
+
+void MainWindow::copySelected() {
+    const std::vector<Uuid> ids = selectedOperations();
+    const Selection selected = tree_->selection();
+    const document::Project& p = doc_->project();
+    // A folder goes with its folders and operations (#194).
+    Json folders = Json::array();
+    if (selected.kind == Selection::Kind::Folder) {
+        if (const document::Setup* owner = setupOfFolder(p, selected.id)) {
+            const Json all = document::setupToJson(*owner).value("folders", Json::array());
+            for (const Uuid& f : document::folderAndInner(*owner, selected.id)) {
+                for (const Json& fj : all) {
+                    if (fj.value("id", std::string()) == f.toString()) {
+                        folders.push_back(Json{{"setup", owner->id.toString()}, {"folder", fj}});
+                    }
+                }
+            }
+        }
+    }
+    if (ids.empty() && folders.empty()) {
+        statusBar()->showMessage(tr("Select the toolpaths to copy in the project tree."), 4000);
+        return;
+    }
+    Json items = Json::array();
+    for (const Uuid& id : ids) {
+        const document::Setup* owner = nullptr;
+        const document::Operation* op = p.findOperation(id, &owner);
+        if (!op) {
+            continue;
+        }
+        Json item{{"setup", owner->id.toString()}, {"operation", document::operationToJson(*op)}};
+        const Json& options = owner->postOptions;
+        if (options.is_object() && options.contains("operations") &&
+            options.at("operations").contains(id.toString())) {
+            item["post_options"] = options.at("operations").at(id.toString());
+        }
+        items.push_back(std::move(item));
+    }
+    auto* mime = new QMimeData;
+    Json copied{{"project", p.id.toString()}, {"operations", items}};
+    if (!folders.empty()) {
+        copied["folders"] = folders;
+    }
+    mime->setData(kOperationsMime, QByteArray::fromStdString(copied.dump()));
+    QGuiApplication::clipboard()->setMimeData(mime);
+    statusBar()->showMessage(tr("Copied %n toolpaths", nullptr, static_cast<int>(items.size())),
+                             4000);
+}
+
+void MainWindow::pasteOperations() {
+    if (simulationMode_) {
+        return;
+    }
+    const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+    if (!mime || !mime->hasFormat(kOperationsMime)) {
+        statusBar()->showMessage(tr("Nothing to paste: copy toolpaths first."), 4000);
+        return;
+    }
+    Json copied;
+    try {
+        copied = Json::parse(mime->data(kOperationsMime).toStdString());
+    } catch (const std::exception&) {
+        return;
+    }
+    const document::Project& p = doc_->project();
+    if (!copied.is_object() || copied.value("project", std::string()) != p.id.toString()) {
+        QMessageBox::information(this, tr("Paste"),
+                                 tr("The toolpaths were copied from another project: they can be "
+                                    "pasted only into the project they come from."));
+        return;
+    }
+    // After the selected toolpath (in its folder), at the end of the selected folder (#194), or
+    // at the end of the selected setup.
+    const Selection s = tree_->selection();
+    std::optional<Uuid> setupId;
+    std::optional<Uuid> before;
+    std::optional<Uuid> folder;
+    if (s.kind == Selection::Kind::Operation) {
+        const document::Setup* owner = nullptr;
+        if (p.findOperation(s.id, &owner)) {
+            setupId = owner->id;
+            before = document::itemAfter(*owner, s.id);
+            folder = document::containerOf(*owner, s.id);
+        }
+    } else if (s.kind == Selection::Kind::Folder) {
+        if (const document::Setup* owner = setupOfFolder(p, s.id)) {
+            setupId = owner->id;
+            folder = s.id;
+        }
+    } else {
+        setupId = currentSetupId();
+    }
+    if (!setupId) {
+        QMessageBox::information(this, tr("Paste"), tr("Add a setup to paste the toolpaths in."));
+        return;
+    }
+    // One paste per run of toolpaths copied from one setup, in their order, as one undo step.
+    Json commands = Json::array();
+    for (const Json& item : copied.value("operations", Json::array())) {
+        const std::string from = item.value("setup", std::string());
+        if (commands.empty() || commands.back()["args"]["from_setup"] != from) {
+            Json args{{"setup", setupId->toString()},
+                      {"from_setup", from},
+                      {"operations", Json::array()},
+                      {"post_options", Json::object()}};
+            if (before) {
+                args["before"] = before->toString();
+            } else {
+                args["folder"] = folder ? folder->toString() : std::string();
+            }
+            commands.push_back(Json{{"command", "operation.paste"}, {"args", args}});
+        }
+        Json& args = commands.back()["args"];
+        args["operations"].push_back(item.at("operation"));
+        if (item.contains("post_options")) {
+            args["post_options"][item.at("operation").value("id", std::string())] =
+                item.at("post_options");
+        }
+    }
+    // A copied folder: its folders go with the paste of its setup's operations (#194).
+    const Json copiedFolders = copied.value("folders", Json::array());
+    if (!copiedFolders.empty()) {
+        const std::string from = copiedFolders.front().value("setup", std::string());
+        auto paste = std::find_if(commands.begin(), commands.end(),
+                                  [&](const Json& c) { return c["args"]["from_setup"] == from; });
+        if (paste == commands.end()) {
+            Json args{{"setup", setupId->toString()},
+                      {"from_setup", from},
+                      {"operations", Json::array()}};
+            if (before) {
+                args["before"] = before->toString();
+            } else {
+                args["folder"] = folder ? folder->toString() : std::string();
+            }
+            commands.push_back(Json{{"command", "operation.paste"}, {"args", args}});
+            paste = std::prev(commands.end());
+        }
+        Json list = Json::array();
+        for (const Json& f : copiedFolders) {
+            list.push_back(f.at("folder"));
+        }
+        (*paste)["args"]["folders"] = list;
+    }
+    if (commands.empty()) {
+        return;
+    }
+    const Json result =
+        runBatch(copiedFolders.empty() ? "Paste operations" : "Paste folder", commands);
+    if (result.is_null()) {
+        return;
+    }
+    std::vector<Uuid> pasted;
+    std::optional<Uuid> pastedFolder;
+    for (const Json& r : result.at("results")) {
+        for (const Json& op : r.value("operations", Json::array())) {
+            if (const auto id = Uuid::parse(op.value("id", std::string()))) {
+                pasted.push_back(*id);
+            }
+        }
+        for (const Json& f : r.value("folders", Json::array())) {
+            if (!pastedFolder) {
+                pastedFolder = Uuid::parse(f.get<std::string>());
+            }
+        }
+    }
+    tree_->rebuild(doc_->project());
+    if (pastedFolder) {
+        tree_->select({Selection::Kind::Folder, *pastedFolder});
+    } else if (!pasted.empty()) {
+        tree_->select({Selection::Kind::Operation, pasted.front(),
+                       pasted.size() > 1 ? pasted : std::vector<Uuid>{}});
+    }
+    statusBar()->showMessage(tr("Pasted %n toolpaths", nullptr, static_cast<int>(pasted.size())),
+                             4000);
+    showNotes(tr("Paste"), result);
+}
+
+void MainWindow::setOperationsEnabled(const std::vector<Uuid>& operations, bool on) {
+    Json commands = Json::array();
+    for (const Uuid& id : operations) {
+        const document::Operation* op = doc_->project().findOperation(id);
+        if (op && op->enabled != on) {
+            commands.push_back(Json{{"command", "operation.set"},
+                                    {"args", Json{{"operation", id.toString()}, {"enabled", on}}}});
+        }
+    }
+    if (commands.empty()) {
+        return;
+    }
+    const char* what = on ? "Enable" : "Disable";
+    (void)runBatch(commands.size() == 1 ? fmt::format("{} operation", what)
+                                        : fmt::format("{} {} operations", what, commands.size()),
+                   commands);
+}
+
+void MainWindow::duplicateOperations(const std::vector<Uuid>& operations) {
+    if (operations.size() == 1) {
+        duplicateOperation(operations.front());
+        return;
+    }
+    Json commands = Json::array();
+    for (const Uuid& id : operations) {
+        commands.push_back(
+            Json{{"command", "operation.duplicate"}, {"args", Json{{"operation", id.toString()}}}});
+    }
+    const Json result =
+        runBatch(fmt::format("Duplicate {} operations", operations.size()), commands);
+    if (result.is_null()) {
+        return;
+    }
+    std::vector<Uuid> copies;
+    for (const Json& r : result.at("results")) {
+        if (const auto id = Uuid::parse(r.value("id", std::string()))) {
+            copies.push_back(*id);
+        }
+    }
+    tree_->rebuild(doc_->project());
+    if (!copies.empty()) {
+        tree_->select({Selection::Kind::Operation, copies.front(), copies});
+    }
+}
+
+void MainWindow::regenerateOperations(const std::vector<Uuid>& operations) {
+    std::set<Uuid> setups;
+    for (const Uuid& id : operations) {
+        const document::Setup* owner = nullptr;
+        if (doc_->project().findOperation(id, &owner)) {
+            setups.insert(owner->id);
+        }
+        // Generated again, not looked up (regenerateToolpaths).
+        doc_->toolpathCache().forget(id);
+        toolpaths_.erase(id);
+    }
+    for (const Uuid& setupId : setups) {
+        simPanel_->forgetSimulations(setupId);
+    }
+    updateToolpaths();
+    refreshToolpathDisplay();
+    tree_->rebuild(doc_->project());
 }
 
 void MainWindow::regenerateToolpaths(const Uuid& setupId) {
@@ -2564,6 +3431,7 @@ SetupPlacementPanel* MainWindow::startPlacement(std::optional<Uuid> setupId) {
     view_->setModels({});
     view_->setStock(std::nullopt);
     view_->setWcs(std::nullopt);
+    view_->setToolAxis(std::nullopt);
     view_->setToolpaths({});
     if (const machine::Machine* m = document::findMachineFor(doc_->project(), *setup)) {
         view_->setReferenceFrame(Mat3::Identity(), m->standing().worldAxes(),

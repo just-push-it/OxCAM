@@ -1231,7 +1231,9 @@ void SketchEditor::addRelation(K kind) {
 double SketchEditor::measure(K kind, const std::array<int, 3>& refs) const {
     const SketchEntity* a = sketch_.find(refs[0]);
     const SketchEntity* b = refs[1] ? sketch_.find(refs[1]) : nullptr;
-    const auto lineDir = [&](const SketchEntity* l) {
+    // Returns a Vec2: left to deduce, this returns an Eigen expression that refers to the two
+    // temporaries, gone when it is evaluated.
+    const auto lineDir = [&](const SketchEntity* l) -> Vec2 {
         return sketch_.point(l->points[1]) - sketch_.point(l->points[0]);
     };
     switch (kind) {

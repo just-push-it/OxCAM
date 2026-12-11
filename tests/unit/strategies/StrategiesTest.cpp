@@ -4,16 +4,20 @@
 #include "StrategyTestUtil.hpp"
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/geom2d/PathOps.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 using namespace ocam;
 using namespace ocam::strategies;
 using namespace ocam::strategies::testing;
+using Catch::Approx;
 using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinRel;
 using toolpath::FeedClass;
@@ -70,8 +74,8 @@ TEST_CASE("parameter reader: defaults, ranges and conversions", "[strategies][pa
     CHECK(findStrategy("nope") == nullptr);
     // With trace2d (DL-0088), pencil3d and steep_shallow3d (DL-0082), backbore and edgebreak3d
     // (DL-0083), rotary_contour (DL-0084), swarf5x (DL-0085), the five probing cycles (DL-0090),
-    // bar_pull (DL-0091) and spindle_transfer (DL-0092).
-    CHECK(ocam::strategies::strategies().size() == 37);
+    // bar_pull (DL-0091), spindle_transfer (DL-0092) and backbore_interpolated (#185).
+    CHECK(ocam::strategies::strategies().size() == 38);
 
     // The step down and stepover are the preset's axial and radial depth (a "step_down"
     // parameter is not one); the ramp angle is the preset's where unset. A 2D operation steps
@@ -251,6 +255,110 @@ TEST_CASE("pocket entries: helix, ramp and plunge", "[strategies][pocket]") {
     }
 }
 
+TEST_CASE("pocket: only the chosen entry goes into material (#169)", "[strategies][pocket]") {
+    Harness h(tooling::makeFlatEndMill(1, 6, 15, 50));
+    const auto count = [](const toolpath::Toolpath& tp, FeedClass c) {
+        return std::count_if(tp.moves.begin(), tp.moves.end(),
+                             [&](const auto& m) { return m.feedClass == c; });
+    };
+    const auto deepest = [](const toolpath::Toolpath& tp) {
+        double z = std::numeric_limits<double>::infinity();
+        for (const Vec3& q : feedPoints(tp)) {
+            z = std::min(z, q.z());
+        }
+        return z;
+    };
+    // 6.4 square: the tool centres have a 0.4 square, its loop 1.6 long (a ramp needs half the
+    // diameter, a helix of 2.4 radius room for its circle).
+    const geom2d::Regions small{rect(0, 0, 6.4, 6.4)};
+    PocketParams p;
+    p.stepDown = 3.0;
+
+    SECTION("a ramp too short for the area: left uncut, no plunge, no warning") {
+        p.entry = EntryKind::Ramp;
+        const auto tp = pocket(small, 0.0, -3.0, p, h.context());
+        CAPTURE(tp.warnings);
+        CHECK(tp.warnings.empty());
+        CHECK(count(tp, FeedClass::Plunge) == 0);
+        CHECK(count(tp, FeedClass::Ramp) == 0);
+        CHECK(deepest(tp) >= -1e-9);
+    }
+    SECTION("a helix with no room: left uncut, no ramp and no plunge") {
+        p.entry = EntryKind::Helix;
+        for (const geom2d::Regions& area :
+             {small,
+              // A 40 x 8 slot: the tool centres have a strip 2 wide, too narrow for the helix,
+              // and 68 long, where a ramp would fit.
+              geom2d::Regions{rect(0, 0, 40, 8)}}) {
+            const auto tp = pocket(area, 0.0, -3.0, p, h.context());
+            CAPTURE(tp.warnings);
+            CHECK(tp.warnings.empty());
+            CHECK(count(tp, FeedClass::Plunge) == 0);
+            CHECK(count(tp, FeedClass::Ramp) == 0);
+            CHECK(deepest(tp) >= -1e-9);
+        }
+    }
+    SECTION("Entry: Plunge still plunges") {
+        p.entry = EntryKind::Plunge;
+        const auto tp = pocket(small, 0.0, -3.0, p, h.context());
+        CAPTURE(tp.warnings);
+        CHECK(tp.warnings.empty());
+        CHECK(count(tp, FeedClass::Plunge) >= 1);
+        CHECK(deepest(tp) == Approx(-3.0));
+    }
+    SECTION("a ramp too short for an inner area: the loops around it are cut") {
+        // 12.4 square: the centres have a 6.4 square, its innermost loop (0.4 square after one
+        // 3 mm stepover) too short to ramp; the outer loop ramps, and the clean-up over the cut
+        // floor takes what it leaves in the middle.
+        p.entry = EntryKind::Ramp;
+        p.stepoverRatio = 0.5;
+        const geom2d::Regions area{rect(0, 0, 12.4, 12.4)};
+        const auto tp = pocket(area, 0.0, -3.0, p, h.context());
+        CAPTURE(tp.warnings);
+        CHECK(tp.warnings.empty());
+        CHECK(count(tp, FeedClass::Ramp) > 0);
+        const geom2d::ClipOptions clip{0.002};
+        CHECK(uncoveredArea(geom2d::offset(geom2d::offset(area, -3.0, clip), 3.0, clip),
+                            cutPathsAt(tp, -3.0), 3.0) < 1e-3);
+    }
+}
+
+TEST_CASE("pocket: helix entries and links stay inside the tool centres (#169)",
+          "[strategies][pocket]") {
+    // Tool centres: a leg 12 wide, a corridor 6 wide and a ring 6 wide around an island. The
+    // helix fits only in the leg; the loops elsewhere are reached by feeds at depth, none of
+    // which may leave the centres.
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 60));
+    const geom2d::ClipOptions clip{0.002};
+    geom2d::Polyline island = geom2d::Polyline::circle({60, 50}, 6.0);
+    island.reverse();
+    const geom2d::Regions centres =
+        geom2d::unite(geom2d::Regions{rect(0, 0, 12, 60), rect(11, 40, 49, 46)},
+                      geom2d::Regions{{geom2d::Polyline::circle({60, 50}, 12.0), {island}}}, clip);
+    const geom2d::Regions area = geom2d::offset(centres, 5.0, clip);
+    PocketParams p;
+    p.entry = EntryKind::Helix;
+    p.helixRadius = 4.0;
+    p.stepoverRatio = 0.6;
+    p.stepDown = 3.0;
+    const auto tp = pocket(area, 0.0, -3.0, p, h.context());
+    CAPTURE(tp.warnings);
+    // The tool centres pocket() uses (the inside corners filleted), a little grown. Straight
+    // moves at depth stay inside them over their whole length.
+    const auto centresGrown = geom2d::offset(geom2d::offset(area, -5.0, clip), 0.01, clip);
+    Vec3 from = tp.start;
+    int atDepth = 0;
+    for (const auto& m : tp.moves) {
+        if (m.kind == MoveKind::Linear && from.z() < -1e-9 && m.end.z() < -1e-9) {
+            ++atDepth;
+            INFO("feed from " << from.transpose() << " to " << m.end.transpose());
+            CHECK(geom2d::segmentInside(centresGrown, from.head<2>(), m.end.head<2>(), 0.002));
+        }
+        from = m.end;
+    }
+    CHECK(atDepth > 0);
+}
+
 TEST_CASE("pocket: tool too large and conventional direction", "[strategies][pocket]") {
     Harness big(tooling::makeFlatEndMill(1, 50, 60, 100));
     const auto tp =
@@ -366,6 +474,384 @@ TEST_CASE("contour: inside, multiple passes, control compensation", "[strategies
         }
     }
     CHECK_THAT(maxX, WithinAbs(40.0, 0.01));
+}
+
+namespace {
+
+/// The feed moves' end points of a toolpath, by feed class.
+std::vector<Vec3> endsOf(const toolpath::Toolpath& tp, FeedClass feedClass) {
+    std::vector<Vec3> out;
+    for (const auto& m : tp.moves) {
+        if (m.kind != MoveKind::Rapid && m.feedClass == feedClass) {
+            out.push_back(m.end);
+        }
+    }
+    return out;
+}
+
+/// Where a pass of an open contour starts: the end of its lead-in.
+Vec3 cutStart(const toolpath::Toolpath& tp) {
+    for (std::size_t i = 0; i + 1 < tp.moves.size(); ++i) {
+        if (tp.moves[i].feedClass == FeedClass::LeadIn &&
+            tp.moves[i + 1].feedClass == FeedClass::Cut) {
+            return tp.moves[i].end;
+        }
+    }
+    FAIL("no lead-in on to a cut");
+    return Vec3::Zero();
+}
+
+} // namespace
+
+TEST_CASE("open contour: beside a line on its side, leads at its ends (DL-0109)",
+          "[strategies][contour][open]") {
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const double r = 5.0;
+    OpenContour line{geom2d::Polyline::fromPoints({{0, 0}, {40, 0}}, false), true, false};
+    ContourParams p;
+    p.verticalLeadIn = 0.0;
+    p.verticalLeadOut = 0.0;
+    const auto tp = openContour(line, 0.0, -4.0, p, h.context());
+    CHECK(tp.warnings.empty());
+    // The tool runs beside the line on its left, from one end to the other, never nearer it
+    // than its radius (the leads turn off into the air).
+    const auto cuts = cutPassesAt(tp, -4.0);
+    REQUIRE(cuts.size() == 1);
+    double minX = 1e9;
+    double maxX = -1e9;
+    for (const Vec2& q : cuts.front()) {
+        CHECK_THAT(q.y(), WithinAbs(r, 1e-3));
+        minX = std::min(minX, q.x());
+        maxX = std::max(maxX, q.x());
+    }
+    CHECK_THAT(minX, WithinAbs(0.0, 1e-3));
+    CHECK_THAT(maxX, WithinAbs(40.0, 1e-3));
+    for (const Vec3& q : feedPoints(tp)) {
+        const double nearest = geom2d::closestPoint(line.path, q.head<2>()).distance;
+        CHECK(nearest >= r - 2e-3);
+    }
+    const auto leadsIn = endsOf(tp, FeedClass::LeadIn);
+    const auto leadsOut = endsOf(tp, FeedClass::LeadOut);
+    CHECK_FALSE(leadsIn.empty());
+    CHECK_FALSE(leadsOut.empty());
+    for (const auto* leads : {&leadsIn, &leadsOut}) {
+        for (const Vec3& q : *leads) {
+            CHECK(q.y() >= r - 1e-3); // on the air side
+        }
+    }
+    // Climb with the tool on the line's left: along it (+X), the material on the right.
+    CHECK_THAT(cutStart(tp).x(), WithinAbs(0.0, 1e-3));
+
+    SECTION("on its right, the other way") {
+        line.left = false;
+        const auto right = openContour(line, 0.0, -4.0, p, h.context());
+        const auto rightCuts = cutPassesAt(right, -4.0);
+        REQUIRE_FALSE(rightCuts.empty());
+        for (const Vec2& q : rightCuts.front()) {
+            CHECK_THAT(q.y(), WithinAbs(-r, 1e-3));
+        }
+        CHECK_THAT(cutStart(right).x(), WithinAbs(40.0, 1e-3));
+    }
+    SECTION("reversed: from its other end, on the same side") {
+        line.reverse = true;
+        const auto back = openContour(line, 0.0, -4.0, p, h.context());
+        const auto backCuts = cutPassesAt(back, -4.0);
+        REQUIRE_FALSE(backCuts.empty());
+        for (const Vec2& q : backCuts.front()) {
+            CHECK_THAT(q.y(), WithinAbs(r, 1e-3));
+        }
+        CHECK_THAT(cutStart(back).x(), WithinAbs(40.0, 1e-3));
+        for (const Vec3& q : endsOf(back, FeedClass::LeadIn)) {
+            CHECK(q.y() >= r - 1e-3);
+        }
+    }
+    SECTION("conventional runs it the other way too") {
+        p.direction = CutDirection::Conventional;
+        CHECK_THAT(cutStart(openContour(line, 0.0, -4.0, p, h.context())).x(),
+                   WithinAbs(40.0, 1e-3));
+    }
+    SECTION("passes farthest first, levels, a spring pass") {
+        p.passes = 2;
+        p.passSpacing = 1.0;
+        p.stepDown = 2.0;
+        p.springPass = true;
+        const auto passes = openContour(line, 0.0, -4.0, p, h.context());
+        const auto upper = cutPassesAt(passes, -2.0);
+        REQUIRE(upper.size() == 2);
+        CHECK_THAT(upper[0].front().y(), WithinAbs(r + 1.0, 1e-3));
+        CHECK_THAT(upper[1].front().y(), WithinAbs(r, 1e-3));
+        CHECK(cutPassesAt(passes, -4.0).size() == 3); // the final pass twice
+    }
+    SECTION("compensation in control: on the line, G41 for climb on its left") {
+        p.compensation = CompensationMode::Control;
+        const auto ctrl = openContour(line, 0.0, -4.0, p, h.context());
+        CHECK(ctrl.compensation == toolpath::Compensation::Left);
+        const auto ctrlCuts = cutPassesAt(ctrl, -4.0);
+        REQUIRE_FALSE(ctrlCuts.empty());
+        for (const Vec2& q : ctrlCuts.front()) {
+            CHECK_THAT(q.y(), WithinAbs(0.0, 1e-3));
+        }
+    }
+    SECTION("tabs hold closed outlines only") {
+        p.tabs.enabled = true;
+        p.tabs.count = 2;
+        p.tabs.width = 4.0;
+        p.tabs.height = 1.0;
+        const auto tabs = openContour(line, 0.0, -4.0, p, h.context());
+        REQUIRE(tabs.warnings.size() == 1);
+        CHECK(tabs.warnings.front().find("open contour") != std::string::npos);
+    }
+    SECTION("a closed path is refused") {
+        const OpenContour closed{geom2d::Polyline::rectangle({0, 0}, {10, 10}), true, false};
+        CHECK_THROWS(openContour(closed, 0.0, -4.0, p, h.context()));
+    }
+}
+
+TEST_CASE("open contour: a run of edges, round its outside corner", "[strategies][contour][open]") {
+    Harness h(tooling::makeFlatEndMill(1, 6, 20, 60));
+    const double r = 3.0;
+    // Along the bottom and up the right side of a block whose corner is at (30, 0), the tool
+    // on the outside (the right of the run, looking along it).
+    const OpenContour run{geom2d::Polyline::fromPoints({{0, 0}, {30, 0}, {30, 20}}, false), false,
+                          false};
+    ContourParams p;
+    const auto tp = openContour(run, 0.0, -2.0, p, h.context());
+    CHECK(tp.warnings.empty());
+    for (const Vec3& q : feedPoints(tp)) {
+        CHECK(geom2d::closestPoint(run.path, q.head<2>()).distance >= r - 2e-3);
+    }
+    // From one end to the other: from beside (30, 20) to beside (0, 0), climb on the right.
+    const auto cuts = cutPassesAt(tp, -2.0);
+    REQUIRE(cuts.size() == 1);
+    CHECK((cuts.front().front() - Vec2(30.0 + r, 20.0)).norm() < 1e-3);
+    CHECK((cuts.front().back() - Vec2(0.0, -r)).norm() < 1e-3);
+    bool rounded = false; // past the corner, at the tool's radius from it
+    for (const Vec2& q : cuts.front()) {
+        rounded |= q.x() > 30.0 + 1e-3 && q.y() < -1e-3 &&
+                   std::abs((q - Vec2(30.0, 0.0)).norm() - r) < 1e-3;
+    }
+    CHECK(rounded);
+}
+
+TEST_CASE("open contour: runs past its ends by its extensions (#117)",
+          "[strategies][contour][open]") {
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const double r = 5.0;
+    OpenContour line{geom2d::Polyline::fromPoints({{0, 0}, {40, 0}}, false), true, false};
+    line.extendStart = 3.0;
+    line.extendEnd = 7.0;
+    ContourParams p;
+    p.verticalLeadIn = 0.0;
+    p.verticalLeadOut = 0.0;
+    p.leadRadius = 0.0;
+    const auto cutX = [&](const toolpath::Toolpath& tp) {
+        const auto cuts = cutPassesAt(tp, -4.0);
+        REQUIRE(cuts.size() == 1);
+        return std::pair{cuts.front().front().x(), cuts.front().back().x()};
+    };
+    // Climb on its left: along +X, so it starts 3 mm before x = 0 and stops 7 mm past x = 40.
+    const auto [from, to] = cutX(openContour(line, 0.0, -4.0, p, h.context()));
+    CHECK_THAT(from, WithinAbs(-3.0, 1e-3));
+    CHECK_THAT(to, WithinAbs(47.0, 1e-3));
+    const auto linePasses = cutPassesAt(openContour(line, 0.0, -4.0, p, h.context()), -4.0);
+    for (const Vec2& q : linePasses.front()) {
+        CHECK_THAT(q.y(), WithinAbs(r, 1e-3)); // along the tangent: on the same line
+    }
+    SECTION("the start is where the tool starts, whichever end that is") {
+        p.direction = CutDirection::Conventional; // from x = 40 back to x = 0
+        const auto [back, off] = cutX(openContour(line, 0.0, -4.0, p, h.context()));
+        CHECK_THAT(back, WithinAbs(43.0, 1e-3));
+        CHECK_THAT(off, WithinAbs(-7.0, 1e-3));
+    }
+    SECTION("the preview runs the same way, as far") {
+        const auto preview = openContourPreview(line, p, r, 1e-3);
+        REQUIRE(preview.size() == 1);
+        CHECK((preview.front().vertices().front().p - Vec2(-3.0, r)).norm() < 1e-3);
+        CHECK((preview.front().vertices().back().p - Vec2(47.0, r)).norm() < 1e-3);
+        line.left = false; // the other side: from the other end, on the right
+        const auto right = openContourPreview(line, p, r, 1e-3);
+        REQUIRE(right.size() == 1);
+        CHECK((right.front().vertices().front().p - Vec2(43.0, -r)).norm() < 1e-3);
+    }
+    SECTION("an arc's end runs on along its tangent") {
+        // A quarter circle from (10, 0) round to (0, 10) about the origin, counter-clockwise.
+        OpenContour arc{
+            geom2d::Polyline({{{10, 0}, geom2d::bulgeFromSweep(kPi / 2)}, {{0, 10}, 0}}, false),
+            true, false};
+        arc.extendEnd = 5.0;
+        const geom2d::Polyline path = extendedPath(arc, CutDirection::Climb);
+        CHECK((path.vertices().back().p - Vec2(-5.0, 10.0)).norm() < 1e-9);
+        CHECK((path.vertices().front().p - Vec2(10.0, 0.0)).norm() < 1e-9);
+    }
+}
+
+TEST_CASE("open contour: in line and reaching across the gap, cut as one (#151)",
+          "[strategies][contour][open]") {
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const double r = 5.0;
+    // Two edges on y = 0 either side of a 10 mm slot, the tool on their left (+Y): climb runs
+    // them along +X.
+    OpenContour a{geom2d::Polyline::fromPoints({{0, 0}, {20, 0}}, false), true, false};
+    OpenContour b{geom2d::Polyline::fromPoints({{30, 0}, {50, 0}}, false), true, false};
+    a.extendStart = 2.0;
+    b.extendEnd = 4.0;
+    ContourParams p;
+    p.stepDown = 10.0;
+    p.verticalLeadIn = 0.0;
+    p.verticalLeadOut = 0.0;
+    const auto leadIns = [](const toolpath::Toolpath& tp) {
+        int n = 0;
+        for (std::size_t i = 0; i + 1 < tp.moves.size(); ++i) {
+            n += tp.moves[i].feedClass == FeedClass::LeadIn &&
+                 tp.moves[i + 1].feedClass == FeedClass::Cut;
+        }
+        return n;
+    };
+    const auto cutsOf = [&](const std::vector<OpenContour>& open) {
+        std::vector<toolpath::Toolpath> out;
+        for (const auto& joined :
+             joinInLine(open, std::vector<double>(open.size(), 0.0), p.direction, 1e-3)) {
+            out.push_back(openContour(joined.contour, 0.0, -4.0, p, h.context()));
+        }
+        return out;
+    };
+    SECTION("bridged: one lead-in, one cut across the gap, one lead-out") {
+        a.extendEnd = 10.0;
+        const auto joined = joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3);
+        REQUIRE(joined.size() == 1);
+        CHECK(joined.front().members == std::vector<std::size_t>{0, 1});
+        const auto tp = openContour(joined.front().contour, 0.0, -4.0, p, h.context());
+        CHECK(tp.warnings.empty());
+        CHECK(leadIns(tp) == 1);
+        const auto cuts = cutPassesAt(tp, -4.0);
+        REQUIRE(cuts.size() == 1);
+        // From before the first's start by its extension to past the second's end by its own.
+        CHECK((cuts.front().front() - Vec2(-2.0, r)).norm() < 1e-3);
+        CHECK((cuts.front().back() - Vec2(54.0, r)).norm() < 1e-3);
+        for (const Vec2& q : cuts.front()) {
+            CHECK_THAT(q.y(), WithinAbs(r, 1e-3));
+        }
+        SECTION("the extension may come from the second, or overlap it") {
+            a.extendEnd = 0.0;
+            b.extendStart = 12.0;
+            CHECK(joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3).size() == 1);
+        }
+        SECTION("given the other way round, or the second drawn backwards: the same") {
+            OpenContour back{geom2d::Polyline::fromPoints({{50, 0}, {30, 0}}, false), false, false};
+            back.extendStart = 4.0; // where the tool starts along it: x = 30 here, unused
+            const auto two = joinInLine({back, a}, {0.0, 0.0}, p.direction, 1e-3);
+            REQUIRE(two.size() == 1);
+            CHECK(two.front().members == std::vector<std::size_t>{1, 0});
+            const auto cut =
+                cutPassesAt(openContour(two.front().contour, 0.0, -4.0, p, h.context()), -4.0);
+            REQUIRE(cut.size() == 1);
+            CHECK((cut.front().front() - Vec2(-2.0, r)).norm() < 1e-3);
+            CHECK((cut.front().back() - Vec2(50.0, r)).norm() < 1e-3);
+        }
+        SECTION("conventional: the other way along, from the second") {
+            p.direction = CutDirection::Conventional;
+            // Each runs along -X: b stops at x = 30 and reaches across, a stops at x = 0.
+            b.extendStart = 0.0;
+            b.extendEnd = 10.0;
+            a.extendStart = 0.0;
+            a.extendEnd = 3.0;
+            const auto con = joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3);
+            REQUIRE(con.size() == 1);
+            CHECK(con.front().members == std::vector<std::size_t>{1, 0});
+            const auto cut =
+                cutPassesAt(openContour(con.front().contour, 0.0, -4.0, p, h.context()), -4.0);
+            REQUIRE(cut.size() == 1);
+            CHECK((cut.front().front() - Vec2(50.0, r)).norm() < 1e-3);
+            CHECK((cut.front().back() - Vec2(-3.0, r)).norm() < 1e-3);
+        }
+        SECTION("the preview shows the joined run") {
+            const auto preview = openContourPreview(joined.front().contour, p, r, 1e-3);
+            REQUIRE(preview.size() == 1);
+            CHECK((preview.front().vertices().front().p - Vec2(-2.0, r)).norm() < 1e-3);
+            CHECK((preview.front().vertices().back().p - Vec2(54.0, r)).norm() < 1e-3);
+        }
+        SECTION("joins chain: A reaches B, B reaches C") {
+            OpenContour c{geom2d::Polyline::fromPoints({{60, 0}, {70, 0}}, false), true, false};
+            b.extendEnd = 10.0;
+            const auto three = joinInLine({c, a, b}, {0.0, 0.0, 0.0}, p.direction, 1e-3);
+            REQUIRE(three.size() == 1);
+            CHECK(three.front().members == std::vector<std::size_t>{1, 2, 0});
+            const auto tp3 = openContour(three.front().contour, 0.0, -4.0, p, h.context());
+            CHECK(leadIns(tp3) == 1);
+            REQUIRE(cutPassesAt(tp3, -4.0).size() == 1);
+        }
+    }
+    SECTION("an extension shorter than the gap: two cuts, as before") {
+        a.extendEnd = 6.0;
+        const auto cuts = cutsOf({a, b});
+        REQUIRE(cuts.size() == 2);
+        for (const auto& tp : cuts) {
+            CHECK(leadIns(tp) == 1);
+        }
+    }
+    SECTION("parallel but off the line: not joined") {
+        a.extendEnd = 10.0;
+        b.path = geom2d::Polyline::fromPoints({{30, 3}, {50, 3}}, false);
+        CHECK(joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3).size() == 2);
+        b.path = geom2d::Polyline::fromPoints({{30, 0}, {50, 0.5}}, false); // at an angle
+        CHECK(joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3).size() == 2);
+    }
+    SECTION("on opposite sides: not joined") {
+        a.extendEnd = 10.0;
+        b.left = false;
+        CHECK(joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3).size() == 2);
+        b.left = true;
+        b.path = geom2d::Polyline::fromPoints({{50, 0}, {30, 0}}, false); // running towards a
+        CHECK(joinInLine({a, b}, {0.0, 0.0}, p.direction, 1e-3).size() == 2);
+    }
+    SECTION("at another height: not joined") {
+        a.extendEnd = 10.0;
+        CHECK(joinInLine({a, b}, {0.0, -1.0}, p.direction, 1e-3).size() == 2);
+    }
+}
+
+TEST_CASE("contour: a top at or below the floor cuts one level at the floor (#117)",
+          "[strategies][contour]") {
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const geom2d::Regions square{{geom2d::Polyline::rectangle({0, 0}, {40, 30}), {}}};
+    ContourParams p;
+    p.stepDown = 1.0;
+    for (const double top : {-4.0, -6.0}) {
+        CAPTURE(top);
+        const auto closed = contour(square, top, -4.0, p, h.context());
+        CHECK(closed.warnings.empty());
+        CHECK(cutPassesAt(closed, -4.0).size() == 1);
+        for (const Vec3& q : feedPoints(closed)) {
+            CHECK(q.z() >= -4.0 - 1e-9); // never below the floor
+        }
+        const OpenContour line{geom2d::Polyline::fromPoints({{0, 0}, {40, 0}}, false), true, false};
+        const auto open = openContour(line, top, -4.0, p, h.context());
+        CHECK(open.warnings.empty());
+        CHECK(cutPassesAt(open, -4.0).size() == 1);
+    }
+    SECTION("stock to leave and the bottom offset move that level") {
+        p.stockToLeaveZ = 0.5;
+        p.bottomOffset = 0.2;
+        CHECK(cutPassesAt(contour(square, -4.0, -4.0, p, h.context()), -3.7).size() == 1);
+    }
+}
+
+TEST_CASE("contour: the preview runs as the cut does", "[strategies][contour]") {
+    const geom2d::Regions square{{geom2d::Polyline::rectangle({0, 0}, {40, 30}), {}}};
+    ContourParams p;
+    p.side = ContourSide::Outside;
+    const auto outside = contourPreview(square, p, 5.0, 1e-3);
+    REQUIRE(outside.size() == 1);
+    // Climb outside: clockwise (the material on the right), 5 mm out.
+    CHECK(outside.front().signedArea() < 0.0);
+    CHECK(outside.front().bounds().max.x() > 44.99);
+    p.side = ContourSide::Inside;
+    const auto inside = contourPreview(square, p, 5.0, 1e-3);
+    REQUIRE(inside.size() == 1);
+    CHECK(inside.front().signedArea() > 0.0);
+    CHECK(inside.front().bounds().max.x() < 35.01);
+    p.direction = CutDirection::Conventional;
+    CHECK(contourPreview(square, p, 5.0, 1e-3).front().signedArea() < 0.0);
 }
 
 TEST_CASE("contour tabs: evenly spaced, off corners and the start", "[strategies][contour][tabs]") {
@@ -691,6 +1177,123 @@ TEST_CASE("drilling: ordering, cycles and depths", "[strategies][drill]") {
     CHECK(drill({}, DrillParams{}, h.context()).warnings.size() == 1);
 }
 
+TEST_CASE("drilling: each cycle's options, read only where they apply", "[strategies][drill]") {
+    const StrategyInfo& info = *findStrategy("drill");
+    const auto applies = [&](const char* key, const Json& values) {
+        const ParamDef* def = info.find(key);
+        REQUIRE(def != nullptr);
+        return info.applies(*def, values);
+    };
+    CHECK(applies("peck_reduction", Json{{"cycle", "peck"}}));
+    CHECK_FALSE(applies("peck_reduction", Json{{"cycle", "drill"}}));
+    CHECK_FALSE(applies("min_peck", Json{{"cycle", "peck"}}));
+    CHECK(applies("min_peck", Json{{"cycle", "peck"}, {"peck_reduction", 1.0}}));
+    CHECK_FALSE(applies("min_peck", Json{{"cycle", "drill"}, {"peck_reduction", 1.0}}));
+    CHECK(applies("cumulative_depth", Json{{"cycle", "chip_break"}}));
+    CHECK_FALSE(applies("cumulative_depth", Json{{"cycle", "peck"}}));
+    CHECK(applies("chip_break_retract", Json{{"cycle", "chip_break"}}));
+    CHECK_FALSE(applies("chip_break_retract", Json{{"cycle", "peck"}}));
+    for (const char* cycle : {"auto", "dwell", "peck", "chip_break"}) {
+        CHECK(applies("dwell", Json{{"cycle", cycle}}));
+    }
+    for (const char* cycle : {"drill", "tap", "bore"}) {
+        CHECK_FALSE(applies("dwell", Json{{"cycle", cycle}}));
+    }
+
+    // The defaults keep the cycles as they were.
+    const DrillParams plain = drillParams(Json{{"cycle", "chip_break"}});
+    CHECK(plain.peckReduction == 0.0);
+    CHECK(plain.cumulativeDepth == 0.0);
+    CHECK(plain.chipBreakRetract == 0.5);
+    // Hidden values do not change the path.
+    const DrillParams hidden = drillParams(Json{
+        {"cycle", "drill"}, {"dwell", 2.0}, {"peck_reduction", 1.0}, {"cumulative_depth", 4.0}});
+    CHECK(hidden.dwell == 0.0);
+    CHECK(hidden.peckReduction == 0.0);
+    CHECK(hidden.cumulativeDepth == 0.0);
+
+    Harness h(tooling::makeDrill(1, 8.0, degToRad(118.0), 60.0, 100.0));
+    const std::vector<HoleTarget> hole{{{0, 0}, 0.0, 30.0, false}};
+    const auto cycleOf = [&](const Json& values) {
+        return drill(hole, drillParams(values), h.context()).cycles.at(0);
+    };
+    const toolpath::DrillCycle chip = cycleOf(Json{{"cycle", "chip_break"},
+                                                   {"peck_depth", 5.0},
+                                                   {"peck_reduction", 1.0},
+                                                   {"cumulative_depth", 12.0},
+                                                   {"chip_break_retract", 0.8},
+                                                   {"dwell", 0.5}});
+    CHECK(chip.type == toolpath::CycleType::ChipBreak);
+    CHECK(chip.peck == 5.0);
+    CHECK(chip.peckReduction == 1.0);
+    CHECK(chip.minPeck == 2.0); // a quarter of the diameter while not set
+    CHECK(chip.cumulativeDepth == 12.0);
+    CHECK(chip.chipBreakRetract == 0.8);
+    CHECK(chip.dwell == 0.5);
+    // The minimum never above the first peck.
+    CHECK(cycleOf(Json{{"cycle", "peck"},
+                       {"peck_depth", 3.0},
+                       {"peck_reduction", 1.0},
+                       {"min_peck", 4.0}})
+              .minPeck == 3.0);
+    // A peck cycle has no chip break settings.
+    const toolpath::DrillCycle peck = cycleOf(Json{{"cycle", "peck"}, {"chip_break_retract", 2.0}});
+    CHECK(peck.cumulativeDepth == 0.0);
+    CHECK(peck.chipBreakRetract == toolpath::kControlChipBreakRetract);
+}
+
+TEST_CASE("drilling: peck tap and the boring cycles", "[strategies][drill]") {
+    const StrategyInfo& info = *findStrategy("drill");
+    const auto applies = [&](const char* key, const Json& values) {
+        return info.applies(*info.find(key), values);
+    };
+    CHECK(applies("peck_depth", Json{{"cycle", "tap_peck"}}));
+    CHECK_FALSE(applies("peck_reduction", Json{{"cycle", "tap_peck"}}));
+    CHECK(applies("dwell", Json{{"cycle", "bore_dwell"}}));
+    CHECK(applies("dwell", Json{{"cycle", "fine_bore"}}));
+    CHECK_FALSE(applies("dwell", Json{{"cycle", "bore_stop"}}));
+    for (const char* key : {"shift", "shift_direction", "orient_angle"}) {
+        CHECK(applies(key, Json{{"cycle", "fine_bore"}}));
+        CHECK_FALSE(applies(key, Json{{"cycle", "bore"}}));
+    }
+
+    const std::vector<HoleTarget> hole{{{0, 0}, 0.0, 10.0, true}};
+    Harness bar(tooling::makeDefaultTool(tooling::ToolType::BoringBar, 1, 12.0));
+    const toolpath::DrillCycle fine = drill(hole,
+                                            drillParams(Json{{"cycle", "fine_bore"},
+                                                             {"shift", 0.15},
+                                                             {"shift_direction", "y+"},
+                                                             {"orient_angle", 90.0},
+                                                             {"dwell", 0.2}}),
+                                            bar.context())
+                                          .cycles.at(0);
+    CHECK(fine.type == toolpath::CycleType::FineBore);
+    CHECK_THAT(fine.shift.x(), WithinAbs(0.0, 1e-12));
+    CHECK_THAT(fine.shift.y(), WithinAbs(0.15, 1e-12));
+    CHECK_THAT(fine.orient, WithinAbs(kPi / 2.0, 1e-12));
+    CHECK(fine.dwell == 0.2);
+    // A shift set on another cycle does nothing.
+    const toolpath::DrillCycle plain =
+        drill(hole, drillParams(Json{{"cycle", "bore_dwell"}, {"shift", 0.15}}), bar.context())
+            .cycles.at(0);
+    CHECK(plain.type == toolpath::CycleType::BoreDwell);
+    CHECK(plain.shift == Vec2::Zero());
+
+    // Peck tapping: a peck depth, left-hand for a left-hand tap.
+    tooling::Tool tap = tooling::makeDefaultTool(tooling::ToolType::Tap, 2, 10.0);
+    Harness right(tap);
+    const toolpath::DrillCycle peck =
+        drill(hole, drillParams(Json{{"cycle", "tap_peck"}, {"peck_depth", 3.0}}), right.context())
+            .cycles.at(0);
+    CHECK(peck.type == toolpath::CycleType::TapPeck);
+    CHECK(peck.peck == 3.0);
+    CHECK(peck.pitch > 0.0);
+    tap.mill.leftHand = true;
+    Harness left(tap);
+    CHECK(drill(hole, drillParams(Json{{"cycle", "tap_peck"}}), left.context()).cycles.at(0).type ==
+          toolpath::CycleType::TapLeftPeck);
+}
+
 TEST_CASE("parameters show only where they do something", "[strategies][params]") {
     const StrategyInfo* rough = findStrategy("zlevel_rough");
     REQUIRE(rough != nullptr);
@@ -725,9 +1328,15 @@ TEST_CASE("parameters show only where they do something", "[strategies][params]"
     CHECK(findStrategy("facing")->geometry == GeometryUse::None);
     CHECK(findStrategy("zlevel_rough")->geometry == GeometryUse::Containment);
     CHECK(findStrategy("zlevel_rough")->find("boundary")->defaultChoice == "none");
-    CHECK(findStrategy("parallel3d")->find("boundary")->defaultChoice == "faces");
+    // 3D finishing starts with no boundary, as roughing does (#141).
+    for (const char* id :
+         {"parallel3d", "waterline3d", "contour3d", "flat3d", "pencil3d", "steep_shallow3d"}) {
+        INFO(id);
+        CHECK(findStrategy(id)->find("boundary")->defaultChoice == "none");
+        CHECK_FALSE(selectsGeometry(*findStrategy(id), Json::object()));
+        CHECK(selectsGeometry(*findStrategy(id), Json{{"boundary", "faces"}}));
+    }
     CHECK(findStrategy("parallel3d")->find("boundary")->place == ParamPlace::Geometry);
-    CHECK(selectsGeometry(*findStrategy("parallel3d"), Json::object()));
     CHECK_FALSE(selectsGeometry(*findStrategy("zlevel_rough"), Json::object()));
     CHECK_FALSE(selectsGeometry(*findStrategy("parallel3d"), Json{{"boundary", "silhouette"}}));
     CHECK(selectsGeometry(*findStrategy("zlevel_rough"), Json{{"boundary", "contours"}}));
@@ -1013,4 +1622,26 @@ TEST_CASE("lead parameters: lengths from the tool, 0 turns a lead off",
     CHECK(leads.verticalOut == 3.0);
     CHECK_FALSE(
         finishLeads(ParamReader(*findStrategy("parallel3d"), Json::object()), false).verticalIn);
+}
+
+TEST_CASE("pocket: a high-feed mill steps down by its flute length, its corner radius larger",
+          "[strategies][pocket][high_feed]") {
+    // DL-0112: a 20 mm high-feed mill, corner radius 3 and flutes 1.5 long.
+    const tooling::Tool tool = tooling::makeBullNoseEndMill(1, 20.0, 3.0, 1.5, 80.0);
+    REQUIRE(tool.validate().empty());
+    Harness h(tool);
+    const geom2d::Regions area{{geom2d::Polyline::rectangle({0, 0}, {80, 60}), {}}};
+    PocketParams p;
+    p.stepDown = tool.mill.fluteLength;
+    const auto tp = pocket(area, 0.0, -3.0, p, h.context());
+    CHECK(tp.warnings.empty());
+    for (const double z : {-1.5, -3.0}) {
+        INFO("z = " << z);
+        CHECK_FALSE(cutPathsAt(tp, z).empty());
+    }
+    double lowest = 0.0;
+    for (const Vec3& q : feedPoints(tp)) {
+        lowest = std::min(lowest, q.z());
+    }
+    CHECK_THAT(lowest, WithinAbs(-3.0, 1e-9));
 }

@@ -85,15 +85,16 @@ ProjectScene projectScene(const document::Document& doc, const ProjectSceneOptio
             // the simulation and the toolpaths say why
         }
         scene.stock = doc.stockShape(setup->id);
-        // The triad shows the tool axis: the selected operation's own orientation, else the WCS.
+        // The triad is the setup's WCS. An orientation turns the work, not the WCS (#118): the
+        // selected operation's own one shows as its tool axis.
         scene.wcs = setup->wcs;
         const document::Operation* op =
             options.operation ? project.findOperation(*options.operation) : nullptr;
         if (op && op->orientation) {
             try {
-                scene.wcs = document::operationSetup(*setup, *op).wcs;
+                scene.toolAxis = document::operationSetup(*setup, *op).wcs;
             } catch (const Error&) {
-                // an invalid orientation shows the setup's WCS
+                // an invalid orientation shows no tool axis
             }
         }
         // Standard views follow the setup's WCS, and how its machine stands (DL-0077): a lathe's

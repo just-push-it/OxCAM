@@ -68,7 +68,7 @@ public:
 
 private:
     enum class Ask { Type, Parts, Face, Edge, Finish };
-    enum class Slot { None, Moving, Opposite, Axis, FaceA, FaceB, Top, XEdge, Mount };
+    enum class Slot { None, Moving, Opposite, Axis, FaceA, FaceB, Top, Pins, XEdge, Mount };
     struct Step {
         Ask ask = Ask::Type;
         Slot slot = Slot::None;
@@ -84,6 +84,8 @@ private:
     void answerPart(const document::WorkholdingPart& part);
     void answerShape(const document::WorkholdingPart& part, cad::SubShapeType type, int index);
     QString answerText(const Step& step) const;
+    /// Takes back the current question's answer (the Clear button): it is asked again.
+    void clearAnswer();
     void refreshSteps();
     /// The template from the answers so far (Finish page), or nullopt with the problem shown.
     void rebuild();
@@ -113,6 +115,8 @@ private:
     /// built_), made again when an answer changes.
     std::optional<document::WorkholdingTemplate> base_;
     std::optional<document::WorkholdingTemplate> built_;
+    /// A dovetail's locating pins as read from the picks, with base_.
+    std::optional<document::DovetailPins> pins_;
     std::map<std::string, cad::DatumGeometry> pickGeometry_; ///< By part, type and index.
     std::map<std::string, double> travel_;                   ///< Members' travel shown in the view.
     document::WorkholdingPackage result_;
@@ -137,6 +141,10 @@ private:
     QDoubleSpinBox* maxOpening_ = nullptr;
     QDoubleSpinBox* gripDepth_ = nullptr;
     QDoubleSpinBox* tenonDepth_ = nullptr;
+    QDoubleSpinBox* floorClearance_ = nullptr;
+    QDoubleSpinBox* slotWidth_ = nullptr;
+    QLabel* asRead_ = nullptr; ///< A dovetail's tenon and slots as they come out.
+    QPushButton* clear_ = nullptr;
     QComboBox* anchor_ = nullptr;
     QSlider* opening_ = nullptr;
     QLabel* openingValue_ = nullptr;

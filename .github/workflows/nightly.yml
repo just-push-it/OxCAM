@@ -17,11 +17,14 @@ permissions:
 jobs:
   fuzz:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # Restores vcpkg ports from the feed CI fills; only CI on main uploads.
+      packages: read
+      # Looks up the attestations of the restored vcpkg packages.
+      attestations: read
     env:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
-      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-cache
-      # Same files cache and key as the CI headless Linux jobs, so a CI run fills this.
-      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-cache,readwrite"
       FUZZ_SECONDS: 600
     steps:
       - uses: actions/checkout@v7
@@ -36,22 +39,35 @@ jobs:
       - name: Bootstrap vcpkg
         run: |
           git clone --depth 1 https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
-          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
           "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
 
-      - name: Restore vcpkg binary cache
-        uses: actions/cache@v6
+      # vcpkg binaries come from the NuGet feed on GitHub Packages that CI on main fills:
+      # see .github/actions/vcpkg-nuget-cache.
+      - name: Set up the vcpkg binary cache
+        uses: ./.github/actions/vcpkg-nuget-cache
         with:
-          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-Linux-x64-linux-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-headless
-          restore-keys: |
-            vcpkg-Linux-x64-linux-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-
-            vcpkg-Linux-x64-linux-
+          token: ${{ github.token }}
+          mode: read
 
-      - name: Configure and build
+      - name: Configure
+        run: cmake --preset linux-clang-fuzz
+
+      # As in CI: a restored package without main's attestation is not used, but built from
+      # source; one whose attestation does not verify fails the job.
+      - name: Verify vcpkg binaries
+        id: vcpkg-binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cmake --preset linux-clang-fuzz
-          cmake --build --preset linux-clang-fuzz
+          python3 .github/scripts/vcpkg_binaries.py --build-dir build/linux-clang-fuzz \
+            --title linux-clang-fuzz --out "$RUNNER_TEMP/vcpkg-binaries" --verify
+
+      - name: Build unattested vcpkg ports from source
+        if: steps.vcpkg-binaries.outputs.rebuild == 'true'
+        run: VCPKG_BINARY_SOURCES=clear cmake --preset linux-clang-fuzz
+
+      - name: Build
+        run: cmake --build --preset linux-clang-fuzz
 
       - name: Prepare seed corpora
         run: |

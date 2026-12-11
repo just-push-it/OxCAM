@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <sstream>
 
 using namespace ocam;
@@ -557,6 +558,154 @@ TEST_CASE("peck tapping is G84 or G74 with the peck depth, where the post takes 
                       ContainsSubstring("takes no peck tapping cycle"));
     CHECK_THROWS_WITH(lower({peckTap(true)}, "peck", 1000, lowerOptionsFor(lathe.manifest())),
                       ContainsSubstring("takes no left-hand peck tapping cycle"));
+}
+
+namespace {
+
+/// A peck or chip break cycle at (10, 10), from R5 down to Z-10 in 4 mm pecks.
+PostJob peckHole(toolpath::CycleType type, const std::function<void(toolpath::DrillCycle&)>& set) {
+    PostJob job = leftHandTap();
+    job.name = "Peck";
+    job.path.spindleReverse = false;
+    toolpath::DrillCycle& c = job.path.cycles[0];
+    c.type = type;
+    c.pitch = 0.0;
+    c.feedRate = 2.0;
+    c.peck = 4.0;
+    set(c);
+    return job;
+}
+
+} // namespace
+
+TEST_CASE("peck options: written where the post declares them, else expanded into moves",
+          "[post][cycles]") {
+    using toolpath::CycleType;
+    const auto reduce = [](toolpath::DrillCycle& c) {
+        c.peckReduction = 1.0;
+        c.minPeck = 1.5;
+    };
+    const auto cumulative = [](toolpath::DrillCycle& c) {
+        c.cumulativeDepth = 8.0;
+    };
+    const auto dwell = [](toolpath::DrillCycle& c) {
+        c.dwell = 0.5;
+    };
+    const auto retract = [](toolpath::DrillCycle& c) {
+        c.chipBreakRetract = 1.0;
+    };
+    const auto both = [&](toolpath::DrillCycle& c) {
+        reduce(c);
+        cumulative(c);
+    };
+    struct Case {
+        const char* name;
+        CycleType type;
+        std::function<void(toolpath::DrillCycle&)> set;
+        const char* haas; ///< What the Haas-style post writes, or nullptr: moves.
+    };
+    const std::vector<Case> cases{
+        {"peck reduction", CycleType::Peck, reduce, "G99 G83 X10. Y10. Z-10. R5. I4. J1. K1.5 P0."},
+        {"chip break reduction", CycleType::ChipBreak, reduce,
+         "G99 G73 X10. Y10. Z-10. R5. I4. J1. K1.5 P0."},
+        {"cumulative depth", CycleType::ChipBreak, cumulative,
+         "G99 G73 X10. Y10. Z-10. R5. Q4. K8. P0."},
+        {"peck dwell", CycleType::Peck, dwell, "G99 G83 X10. Y10. Z-10. R5. Q4. P0.5"},
+        {"reduction with a cumulative depth", CycleType::ChipBreak, both, nullptr},
+        {"chip break retract", CycleType::ChipBreak, retract, nullptr},
+    };
+    for (const Case& k : cases) {
+        CAPTURE(k.name);
+        const PostJob job = peckHole(k.type, k.set);
+        // The generic Fanuc post declares none: always moves, never the cycle.
+        const std::string fanuc = postJobs({job}, builtinPost("fanuc-generic-mill"), "p", 1000);
+        INFO(fanuc);
+        CHECK_THAT(fanuc, !ContainsSubstring("G83"));
+        CHECK_THAT(fanuc, !ContainsSubstring("G73"));
+        CHECK(
+            compareBackplot({job.path}, backplot(fanuc).path, 2e-3, nullptr, false).value_or("") ==
+            "");
+        const std::string haas = postJobs({job}, builtinPost("haas-classic-mill"), "p", 1000);
+        INFO(haas);
+        if (k.haas) {
+            CHECK_THAT(haas, ContainsSubstring(k.haas));
+        } else {
+            CHECK_THAT(haas, !ContainsSubstring("G73"));
+        }
+        // Read back, the program goes where the simulation goes.
+        CHECK(compareBackplot({job.path}, backplot(haas).path, 2e-3, nullptr, false).value_or("") ==
+              "");
+    }
+    // Without the options both write the plain cycle, as before.
+    const PostJob plain = peckHole(CycleType::ChipBreak, [](toolpath::DrillCycle&) {});
+    CHECK_THAT(postJobs({plain}, builtinPost("fanuc-generic-mill"), "p", 1000),
+               ContainsSubstring("G99 G73 X10. Y10. Z-10. R5. Q4. F"));
+    CHECK_THAT(postJobs({plain}, builtinPost("haas-classic-mill"), "p", 1000),
+               ContainsSubstring("G99 G73 X10. Y10. Z-10. R5. Q4. P0. F"));
+}
+
+TEST_CASE("boring cycles: G89 and G86 where the post takes them, else moves", "[post][cycles]") {
+    using toolpath::CycleType;
+    const auto boring = [](CycleType type) {
+        return peckHole(type, [](toolpath::DrillCycle& c) {
+            c.peck = 0.0;
+            c.dwell = 0.5;
+            c.shift = Vec2(-0.2, 0.0);
+            c.orient = degToRad(30.0);
+        });
+    };
+    const PostJob dwell = boring(CycleType::BoreDwell);
+    const PostJob stop = boring(CycleType::BoreStop);
+    const std::string fanuc = postJobs({dwell}, builtinPost("fanuc-generic-mill"), "b", 1000);
+    INFO(fanuc);
+    CHECK_THAT(fanuc, ContainsSubstring("G99 G89 X10. Y10. Z-10. R5. P500 F"));
+    const std::string haas = postJobs({dwell}, builtinPost("haas-classic-mill"), "b", 1000);
+    INFO(haas);
+    CHECK_THAT(haas, ContainsSubstring("G99 G89 X10. Y10. Z-10. R5. P0.5 F"));
+    for (const char* id : {"fanuc-generic-mill", "haas-classic-mill"}) {
+        CAPTURE(id);
+        const std::string text = postJobs({stop}, builtinPost(id), "b", 1000);
+        INFO(text);
+        CHECK_THAT(text, ContainsSubstring("G99 G86 X10. Y10. Z-10. R5. F"));
+        CHECK_THAT(text, !ContainsSubstring(" P"));
+        for (const PostJob& job : {dwell, stop}) {
+            const std::string g = postJobs({job}, builtinPost(id), "b", 1000);
+            CHECK(
+                compareBackplot({job.path}, backplot(g).path, 2e-3, nullptr, false).value_or("") ==
+                "");
+        }
+    }
+    SECTION("a post that does not take them gets moves: the spindle stops, then starts again") {
+        LowerOptions options;
+        options.cycleTypes = {CycleType::Drill};
+        const NcProgram program = lower({stop}, "b", 1000, options);
+        std::vector<double> spindle;
+        for (const NcInstr& i : program.instrs) {
+            if (i.op == NcOp::Spindle) {
+                spindle.push_back(i.spindle);
+            }
+            CHECK(i.op != NcOp::Cycle);
+        }
+        CHECK(spindle == std::vector<double>{10.0, 0.0, 10.0, 0.0}); // and off at the end
+    }
+    SECTION("fine boring is moves on the built-in posts: M19 at its angle, shifted, out") {
+        const PostJob fine = boring(CycleType::FineBore);
+        for (const char* id : {"fanuc-generic-mill", "haas-classic-mill"}) {
+            CAPTURE(id);
+            const std::string text = postJobs({fine}, builtinPost(id), "b", 1000);
+            INFO(text);
+            CHECK_THAT(text, !ContainsSubstring("G76"));
+            CHECK_THAT(text, ContainsSubstring("M19 R30."));
+            CHECK_THAT(text, ContainsSubstring("X9.8"));
+            CHECK(compareBackplot({fine.path}, backplot(text).path, 2e-3, nullptr, false)
+                      .value_or("") == "");
+        }
+        // A post that declares it writes G76 with Q, the shift.
+        const PostScript takes = millWith("", R"(cycles: ["fine_bore"],)");
+        const std::string text = postJobs({fine}, takes, "b", 1000);
+        INFO(text);
+        CHECK_THAT(text, ContainsSubstring("G99 G76 X10. Y10. Z-10. R5. Q0.2 P500 F"));
+    }
 }
 
 TEST_CASE("Haas peck tapping repeats G84 or G74 a peck deeper, with Setting 133 on",

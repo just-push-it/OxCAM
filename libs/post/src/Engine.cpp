@@ -398,7 +398,12 @@ public:
                 define(key, JS_NewBool(box_.ctx(), v));
             }
             void text(const char* key, std::string_view v) override {
-                define(key, JS_NewStringLen(box_.ctx(), v.data(), v.size()));
+                const JSValue value = JS_NewStringLen(box_.ctx(), v.data(), v.size());
+                if (key) {
+                    define(key, value);
+                } else {
+                    append(value); // the next element of an array
+                }
             }
             void null(const char* key) override { define(key, JS_NULL); }
             void beginObject(const char* key) override { open(key, JS_NewObject(box_.ctx())); }
@@ -724,6 +729,7 @@ PostManifest manifestFromJson(const Json& j, const std::string& name) {
     m.tolerance = j.value("tolerance", 0.002);
     m.cycles = j.value("cycles", std::vector<std::string>{"drill", "dwell", "peck", "chip_break",
                                                           "tap", "tap_left", "bore"});
+    m.cycleFeatures = j.value("cycleFeatures", std::vector<std::string>{});
     m.tcp = j.value("multiAxis", "tcp") == "tcp";
     if (const auto it = j.find("verify"); it != j.end() && it->is_string()) {
         m.verify = it->get<std::string>();
@@ -1073,6 +1079,12 @@ LowerOptions lowerOptionsFor(const PostManifest& manifest) {
     for (const std::string& type : manifest.cycles) {
         if (const auto t = toolpath::parseCycleType(type)) {
             options.cycleTypes.push_back(*t);
+        }
+    }
+    options.cycleFeatures.emplace();
+    for (const std::string& feature : manifest.cycleFeatures) {
+        if (const auto f = toolpath::parseCycleFeature(feature)) {
+            options.cycleFeatures->push_back(*f);
         }
     }
     options.tcp = manifest.tcp;

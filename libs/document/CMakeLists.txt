@@ -9,7 +9,10 @@ ocam_add_library(document
         src/Change.cpp
         src/Commands.cpp
         src/Document.cpp
+        src/DovetailBlank.cpp
         src/FixtureHits.cpp
+        src/Folders.cpp
+        src/Formulas.cpp
         src/Generate.cpp
         src/GeometryIds.cpp
         src/HoleSelection.cpp
@@ -26,6 +29,7 @@ ocam_add_library(document
         src/Queries.cpp
         src/Edits.cpp
         src/ItemEdits.cpp
+        src/ResizedModel.cpp
         src/Resolve.cpp
         src/Simulate.cpp
         src/Sketch.cpp
@@ -50,7 +54,7 @@ ocam_add_library(document
         ocam::strategies
         miniz::miniz)
 
-ocam_embed_text(ocam_document projectSchemaV2 ${PROJECT_SOURCE_DIR}/schemas/project.v2.schema.json)
+ocam_embed_text(ocam_document projectSchemaV3 ${PROJECT_SOURCE_DIR}/schemas/project.v3.schema.json)
 ocam_embed_text(ocam_document fittingSchemaV2 ${PROJECT_SOURCE_DIR}/schemas/fitting.v2.schema.json)
 ocam_embed_text(ocam_document fittingRadialBlock ${PROJECT_SOURCE_DIR}/data/fittings/radial-block.step)
 ocam_embed_text(ocam_document fittingAxialBlock ${PROJECT_SOURCE_DIR}/data/fittings/axial-block.step)

@@ -170,6 +170,15 @@ QWidget* PreferencesDialog::buildGeneral() {
                           "or always light or always dark. The 3D view keeps the colours set "
                           "on the View page."));
     form->addRow(tr("Theme"), theme_);
+    orientView_ = new QCheckBox(tr("Orient the view to the selected toolpath"));
+    orientView_->setObjectName(QStringLiteral("preferencesOrientView"));
+    orientView_->setChecked(orientViewToToolpath());
+    orientView_->setToolTip(
+        tr("Selecting an operation turns the 3D view to an isometric view with the operation's "
+           "tool axis up, so an operation turned over or on a side of the part is seen from the "
+           "tool's side. It turns when you select another operation or change the selected "
+           "one's orientation, not while you edit it. Off: selecting never moves the view."));
+    form->addRow(tr("3D view"), orientView_);
     hub_ = new QCheckBox(tr("Show the start hub when OxCAM starts"));
     hub_->setChecked(StartHub::showAtStartup());
     hub_->setToolTip(tr("The start hub offers new and recent projects, STEP import, tips and "
@@ -747,6 +756,14 @@ QWidget* PreferencesDialog::buildColors() {
     return page;
 }
 
+bool orientViewToToolpath() {
+    return QSettings().value(QStringLiteral("orientViewToToolpath"), true).toBool();
+}
+
+void setOrientViewToToolpath(bool on) {
+    QSettings().setValue(QStringLiteral("orientViewToToolpath"), on);
+}
+
 // -- Saving ----------------------------------------------------------------------------------
 
 void PreferencesDialog::accept() {
@@ -754,6 +771,7 @@ void PreferencesDialog::accept() {
     QSettings().setValue(QStringLiteral("showStartHub"), hub_->isChecked());
     UpdateCheck::setEnabledAtStartup(updates_->isChecked());
     AgentLink::setAllowedInSettings(agents_->isChecked());
+    setOrientViewToToolpath(orientView_->isChecked());
     setChosenLanguage(language_->currentData().toString());
     const auto theme = static_cast<ColorSchemeChoice>(theme_->currentData().toInt());
     if (theme != chosenColorScheme()) {

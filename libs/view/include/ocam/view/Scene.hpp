@@ -119,6 +119,14 @@ struct SimulationScene {
     /// Project frame -> view for the models, stock, toolpaths, tool and markers: identity keeps
     /// the part still (the machine moves around it); the table's motion keeps the machine still.
     Transform3 viewFromProject = Transform3::Identity();
+    /// The machine stands still in the view (Machine fixed): `viewFromProject` places the work on
+    /// it. When this changes, or the simulation closes, the view's frame changes and the camera
+    /// turns with it (#152); the table's motion within one frame does not move the camera.
+    bool machineFixed = false;
+    /// The machine's axes in the view as it stands at this position (rotary axes included): the
+    /// standard views and the view cube follow them while simulating (DL-0077), not the setup's
+    /// WCS turned with the work. None: no machine to follow.
+    std::optional<Mat3> machineAxes;
     /// Models that move on their own, in the view: a lathe's tailstock coming in.
     std::map<Uuid, Transform3> modelMoves;
 };
@@ -135,6 +143,37 @@ struct LimitRing {
     bool operator==(const LimitRing&) const = default;
 };
 
+/// An operation height while it is edited (#195): one plane outlined over the operation's area,
+/// or short marks at each hole, in its own colour, labelled. Never picked.
+struct HeightPlane {
+    /// Closed outlines, project frame: the plane's rectangle, or a ring at each hole.
+    std::vector<std::vector<Vec3>> outlines;
+    Vec3 labelAt = Vec3::Zero(); ///< Project frame.
+    std::string label;           ///< "Clearance 50.800"
+    std::uint32_t colour = 0xFFFFFF;
+    bool emphasized = false; ///< Its row is hovered or has the focus: drawn thicker.
+    bool operator==(const HeightPlane&) const = default;
+};
+
+/// A face or edge of a shown model drawn in the geometry colour: what an operation holds.
+struct MarkedShape {
+    Uuid model;
+    cad::SubShapeType type = cad::SubShapeType::Face;
+    int index = 0; ///< 1-based, in the order of cad::subShapeCount.
+    bool operator==(const MarkedShape&) const = default;
+};
+
+/// How a contour of the operation shown is cut (#117): the tool centre's path beside it on its
+/// side, as it runs, drawn in the geometry colour with the cutter at its start and an arrow the
+/// way it goes.
+struct ContourRunMark {
+    std::vector<Vec3> path; ///< Project frame; it starts at the first point.
+    bool closed = false;
+    double toolRadius = 0.0;   ///< 0: no cutter drawn.
+    Vec3 axis = Vec3::UnitZ(); ///< The tool axis, project frame.
+    bool operator==(const ContourRunMark&) const = default;
+};
+
 /// A viewer with the scene's lights: an ambient light plus a key light from the viewer's upper
 /// left.
 occ::handle<V3d_Viewer> makeViewer(const occ::handle<Graphic3d_GraphicDriver>& driver);
@@ -142,7 +181,13 @@ occ::handle<V3d_Viewer> makeViewer(const occ::handle<Graphic3d_GraphicDriver>& d
 /// A view's own settings: multisampling and the background gradient in `colors`.
 void styleView(const occ::handle<V3d_View>& view, const Colors& colors);
 
+namespace test {
+class SceneProbe;
+}
+
 class Scene {
+    friend class test::SceneProbe;
+
 public:
     /// The scene's presentations go into a context of `viewer` made here, with the selection and
     /// hover highlight styles.
@@ -157,10 +202,21 @@ public:
     bool setModels(const std::vector<SceneModel>& models);
     /// Translucent stock overlay, or none.
     void setStock(const std::optional<document::StockShape>& stock);
+    /// Whether the stock shows (View > Show Stock): off, the stock overlay and the stock models
+    /// are not drawn, so they take no picks. The simulated stock is not affected.
+    void setStockShown(bool on);
+    /// Whether the stock overlay (a box, cylinder or hex stock) is drawn now.
+    bool stockOverlayShown() const;
     /// Work coordinate system triad, or none.
     void setWcs(const std::optional<document::Frame>& wcs);
+    /// An operation's own tool axis (#118): an arrow from `frame`'s origin along its Z, with
+    /// `label` at its tip, beside the WCS triad, or none. Its X and Y are no axes of the work.
+    void setToolAxis(const std::optional<document::Frame>& frame,
+                     const std::string& label = "Tool axis");
     /// The limits along the rotary axis being edited, or none.
     void setLimitRings(const std::vector<LimitRing>& rings);
+    /// The heights being edited (#195), or none.
+    void setHeightPlanes(const std::vector<HeightPlane>& planes);
     /// Shows exactly these toolpaths (unchanged ones are not re-displayed).
     void setToolpaths(const std::vector<ToolpathView>& paths);
     /// Shows a machine, or none. The machine library's preview uses it alone; the simulation sets
@@ -180,6 +236,21 @@ public:
     /// A note in the top-left corner of the view (e.g. stock still being computed); empty removes
     /// it.
     void setBusyText(const std::string& text);
+    /// Draws these faces and edges in the geometry colour over their models, apart from the
+    /// selection (an operation's geometry); they take no picks. Hidden while simulating.
+    void setMarkedShapes(const std::vector<MarkedShape>& shapes);
+    /// How many faces and edges setMarkedShapes draws now.
+    std::size_t markedShapesShown() const;
+    /// Draws these faces and edges in the selection colour without selecting them (a height's
+    /// picked feature, #195); they take no picks. Hidden while simulating.
+    void setHighlightedShapes(const std::vector<MarkedShape>& shapes);
+    /// Draws how these contours are cut (each path, the cutter at its start, an arrow the way it
+    /// goes); none removes them. Hidden while simulating.
+    void setContourRuns(const std::vector<ContourRunMark>& runs);
+    /// How many contour runs setContourRuns draws now.
+    std::size_t contourRunsShown() const;
+    /// The runs setContourRuns was given last.
+    const std::vector<ContourRunMark>& contourRuns() const noexcept { return runs_; }
 
     /// A model as shown.
     struct ShownModel {
@@ -218,6 +289,13 @@ private:
     void ghostModel(const occ::handle<AIS_InteractiveObject>& ais);
     void activateSelection(const occ::handle<AIS_Shape>& shape);
     void placeModels();
+    /// Draws marked_ again (models, their visibility or the colours changed).
+    void showMarks();
+    /// Draws `shapes` in `colour` over their models, one presentation per model, into `out`.
+    void drawShapes(const std::vector<MarkedShape>& shapes, std::uint32_t colour,
+                    std::map<Uuid, std::pair<occ::handle<AIS_Shape>, std::size_t>>& out);
+    /// Where a shown model is in the view.
+    Transform3 modelInView(const Uuid& id, const ShownModel& shown) const;
     void setViewFromProject(const Transform3& xf);
 
     occ::handle<AIS_InteractiveContext> context_;
@@ -233,12 +311,16 @@ private:
     std::map<Uuid, ShownToolpath> toolpaths_;
     occ::handle<AIS_InteractiveObject> stock_;
     occ::handle<AIS_InteractiveObject> wcs_;
+    std::vector<occ::handle<AIS_InteractiveObject>> toolAxisPrs_; ///< Its arrow and label.
     std::vector<LimitRing> limitRings_;
     std::vector<occ::handle<AIS_InteractiveObject>> limitPrs_;
+    std::vector<HeightPlane> heightPlanes_;
+    std::vector<occ::handle<AIS_InteractiveObject>> heightPrs_;
     bool simActive_ = false;
     bool modelsHidden_ = false;
     bool fixturesHidden_ = false;
-    bool stockModelsHidden_ = false; ///< Stock models are hidden (while simulating).
+    bool stockModelsHidden_ = false; ///< Stock models are hidden (simulating, or stock off).
+    bool stockShown_ = true;         ///< View > Show Stock.
     bool toolpathsHidden_ = false;
     std::vector<std::shared_ptr<const sim::DisplayMesh>> simMeshes_;
     Transform3 simXf_ = Transform3::Identity();
@@ -278,6 +360,16 @@ private:
     /// the project frame.
     Transform3 viewFromProject_ = Transform3::Identity();
     std::map<Uuid, Transform3> modelMoves_;
+    std::vector<MarkedShape> marked_;
+    bool marksHidden_ = false; ///< Hidden while simulating.
+    /// Per model: its marked faces and edges, and how many.
+    std::map<Uuid, std::pair<occ::handle<AIS_Shape>, std::size_t>> markPrs_;
+    std::vector<MarkedShape> highlighted_;
+    /// Per model: its highlighted faces and edges (setHighlightedShapes), and how many.
+    std::map<Uuid, std::pair<occ::handle<AIS_Shape>, std::size_t>> highlightPrs_;
+    std::vector<ContourRunMark> runs_;
+    occ::handle<AIS_InteractiveObject> runPrs_; ///< All of runs_, as lines.
+    std::size_t runsShown_ = 0;
 };
 
 } // namespace ocam::view

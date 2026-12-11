@@ -5,6 +5,8 @@
 
 #include "Resolve.hpp"
 #include "ocam/document/Commands.hpp"
+#include "ocam/document/Folders.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
@@ -21,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <optional>
 #include <type_traits>
@@ -143,6 +146,10 @@ std::string_view sideName(GeometrySide side) {
         return "outside";
     case GeometrySide::Inside:
         return "inside";
+    case GeometrySide::Left:
+        return "left";
+    case GeometrySide::Right:
+        return "right";
     }
     return "default";
 }
@@ -156,6 +163,18 @@ Json shapeRefJson(const Document& doc, const ShapeRef& ref) {
     }
     const GeometryKind kind = geometryKind(ref.type);
     Json j{{"side", sideName(ref.side)}};
+    if (ref.contour > 0) {
+        j["contour"] = ref.contour; // its edges make one contour (DL-0109)
+    }
+    if (ref.reverse) {
+        j["reverse"] = true;
+    }
+    if (ref.extendStart > 0.0) {
+        j["extend_start"] = ref.extendStart;
+    }
+    if (ref.extendEnd > 0.0) {
+        j["extend_end"] = ref.extendEnd;
+    }
     const cad::Model* model = doc.model(entry->id);
     const std::optional<int> index =
         model ? cad::matchSubShape(*model, ref.type, ref.signature, ref.index) : std::nullopt;
@@ -568,6 +587,9 @@ Json overridesJson(const PresetOverrides& o, FeedsKind kind, const Operation& op
     putFeeds<const std::optional<double>&>(
         j, kind, op, o.surfaceSpeed, o.feedPerTooth, o.axialDepth, o.radialDepth, o.plungeFeed,
         o.rampFeed, o.leadFeed, o.partOffEndFeed, o.leadFeedPerRev, o.pullFeed);
+    if (o.coolant) {
+        j["coolant"] = tooling::toString(*o.coolant);
+    }
     return j;
 }
 
@@ -792,6 +814,9 @@ Json setupGet(const Document& doc, const Json& args) {
              {"x_axis", vec(s.wcs.xAxis)},
              {"y_axis", vec(s.wcs.yAxis())},
              {"z_axis", vec(s.wcs.zAxis)}}}};
+    if (const machine::Machine* m = findMachineFor(p, s)) {
+        j["machine"]["coolant"] = machineCoolantJson(*m); // DL-0116
+    }
     if (s.stockAxes) {
         // What the stock, the workholding and the placement's box points lie along (DL-0103).
         j["stock_axes"] = {{"x_axis", vec(s.stockAxes->x)},
@@ -822,6 +847,26 @@ Json setupGet(const Document& doc, const Json& args) {
             case StockShape::Kind::Box:
                 st["kind"] = "box";
                 st["size"] = vec(stock->box.size());
+                if (const auto& blank = stock->prepared) {
+                    // Prepared for the setup's dovetail holding (DL-0113).
+                    Json tenon{{"width", num(blank->tenon.width)},
+                               {"depth", num(blank->tenon.depth)},
+                               {"angle_a_deg", num(radToDeg(blank->tenon.angleA))},
+                               {"angle_b_deg", num(radToDeg(blank->tenon.angleB))}};
+                    if (!blank->tenon.slotOffsets.empty()) {
+                        tenon["slot_width"] = num(blank->tenon.slotWidth);
+                        tenon["slot_offsets"] = blank->tenon.slotOffsets;
+                        std::vector<double> across;
+                        for (std::size_t i = 0; i < blank->tenon.slotOffsets.size(); ++i) {
+                            across.push_back(blank->tenon.slotAcrossAt(i));
+                        }
+                        tenon["slot_across"] = across;
+                    }
+                    if (!blank->problem.empty()) {
+                        tenon["problem"] = blank->problem;
+                    }
+                    st["prepared"] = std::move(tenon);
+                }
                 break;
             case StockShape::Kind::Cylinder:
                 st["kind"] = "cylinder";
@@ -852,9 +897,38 @@ Json setupGet(const Document& doc, const Json& args) {
     }
     Json ops = Json::array();
     for (const Operation& op : s.operations) {
-        ops.push_back(operationSummary(p, op));
+        Json summary = operationSummary(p, op);
+        if (op.folder) {
+            if (const OperationFolder* f = findFolder(s, *op.folder)) {
+                summary["folder"] = f->name;
+            }
+        }
+        ops.push_back(std::move(summary));
     }
     j["operations"] = ops;
+    if (!s.folders.empty()) {
+        // The tree the project tree shows (#194): folders with what is in them, in order.
+        std::function<Json(const std::vector<SetupItem>&)> tree =
+            [&](const std::vector<SetupItem>& items) {
+                Json out = Json::array();
+                for (const SetupItem& item : items) {
+                    if (item.isFolder) {
+                        const OperationFolder* f = findFolder(s, item.id);
+                        out.push_back(Json{{"folder", f ? f->name : std::string()},
+                                           {"id", item.id.toString()},
+                                           {"items", tree(item.items)}});
+                    } else {
+                        for (const Operation& op : s.operations) {
+                            if (op.id == item.id) {
+                                out.push_back(Json{{"operation", op.name}});
+                            }
+                        }
+                    }
+                }
+                return out;
+            };
+        j["tree"] = tree(setupTree(s));
+    }
     return j;
 }
 
@@ -889,6 +963,14 @@ Json operationGet(const Document& doc, const Json& args) {
             if (auto derived = derivedJson(*tool, kind, op.presetOverrides.appliedTo(*preset))) {
                 j["derived"] = std::move(*derived);
             }
+            // The operation's coolant, as its setup's machine calls it (DL-0116).
+            const tooling::CoolantSet coolant = op.presetOverrides.appliedTo(*preset).coolant;
+            Json c{{"coolant", tooling::toString(coolant)}};
+            if (const machine::Machine* m = findMachineFor(p, *in.setup)) {
+                c["name"] = m->coolantName(coolant);
+                c["on_machine"] = m->hasCoolant(coolant);
+            }
+            j["coolant"] = std::move(c);
         } else {
             j["preset"] = nullptr;
         }
@@ -907,6 +989,31 @@ Json operationGet(const Document& doc, const Json& args) {
     j["geometry"] = geometry;
     if (op.startPoint) {
         j["start_point"] = shapeRefJson(doc, *op.startPoint);
+    }
+    // Formulas (issue #191): each with the value it gives the field, as the field shows it.
+    if (!op.formulas.empty()) {
+        Json formulas = Json::array();
+        for (const auto& [key, text] : op.formulas) {
+            Json f{{"field", key}, {"formula", text}};
+            if (const auto field = findOperationField(p, op, key)) {
+                f["label"] = field->label;
+                if (const auto value = operationFieldValue(p, op, *field)) {
+                    f["value"] = num(*value);
+                }
+                f["unit"] = tooling::quantityUnit(field->quantity, p.displayUnit);
+            }
+            formulas.push_back(std::move(f));
+        }
+        j["formulas"] = std::move(formulas);
+    }
+    // What cannot be evaluated (also of its preset's formulas): generation refuses it.
+    const std::vector<tooling::FormulaProblem> problems = operationFormulaProblems(p, op);
+    if (!problems.empty()) {
+        Json list = Json::array();
+        for (const tooling::FormulaProblem& problem : problems) {
+            list.push_back(problem.text());
+        }
+        j["formula_problems"] = std::move(list);
     }
     return j;
 }

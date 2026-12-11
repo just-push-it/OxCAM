@@ -4,6 +4,7 @@
 #include <ocam/foundation/Error.hpp>
 #include <ocam/sim/Compare.hpp>
 #include <ocam/sim/Dexel.hpp>
+#include <ocam/sim/MachineCheck.hpp>
 #include <ocam/sim/Rest.hpp>
 #include <ocam/sim/Simulate.hpp>
 #include <ocam/sim/ToolShape.hpp>
@@ -242,6 +243,38 @@ TEST_CASE("removed volume converges with resolution", "[sim][removal]") {
     CHECK(previous < 0.005);
 }
 
+TEST_CASE("a holder's taper above its gauge line is not part of the tool shape",
+          "[sim][collision][gauge_line]") {
+    tooling::Tool tool = tooling::makeFlatEndMill(1, 10, 20, 60);
+    tool.stickout = 30.0;
+    tooling::Holder holder;
+    // A wide drive ring above the flange face, inside the spindle.
+    holder.profile = geom2d::Polyline::fromPoints(
+        {{0, 0}, {16, 0}, {16, 40}, {25, 40}, {25, 50}, {40, 50}, {40, 70}, {0, 70}}, false);
+    const ToolShape whole = ToolShape::fromTool(tool, &holder);
+    CHECK(whole.holderRadius() == 40.0);
+    CHECK(gaugeLength(whole) == 100.0);
+
+    holder.gaugeLine = 50.0;
+    const ToolShape shape = ToolShape::fromTool(tool, &holder);
+    CHECK(shape.holderRadius() == 25.0);
+    CHECK(gaugeLength(shape) == 80.0);
+    CHECK(gaugeLength(shape) == tooling::gaugeLength(tool, &holder));
+    for (const HolderBand& b : shape.holder()) {
+        CHECK(b.h1 <= 80.0 + 1e-9);
+    }
+
+    // A wall 30 out from the axis, the tip going down to 90 below its top: the flange (radius
+    // 25) stays clear of it, the ring (radius 40) would not.
+    const auto wall = box({130, 0, -100}, {200, 200, 0});
+    PathWriter w({100, 100, 10});
+    w.rapid({100, 100, 2}).line({100, 100, -90}).rapid({100, 100, 10});
+    Stock a = Stock::box(wall, 0.5);
+    CHECK_FALSE(simulateToolpath(a, whole, w.path).collisions.empty());
+    Stock b = Stock::box(wall, 0.5);
+    CHECK(simulateToolpath(b, shape, w.path).collisions.empty());
+}
+
 TEST_CASE("collisions: shank, holder and rapid", "[sim][collision]") {
     const auto stockBox = box({0, 0, -40}, {100, 60, 0});
     tooling::Tool tool = tooling::makeFlatEndMill(1, 10, 20, 60);
@@ -452,6 +485,22 @@ TEST_CASE("remaining material regions follow the stock", "[sim][rest]") {
     CHECK(materialRegions(s, 11.0, 20.0).empty());
 }
 
+TEST_CASE("the material's top under a tool", "[sim][rest]") {
+    Stock s = Stock::box(box({0, 0, 0}, {40, 20, 10}), 0.25, false);
+    // A slot to z = 4, 6 wide along x = 20.
+    PathWriter w({20, -10, 20});
+    w.line({20, -10, 4}).line({20, 30, 4}).rapid({20, 30, 20});
+    simulateToolpath(s, flat(6), w.path);
+    // Over the slot a tool narrower than it meets its floor; one wider reaches the walls.
+    CHECK(materialTop(s, {20, 10}, 2.0, 0.0) == Approx(4.0));
+    CHECK(materialTop(s, {20, 10}, 4.0, 0.0) == Approx(10.0));
+    // Only material standing above the height asked for (by more than the length given).
+    CHECK(materialTop(s, {20, 10}, 2.0, 4.0) == -std::numeric_limits<double>::infinity());
+    CHECK(materialTop(s, {20, 10}, 4.0, 9.5, 1.0) == -std::numeric_limits<double>::infinity());
+    // Beside the stock nothing.
+    CHECK(materialTop(s, {-10, 10}, 3.0, 0.0) == -std::numeric_limits<double>::infinity());
+}
+
 TEST_CASE("chamfer and helical bore remove their analytic volumes", "[sim][removal]") {
     CancelToken cancel;
     NullProgress progress;
@@ -625,4 +674,25 @@ TEST_CASE("incremental stock display", "[sim][compare]") {
     };
     CHECK(summarize(display) == summarize(fresh));
     CHECK(summarize(display).second > 0);
+}
+
+TEST_CASE("a high-feed mill's corner above its flutes cuts, and is not its shank",
+          "[sim][collision][high_feed]") {
+    // DL-0112: corner radius 3, flutes 1.5 long; a pocket stepping down 1.5 at a time.
+    const tooling::Tool tool = tooling::makeBullNoseEndMill(1, 20.0, 3.0, 1.5, 80.0);
+    const ToolShape shape = ToolShape::fromTool(tool, nullptr);
+    CHECK(shape.cuttingLength() == Approx(3.0));
+    strategies::Feeds feeds;
+    feeds.cut = feeds.plunge = feeds.ramp = feeds.lead = 20.0;
+    feeds.spindle = 100.0;
+    CancelToken cancel;
+    NullProgress progress;
+    const strategies::Context ctx{tool, feeds, {15.0, 5.0, 1.0}, 0.002, cancel, progress};
+    strategies::PocketParams p;
+    p.stepDown = 1.5;
+    const geom2d::Regions area{{geom2d::Polyline::rectangle({0, 0}, {80, 60}), {}}};
+    const auto tp = strategies::pocket(area, 0.0, -3.0, p, ctx);
+    Stock s = Stock::box(box({-5, -5, -20}, {85, 65, 0}), 0.5);
+    const auto r = simulateToolpath(s, shape, tp);
+    CHECK(r.collisions.empty());
 }

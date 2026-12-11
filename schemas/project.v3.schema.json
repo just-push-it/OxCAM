@@ -1,0 +1,618 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://oxcam.invalid/schemas/project.v3.schema.json",
+  "title": "OxCAM project (project.json inside a .ocam archive), version 3",
+  "description": "All lengths in millimetres, in the project frame. 'tools' is an embedded oxcam.toollib document, each of 'machines' an oxcam.machine document and each of 'workholdings' an oxcam.workholding document (its bodies' STEP files are embedded like the models), validated by their own schemas. Each of 'posts' is a JavaScript post processor the setups use (a copy of a user's post file); a setup's 'post' chooses a built-in post or one of them by id, and 'post_options' holds the values of its options for the program and per operation (DL-0039).",
+  "type": "object",
+  "required": ["format", "version", "units", "id", "name", "models", "tools", "setups"],
+  "properties": {
+    "format": { "const": "oxcam.project" },
+    "version": { "const": 3 },
+    "units": { "const": "mm" },
+    "id": { "$ref": "#/definitions/uuid" },
+    "name": { "type": "string" },
+    "display_unit": { "enum": ["mm", "in"] },
+    "notes": { "type": "string" },
+    "models": { "type": "array", "items": { "$ref": "#/definitions/model" } },
+    "tools": { "type": "object" },
+    "machines": { "type": "array", "items": { "type": "object" } },
+    "workholdings": { "type": "array", "items": { "type": "object" } },
+    "fittings": {
+      "description": "Lathes: tooling blocks and tailstock centres the setups use, each an oxcam.fitting document (its STEP file embedded like the models), validated by its own schema.",
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "posts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source"],
+        "properties": { "file": { "type": "string" }, "source": { "type": "string" } },
+        "additionalProperties": false
+      }
+    },
+    "setups": { "type": "array", "items": { "$ref": "#/definitions/setup" } },
+    "sketches": {
+      "description": "Boundary sketches (DL-0105): 2D sketches on a plane whose closed profiles are machining boundaries.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/sketch" }
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "vec3": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "frame": {
+      "type": "object",
+      "required": ["origin", "x_axis", "z_axis"],
+      "properties": {
+        "origin": { "$ref": "#/definitions/vec3" },
+        "x_axis": { "$ref": "#/definitions/vec3" },
+        "z_axis": { "$ref": "#/definitions/vec3" }
+      },
+      "additionalProperties": false
+    },
+    "model": {
+      "type": "object",
+      "required": ["id", "sha256"],
+      "properties": {
+        "id": { "$ref": "#/definitions/uuid" },
+        "name": { "type": "string" },
+        "source_path": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "placement": { "$ref": "#/definitions/frame" },
+        "dovetail_blank": {
+          "description": "The model is generated, not imported (DL-0113): a blank prepared for a dovetail holding, in its own coordinates (X across the dovetail, Y along it, Z up, the origin at the middle of the tenon's bottom). 'size' is the stock's box (across, along, its height with the tenon); the tenon is 'tenon_width' wide at the shoulder and 'tenon_depth' deep, its flanks at 'angle_a_deg' and 'angle_b_deg' from the shoulder's plane (60 for a 60 degree dovetail, 90 for a straight side); the locating slots, one per round pin, are 'slot_width' wide and 'slot_depth' deep from the tenon's bottom: a half circle about the pin, at 'slot_offsets' from the stock's middle along the dovetail and 'slot_across' from the tenon's middle towards +X (absent: 0), and from it straight out through the nearer side of the stock (+X from the middle). The embedded file is what these values give.",
+          "type": "object",
+          "required": ["size", "tenon_width", "tenon_depth", "angle_a_deg", "angle_b_deg"],
+          "properties": {
+            "size": { "$ref": "#/definitions/vec3" },
+            "tenon_width": { "type": "number", "exclusiveMinimum": 0 },
+            "tenon_depth": { "type": "number", "exclusiveMinimum": 0 },
+            "angle_a_deg": { "type": "number", "exclusiveMinimum": 0, "maximum": 90 },
+            "angle_b_deg": { "type": "number", "exclusiveMinimum": 0, "maximum": 90 },
+            "slot_width": { "type": "number", "minimum": 0 },
+            "slot_depth": { "type": "number", "minimum": 0, "description": "Not used, and not written: a slot is as deep as the tenon. Read from files that have it." },
+            "slot_offsets": { "type": "array", "items": { "type": "number" } },
+            "slot_across": { "type": "array", "items": { "type": "number" } }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "stock": {
+      "description": "The setup's stock (DL-0038): a 'box', 'cylinder', 'tube' or 'hex' (hexagonal bar) sized by 'size' ('fixed': 'box_size' along the WCS X, Y and Z axes, or 'diameter' (a hex's size across flats) and 'length'; 'offset_from_part': the part's extent plus 'offset_side' across, 'offset_top' at the top or + end and 'offset_bottom' at the bottom or - end, sizes rounded up to a multiple of 'round_to'; 'part': the part's extent), placed on the part's box along the WCS axes (the project origin without a model): 'position' gives, per WCS axis X, Y and Z, the 'side' fixed stock is placed from ('centre': its middle moved by 'offset' from the part box's middle; 'min' or 'max': 'offset' (mm) from the part box's -axis or +axis side out to the stock's same side, 0 = flush), only the axis of a cylinder, tube or hex taking a side (version 1 had 'shift', mm along the WCS axes from centred: 'centre' with those offsets); a cylinder, tube or hex runs along WCS 'axis', a tube has a bore of 'inner_diameter', a pair of a hex's flats faces WCS 'flats' (DL-0098). 'from_setup': the stock earlier setup 'source_setup' left; with 'workholding_from_source' the setup keeps that setup's workholding and fixtures as they closed there (DL-0101), copied into the setup's own on reading. 'model': the project model 'model' is the stock, where its placement puts it (DL-0096). 'box_min'/'box_max' and 'cylinder_base'/'cylinder_axis' (project frame) keep fixed stock of earlier files where it was. Files of earlier versions have 'kind' (box, cylinder, offset_from_model, from_setup) in place of 'shape' and 'size', with 'box_shift', 'cylinder_diameter' and 'cylinder_length'.",
+      "type": "object",
+      "oneOf": [{ "required": ["shape"] }, { "required": ["kind"] }],
+      "properties": {
+        "shape": { "enum": ["box", "cylinder", "tube", "hex", "from_setup", "model"] },
+        "size": { "enum": ["fixed", "offset_from_part", "part"] },
+        "axis": { "enum": ["x", "y", "z"] },
+        "flats": { "enum": ["x", "y", "z"] },
+        "box_size": { "$ref": "#/definitions/vec3" },
+        "diameter": { "type": "number", "minimum": 0 },
+        "length": { "type": "number", "minimum": 0 },
+        "inner_diameter": { "type": "number", "minimum": 0 },
+        "position": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": ["side", "offset"],
+            "properties": {
+              "side": { "enum": ["centre", "min", "max"] },
+              "offset": { "type": "number" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "box_min": { "$ref": "#/definitions/vec3" },
+        "box_max": { "$ref": "#/definitions/vec3" },
+        "cylinder_base": { "$ref": "#/definitions/vec3" },
+        "cylinder_axis": { "$ref": "#/definitions/vec3" },
+        "offset_side": { "type": "number", "minimum": 0 },
+        "offset_top": { "type": "number", "minimum": 0 },
+        "offset_bottom": { "type": "number", "minimum": 0 },
+        "round_to": { "type": "number", "minimum": 0 },
+        "source_setup": { "$ref": "#/definitions/uuid" },
+        "workholding_from_source": { "type": "boolean" },
+        "model": { "$ref": "#/definitions/uuid" },
+        "prepared": { "description": "A box: prepared for the setup's dovetail holding (DL-0113). The tenon and the locating slots the holding asks for are already machined on the side the workholding is on; the box's size includes the tenon. Absent: false.", "type": "boolean" },
+        "kind": { "enum": ["box", "cylinder", "offset_from_model", "from_setup"] },
+        "box_shift": { "$ref": "#/definitions/vec3" },
+        "cylinder_diameter": { "type": "number", "minimum": 0 },
+        "cylinder_length": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "vec2": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "sketch": {
+      "type": "object",
+      "required": ["id", "plane", "entities", "constraints"],
+      "properties": {
+        "id": { "$ref": "#/definitions/uuid" },
+        "name": { "type": "string" },
+        "plane": {
+          "description": "The sketch plane in the project frame: sketch X along x_axis, its normal z_axis.",
+          "$ref": "#/definitions/frame"
+        },
+        "face": {
+          "description": "The planar face the sketch was made on; the plane follows it when the model changes.",
+          "type": "object",
+          "required": ["model", "index", "signature"],
+          "properties": {
+            "model": { "$ref": "#/definitions/uuid" },
+            "index": { "type": "integer", "minimum": 1 },
+            "signature": {
+              "type": "object",
+              "required": ["centroid", "direction", "measure"],
+              "properties": {
+                "centroid": { "$ref": "#/definitions/vec3" },
+                "direction": { "$ref": "#/definitions/vec3" },
+                "measure": { "type": "number" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "shape"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "shape": { "enum": ["point", "line", "circle", "arc"] },
+              "at": { "$ref": "#/definitions/vec2" },
+              "points": {
+                "description": "Point ids: a line's start and end, a circle's centre, an arc's centre, start and end (counter-clockwise).",
+                "type": "array",
+                "items": { "type": "integer", "minimum": 1 },
+                "maxItems": 3
+              },
+              "radius": { "type": "number", "minimum": 0 },
+              "construction": { "type": "boolean" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "kind", "refs"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "kind": {
+                "enum": ["coincident", "midpoint", "point_on_line", "point_on_circle", "horizontal", "vertical", "parallel", "perpendicular", "equal", "tangent", "concentric", "symmetric", "fix", "distance", "horizontal_distance", "vertical_distance", "length", "radius", "diameter", "angle"]
+              },
+              "refs": {
+                "type": "array",
+                "items": { "type": "integer", "minimum": 1 },
+                "minItems": 1,
+                "maxItems": 3
+              },
+              "value": { "description": "A dimension: mm, or radians for an angle.", "type": "number" },
+              "at": { "description": "fix: where the point is held (absent: where it is drawn).", "$ref": "#/definitions/vec2" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "shapeRef": {
+      "type": "object",
+      "required": ["model", "type", "index", "signature"],
+      "properties": {
+        "model": { "$ref": "#/definitions/uuid" },
+        "type": { "enum": ["face", "edge", "vertex"] },
+        "index": { "type": "integer", "minimum": 1 },
+        "signature": {
+          "type": "object",
+          "required": ["centroid", "direction", "measure"],
+          "properties": {
+            "centroid": { "$ref": "#/definitions/vec3" },
+            "direction": { "$ref": "#/definitions/vec3" },
+            "measure": { "type": "number" }
+          },
+          "additionalProperties": false
+        },
+        "side": {
+          "description": "Contours and chamfers: the side of this outline (outside or inside a closed one, left or right of an open one, looking along it from its end with the lower X, then Y); absent = the side it opens to.",
+          "enum": ["outside", "inside", "left", "right"]
+        },
+        "contour": {
+          "description": "The contour this edge belongs to in an operation's geometry: edges with the same number make one contour, open or closed, in the order picked. Absent = none of its own (a face; edges of earlier files, which make closed loops with the others).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "reverse": {
+          "description": "An open contour: run it from its other end (kept from files that set it).",
+          "type": "boolean"
+        },
+        "extend_start": {
+          "description": "An open contour: how far the cut runs on past the end it starts from, along its tangent there [mm]. Absent = 0.",
+          "type": "number",
+          "minimum": 0
+        },
+        "extend_end": {
+          "description": "An open contour: how far the cut runs on past the end it stops at, along its tangent there [mm]. Absent = 0.",
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "operation": {
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "$ref": "#/definitions/uuid" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "minLength": 1 },
+        "enabled": { "type": "boolean" },
+        "tool": { "$ref": "#/definitions/uuid" },
+        "preset": { "$ref": "#/definitions/uuid" },
+        "geometry": { "type": "array", "items": { "$ref": "#/definitions/shapeRef" } },
+        "parameters": { "type": "object" },
+        "heights": {
+          "type": "object",
+          "properties": {
+            "clearance": { "$ref": "#/definitions/height" },
+            "retract": { "$ref": "#/definitions/height" },
+            "feed": { "$ref": "#/definitions/height" },
+            "top": { "$ref": "#/definitions/height" },
+            "bottom": { "$ref": "#/definitions/height" }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "description": "Front and Back limits along the rotary axis (DL-0108); absent, or one absent: the part's front or back, open.",
+          "type": "object",
+          "properties": {
+            "front": { "$ref": "#/definitions/limit" },
+            "back": { "$ref": "#/definitions/limit" }
+          },
+          "additionalProperties": false
+        },
+        "start_point": { "$ref": "#/definitions/shapeRef" },
+        "boundary_sketch": {
+          "description": "The sketch whose closed profiles are the machining boundary while the 'boundary' parameter is 'sketch'.",
+          "$ref": "#/definitions/uuid"
+        },
+        "tool_orientation": {
+          "description": "Positional (3+2) tool orientation of the operation: the setup's WCS turned about its origin (Z = tool axis). The frame's origin is written as zero and ignored on load.",
+          "type": "object",
+          "required": ["frame"],
+          "properties": {
+            "frame": { "$ref": "#/definitions/frame" },
+            "work_offset": {
+              "description": "0 = the setup's work offset (through the table centre, where the setup's placement puts the work); 1.. = an offset of its own at the setup's WCS origin.",
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "preset_overrides": {
+          "type": "object",
+          "properties": {
+            "surface_speed": { "type": "number", "exclusiveMinimum": 0 },
+            "feed_per_tooth": { "type": "number", "minimum": 0 },
+            "axial_depth": { "type": "number", "minimum": 0 },
+            "radial_depth": { "type": "number", "minimum": 0 },
+            "plunge_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
+            "ramp_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
+            "lead_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
+            "part_off_end_feed": { "description": "mm per revolution", "type": "number", "minimum": 0 },
+            "lead_feed_per_rev": { "description": "mm per revolution", "type": "number", "minimum": 0 },
+            "pull_feed": { "description": "mm/s", "type": "number", "exclusiveMinimum": 0 },
+            "coolant": {
+              "description": "The operation's coolant (DL-0116): a basic coolant, or a set of two or more of them.",
+              "oneOf": [
+                { "enum": ["off", "flood", "mist", "air", "through_tool", "air_through_spindle", "mql", "vacuum"] },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "uniqueItems": true,
+                  "items": { "enum": ["flood", "mist", "air", "through_tool", "air_through_spindle", "mql", "vacuum"] }
+                }
+              ]
+            },
+            "plunge_feed_factor": {
+              "description": "Older files: a share of the cutting feed.",
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "formulas": {
+          "description": "Formulas of the operation's fields (issue #191), by field: a parameter's key, preset_overrides.<field> (and preset_overrides.spindle_rpm, preset_overrides.feed_rate, preset_overrides.feed_per_rev), heights.<height> or limits.<limit>. Evaluated in the project's display unit; the field's value is what the formula computed, rounded as its field shows it.",
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "comment": { "type": "string" },
+        "folder": {
+          "description": "The folder of the setup's 'folders' it is in; absent: the setup's top level.",
+          "$ref": "#/definitions/uuid"
+        }
+      },
+      "additionalProperties": false
+    },
+    "height": {
+      "type": "object",
+      "required": ["from"],
+      "properties": {
+        "from": {
+          "enum": ["default", "stock_top", "stock_bottom", "part_top", "part_bottom", "geometry",
+                   "origin", "clearance", "retract", "top", "picked", "hole_top", "hole_bottom"]
+        },
+        "offset": { "type": "number" },
+        "shape": { "$ref": "#/definitions/shapeRef" }
+      },
+      "additionalProperties": false
+    },
+    "limit": {
+      "description": "A limit along the rotary axis: a reference plus an offset in mm into the range; 'end' open (the tool runs out past it) or stop (the tool's edge stays inside).",
+      "type": "object",
+      "required": ["from"],
+      "properties": {
+        "from": {
+          "enum": ["part_front", "part_back", "stock_front", "stock_back", "workholding", "origin",
+                   "picked"]
+        },
+        "offset": { "type": "number" },
+        "end": { "enum": ["open", "stop"] },
+        "shape": { "$ref": "#/definitions/shapeRef" }
+      },
+      "additionalProperties": false
+    },
+    "setupWorkholding": {
+      "description": "A workholding template of 'workholdings' holding the setup's stock in its stock holding 'holding' (absent = its first): jaws closed onto the stock ('stock') or opened to 'opening' mm (a dovetail: onto the holding's tenon width, or a tenon 'opening' mm wide); the stock 'grip_depth' mm below the jaw tops (absent = the holding's), 'shift' mm along the jaws; the stock's axes are the WCS's turned 'rotation' degrees about WCS Z onto the holding's. 'travel' sets members the holding does not close (mm). 'origin' is read only (written briefly before the setup's 'origin_from'): a workholding datum the WCS origin was kept at, read as an origin_from point on the workholding.",
+      "type": "object",
+      "required": ["template"],
+      "properties": {
+        "template": { "$ref": "#/definitions/uuid" },
+        "jaws": { "enum": ["stock", "opening"] },
+        "opening": { "type": "number", "minimum": 0 },
+        "grip_depth": { "type": "number", "minimum": 0 },
+        "up": { "description": "The workholding's up (out of it, towards the stock) along this WCS axis (absent: +z). Along x: a chuck on a 4th axis's faceplate (DL-0100).", "enum": ["+x", "-x", "+y", "-y", "+z", "-z"] },
+        "rotation": { "description": "Degrees about 'up'.", "enum": [0, 90, 180, 270] },
+        "shift": { "type": "number" },
+        "holding": { "type": "string" },
+        "travel": { "type": "object", "additionalProperties": { "type": "number" } },
+        "origin": { "type": "object", "required": ["name", "kind"] },
+        "jaw_set": {
+          "description": "A chuck with a jaw mount: the jaw set of 'workholdings' on its master jaws (absent: the chuck's own jaws).",
+          "$ref": "#/definitions/uuid"
+        },
+        "jaw_option": { "description": "The jaw set's option, by name: the way it goes on the master jaws (absent: its first).", "type": "string" },
+        "jaw_reversed": { "description": "Ignored: an earlier draft's reversed jaws (a jaw set's options say the ways it goes on)." },
+        "grip": { "description": "The jaws grip an outside diameter ('od') or an inside one ('id').", "enum": ["od", "id"] },
+        "step": { "description": "A hard jaw set's step that grips (absent: the first that grips the way 'grip' says).", "type": "string" },
+        "stop_offset": { "description": "A jaw set: how far (mm) the stock's held end stands out from the step's stop face, or a soft jaw set's bore floor (absent: 0, against it).", "type": "number", "minimum": 0 },
+        "serration": { "description": "Ignored: from an earlier draft." },
+        "soft_bore": {
+          "description": "Soft jaws bored to fit: to 'diameter' mm (absent: the held diameter of the stock plus 'clearance', minus for an inside grip), 'depth' mm back from the jaws' front, with the jaws clamping a ring or plug of 'clamp_diameter' mm on the step chosen.",
+          "type": "object",
+          "required": ["depth", "clamp_diameter"],
+          "properties": {
+            "diameter": { "type": "number", "exclusiveMinimum": 0 },
+            "clearance": { "type": "number" },
+            "depth": { "type": "number", "exclusiveMinimum": 0 },
+            "clamp_diameter": { "type": "number", "exclusiveMinimum": 0 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "setupPlacement": {
+      "description": "Where the setup's work (its WCS with the stock, part, fixtures and workholding) sits on its machine, at machine zero in the machine model's frame: carried by the 'carrier' axis (absent = the machine base), with the 'mount_point' of the work at 'target' + 'offset' mm, the project axes turned 'rotation' degrees about X, then Y, then Z, then seated 'seat' degrees about machine X, then Y, then Z (the work's up out of the face it was put on). 'target_on' and 'work_point_on' say what was picked. Setups without it sit at the table centre on the end of the table chain, project origin there and project axes along the machine's.",
+      "type": "object",
+      "required": ["target"],
+      "properties": {
+        "carrier": { "enum": ["X", "Y", "Z", "A", "B", "C", "C2"] },
+        "target": { "$ref": "#/definitions/vec3" },
+        "target_on": { "type": "string" },
+        "work_point": { "$ref": "#/definitions/vec3" },
+        "work_point_on": { "type": "string" },
+        "on_workholding": {
+          "description": "Files of earlier versions: mount_point workholding_datum.",
+          "type": "boolean"
+        },
+        "mount_point": {
+          "description": "The point of the work put on the target (absent = wcs_origin): the WCS origin, the workholding's mount datum (placed around the stock: the stock, part and WCS follow the workholding), 'work_point' (absent: the WCS origin), or a point of the box of the workholding and fixtures, the stock or the part along the WCS axes ('mount_box').",
+          "enum": ["wcs_origin", "workholding_datum", "picked", "workholding_box", "stock_box", "part_box"]
+        },
+        "mount_box": {
+          "description": "Per WCS axis, the box's min (0), centre (1) or max (2). Absent: [1, 1, 0].",
+          "type": "array",
+          "items": { "enum": [0, 1, 2] },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "offset": { "$ref": "#/definitions/vec3" },
+        "rotation": { "$ref": "#/definitions/vec3" },
+        "seat": { "$ref": "#/definitions/vec3" }
+      },
+      "additionalProperties": false
+    },
+    "axisPick": {
+      "description": "A face or edge picked for a WCS axis: what it was ('label'), the model face or edge ('shape', absent for one on the workholding), the direction it gave in the project frame and whether the axis runs the other way ('flip'). With 'current' true nothing was picked: 'direction' is the axis as it was when it was flipped without a pick.",
+      "type": "object",
+      "required": ["direction"],
+      "properties": {
+        "label": { "type": "string" },
+        "shape": { "$ref": "#/definitions/shapeRef" },
+        "direction": { "$ref": "#/definitions/vec3" },
+        "flip": { "type": "boolean" },
+        "current": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "wcsOrientation": {
+      "description": "How the setup's WCS axes (in 'wcs') were chosen: the stock's axes of a setup with 'stock_axes', else the part's own ('part'), or Z from a picked face or edge and X ('xz') or Y ('yz') from another ('first'), made square to Z. As 'from' of 'stock_axes': how the stock's axes were chosen, 'part' the part's own.",
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["part", "xz", "yz"] },
+        "first": { "$ref": "#/definitions/axisPick" },
+        "z": { "$ref": "#/definitions/axisPick" }
+      },
+      "additionalProperties": false
+    },
+    "wcsOrigin": {
+      "description": "Where the setup's WCS origin is kept: a point of the stock's, the part's or the fixtures' (fixture models and workholding) box along the WCS axes ('box': per axis 0 = min, 1 = middle, 2 = max), or a picked point: a circle's or face's centre or a vertex of a model ('point') or a datum picked on the workholding ('workholding_point', as in the workholding document); moved by 'offset' along the WCS axes (mm). The 'wcs' origin stored is that point.",
+      "type": "object",
+      "required": ["from"],
+      "properties": {
+        "from": { "enum": ["stock_box", "part_box", "fixture_box", "point"] },
+        "box": { "type": "array", "items": { "enum": [0, 1, 2] }, "minItems": 3, "maxItems": 3 },
+        "point": { "$ref": "#/definitions/shapeRef" },
+        "workholding_point": { "type": "object", "required": ["name", "kind"] },
+        "label": { "type": "string" },
+        "offset": { "$ref": "#/definitions/vec3" }
+      },
+      "additionalProperties": false
+    },
+    "setup": {
+      "type": "object",
+      "required": ["id", "wcs", "stock"],
+      "properties": {
+        "id": { "$ref": "#/definitions/uuid" },
+        "name": { "type": "string" },
+        "model": { "$ref": "#/definitions/uuid" },
+        "wcs": { "$ref": "#/definitions/frame" },
+        "orientation": { "$ref": "#/definitions/wcsOrientation" },
+        "origin_from": { "$ref": "#/definitions/wcsOrigin" },
+        "stock_axes": {
+          "description": "The stock's axes in the project frame (unit 'x' and 'z', square): the stock is placed on the part along them, the workholding around the stock ('up', 'rotation') and the box points of the placement ('mount_box'). Turning the WCS moves none of them. Absent (lathes, files of earlier versions): the WCS axes. 'from' says how they were chosen; absent = as set.",
+          "type": "object",
+          "required": ["x", "z"],
+          "properties": {
+            "x": { "$ref": "#/definitions/vec3" },
+            "z": { "$ref": "#/definitions/vec3" },
+            "from": { "$ref": "#/definitions/wcsOrientation" }
+          },
+          "additionalProperties": false
+        },
+        "work_offset": { "type": "integer", "minimum": 1 },
+        "stock": { "$ref": "#/definitions/stock" },
+        "clearance_height": { "type": "number" },
+        "retract_height": { "type": "number" },
+        "fixtures": { "type": "array", "items": { "$ref": "#/definitions/uuid" } },
+        "fixture_clearance": { "type": "number", "minimum": 0 },
+        "tailstock": {
+          "description": "Lathes: a tailstock centre on the spindle axis, in the WCS.",
+          "type": "object",
+          "properties": {
+            "tip_z": { "type": "number" },
+            "centre_diameter": { "type": "number", "exclusiveMinimum": 0 },
+            "centre_angle_deg": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 180 },
+            "quill_diameter": { "type": "number", "exclusiveMinimum": 0 },
+            "quill_length": { "type": "number", "exclusiveMinimum": 0 },
+            "centre": { "$ref": "#/definitions/uuid" }
+          },
+          "additionalProperties": false
+        },
+        "steady_rest": {
+          "description": "Lathes: a steady rest around the work, in the WCS. A grip diameter of 0 is the stock's.",
+          "type": "object",
+          "properties": {
+            "z": { "type": "number" },
+            "width": { "type": "number", "exclusiveMinimum": 0 },
+            "grip_diameter": { "type": "number", "minimum": 0 },
+            "outer_diameter": { "type": "number", "exclusiveMinimum": 0 }
+          },
+          "additionalProperties": false
+        },
+        "turret": {
+          "description": "Lathes with a layout: tools in the turret beyond what the operations use, and how a tool sits there: across the spindle or along it, and its tip from the turret's centre, [towards the spindle, along Z] in mm.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["tool"],
+            "properties": {
+              "tool": { "$ref": "#/definitions/uuid" },
+              "across": { "type": "boolean" },
+              "tip": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              "overhang": { "type": "number" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "turret_blocks": {
+          "description": "Lathes with a layout: the tooling block of 'fittings' on each station that has one.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["station", "block"],
+            "properties": {
+              "station": { "type": "integer", "minimum": 1 },
+              "block": { "$ref": "#/definitions/uuid" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "workholding": { "$ref": "#/definitions/setupWorkholding" },
+        "machine": { "type": "string" },
+        "placement": { "$ref": "#/definitions/setupPlacement" },
+        "post": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+            "source": { "enum": ["builtin", "project"] }
+          },
+          "additionalProperties": false
+        },
+        "post_options": {
+          "type": "object",
+          "properties": {
+            "program": { "type": "object" },
+            "operations": { "type": "object", "additionalProperties": { "type": "object" } }
+          },
+          "additionalProperties": false
+        },
+        "operations": { "type": "array", "items": { "$ref": "#/definitions/operation" } },
+        "folders": {
+          "description": "Folders of its operations in the project tree. They only group the operations, whose order is the machining order; a folder's operations follow one another. Absent: no folders.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/operationFolder" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "operationFolder": {
+      "description": "A folder of a setup's operations: its name, the folder it is in ('parent', absent: the top level) and, while it holds no operation, the operation or folder it is shown in front of ('before', absent: at the end).",
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "#/definitions/uuid" },
+        "name": { "type": "string" },
+        "parent": { "$ref": "#/definitions/uuid" },
+        "before": { "$ref": "#/definitions/uuid" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -17,6 +17,9 @@
 //   [AP] Haas application note AP-602 X1 "G84 Tapping", April 2016: G84's words (F, S, J, L, R,
 //        X, Y, Z; no peck depth) and peck tapping by commanding G84 again at the same X/Y with a
 //        deeper Z, which needs Setting 133 (Repeat Rigid Tap) on.
+//   [OL] Haas Mill Operator's Manual 96-8000 Rev L, June 2005 (classic control), pp. 130-135:
+//        G73 and G83 with I, J and K (first peck, reduction, minimum), G73 with Q and K (back
+//        to the R plane once the pecks add up to K), P in seconds, Settings 22 and 52.
 // No other post processor was used as a source. "Haas" names the control the output is for
 // (nominative use); OxCAM is not affiliated with Haas Automation. See docs/posts/haas-classic-mill.md.
 //
@@ -29,6 +32,13 @@
 //     approach applies G43 again.
 //   - A G04 / cycle P with a decimal point is in seconds; G73 and G83 keep P for later holes:
 //     dwells are written in seconds, and G73/G83 always state theirs (P0. when none).
+//   - G73 and G83 take I (first peck), J (each peck that much shallower) and K (the minimum
+//     peck) instead of Q; G73 with Q and K returns to the R plane each time its pecks add up to
+//     K [OL]. Setting 22 is G73's chip break retract and G83's re-entry gap; the chip break
+//     retract is taken to be OxCAM's default (0.5 mm), and other distances are posted as moves.
+//   - G89 bores in, dwells P seconds and feeds out; G86 bores in, stops the spindle and rapids
+//     out [OL]. G76 (fine boring) orients the spindle at the control's own angle, which the post
+//     cannot see: fine boring is posted as moves, the spindle oriented by M19 at its angle.
 //   - Simultaneous 4/5-axis motion needs G93, with F (1/min) in every block; rapid moves are not
 //     allowed in it, and a feed move makes the axes arrive together [OM p. 124]: every move of a
 //     simultaneous toolpath is a G93 G1 move, its positioning moves taking the time the user set.
@@ -38,13 +48,16 @@
 //   - Extended work offsets: G154 P1-P99 (P1-P20 are also G110-G129): offsets 7-105, declared in
 //     the manifest (the Fanuc base writes them).
 //   - Through-spindle coolant: M88 is commanded before the spindle speed.
+//   - Coolant codes: M08/M09 flood, M83/M84 auto air gun (air blast), M88/M89 through-spindle
+//     coolant, M73/M74 tool air blast (air through the spindle); no code for mist, MQL or vacuum.
+//     A set of coolants goes on in the order of the NC program's `coolants` (DL-0116).
 //   - G84 takes no peck depth [AP]: a peck tap is G84 (G74 left-hand) written once per peck at the
 //     same X/Y, each a peck deeper from the R plane, as the simulation expands it. The control
 //     taps a hole again only with Setting 133 on, which the post cannot see: peck tapping is
 //     refused unless the "Repeat rigid tap" option says the setting is on.
 
 import { out, word, number, error, warning } from "oxcam:post";
-import { FanucMill } from "oxcam:fanuc";
+import { FanucMill, coolantsOf } from "oxcam:fanuc";
 
 export const manifest = {
   id: "haas-classic-mill",
@@ -55,7 +68,10 @@ export const manifest = {
   extension: "nc",
   arcs: { maxSweep: 180, planes: ["xy", "zx", "yz"], helical: true },
   cycles: ["drill", "dwell", "peck", "chip_break", "tap", "tap_left", "tap_peck", "tap_left_peck",
-           "bore"],
+           "bore", "bore_dwell", "bore_stop"],
+  // G73/G83 I, J, K and P [OM]; G73 with Q and K for a cumulative depth. Not both at once (K is
+  // the minimum peck with I and J), and not another chip break retract than Setting 22's.
+  cycleFeatures: ["peck_reduction", "cumulative_peck", "peck_dwell"],
   multiAxis: "machine",
   verify: "fanuc-mill",
   // G54-G59, then G154 P1-P99 (P1-P20 are also G110-G129); the machine's work offset count
@@ -100,12 +116,15 @@ const optionOf = (values, id) => values?.[id] ?? DEFAULTS[id];
 
 const CYCLE_CODES = {
   drill: "G81", dwell: "G82", peck: "G83", chip_break: "G73", tap: "G84", tap_left: "G74",
-  tap_peck: "G84", tap_left_peck: "G74", bore: "G85",
+  tap_peck: "G84", tap_left_peck: "G74", bore: "G85", bore_dwell: "G89", bore_stop: "G86",
 };
 const SMOOTHNESS = { rough: "P1", medium: "P2", finish: "P3" };
 const COMMENT_LENGTH = 78; // inside the parentheses: 80 characters in all
-const COOLANT_ON = { flood: "M08", air: "M83", through_tool: "M88" };
-const COOLANT_OFF = { flood: "M09", mist: "M09", air: "M84", through_tool: "M89" };
+// Air blast is the automatic air gun; air through the spindle the tool air blast (TAB). The
+// control has no code for mist (see the option), MQL or vacuum.
+const COOLANT_ON = { flood: "M08", air: "M83", through_tool: "M88", air_through_spindle: "M73" };
+const COOLANT_OFF = { flood: "M09", mist: "M09", air: "M84", through_tool: "M89",
+                      air_through_spindle: "M74" };
 
 export default class HaasClassicMill extends FanucMill {
   constructor(context) {
@@ -160,7 +179,7 @@ export default class HaasClassicMill extends FanucMill {
     }
     this.toolsChanged = 0;
     this.tool = 0;
-    this.coolantState = "off";
+    this.coolantState = []; // the coolants on, in their order
     this.lengthCancelled = false; // G28 or G53 G49 cancelled G43
     this.simultaneous = false;
     this.brakesReleased = []; // the engage codes of the brakes released
@@ -280,7 +299,7 @@ export default class HaasClassicMill extends FanucMill {
           break;
         }
         if (next.op === "coolant") {
-          if (next.coolant === "through_tool") {
+          if (coolantsOf(next).includes("through_tool")) {
             this.coolant(next);
           }
           break;
@@ -290,29 +309,45 @@ export default class HaasClassicMill extends FanucMill {
     super.spindle(i);
   }
 
-  coolant(i) {
-    const want = i.coolant;
-    if (want === this.coolantState) {
-      return;
-    }
-    let code = COOLANT_ON[want];
-    if (want === "mist") {
+  /// The code that turns coolant `c` on; refuses one the control has no code for.
+  coolantOnCode(c) {
+    if (c === "mist") {
       const mist = this.opt("mistCoolant");
       if (mist === "refuse") {
         error("an operation uses mist coolant, which the control has no code for: set the " +
               "post's \"Mist coolant\" option, or choose another coolant for the operation");
       }
-      code = mist === "shower M07" ? "M07" : "M08";
+      return mist === "shower M07" ? "M07" : "M08";
+    }
+    const code = COOLANT_ON[c];
+    if (!code) {
+      error(`an operation uses ${c} coolant, which the control has no code for: choose another ` +
+            "coolant for the operation");
+    }
+    return code;
+  }
+
+  /// Turns off, each with its own code, the coolants on that are not wanted, then on those
+  /// wanted that are not on, in their order (DL-0116).
+  coolant(i) {
+    const want = coolantsOf(i);
+    const codes = want.map((c) => this.coolantOnCode(c));
+    const on = this.coolantState;
+    if (want.length === on.length && want.every((c) => on.includes(c))) {
+      return;
     }
     this.flushPending();
-    if (this.coolantState !== "off") {
-      out.block(COOLANT_OFF[this.coolantState]);
+    const offCodes = [];
+    for (const c of on) {
+      if (!want.includes(c) && !offCodes.includes(COOLANT_OFF[c])) offCodes.push(COOLANT_OFF[c]);
     }
-    this.coolantState = "off";
-    if (code) {
-      out.block(code);
-      this.coolantState = want;
-    }
+    for (const code of offCodes) out.block(code);
+    const onCodes = [];
+    want.forEach((c, k) => {
+      if (!on.includes(c) && !onCodes.includes(codes[k])) onCodes.push(codes[k]);
+    });
+    for (const code of onCodes) out.block(code);
+    this.coolantState = want;
   }
 
   // -- Motion ---------------------------------------------------------------------------------
@@ -386,11 +421,14 @@ export default class HaasClassicMill extends FanucMill {
     this.selectPlane();
     const c = i.cycle;
     const code = CYCLE_CODES[c.type] ?? "G81";
-    // Dwell in seconds; G73 and G83 always state theirs, since P carries over to later cycles.
-    const dwell = c.type === "dwell" || c.type === "peck" || c.type === "chip_break"
+    // Dwell in seconds; G73, G83 and G89 always state theirs, since P carries over to later
+    // cycles.
+    const dwell = ["dwell", "peck", "chip_break", "bore_dwell"].includes(c.type)
       ? "P" + this.seconds.format(c.dwell > 0 ? c.dwell : 0) : "";
     const signature = [code, this.length(c.bottom), this.length(c.retract), this.length(c.peck),
-                       dwell, this.formats.feed.format(this.toUnit(c.feed)), c.pitch].join(" ");
+                       this.length(c.peck_reduction), this.length(c.min_peck),
+                       this.length(c.cumulative_depth), dwell,
+                       this.formats.feed.format(this.toUnit(c.feed)), c.pitch].join(" ");
     const hole = { x: i.x, y: i.y };
     const words = this.takePending();
     if (c.type === "tap_peck" || c.type === "tap_left_peck") {
@@ -403,8 +441,14 @@ export default class HaasClassicMill extends FanucMill {
       words.push("G99", code);
       this.axes(hole, true, words);
       words.push("Z" + this.length(c.bottom), "R" + this.length(c.retract));
-      if (c.type === "peck" || c.type === "chip_break") {
+      if ((c.type === "peck" || c.type === "chip_break") && c.peck_reduction > 0) {
+        words.push("I" + this.length(c.peck), "J" + this.length(c.peck_reduction),
+                   "K" + this.length(c.min_peck));
+      } else if (c.type === "peck" || c.type === "chip_break") {
         words.push("Q" + this.length(c.peck));
+        if (c.type === "chip_break" && c.cumulative_depth > 0) {
+          words.push("K" + this.length(c.cumulative_depth));
+        }
       }
       words.push(dwell);
       this.lastFeed = null;

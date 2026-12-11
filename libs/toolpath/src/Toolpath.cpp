@@ -4,6 +4,7 @@
 #include "ocam/toolpath/Toolpath.hpp"
 
 #include <ocam/foundation/Error.hpp>
+#include <ocam/tooling/ToolLibrary.hpp>
 
 #include <fmt/format.h>
 
@@ -36,7 +37,7 @@ constexpr std::array<std::pair<ProbeFeature, std::string_view>, 7> kProbeFeature
     {ProbeFeature::InsideCorner, "inside_corner"},
 }};
 
-constexpr std::array<std::pair<CycleType, std::string_view>, 10> kCycleTypes{{
+constexpr std::array<std::pair<CycleType, std::string_view>, 13> kCycleTypes{{
     {CycleType::Drill, "drill"},
     {CycleType::Dwell, "dwell"},
     {CycleType::Peck, "peck"},
@@ -47,6 +48,17 @@ constexpr std::array<std::pair<CycleType, std::string_view>, 10> kCycleTypes{{
     {CycleType::BackBore, "back_bore"},
     {CycleType::TapPeck, "tap_peck"},
     {CycleType::TapLeftPeck, "tap_left_peck"},
+    {CycleType::BoreDwell, "bore_dwell"},
+    {CycleType::BoreStop, "bore_stop"},
+    {CycleType::FineBore, "fine_bore"},
+}};
+
+constexpr std::array<std::pair<CycleFeature, std::string_view>, 5> kCycleFeatures{{
+    {CycleFeature::PeckReduction, "peck_reduction"},
+    {CycleFeature::CumulativePeck, "cumulative_peck"},
+    {CycleFeature::CumulativeReducingPeck, "cumulative_reducing_peck"},
+    {CycleFeature::PeckDwell, "peck_dwell"},
+    {CycleFeature::ChipBreakRetract, "chip_break_retract"},
 }};
 
 constexpr double kTwoPi = 2.0 * kPi;
@@ -220,6 +232,50 @@ std::optional<CycleType> parseCycleType(std::string_view text) noexcept {
     return std::nullopt;
 }
 
+std::string_view toString(CycleFeature feature) noexcept {
+    for (const auto& [f, name] : kCycleFeatures) {
+        if (f == feature) {
+            return name;
+        }
+    }
+    return "peck_reduction";
+}
+
+std::optional<CycleFeature> parseCycleFeature(std::string_view text) noexcept {
+    for (const auto& [f, name] : kCycleFeatures) {
+        if (name == text) {
+            return f;
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<CycleFeature> featuresOf(const DrillCycle& cycle) {
+    std::vector<CycleFeature> out;
+    const bool chipBreak = cycle.type == CycleType::ChipBreak;
+    if (cycle.type != CycleType::Peck && !chipBreak) {
+        return out;
+    }
+    const bool reduces = cycle.peckReduction > 0.0;
+    const bool cumulative = chipBreak && cycle.cumulativeDepth > 0.0;
+    if (reduces) {
+        out.push_back(CycleFeature::PeckReduction);
+    }
+    if (cumulative) {
+        out.push_back(CycleFeature::CumulativePeck);
+    }
+    if (reduces && cumulative) {
+        out.push_back(CycleFeature::CumulativeReducingPeck);
+    }
+    if (cycle.dwell > 0.0) {
+        out.push_back(CycleFeature::PeckDwell);
+    }
+    if (chipBreak && std::abs(cycle.chipBreakRetract - kControlChipBreakRetract) > 1e-9) {
+        out.push_back(CycleFeature::ChipBreakRetract);
+    }
+    return out;
+}
+
 double arcSweep(const Vec3& start, const Move& arc) {
     const Vec2 c = planeCoords(arc.center, arc.plane);
     const Vec2 s = planeCoords(start, arc.plane);
@@ -374,6 +430,13 @@ std::size_t moveBeforeExpansion(const std::vector<std::size_t>& firstOf, std::si
 
 Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep,
                       std::vector<std::size_t>* firstOf) {
+    return expandOtherCycles(
+        path, [&](const DrillCycle& c) { return std::ranges::find(keep, c.type) != keep.end(); },
+        firstOf);
+}
+
+Toolpath expandOtherCycles(const Toolpath& path, const std::function<bool(const DrillCycle&)>& keep,
+                           std::vector<std::size_t>* firstOf) {
     Toolpath out = path;
     out.moves.clear();
     out.cycles.clear();
@@ -383,7 +446,7 @@ Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep,
     Vec3 pos = path.start;
     Vec3 axis = Vec3::UnitZ();
     auto emit = [&](MoveKind kind, FeedClass fc, const Vec3& p, double rate,
-                    std::optional<double> orient = std::nullopt) {
+                    std::optional<double> orient = std::nullopt, bool stopped = false) {
         if ((p - pos).norm() < 1e-12) {
             return;
         }
@@ -394,6 +457,7 @@ Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep,
         m.axis = axis;
         m.feedRate = rate;
         m.orient = orient;
+        m.spindleStop = stopped;
         out.moves.push_back(m);
         pos = p;
     };
@@ -411,7 +475,7 @@ Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep,
         const double y = m.end.y();
         const double r = c.retractZ;
         axis = m.axis;
-        if (std::ranges::find(keep, c.type) != keep.end()) {
+        if (keep && keep(c)) {
             auto [it, added] = kept.try_emplace(m.cycle, static_cast<int>(out.cycles.size()));
             if (added) {
                 out.cycles.push_back(c);
@@ -446,14 +510,20 @@ Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep,
         }
         case CycleType::Peck:
         case CycleType::ChipBreak: {
-            // Like the control (G83/G73), pecks are measured from the R plane.
-            const double peck = c.peck > 0.0 ? c.peck : (r - c.bottomZ);
+            // Like the control (G83/G73), pecks are measured from the R plane. With a reduction,
+            // each peck is that much shallower than the one before, down to the minimum.
+            const bool peckCycle = c.type == CycleType::Peck;
+            const double first = c.peck > 0.0 ? c.peck : (r - c.bottomZ);
+            const double floor = c.minPeck > 0.0 ? std::min(c.minPeck, first) : first;
             double reached = r;
-            int guard = 0;
-            while (reached > c.bottomZ + 1e-9 && guard++ < 100000) {
-                const double next = std::max(c.bottomZ, reached - peck);
+            double sinceFull = 0.0; // pecked since the tool was last at the R plane
+            int n = 0;
+            while (reached > c.bottomZ + 1e-9 && n < 100000) {
+                const double step =
+                    c.peckReduction > 0.0 ? std::max(first - n * c.peckReduction, floor) : first;
+                const double next = std::max(c.bottomZ, reached - step);
                 if (reached < r) {
-                    if (c.type == CycleType::Peck) {
+                    if (peckCycle || sinceFull == 0.0) {
                         emit(MoveKind::Rapid, FeedClass::Rapid,
                              at(std::min(r, reached + kPeckClearance)), 0.0);
                     } else {
@@ -462,10 +532,23 @@ Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep,
                     }
                 }
                 emit(MoveKind::Linear, FeedClass::Plunge, at(next), c.feedRate);
+                sinceFull += reached - next;
                 reached = next;
-                if (c.type == CycleType::Peck && reached > c.bottomZ + 1e-9) {
+                ++n;
+                if (reached > c.bottomZ + 1e-9 &&
+                    (peckCycle ||
+                     (c.cumulativeDepth > 0.0 && sinceFull >= c.cumulativeDepth - 1e-9))) {
                     emit(MoveKind::Rapid, FeedClass::Rapid, at(r), 0.0);
+                    sinceFull = 0.0;
                 }
+            }
+            if (c.dwell > 0.0) {
+                Move d;
+                d.kind = MoveKind::Dwell;
+                d.feedClass = FeedClass::Plunge;
+                d.end = pos;
+                d.dwell = c.dwell;
+                out.moves.push_back(d);
             }
             emit(MoveKind::Rapid, FeedClass::Rapid, at(r), 0.0);
             break;
@@ -500,6 +583,31 @@ Toolpath expandCycles(const Toolpath& path, std::span<const CycleType> keep,
                 out.moves.back().pitch = c.pitch;
             }
             break;
+        case CycleType::BoreDwell:
+        case CycleType::BoreStop:
+        case CycleType::FineBore: {
+            emit(MoveKind::Linear, FeedClass::Plunge, at(c.bottomZ), c.feedRate);
+            if (c.dwell > 0.0 && c.type != CycleType::BoreStop) {
+                Move d;
+                d.kind = MoveKind::Dwell;
+                d.feedClass = FeedClass::Plunge;
+                d.end = pos;
+                d.dwell = c.dwell;
+                out.moves.push_back(d);
+            }
+            if (c.type == CycleType::BoreDwell) {
+                emit(MoveKind::Linear, FeedClass::Plunge, at(r), c.feedRate);
+            } else if (c.type == CycleType::BoreStop) {
+                emit(MoveKind::Rapid, FeedClass::Rapid, at(r), 0.0, std::nullopt, true);
+            } else {
+                // Oriented, off the wall, out, and back onto the axis (DL-0115).
+                const Vec3 off(c.shift.x(), c.shift.y(), 0.0);
+                emit(MoveKind::Rapid, FeedClass::Rapid, at(c.bottomZ) + off, 0.0, c.orient);
+                emit(MoveKind::Rapid, FeedClass::Rapid, at(r) + off, 0.0, c.orient);
+                emit(MoveKind::Rapid, FeedClass::Rapid, at(r), 0.0, c.orient);
+            }
+            break;
+        }
         case CycleType::BackBore: {
             // The spindle stands oriented while the tool is off the axis (DL-0083).
             const Vec3 off(c.shift.x(), c.shift.y(), 0.0);
@@ -706,6 +814,9 @@ Json toJson(const Toolpath& path) {
             }
             break;
         }
+        if (m.spindleStop) {
+            j["stop"] = true;
+        }
         if (m.orient) {
             j["o"] = round6(*m.orient);
         }
@@ -726,7 +837,15 @@ Json toJson(const Toolpath& path) {
                 {"dwell", round6(c.dwell)},
                 {"F", round6(c.feedRate * 60.0)},
                 {"pitch", round6(c.pitch)}};
-        if (c.type == CycleType::BackBore) {
+        // Written only when used, so the toolpaths of earlier versions read the same.
+        if (c.peckReduction > 0.0) {
+            cj["peck_reduction"] = round6(c.peckReduction);
+            cj["min_peck"] = round6(c.minPeck);
+        }
+        if (c.cumulativeDepth > 0.0) {
+            cj["cumulative_depth"] = round6(c.cumulativeDepth);
+        }
+        if (c.type == CycleType::BackBore || c.type == CycleType::FineBore) {
             cj["shift"] = {round6(c.shift.x()), round6(c.shift.y())};
             cj["orient"] = round6(c.orient);
         }
@@ -753,7 +872,7 @@ Json toJson(const Toolpath& path) {
              {"tool_number", path.toolNumber},
              {"tool_diameter", round6(path.toolDiameter)},
              {"spindle_rpm", round6(path.spindleSpeed * 60.0)},
-             {"coolant", std::string(tooling::toString(path.coolant))},
+             {"coolant", tooling::coolantJson(path.coolant)},
              {"compensation", path.compensation == Compensation::Left    ? "left"
                               : path.compensation == Compensation::Right ? "right"
                                                                          : "none"},
@@ -782,6 +901,9 @@ Json toJson(const Toolpath& path) {
             if (!h.rotary.empty()) {
                 j["rotary"] = h.rotary;
                 j["angle_deg"] = round6(h.angle);
+            }
+            if (h.part) {
+                j["part"] = true;
             }
             hits.push_back(std::move(j));
         }
@@ -828,7 +950,9 @@ Toolpath toolpathFromJson(const Json& doc) {
         p.toolDiameter = doc.value("tool_diameter", 0.0);
         p.spindleSpeed = doc.value("spindle_rpm", 0.0) / 60.0;
         p.coolant =
-            tooling::parseCoolant(doc.value("coolant", "flood")).value_or(tooling::Coolant::Flood);
+            doc.contains("coolant")
+                ? tooling::coolantFromJson(doc.at("coolant")).value_or(tooling::Coolant::Flood)
+                : tooling::CoolantSet(tooling::Coolant::Flood);
         p.live = doc.value("live", false);
         const std::string axes = doc.value("live_axes", "");
         p.liveAxes = axes == "polar"    ? LiveAxes::Polar
@@ -881,6 +1005,7 @@ Toolpath toolpathFromJson(const Json& doc) {
             }
             m.feedRate = j.value("F", 0.0) / 60.0;
             m.pitch = j.value("pitch", 0.0);
+            m.spindleStop = j.value("stop", false);
             if (const auto o = j.find("o"); o != j.end()) {
                 m.orient = o->get<double>();
             }
@@ -896,7 +1021,10 @@ Toolpath toolpathFromJson(const Json& doc) {
             c.bottomZ = j.at("bottom").get<double>();
             c.retractZ = j.at("retract").get<double>();
             c.peck = j.value("peck", 0.0);
-            c.chipBreakRetract = j.value("chip_break_retract", 0.5);
+            c.peckReduction = j.value("peck_reduction", 0.0);
+            c.minPeck = j.value("min_peck", 0.0);
+            c.cumulativeDepth = j.value("cumulative_depth", 0.0);
+            c.chipBreakRetract = j.value("chip_break_retract", kControlChipBreakRetract);
             c.dwell = j.value("dwell", 0.0);
             c.feedRate = j.value("F", 0.0) / 60.0;
             c.pitch = j.value("pitch", 0.0);
@@ -936,6 +1064,7 @@ Toolpath toolpathFromJson(const Json& doc) {
             h.distance = j.value("distance", 0.0);
             h.clearance = j.value("clearance", 0.0);
             h.contact = j.value("contact", false);
+            h.part = j.value("part", false);
             if (j.contains("position")) {
                 h.position = vec3From(j.at("position"));
             }

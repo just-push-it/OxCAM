@@ -13,7 +13,7 @@ ocam_add_library(machine
         ocam::geom3d
         ocam::toolpath)
 
-ocam_embed_text(ocam_machine machineSchemaV17 ${PROJECT_SOURCE_DIR}/schemas/machine.v17.schema.json)
+ocam_embed_text(ocam_machine machineSchemaV19 ${PROJECT_SOURCE_DIR}/schemas/machine.v19.schema.json)
 ocam_embed_text(ocam_machine genericMill3Machine ${PROJECT_SOURCE_DIR}/data/machines/generic-3axis-vmc.json)
 ocam_embed_text(ocam_machine genericMill5TableACMachine ${PROJECT_SOURCE_DIR}/data/machines/generic-5axis-trunnion-ac.json)
 ocam_embed_text(ocam_machine genericLathe2Machine ${PROJECT_SOURCE_DIR}/data/machines/generic-2axis-lathe.json)

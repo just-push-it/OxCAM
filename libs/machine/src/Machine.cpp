@@ -16,7 +16,7 @@
 #include <map>
 
 namespace ocam::embedded {
-extern const std::string_view machineSchemaV17;
+extern const std::string_view machineSchemaV19;
 extern const std::string_view genericMill3Machine;
 extern const std::string_view genericMill5TableACMachine;
 extern const std::string_view genericLathe2Machine;
@@ -331,8 +331,70 @@ const Axis* Machine::axis(std::string_view axisName) const {
     return it == axes.end() ? nullptr : &*it;
 }
 
+tooling::CoolantSet legacyMachineCoolants() noexcept {
+    using tooling::Coolant;
+    return {Coolant::Flood, Coolant::Mist, Coolant::Air, Coolant::ThroughTool};
+}
+
+std::vector<tooling::CoolantSet> Machine::coolantOptions() const {
+    std::vector<tooling::CoolantSet> options{tooling::CoolantSet()};
+    for (const tooling::Coolant c : coolants.members()) {
+        options.emplace_back(c);
+    }
+    for (const CoolantGroup& g : coolantGroups) {
+        if (std::find(options.begin(), options.end(), g.coolants) == options.end()) {
+            options.push_back(g.coolants);
+        }
+    }
+    return options;
+}
+
+bool Machine::hasCoolant(tooling::CoolantSet coolant) const {
+    if (coolant.size() <= 1) {
+        return coolants.includes(coolant);
+    }
+    return coolantGroup(coolant) != nullptr;
+}
+
+const CoolantGroup* Machine::coolantGroup(tooling::CoolantSet coolant) const {
+    for (const CoolantGroup& g : coolantGroups) {
+        if (g.coolants == coolant) {
+            return &g;
+        }
+    }
+    return nullptr;
+}
+
+std::string Machine::coolantName(tooling::CoolantSet coolant) const {
+    if (const CoolantGroup* g = coolantGroup(coolant)) {
+        return g->name;
+    }
+    return tooling::displayName(coolant);
+}
+
 std::vector<std::string> Machine::validate() const {
     std::vector<std::string> issues;
+    for (std::size_t k = 0; k < coolantGroups.size(); ++k) {
+        const CoolantGroup& g = coolantGroups[k];
+        if (g.name.empty()) {
+            issues.emplace_back("a coolant group needs a name");
+        } else if (g.coolants.off()) {
+            issues.push_back(fmt::format("the coolant group '{}' has no coolants", g.name));
+        } else if (!coolants.includes(g.coolants)) {
+            tooling::CoolantSet missing = g.coolants;
+            for (const tooling::Coolant c : coolants.members()) {
+                missing.erase(c);
+            }
+            issues.push_back(fmt::format("the coolant group '{}' has {}, which the machine does "
+                                         "not have",
+                                         g.name, tooling::displayName(missing)));
+        }
+        for (std::size_t j = 0; j < k; ++j) {
+            if (coolantGroups[j].name == g.name) {
+                issues.push_back(fmt::format("two coolant groups are named '{}'", g.name));
+            }
+        }
+    }
     if (orientation &&
         std::abs(direction(orientation->up).dot(direction(orientation->front))) > 0.5) {
         issues.push_back(fmt::format("the machine cannot have {} up and its front at {}: they must "
@@ -519,6 +581,13 @@ const FormatSpec& machineFormat() {
         // Version 17 added the side the isometric view looks from: without it, front right.
         s.migrations[16] = [](Json&) {
         };
+        // Version 18 added the unit the machine library shows it in: without it, mm.
+        s.migrations[17] = [](Json&) {
+        };
+        // Version 19 added its coolants (DL-0116): without them, the coolants the posts had
+        // codes for (legacyMachineCoolants) and no groups.
+        s.migrations[18] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -526,7 +595,7 @@ const FormatSpec& machineFormat() {
 
 const SchemaValidator& machineSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::machineSchemaV17, "machine.v17.schema.json"));
+        parseJson(embedded::machineSchemaV19, "machine.v19.schema.json"));
     return validator;
 }
 
@@ -545,6 +614,7 @@ Json toJson(const Machine& m) {
            {"id", m.id},
            {"name", m.name},
            {"vendor", m.vendor},
+           {"unit", std::string(toString(m.unit))},
            {"kinematics", std::string(toString(m.kinematics))},
            {"axes", std::move(axes)},
            {"spindle",
@@ -554,6 +624,21 @@ Json toJson(const Machine& m) {
            {"work_offsets", m.workOffsets}};
     if (m.revision > 0) {
         doc["revision"] = m.revision;
+    }
+    {
+        Json basic = Json::array();
+        for (const tooling::Coolant c : m.coolants.members()) {
+            basic.push_back(std::string(tooling::toString(c)));
+        }
+        Json groups = Json::array();
+        for (const CoolantGroup& g : m.coolantGroups) {
+            Json names = Json::array();
+            for (const tooling::Coolant c : g.coolants.members()) {
+                names.push_back(std::string(tooling::toString(c)));
+            }
+            groups.push_back(Json{{"name", g.name}, {"coolants", std::move(names)}});
+        }
+        doc["coolant"] = Json{{"basic", std::move(basic)}, {"groups", std::move(groups)}};
     }
     if (m.orientation) {
         doc["orientation"] = {{"up", std::string(toString(m.orientation->up))},
@@ -608,6 +693,9 @@ Machine machineFromJson(Json doc, std::string_view sourceName) {
         m.name = doc.at("name").get<std::string>();
         m.revision = doc.value("revision", 0);
         m.vendor = doc.value("vendor", "");
+        // The schema allows only "mm" and "in".
+        m.unit =
+            parseLengthUnit(doc.value("unit", std::string("mm"))).value_or(LengthUnit::Millimeter);
         const std::string kin = doc.at("kinematics").get<std::string>();
         m.kinematics = kin == "mill5_table_ac"        ? Kinematics::Mill5TableAC
                        : kin == "mill5_table_bc"      ? Kinematics::Mill5TableBC
@@ -645,6 +733,22 @@ Machine machineFromJson(Json doc, std::string_view sourceName) {
         }
         if (const auto it = doc.find("lathe"); it != doc.end()) {
             m.lathe = latheFromJson(*it);
+        }
+        if (const auto it = doc.find("coolant"); it != doc.end()) {
+            // The schema allows only the basic coolants' names (not "off").
+            const auto setOf = [](const Json& names) {
+                tooling::CoolantSet set;
+                for (const Json& n : names) {
+                    set.insert(tooling::parseCoolant(n.get<std::string>())
+                                   .value_or(tooling::Coolant::Off));
+                }
+                return set;
+            };
+            m.coolants = setOf(it->value("basic", Json::array()));
+            for (const Json& g : it->value("groups", Json::array())) {
+                m.coolantGroups.push_back(
+                    {g.at("name").get<std::string>(), setOf(g.at("coolants"))});
+            }
         }
         m.post = doc.value("post", std::string());
         m.postOptions = doc.value("post_options", Json::object());

@@ -32,6 +32,14 @@ public:
                                          ImportedModel imported) {
         return doc.replaceModel(modelId, std::move(imported));
     }
+    static Uuid addDovetailBlank(Document& doc, const std::string& name,
+                                 const DovetailBlankSpec& spec, const Frame& placement) {
+        return doc.addDovetailBlank(name, spec, placement);
+    }
+    static ModelReplacement setDovetailBlank(Document& doc, const Uuid& modelId,
+                                             const DovetailBlankSpec& spec) {
+        return doc.setDovetailBlank(modelId, spec);
+    }
     static Uuid addSetup(Document& doc, const std::optional<Uuid>& modelId) {
         return doc.addSetup(modelId);
     }

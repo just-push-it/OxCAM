@@ -1,0 +1,71 @@
+# SPDX-FileCopyrightText: OxCAM contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# vcpkg binary cache on GitHub Packages (NuGet), as documented in
+# https://learn.microsoft.com/vcpkg/consume/binary-caching-github-packages
+#
+# Every built port is a NuGet package "<port>_<triplet>" whose version carries its ABI hash, so
+# each job restores exactly the binaries that match its compiler, triplet and port versions.
+# With mode readwrite (CI on main only) vcpkg uploads each port it builds. The feed is not part
+# of the 10 GB Actions cache and is never evicted. Run after vcpkg is bootstrapped into
+# $VCPKG_ROOT; the job needs `packages: write` to upload (`packages: read` to restore only).
+#
+# vcpkg trusts what it downloads, so CI attests what main uploads and verifies what every job
+# restores (.github/scripts/vcpkg_binaries.py): an unattested package is rebuilt from source,
+# and on main replaced on the feed. Release builds do not use the feed at all.
+#
+# To clear a port (a bad binary, or old ABI versions taking space): the owner's profile >
+# Packages, or `gh api -X DELETE /user/packages/nuget/<port>_<triplet>`.
+
+name: vcpkg NuGet binary cache
+description: Registers GitHub Packages as vcpkg's binary source (read, or read and write).
+
+inputs:
+  token:
+    description: Token for GitHub Packages (the workflow's GITHUB_TOKEN).
+    required: true
+  mode:
+    description: "'readwrite', or 'read' where the token cannot write (pull requests from forks)."
+    required: false
+    default: readwrite
+
+runs:
+  using: composite
+  steps:
+    # nuget.exe is a .NET Framework program: Linux and macOS run it under mono, which the
+    # ubuntu-24.04 and macOS runner images no longer include.
+    - name: Install mono (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get install -y --no-install-recommends mono-complete \
+          || { sudo apt-get update && sudo apt-get install -y --no-install-recommends mono-complete; }
+
+    - name: Install mono (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: brew install mono
+
+    - name: Register the NuGet feed
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+        MODE: ${{ inputs.mode }}
+        OWNER: ${{ github.repository_owner }}
+      run: |
+        set -euo pipefail
+        feed="https://nuget.pkg.github.com/${OWNER}/index.json"
+        nuget=$("$VCPKG_ROOT/vcpkg" fetch nuget | tail -n 1 | tr -d '\r')
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          run=("$nuget")
+        else
+          run=(mono "$nuget")
+        fi
+        "${run[@]}" sources add -Source "$feed" -StorePasswordInClearText -Name GitHubPackages \
+          -UserName "$OWNER" -Password "$TOKEN" -NonInteractive
+        if [ "$MODE" = "readwrite" ]; then
+          "${run[@]}" setapikey "$TOKEN" -Source "$feed" -NonInteractive
+        fi
+        # Qt and OpenCASCADE packages are large: allow 20 minutes per upload or download.
+        echo "VCPKG_BINARY_SOURCES=clear;nuget,${feed},${MODE};nugettimeout,1200" >> "$GITHUB_ENV"
+        echo "vcpkg binary source: GitHub Packages NuGet feed of ${OWNER} (${MODE})"

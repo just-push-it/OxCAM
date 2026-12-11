@@ -30,6 +30,11 @@ class QTreeWidgetItem;
 
 namespace ocam::gui {
 
+/// Selecting an operation turns the 3D view to the isometric view of its tool axis (#129): the
+/// preference "Orient the view to the selected toolpath", on unless turned off.
+bool orientViewToToolpath();
+void setOrientViewToToolpath(bool on);
+
 class PreferencesDialog : public QDialog {
     Q_OBJECT
 
@@ -63,6 +68,7 @@ private:
     QCheckBox* hub_ = nullptr;
     QCheckBox* updates_ = nullptr;
     QCheckBox* agents_ = nullptr;
+    QCheckBox* orientView_ = nullptr;
 
     // Keyboard shortcuts: the bindings as edited (nullopt: the command's defaults).
     std::map<QString, std::optional<QKeySequence>> bindings_;

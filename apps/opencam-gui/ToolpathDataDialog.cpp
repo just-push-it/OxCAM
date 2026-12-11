@@ -5,6 +5,8 @@
 
 #include "Units.hpp"
 
+#include <ocam/foundation/Units.hpp>
+
 #include <QDialogButtonBox>
 #include <QFontMetrics>
 #include <QHeaderView>
@@ -13,6 +15,7 @@
 #include <QTableView>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <cmath>
 
 namespace ocam::gui {
 
@@ -79,14 +82,30 @@ QString ToolpathDataModel::details(const Move& move) const {
             toolpath::isPeckTap(c->type)) {
             parts << tr("Peck %1").arg(lengthWithUnit(c->peck));
         }
+        if (c->peckReduction > 0.0) {
+            parts << tr("Reduction %1 to %2")
+                         .arg(lengthWithUnit(c->peckReduction), lengthWithUnit(c->minPeck));
+        }
         if (c->type == CycleType::ChipBreak) {
             parts << tr("Chip break %1").arg(lengthWithUnit(c->chipBreakRetract));
+            if (c->cumulativeDepth > 0.0) {
+                parts << tr("Full retract every %1").arg(lengthWithUnit(c->cumulativeDepth));
+            }
         }
-        if (c->type == CycleType::Dwell) {
+        if (c->type == CycleType::Dwell ||
+            (c->dwell > 0.0 &&
+             (c->type == CycleType::Peck || c->type == CycleType::ChipBreak ||
+              c->type == CycleType::BoreDwell || c->type == CycleType::FineBore))) {
             parts << tr("Dwell %1 s").arg(number(c->dwell, 3));
         }
         if (toolpath::isTap(c->type)) {
             parts << tr("Pitch %1/rev").arg(lengthWithUnit(c->pitch));
+        }
+        if (c->type == CycleType::FineBore) {
+            parts << tr("Shift %1 at %2°")
+                         .arg(lengthWithUnit(c->shift.norm()),
+                              number(radToDeg(std::atan2(c->shift.y(), c->shift.x())), 1));
+            parts << tr("Spindle at %1°").arg(number(radToDeg(c->orient), 1));
         }
     }
     return parts.join(QStringLiteral(", "));
@@ -136,6 +155,12 @@ QString ToolpathDataModel::text(int row, Column column) const {
                 return tr("Bore cycle");
             case CycleType::BackBore:
                 return tr("Back bore cycle");
+            case CycleType::BoreDwell:
+                return tr("Boring cycle (dwell, feed out)");
+            case CycleType::BoreStop:
+                return tr("Boring cycle (stop, rapid out)");
+            case CycleType::FineBore:
+                return tr("Fine boring cycle");
             }
         }
         return tr("Cycle");

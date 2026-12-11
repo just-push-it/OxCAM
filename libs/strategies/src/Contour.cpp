@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace ocam::strategies {
 namespace {
@@ -159,6 +160,62 @@ void followOverTabs(toolpath::PathBuilder& b, const Polyline& loop, const LoopMe
     followPiece(b, loop, m, s, m.length, z, z, FeedClass::Cut, feedRate);
 }
 
+/// The loops of one pass of a contour along the offset area `pathArea`, as they run from where
+/// they start: each region's outline (inside: its holes too), the way the cut direction gives.
+std::vector<Polyline> closedPassPaths(const geom2d::Regions& pathArea, bool outside, bool climb,
+                                      const std::optional<Vec2>& start, double tol) {
+    std::vector<Polyline> out;
+    for (const auto& region : pathArea) {
+        std::vector<const Polyline*> selected{&region.outer};
+        if (!outside) {
+            for (const auto& h : region.holes) {
+                selected.push_back(&h);
+            }
+        }
+        for (const Polyline* raw : selected) {
+            Polyline path = geom2d::fitArcs(raw->discretize(tol), true, 2.0 * tol);
+            // Region orientation keeps the region's inside on the left. Climb milling (M03)
+            // needs the material on the right: outside profiles reverse, inside ones do not.
+            if (outside == climb) {
+                path.reverse();
+            }
+            out.push_back(
+                geom2d::restartAtNearest(path, start ? *start : detail::preferredStart(path)));
+        }
+    }
+    return out;
+}
+
+/// The paths of one pass beside an open contour (`path`, extended), `distance` from it on its
+/// side, as they run.
+std::vector<Polyline> openPassPaths(const Polyline& path, bool left, bool forward, double distance,
+                                    double tol) {
+    std::vector<Polyline> pieces = traceOffset(path, (left ? 1.0 : -1.0) * distance, tol);
+    if (!forward) {
+        std::reverse(pieces.begin(), pieces.end());
+    }
+    std::vector<Polyline> out;
+    for (Polyline& piece : pieces) {
+        Polyline p = geom2d::fitArcs(piece.discretize(tol), false, 2.0 * tol);
+        if (!forward) {
+            p.reverse();
+        }
+        if (p.segmentCount() > 0) {
+            out.push_back(std::move(p));
+        }
+    }
+    return out;
+}
+
+/// The levels from `topZ` down to `floorZ`; one at the floor when the top is not above it.
+std::vector<double> levelsOrFloor(double topZ, double floorZ, double stepDown) {
+    std::vector<double> levels = depthLevels(topZ, floorZ, stepDown);
+    if (levels.empty()) {
+        levels.push_back(floorZ);
+    }
+    return levels;
+}
+
 } // namespace
 
 std::vector<double> tabCentres(const geom2d::Polyline& loop, const ContourTabs& tabs,
@@ -260,26 +317,11 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
         const double pathDistance = (inControl ? 0.0 : r) + p.stockToLeaveXY + extra;
         const Regions pathArea = geom2d::offset(shape, sign * pathDistance, clip);
         const Regions centreArea = geom2d::offset(shape, sign * centreDistance, clip);
-        for (const auto& region : pathArea) {
-            std::vector<const Polyline*> selected{&region.outer};
-            if (!outside) {
-                for (const auto& h : region.holes) {
-                    selected.push_back(&h);
-                }
-            }
-            for (const Polyline* raw : selected) {
-                Polyline path = geom2d::fitArcs(raw->discretize(tol), true, 2.0 * tol);
-                // Region orientation keeps the region's inside on the left. Climb milling (M03)
-                // needs the material on the right: outside profiles reverse, inside ones do not.
-                if (outside == climb) {
-                    path.reverse();
-                }
-                // With compensation in control the programmed path is the nominal contour, so leads
-                // are checked against the nominal area rather than the tool-centre area.
-                loops.push_back(
-                    {geom2d::restartAtNearest(path, p.start ? *p.start : preferredStart(path)),
-                     inControl ? pathArea : centreArea, !outside, false, pass, extra});
-            }
+        for (Polyline& path : closedPassPaths(pathArea, outside, climb, p.start, tol)) {
+            // With compensation in control the programmed path is the nominal contour, so leads
+            // are checked against the nominal area rather than the tool-centre area.
+            loops.push_back(
+                {std::move(path), inControl ? pathArea : centreArea, !outside, false, pass, extra});
         }
     }
     const double leadRadius = p.leadRadius.value_or(kContourLeadShare * d);
@@ -391,7 +433,9 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
         }
     }
 
-    const auto levels = depthLevels(topZ, bottomZ - p.bottomOffset + p.stockToLeaveZ, p.stepDown);
+    // A top at or below the floor (an edge at the part's extreme, measured from it): one level.
+    const auto levels = levelsOrFloor(topZ, bottomZ - p.bottomOffset + p.stockToLeaveZ, p.stepDown);
+    topZ = std::max(topZ, levels.front());
     const Vec2 startXY =
         loops.empty() ? shape.front().bounds().center() : loops.front().path.vertices().front().p;
     toolpath::Toolpath tp = beginToolpath(ctx, "contour2d", startXY);
@@ -401,10 +445,6 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
     }
     if (loops.empty()) {
         tp.warnings.push_back("the tool does not fit along this contour");
-        return tp;
-    }
-    if (levels.empty()) {
-        tp.warnings.push_back("nothing to cut: the contour top is at or below its floor");
         return tp;
     }
 
@@ -501,6 +541,325 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
     }
     b.retractTo(ctx.heights.clearance);
     return tp;
+}
+
+toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bottomZ,
+                               const ContourParams& p, const Context& ctx) {
+    using namespace detail;
+    using toolpath::FeedClass;
+    const double r = requireMillingTool(ctx.tool);
+    const double d = 2.0 * r;
+    if (open.path.isClosed() || open.path.segmentCount() < 1) {
+        throw Error(ErrorCode::InvalidArgument, "an open contour needs a path with two ends");
+    }
+    if (p.passes < 1) {
+        throw Error(ErrorCode::InvalidArgument, "contour needs at least one pass");
+    }
+    const double tol = ctx.chordTolerance;
+    const bool inControl = p.compensation == CompensationMode::Control;
+    const bool forward = runsForward(open, p.direction);
+    // The tool's side seen along its travel: where the air is, for the leads.
+    const bool toolOnLeft = open.left == forward;
+    const Polyline contourPath = extendedPath(open, p.direction);
+
+    struct Pass {
+        Polyline path;
+        double distance = 0.0; ///< Of the path from the contour (lead checks).
+        bool spring = false;   ///< The spring pass: cut at the final level only.
+    };
+    std::vector<Pass> passes;
+    std::size_t finalStart = 0; // the final pass's paths start here
+    for (int pass = 0; pass < p.passes; ++pass) {
+        finalStart = passes.size();
+        const double extra = (p.passes - 1 - pass) * p.passSpacing; // farthest pass first
+        const double pathDistance = (inControl ? 0.0 : r) + p.stockToLeaveXY + extra;
+        for (Polyline& path : openPassPaths(contourPath, open.left, forward, pathDistance, tol)) {
+            passes.push_back({std::move(path), pathDistance});
+        }
+    }
+    if (p.springPass) {
+        const std::vector<Pass> last(passes.begin() + static_cast<std::ptrdiff_t>(finalStart),
+                                     passes.end());
+        for (Pass pass : last) {
+            pass.spring = true;
+            passes.push_back(std::move(pass));
+        }
+    }
+
+    const auto levels = levelsOrFloor(topZ, bottomZ - p.bottomOffset + p.stockToLeaveZ, p.stepDown);
+    topZ = std::max(topZ, levels.front());
+    const Vec2 startXY =
+        passes.empty() ? open.path.vertices().front().p : passes.front().path.vertices().front().p;
+    toolpath::Toolpath tp = beginToolpath(ctx, "contour2d", startXY);
+    if (inControl) {
+        tp.compensation = toolOnLeft ? toolpath::Compensation::Left : toolpath::Compensation::Right;
+    }
+    if (p.tabs.enabled) {
+        tp.warnings.push_back("holding tabs are for closed outlines: none on an open contour");
+    }
+    if (passes.empty()) {
+        tp.warnings.push_back("the tool does not fit along this contour");
+        return tp;
+    }
+
+    toolpath::PathBuilder b(tp);
+    const double retract = std::max(ctx.heights.retract, topZ + ctx.heights.feedClearance);
+    const double leadRadius = p.leadRadius.value_or(kContourLeadShare * d);
+    const double verticalIn =
+        inControl ? 0.0 : std::max(0.0, p.verticalLeadIn.value_or(kVerticalLeadShare * d));
+    const double verticalOut =
+        inControl ? 0.0 : std::max(0.0, p.verticalLeadOut.value_or(kVerticalLeadShare * d));
+    // The air side across a direction of travel.
+    const auto airSide = [&](const Vec2& t) {
+        const Vec2 left(-t.y(), t.x());
+        return toolOnLeft ? left : Vec2(-left);
+    };
+    bool warnedLead = false;
+    bool warnedVertical = false;
+    for (std::size_t li = 0; li < levels.size(); ++li) {
+        ctx.cancel.throwIfCancelled();
+        const double z = levels[li];
+        for (const Pass& pass : passes) {
+            if (pass.spring && li + 1 != levels.size()) {
+                continue; // the spring pass runs at the final depth only
+            }
+            const Vec2 s = pass.path.vertices().front().p;
+            const Vec2 e = pass.path.vertices().back().p;
+            const Vec2 ts = startTangentOf(pass.path);
+            const Vec2 te = endTangent(pass.path);
+            const detail::LeadEnd atIn{Vec3(s.x(), s.y(), z), ts, airSide(ts)};
+            const detail::LeadEnd atOut{Vec3(e.x(), e.y(), z), te, airSide(te)};
+            // A lead keeps at least the pass's distance from the contour.
+            const detail::LeadClear clear = [&](const Vec3& q) {
+                return geom2d::closestPoint(contourPath, q.head<2>()).distance >=
+                       pass.distance - 2.0 * tol;
+            };
+            constexpr double kOneStep = std::numeric_limits<double>::infinity();
+            const double minLead = inControl ? 1.1 * r : 1e-6;
+            const double wantedLead = std::max(leadRadius, inControl ? minLead : 0.0);
+            const double rl = detail::fitLead(wantedLead, minLead, [&](double rh) {
+                const detail::LeadShape h{rh, p.leadLength, 0.0};
+                return detail::leadFits(detail::leadInPieces(atIn, h), true, clear, kOneStep) &&
+                       detail::leadFits(detail::leadOutPieces(atOut, h), false, clear, kOneStep);
+            });
+            if (rl <= 0.0 && wantedLead > 1e-6 && !warnedLead) {
+                tp.warnings.push_back("lead-in/out removed where it would gouge the part");
+                warnedLead = true;
+            }
+            detail::LeadShape in{rl, rl > 0.0 ? p.leadLength : 0.0, 0.0};
+            detail::LeadShape out = in;
+            // Straight on, the vertical arcs run along the path's own line: each point is tested
+            // a little towards the air.
+            const auto clearAbove = [&](const Vec2& n) {
+                return detail::LeadClear([&, n](const Vec3& q) {
+                    return clear(Vec3(q.x() + 4.0 * tol * n.x(), q.y() + 4.0 * tol * n.y(), q.z()));
+                });
+            };
+            in.vertical = detail::fitLead(verticalIn, 1e-6, [&](double rv) {
+                detail::LeadShape v = in;
+                v.vertical = rv;
+                return detail::leadFits(detail::leadInPieces(atIn, v), true, clearAbove(atIn.side),
+                                        kOneStep);
+            });
+            out.vertical = detail::fitLead(verticalOut, 1e-6, [&](double rv) {
+                detail::LeadShape v = out;
+                v.vertical = rv;
+                return detail::leadFits(detail::leadOutPieces(atOut, v), false,
+                                        clearAbove(atOut.side), kOneStep);
+            });
+            if (((verticalIn > 1e-6 && in.vertical <= 0.0) ||
+                 (verticalOut > 1e-6 && out.vertical <= 0.0)) &&
+                !warnedVertical) {
+                tp.warnings.push_back("vertical lead-in/out removed where it would gouge the part");
+                warnedVertical = true;
+            }
+            // Never by rapid below the material: the stock's top on the first level, below it
+            // what the level above cut, down to the top of its vertical lead-in.
+            const double approachZ =
+                (li == 0 ? topZ : std::min(topZ, levels[li - 1] + in.vertical)) +
+                ctx.heights.feedClearance;
+            detail::enterByLead(b, atIn, in, retract, approachZ, ctx.feeds, tol);
+            b.follow(pass.path, z, FeedClass::Cut, ctx.feeds.cut);
+            detail::leaveByLead(b, atOut, out, ctx.feeds.lead, tol);
+            b.retractTo(retract);
+        }
+        ctx.progress.report(static_cast<double>(li + 1) / levels.size(), "Contour");
+    }
+    b.retractTo(ctx.heights.clearance);
+    return tp;
+}
+
+bool runsForward(const OpenContour& open, CutDirection direction) {
+    // Climb milling (M03) needs the material on the right of travel: along the contour with the
+    // tool on its left, against it with the tool on its right. Reverse runs it the other way.
+    return (open.left == (direction == CutDirection::Climb)) != open.reverse;
+}
+
+Polyline extendedPath(const OpenContour& open, CutDirection direction) {
+    Polyline path = open.path;
+    if (path.isClosed() || path.segmentCount() < 1) {
+        return path;
+    }
+    const bool forward = runsForward(open, direction);
+    const double atFront = std::max(0.0, forward ? open.extendStart : open.extendEnd);
+    const double atBack = std::max(0.0, forward ? open.extendEnd : open.extendStart);
+    if (atBack > 0.0) {
+        const Vec2 t = detail::endTangent(path);
+        path.vertices().back().bulge = 0.0;
+        path.vertices().push_back({path.vertices().back().p + atBack * t, 0.0});
+    }
+    if (atFront > 0.0) {
+        const Vec2 t = detail::startTangentOf(path);
+        const Vec2 p0 = path.vertices().front().p;
+        path.vertices().insert(path.vertices().begin(), {p0 - atFront * t, 0.0});
+    }
+    return path;
+}
+
+std::vector<JoinedOpenContour> joinInLine(const std::vector<OpenContour>& open,
+                                          const std::vector<double>& z, CutDirection direction,
+                                          double tolerance) {
+    const std::size_t n = open.size();
+    if (z.size() != n) {
+        throw Error(ErrorCode::InvalidArgument, "an open contour needs its height");
+    }
+    const double tol = std::max(tolerance, 1e-9);
+    // Each as the tool runs along it.
+    std::vector<Polyline> run(n);
+    std::vector<bool> usable(n, false);
+    std::vector<bool> toolOnLeft(n, false);
+    for (std::size_t i = 0; i < n; ++i) {
+        run[i] = open[i].path;
+        usable[i] = !run[i].isClosed() && run[i].segmentCount() > 0;
+        const bool forward = runsForward(open[i], direction);
+        toolOnLeft[i] = open[i].left == forward;
+        if (usable[i] && !forward) {
+            run[i].reverse();
+        }
+    }
+    // How far the end of i is from the start of j along their line, when j carries on from i in
+    // line and their extensions reach across.
+    const auto gapTo = [&](std::size_t i, std::size_t j) -> std::optional<double> {
+        if (i == j || !usable[i] || !usable[j] || toolOnLeft[i] != toolOnLeft[j] ||
+            std::abs(z[i] - z[j]) > tol) {
+            return std::nullopt;
+        }
+        const Vec2 e = run[i].vertices().back().p;
+        const Vec2 s = run[j].vertices().front().p;
+        const Vec2 te = detail::endTangent(run[i]);
+        const Vec2 ts = detail::startTangentOf(run[j]);
+        const Vec2 g = s - e;
+        const double along = g.dot(te);
+        const auto off = [](const Vec2& v, const Vec2& t) {
+            return std::abs(t.x() * v.y() - t.y() * v.x());
+        };
+        // The same way, the start of j on the line out of i and the end of i on the line into j,
+        // and the two lines apart by no more than the tolerance across the gap.
+        if (te.dot(ts) <= 0.0 || along < -tol || off(g, te) > tol || off(g, ts) > tol ||
+            off(te, ts) * std::max(along, 1.0) > tol) {
+            return std::nullopt;
+        }
+        const double reach = std::max(0.0, open[i].extendEnd) + std::max(0.0, open[j].extendStart);
+        if (reach < along - tol) {
+            return std::nullopt;
+        }
+        return std::max(along, 0.0);
+    };
+    // Each contour carries on into the nearest one it reaches, and each is reached from one only.
+    std::vector<std::optional<std::size_t>> next(n);
+    std::vector<std::optional<std::size_t>> prev(n);
+    std::vector<double> nextGap(n, std::numeric_limits<double>::infinity());
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < n; ++j) {
+            if (const auto g = gapTo(i, j); g && *g < nextGap[i]) {
+                nextGap[i] = *g;
+                next[i] = j;
+            }
+        }
+    }
+    std::vector<double> prevGap(n, std::numeric_limits<double>::infinity());
+    for (std::size_t i = 0; i < n; ++i) {
+        if (next[i] && nextGap[i] < prevGap[*next[i]]) {
+            if (const auto earlier = prev[*next[i]]) {
+                next[*earlier].reset();
+            }
+            prevGap[*next[i]] = nextGap[i];
+            prev[*next[i]] = i;
+        } else {
+            next[i].reset();
+        }
+    }
+    std::vector<JoinedOpenContour> out;
+    std::vector<bool> done(n, false);
+    const auto chainFrom = [&](std::size_t first) {
+        JoinedOpenContour joined;
+        for (std::optional<std::size_t> k = first; k && !done[*k]; k = next[*k]) {
+            done[*k] = true;
+            joined.members.push_back(*k);
+        }
+        if (joined.members.size() == 1) {
+            joined.contour = open[first];
+            return joined;
+        }
+        Polyline path = run[joined.members.front()];
+        for (std::size_t m = 1; m < joined.members.size(); ++m) {
+            const auto& more = run[joined.members[m]].vertices();
+            auto& v = path.vertices();
+            // Straight across the gap, unless there is none.
+            v.back().bulge = 0.0;
+            std::size_t from = 0;
+            if ((more.front().p - v.back().p).norm() <= 1e-9) {
+                v.back().bulge = more.front().bulge;
+                from = 1;
+            }
+            v.insert(v.end(), more.begin() + static_cast<std::ptrdiff_t>(from), more.end());
+        }
+        const OpenContour& head = open[joined.members.front()];
+        if (!runsForward(head, direction)) {
+            path.reverse(); // the first one's way round, so it runs as it does
+        }
+        joined.contour = head;
+        joined.contour.path = std::move(path);
+        joined.contour.extendEnd = open[joined.members.back()].extendEnd;
+        return joined;
+    };
+    for (std::size_t i = 0; i < n; ++i) {
+        if (done[i]) {
+            continue;
+        }
+        // The start of the chain i is in (a chain back into itself starts at i).
+        std::size_t first = i;
+        for (std::size_t steps = 0; prev[first] && *prev[first] != i && steps < n; ++steps) {
+            first = *prev[first];
+        }
+        out.push_back(chainFrom(first));
+        if (!done[i]) {
+            out.push_back(chainFrom(i));
+        }
+    }
+    return out;
+}
+
+std::vector<Polyline> contourPreview(const geom2d::Regions& shape, const ContourParams& p,
+                                     double toolRadius, double chordTolerance) {
+    if (shape.empty()) {
+        return {};
+    }
+    const bool outside = p.side == ContourSide::Outside;
+    const double distance = std::max(0.0, toolRadius) + p.stockToLeaveXY;
+    const geom2d::Regions area = geom2d::offset(shape, (outside ? 1.0 : -1.0) * distance,
+                                                geom2d::ClipOptions{chordTolerance});
+    return closedPassPaths(area, outside, p.direction == CutDirection::Climb, p.start,
+                           chordTolerance);
+}
+
+std::vector<Polyline> openContourPreview(const OpenContour& open, const ContourParams& p,
+                                         double toolRadius, double chordTolerance) {
+    if (open.path.isClosed() || open.path.segmentCount() < 1) {
+        return {};
+    }
+    return openPassPaths(extendedPath(open, p.direction), open.left, runsForward(open, p.direction),
+                         std::max(0.0, toolRadius) + p.stockToLeaveXY, chordTolerance);
 }
 
 } // namespace ocam::strategies

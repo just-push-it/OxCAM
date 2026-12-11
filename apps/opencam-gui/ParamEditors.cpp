@@ -13,6 +13,7 @@
 #include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <algorithm>
+#include <cmath>
 
 namespace ocam::gui {
 namespace {
@@ -24,7 +25,8 @@ QString qs(const std::string& s) {
 } // namespace
 
 QWidget* createParamEditor(const strategies::ParamDef& def, const Json* current, LengthUnit unit,
-                           std::function<void(const Json&)> changed, const tooling::Tool* tool) {
+                           std::function<void(const Json&)> changed, const tooling::Tool* tool,
+                           const FieldFormula* formula) {
     QWidget* editor = nullptr;
     switch (def.kind) {
     case strategies::ParamKind::Choice: {
@@ -51,6 +53,21 @@ QWidget* createParamEditor(const strategies::ParamDef& def, const Json* current,
         break;
     }
     case strategies::ParamKind::Integer: {
+        if (formula) {
+            // A whole number that may be a formula's (no unit; the quantity is not used).
+            auto* box = new UnitSpinBox(Quantity::Length, QString());
+            box->setDecimals(0);
+            box->setRange(def.min, def.max);
+            box->setKeyboardTracking(false);
+            box->setValue(current && current->is_number() ? current->get<double>()
+                                                          : def.defaultValue);
+            QObject::connect(box, &QDoubleSpinBox::valueChanged, box, [changed](double v) {
+                changed(Json(static_cast<int>(std::lround(v))));
+            });
+            box->enableFormulas(*formula);
+            editor = box;
+            break;
+        }
         auto* spin = new QSpinBox;
         spin->setRange(static_cast<int>(def.min), static_cast<int>(def.max));
         spin->setValue(current && current->is_number() ? current->get<int>()
@@ -61,9 +78,30 @@ QWidget* createParamEditor(const strategies::ParamDef& def, const Json* current,
         break;
     }
     default: {
-        auto* spin = new QDoubleSpinBox;
-        // Stored value = shown value * scale (mm and m/min in the parameter object).
         const bool inch = unit == LengthUnit::Inch;
+        // A value with a unit may be typed in any unit of its quantity.
+        QDoubleSpinBox* spin = nullptr;
+        switch (def.kind) {
+        case strategies::ParamKind::Length:
+            spin = new UnitSpinBox(Quantity::Length, lengthUnitText(unit));
+            break;
+        case strategies::ParamKind::Angle:
+            spin = new UnitSpinBox(Quantity::Angle, degreeText());
+            break;
+        case strategies::ParamKind::Time:
+            spin = new UnitSpinBox(Quantity::Time, QStringLiteral("s"));
+            break;
+        case strategies::ParamKind::Feed:
+            spin = new UnitSpinBox(Quantity::Feed, feedUnitText(unit));
+            break;
+        case strategies::ParamKind::SurfaceSpeed:
+            spin = new UnitSpinBox(Quantity::SurfaceSpeed, surfaceSpeedUnitText(unit));
+            break;
+        default:
+            spin = formula ? new UnitSpinBox(Quantity::Length, QString()) : new QDoubleSpinBox;
+            break;
+        }
+        // Stored value = shown value * scale (mm and m/min in the parameter object).
         double scale = 1.0;
         if ((def.kind == strategies::ParamKind::Length ||
              def.kind == strategies::ParamKind::Feed) &&
@@ -77,25 +115,20 @@ QWidget* createParamEditor(const strategies::ParamDef& def, const Json* current,
         switch (def.kind) {
         case strategies::ParamKind::Length:
             spin->setDecimals(lengthDecimals(unit));
-            spin->setSuffix(lengthSuffix(unit));
             break;
         case strategies::ParamKind::Angle:
             spin->setDecimals(2);
-            spin->setSuffix(QStringLiteral(" °"));
             break;
         case strategies::ParamKind::Time:
             spin->setDecimals(2);
-            spin->setSuffix(QStringLiteral(" s"));
             break;
         case strategies::ParamKind::Feed:
             spin->setDecimals(inch ? 2 : 0);
             spin->setSingleStep(inch ? 1.0 : 10.0);
-            spin->setSuffix(inch ? QObject::tr(" in/min") : QObject::tr(" mm/min"));
             break;
         case strategies::ParamKind::SurfaceSpeed:
             spin->setDecimals(0);
             spin->setSingleStep(10.0);
-            spin->setSuffix(surfaceSpeedSuffix(unit));
             break;
         default:
             spin->setDecimals(3);
@@ -127,6 +160,9 @@ QWidget* createParamEditor(const strategies::ParamDef& def, const Json* current,
                                  changed(Json(v * scale));
                              }
                          });
+        if (auto* box = qobject_cast<UnitSpinBox*>(spin); box && formula) {
+            box->enableFormulas(*formula);
+        }
         editor = spin;
         break;
     }

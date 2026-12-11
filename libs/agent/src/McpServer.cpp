@@ -6,6 +6,7 @@
 #include "ocam/agent/Reports.hpp"
 
 #include <ocam/document/Commands.hpp>
+#include <ocam/document/Folders.hpp>
 #include <ocam/document/GeometryIds.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Cancel.hpp>
@@ -170,6 +171,13 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
          {projectArg(), arg("setup", T::String, false, "The setup (default: the first)."),
           arg("post", T::String, false, "A built-in post id or a post file (*.js)."),
           arg("options", T::Object, false, "Post option values for the program, {name: value}."),
+          arg("operations", T::StringList, false,
+              "Post only these operations of the setup (ids or names): a complete program of "
+              "them, in program order. Those turned off are not posted. Default: every enabled "
+              "operation."),
+          arg("folders", T::StringList, false,
+              "Post only the operations of these folders of the setup (ids or names), as "
+              "operations does (with them)."),
           arg("machine", T::String, false, "A machine definition file (default: the setup's)."),
           arg("output", T::String, false,
               attached ? "Write the G-code to this file (with the post's extension) instead of "
@@ -210,15 +218,18 @@ std::vector<cmd::CommandInfo> makeTools(bool attached) {
     if (attached) {
         tool("get_selection",
              "What the user has selected in OxCAM's window: the item of the project tree "
-             "(kind, id, name) and the faces, edges and vertices picked in the 3D view, as "
+             "(kind, id, name; with several operations selected, items lists them all) and the "
+             "faces, edges and vertices picked in the 3D view, as "
              "geometry ids.",
              {});
         tool("select",
              "Selects in OxCAM's window, to show the user what you mean: an item of the project "
-             "tree (a setup, operation, model or tool, by id or name) and faces, edges, vertices "
+             "tree (a setup, operation, folder, model or tool, by id or name) and faces, edges, "
+             "vertices "
              "or holes in the 3D view, by geometry id. What is not given is cleared: no item "
              "leaves none selected in the tree, no geometry none in the view.",
-             {arg("item", T::String, false, "A setup, operation, model or tool (id or name)."),
+             {arg("item", T::String, false,
+                  "A setup, operation, folder, model or tool (id or name)."),
               arg("geometry", T::StringList, false, "Geometry ids, e.g. bracket@3f9a1c:f12.")});
         tool("screenshot",
              "A PNG of OxCAM's window as the user sees it, or of its 3D view alone, at most 4096 "
@@ -908,6 +919,8 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             readArg(args, "setup", p.setup);
             readArg(args, "post", p.post);
             readArg(args, "options", p.optionValues);
+            readArg(args, "operations", p.operations);
+            readArg(args, "folders", p.folders);
             readArg(args, "machine", p.machine);
             readArg(args, "output", p.output);
             p.outputOfPost = args.value("output_of_post", false);
@@ -939,6 +952,9 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             for (const auto& op : s.operations) {
                 match("operation", op.id, op.name);
             }
+            for (const auto& f : s.folders) {
+                match("folder", f.id, f.name);
+            }
         }
         for (const auto& m : p.models) {
             match("model", m.id, m.name);
@@ -947,8 +963,9 @@ struct McpServer::State : std::enable_shared_from_this<State> {
             match("tool", t.id, t.name);
         }
         if (found.empty()) {
-            throw cmd::CommandError(ErrorCode::InvalidArgument, "select", "/item",
-                                    fmt::format("no setup, operation, model or tool '{}'", text));
+            throw cmd::CommandError(
+                ErrorCode::InvalidArgument, "select", "/item",
+                fmt::format("no setup, operation, folder, model or tool '{}'", text));
         }
         if (found.size() > 1) {
             throw cmd::CommandError(
@@ -976,8 +993,21 @@ struct McpServer::State : std::enable_shared_from_this<State> {
                 itemName = model->name;
             } else if (const auto* tool = p.tools.findTool(s.id)) {
                 itemName = tool->name;
+            } else if (s.kind == "folder") {
+                for (const auto& each : p.setups) {
+                    if (const auto* folder = document::findFolder(each, s.id)) {
+                        itemName = folder->name;
+                    }
+                }
             }
             item["name"] = itemName;
+        }
+        // Several operations selected (#140): all of them, `item` the current one.
+        Json items = Json::array();
+        for (const Uuid& id : s.ids) {
+            const auto* op = p.findOperation(id);
+            items.push_back(
+                Json{{"kind", s.kind}, {"id", id.toString()}, {"name", op ? op->name : ""}});
         }
         Json geometry = Json::array();
         for (const WindowShape& shape : s.shapes) {
@@ -989,7 +1019,11 @@ struct McpServer::State : std::enable_shared_from_this<State> {
                 geometry.push_back(document::geometryId(p, *model, kind, shape.index));
             }
         }
-        return Json{{"item", item}, {"geometry", geometry}};
+        Json answer{{"item", item}, {"geometry", geometry}};
+        if (items.size() > 1) {
+            answer["items"] = items;
+        }
+        return answer;
     }
 
     /// A tool result with a PNG after it, as image content.

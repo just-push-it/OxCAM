@@ -110,6 +110,42 @@ struct ChamferZone {
 /// generated.
 std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, const Operation& op);
 
+/// How a 2D contour or chamfer runs along one of its selected contours (#117): the side the tool
+/// is on and the way it goes, to draw in the view.
+struct ContourRun {
+    /// The tool centre's path of the final pass, beside the contour on its side, at the
+    /// contour's height, as it runs: it starts at the first point. Project frame.
+    std::vector<Vec3> path;
+    bool closed = false;
+    double toolRadius = 0.0;   ///< The cutter's radius there (a chamfer tool's where it cuts).
+    Vec3 axis = Vec3::UnitZ(); ///< The tool axis (the operation's Z), project frame.
+};
+/// The runs of a 2D contour or chamfer, one per loop of its final pass; empty for other
+/// operations and for one whose geometry cannot be followed. Without a tool the paths are on the
+/// contours themselves.
+std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, const Operation& op);
+
+/// Where an operation's heights are drawn in the view while they are edited (#195), in the
+/// operation's frame (operationSetup), seen along its Z.
+struct HeightsArea {
+    /// The operation's area: its machining boundary's extent, else its geometry's, else the
+    /// stock's, else the part's. Empty when there is none of them.
+    geom2d::Aabb2 area;
+    struct Hole {
+        Vec2 position = Vec2::Zero();
+        double top = 0.0;      ///< Its top (where it opens).
+        double bottom = 0.0;   ///< As deep as it goes.
+        double diameter = 0.0; ///< 0: unknown.
+    };
+    /// Hole operations: the holes (bosses for an outside thread mill) they machine.
+    std::vector<Hole> holes;
+    /// A hole operation on a lathe's spindle (no live tool): its hole is on the axis, where only
+    /// its generated toolpath says (its cycles' top, R plane and bottom); `holes` is empty.
+    bool spindleAxis = false;
+};
+/// The area and holes of `op`; never throws (what cannot be had is left out).
+HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation& op);
+
 /// Bumped whenever the strategies generate different toolpaths from the same inputs (fixes,
 /// new defaults): toolpaths cached by an earlier revision are then generated again.
 // 2: default heights, feed height on entry only; 3: chamfer outlines on the side they open to;
@@ -156,13 +192,36 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, c
 // bounding box (smaller for round and hex parts), and the Haas mill post takes peck tapping; 38:
 // an operation's orientation turns the setup's WCS about its origin, an older file's orientation
 // origin dropped (#90); 39: flat area finishing on selected faces enters from the side only within
-// the tool's reach of them (the machining boundary, DL-0103)
-inline constexpr int kToolpathRevision = 39;
+// the tool's reach of them (the machining boundary, DL-0103); 40: a 2D contour whose top is at or
+// below its floor cuts one level at the floor (was nothing), and open contours run past their
+// ends by their Extend start and Extend end (#117); 41: open contours in line whose extensions
+// reach across the gap between them are cut as one, with one lead-in and one lead-out (#151); 42:
+// flat area finishing enters from above over the top height, or over the in-process stock with
+// rest machining, and ramps down the whole depth (was just above the flat) (#157); 43: collision
+// detection (DL-0114, #159): the shank and holder keep the operation's holder clearance from the
+// part (3-axis toolpaths trimmed where they cannot, multi-axis and wrapped ones flagged), and the
+// operation's Collision detection can fail or skip the checks; 44: pockets and flat area
+// finishing enter uncut material only by the chosen entry: an area a ramp or helix does not fit
+// is left (was a plunge), a helix no longer falls back to a ramp, and an area with an island
+// takes the helix too (#169); 45: with the operation's Shank / neck (on by default) the neck, and
+// a shank no wider than the cutting part, keep off the part too: 3-axis toolpaths are trimmed
+// where they would rub it, multi-axis and wrapped ones flagged (DL-0114); 46: under Avoid / trim,
+// 3D roughing, pockets and flat area finishing plan each level around the fixtures and the part's
+// reach of the shank and holder, and a trimmed cut is entered again from the feed height by the
+// operation's entry (was a plunge from the retract height), or left out where the entry does not
+// fit (#174)
+inline constexpr int kToolpathRevision = 46;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated
 /// toolpaths.
 std::string toolpathInputKey(const Document& doc, const Setup& setup, const Operation& op);
+
+/// Whether the operation's toolpath depends on the in-process stock its setup's earlier
+/// operations leave (DL-0119), so it is generated after them, on their toolpaths: its strategy
+/// uses that stock (strategies::usesStockBefore: rest machining on), or the setup is on a lathe,
+/// where operations find what earlier holes and turning left (DL-0043).
+bool dependsOnStockBefore(const Document& doc, const Setup& setup, const Operation& op);
 
 /// The toolpath of `op` (in the setup's WCS) from the document's toolpath cache when it holds
 /// one for the current inputs, else generated and stored there. Throws like generateToolpath
@@ -177,11 +236,37 @@ std::shared_ptr<const toolpath::Toolpath>
 cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& op,
                       CancelToken& cancel, ProgressSink& progress);
 
+/// Refuses (ocam::Error, UserInput) an operation whose toolpath's coolant is not one of the
+/// machine's coolant options (machine::Machine::hasCoolant, DL-0116), naming the operation, the
+/// coolant and the machine. cachedToolpath and cachedToolpathInFrame check it, so generating,
+/// simulating and posting refuse it.
+void checkCoolant(const machine::Machine& machine, const Operation& op,
+                  tooling::CoolantSet coolant);
+
 /// The side a contour or chamfer along a selected face's outline, or along the closed loop a
 /// selected edge belongs to, runs on: the side the outline opens to, where the part is not (just
 /// inside and just outside the outline, a little below and above its height). Default when that
 /// cannot be told (the edge closes no loop, or the part is on both sides or neither).
 GeometrySide automaticSide(const Document& doc, const Setup& setup, const ShapeRef& ref);
+
+/// A contour of an operation's geometry (edges with one ShapeRef::contour number, DL-0109)
+/// chained in the setup's WCS and flattened along its Z.
+struct ContourChain {
+    /// Open from its end with the lower X (then Y), the way its Left and Right look along it;
+    /// closed when its edges close a loop.
+    geom2d::Polyline path;
+    double z = 0.0; ///< Its lowest point.
+};
+/// The edges `item` (one model's) chained into one contour; nullopt when they do not make one
+/// (they do not join end to end, or run along the tool axis), or are not edges of one model in
+/// the project.
+std::optional<ContourChain> contourChain(const Document& doc, const Setup& setup,
+                                         const std::vector<ShapeRef>& item, double tolerance);
+/// The side an open contour of these edges opens to, where the part is not (as automaticSide,
+/// at the middle of its longest segment): Left or Right, looking along ContourChain::path. Left
+/// when that cannot be told; automaticSide of the first edge when they close a loop.
+GeometrySide automaticContourSide(const Document& doc, const Setup& setup,
+                                  const std::vector<ShapeRef>& item);
 
 /// The setup's fixtures and its placed workholding bodies (DL-0034, DL-0035) as coarse meshes in
 /// the WCS, named after their models and bodies. Throws Error(InvalidArgument) with a user-facing
@@ -217,6 +302,18 @@ SoftJawBoring softJawBoring(const Document& doc, const Setup& setup);
 /// Transform from model coordinates to the setup WCS.
 Transform3 modelToWcs(const ModelEntry& model, const Setup& setup);
 
+/// An operation's Collision detection (DL-0114): "disabled", "avoid" or "fail"; its ParamDef's
+/// default where the operation does not set it, "avoid" for operations without it (turning).
+std::string collisionDetection(const Operation& op);
+
+/// A dovetail cutter working on a generated dovetail blank (DL-0113) whose flanks it does not
+/// match: one sentence per blank, naming the cutter's angle (DL-0111) and the flanks'. The blanks
+/// are the models the operation's geometry is picked on, the setup's part when it has none.
+/// Empty for any other tool or model. Every toolpath of such an operation carries them as
+/// warnings.
+std::vector<std::string> dovetailCutterWarnings(const Project& project, const Setup& setup,
+                                                const Operation& op);
+
 /// A sketch's plane in the project frame (sketch coordinates (x, y, 0) to the project frame,
 /// DL-0105). A sketch made on a planar face follows it: its normal is the face's, its origin and
 /// X are the stored ones projected on to the face's plane. Throws Error(InvalidArgument) when
@@ -243,10 +340,14 @@ void assignTool(Operation& op, const tooling::Tool& tool);
 const tooling::Tool* defaultToolFor(const Project& project, std::string_view type);
 
 /// A new operation as "Add operation" makes it: `parameters` (the user's starting values for
-/// the type) set, the tool defaultToolFor gives assigned (assignTool), and its heights as they
-/// are measured (defaultHeights).
+/// the type) set, a tool assigned (assignTool), and its heights as they are measured
+/// (defaultHeights). The tool is `previous`'s (the operation it follows), with the same cutting
+/// preset if the tool still has it, when that tool is the type's own kind of tool; otherwise,
+/// and without `previous`, the one defaultToolFor gives. `previous`'s preset overrides are not
+/// copied.
 Operation newOperation(const Project& project, std::string_view type, std::string name,
-                       const Json& parameters = Json::object());
+                       const Json& parameters = Json::object(),
+                       const Operation* previous = nullptr);
 /// On a lathe: a live tool going around what it cuts rather than straight into a hole (milling,
 /// thread milling, helical boring), on the stock as dexels (DL-0066).
 bool liveGoesAround(const Operation& op, const tooling::Tool& tool);

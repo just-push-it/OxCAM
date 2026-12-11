@@ -459,3 +459,55 @@ export default class {}
     CHECK_THAT(options.maxArcSweep, WithinAbs(kPi / 2.0, 1e-12));
     CHECK_THAT(options.tolerance, WithinAbs(0.005, 1e-12));
 }
+
+TEST_CASE("a coolant set reaches the post in its order, with the old string beside it",
+          "[post][ncprogram][coolant]") {
+    using tooling::Coolant;
+    ThreeJobs t;
+    t.jobs[0].path.coolant = {Coolant::Vacuum, Coolant::Flood};
+    t.jobs[1].path.coolant = Coolant::Off;
+    const NcProgram program = lower(t.jobs, "part", 1000);
+    const Json doc = toJson(program);
+    CHECK(doc.at("operations").at(0).at("coolant") == "flood+vacuum");
+    CHECK(doc.at("operations").at(0).at("coolants") == Json::array({"flood", "vacuum"}));
+    CHECK(doc.at("operations").at(1).at("coolant") == "off");
+    CHECK(doc.at("operations").at(1).at("coolants") == Json::array());
+    std::vector<Json> coolants;
+    for (const Json& i : doc.at("instructions")) {
+        if (i.at("op") == "coolant") {
+            coolants.push_back(i);
+        }
+    }
+    REQUIRE(coolants.size() >= 2);
+    CHECK(coolants[0] == Json{{"op", "coolant"},
+                              {"coolant", "flood+vacuum"},
+                              {"coolants", Json::array({"flood", "vacuum"})}});
+    CHECK(coolants[1] == Json{{"op", "coolant"}, {"coolant", "off"}, {"coolants", Json::array()}});
+
+    const NcProgram back = ncProgramFromJson(doc);
+    CHECK(back.operations.at(0).coolant == program.operations.at(0).coolant);
+    for (std::size_t k = 0; k < back.instrs.size(); ++k) {
+        CHECK(back.instrs[k].coolant == program.instrs[k].coolant);
+    }
+    // Before version 9: one name, and no `coolants`.
+    Json old = doc;
+    old["version"] = 8;
+    for (Json& i : old["instructions"]) {
+        if (i.at("op") == "coolant") {
+            i.erase("coolants");
+            i["coolant"] = "through_tool";
+        }
+    }
+    old["operations"][0].erase("coolants");
+    old["operations"][0]["coolant"] = "mist";
+    const NcProgram older = ncProgramFromJson(old);
+    CHECK(older.operations.at(0).coolant == Coolant::Mist);
+    for (const NcInstr& i : older.instrs) {
+        if (i.op == NcOp::Coolant) {
+            CHECK(i.coolant == Coolant::ThroughTool);
+        }
+    }
+    Json bad = doc;
+    bad["operations"][0]["coolants"] = Json::array({"fog"});
+    CHECK_THROWS_WITH(ncProgramFromJson(bad), ContainsSubstring("unknown coolant"));
+}

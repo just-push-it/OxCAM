@@ -53,7 +53,8 @@ flats, the largest slope that still counts as flat, the entry and the cut direct
      island tops far from the stock's edge were entered from above that way before).
    - **Closed flats** (pocket floors, walls all round): from the inside out, entered by the
      chosen entry (ramp along the loop, circular helix or plunge) from the feed clearance above
-     the flat.
+     the flat. Only that entry: a closed flat the helix or ramp does not fit is left, with no
+     plunge and no warning, and the clean-up stays out of it (DL-0007, #169).
    - **Bands closed:** offsets a whole stepover apart leave the last loops from either side of a
      band up to two stepovers apart, and with the stepover near the flat diameter a strip in
      the middle stayed for the clean-up (short loops, each plunged into). Where a node's region
@@ -134,6 +135,33 @@ With faces selected, only the flats inside their plan view are finished (the fla
 intersected with it): selecting a pocket floor finishes that floor and not the top face. Tests:
 `SurfaceTest` "flat area finishing on the selected flats only" (the boss top alone of three
 flats), `GenerateTest` "flat area finishing on selected faces" (the block's pocket floor alone).
+
+## Rest machining
+
+With **Rest machining** on (off by default; issue #141), each flat is finished only where earlier
+operations left stock on it, as the other rest strategies do ([DL-0013](0013-rest-machining.md),
+[DL-0018](0018-zlevel-roughing-and-3d-rest.md)). The in-process stock before the operation is
+the one they use (`stockBeforeOperation`). For a flat at height h with Z allowance a:
+
+- **Rest on the flat:** the stock's vertical rays holding more than the minimum thickness above
+  h + a (`sim::materialRegions`), intersected with the flat and with what the tool's flat bottom
+  can reach of it. The wall allowance beside the flat stays outside that reach, so it is not
+  rest. An opening by 0.6 of the stock's ray spacing drops the raster slivers along the walls.
+- **Tool centres:** the flat's centres within the tool radius plus max(0.1, R/4) of that rest,
+  the reach 3D parallel finishing uses. The passes, links and clean-up stay in those centres;
+  a rest region too small for the tool gives no centres and is skipped without a warning.
+- **Entries:** never from the side of the stock. A rest area with a rim in air (the floor the
+  larger tool already finished) is entered by a plunge there, clear of every material above the
+  flat, and cut from the outside in; a closed one is entered as the entry parameter says.
+- **Nothing left:** with no rest on any flat the toolpath is empty, with the note "No rest
+  material on the flats".
+
+Test: `SimulateTest.cpp` "rest flat finishing cuts only what a larger tool left on the floor".
+On the block fixture (R5 pocket corners), a Ø16 rough and flat finish are followed by a Ø6 flat
+finish with rest machining. It cuts only the pocket floor, all of it more than 7 mm from the
+pocket's middle along its length (75 mm of cut, against 2846 mm for the same operation without
+rest). With rest machining off, the toolpath is the one without the parameter. A second rest
+operation after it gives the empty toolpath and the note.
 
 ## Known limitations
 

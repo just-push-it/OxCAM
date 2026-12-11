@@ -6,17 +6,21 @@ ocam_add_test(document
         AxialLimitsTest.cpp
         BackEdgeDocTest.cpp
         BarPullTest.cpp
+        CollisionTest.cpp
         CommandsTest.cpp
         DocumentTest.cpp
         EditsTest.cpp
         ItemCommandsTest.cpp
         FixturePostTest.cpp
+        FormulaDocTest.cpp
         GenerateTest.cpp
         HoleSelectionTest.cpp
         LegacyFormatTest.cpp
         MachineImportTest.cpp
         MachineStepTest.cpp
         MillLinkTest.cpp
+        FoldersTest.cpp
+        MoveCopyTest.cpp
         ModelPlacementTest.cpp
         PlacementTest.cpp
         ProbingTest.cpp
@@ -31,6 +35,8 @@ ocam_add_test(document
         SketchTest.cpp
         SwarfTest.cpp
         SmoothStockBench.cpp
+        StockDependentTest.cpp
+        StockResumeBench.cpp
         TransferTest.cpp
         TurningBench.cpp
         WcsChangeTest.cpp

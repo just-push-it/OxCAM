@@ -4,9 +4,12 @@
 #include "ocam/document/Document.hpp"
 
 #include "ocam/document/Commands.hpp"
+#include "ocam/document/Folders.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/MachineImport.hpp"
 #include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/ResizedModel.hpp"
 #include "ocam/document/ToolpathCache.hpp"
 #include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
@@ -72,6 +75,9 @@ std::map<std::string, cad::Model> importWorkholdingBodies(const WorkholdingPacka
 
 /// The chord deflection of the meshes modelRadius and modelReach measure [mm].
 constexpr double kMeshDeflection = 0.01;
+/// How far apart [mm] a WCS origin measured again from its reference may be from where it is and
+/// still be left there (keepWcsOrigins): rounding, not a change.
+constexpr double kOriginRounding = 1e-9;
 
 /// The vertices of models' meshes in their own frames, made once per file and thread-safe.
 struct Document::MeshPoints {
@@ -86,8 +92,12 @@ Document::Document()
 Document::Document(Project project)
     : project_(std::move(project)), toolpathCache_(std::make_shared<ToolpathCache>()),
       meshPoints_(std::make_shared<MeshPoints>()) {
+    for (Setup& setup : project_.setups) {
+        normalizeFolders(setup);
+    }
     keepLinkedWorkholdings(project_);
     keepStockAxes(project_);
+    (void)applyFormulas(project_);
 }
 
 Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
@@ -147,6 +157,8 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
     }
     // Files of earlier versions: the stock stays along the WCS axes it was saved with (DL-0103).
     keepStockAxes(doc.project_);
+    // Formula values as they are now (issue #191): the same as saved unless an input changed.
+    (void)applyFormulas(doc.project_);
     doc.path_ = path;
     doc.stampFile(bytes);
     progress.report(1.0, "Done");
@@ -258,6 +270,15 @@ void Document::modify(const std::string& label, const std::function<void(Project
     keepStockAxes(next, &project_);
     keepWcsOrigins(next);
     keepPlacementsInPlace(project_, next);
+    // Each folder's operations follow one another (#194).
+    for (Setup& setup : next.setups) {
+        if (const Setup* was = project_.findSetup(setup.id)) {
+            keepEmptiedFolders(*was, setup);
+        }
+        normalizeFolders(setup);
+    }
+    // Values set by formulas follow what changed, in the same undo step (issue #191).
+    (void)applyFormulas(next);
     if (next == project_) {
         return;
     }
@@ -332,7 +353,13 @@ void Document::keepWcsOrigins(Project& next) {
     }
     std::swap(project_, next);
     for (const auto& [id, origin] : origins) {
-        next.findSetup(id)->wcs.origin = origin;
+        // Measured again from where the origin is, the point can come out a rounding step away
+        // (#198): moving it would change every key of the setup and of the setups going on from
+        // it, so that any edit generated and simulated them all again.
+        Vec3& kept = next.findSetup(id)->wcs.origin;
+        if ((origin - kept).cwiseAbs().maxCoeff() > kOriginRounding) {
+            kept = origin;
+        }
     }
 }
 
@@ -495,6 +522,7 @@ ModelReplacement Document::replaceModel(const Uuid& modelId, ImportedModel impor
             if (m.id == modelId) {
                 m.sha256 = cached.sha256;
                 m.sourcePath = cached.sourcePath;
+                m.blank.reset(); // a file now, no longer made from values (DL-0113)
             }
         }
         forEachShapeRef(p, [&](ShapeRef& ref) {
@@ -513,6 +541,117 @@ ModelReplacement Document::replaceModel(const Uuid& modelId, ImportedModel impor
                 ++report.kept;
             }
         });
+    });
+    return report;
+}
+
+namespace {
+
+/// A blank prepared for a dovetail holding as a model's file (DL-0113). The B-rep is the file's
+/// read back, so its faces are numbered as they are when the project is opened again.
+ImportedModel blankFile(const std::string& name, const DovetailBlankSpec& spec) {
+    ImportedModel m;
+    m.name = name;
+    m.bytes = dovetailBlank(spec.tenon, spec.size).exportStepData();
+    m.sha256 = sha256Hex(m.bytes);
+    CancelToken cancel;
+    NullProgress progress;
+    m.model = cad::Model::importStepData(m.bytes, name, cancel, progress);
+    return m;
+}
+
+} // namespace
+
+Uuid Document::addDovetailBlank(const std::string& name, const DovetailBlankSpec& spec,
+                                const Frame& placement) {
+    ImportedModel file = blankFile(name, spec);
+    ModelEntry entry = cacheImported(file);
+    entry.placement = placement.normalized();
+    entry.blank = spec;
+    modify("Add " + entry.name, [&](Project& p) { p.models.push_back(entry); });
+    return entry.id;
+}
+
+ModelReplacement Document::setDovetailBlank(const Uuid& modelId, const DovetailBlankSpec& spec) {
+    const ModelEntry* entry = project_.findModel(modelId);
+    if (!entry) {
+        throw Error(ErrorCode::InvalidArgument, "no such model");
+    }
+    if (!entry->blank) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("the model '{}' is not a generated blank", entry->name));
+    }
+    ModelReplacement report;
+    if (*entry->blank == spec) {
+        return report;
+    }
+    const std::string name = entry->name;
+    // A copy: the old B-rep stays in the cache (undo), but the map may grow below.
+    const cad::Model before = model(modelId) ? *model(modelId) : cad::Model();
+    ImportedModel file = blankFile(name, spec);
+    const ModelEntry cached = cacheImported(file);
+    const cad::Model* now = modelData(cached.sha256);
+    const std::optional<SubShapeMap> same =
+        now && !before.isNull() ? resizedSubShapes(before, *now) : std::nullopt;
+    // Other faces now (a slot more or fewer, a slot opening to the other side): what is still the
+    // same face, edge or corner all the same.
+    const SubShapeMap shared =
+        now && !before.isNull() && !same ? sharedSubShapes(before, *now) : SubShapeMap{};
+    modify("Resize " + name, [&](Project& p) {
+        for (ModelEntry& m : p.models) {
+            if (m.id == modelId) {
+                m.sha256 = cached.sha256;
+                m.blank = spec;
+            }
+        }
+        const auto follow = [&](ShapeRef& ref) {
+            if (ref.modelId != modelId) {
+                return;
+            }
+            std::optional<int> index;
+            if (same) {
+                // The same sub-shape of the resized blank, with the signature it has now.
+                if (const auto was =
+                        cad::matchSubShape(before, ref.type, ref.signature, ref.index)) {
+                    if (const int to = same->of(ref.type, *was); to > 0) {
+                        index = to;
+                        ref.signature = cad::signatureOf(*now, ref.type, to);
+                    }
+                }
+            } else if (now) {
+                const auto was = cad::matchSubShape(before, ref.type, ref.signature, ref.index);
+                if (const int to = was ? shared.of(ref.type, *was) : 0; to > 0) {
+                    index = to;
+                    ref.signature = cad::signatureOf(*now, ref.type, to);
+                } else {
+                    // Not told apart by the faces about it: found only where it did not move.
+                    index = cad::matchSubShape(*now, ref.type, ref.signature, ref.index);
+                }
+            }
+            if (!index) {
+                report.broken.push_back(ref);
+            } else if (*index != ref.index) {
+                report.moved.push_back({ref.type, ref.index, *index});
+                ref.index = *index;
+            } else {
+                ++report.kept;
+            }
+        };
+        forEachShapeRef(p, follow);
+        // The faces sketches are attached to: followed the same way.
+        for (Sketch& sketch : p.sketches) {
+            if (sketch.faceModel != modelId) {
+                continue;
+            }
+            ShapeRef face;
+            face.modelId = modelId;
+            face.type = cad::SubShapeType::Face;
+            face.index = sketch.faceIndex;
+            face.signature = sketch.faceSignature;
+            follow(face);
+            sketch.faceIndex = face.index;
+            sketch.faceSignature = face.signature;
+        }
     });
     return report;
 }

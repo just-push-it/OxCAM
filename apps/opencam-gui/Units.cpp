@@ -3,8 +3,25 @@
 
 #include "Units.hpp"
 
+#include <QAbstractItemView>
+#include <QAction>
+#include <QCompleter>
+#include <QFocusEvent>
+#include <QHelpEvent>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QLocale>
+#include <QPainter>
+#include <QPixmap>
+#include <QScrollBar>
 #include <QSettings>
+#include <QSignalBlocker>
+#include <QStandardItemModel>
+#include <QTimer>
+#include <QToolTip>
 #include <cmath>
+#include <string>
+#include <vector>
 
 namespace ocam::gui {
 namespace {
@@ -14,6 +31,62 @@ constexpr double kMmPerFoot = 304.8;
 
 double factor(LengthUnit unit) {
     return unit == LengthUnit::Inch ? kMmPerInch : 1.0;
+}
+
+/// The locale's decimal point as the character readTypedValue reads.
+char asciiDecimalPoint(const QLocale& locale) {
+    const QString point = locale.decimalPoint();
+    return point.size() == 1 && point.at(0).unicode() < 0x80
+               ? static_cast<char>(point.at(0).unicode())
+               : '.';
+}
+
+/// A field's text as UTF-8, with the locale's digits, signs and decimal point written as the
+/// ASCII ones readTypedValue reads, and for each of its bytes the position in the text of the
+/// character it came from (one more at the end: the text's length).
+struct AsciiNumber {
+    std::string text;
+    std::vector<int> from;
+};
+
+AsciiNumber asciiNumber(const QString& text, const QLocale& locale) {
+    struct Form {
+        QString local;
+        char ascii;
+    };
+    std::vector<Form> forms;
+    for (int digit = 0; digit <= 9; ++digit) {
+        forms.push_back({locale.toString(digit), static_cast<char>('0' + digit)});
+    }
+    forms.push_back({locale.negativeSign(), '-'});
+    forms.push_back({locale.positiveSign(), '+'});
+    forms.push_back({locale.decimalPoint(), asciiDecimalPoint(locale)});
+
+    AsciiNumber out;
+    int i = 0;
+    while (i < text.size()) {
+        bool mapped = false;
+        for (const Form& form : forms) {
+            if (!form.local.isEmpty() && QStringView(text).mid(i).startsWith(form.local)) {
+                out.text.push_back(form.ascii);
+                out.from.push_back(i);
+                i += static_cast<int>(form.local.size());
+                mapped = true;
+                break;
+            }
+        }
+        if (mapped) {
+            continue;
+        }
+        // Anything else (the unit) is kept as it is.
+        const int length = text.at(i).isHighSurrogate() && i + 1 < text.size() ? 2 : 1;
+        const QByteArray utf8 = text.mid(i, length).toUtf8();
+        out.text.append(utf8.constData(), static_cast<std::size_t>(utf8.size()));
+        out.from.insert(out.from.end(), static_cast<std::size_t>(utf8.size()), i);
+        i += length;
+    }
+    out.from.push_back(static_cast<int>(text.size()));
+    return out;
 }
 
 } // namespace
@@ -87,17 +160,376 @@ QString surfaceSpeedSuffix(LengthUnit unit) {
     return unit == LengthUnit::Inch ? QStringLiteral(" ft/min") : QStringLiteral(" m/min");
 }
 
+QString lengthUnitText(LengthUnit unit) {
+    return unit == LengthUnit::Inch ? QStringLiteral("in") : QStringLiteral("mm");
+}
+
+QString feedUnitText(LengthUnit unit) {
+    return unit == LengthUnit::Inch ? QStringLiteral("in/min") : QStringLiteral("mm/min");
+}
+
+QString surfaceSpeedUnitText(LengthUnit unit) {
+    return unit == LengthUnit::Inch ? QStringLiteral("ft/min") : QStringLiteral("m/min");
+}
+
+QString degreeText() {
+    return QString(QChar(0x00B0));
+}
+
+UnitSpinBox::UnitSpinBox(Quantity quantity, const QString& unit, QWidget* parent)
+    : QDoubleSpinBox(parent), quantity_(quantity), unit_(unit) {
+    // A value is read when it is entered: while it is typed, "12 m" on the way to "12 mm" is a
+    // value already.
+    setKeyboardTracking(false);
+    lineEdit()->installEventFilter(this);
+}
+
+void UnitSpinBox::setUnitText(const QString& unit) {
+    if (unit == unit_) {
+        return;
+    }
+    unit_ = unit;
+    // Setting the (empty) suffix shows the text again, in the new unit, and sizes the field anew.
+    setSuffix(suffix());
+}
+
+TypedValue UnitSpinBox::read(const QString& text) const {
+    const QLocale loc = locale();
+    QString typed = text;
+    // A unit fields do not convert (rpm, or none): the field's own after the number is no unit.
+    if (!unit_.isEmpty() && !unitScale(quantity_, unit_.toStdString())) {
+        typed = typed.trimmed();
+        if (typed.endsWith(unit_, Qt::CaseInsensitive)) {
+            typed.chop(unit_.size());
+        }
+    }
+    return readTypedValue(asciiNumber(typed, loc).text, quantity_, unit_.toStdString(), decimals(),
+                          asciiDecimalPoint(loc));
+}
+
+QValidator::State UnitSpinBox::validate(QString& text, int& /*pos*/) const {
+    if (!specialValueText().isEmpty() && text == specialValueText()) {
+        return QValidator::Acceptable;
+    }
+    const TypedValue typed = read(text);
+    switch (typed.state) {
+    case TypedState::Acceptable:
+        // Out of range: refused when entered, but it may be on the way to a value in another
+        // unit ("1000" before " mm" in an inch field).
+        return typed.value < minimum() || typed.value > maximum() ? QValidator::Intermediate
+                                                                  : QValidator::Acceptable;
+    case TypedState::Intermediate:
+    case TypedState::Invalid:
+        break;
+    }
+    // Not a value: refused when it is entered, so the field keeps its value. Taking keys away as
+    // they are typed would turn "12 mm/min" in a length field into 12 mm.
+    return QValidator::Intermediate;
+}
+
+double UnitSpinBox::valueFromText(const QString& text) const {
+    if (!specialValueText().isEmpty() && text == specialValueText()) {
+        return minimum();
+    }
+    const TypedValue typed = read(text);
+    return typed.state == TypedState::Acceptable ? typed.value : value();
+}
+
+QString UnitSpinBox::unitSuffix() const {
+    // The degree sign follows the number; other units after a space.
+    return unit_ == degreeText() || unit_.isEmpty() ? unit_ : QStringLiteral(" ") + unit_;
+}
+
+QString UnitSpinBox::textFromValue(double value) const {
+    return QDoubleSpinBox::textFromValue(value) + unitSuffix();
+}
+
+void UnitSpinBox::fixup(QString& input) const {
+    input = input.trimmed();
+}
+
+void UnitSpinBox::enableFormulas(FieldFormula formula) {
+    formulas_ = true;
+    formula_ = std::move(formula);
+    if (!completer_) {
+        variableModel_ = new QStandardItemModel(this);
+        completer_ = new QCompleter(variableModel_, this);
+        completer_->setWidget(lineEdit());
+        completer_->setCompletionMode(QCompleter::PopupCompletion);
+        completer_->setCaseSensitivity(Qt::CaseInsensitive);
+        completer_->setCompletionRole(Qt::UserRole);
+        completer_->setFilterMode(Qt::MatchStartsWith);
+        completer_->popup()->setObjectName(QStringLiteral("formulaVariables"));
+        connect(completer_, qOverload<const QModelIndex&>(&QCompleter::activated), this,
+                [this](const QModelIndex& index) {
+                    insertVariable(index.data(Qt::UserRole).toString());
+                });
+        connect(lineEdit(), &QLineEdit::textEdited, this, [this] { completeVariable(); });
+    }
+    showFormulaMark();
+}
+
+void UnitSpinBox::showFormulaMark() {
+    for (QAction* a : lineEdit()->actions()) {
+        if (a->objectName() == QStringLiteral("formulaMark")) {
+            lineEdit()->removeAction(a);
+            a->deleteLater();
+        }
+    }
+    const bool broken = !formula_.problem.isEmpty();
+    lineEdit()->setStyleSheet(broken ? QStringLiteral("color: #c62828;") : QString());
+    if (!hasFormula()) {
+        return;
+    }
+    // A small italic f before the value: it is computed.
+    const qreal ratio = devicePixelRatioF();
+    QPixmap mark(QSize(16, 16) * ratio);
+    mark.setDevicePixelRatio(ratio);
+    mark.fill(Qt::transparent);
+    {
+        QPainter painter(&mark);
+        QFont font = this->font();
+        font.setItalic(true);
+        font.setBold(true);
+        painter.setFont(font);
+        painter.setPen(broken ? QColor(0xc6, 0x28, 0x28) : palette().color(QPalette::Highlight));
+        painter.drawText(QRect(0, 0, 16, 16), Qt::AlignCenter, QStringLiteral("f"));
+    }
+    auto* action = new QAction(QIcon(mark), QString(), lineEdit());
+    action->setObjectName(QStringLiteral("formulaMark"));
+    action->setToolTip(
+        broken
+            ? tr("Formula: %1\nIt cannot be evaluated: %2").arg(formula_.formula, formula_.problem)
+            : tr("Formula: %1").arg(formula_.formula));
+    connect(action, &QAction::triggered, this, [this] { setFocus(Qt::OtherFocusReason); });
+    lineEdit()->addAction(action, QLineEdit::LeadingPosition);
+}
+
+bool UnitSpinBox::finishFormula() {
+    if (!formulas_) {
+        return false;
+    }
+    if (completer_) {
+        completer_->popup()->hide(); // the list of variables is done with too
+    }
+    const QString text = lineEdit()->text().trimmed();
+    const auto later = [this](std::optional<std::string> value) {
+        // From the event loop: setting it may rebuild the page this field is on.
+        QTimer::singleShot(0, this, [set = formula_.set, value = std::move(value)] {
+            if (set) {
+                set(value);
+            }
+        });
+    };
+    if (hasFormula() && text == formula_.formula) {
+        lineEdit()->setText(textFromValue(value())); // unchanged: its value again
+        return true;
+    }
+    if (text.isEmpty() || (!specialValueText().isEmpty() && text == specialValueText())) {
+        return false;
+    }
+    const TypedValue typed = read(text);
+    if (typed.state == TypedState::Acceptable) {
+        // A number replaces the formula. Another value than the field's is a change its owner
+        // makes (and removes the formula with); the same one removes it here.
+        if (hasFormula() && std::abs(typed.value - value()) < 1e-12) {
+            formula_.formula.clear();
+            formula_.problem.clear();
+            showFormulaMark();
+            later(std::nullopt);
+        }
+        return false;
+    }
+    // Anything else is a formula: the document computes the field's value from it.
+    formula_.formula = text;
+    lineEdit()->setText(textFromValue(value()));
+    later(text.toStdString());
+    return true;
+}
+
+void UnitSpinBox::completeVariable() {
+    if (!completer_ || !formula_.variables) {
+        return;
+    }
+    const QString text = lineEdit()->text();
+    const int cursor = lineEdit()->cursorPosition();
+    int start = cursor;
+    while (start > 0 && (text.at(start - 1).isLetterOrNumber() || text.at(start - 1) == u'_')) {
+        --start;
+    }
+    if (start == 0 || text.at(start - 1) != u'#') {
+        completer_->popup()->hide();
+        return;
+    }
+    variableModel_->clear();
+    for (const tooling::FormulaVariable& v : formula_.variables()) {
+        const QString name = QStringLiteral("#") + QString::fromStdString(v.name);
+        QString shown;
+        if (v.value) {
+            const QString unit =
+                QString::fromStdString(tooling::quantityUnit(v.quantity, formula_.unit));
+            const QString number = QString::number(*v.value, 'g', 7);
+            shown = QStringLiteral("%1  = %2%3")
+                        .arg(name, number,
+                             unit.isEmpty() || unit == degreeText() ? unit
+                                                                    : QStringLiteral(" ") + unit);
+        } else {
+            shown = tr("%1  (no value: %2)").arg(name, QString::fromStdString(v.missing));
+        }
+        auto* item = new QStandardItem(shown);
+        item->setData(name, Qt::UserRole);
+        item->setToolTip(QString::fromStdString(v.description));
+        variableModel_->appendRow(item);
+    }
+    completer_->setCompletionPrefix(text.mid(start - 1, cursor - start + 1));
+    if (completer_->completionCount() == 0) {
+        completer_->popup()->hide();
+        return;
+    }
+    // Under the cursor (QLineEdit::cursorRect is protected: the input method has it too).
+    QRect rect = lineEdit()->inputMethodQuery(Qt::ImCursorRectangle).toRect();
+    rect.setWidth(completer_->popup()->sizeHintForColumn(0) +
+                  completer_->popup()->verticalScrollBar()->sizeHint().width());
+    completer_->complete(rect);
+}
+
+void UnitSpinBox::insertVariable(const QString& name) {
+    QString text = lineEdit()->text();
+    const int cursor = lineEdit()->cursorPosition();
+    int start = cursor;
+    while (start > 0 && (text.at(start - 1).isLetterOrNumber() || text.at(start - 1) == u'_')) {
+        --start;
+    }
+    if (start > 0 && text.at(start - 1) == u'#') {
+        --start;
+    }
+    text.replace(start, cursor - start, name);
+    lineEdit()->setText(text);
+    lineEdit()->setCursorPosition(start + static_cast<int>(name.size()));
+}
+
+void UnitSpinBox::focusOutEvent(QFocusEvent* event) {
+    if (formulas_ && (event->reason() == Qt::PopupFocusReason ||
+                      (completer_ && completer_->popup()->isVisible()))) {
+        // To the list of variables (or a menu): still editing. The base class would read the
+        // formula being typed as a value and put the value back.
+        QWidget::focusOutEvent(event);
+        return;
+    }
+    (void)finishFormula();
+    QDoubleSpinBox::focusOutEvent(event);
+}
+
+void UnitSpinBox::keyPressEvent(QKeyEvent* event) {
+    if (formulas_ && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) &&
+        finishFormula()) {
+        event->accept();
+        emit editingFinished();
+        return;
+    }
+    QDoubleSpinBox::keyPressEvent(event);
+}
+
+void UnitSpinBox::focusInEvent(QFocusEvent* event) {
+    QDoubleSpinBox::focusInEvent(event);
+    if (formulas_ && event->reason() == Qt::PopupFocusReason) {
+        return; // back from the list of variables: the text being typed stays
+    }
+    if (hasFormula()) {
+        // Its formula to edit, once the focus has settled (a click places the cursor after this).
+        selectOnRelease_ = false;
+        QTimer::singleShot(0, this, [this] {
+            if (hasFocus() && hasFormula()) {
+                lineEdit()->setText(formula_.formula);
+                lineEdit()->selectAll();
+            }
+        });
+        return;
+    }
+    switch (event->reason()) {
+    case Qt::TabFocusReason:
+    case Qt::BacktabFocusReason:
+    case Qt::ShortcutFocusReason:
+        selectNumber();
+        break;
+    case Qt::MouseFocusReason:
+        // The click places the cursor after this: select when it is done, unless it dragged a
+        // selection of its own.
+        selectOnRelease_ = true;
+        break;
+    default:
+        break;
+    }
+}
+
+bool UnitSpinBox::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == lineEdit() && event->type() == QEvent::MouseButtonDblClick) {
+        // All of it, unit included, not the word under the pointer.
+        selectOnRelease_ = false;
+        lineEdit()->selectAll();
+        return true;
+    }
+    if (watched == lineEdit() && event->type() == QEvent::MouseButtonRelease && selectOnRelease_ &&
+        !hasFormula()) {
+        selectOnRelease_ = false;
+        // After the line edit has had the release.
+        QTimer::singleShot(0, this, [this] {
+            if (hasFocus() && !lineEdit()->hasSelectedText()) {
+                selectNumber();
+            }
+        });
+    }
+    if (watched == lineEdit() && event->type() == QEvent::FocusOut) {
+        selectOnRelease_ = false;
+    }
+    if (watched == lineEdit() && event->type() == QEvent::ToolTip && hasFormula()) {
+        QString tip = toolTip();
+        tip += (tip.isEmpty() ? QString() : QStringLiteral("\n\n")) +
+               tr("Formula: %1").arg(formula_.formula);
+        if (!formula_.problem.isEmpty()) {
+            tip += QStringLiteral("\n") + tr("It cannot be evaluated: %1").arg(formula_.problem);
+        }
+        QToolTip::showText(static_cast<QHelpEvent*>(event)->globalPos(), tip, this);
+        return true;
+    }
+    return QDoubleSpinBox::eventFilter(watched, event);
+}
+
+void UnitSpinBox::selectNumber() {
+    QLineEdit* edit = lineEdit();
+    const QString text = edit->text();
+    if (!specialValueText().isEmpty() && text == specialValueText()) {
+        edit->selectAll();
+        return;
+    }
+    const QLocale loc = locale();
+    const AsciiNumber ascii = asciiNumber(text, loc);
+    const std::size_t bytes = numberLength(ascii.text, asciiDecimalPoint(loc));
+    const int length = ascii.from[bytes];
+    edit->setSelection(0, length);
+}
+
 LengthSpinBox::LengthSpinBox(double mm, LengthUnit unit, double minMm, double maxMm,
                              QWidget* parent)
-    : QDoubleSpinBox(parent), factor_(factor(unit)) {
+    : UnitSpinBox(Quantity::Length, lengthUnitText(unit), parent), factor_(factor(unit)),
+      minMm_(minMm), maxMm_(maxMm) {
     setDecimals(lengthDecimals(unit) + 1);
     setRange(minMm / factor_, maxMm / factor_);
     setSingleStep(unit == LengthUnit::Inch ? 0.01 : 0.1);
-    setSuffix(lengthSuffix(unit));
-    setKeyboardTracking(false);
     setValue(mm / factor_);
     connect(this, &QDoubleSpinBox::valueChanged, this,
             [this](double v) { emit mmChanged(v * factor_); });
+}
+
+void LengthSpinBox::setUnit(LengthUnit unit) {
+    const double length = mm();
+    const QSignalBlocker block(this);
+    factor_ = factor(unit);
+    setDecimals(lengthDecimals(unit) + 1);
+    setRange(minMm_ / factor_, maxMm_ / factor_);
+    setSingleStep(unit == LengthUnit::Inch ? 0.01 : 0.1);
+    setUnitText(lengthUnitText(unit));
+    setValue(length / factor_);
 }
 
 } // namespace ocam::gui

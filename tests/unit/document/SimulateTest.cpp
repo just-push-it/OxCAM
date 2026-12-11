@@ -12,6 +12,7 @@
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Simulate.hpp>
 #include <ocam/document/SimulationCache.hpp>
+#include <ocam/document/ToolpathCache.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Units.hpp>
 #include <ocam/sim/Compare.hpp>
@@ -25,6 +26,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <numbers>
 
 using namespace ocam;
@@ -60,6 +62,23 @@ double enclosedVolume(const sim::DisplayMesh& m) {
     return v / 6.0;
 }
 
+/// The same material on every Z ray.
+bool sameMaterial(const sim::Stock& a, const sim::Stock& b) {
+    const sim::DexelGrid& ga = a.grid(2);
+    const sim::DexelGrid& gb = b.grid(2);
+    if (ga.nu() != gb.nu() || ga.nv() != gb.nv()) {
+        return false;
+    }
+    for (int j = 0; j < ga.nv(); ++j) {
+        for (int i = 0; i < ga.nu(); ++i) {
+            if (ga.ray(i, j) != gb.ray(i, j)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 TEST_CASE("automatic simulation resolution", "[document][simulate]") {
@@ -83,7 +102,7 @@ TEST_CASE("simulate the block fixture: face, pocket and contour", "[document][si
     const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
     const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
-    const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
     ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         p.tools.tools.push_back(tool);
         auto add = [&](const std::string& type, std::vector<ShapeRef> geometry, Json params,
@@ -164,7 +183,7 @@ TEST_CASE("contour tabs stand in the simulated stock", "[document][simulate][tab
     const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
     const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
-    const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
     // The contour around the block, down to its bottom, with and without four 5 x 3 mm tabs.
     ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         p.tools.tools.push_back(tool);
@@ -249,9 +268,9 @@ TEST_CASE("rest pocketing clears what a larger tool left", "[document][simulate]
     const Uuid modelId = ::ocam::test::edit(doc).importModel(
         std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
     const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
-    const tooling::Tool big = testing::withPreset(tooling::makeFlatEndMill(1, 16.0, 25.0, 60.0));
-    const tooling::Tool small = testing::withPreset(tooling::makeFlatEndMill(2, 6.0, 15.0, 50.0));
-    const tooling::Tool face = testing::withPreset(tooling::makeFlatEndMill(3, 10.0, 25.0, 60.0));
+    const tooling::Tool big = testing::withPreset(tooling::makeFlatEndMill(1, 16.0, 35.0, 60.0));
+    const tooling::Tool small = testing::withPreset(tooling::makeFlatEndMill(2, 6.0, 35.0, 50.0));
+    const tooling::Tool face = testing::withPreset(tooling::makeFlatEndMill(3, 10.0, 35.0, 60.0));
     Uuid restId;
     ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
         p.tools.tools = {big, small, face};
@@ -270,8 +289,9 @@ TEST_CASE("rest pocketing clears what a larger tool left", "[document][simulate]
         };
         const ShapeRef floor = faceAtHeight(doc, modelId, kHeight - kPocketDepth);
         add("Face", "facing", face, {}, Json::object());
-        add("Rough", "pocket2d", big, {floor}, Json{{"multiple_step_downs", true}},
-            testing::stepDown(5.0));
+        // A ramp: the strip of the big tool's centres in the pocket has no room for a helix.
+        add("Rough", "pocket2d", big, {floor},
+            Json{{"multiple_step_downs", true}, {"entry", "ramp"}}, testing::stepDown(5.0));
         restId = add(
             "Rest", "pocket2d", small, {floor},
             Json{{"rest_machining", true}, {"rest_resolution", 0.2}, {"multiple_step_downs", true}},
@@ -319,6 +339,118 @@ TEST_CASE("rest pocketing clears what a larger tool left", "[document][simulate]
     REQUIRE(without.comparison);
     CHECK(without.comparison->excessVolume > 10.0);
     CHECK(without.comparison->maxExcess > 1.0);
+}
+
+TEST_CASE("rest flat finishing cuts only what a larger tool left on the floor",
+          "[document][simulate][rest][flat]") {
+    using namespace fixtures::block_pocket;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
+    // The pocket's R5 corners: a Ã˜16 tool leaves stock in them, a Ã˜6 one reaches them.
+    const tooling::Tool big = testing::withPreset(tooling::makeFlatEndMill(1, 16.0, 25.0, 60.0));
+    const tooling::Tool small = testing::withPreset(tooling::makeFlatEndMill(2, 6.0, 15.0, 50.0));
+    const tooling::Tool face = testing::withPreset(tooling::makeFlatEndMill(3, 10.0, 25.0, 60.0));
+    Uuid restId;
+    ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
+        p.tools.tools = {big, small, face};
+        auto add = [&](const std::string& name, const std::string& type, const tooling::Tool& tool,
+                       std::vector<ShapeRef> geometry, Json params, PresetOverrides po = {}) {
+            Operation op;
+            op.name = name;
+            op.type = type;
+            op.toolId = tool.id;
+            op.presetId = tool.presets.front().id;
+            op.geometry = std::move(geometry);
+            op.parameters = std::move(params);
+            op.presetOverrides = po;
+            p.findSetup(setupId)->operations.push_back(op);
+            return op.id;
+        };
+        const ShapeRef floor = faceAtHeight(doc, modelId, kHeight - kPocketDepth);
+        add("Face", "facing", face, {}, Json::object());
+        // A ramp: the strip of the big tool's centres in the pocket has no room for a helix.
+        add("Rough", "pocket2d", big, {floor},
+            Json{{"multiple_step_downs", true}, {"entry", "ramp"}}, testing::stepDown(5.0));
+        add("Flats", "flat3d", big, {}, Json::object());
+        restId = add("Rest flats", "flat3d", small, {},
+                     Json{{"rest_machining", true}, {"rest_resolution", 0.2}});
+    });
+    const Setup& setup = *doc.project().findSetup(setupId);
+    const Operation& restOp = *doc.project().findOperation(restId);
+
+    const auto restPath = generateToolpath(doc, setup, restOp, cancel, progress);
+    Operation fullOp = restOp;
+    fullOp.parameters["rest_machining"] = false;
+    const auto fullPath = generateToolpath(doc, setup, fullOp, cancel, progress);
+    const auto restStats = toolpath::computeStats(restPath);
+    const auto fullStats = toolpath::computeStats(fullPath);
+    INFO("rest " << restStats.cutLength << " mm, full " << fullStats.cutLength << " mm");
+    CAPTURE(restPath.warnings);
+    CHECK(restPath.warnings.empty());
+    CHECK(restStats.cutLength > 0.0);
+    CHECK(restStats.cutLength < 0.3 * fullStats.cutLength);
+
+    // Only the pocket's floor (the top was faced), and there only near the corners: nothing
+    // over the open floor between them (the pocket is 40 mm long; its corners' rest lies within
+    // about 7 mm of each end, the tool's reach of it within about 11).
+    double floorZ = std::numeric_limits<double>::infinity();
+    double minX = std::numeric_limits<double>::infinity();
+    double maxX = -std::numeric_limits<double>::infinity();
+    for (const auto& m : fullPath.moves) {
+        if (m.feedClass == toolpath::FeedClass::Cut) {
+            floorZ = std::min(floorZ, m.end.z());
+        }
+    }
+    for (const auto& m : fullPath.moves) {
+        if (m.feedClass == toolpath::FeedClass::Cut && std::abs(m.end.z() - floorZ) < 1e-6) {
+            minX = std::min(minX, m.end.x());
+            maxX = std::max(maxX, m.end.x());
+        }
+    }
+    const double middle = 0.5 * (minX + maxX);
+    std::size_t floorCuts = 0;
+    for (const auto& run : toolpath::sampleRuns(restPath)) {
+        for (const Vec3& q : run.points) {
+            if (q.z() > floorZ + 0.5) {
+                continue; // above the floor: entries and links
+            }
+            CAPTURE(q.x(), q.y(), q.z(), middle);
+            CHECK(std::abs(q.x() - middle) > 7.0);
+            ++floorCuts;
+        }
+    }
+    CHECK(floorCuts > 0);
+    for (const auto& m : restPath.moves) {
+        if (m.feedClass == toolpath::FeedClass::Cut) {
+            CHECK(m.end.z() == Catch::Approx(floorZ).margin(1e-6));
+        }
+    }
+
+    // Rest machining off (the default) gives the toolpath it always did.
+    Operation plainOp = restOp;
+    plainOp.parameters = Json::object();
+    const auto plainPath = generateToolpath(doc, setup, plainOp, cancel, progress);
+    REQUIRE(plainPath.moves.size() == fullPath.moves.size());
+    for (std::size_t k = 0; k < plainPath.moves.size(); ++k) {
+        CHECK(plainPath.moves[k].end == fullPath.moves[k].end);
+    }
+
+    // Once the corners are done nothing is left: an empty toolpath and a note, not an error.
+    ::ocam::test::edit(doc).modify("again", [&](Project& p) {
+        Operation again = *p.findOperation(restId);
+        again.id = Uuid::generate();
+        again.name = "Rest again";
+        p.findSetup(setupId)->operations.push_back(again);
+    });
+    const Operation& again = doc.project().findSetup(setupId)->operations.back();
+    const auto againPath =
+        generateToolpath(doc, *doc.project().findSetup(setupId), again, cancel, progress);
+    CHECK(toolpath::computeStats(againPath).cutLength == 0.0);
+    CHECK(againPath.warnings == std::vector<std::string>{"No rest material on the flats"});
 }
 
 TEST_CASE("3D roughing, rest roughing and finishing of the dome", "[document][simulate][3d]") {
@@ -1108,6 +1240,8 @@ TEST_CASE("a simulation goes on from the operations that did not change",
     const SetupSimulation second = simulateSetup(doc, setupId, resumed, cancel, progress);
     const SetupSimulation fresh = simulateSetup(doc, setupId, options, cancel, progress);
     REQUIRE(second.operations.size() == 2);
+    CHECK(second.resumedOperations == 1);
+    CHECK(fresh.resumedOperations == 0);
     CHECK(same(second.initialStock, first->initialStock));
     CHECK(taken(second.operations[0], first->operations[0]));
     CHECK_FALSE(taken(second.operations[1], first->operations[1]));
@@ -1123,6 +1257,7 @@ TEST_CASE("a simulation goes on from the operations that did not change",
         p.findSetup(setupId)->operations[0].presetOverrides.axialDepth = 0.5;
     });
     const SetupSimulation third = simulateSetup(doc, setupId, resumed, cancel, progress);
+    CHECK(third.resumedOperations == 0);
     CHECK(same(third.initialStock, first->initialStock));
     CHECK_FALSE(taken(third.operations[0], first->operations[0]));
     CHECK_FALSE(taken(third.operations[1], first->operations[1]));
@@ -1251,4 +1386,247 @@ TEST_CASE("simulation cache on a real project", "[.cachebench]") {
                     back ? "read back" : "NOT READ");
         CHECK(back.has_value());
     }
+}
+
+TEST_CASE("a simulation goes on from the earlier one that reaches furthest (#198)",
+          "[document][simulate][resume]") {
+    using namespace fixtures::block_pocket;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
+    const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    std::vector<Uuid> ids;
+    ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
+        p.tools.tools.push_back(tool);
+        for (const char* type : {"facing", "pocket2d", "contour2d"}) {
+            Operation op;
+            op.name = type;
+            op.type = type;
+            op.toolId = tool.id;
+            op.presetId = tool.presets.front().id;
+            const double z = std::string(type) == "contour2d" ? 0.0 : kHeight - kPocketDepth;
+            if (std::string(type) != "facing") {
+                op.geometry = {faceAtHeight(doc, modelId, z)};
+                op.presetOverrides = testing::stepDown(5.0);
+            }
+            ids.push_back(op.id);
+            p.findSetup(setupId)->operations.push_back(op);
+        }
+    });
+    SimulationOptions options;
+    options.resolution = 0.25;
+    // A preview up to the pocket, then the whole setup.
+    SimulationOptions upToPocket = options;
+    upToPocket.lastOperation = ids[1];
+    const auto preview = std::make_shared<const SetupSimulation>(
+        simulateSetup(doc, setupId, upToPocket, cancel, progress));
+    REQUIRE(preview->operations.size() == 2);
+    const auto whole = std::make_shared<const SetupSimulation>(
+        simulateSetup(doc, setupId, options, cancel, progress));
+    const Setup& setup = *doc.project().findSetup(setupId);
+    // Nothing changed: the whole simulation goes furthest, whatever the order.
+    CHECK(bestResumeFrom(doc, setup, options, {preview, whole}) == whole);
+    CHECK(bestResumeFrom(doc, setup, options, {whole, preview}) == whole);
+    // Simulated up to the pocket, the preview goes as far: the most recent of the two.
+    CHECK(bestResumeFrom(doc, setup, upToPocket, {preview, whole}) == preview);
+
+    // The contour changes: the preview reaches as far as the whole one, which still comes first
+    // as the most recent; the result is the stock a simulation from the start gives.
+    ::ocam::test::edit(doc).modify(
+        "contour", [&](Project& p) { p.findOperation(ids[2])->presetOverrides.axialDepth = 3.0; });
+    const Setup& edited = *doc.project().findSetup(setupId);
+    CHECK(bestResumeFrom(doc, edited, options, {whole, preview}) == whole);
+    SimulationOptions resumed = options;
+    resumed.resumeFrom = bestResumeFrom(doc, edited, options, {preview});
+    REQUIRE(resumed.resumeFrom == preview);
+    const SetupSimulation fromPreview = simulateSetup(doc, setupId, resumed, cancel, progress);
+    CHECK(fromPreview.resumedOperations == 2);
+    const SetupSimulation fresh = simulateSetup(doc, setupId, options, cancel, progress);
+    CHECK(fresh.resumedOperations == 0);
+    CHECK(sameMaterial(fromPreview.finalStock(), fresh.finalStock()));
+
+    // Another resolution: no earlier simulation has its initial stock.
+    SimulationOptions coarser = options;
+    coarser.resolution = 0.5;
+    CHECK(bestResumeFrom(doc, edited, coarser, {whole, preview}) == nullptr);
+}
+
+TEST_CASE("rest machining's stock goes on from the last unchanged operation (#198)",
+          "[document][simulate][rest][resume]") {
+    using namespace fixtures::block_pocket;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "block_pocket.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
+    const tooling::Tool big = testing::withPreset(tooling::makeFlatEndMill(1, 16.0, 35.0, 60.0));
+    const tooling::Tool small = testing::withPreset(tooling::makeFlatEndMill(2, 6.0, 35.0, 50.0));
+    const tooling::Tool face = testing::withPreset(tooling::makeFlatEndMill(3, 10.0, 35.0, 60.0));
+    std::vector<Uuid> ids;
+    ::ocam::test::edit(doc).modify("setup", [&](Project& p) {
+        p.tools.tools = {big, small, face};
+        auto add = [&](const std::string& name, const std::string& type, const tooling::Tool& t,
+                       std::vector<ShapeRef> geometry, Json params, PresetOverrides po = {}) {
+            Operation op;
+            op.name = name;
+            op.type = type;
+            op.toolId = t.id;
+            op.presetId = t.presets.front().id;
+            op.geometry = std::move(geometry);
+            op.parameters = std::move(params);
+            op.presetOverrides = po;
+            p.findSetup(setupId)->operations.push_back(op);
+            ids.push_back(op.id);
+        };
+        const ShapeRef floor = faceAtHeight(doc, modelId, kHeight - kPocketDepth);
+        add("Face", "facing", face, {}, Json::object());
+        add("Rough", "pocket2d", big, {floor},
+            Json{{"multiple_step_downs", true}, {"entry", "ramp"}}, testing::stepDown(5.0));
+        add("Profile", "contour2d", face, {faceAtHeight(doc, modelId, 0.0)},
+            Json{{"multiple_step_downs", true}}, testing::stepDown(10.0));
+        add("Rest", "pocket2d", small, {floor},
+            Json{{"rest_machining", true}, {"rest_resolution", 0.2}, {"multiple_step_downs", true}},
+            testing::stepDown(5.0));
+    });
+    const auto stockBefore = [&] {
+        const Setup& setup = *doc.project().findSetup(setupId);
+        const Operation& rest = *doc.project().findOperation(ids[3]);
+        return stockBeforeOperation(doc, setup, rest.id, 0.2, cancel, progress,
+                                    operationFrame(rest));
+    };
+    // From the start, then every earlier operation's stock as kept.
+    const StockBefore first = stockBefore();
+    CHECK(first.resumed == 0);
+    const StockBefore again = stockBefore();
+    CHECK(again.resumed == 3);
+    CHECK(sameMaterial(again.stock, first.stock));
+
+    // The profile changes: the stock goes on after the roughing, and is the one from the start.
+    ::ocam::test::edit(doc).modify(
+        "profile", [&](Project& p) { p.findOperation(ids[2])->presetOverrides.axialDepth = 4.0; });
+    const StockBefore resumed = stockBefore();
+    CHECK(resumed.resumed == 2);
+    // Regenerate Toolpaths drops the stocks with the toolpath: from the start again.
+    doc.toolpathCache().forget(ids[0]);
+    const StockBefore fresh = stockBefore();
+    CHECK(fresh.resumed == 0);
+    CHECK(sameMaterial(resumed.stock, fresh.stock));
+
+    // The toolpath generated on it is the one generated on a stock from the start.
+    const Setup& setup = *doc.project().findSetup(setupId);
+    const Operation& rest = *doc.project().findOperation(ids[3]);
+    const toolpath::Toolpath onResumed = generateToolpath(doc, setup, rest, cancel, progress);
+    doc.toolpathCache().clear();
+    const toolpath::Toolpath onFresh = generateToolpath(doc, setup, rest, cancel, progress);
+    CHECK(toolpath::toJson(onResumed) == toolpath::toJson(onFresh));
+
+    // The face changes: only the initial stock is the same.
+    ::ocam::test::edit(doc).modify(
+        "face", [&](Project& p) { p.findOperation(ids[0])->presetOverrides.axialDepth = 0.5; });
+    (void)stockBefore();
+    ::ocam::test::edit(doc).modify(
+        "face", [&](Project& p) { p.findOperation(ids[0])->presetOverrides.axialDepth = 0.7; });
+    CHECK(stockBefore().resumed == 0);
+}
+
+TEST_CASE("stock checkpoints: the used ones stay, none from before a forget (#198)",
+          "[resume][rest][cache]") {
+    ToolpathCache cache;
+    const auto checkpoint = std::make_shared<const StockCheckpoint>(
+        StockCheckpoint{sim::Stock::box(geom3d::Aabb3{Vec3(0, 0, 0), Vec3(1, 1, 1)}, 0.5), {}});
+    std::uint64_t epoch = cache.stockEpoch();
+    cache.storeStock("used", checkpoint, epoch);
+    // The one found again is the last to go, however many are kept after it.
+    for (int i = 0; i < 100; ++i) {
+        cache.storeStock("other " + std::to_string(i), checkpoint, epoch);
+        REQUIRE(cache.findStock("used"));
+    }
+    CHECK(cache.findStock("other 0") == nullptr);
+    CHECK(cache.stockCount() < 100);
+
+    // Worked out from toolpaths read before Regenerate Toolpaths dropped them: not kept.
+    const std::uint64_t before = cache.stockEpoch();
+    cache.forget(Uuid::generate());
+    CHECK(cache.stockCount() == 0);
+    cache.storeStock("stale", checkpoint, before);
+    CHECK(cache.findStock("stale") == nullptr);
+    epoch = cache.stockEpoch();
+    cache.storeStock("fresh", checkpoint, epoch);
+    CHECK(cache.findStock("fresh") != nullptr);
+    cache.clear();
+    cache.storeStock("stale", checkpoint, epoch);
+    CHECK(cache.stockCount() == 0);
+}
+
+TEST_CASE("a lathe simulation goes on from the operations that did not change (#198)",
+          "[document][simulate][lathe][resume]") {
+    using namespace fixtures::shaft;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid modelId = ::ocam::test::edit(doc).importModel(
+        std::filesystem::path(OCAM_FIXTURE_DIR) / "shaft.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(modelId);
+    tooling::Tool turn = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
+    turn.insert.noseRadius = 0.4;
+    std::vector<Uuid> ids;
+    ::ocam::test::edit(doc).modify("lathe setup", [&](Project& p) {
+        Setup* s = p.findSetup(setupId);
+        s->machine = "generic-2axis-lathe";
+        s->originFrom.reset();
+        s->wcs.origin = Vec3(0, 0, kMajorLength + kMinorLength);
+        s->wcs.zAxis = Vec3::UnitZ();
+        s->wcs.xAxis = Vec3::UnitX();
+        s->stock.kind = StockKind::Box;
+        s->stock.size = StockSize::OffsetFromPart;
+        s->stock.offsetSide = 1.0;
+        s->stock.offsetTop = 1.0;
+        s->stock.offsetBottom = 5.0;
+        p.tools.tools = {turn};
+        auto add = [&](const char* name, const char* type, PresetOverrides po = {}) {
+            Operation op;
+            op.name = name;
+            op.type = type;
+            op.toolId = turn.id;
+            op.presetId = turn.presets.front().id;
+            op.parameters = Json::object();
+            op.presetOverrides = po;
+            s->operations.push_back(op);
+            ids.push_back(op.id);
+        };
+        add("Face", "turn_face");
+        add("Rough", "turn_rough", testing::stepDown(1.5));
+        add("Finish", "turn_finish");
+    });
+    SimulationOptions options;
+    options.resolution = 0.2;
+    const auto first = std::make_shared<const SetupSimulation>(
+        simulateSetup(doc, setupId, options, cancel, progress));
+    REQUIRE(first->latheInitial);
+    REQUIRE(first->operations.size() == 3);
+    const std::vector<std::string> keys =
+        stockInputKeys(doc, *doc.project().findSetup(setupId), options);
+    CHECK(first->initialKey == keys[0]);
+    CHECK(first->operations[2].inputKey == keys[3]);
+
+    ::ocam::test::edit(doc).modify("finish", [&](Project& p) {
+        p.findOperation(ids[2])->presetOverrides.feedPerTooth = 0.15;
+    });
+    SimulationOptions resumed = options;
+    resumed.resumeFrom = first;
+    const SetupSimulation second = simulateSetup(doc, setupId, resumed, cancel, progress);
+    const SetupSimulation fresh = simulateSetup(doc, setupId, options, cancel, progress);
+    CHECK(second.resumedOperations == 2);
+    CHECK(fresh.resumedOperations == 0);
+    REQUIRE(second.operations.size() == 3);
+    CHECK(second.operations[1].latheAfter == first->operations[1].latheAfter);
+    CHECK(second.operations[2].removedVolume == fresh.operations[2].removedVolume);
+    CHECK(second.operations[2].latheAfter->volume() == fresh.operations[2].latheAfter->volume());
+    REQUIRE(second.comparison);
+    REQUIRE(fresh.comparison);
+    CHECK(second.comparison->excessVolume == fresh.comparison->excessVolume);
 }

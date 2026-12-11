@@ -12,7 +12,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace ocam::sim {
 
@@ -162,6 +164,33 @@ geom2d::Regions materialRegions(const Stock& stock, double zLow, double zHigh, d
         }
     }
     return any ? traceCells(g, filled) : geom2d::Regions{};
+}
+
+double materialTop(const Stock& stock, const Vec2& centre, double radius, double zLow,
+                   double minLength) {
+    const DexelGrid& g = stock.grid(2);
+    double top = -std::numeric_limits<double>::infinity();
+    if (g.isEmpty()) {
+        return top;
+    }
+    const double reach = radius + std::sqrt(0.5) * g.spacing();
+    const auto [i0, i1] = g.uRange(centre.x() - reach, centre.x() + reach);
+    const auto [j0, j1] = g.vRange(centre.y() - reach, centre.y() + reach);
+    for (int j = j0; j <= j1; ++j) {
+        for (int i = i0; i <= i1; ++i) {
+            if ((Vec2(g.u(i), g.v(j)) - centre).norm() > reach) {
+                continue;
+            }
+            const IntervalList& ray = g.ray(i, j);
+            if (ray.empty() || static_cast<double>(ray.back().hi) <= top) {
+                continue;
+            }
+            if (overlapLength(ray, zLow, std::numeric_limits<double>::infinity()) > minLength) {
+                top = topOf(ray);
+            }
+        }
+    }
+    return top;
 }
 
 geom2d::Regions excessRegions(const Stock& stock, const Comparison& comparison, double minExcess) {

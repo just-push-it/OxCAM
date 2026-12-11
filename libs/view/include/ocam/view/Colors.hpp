@@ -23,13 +23,15 @@ struct Colors {
     std::uint32_t stockBox = 0xD9A659; ///< The setup's stock, shown see-through.
     std::uint32_t rapid = 0xE64D40;
     std::uint32_t cut = 0x408CFF;
-    std::uint32_t plunge = 0x33CC4D;
+    std::uint32_t plunge = 0x1F8A33;
     std::uint32_t ramp = 0x33E6B3;
     std::uint32_t lead = 0xD959E6; ///< Lead-ins and lead-outs.
-    std::uint32_t link = 0xFFB31A;
+    std::uint32_t link = 0xB37400;
     std::uint32_t probe = 0x00D2D2; ///< A spindle probe's moves.
     std::uint32_t selected = 0xFF7300;
     std::uint32_t hover = 0x59CCFF;
+    /// The faces and edges an operation holds (its geometry list), apart from the selection.
+    std::uint32_t geometry = 0x2BC46A;
     std::uint32_t backgroundTop = 0x4D5461;
     std::uint32_t backgroundBottom = 0x14171C;
 

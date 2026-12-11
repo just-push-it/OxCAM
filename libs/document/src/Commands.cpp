@@ -5,6 +5,7 @@
 
 #include "Edits.hpp"
 #include "Queries.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/ProjectLock.hpp"
 
 #include <ocam/foundation/Cancel.hpp>
@@ -44,7 +45,7 @@ Arg arg(std::string name, ArgType type, bool required, std::string help,
 
 const std::vector<std::string> kFaceKinds{"plane", "cylinder", "cone", "sphere", "surface"};
 const std::vector<std::string> kEdgeKinds{"line", "circle", "curve"};
-const std::vector<std::string> kSides{"default", "inside", "outside"};
+const std::vector<std::string> kSides{"default", "inside", "outside", "left", "right"};
 
 void addEdit(std::vector<Entry>& r, std::string name, std::string label, std::string help,
              std::vector<Arg> args, EditFn fn, std::vector<std::string> oneOf = {}) {
@@ -75,7 +76,9 @@ std::vector<Arg> operationArgs() {
             "plunge_feed_mm_min, ramp_feed_mm_min, lead_feed_mm_min, ...); null removes one. "
             "A turning tool's feed is feed_per_rev_mm, any other tool's feed_per_tooth_mm (a "
             "drill's derived feed_per_rev_mm is that times its flutes). Speeds and feed rates "
-            "must be above 0."),
+            "must be above 0. coolant: a name (off, flood, mist, air, through_tool, "
+            "air_through_spindle, mql, vacuum) or a set of them (an array, or names joined with "
+            "\"+\"), one of the setup's machine's coolant options (setup.get)."),
         arg("heights", ArgType::Object, false,
             "{clearance|retract|feed|top|bottom: {from, offset, shape}}: from is stock_top, "
             "stock_bottom, part_top, part_bottom, geometry, origin, clearance, retract, "
@@ -97,6 +100,23 @@ std::vector<Arg> operationArgs() {
         arg("boundary_sketch", ArgType::String, false,
             "The sketch (id or unique name) whose closed profiles are the machining boundary "
             "while the boundary parameter is \"sketch\"; \"\" for none."),
+        arg("formulas", ArgType::Object, false,
+            "Formulas of the operation's numeric fields, {field: formula}; null removes one "
+            "(issue #191). A field is a parameter's key, preset_overrides.<surface_speed|"
+            "spindle_rpm|feed_per_tooth|feed_per_rev|feed_rate|plunge_feed|ramp_feed|lead_feed|"
+            "pull_feed|lead_feed_per_rev|part_off_end_feed|axial_depth|radial_depth>, "
+            "heights.<clearance|retract|feed|top|bottom> or limits.<front|back> (the offsets). "
+            "A formula has numbers, + - * / ^, parentheses, min max abs sqrt round floor ceil "
+            "sin cos tan atan (degrees), pi, lengths with a unit (0.01in), and variables: "
+            "#tool_diameter, #tool_corner_radius, #tool_flutes, #tool_flute_length, "
+            "#tool_length, #tool_tip_angle, #tool_pitch, #spindle_rpm, #surface_speed, "
+            "#feed_per_tooth, #feed_rate, #plunge_feed, #ramp_feed, #axial_depth, "
+            "#radial_depth and the operation's numeric parameters by key (#peck_depth). Values "
+            "are in the project's display unit, as the fields show them; the field's value is "
+            "the result rounded to its decimals, recomputed when an input changes. A value given "
+            "for a field with a formula (in parameters or preset_overrides) replaces the "
+            "formula. One that cannot be evaluated is listed in formula_problems, and "
+            "generation refuses the operation."),
     };
 }
 
@@ -118,7 +138,9 @@ std::vector<Arg> geometryArgs() {
         arg("loop_face", ArgType::String, false,
             "With loop_of: take the loop of this face (a face id) that has the edge instead."),
         arg("side", ArgType::String, false,
-            "Which side of the selected geometry the tool cuts (contours).", kSides),
+            "Which side of the selected geometry the tool cuts (contours): inside or outside a "
+            "closed one, left or right of an open one (DL-0109).",
+            kSides),
     };
 }
 
@@ -163,6 +185,51 @@ void addEdits(std::vector<Entry>& r) {
             "geometry, heights and start points picked on it).",
             {arg("model", ArgType::String, true, "The model's id or unique name.")},
             e::modelRemove);
+    const std::vector<Arg> blankArgs{
+        arg("size", ArgType::Point, false,
+            "The stock's box: across the dovetail, along it, and its height with the tenon."),
+        arg("tenon_width", ArgType::Number, false, "The tenon's width at the shoulder."),
+        arg("tenon_depth", ArgType::Number, false, "From the shoulder down to the tenon's bottom."),
+        arg("angle_a_deg", ArgType::Number, false,
+            "The dovetail angle of the flank at -X, between the shoulder's plane and the flank: "
+            "60 for a 60 degree dovetail (the figure its cutter is named by), 90 for a straight "
+            "side."),
+        arg("angle_b_deg", ArgType::Number, false,
+            "The same for the flank at +X (model.add_dovetail_blank: as angle_a_deg when not "
+            "given)."),
+        arg("slot_width", ArgType::Number, false, "The locating slots' width along the dovetail."),
+        arg("slot_offsets", ArgType::NumberList, false,
+            "Each locating pin's centre from the stock's middle along the dovetail; [] for no "
+            "slots. A slot is a half circle of slot_width about its pin, running straight out "
+            "through the nearer side of the stock."),
+        arg("slot_across", ArgType::NumberList, false,
+            "Each pin's centre across the dovetail, from the tenon's middle towards +X, one "
+            "per slot (default: 0, the middle; the slot then opens to +X).")};
+    addEdit(r, "model.add_dovetail_blank", "Add dovetail blank",
+            "Adds a model generated from values, not read from a file (DL-0113): a block with "
+            "the tenon and the locating slots a dovetail fixture holds it by, the part of the "
+            "job that prepares stock for the fixture. Its coordinates: X across the dovetail, Y "
+            "along it, Z up, the origin at the middle of the tenon's bottom. With `setup`, the "
+            "values and the placement are those of that setup's stock prepared for its dovetail "
+            "holding, and the values given here replace them; without it, size, tenon_width, "
+            "tenon_depth and angle_a_deg are required. model.set_dovetail_blank changes the "
+            "values later.",
+            with({arg("name", ArgType::String, false, "Its name (default: Dovetail blank)."),
+                  arg("setup", ArgType::String, false,
+                      "A setup (id or unique name) whose box stock is prepared for its dovetail "
+                      "holding.")},
+                 blankArgs),
+            e::modelAddDovetailBlank);
+    addEdit(
+        r, "model.set_dovetail_blank", "Resize dovetail blank",
+        "Makes a generated dovetail blank again from other values (those not given stay). "
+        "While it keeps the same faces (the same number of slots, no step closing up), "
+        "everything picked on it stays picked on the same face, edge or corner, and the "
+        "operations follow after generating. Otherwise references are matched as by "
+        "model.replace: the result lists those that moved and those not found (broken). Ids "
+        "of the old revision are refused afterwards: query again.",
+        with({arg("model", ArgType::String, true, "The blank's id or unique name.")}, blankArgs),
+        e::modelSetDovetailBlank);
     addEdit(r, "model.set", "Edit model",
             "Renames a model or moves it in the project frame: its placement (origin and axes, "
             "mm; axes not unit or square to each other are made so).",
@@ -183,7 +250,7 @@ void addEdits(std::vector<Entry>& r) {
             "How far toolpaths keep from fixtures [mm]."),
         arg("stock", ArgType::Object, false,
             "The stock, merged into the setup's (the project file's stock object, schemas/"
-            "project.v2.schema.json): e.g. {\"shape\": \"box\", \"size\": \"offset_from_part\", "
+            "project.v3.schema.json): e.g. {\"shape\": \"box\", \"size\": \"offset_from_part\", "
             "\"offset_side\": 2, \"offset_top\": 1}."),
         arg("fields", ArgType::Object, false,
             "Any other fields of the setup as the project file has them (wcs, orientation, "
@@ -200,6 +267,20 @@ void addEdits(std::vector<Entry>& r) {
         "Sets a setup's part, machine, work offset, WCS, stock and other fields.",
         with({arg("setup", ArgType::String, true, "The setup's id or unique name.")}, setupFields),
         e::setupSet);
+    addEdit(r, "setup.machine_coolant", "Edit machine coolants",
+            "Sets the coolants of a setup's machine (DL-0116): the basic coolants it has and its "
+            "custom coolant groups, each a name for a set of its basic coolants it runs together. "
+            "An operation's coolant (preset_overrides.coolant) must be one of the machine's "
+            "options: off, one of its basic coolants, or a group's set. The project's copy of the "
+            "machine changes (a built-in machine gets one), and so every setup on it.",
+            {arg("setup", ArgType::String, true, "The setup's id or unique name."),
+             arg("coolants", ArgType::StringList, false,
+                 "Its basic coolants: flood, mist, air, through_tool, air_through_spindle, mql, "
+                 "vacuum (off it always has)."),
+             arg("groups", ArgType::ObjectList, false,
+                 "Its groups, in place of the ones it has: [{\"name\": \"Flood + TSC\", "
+                 "\"coolants\": [\"flood\", \"through_tool\"]}].")},
+            e::setupMachineCoolant);
     addEdit(r, "setup.stock", "Edit stock",
             "Sets a setup's stock: the stock object of the project file, merged into the "
             "setup's.",
@@ -380,12 +461,53 @@ void addEdits(std::vector<Entry>& r) {
                  geometryArgs()),
             e::operationGeometry);
     addEdit(r, "operation.move", "Move operation",
-            "Moves an operation in front of position index (from 0, counted before the move; "
-            "past the end appends), in its setup or another.",
+            "Moves an operation in front of another operation or folder (before), into a folder "
+            "(at its end), or to position index of the setup's operations (from 0, counted before "
+            "the move; past the end appends), in its setup or another. In front of an item it "
+            "goes into that item's folder; at an index it stays in its folder unless folder is "
+            "given (a folder's operations follow one another, so the index is kept within it); "
+            "moved to another setup without a folder it goes to the top level. Moved to another "
+            "setup, what it picked on the models stays where it is on the part and its heights "
+            "are measured in that setup; a tool orientation of its own is turned to keep its "
+            "direction on the part. When its tool axis would change on the part, or it refers to "
+            "a model that setup does not hold, it is turned off and the result's notes say why. "
+            "Several moves in a batch are one undo step.",
             {arg("operation", ArgType::String, true, "The operation's id or unique name."),
-             arg("index", ArgType::Integer, true, "Its new place."),
+             arg("index", ArgType::Integer, false, "Its new place (or before, or folder)."),
+             arg("before", ArgType::String, false,
+                 "An operation or folder of the setup it goes to (id or unique name in it): it "
+                 "goes in front of that one, in its folder."),
+             arg("folder", ArgType::String, false,
+                 "The folder of the setup it goes into (id or unique name in it; \"\" for the "
+                 "top level): at its end, or at index."),
              arg("setup", ArgType::String, false, "Another setup to move it to.")},
             e::operationMove);
+    addEdit(r, "operation.paste", "Paste operations",
+            "Pastes copies of operations (the project file's operation objects, as the GUI's Copy "
+            "puts them on the clipboard), and of folders, into a setup, with new ids, operations "
+            "named as Duplicate names a copy: in front of another operation or folder (before), "
+            "at index, else at the end of folder or of the setup. Those in a pasted folder stay "
+            "in it. Into another setup than the one they were copied from, the rules of "
+            "operation.move apply (notes say which are turned off and why).",
+            {arg("setup", ArgType::String, true, "The setup's id or unique name."),
+             arg("operations", ArgType::ObjectList, true,
+                 "The operations, as the project file has them (their folder refers to one of "
+                 "folders, else they go where the paste goes)."),
+             arg("folders", ArgType::ObjectList, false,
+                 "Folders, as the setup's folders in the project file: {id, name, parent, "
+                 "before}."),
+             arg("from_setup", ArgType::String, true, "The id of the setup they were copied from."),
+             arg("post_options", ArgType::Object, false,
+                 "Their post option values, {operation id: {option: value}} (Setup's "
+                 "post_options \"operations\"); kept when the setup posts with the same post."),
+             arg("index", ArgType::Integer, false, "Where they go (from 0)."),
+             arg("before", ArgType::String, false,
+                 "An operation or folder of the setup (id or unique name in it): they go in front "
+                 "of it, in its folder."),
+             arg("folder", ArgType::String, false,
+                 "The folder of the setup they go into (id or unique name in it; \"\" for the "
+                 "top level).")},
+            e::operationPaste);
     addEdit(r, "operation.duplicate", "Duplicate operation", "Copies an operation after it.",
             {arg("operation", ArgType::String, true, "The operation's id or unique name."),
              arg("name", ArgType::String, false, "The copy's name (default: \"<name> (copy)\").")},
@@ -393,6 +515,59 @@ void addEdits(std::vector<Entry>& r) {
     addEdit(r, "operation.remove", "Delete operation", "Deletes an operation.",
             {arg("operation", ArgType::String, true, "The operation's id or unique name.")},
             e::operationRemove);
+
+    // Folders of a setup's operations in the project tree (#194). They only group the
+    // operations: the setup's order of operations is still the machining order.
+    addEdit(r, "folder.add", "New folder",
+            "Adds a folder of operations to a setup (named \"Folder\", \"Folder 2\", ... unless "
+            "name is given). Given operations or folders of the setup, it groups them: they go "
+            "into it in their order, and it goes where the first of them was. Otherwise it is "
+            "empty, in front of before or at the end of parent (or of the setup). Folders only "
+            "group operations: the order they are machined in is the order the tree shows.",
+            {arg("setup", ArgType::String, true, "The setup's id or unique name."),
+             arg("name", ArgType::String, false, "Its name."),
+             arg("parent", ArgType::String, false,
+                 "The folder it goes into (id or unique name in the setup; \"\" for the top "
+                 "level). Default: where the first grouped item is, else the top level."),
+             arg("before", ArgType::String, false,
+                 "An empty folder: the operation or folder of its parent it goes in front of."),
+             arg("operations", ArgType::StringList, false,
+                 "Operations of the setup to put in it (ids or unique names)."),
+             arg("folders", ArgType::StringList, false,
+                 "Folders of the setup to put in it (ids or unique names).")},
+            e::folderAdd);
+    addEdit(r, "folder.rename", "Rename folder", "Renames a folder of operations.",
+            {arg("folder", ArgType::String, true, "The folder's id or unique name."),
+             arg("name", ArgType::String, true, "Its new name.")},
+            e::folderRename);
+    addEdit(r, "folder.remove", "Delete folder",
+            "Deletes a folder of operations: with operations \"delete\" what is in it (its "
+            "operations and folders) goes too; with \"keep\" what is in it moves up to where the "
+            "folder was, in its order.",
+            {arg("folder", ArgType::String, true, "The folder's id or unique name."),
+             arg("operations", ArgType::String, true, "What becomes of what is in it.",
+                 {"keep", "delete"})},
+            e::folderRemove);
+    addEdit(r, "folder.move", "Move folder",
+            "Moves a folder with what is in it: in front of an operation or folder (before, in its "
+            "folder), into another folder (parent, at its end), or to position index of the "
+            "setup's operations, in its setup or another (setup). Its operations follow "
+            "operation.move's rules.",
+            {arg("folder", ArgType::String, true, "The folder's id or unique name."),
+             arg("index", ArgType::Integer, false, "Its new place (or before, or parent)."),
+             arg("before", ArgType::String, false,
+                 "An operation or folder of the setup it goes to (id or unique name in it)."),
+             arg("parent", ArgType::String, false,
+                 "The folder it goes into (id or unique name in the setup; \"\" for the top "
+                 "level)."),
+             arg("setup", ArgType::String, false, "Another setup to move it to.")},
+            e::folderMove);
+    addEdit(r, "folder.duplicate", "Duplicate folder",
+            "Copies a folder with its operations and folders after it; the operations are named "
+            "as Duplicate names a copy.",
+            {arg("folder", ArgType::String, true, "The folder's id or unique name."),
+             arg("name", ArgType::String, false, "The copy's name (default: \"<name> (copy)\").")},
+            e::folderDuplicate);
 }
 
 void addActions(std::vector<Entry>& r) {
@@ -464,12 +639,16 @@ void addLibraryCommands(std::vector<Entry>& r) {
             e::toollibAdd);
     command("toollib.set", "Edit tool",
             "Sets fields of a tool or a holder of the library (merged in, RFC 7386), or with "
-            "neither the library's name.",
+            "neither the library's name or its folders. A tool's folder is its field 'folder' "
+            "(names joined by '/').",
             {arg("tool", ArgType::String, false, "The tool: id, unique name or T<number>."),
              arg("holder", ArgType::String, false, "The holder: id or unique name."),
              arg("name", ArgType::String, false, "Its name (the library's with neither)."),
              arg("number", ArgType::Integer, false, "The tool's number."),
-             arg("fields", ArgType::Object, false, "Fields to merge in.")},
+             arg("fields", ArgType::Object, false, "Fields to merge in."),
+             arg("folders", ArgType::StringList, false,
+                 "With neither: the library's folders (names joined by '/'). A folder with "
+                 "tools in it stays.")},
             e::toollibSet);
     command("toollib.remove", "Delete tool",
             "Deletes a tool, or a holder no tool uses, from the library.",
@@ -599,6 +778,8 @@ std::string_view typeName(ArgType type) {
         return "an object";
     case ArgType::StringList:
         return "an array of strings";
+    case ArgType::NumberList:
+        return "an array of numbers";
     case ArgType::ObjectList:
         return "an array of objects";
     }
@@ -638,6 +819,10 @@ bool hasType(const Json& value, ArgType type) {
     case ArgType::StringList:
         return value.is_array() &&
                std::all_of(value.begin(), value.end(), [](const Json& v) { return v.is_string(); });
+    case ArgType::NumberList:
+        return value.is_array() && std::all_of(value.begin(), value.end(), [](const Json& v) {
+                   return v.is_number() && std::isfinite(v.get<double>());
+               });
     case ArgType::ObjectList:
         return value.is_array() &&
                std::all_of(value.begin(), value.end(), [](const Json& v) { return v.is_object(); });
@@ -677,6 +862,10 @@ Json argSchema(const Arg& a) {
     case ArgType::StringList:
         s["type"] = "array";
         s["items"] = Json{{"type", "string"}};
+        break;
+    case ArgType::NumberList:
+        s["type"] = "array";
+        s["items"] = Json{{"type", "number"}};
         break;
     case ArgType::ObjectList:
         s["type"] = "array";
@@ -1220,15 +1409,24 @@ const Entry& libraryEntry(std::string_view name) {
 }
 
 /// Runs a library command on `lib`, refused when it adds a problem the library did not have.
+/// The values the presets' formulas give, in each tool's unit (issue #191).
+void applyLibraryFormulas(tooling::ToolLibrary& lib) {
+    for (tooling::Tool& tool : lib.tools) {
+        (void)tooling::applyPresetFormulas(tool);
+    }
+}
+
 Json runOnLibrary(tooling::ToolLibrary& lib, const Entry& e, const Json& given) {
     std::map<std::string, int> before;
-    for (const std::string& problem : lib.validate()) {
+    // A library file's tools may have no number or share one (DL-0110).
+    for (const std::string& problem : lib.validate(tooling::ToolNumbers::Optional)) {
         ++before[problem];
     }
     tooling::ToolLibrary next = lib;
     Json result = e.library(next, given);
+    applyLibraryFormulas(next);
     std::string added;
-    for (const std::string& problem : next.validate()) {
+    for (const std::string& problem : next.validate(tooling::ToolNumbers::Optional)) {
         if (--before[problem] < 0) {
             added += added.empty() ? problem : "; " + problem;
         }
@@ -1300,7 +1498,9 @@ tooling::ToolLibrary saveLibraryChange(const std::filesystem::path& path,
     const auto exec = [&](std::string_view name, const Json& args) {
         const Entry& e = libraryEntry(name);
         checkArgs(e.info, args);
-        return e.library(lib, args); // its problems are the window's to show (as before)
+        Json result = e.library(lib, args); // its problems are the window's to show (as before)
+        applyLibraryFormulas(lib);
+        return result;
     };
     // What the commands make of the window's values: each changed or added tool and holder as
     // its file form gives it back (a speed in m/min and back is not always the same double).
@@ -1383,6 +1583,9 @@ tooling::ToolLibrary saveLibraryChange(const std::filesystem::path& path,
     if (lib.name != edited.name) {
         exec("toollib.set", Json{{"name", edited.name}});
     }
+    if (lib.folders != edited.folders) {
+        exec("toollib.set", Json{{"folders", edited.folders}});
+    }
     // In the window's order; anything else the commands could not make is an error, not a
     // silent difference.
     tooling::ToolLibrary ordered = lib;
@@ -1392,6 +1595,7 @@ tooling::ToolLibrary saveLibraryChange(const std::filesystem::path& path,
     for (std::size_t i = 0; i < edited.holders.size() && i < ordered.holders.size(); ++i) {
         ordered.holders[i] = *lib.findHolder(edited.holders[i].id);
     }
+    applyLibraryFormulas(expected);
     if (!(ordered == expected)) {
         throw Error(ErrorCode::Internal,
                     fmt::format("{}: the tool-library commands did not make the library as "

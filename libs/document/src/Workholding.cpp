@@ -472,6 +472,15 @@ Vec3 holdingAxis(const WorkholdingTemplate& w, const StockHolding& h,
     const DatumValue pb = datumAt(w, h.faceB, travel);
     Vec3 d = pb.point - pa.point;
     d -= d.dot(up) * up;
+    if (h.kind == HoldingKind::Dovetail) {
+        // Square to flank A's plane, not along the line between the flanks' middles: a flank
+        // shorter than the other along the dovetail has its middle elsewhere along it.
+        Vec3 n = pa.direction - pa.direction.dot(up) * up;
+        if (n.norm() > 1e-6) {
+            n.normalize();
+            return n.dot(d) < 0.0 ? Vec3(-n) : n;
+        }
+    }
     if (d.norm() < kTol) {
         d = pa.direction - pa.direction.dot(up) * up;
     }
@@ -619,6 +628,33 @@ Transform3 masterTurn(const WorkholdingTemplate& w, const JawGeometry& g, int k)
 
 } // namespace
 
+namespace {
+constexpr std::pair<FixtureType, std::string_view> kFixtureTypes[] = {
+    {FixtureType::Vise, "vise"},         {FixtureType::SelfCentringVise, "self_centring_vise"},
+    {FixtureType::Dovetail, "dovetail"}, {FixtureType::Seat, "seat"},
+    {FixtureType::Chuck, "chuck"},       {FixtureType::Collet, "collet"},
+    {FixtureType::Custom, "custom"},
+};
+} // namespace
+
+std::string_view toString(FixtureType type) noexcept {
+    for (const auto& [t, name] : kFixtureTypes) {
+        if (t == type) {
+            return name;
+        }
+    }
+    return "custom";
+}
+
+std::optional<FixtureType> fixtureTypeFrom(std::string_view name) noexcept {
+    for (const auto& [t, n] : kFixtureTypes) {
+        if (n == name) {
+            return t;
+        }
+    }
+    return std::nullopt;
+}
+
 const FormatSpec& workholdingFormat() {
     static const FormatSpec spec = [] {
         FormatSpec s{"oxcam.workholding", kWorkholdingVersion, {}, {"opencam.workholding"}};
@@ -685,6 +721,21 @@ Json toJson(const WorkholdingTemplate& w) {
             j["face_b"] = h.faceB;
             j["depth"] = h.depth;
             j["tenon_width"] = h.tenonWidth;
+            // Written only when there: fixtures without them are written as before (DL-0113).
+            if (h.floorDepth > 0.0) {
+                j["floor_depth"] = h.floorDepth;
+            }
+            if (h.floorClearance != StockHolding().floorClearance) {
+                j["floor_clearance"] = h.floorClearance;
+            }
+            if (!h.slotOffsets.empty() || h.slotWidth > 0.0) {
+                j["slot_width"] = h.slotWidth;
+                j["slot_offsets"] = h.slotOffsets;
+                if (std::any_of(h.slotAcross.begin(), h.slotAcross.end(),
+                                [](double v) { return v != 0.0; })) {
+                    j["slot_across"] = h.slotAcross;
+                }
+            }
             break;
         case HoldingKind::Seat:
             j["x_datum"] = h.xDatum;
@@ -713,6 +764,9 @@ Json toJson(const WorkholdingTemplate& w) {
              {"up", vec(w.up)}};
     if (!w.mount.empty()) {
         doc["mount"] = w.mount;
+    }
+    if (w.type) {
+        doc["type"] = std::string(toString(*w.type));
     }
     if (const auto& m = w.jawMount) {
         doc["jaw_mount"] = {{"interface", m->interfaceName}, {"seat", m->seat}};
@@ -788,8 +842,15 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
             h.minDiameter = j.value("min_diameter", h.minDiameter);
             h.maxDiameter = j.value("max_diameter", h.maxDiameter);
             h.gripDepth = j.value("grip_depth", h.gripDepth);
-            h.depth = j.value("depth", h.depth);
+            // A record with a floor and no depth: none typed, the tenon is from the floor.
+            h.depth = j.value("depth", j.contains("floor_depth") ? 0.0 : h.depth);
             h.tenonWidth = j.value("tenon_width", h.tenonWidth);
+            h.slotWidth = j.value("slot_width", h.slotWidth);
+            // "slot_depth" of files from before a slot was always as deep as the tenon: not used.
+            h.slotOffsets = j.value("slot_offsets", h.slotOffsets);
+            h.slotAcross = j.value("slot_across", h.slotAcross);
+            h.floorDepth = j.value("floor_depth", h.floorDepth);
+            h.floorClearance = j.value("floor_clearance", h.floorClearance);
             if (j.contains("anchor")) {
                 for (int k = 0; k < 3; ++k) {
                     h.anchor[static_cast<std::size_t>(k)] = j.at("anchor").at(k).get<int>();
@@ -810,6 +871,9 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
             w.holdings.push_back(std::move(h));
         }
         w.mount = doc.value("mount", "");
+        if (doc.contains("type")) {
+            w.type = fixtureTypeFrom(doc.at("type").get<std::string>());
+        }
         if (doc.contains("up")) {
             w.up = vecFrom(doc.at("up"));
         }
@@ -1200,6 +1264,227 @@ double holdingOpening(const WorkholdingTemplate& w, const StockHolding& holding,
     return openingWith(w, holding, holdingAxis(w, holding, travel), travel);
 }
 
+double DovetailTenon::bottomWidth() const {
+    return width + depth * (1.0 / std::tan(angleA) + 1.0 / std::tan(angleB));
+}
+
+DovetailTenon dovetailTenon(const WorkholdingTemplate& w, const StockHolding& holding,
+                            std::optional<double> width, const std::map<std::string, double>& own) {
+    if (holding.kind != HoldingKind::Dovetail) {
+        throw userError(
+            fmt::format("the holding '{}' of '{}' is not a dovetail", holding.name, w.name));
+    }
+    const std::map<std::string, double> travel = memberTravels(w, own);
+    const Vec3 up = upOf(w);
+    const Vec3 aT = holdingAxis(w, holding, travel);
+    // A member moves its flank along a line, so the flank's direction is the modelled one at
+    // any opening.
+    const auto angle = [&](const std::string& flank) {
+        const Vec3 n = datumAt(w, flank, travel).direction;
+        const double across = std::abs(aT.dot(n));
+        const double down = -up.dot(n);
+        if (across < kTol) {
+            throw userError(fmt::format("the flank '{}' of '{}' runs across the dovetail: pick a "
+                                        "flank face",
+                                        flank, w.name));
+        }
+        if (down < -kTol) {
+            throw userError(fmt::format("the flank '{}' of '{}' leans away from the tenon: it "
+                                        "would not hold the stock down",
+                                        flank, w.name));
+        }
+        return std::atan2(across, std::max(down, 0.0));
+    };
+    DovetailTenon t;
+    t.angleA = angle(holding.faceA);
+    t.angleB = angle(holding.faceB);
+    t.width = width                      ? *width
+              : holding.tenonWidth > 0.0 ? holding.tenonWidth
+                                         : openingWith(w, holding, aT, travel);
+    t.depth = holding.tenonDepth();
+    if (!(t.depth > 0.0)) {
+        throw userError(
+            holding.floorDepth > 0.0
+                ? fmt::format("the dovetail '{}' of '{}' leaves no tenon: its floor is {:.3f} mm "
+                              "below the seat and the floor clearance is {:.3f} mm",
+                              holding.name, w.name, holding.floorDepth, holding.floorClearance)
+                : fmt::format("the dovetail '{}' of '{}' has no tenon depth: type one, or pick "
+                              "its flanks on the model so the floor is found",
+                              holding.name, w.name));
+    }
+    if (holding.floorDepth > 0.0 && t.depth > holding.floorDepth - holding.floorClearance + kTol) {
+        throw userError(fmt::format(
+            "the tenon of the dovetail '{}' of '{}' is {:.3f} mm deep: with the floor {:.3f} mm "
+            "below the seat it leaves less than the floor clearance of {:.3f} mm",
+            holding.name, w.name, t.depth, holding.floorDepth, holding.floorClearance));
+    }
+    t.slotWidth = holding.slotWidth;
+    t.slotOffsets = holding.slotOffsets;
+    t.slotAcross = holding.slotAcross;
+    // The pins stay where they are and the stock is centred between the flanks as this width
+    // closes them (poseWorkholding). The holding keeps each pin across the dovetail from the
+    // middle between the flanks as modelled (dovetailPins): where one flank stays and the
+    // other moves, that middle moves by half the change in width, and the slots with it.
+    if (!t.slotOffsets.empty() && !w.members.empty()) {
+        const auto centre = [&](const std::map<std::string, double>& at) {
+            return 0.5 * (flankAt(w, holding, aT, holding.faceA, at) +
+                          flankAt(w, holding, aT, holding.faceB, at));
+        };
+        const double moved =
+            centre(travelsForOpening(w, holding, t.width, own)) - centre(memberTravels(w, {}));
+        if (std::abs(moved) > 1e-12) {
+            // No positions across: every pin on the middle as modelled (the file leaves them
+            // out), which is no longer the tenon's middle.
+            t.slotAcross.resize(t.slotOffsets.size(), 0.0);
+            for (double& across : t.slotAcross) {
+                across -= moved;
+            }
+        }
+    }
+    return t;
+}
+
+DovetailPins dovetailPins(const WorkholdingTemplate& w, const StockHolding& holding,
+                          const std::vector<WorkholdingPick>& picks, const PartModelFn& modelOf) {
+    if (holding.kind != HoldingKind::Dovetail) {
+        throw userError(
+            fmt::format("the holding '{}' of '{}' is not a dovetail", holding.name, w.name));
+    }
+    const std::map<std::string, double> travel = memberTravels(w, {});
+    const Vec3 up = upOf(w);
+    const Vec3 aT = holdingAxis(w, holding, travel);
+    const Vec3 bT = up.cross(aT);
+    // The stock's middle, as the pose has it: midway between the flanks at the seat, level
+    // with flank A's middle along the dovetail.
+    const double centre = 0.5 * (flankAt(w, holding, aT, holding.faceA, travel) +
+                                 flankAt(w, holding, aT, holding.faceB, travel));
+    const double middle = datumAt(w, holding.faceA, travel).point.dot(bT);
+    const double seat = datumAt(w, holding.seat, travel).point.dot(up);
+    DovetailPins out;
+    std::vector<double> tops; // per pin, the highest of what is picked of it
+    for (const WorkholdingPick& pick : picks) {
+        const WorkholdingPart* part = w.findPart(pick.part);
+        const cad::Model* model = part ? modelOf(*part) : nullptr;
+        if (!model || model->isNull()) {
+            throw userError(fmt::format("a locating pin's part of '{}' is not loaded", w.name));
+        }
+        const char* what = "a locating pin is picked by its round side: a cylinder standing up "
+                           "from the fixture's floor";
+        if (pick.type != cad::SubShapeType::Face) {
+            throw userError(what);
+        }
+        const cad::SubShapeGeometry g = cad::subShapeGeometry(*model, pick.type, pick.index);
+        if (g.kind != cad::SubShapeGeometry::Kind::Cylinder ||
+            std::abs(g.direction.dot(up)) < 1.0 - 1e-6) {
+            throw userError(what);
+        }
+        const double along = g.point.dot(bT) - middle;
+        const double across = g.point.dot(aT) - centre;
+        double top = std::max(g.axisStart.dot(up), g.axisEnd.dot(up));
+        // The whole pin: a stepped one has a round face per step, and any of them may be the
+        // one picked. Its top is the highest of the round faces on the picked one's axis.
+        for (int f = 1; f <= cad::subShapeCount(*model, cad::SubShapeType::Face); ++f) {
+            if (f == pick.index) {
+                continue;
+            }
+            const cad::SubShapeGeometry o =
+                cad::subShapeGeometry(*model, cad::SubShapeType::Face, f);
+            if (o.kind != cad::SubShapeGeometry::Kind::Cylinder ||
+                std::abs(o.direction.dot(up)) < 1.0 - 1e-6) {
+                continue;
+            }
+            const Vec3 apart = o.point - g.point;
+            if ((apart - apart.dot(up) * up).norm() < 1e-6) {
+                top = std::max({top, o.axisStart.dot(up), o.axisEnd.dot(up)});
+            }
+        }
+        out.diameter = std::max(out.diameter, 2.0 * g.radius);
+        bool known = false;
+        for (std::size_t i = 0; i < out.along.size(); ++i) {
+            if (std::abs(out.along[i] - along) < 1e-6 && std::abs(out.across[i] - across) < 1e-6) {
+                known = true;
+                tops[i] = std::max(tops[i], top);
+            }
+        }
+        if (!known) {
+            out.along.push_back(along);
+            out.across.push_back(across);
+            tops.push_back(top);
+        }
+    }
+    if (!tops.empty()) {
+        out.top = seat - *std::max_element(tops.begin(), tops.end());
+        out.lowest = seat - *std::min_element(tops.begin(), tops.end());
+    }
+    return out;
+}
+
+void setDovetailSlots(StockHolding& holding, const DovetailPins& pins, double width) {
+    holding.slotOffsets = pins.along;
+    holding.slotAcross = pins.across;
+    if (pins.along.empty()) {
+        return;
+    }
+    // A slot is as deep as the tenon, so a pin stays below the seat (the stock's shoulder).
+    if (pins.top < -kTol) {
+        throw userError(fmt::format("a locating pin stands {:.3f} mm above the seat: a slot is "
+                                    "as deep as the tenon, so the stock would not sit over it",
+                                    -pins.top));
+    }
+    // And every pin reaches into its slot, which starts at the tenon's bottom: the lowest too.
+    const double depth = holding.tenonDepth();
+    const double lowest = std::max(pins.top, pins.lowest);
+    if (depth > 0.0 && lowest > depth - kTol) {
+        throw userError(fmt::format("a locating pin's top is {:.3f} mm below the seat and the "
+                                    "tenon is {:.3f} mm deep: the pin does not reach its slot",
+                                    lowest, depth));
+    }
+    // A width typed is one the pins fit: the slots are all the holding keeps of them.
+    if (width > 0.0 && width < pins.diameter - kTol) {
+        throw userError(fmt::format("the slot width {:.3f} mm is less than the locating pin's "
+                                    "diameter of {:.3f} mm: type a wider one, or 0 for the "
+                                    "pin's diameter",
+                                    width, pins.diameter));
+    }
+    holding.slotWidth = width > 0.0 ? width : pins.diameter;
+}
+
+std::optional<double> dovetailFloorDepth(const WorkholdingTemplate& w, const StockHolding& holding,
+                                         const PartModelFn& modelOf) {
+    if (holding.kind != HoldingKind::Dovetail) {
+        return std::nullopt;
+    }
+    const Vec3 up = upOf(w);
+    const WorkholdingDatum* seat = w.findDatum(holding.seat);
+    if (!seat) {
+        return std::nullopt;
+    }
+    // The flank that ends higher: the tenon must clear the floor under both.
+    double floor = -std::numeric_limits<double>::infinity();
+    for (const std::string& name : {holding.faceA, holding.faceB}) {
+        const WorkholdingDatum* d = w.findDatum(name);
+        const WorkholdingPart* part =
+            d && d->kind == DatumKind::Picked && d->part && d->type == cad::SubShapeType::Face
+                ? w.findPart(*d->part)
+                : nullptr;
+        const cad::Model* model = part ? modelOf(*part) : nullptr;
+        if (!model || model->isNull()) {
+            return std::nullopt;
+        }
+        try {
+            floor = std::max(floor, cad::subShapeExtent(*model, d->type, d->index, up).first);
+        } catch (const Error&) {
+            return std::nullopt;
+        }
+    }
+    try {
+        const double depth = datumAt(w, holding.seat, memberTravels(w, {})).point.dot(up) - floor;
+        return depth > kTol ? depth : 0.0;
+    } catch (const Error&) {
+        return std::nullopt;
+    }
+}
+
 std::map<std::string, double> travelsForOpening(const WorkholdingTemplate& w,
                                                 const StockHolding& holding, double opening,
                                                 const std::map<std::string, double>& own) {
@@ -1320,6 +1605,9 @@ std::vector<std::string> missingAnswers(const WorkholdingAnswers& a) {
         if (!a.top) {
             out.emplace_back("click the face the stock sits on");
         }
+        break;
+    case FixtureType::Custom:
+        out.emplace_back("choose what kind of workholding it is");
         break;
     case FixtureType::Chuck:
     case FixtureType::Collet:
@@ -1493,6 +1781,7 @@ WorkholdingTemplate buildWorkholding(const WorkholdingAnswers& a,
     WorkholdingTemplate w;
     w.name = a.name.empty() ? std::string("Workholding") : a.name;
     w.description = a.description;
+    w.type = a.type;
     auto partIndex = [&](const Uuid& id) {
         for (std::size_t i = 0; i < parts.size(); ++i) {
             if (parts[i].id == id) {
@@ -1545,10 +1834,10 @@ WorkholdingTemplate buildWorkholding(const WorkholdingAnswers& a,
         h.anchor = a.anchor;
         w.holdings.push_back(h);
     } else {
-        const char* nameA = dovetail   ? "Fixed flank"
+        const char* nameA = dovetail   ? "Flank A"
                             : centring ? "Opposite jaw face"
                                        : "Fixed jaw face";
-        const char* nameB = dovetail ? "Moving flank" : "Moving jaw face";
+        const char* nameB = dovetail ? "Flank B" : "Moving jaw face";
         const WorkholdingDatum fa = pick(*a.faceA, nameA);
         const WorkholdingDatum fb = pick(*a.faceB, nameB);
         const WorkholdingDatum top = pick(*a.top, dovetail ? "Seat" : "Jaw tops");
@@ -1574,6 +1863,16 @@ WorkholdingTemplate buildWorkholding(const WorkholdingAnswers& a,
         h.gripDepth = a.gripDepth;
         h.depth = a.tenonDepth;
         w.holdings.push_back(h);
+        if (dovetail) {
+            // The floor between the flanks, read from them: the tenon stays clear of it.
+            w.holdings.back().floorDepth =
+                dovetailFloorDepth(w, w.holdings.back(), modelOf).value_or(0.0);
+            w.holdings.back().floorClearance = a.floorClearance;
+            if (!a.pins.empty()) {
+                setDovetailSlots(w.holdings.back(),
+                                 dovetailPins(w, w.holdings.back(), a.pins, modelOf), a.slotWidth);
+            }
+        }
         if (!w.members.empty()) {
             setOpeningRange(w, w.holdings.front(), a.minOpening, a.maxOpening);
         }
@@ -1786,7 +2085,8 @@ WorkholdingPose poseUpright(const WorkholdingTemplate& w, const SetupWorkholding
                                      flankAt(w, *holding, aT, holding->faceB, travel));
         const Vec3 pa = datumAt(w, holding->faceA, travel).point;
         const double seat = datumAt(w, holding->seat, travel).point.dot(up);
-        anchorT = centre * aT + (pa.dot(bT) + placement.shift) * bT + (seat - holding->depth) * up;
+        anchorT =
+            centre * aT + (pa.dot(bT) + placement.shift) * bT + (seat - holding->tenonDepth()) * up;
         anchorW = 0.5 * (a0 + a1) * aW + 0.5 * (b0 + b1) * bW + z0 * Vec3::UnitZ();
         break;
     }
@@ -2287,7 +2587,9 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
     if (!w) {
         throw userError("the setup's workholding is no longer in the project");
     }
-    std::optional<geom3d::Mesh> stock = stockMeshInWcs(doc, setup);
+    // Prepared stock as its box: the same bounds, and the fixture shows where it holds even when
+    // the tenon does not fit the stock.
+    std::optional<geom3d::Mesh> stock = stockMeshInWcs(doc, setup, false);
     if (!stock) {
         throw userError("the workholding needs the setup's stock, which cannot be resolved");
     }

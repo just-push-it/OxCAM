@@ -15,6 +15,7 @@ namespace {
 struct ToolSolid {
     std::string part;
     geom3d::Convex shape; ///< Tool frame: tip at the origin, axis +Z.
+    double clearance = 0.0;
 };
 
 /// Points on the circle of radius r at height h (inscribed polygon: never outside the solid, so
@@ -80,6 +81,28 @@ checkFixtures(const toolpath::Toolpath& path, const std::vector<FixtureBody>& bo
     if (path.moves.empty()) {
         return out;
     }
+    std::vector<ToolSolid> solids;
+    if (options.cutter) {
+        for (const SolidPiece& p : tool.cutterPieces()) {
+            solids.push_back({"tool", pieceShape(p), options.clearance});
+        }
+    }
+    for (const SolidPiece& p : tool.shankPieces()) {
+        // Without the cutting part, a shank no wider than it follows where it cut: only
+        // touching it counts, and only when asked.
+        if (options.cutter || std::max(p.r0, p.r1) > tool.cutRadius() + 1e-6) {
+            solids.push_back({"tool shank", pieceShape(p), options.clearance});
+        } else if (options.narrowShank) {
+            solids.push_back({"tool shank", pieceShape(p), options.narrowClearance});
+        }
+    }
+    for (const SolidPiece& p : mergeBands(tool.holderPieces())) {
+        solids.push_back({"tool holder", pieceShape(p), options.clearance});
+    }
+    if (solids.empty()) {
+        return out; // nothing to check (no holder, and a shank no wider than the cutter)
+    }
+
     struct Body {
         const std::string* name;
         geom3d::TriangleBvh bvh;
@@ -95,29 +118,22 @@ checkFixtures(const toolpath::Toolpath& path, const std::vector<FixtureBody>& bo
     if (obstacles.empty()) {
         return out;
     }
-
-    std::vector<ToolSolid> solids;
-    for (const SolidPiece& p : tool.cutterPieces()) {
-        solids.push_back({"tool", pieceShape(p)});
-    }
-    for (const SolidPiece& p : tool.shankPieces()) {
-        solids.push_back({"tool shank", pieceShape(p)});
-    }
-    for (const SolidPiece& p : mergeBands(tool.holderPieces())) {
-        solids.push_back({"tool holder", pieceShape(p)});
-    }
     // The whole assembly's reach from the tip, for a quick rejection of far poses.
     double reach = 0.0;
     for (const ToolSolid& s : solids) {
         const geom3d::Aabb3 b = s.shape.bounds();
         reach = std::max({reach, b.min.norm(), b.max.norm()});
     }
-    const double clearance = options.clearance;
+    double clearance = 0.0;
+    for (const ToolSolid& s : solids) {
+        clearance = std::max(clearance, s.clearance);
+    }
     all.min -= Vec3::Constant(reach + clearance);
     all.max += Vec3::Constant(reach + clearance);
 
-    auto record = [&](std::size_t move, const std::string& body, const std::string& part,
+    auto record = [&](std::size_t move, const std::string& body, const ToolSolid& solid,
                       const geom3d::ConvexDistance& d) {
+        const std::string& part = solid.part;
         const bool contact = d.intersecting || d.distance <= 0.0;
         for (auto it = out.rbegin(); it != out.rend() && it->lastMove + 1 >= move; ++it) {
             if (it->body == body && it->toolPart == part) {
@@ -131,7 +147,7 @@ checkFixtures(const toolpath::Toolpath& path, const std::vector<FixtureBody>& bo
             }
         }
         if (out.size() < options.maxCollisions) {
-            FixtureCollision c{move, move, body, part, d.pointA, d.distance};
+            FixtureCollision c{move, move, body, part, d.pointA, d.distance, solid.clearance};
             c.contact = contact;
             out.push_back(std::move(c));
         }
@@ -148,15 +164,15 @@ checkFixtures(const toolpath::Toolpath& path, const std::vector<FixtureBody>& bo
         for (const ToolSolid& s : solids) {
             const geom3d::Convex shape = s.shape.transformed(xf);
             geom3d::Aabb3 box = shape.bounds();
-            box.min -= Vec3::Constant(clearance);
-            box.max += Vec3::Constant(clearance);
+            box.min -= Vec3::Constant(s.clearance);
+            box.max += Vec3::Constant(s.clearance);
             for (const Body& b : obstacles) {
                 b.bvh.query(box, [&](std::size_t t) {
                     const auto [p, q, r] = b.bvh.triangle(t);
                     const geom3d::ConvexDistance d =
                         geom3d::distance(geom3d::Convex::triangle(p, q, r), shape);
-                    if (d.intersecting || d.distance < clearance) {
-                        record(move, *b.name, s.part, d);
+                    if (d.intersecting || d.distance < s.clearance) {
+                        record(move, *b.name, s, d);
                         return false;
                     }
                     return true;

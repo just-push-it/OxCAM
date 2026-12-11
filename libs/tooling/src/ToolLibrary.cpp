@@ -11,10 +11,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view toolLibrarySchemaV2;
+extern const std::string_view toolLibrarySchemaV6;
 }
 
 namespace ocam::tooling {
@@ -42,21 +43,25 @@ struct Writer {
     double len(double mm) const { return fromMm(mm, unit); }
 
     Json preset(const CuttingPreset& p) const {
-        return {{"id", p.id.toString()},
-                {"name", p.name},
-                {"material_group", p.materialGroup},
-                {"surface_speed", speedToFile(p.surfaceSpeed, unit)},
-                {"feed_per_tooth", len(p.feedPerTooth)},
-                {"axial_depth", len(p.axialDepth)},
-                {"radial_depth", len(p.radialDepth)},
-                {"ramp_angle_deg", radToDeg(p.rampAngle)},
-                {"plunge_feed", mmPerSecToFeedPerMin(p.plungeFeed, unit)},
-                {"ramp_feed", mmPerSecToFeedPerMin(p.rampFeed, unit)},
-                {"lead_feed", mmPerSecToFeedPerMin(p.leadFeed, unit)},
-                {"part_off_end_feed", len(p.partOffEndFeed)},
-                {"lead_feed_per_rev", len(p.leadFeedPerRev)},
-                {"pull_feed", mmPerSecToFeedPerMin(p.pullFeed, unit)},
-                {"coolant", std::string(toString(p.coolant))}};
+        Json j{{"id", p.id.toString()},
+               {"name", p.name},
+               {"material_group", p.materialGroup},
+               {"surface_speed", speedToFile(p.surfaceSpeed, unit)},
+               {"feed_per_tooth", len(p.feedPerTooth)},
+               {"axial_depth", len(p.axialDepth)},
+               {"radial_depth", len(p.radialDepth)},
+               {"ramp_angle_deg", radToDeg(p.rampAngle)},
+               {"plunge_feed", mmPerSecToFeedPerMin(p.plungeFeed, unit)},
+               {"ramp_feed", mmPerSecToFeedPerMin(p.rampFeed, unit)},
+               {"lead_feed", mmPerSecToFeedPerMin(p.leadFeed, unit)},
+               {"part_off_end_feed", len(p.partOffEndFeed)},
+               {"lead_feed_per_rev", len(p.leadFeedPerRev)},
+               {"pull_feed", mmPerSecToFeedPerMin(p.pullFeed, unit)},
+               {"coolant", coolantJson(p.coolant)}};
+        if (!p.formulas.empty()) {
+            j["formulas"] = p.formulas;
+        }
+        return j;
     }
 
     Json tool(const Tool& t) const {
@@ -79,6 +84,9 @@ struct Writer {
         }
         if (t.holderId) {
             j["holder"] = t.holderId->toString();
+        }
+        if (!t.folder.empty()) {
+            j["folder"] = t.folder;
         }
         if (t.unit == LengthUnit::Inch) {
             j["units"] = "in";
@@ -136,8 +144,23 @@ struct Writer {
             if (g.leftHand) {
                 geometry["left_hand"] = true;
             }
+            // Left out at 0, as files from before these values (DL-0111) have them.
+            if (g.cornerChamfer != 0.0) {
+                geometry["corner_chamfer"] = len(g.cornerChamfer);
+            }
+            if (g.taperAngle != 0.0) {
+                geometry["taper_angle_deg"] = radToDeg(g.taperAngle);
+            }
+            if (g.bodyLength != 0.0) {
+                geometry["body_length"] = len(g.bodyLength);
+            }
             if (t.type == ToolType::Probe) {
                 geometry["trigger_offset"] = len(g.triggerOffset);
+            }
+            if (t.type == ToolType::ThreadMill && g.singlePoint) {
+                geometry["single_point"] = true;
+                geometry["min_pitch"] = len(g.minPitch);
+                geometry["max_pitch"] = len(g.maxPitch);
             }
             j["geometry"] = std::move(geometry);
         }
@@ -163,6 +186,12 @@ struct Writer {
         }
         if (!h.partNumber.empty()) {
             j["part_number"] = h.partNumber;
+        }
+        if (h.unit == LengthUnit::Inch) {
+            j["units"] = "in";
+        }
+        if (h.gaugeLine) {
+            j["gauge_line"] = len(*h.gaugeLine);
         }
         if (h.stick) {
             j["stick"] = {{"bar", h.stick->bar},
@@ -218,7 +247,13 @@ struct Reader {
         p.partOffEndFeed = len(j, "part_off_end_feed");
         p.leadFeedPerRev = len(j, "lead_feed_per_rev");
         p.pullFeed = feedPerMinToMmPerSec(j.value("pull_feed", 0.0), unit);
-        p.coolant = parseCoolant(j.value("coolant", "flood")).value_or(Coolant::Flood);
+        // The schema allows only coolantJson()'s form.
+        p.coolant = j.contains("coolant")
+                        ? coolantFromJson(j.at("coolant")).value_or(Coolant::Flood)
+                        : CoolantSet(Coolant::Flood);
+        if (j.contains("formulas")) {
+            p.formulas = j.at("formulas").get<std::map<std::string, std::string>>();
+        }
         return p;
     }
 
@@ -228,6 +263,7 @@ struct Reader {
         t.number = j.at("number").get<int>();
         t.name = j.value("name", "");
         t.comment = j.value("comment", "");
+        t.folder = normalizedFolder(j.value("folder", ""));
         t.type = parseToolType(j.at("type").get<std::string>()).value();
         t.material = j.value("material", "");
         t.coating = j.value("coating", "");
@@ -259,6 +295,12 @@ struct Reader {
             m.neckDiameter = len(g, "neck_diameter");
             m.neckLength = len(g, "neck_length");
             m.triggerOffset = len(g, "trigger_offset");
+            m.cornerChamfer = len(g, "corner_chamfer");
+            m.taperAngle = degToRad(g.value("taper_angle_deg", 0.0));
+            m.bodyLength = len(g, "body_length");
+            m.singlePoint = t.type == ToolType::ThreadMill && g.value("single_point", false);
+            m.minPitch = len(g, "min_pitch");
+            m.maxPitch = len(g, "max_pitch");
             if (const auto fp = g.find("form_profile"); fp != g.end()) {
                 for (const Json& p : *fp) {
                     m.formProfile.emplace_back(toMm(p.at(0).get<double>(), unit),
@@ -330,12 +372,16 @@ struct Reader {
         h.comment = j.value("comment", "");
         h.vendor = j.value("vendor", "");
         h.partNumber = j.value("part_number", "");
+        h.unit = parseLengthUnit(j.value("units", "mm")).value_or(LengthUnit::Millimeter);
         std::vector<geom2d::Vertex> v;
         for (const Json& p : j.at("profile")) {
             v.push_back({{toMm(p.at(0).get<double>(), unit), toMm(p.at(1).get<double>(), unit)},
                          p.size() > 2 ? p.at(2).get<double>() : 0.0});
         }
         h.profile = geom2d::Polyline(std::move(v), false);
+        if (j.contains("gauge_line")) {
+            h.gaugeLine = len(j, "gauge_line");
+        }
         if (const auto it = j.find("stick"); it != j.end()) {
             h.stick = TurningStick{it->value("bar", false), len(*it, "width"), len(*it, "f"),
                                    len(*it, "length")};
@@ -376,6 +422,109 @@ struct Reader {
 
 } // namespace
 
+std::string normalizedFolder(std::string_view path) {
+    std::string out;
+    while (!path.empty()) {
+        const std::size_t slash = path.find('/');
+        std::string_view name = path.substr(0, slash);
+        path.remove_prefix(slash == std::string_view::npos ? path.size() : slash + 1);
+        const std::size_t first = name.find_first_not_of(" \t\r\n");
+        if (first == std::string_view::npos) {
+            continue;
+        }
+        name = name.substr(first, name.find_last_not_of(" \t\r\n") - first + 1);
+        if (!out.empty()) {
+            out += '/';
+        }
+        out += name;
+    }
+    return out;
+}
+
+std::string parentFolder(std::string_view path) {
+    const std::size_t slash = path.rfind('/');
+    return slash == std::string_view::npos ? std::string() : std::string(path.substr(0, slash));
+}
+
+std::string folderName(std::string_view path) {
+    const std::size_t slash = path.rfind('/');
+    return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
+}
+
+bool isInFolder(std::string_view path, std::string_view folder) {
+    if (folder.empty() || path == folder) {
+        return true;
+    }
+    return path.size() > folder.size() && path.starts_with(folder) && path[folder.size()] == '/';
+}
+
+std::string ToolLibrary::addFolder(std::string_view path) {
+    const std::string folder = normalizedFolder(path);
+    for (std::string f = folder; !f.empty(); f = parentFolder(f)) {
+        if (std::find(folders.begin(), folders.end(), f) == folders.end()) {
+            folders.push_back(f);
+        }
+    }
+    std::sort(folders.begin(), folders.end());
+    return folder;
+}
+
+void ToolLibrary::normalizeFolders() {
+    std::vector<std::string> listed = std::move(folders);
+    folders.clear();
+    for (const std::string& f : listed) {
+        addFolder(f);
+    }
+    for (Tool& t : tools) {
+        t.folder = addFolder(t.folder);
+    }
+}
+
+void ToolLibrary::moveFolder(std::string_view from, std::string_view to) {
+    const std::string source = normalizedFolder(from);
+    const std::string target = normalizedFolder(to);
+    if (source.empty() || std::find(folders.begin(), folders.end(), source) == folders.end()) {
+        throw Error(ErrorCode::InvalidArgument, fmt::format("no folder '{}'", from));
+    }
+    if (target.empty()) {
+        throw Error(ErrorCode::InvalidArgument, "a folder needs a name");
+    }
+    if (target == source) {
+        return;
+    }
+    if (isInFolder(target, source)) {
+        throw Error(ErrorCode::InvalidArgument, "a folder cannot move into itself");
+    }
+    if (std::find(folders.begin(), folders.end(), target) != folders.end()) {
+        throw Error(ErrorCode::InvalidArgument,
+                    fmt::format("there is a folder '{}' already", target));
+    }
+    const auto moved = [&](const std::string& path) {
+        return isInFolder(path, source) ? target + path.substr(source.size()) : path;
+    };
+    for (std::string& f : folders) {
+        f = moved(f);
+    }
+    for (Tool& t : tools) {
+        t.folder = moved(t.folder);
+    }
+    normalizeFolders(); // the target's parents, and the order
+}
+
+void ToolLibrary::removeFolder(std::string_view path) {
+    const std::string folder = normalizedFolder(path);
+    if (folder.empty()) {
+        return;
+    }
+    const std::string parent = parentFolder(folder);
+    std::erase_if(folders, [&](const std::string& f) { return isInFolder(f, folder); });
+    for (Tool& t : tools) {
+        if (isInFolder(t.folder, folder)) {
+            t.folder = parent;
+        }
+    }
+}
+
 const Tool* ToolLibrary::findTool(const Uuid& toolId) const {
     auto it =
         std::find_if(tools.begin(), tools.end(), [&](const Tool& t) { return t.id == toolId; });
@@ -412,19 +561,23 @@ int ToolLibrary::nextFreeNumber() const {
     return n;
 }
 
-std::vector<std::string> ToolLibrary::validate() const {
+std::vector<std::string> ToolLibrary::validate(ToolNumbers numbers) const {
     std::vector<std::string> issues;
     std::set<Uuid> ids;
-    std::set<int> numbers;
+    std::set<int> used;
     for (const auto& t : tools) {
         const std::string label = fmt::format("T{} ({})", t.number, t.name);
+        if (t.number < 0 || (t.number < 1 && numbers == ToolNumbers::Required)) {
+            issues.push_back(
+                fmt::format("{}: tool number must be at least 1 (is {})", label, t.number));
+        }
         for (const auto& issue : t.validate()) {
             issues.push_back(label + ": " + issue);
         }
         if (!ids.insert(t.id).second) {
             issues.push_back(label + ": duplicate id " + t.id.toString());
         }
-        if (!numbers.insert(t.number).second) {
+        if (!used.insert(t.number).second && numbers == ToolNumbers::Required) {
             issues.push_back(fmt::format("tool number {} is used more than once", t.number));
         }
         if (t.holderId && !findHolder(*t.holderId)) {
@@ -458,10 +611,13 @@ std::vector<std::string> ToolLibrary::validate() const {
 }
 
 bool ToolFilter::empty() const noexcept {
-    return text.empty() && !family && !type && minDiameter <= 0.0 && maxDiameter <= 0.0;
+    return text.empty() && !family && !type && minDiameter <= 0.0 && maxDiameter <= 0.0 && !folder;
 }
 
 bool ToolFilter::matches(const Tool& tool) const {
+    if (folder && !isInFolder(tool.folder, *folder)) {
+        return false;
+    }
     if (family && toolFamily(tool.type) != *family) {
         return false;
     }
@@ -496,13 +652,58 @@ bool ToolFilter::matches(const Tool& tool) const {
         }
     }
     const std::string number = std::to_string(tool.number);
-    return needle == number || needle == "t" + number;
+    return tool.number > 0 && (needle == number || needle == "t" + number);
+}
+
+Json coolantJson(CoolantSet coolant) {
+    if (coolant.size() <= 1) {
+        return toString(coolant);
+    }
+    Json names = Json::array();
+    for (const Coolant c : coolant.members()) {
+        names.push_back(std::string(toString(c)));
+    }
+    return names;
+}
+
+std::optional<CoolantSet> coolantFromJson(const Json& j) {
+    if (j.is_string()) {
+        return parseCoolantSet(j.get<std::string>());
+    }
+    if (!j.is_array() || j.empty()) {
+        return std::nullopt;
+    }
+    CoolantSet set;
+    for (const Json& name : j) {
+        const auto c = name.is_string() ? parseCoolant(name.get<std::string>()) : std::nullopt;
+        if (!c || *c == Coolant::Off) {
+            return std::nullopt;
+        }
+        set.insert(*c);
+    }
+    return set;
 }
 
 const FormatSpec& toolLibraryFormat() {
     static const FormatSpec spec = [] {
         FormatSpec s{"oxcam.toollib", kToolLibraryVersion, {}, {"opencam.toollib"}};
         s.migrations[1] = [](Json&) {
+        };
+        // Version 3 gives a holder the unit it is shown in ("units"). Version 2 holders have
+        // none: they are in mm, as before.
+        s.migrations[2] = [](Json&) {
+        };
+        // Version 4 has single-point thread mills, with a range of pitches (DL-0112). Version 3
+        // thread mills have none: they are multi-form, as before.
+        s.migrations[3] = [](Json&) {
+        };
+        // Version 5 gives a holder whose outline goes on into the spindle its gauge line
+        // ("gauge_line"). Version 4 holders have none: the top of the outline, as before.
+        s.migrations[4] = [](Json&) {
+        };
+        // Version 6 added coolants and presets with a set of them (DL-0116): version 5 names
+        // are the same.
+        s.migrations[5] = [](Json&) {
         };
         return s;
     }();
@@ -511,7 +712,7 @@ const FormatSpec& toolLibraryFormat() {
 
 const SchemaValidator& toolLibrarySchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::toolLibrarySchemaV2, "toollib.v2.schema.json"));
+        parseJson(embedded::toolLibrarySchemaV6, "toollib.v6.schema.json"));
     return validator;
 }
 
@@ -525,13 +726,17 @@ Json toJson(const ToolLibrary& library, LengthUnit fileUnit) {
     for (const auto& h : library.holders) {
         holders.push_back(w.holder(h));
     }
-    return {{"format", toolLibraryFormat().format},
-            {"version", kToolLibraryVersion},
-            {"units", std::string(toString(fileUnit))},
-            {"id", library.id.toString()},
-            {"name", library.name},
-            {"tools", std::move(tools)},
-            {"holders", std::move(holders)}};
+    Json doc{{"format", toolLibraryFormat().format},
+             {"version", kToolLibraryVersion},
+             {"units", std::string(toString(fileUnit))},
+             {"id", library.id.toString()},
+             {"name", library.name},
+             {"tools", std::move(tools)},
+             {"holders", std::move(holders)}};
+    if (!library.folders.empty()) {
+        doc["folders"] = library.folders;
+    }
+    return doc;
 }
 
 namespace {
@@ -549,6 +754,8 @@ ToolLibrary readToolLibrary(Json doc, std::string_view sourceName, bool migrate)
         for (const Json& t : doc.at("tools")) {
             lib.tools.push_back(r.tool(t));
         }
+        lib.folders = doc.value("folders", std::vector<std::string>{});
+        lib.normalizeFolders();
         for (const Json& h : doc.at("holders")) {
             lib.holders.push_back(r.holder(h));
             if (migrate && !h.contains("kind")) {

@@ -25,6 +25,23 @@ class Document;
 /// Error(InvalidArgument) with a message for the user when the two picks are parallel.
 Frame orientedAxes(const WcsOrientation& orientation, const Frame& current);
 
+/// An axis of a WcsOrientation.
+enum class OrientationAxis {
+    First, ///< X (XZ) or Y (YZ).
+    Z,
+};
+
+/// `orientation` (XZ or YZ) with `axis` running the other way or not (the setup page's Flip),
+/// `current` the frame the axes are worked out from (orientedAxes). A picked axis takes
+/// AxisPick::flip. An axis without a pick keeps its line: flipping stores it as orientedAxes gives
+/// it now, as an AxisPick::current flipped, so that working the axes out again does not flip it
+/// again. Unflipping that leaves it unflipped, the axis it was flipped from: setOrientation and
+/// setStockOrientation turn the axes back with it and then drop it (no pick again). A pick made
+/// on the axis later keeps the flip. Returns `orientation` as it is for OrientationMode::Default or
+/// when nothing changes.
+WcsOrientation flipAxis(const WcsOrientation& orientation, OrientationAxis axis, bool on,
+                        const Frame& current);
+
 /// Sets how the setup's WCS axes are chosen and the axes (orientedAxes; the stock's axes for
 /// OrientationMode::Default on a setup that has them, DL-0103). Only the WCS turns: the stock, the
 /// workholding and the placement on the machine do not hang on it. The WCS origin's reference
@@ -36,7 +53,8 @@ void setOrientation(Setup& setup, const WcsOrientation& orientation);
 /// Sets the setup's stock axes (Setup::stockAxes, DL-0103) from the part's own axes or picks, as
 /// orientedAxes makes WCS axes. The stock is placed on the part along them and the workholding
 /// around the stock: they turn on the part together. Throws like orientedAxes, and
-/// Error(InvalidArgument) for a pick on the workholding (it stands along these axes).
+/// Error(InvalidArgument) for a pick on the workholding (it stands along these axes). An axis
+/// flipped without a pick (AxisPick::current) is accepted.
 void setStockOrientation(Setup& setup, const WcsOrientation& orientation);
 
 /// Keeps the stock axes of the project's setups (DL-0103), with `before` the project as it was

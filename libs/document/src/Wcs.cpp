@@ -131,6 +131,53 @@ Frame orientedAxes(const WcsOrientation& o, const Frame& current) {
     return f.normalized();
 }
 
+WcsOrientation flipAxis(const WcsOrientation& orientation, OrientationAxis axis, bool on,
+                        const Frame& current) {
+    WcsOrientation o = orientation;
+    if (o.mode == OrientationMode::Default) {
+        return o;
+    }
+    std::optional<AxisPick>& pick = axis == OrientationAxis::Z ? o.z : o.first;
+    if (pick && pick->current) {
+        // Unflipped, it gives the axis it was flipped from once more: setOrientation and
+        // setStockOrientation turn the axes back, then drop it (no pick again).
+        pick->flip = on;
+        return o;
+    }
+    if (pick) {
+        pick->flip = on;
+        return o;
+    }
+    if (!on) {
+        return o;
+    }
+    // The axis as the orientation gives it now, stored once and flipped.
+    const Frame f = orientedAxes(orientation, current);
+    const bool z = axis == OrientationAxis::Z;
+    const bool alongY = o.mode == OrientationMode::YZ;
+    const Vec3 direction = z ? f.zAxis : alongY ? f.yAxis() : f.xAxis;
+    pick = AxisPick{fmt::format("Current {} (flipped)", z        ? "Z"
+                                                        : alongY ? "Y"
+                                                                 : "X"),
+                    std::nullopt, direction.normalized(), true, true};
+    return o;
+}
+
+namespace {
+
+/// `o` without an axis flipped with no pick and unflipped again (flipAxis): once the axes are
+/// worked out with it, they are back where it was flipped from, and the axis has no pick.
+WcsOrientation withoutUnflipped(WcsOrientation o) {
+    for (auto* pick : {&o.first, &o.z}) {
+        if (*pick && (*pick)->current && !(*pick)->flip) {
+            pick->reset();
+        }
+    }
+    return o;
+}
+
+} // namespace
+
 void setOrientation(Setup& setup, const WcsOrientation& orientation) {
     const Mat3 before = axesOf(setup.wcs);
     Frame after = orientedAxes(orientation, setup.wcs);
@@ -141,13 +188,13 @@ void setOrientation(Setup& setup, const WcsOrientation& orientation) {
     }
     setup.wcs.xAxis = after.xAxis;
     setup.wcs.zAxis = after.zAxis;
-    setup.orientation = orientation;
+    setup.orientation = withoutUnflipped(orientation);
     keepOriginPoint(setup, before, axesOf(setup.wcs));
 }
 
 void setStockOrientation(Setup& setup, const WcsOrientation& orientation) {
     for (const auto* pick : {&orientation.first, &orientation.z}) {
-        if (*pick && !(*pick)->shape) {
+        if (*pick && !(*pick)->shape && !(*pick)->current) {
             // The workholding stands along the stock's axes: it cannot give them.
             throw userError("pick the stock's axes on the part or a fixture model");
         }
@@ -157,7 +204,7 @@ void setStockOrientation(Setup& setup, const WcsOrientation& orientation) {
     current.xAxis = now.col(0);
     current.zAxis = now.col(2);
     const Frame after = orientedAxes(orientation, current);
-    setup.stockAxes = StockAxes{after.xAxis, after.zAxis, orientation};
+    setup.stockAxes = StockAxes{after.xAxis, after.zAxis, withoutUnflipped(orientation)};
 }
 
 void keepStockAxes(Project& project, const Project* before) {

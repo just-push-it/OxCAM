@@ -18,8 +18,18 @@ import { number, word, out, warning, error } from "oxcam:post";
 const CYCLE_CODES = {
   drill: "G81", dwell: "G82", peck: "G83", chip_break: "G73", tap: "G84", tap_left: "G74",
   tap_peck: "G84", tap_left_peck: "G74",
-  bore: "G85", back_bore: "G87",
+  bore: "G85", bore_dwell: "G89", bore_stop: "G86", fine_bore: "G76", back_bore: "G87",
 };
+// Cycles that dwell at the bottom with P.
+const BOTTOM_DWELL = new Set(["dwell", "bore_dwell", "fine_bore"]);
+
+/// The coolants of a coolant instruction or an operation, in the order they go on (DL-0116):
+/// `coolants`, or from `coolant` ("off", a name, or names joined with "+") where a caller gives
+/// only that.
+export function coolantsOf(i) {
+  if (Array.isArray(i.coolants)) return i.coolants;
+  return !i.coolant || i.coolant === "off" ? [] : i.coolant.split("+");
+}
 
 // The code that selects each arc plane.
 const PLANES = { XY: { code: "G17" }, ZX: { code: "G18" }, YZ: { code: "G19" } };
@@ -49,6 +59,9 @@ export class FanucMill {
     this.cutterCompOffset = "D{tool}";
     this.homeZBlocks = ["G91 G28 Z0.", "G90"]; // before the table turns without a tool change
     this.footer = ["G91 G28 Z0.", "G90", "M30", "%"]; // "%" and "" are lines without numbers
+    // The code that turns each basic coolant on, and `off`, which turns them all off (DL-0116).
+    // A coolant with no code here is refused: give it one in a subclass (air_through_spindle,
+    // mql and vacuum have no common code).
     this.coolantCodes = { flood: "M08", mist: "M07", air: "M07", through_tool: "M88",
                           off: "M09" };
     this.spindleCw = "M03";
@@ -302,8 +315,29 @@ export class FanucMill {
     out.block(this.spindleOrientBlock.replaceAll("{angle}", this.formats.rotary.format(i.angle)));
   }
 
+  /// Turns on the instruction's coolants in their order (DL-0116). When one that is on is not
+  /// wanted any more, every coolant goes off first (`off`), and the wanted ones on again.
   coolant(i) {
-    out.block(this.coolantCodes[i.coolant] ?? this.coolantCodes.off);
+    const want = coolantsOf(i);
+    const missing = want.filter((c) => !this.coolantCodes[c]);
+    if (missing.length > 0) {
+      error(`${this.program.post.name}: an operation uses ${missing.join(" and ")} coolant, ` +
+            `which the post has no code for: give it one in the post's coolantCodes, or choose ` +
+            `another coolant for the operation`);
+    }
+    let on = this.coolantsOn ?? [];
+    if (want.length === 0 || on.some((c) => !want.includes(c))) {
+      out.block(this.coolantCodes.off);
+      on = [];
+    }
+    const codes = [];
+    for (const c of want) {
+      if (!on.includes(c) && !codes.includes(this.coolantCodes[c])) {
+        codes.push(this.coolantCodes[c]);
+      }
+    }
+    for (const code of codes) out.block(code);
+    this.coolantsOn = want;
   }
 
   toolLength(i) {
@@ -427,7 +461,7 @@ export class FanucMill {
     const cycleCode = CYCLE_CODES[c.type] ?? "G81";
     const signature = [cycleCode, this.length(c.bottom), this.length(c.retract),
                        this.length(c.peck), c.dwell, this.formats.feed.format(this.toUnit(c.feed)),
-                       c.pitch].join(" ");
+                       c.pitch, c.shift_x ?? 0, c.shift_y ?? 0].join(" ");
     const hole = { x: i.x, y: i.y };
     const words = this.takePending();
     if (c.type === "back_bore") {
@@ -444,7 +478,12 @@ export class FanucMill {
           c.type === "tap_left_peck") {
         words.push("Q" + this.length(c.peck));
       }
-      if (c.type === "dwell" && c.dwell > 0) {
+      // Fine boring: Q the shift; its direction and the spindle's angle are the control's own
+      // settings, so a post declares "fine_bore" only for a machine whose settings match.
+      if (c.type === "fine_bore") {
+        words.push("Q" + this.length(Math.hypot(c.shift_x, c.shift_y)));
+      }
+      if (BOTTOM_DWELL.has(c.type) && c.dwell > 0) {
         words.push(`P${this.formats.whole.format(c.dwell * 1000)}`);
       }
       this.lastFeed = null;

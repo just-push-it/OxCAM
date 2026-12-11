@@ -13,6 +13,7 @@
 
 #include <ocam/foundation/Json.hpp>
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -31,6 +32,24 @@ struct OperationIn {
 OperationIn findOperationArg(const Project& p, const Json& value, std::string_view command,
                              std::string_view path);
 
+struct FolderIn {
+    const Setup* setup = nullptr;
+    const OperationFolder* folder = nullptr;
+};
+/// A folder by id or unique name; with `in`, only one of that setup.
+FolderIn findFolderArg(const Project& p, const Json& value, std::string_view command,
+                       std::string_view path, const Setup* in = nullptr);
+
+/// An operation or a folder of `setup` by id or unique name (in the setup): its id, and whether
+/// it is a folder. With `folder` given, only folders (true) or only operations (false).
+struct ItemIn {
+    Uuid id;
+    bool isFolder = false;
+    std::string name;
+};
+ItemIn findItemArg(const Setup& setup, const Json& value, std::string_view command,
+                   std::string_view path, std::optional<bool> folder = std::nullopt);
+
 const ModelEntry& findModelArg(const Project& p, const Json& value, std::string_view command,
                                std::string_view path);
 
@@ -41,5 +60,9 @@ const tooling::Tool& findToolArg(const Project& p, const Json& value, std::strin
 /// A cutting preset of `tool` by id or unique name.
 const tooling::CuttingPreset& findPresetArg(const tooling::Tool& tool, const Json& value,
                                             std::string_view command, std::string_view path);
+
+/// A machine's coolants as the commands show them (DL-0116): its basic coolants, its groups and
+/// its options, each with the value an operation's preset_overrides take and its name.
+Json machineCoolantJson(const machine::Machine& machine);
 
 } // namespace ocam::document::commands::detail

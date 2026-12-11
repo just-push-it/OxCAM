@@ -214,6 +214,7 @@ void OcctView::ensureViewer() {
     context_ = scene_->context();
     scene_->setColors(colors_.sceneColors());
     scene_->setStockTransparency(stockTransparency_);
+    scene_->setStockShown(stockShown_);
     scene_->setVertexPicking(vertexPicking_);
 
     window_ = new Aspect_NeutralWindow();
@@ -270,15 +271,36 @@ void OcctView::setStock(const std::optional<document::StockShape>& stock) {
     requestRedraw();
 }
 
+void OcctView::setStockShown(bool on) {
+    stockShown_ = on;
+    if (!scene_) {
+        return;
+    }
+    scene_->setStockShown(on);
+    requestRedraw();
+}
+
 void OcctView::setWcs(const std::optional<document::Frame>& wcs) {
     ensureViewer();
     scene_->setWcs(wcs);
     requestRedraw();
 }
 
+void OcctView::setToolAxis(const std::optional<document::Frame>& frame, const QString& label) {
+    ensureViewer();
+    scene_->setToolAxis(frame, label.toStdString());
+    requestRedraw();
+}
+
 void OcctView::setLimitRings(const std::vector<view::LimitRing>& rings) {
     ensureViewer();
     scene_->setLimitRings(rings);
+    requestRedraw();
+}
+
+void OcctView::setHeightPlanes(const std::vector<view::HeightPlane>& planes) {
+    ensureViewer();
+    scene_->setHeightPlanes(planes);
     requestRedraw();
 }
 
@@ -292,6 +314,24 @@ void OcctView::setSimulation(const std::optional<SimulationScene>& scene) {
     ensureViewer();
     scene_->setSimulation(scene);
     simulating_ = scene.has_value();
+    // Outside the simulation and with the part still the view is the project's frame; with the
+    // machine fixed it is the machine's. Changing between them, the camera goes with the frame so
+    // the picture stays as it was (#152).
+    const bool fixed = scene && scene->machineFixed;
+    const Transform3 viewFromProject = fixed ? scene->viewFromProject : Transform3::Identity();
+    if (fixed != machineFixed_) {
+        AbortViewAnimation();
+        view_->Camera()->Transform(view::toTrsf(viewFromProject * simViewFromProject_.inverse()));
+        machineFixed_ = fixed;
+    }
+    simViewFromProject_ = viewFromProject;
+    // Standard views as the simulated machine stands, whatever its rotary axes are at (#118).
+    const std::optional<Mat3> machineAxes = scene ? scene->machineAxes : std::nullopt;
+    if (machineAxes.has_value() != machineAxes_.has_value() ||
+        (machineAxes && !machineAxes->isApprox(*machineAxes_))) {
+        machineAxes_ = machineAxes;
+        placeCube();
+    }
     requestRedraw();
 }
 
@@ -349,6 +389,32 @@ void OcctView::selectShapes(const std::vector<PickedShape>& shapes) {
             }
         }
     }
+    requestRedraw();
+}
+
+void OcctView::markShapes(const std::vector<PickedShape>& shapes) {
+    ensureViewer();
+    std::vector<view::MarkedShape> marks;
+    for (const PickedShape& s : shapes) {
+        marks.push_back({s.model, s.type, s.index});
+    }
+    scene_->setMarkedShapes(marks);
+    requestRedraw();
+}
+
+void OcctView::highlightShapes(const std::vector<PickedShape>& shapes) {
+    ensureViewer();
+    std::vector<view::MarkedShape> marks;
+    for (const PickedShape& s : shapes) {
+        marks.push_back({s.model, s.type, s.index});
+    }
+    scene_->setHighlightedShapes(marks);
+    requestRedraw();
+}
+
+void OcctView::setContourRuns(const std::vector<view::ContourRunMark>& runs) {
+    ensureViewer();
+    scene_->setContourRuns(runs);
     requestRedraw();
 }
 
@@ -497,11 +563,6 @@ void OcctView::applyViewColors() {
     }
 }
 
-void OcctView::setToggleSelection(bool on) {
-    ChangeMouseSelectionSchemes().Bind(Aspect_VKeyMouse_LeftButton,
-                                       on ? AIS_SelectionScheme_XOR : AIS_SelectionScheme_Replace);
-}
-
 std::vector<std::pair<Uuid, int>> OcctView::selectedFaces() const {
     std::vector<std::pair<Uuid, int>> result;
     for (const PickedShape& s : selectedShapes()) {
@@ -578,17 +639,21 @@ bool OcctView::setReferenceFrame(const Mat3& axes, const Mat3& standing,
     }
     reference_ = axes;
     standing_ = standing;
-    // The cube stands as the machine does (its Top up, its Front towards the operator); its triad
-    // names the machine's axes along the world's right, back and up.
-    Transform3 rotation = Transform3::Identity();
-    rotation.linear() = axes * standing;
-    viewCube_->SetLocalTransformation(view::toTrsf(rotation));
     if (turned) {
         labelCube();
     }
+    placeCube();
+    return turned || side;
+}
+
+void OcctView::placeCube() {
+    // The cube stands as the machine does (its Top up, its Front towards the operator); its triad
+    // names the machine's axes along the world's right, back and up.
+    Transform3 rotation = Transform3::Identity();
+    rotation.linear() = referenceAxes() * standing_;
+    viewCube_->SetLocalTransformation(view::toTrsf(rotation));
     context_->Redisplay(viewCube_, false);
     requestRedraw();
-    return turned || side;
 }
 
 V3d_TypeOfOrientation OcctView::isometricView(bool rear) const noexcept {
@@ -615,7 +680,7 @@ void OcctView::labelCube() {
 }
 
 void OcctView::lookFromWorld(const Vec3& eye) {
-    const Mat3 world = reference_ * standing_;
+    const Mat3 world = referenceAxes() * standing_;
     lookFrom(world * eye, world.col(2));
 }
 
@@ -624,11 +689,20 @@ void OcctView::snapView(V3d_TypeOfOrientation orientation, bool animate) {
     snapWorld(Vec3(proj.X(), proj.Y(), proj.Z()), animate);
 }
 
+void OcctView::snapIsometric(const Mat3& axes, bool animate) {
+    const gp_Dir proj = V3d::GetProjAxis(isometricView());
+    snapCamera(axes * standing_, Vec3(proj.X(), proj.Y(), proj.Z()), animate);
+}
+
 void OcctView::snapWorld(const Vec3& worldEye, bool animate) {
+    snapCamera(referenceAxes() * standing_, worldEye, animate);
+}
+
+void OcctView::snapCamera(const Mat3& world, const Vec3& worldEye, bool animate) {
     ensureViewer();
     const occ::handle<Graphic3d_Camera> start = new Graphic3d_Camera(view_->Camera());
     // As render() turns its camera (libs/view).
-    view::lookFromWorld(*view_->Camera(), reference_ * standing_, worldEye);
+    view::lookFromWorld(*view_->Camera(), world, worldEye);
     view_->FitAll(0.05, false);
     const occ::handle<Graphic3d_Camera> end = new Graphic3d_Camera(view_->Camera());
     if (animate) {
@@ -679,8 +753,15 @@ void OcctView::mousePressEvent(QMouseEvent* event) {
     }
 }
 
+void OcctView::mouseDoubleClickEvent(QMouseEvent* event) {
+    doubleClick_ = true; // its release is the second click
+    mousePressEvent(event);
+}
+
 void OcctView::mouseReleaseEvent(QMouseEvent* event) {
     lastClickShift_ = event->modifiers().testFlag(Qt::ShiftModifier);
+    lastClickDouble_ = doubleClick_;
+    doubleClick_ = false;
     if (UpdateMouseButtons(devicePoint(event->position()), toOcctButtons(event->buttons()),
                            toOcctModifiers(event->modifiers()), false)) {
         update();

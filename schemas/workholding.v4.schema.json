@@ -100,6 +100,12 @@
           "grip_depth": { "type": "number", "minimum": 0 },
           "depth": { "type": "number", "minimum": 0 },
           "tenon_width": { "type": "number", "minimum": 0 },
+          "slot_width": { "type": "number", "minimum": 0 },
+          "slot_depth": { "type": "number", "minimum": 0, "description": "Not used, and not written: a slot is as deep as the tenon. Read from files that have it." },
+          "slot_offsets": { "type": "array", "items": { "type": "number" } },
+          "slot_across": { "type": "array", "items": { "type": "number" } },
+          "floor_depth": { "type": "number", "minimum": 0 },
+          "floor_clearance": { "type": "number", "minimum": 0 },
           "anchor": {
             "type": "array",
             "items": { "enum": [0, 1, 2] },
@@ -111,6 +117,9 @@
       }
     },
     "mount": { "type": "string" },
+    "type": {
+      "enum": ["vise", "self_centring_vise", "dovetail", "seat", "chuck", "collet", "custom"]
+    },
     "up": { "$ref": "#/definitions/vec3" },
     "jaw_mount": {
       "type": "object",

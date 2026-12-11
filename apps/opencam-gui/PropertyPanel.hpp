@@ -9,18 +9,25 @@
 #include "ProjectTree.hpp"
 
 #include <ocam/document/Document.hpp>
+#include <ocam/document/Generate.hpp>
 #include <ocam/document/ModelPlacement.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/strategies/Common.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 #include <ocam/view/Scene.hpp>
 
+#include <QPoint>
 #include <QPointer>
+#include <QRect>
 #include <QScrollArea>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
+#include <string>
+#include <vector>
 
+class QDialog;
 class QFormLayout;
 class QVBoxLayout;
 class QPushButton;
@@ -32,6 +39,9 @@ namespace ocam::gui {
 namespace test {
 class PropertyPanelProbe;
 }
+
+struct FieldFormula;
+class UnitSpinBox;
 
 class PropertyPanel : public QScrollArea {
     Q_OBJECT
@@ -55,21 +65,44 @@ public:
     using ViewPicksFn = std::function<std::vector<ViewPick>()>;
     void setViewPicksProvider(ViewPicksFn fn) { viewPicks_ = std::move(fn); }
 
-    /// Stops picking an operation's geometry.
+    /// Where a contour's settings open (#149): the 3D view's rectangle, which they open against
+    /// the left edge of so the part stays in sight, and the rectangle of the window holding it,
+    /// which they stay inside; both in global coordinates.
+    struct DialogArea {
+        QRect view;
+        QRect window;
+    };
+    using DialogAreaFn = std::function<DialogArea()>;
+    void setDialogAreaProvider(DialogAreaFn fn) { dialogArea_ = std::move(fn); }
+
+    /// Stops picking an operation's geometry (an open contour being picked is finished).
     void stopGeometryPick();
-    /// True while picking a 2D contour's geometry (edges come as whole outlines).
+    /// After a tool is chosen for the operation shown (#182): a hole operation (its Geometry tab
+    /// picks holes) with no holes yet shows its Geometry tab and starts picking them, as its
+    /// Select button does. Nothing for another operation, or one that has holes.
+    void pickHolesAfterToolChoice(const Uuid& operationId);
+    /// Finishes the open contour being picked (Enter, or Finish on the pick bar): its edges
+    /// become one item of the operation's geometry. Nothing when none is being picked.
+    void finishOpenContour();
+    /// True while picking a 2D contour's geometry as whole contours (edges come as whole
+    /// outlines).
     bool pickingOutlines() const;
     /// The edge indices of the closed outline edge `edgeIndex` belongs to, across the tool axis
     /// of the operation being edited ({edgeIndex} when there is none).
     std::vector<int> outlineOf(const Uuid& model, int edgeIndex) const;
     /// The 3D view's selection changed: finishes an action waiting for a pick.
-    /// `individual`: Shift was held (pick one edge, not its whole outline).
-    void viewSelectionChanged(bool individual = false);
+    /// `individual`: Shift was held (pick one edge, not its whole outline: an open contour of its
+    /// own where the operation takes them). `second`: the second click of a double-click, which
+    /// finishes an open contour being picked.
+    void viewSelectionChanged(bool individual = false, bool second = false);
     /// Stops waiting for a pick.
     void cancelPick();
     bool waitingForPick() const noexcept {
         return pending_.has_value() || wcsPick_.has_value() || alignPick_.has_value();
     }
+    /// True while any pick in the view waits: one of waitingForPick's, or an operation's
+    /// geometry being picked (pickingChanged says when this changes).
+    bool picking() const noexcept { return waitingForPick() || geometryPick_.has_value(); }
 
     /// What is wrong with an operation's toolpath: why it could not be generated, or its
     /// warnings. Shown in a box at the top of the operation's page.
@@ -79,6 +112,8 @@ public:
         /// Where the toolpath reaches the fixtures or workholding (DL-0106), in the setup's WCS:
         /// listed with links that take the simulation there (fixtureHitRequested).
         std::vector<toolpath::FixtureHit> fixtureHits;
+        /// The toolpath as generated (setup WCS), when it is.
+        std::shared_ptr<const toolpath::Toolpath> path;
     };
     using ToolpathIssuesFn = std::function<ToolpathIssues(const Uuid&)>;
     void setToolpathIssuesProvider(ToolpathIssuesFn fn) { toolpathIssues_ = std::move(fn); }
@@ -95,11 +130,24 @@ public:
 
 signals:
     /// A prompt while an action waits for a pick in the view; empty when it no longer waits.
+    /// Also a message about a pick (an error) with none waiting: what waits is pickingChanged's.
     void pickPrompt(const QString& prompt);
-    /// Show these faces and edges selected in the view.
+    /// A pick in the view started (`on`) or ended (done, cancelled or another item selected):
+    /// picking() changed. The view shows the part while it waits (#150).
+    void pickingChanged(bool on);
+    /// Show these faces and edges selected in the view (none: nothing selected).
     void highlightShapes(const std::vector<document::ShapeRef>& shapes);
-    /// Clicks in the view toggle faces and edges (while picking an operation's geometry).
-    void toggleSelectionRequested(bool on);
+    /// Show these faces and edges in the view as what the operation shown holds (its geometry
+    /// list), in their own colour, apart from the selection.
+    void markShapes(const std::vector<document::ShapeRef>& shapes);
+    /// Show how the contours of the operation shown are cut (side and direction, #117); none
+    /// for anything else.
+    void contourRunsShown(const std::vector<ocam::view::ContourRunMark>& runs);
+    /// Picking an operation's geometry starts or stops: each click in the view adds an item to
+    /// its list or takes one out. Sent again when what a click takes changes (the pick bar).
+    void geometryPickingRequested(bool on);
+    /// An open contour is being picked (Enter finishes it) or no longer is.
+    void openContourPicking(bool on);
     /// Vertices can be picked in the view (while picking a start point).
     void vertexPickingRequested(bool on);
     /// The setup's workholding parts can be picked in the view (while picking a WCS axis or
@@ -137,6 +185,12 @@ signals:
     /// The Front and Back limits along the rotary axis to draw in the view (DL-0108): while an
     /// operation that has them shows its Heights tab; empty otherwise.
     void limitRingsShown(const std::vector<ocam::view::LimitRing>& rings);
+    /// The operation's heights to draw in the view (#195): while its Heights tab is shown and
+    /// no pick waits; empty otherwise.
+    void heightPlanesShown(const std::vector<ocam::view::HeightPlane>& planes);
+    /// Draw these faces and edges in the view in the selection colour without selecting them
+    /// (a height's picked feature, #195); none removes them.
+    void featureHighlighted(const std::vector<ocam::document::ShapeRef>& shapes);
 
 public:
     /// The station chosen in the setup's turret table (its row marked), as the turret preview
@@ -149,6 +203,10 @@ public:
 protected:
     /// A combo box of the page showing its entry cut short: its tooltip shows the whole entry.
     bool eventFilter(QObject* watched, QEvent* event) override;
+    /// The heights' planes and a chip's highlight show only while the panel does (its dock
+    /// closed, they go; opened again, they come back as its tab and picks have them).
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     /// Chooses a row of the turret table: marks it and says so (turretStationSelected).
@@ -186,6 +244,9 @@ private:
     std::map<QString, QString> tabChosen_; ///< Tabs' key: the key of the tab last chosen.
     std::map<QString, int> tabScroll_;     ///< Tab key: its scroll position, to restore.
     void buildProject();
+    /// Several operations selected (#140): what they are, no editor.
+    void buildSeveral(const std::vector<Uuid>& operations);
+    void buildFolder(const document::Setup& setup, const document::OperationFolder& folder);
     void buildModel(const document::ModelEntry& model);
     void buildSketch(const document::Sketch& sketch);
     void buildTool(const tooling::Tool& tool);
@@ -196,6 +257,13 @@ private:
     document::Document* doc_ = nullptr;
     PickedShapesFn pickedShapes_;
     ViewPicksFn viewPicks_;
+    DialogAreaFn dialogArea_;
+    /// The contour settings open now (one at a time; not modal, so the view can be turned
+    /// while they are up), and the operation they belong to.
+    QPointer<QDialog> contourSettings_;
+    Uuid contourSettingsOperation_;
+    /// Where the user last moved the contour settings to, for this session (#149).
+    std::optional<QPoint> contourSettingsPos_;
     /// A face, edge or vertex being picked for a setup's WCS (on the part, a fixture model or the
     /// workholding): one of its axes or its origin; or for one of its stock's axes (DL-0103; on
     /// the part or a fixture model).
@@ -213,6 +281,8 @@ private:
     /// The model page's placement rows (DL-0096): origin and turns as numbers, turns about the
     /// project axes, and placing it against another model.
     void buildModelPlacement(QFormLayout* form, const document::ModelEntry& model);
+    /// The values a generated dovetail blank is made from (DL-0113).
+    void buildDovetailBlank(QFormLayout* form, const document::ModelEntry& model);
     /// Aligning a model with another (DL-0096): a face, edge or vertex of the model, then one of
     /// another model, picked in the view.
     struct AlignPick {
@@ -245,8 +315,18 @@ private:
     /// A 2D operation's step down, under its "Multiple step downs" when that is on: the preset's
     /// axial depth (ap), changed for this operation.
     void buildStepDown(QFormLayout* form, const document::Operation& op, const tooling::Tool* tool);
-    /// The operation's heights (clearance, retract, feed, top, bottom): reference and offset.
-    void buildHeights(QFormLayout* form, const document::Operation& op);
+    /// The operation's heights (clearance, retract, feed, top, bottom): reference and offset,
+    /// and under a height measured from a picked face or edge a chip naming it (#195).
+    void buildHeights(QFormLayout* form, const document::Operation& op,
+                      const document::Setup& setup);
+    /// Under a height row measured from a picked feature: the feature and its Z; hovering or
+    /// clicking it highlights the feature, its × clears the pick (#195).
+    void buildHeightChip(QFormLayout* form, const document::Operation& op,
+                         const document::Setup& setup, const QString& key,
+                         document::HeightSetting document::OperationHeights::*field);
+    /// The planes (or marks at each hole) of the operation's heights, from their values (#195).
+    void buildHeightPlanes(const document::Operation& op, const document::Setup& setup,
+                           const document::OperationHeightValues& values);
     /// Under the heights (and the strategy's parameters shown with them): what is wrong with
     /// them, if anything.
     void buildHeightProblems(QFormLayout* form, const document::Operation& op,
@@ -255,9 +335,31 @@ private:
     /// Pick as the heights have them, and whether the tool runs out past each or stops at it.
     void buildLimits(QFormLayout* form, const document::Operation& op,
                      const document::Setup& setup);
-    /// Shows the limits' rings while the Heights tab is the one open, none otherwise.
-    void showLimitRings();
+    /// Shows the limits' rings and the heights' planes while the Heights tab is the one open and
+    /// no pick waits, none otherwise; the plane of the row hovered or focused emphasised.
+    void showHeightsOverlay();
+    /// What the editor of an operation's field `key` needs to take a formula (issue #191), the
+    /// keys of document::operationFormulaFields; nullopt when the operation has no such field.
+    /// `siblings` are the fields that set the same value: setting the formula removes theirs.
+    std::optional<FieldFormula> operationFormula(const document::Operation& op,
+                                                 const std::string& key,
+                                                 std::vector<std::string> siblings = {});
+    /// Lets `box` take the formula of the operation's field `key` (operationFormula).
+    void enableOperationFormula(UnitSpinBox* box, const document::Operation& op,
+                                const std::string& key, std::vector<std::string> siblings = {});
     std::vector<view::LimitRing> limitRings_; ///< Of the operation shown (buildLimits).
+    /// Of the operation shown (buildHeightPlanes), and the height row each one is ("clearance").
+    std::vector<std::pair<QString, view::HeightPlane>> heightPlanes_;
+    /// The planes of the operation shown come partly from its toolpath (a lathe's spindle
+    /// drilling): they are built again when its toolpath is (refreshToolpathIssues).
+    bool heightsFromToolpath_ = false;
+    QString heightHovered_; ///< The height row under the mouse ("clearance"), if any.
+    QString heightFocused_; ///< The height row with the focus, if any.
+    /// The height row whose picked feature a click on its chip highlights, while it does.
+    QString chipPinned_;
+    /// The feature a chip highlights now (hovered or pinned), as the view was told.
+    std::vector<document::ShapeRef> chipHighlight_;
+    void setChipHighlight(const std::vector<document::ShapeRef>& shapes);
     /// Work coordinate system rows of the setup page.
     void buildWcs(QFormLayout* form, const document::Setup& setup);
     /// The setup's post processor (DL-0039): the machine's, a built-in, one the project carries,
@@ -304,11 +406,49 @@ private:
         std::function<void(const document::ShapeRef&)> apply;
     };
     std::optional<PendingPick> pending_;
-    /// The operation whose geometry follows the view's selection while picking.
+    /// The operation whose geometry is being picked: each click in the view adds an item to its
+    /// list or takes one out, and leaves nothing selected.
     std::optional<Uuid> geometryPick_;
+    /// Starts picking operation `id`'s geometry, as its Geometry tab's Select button does: what
+    /// is selected in the view is added, and each click adds or removes an item.
+    void startGeometryPick(const Uuid& id);
+    /// What pickingChanged last said; updatePicking sends it again when picking() differs.
+    bool pickingSent_ = false;
+    void updatePicking();
+    /// What a click takes while picking an operation's geometry: the pick bar's choice (#112).
+    /// Contour: an edge's whole outline (Shift: that edge alone, as an open contour), or a face.
+    enum class PickMode { Contour, OpenContour };
+    PickMode pickMode_ = PickMode::Contour;
+    /// The pick bar's choices for `op`, in its order; none: the operation has no bar.
+    static std::vector<PickMode> pickModes(const document::Operation& op);
+    /// The open contour being picked: edges that join end to end, in the order clicked.
+    std::vector<document::ShapeRef> openChain_;
+    /// The status bar's prompt while picking in `mode`.
+    QString pickPromptFor(PickMode mode) const;
+    /// Sets openChain_ and shows it (marks, the pick bar, Enter).
+    void setOpenChain(std::vector<document::ShapeRef> chain);
+    /// One click on `ref` while picking in PickMode::OpenContour: joins it to the open contour,
+    /// takes it off an end, takes out the item of the list that holds it, or refuses it.
+    void openContourClick(const document::Operation& op, const document::Setup& setup,
+                          const document::ShapeRef& ref);
+    /// Shows the geometry of the operation shown in the view (markShapes) and how its contours
+    /// are cut (contourRunsShown); none for anything else.
+    void showGeometryMarks();
+    /// What one click on `ref` takes for `op`: a contour's or chamfer's edge its whole outline
+    /// across the tool axis (unless `individual`, Shift), anything else itself.
+    std::vector<document::ShapeRef> clickedItem(const document::Operation& op,
+                                                const document::Setup& setup,
+                                                const document::ShapeRef& ref,
+                                                bool individual) const;
     /// The geometry list of the operation page (rows select the faces in the view).
     void buildGeometry(QFormLayout* form, const document::Operation& op,
                        strategies::GeometryUse use, const document::Setup& setup);
+    /// Opens the settings of one contour row (`members`, its geometry items in operation `id`):
+    /// its side, and for an open contour how far it is extended (#117). OK commits them. Not
+    /// modal; they open against the 3D view's left edge or where the user last moved them (#149).
+    void openContourSettings(const Uuid& id, const std::vector<int>& members,
+                             document::GeometrySide natural, bool open,
+                             const document::ShapeRef& ref, const QString& name);
     /// How picking holes works in a hole operation's Geometry tab: "Select all holes of the same
     /// size" and "Only on the same Z level". Not stored on the operation (#19): what is stored is
     /// the holes they add.

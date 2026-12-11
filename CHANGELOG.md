@@ -8,6 +8,20 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- Drilling's peck cycles have more options (DL-0115): **Peck depth reduction** and **Minimum
+  peck depth** (Peck and Chip break), **Cumulative peck depth** (a chip break goes back to the R
+  plane once its pecks add up to it) and **Chip break retract** (the 0.5 mm it always used, now
+  shown). **Dwell** shows for the cycles that dwell: Automatic, Drill with dwell, Peck and Chip
+  break, which now dwell at the bottom in the simulation too. A post writes these in its cycle
+  only where it declares it can (the Haas-style post: G83/G73 with I, J, K and P, G73 with Q and
+  K); elsewhere the cycle is posted as moves, so the program does what the operation shows. The
+  defaults keep every existing cycle as it was. A Fanuc-style program for a peck or chip break
+  with a dwell is now moves that dwell, where it was the cycle without its dwell (#185)
+- Drilling's Cycle list adds **Peck tap**, **Boring (dwell + feed out)**, **Boring (stop + rapid
+  out)** and **Fine boring (stop + shift before retract)**, with its **Shift**, **Shift
+  direction** and **Spindle orientation** (DL-0115). The generic Fanuc-style and Haas-style
+  posts write G89 and G86; fine boring is posted as moves with M19 at the operation's angle,
+  since G76 orients at the control's own. A lathe refuses fine boring (#185)
 - Rotary pocketing, rotary contours and 5-axis finishing on a rotary axis have **Front** and
   **Back** limits along the axis, on the operation's Heights tab: the part's or the stock's end,
   the workholding's face, WCS zero or a picked face or edge, plus an offset into the range, and
@@ -22,9 +36,56 @@ the GitHub release takes its notes from it, so every release needs its section b
   change. Check those operations' heights
 - Flat area finishing on selected faces enters from the side only within the tool's reach of
   them
+- A 2D contour whose top is at or below its bottom cuts one level at the bottom instead of
+  nothing ("nothing to cut: the contour top is at or below its floor"): for example an operation
+  turned over (Tilt 180°) with Top at **Top of part** and Bottom at an edge on the part's bottom
+  as clamped now cuts along that edge (#117)
+- Coolant (DL-0116): the coolants are Off, Flood, Mist, Air blast, Through spindle, **Air
+  through spindle**, **MQL** and **Vacuum**, and a cutting preset's coolant may be a set of
+  them. A machine lists the coolants it has and its **coolant groups**, named sets it runs
+  together ("Flood + TSC"), set in the machine library; machines saved before have flood, mist,
+  air blast and through spindle. The cutting preset dialog chooses coolants with checkboxes. An
+  operation's Cutting tab has a **Coolant** list of its machine's coolants and groups; a choice
+  there is the operation's own until Reset to preset. An operation whose coolant the machine
+  does not have is refused, naming it. Posts receive the set in a fixed order (`coolants`, NC
+  program version 9): the Fanuc-style post turns each on with its code, and coolant off first
+  when one that was on is left out; the Haas-style mill post has M73/M74 for air through the
+  spindle. Both refuse a coolant they have no code for, where they used to write coolant off for
+  it (#193)
 
 ### Fixes
 
+- Adding, renaming or nesting a folder, or moving an operation into or out of one without changing
+  its place in the setup's order, no longer generates the setup's toolpaths again, nor those of
+  the setups that take its stock. A project saved with folders generates its toolpaths once more
+  when first opened (#219)
+- After an edit, the in-process stock goes on from the last operation that did not change instead
+  of being worked out from the start of the setup: the stock preview and Simulate (a lathe setup
+  too), and rest machining's generation. A setup whose WCS origin is kept at a reference no longer
+  has every toolpath generated and simulated again on any edit (the origin moved by a rounding
+  step each time) (#198)
+- A generated dovetail blank whose change gives it other faces (a slot more or fewer, a slot
+  opening to the other side) keeps what is picked on the faces, edges and corners that are found
+  again; picks on what was cut in two or removed are reported, and so are picks on a face that
+  is still there but cannot be told from others like it (a shoulder beside the slots: DL-0113). The report no longer
+  crashes the program
+- Changing a sized box stock to **From model** or **From earlier setup** no longer fails with
+  "the commands did not make this change exactly": the box's size, sides and offsets are left
+  behind, as the project file has them
+- While simulating an operation indexed on a rotary axis (for example a 2D contour turned over,
+  A at 180°), Alt+7, the other standard views and the view cube follow the machine as it stands,
+  with the work turned on it, not the setup's WCS turned with the work: the machine no longer
+  shows upside down, with **Machine fixed** on or off (#118)
+- Selecting an operation with an orientation of its own keeps the setup's WCS triad where it is
+  and draws the operation's tool axis beside it, an arrow labelled **Tool axis**, instead of
+  showing the WCS triad turned (#118). The posted program was already right: an operation turned
+  over on a 4th axis posts the work turned by A, in machine X, Y and Z, on the setup's work
+  offset as measured at A0, with no origin or work offset of its own; a test now checks it
+- **Select** on an operation's Geometry tab adds what is selected in the view to the list once
+  and deselects it; it no longer replaces the list, and later clicks in the view no longer add it
+  again. While picking, each click adds an item or takes one out and leaves nothing selected, and
+  the view draws the operation's geometry in a colour of its own (Edit > Preferences > Colors,
+  **An operation's geometry**), apart from the selection (#112)
 - The Properties pages fit the dock at the default window size, with no horizontal scroll bar
   (#85): a long check box text (**Workholding: same as source setup**) wraps, number fields shrink
   to the value they show, and a list showing a name cut short has the whole name in its tooltip
@@ -42,6 +103,162 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **Folders in the project tree**: **New Folder** and **Group in Folder** in the context menu,
+  rename with F2 or a double-click, collapse and expand. Operations and folders drag in, out
+  and between folders and setups; the tree's order is the machining order. A folder's menu
+  posts just its operations (**Post**), regenerates, simulates, copies, pastes, duplicates and
+  turns its operations on or off; deleting it asks whether to delete its operations or keep
+  them. Selecting a folder shows its toolpaths, and its tooltip its run time (#194)
+- A setup's operations can be grouped in **folders** (nestable), saved with the project; they
+  only group the operations, whose order stays the machining order. For agents, the CLI and
+  Python: `folder.add` (also to group operations), `folder.rename`, `folder.remove` (keeping or
+  deleting what is in it), `folder.move`, `folder.duplicate`; `operation.move` and
+  `operation.paste` take a folder; `setup.get` shows the tree; posting takes `--folder` (MCP
+  `folders`). Projects without folders are written as before (#194)
+- An operation that works on the stock the operations before it leave (rest machining on, or
+  any operation on a lathe) shows **Waiting for the in-process stock** (an hourglass, its
+  tooltip naming the operations it waits for) until they have their toolpaths. A setup's
+  toolpaths are generated in its order, each rest operation on the latest stock, and an edit
+  starts them again from the first operation it changes. The rest machining options are the
+  same in every strategy that has them (DL-0119) (#200)
+- The **Holes** group holds the operations that cut along the tool's axis: Drilling, Tapping
+  and Back boring. Boring with an end mill on a helix is now **Bore** in the **2D** group, and
+  **Thread milling** is there too. Their operations and projects are unchanged (#185)
+- Hole cycles are named by what they do, not by a G-code that depends on the control and the
+  post: Drill (rapid out), Drill with dwell (rapid out), Chip break (partial retract), Peck (full
+  retract), Tap, Bore / ream (feed out); Tapping's Rigid tap and Peck tap. Projects keep their
+  cycles (#185)
+- Back boring's two methods are two operations (#185): **Back boring** in the Holes group is the
+  back-boring bar's cycle (oriented spindle, the bar shifted to pass the hole), and **Back bore
+  (interpolated)** in the 2D group circles the far edge with a slot cutter, lollipop or bar that
+  passes the hole. Each shows only its own settings. Projects with interpolated back boring open
+  with it as the new operation, its settings kept, and cut the same
+- Fields with a unit (lengths, feeds, cutting speeds, angles, times) take a value in any unit of
+  the same kind and convert it when it is entered: `12mm` in an inch field shows `0.4724 in`,
+  `100 mm/min` in an in/min field converts, `90deg` is 90°. The unit is plain text in the field;
+  a number alone is in the field's unit, and anything else (`mm` in a feed field, an unknown
+  unit) is refused and the field keeps its value. The converted value is rounded to the field's
+  decimals, and that shown value is the one kept. Tabbing or clicking into a field selects only
+  the number (#158)
+- The Properties panel's **Model** page is in sections: what the model is (size, volume, faces,
+  holes, the setups it is stock or a fixture of) in a box under its name; **Position** with the
+  origin and rotation; **Turn and align** with one control per row, so the Apply button of an
+  offset from another model's side no longer falls off the panel. A generated dovetail blank has
+  a **Shape** section (block, tenon, locating slots), and its slot positions are shown rounded
+  like the lengths beside them, with their unit and format under the field. On a setup's page,
+  each **Pick** of the stock axes, the WCS axes and the WCS origin point says what is picked
+  under its button, and the machine's name is no longer repeated under its list
+- A dovetail fixture's stock holding says more of what the stock must be prepared to: the
+  workholding editor's holdings table shows the dovetail's angles read from the flanks, and
+  takes the **Slot width** and **Slot positions** of the slots in the tenon that
+  the fixture's round locating pins sit in. A position is where the pin is from the middle of
+  the dovetail, along it and across it (`20:12`): the slot is round about the pin and runs out
+  through the nearer side of the stock, so an end mill cuts it in from that side and it does not
+  cross the stock. A slot is as deep as the tenon (DL-0113)
+- A dovetail fixture's tenon depth is no longer typed by default: it is the depth of the floor
+  between the flanks, read from where the flanks end, less a **Floor clearance** (0.5 mm), so
+  the stock sits on the seat by its shoulders and stays off the floor. A typed depth is still
+  used; where the floor is found, stock is not prepared with one that reaches into the
+  clearance. Where it is not (the flanks not picked on the model), a typed depth is not checked
+  against the floor: check it yourself. The floor is taken
+  where the flank faces end: on a fixture whose flank faces run on below the real floor, check
+  the depth shown and type one. The new-workholding wizard no longer
+  asks for a dovetail's moving part: it takes the two flanks and the seat as modelled (DL-0113)
+- The workholding editor shows the settings of the fixture's **kind** (standard vise,
+  self-centring vise, dovetail fixture, plate, chuck, collet chuck) instead of one table for
+  all of them: what holds the stock, each face with its own **Pick** on the model; the
+  opening or the tenon; a dovetail's **locating pins** as a list with **Pick pins**; how it
+  stands on the machine; and, for a dovetail, what the stock is cut to. The kind is kept in
+  the workholding file; a fixture saved before has none, and the editor asks for it. The
+  tables are still there under **All parts, members, datums and holdings** (DL-0035)
+- The new-workholding wizard asks for a dovetail fixture's **locating pins**: click each pin's
+  round side (click again to take one out). The tenon's slots are then set from them: where
+  each pin is, as wide as the pin, as deep as the tenon, and open through the side of
+  the stock the pin is nearer. The last page shows the slot's width, which can be
+  typed instead, and what the stock is cut to. A pin that stands above the seat, or whose top
+  does not reach the tenon's bottom, is refused (DL-0113)
+- The new-workholding wizard has **Clear** on an answered question, to take back a wrong click
+  and pick again (DL-0035)
+- A setup whose box stock is held by a dovetail fixture has **Prepared for the dovetail** on its
+  page: the stock comes with the tenon and the locating slots the holding asks for already
+  machined. The stock's size stays the block's, the tenon included; the 3D view shows the
+  prepared stock and the simulation and rest machining start from it. The slots follow the
+  setup's shift along the dovetail. The page shows the tenon, or why it cannot be made on this
+  stock (a tenon wider than the stock, a slot off its length). Off by default: existing projects
+  are unchanged (DL-0113)
+- The stock prepared for a dovetail fixture can be a model of the project, generated from its
+  sizes instead of read from a file: **Add as a Model** on the setup page (below the tenon)
+  adds it where the stock is. It is the part of the job that cuts the tenon and the locating
+  slots. The model's page has its width, length and height, the tenon's width and depth, the
+  flank angles and the slots (along and across); changing one makes the model again, and faces,
+  edges and points picked on it stay picked while it keeps the same faces, so the operations
+  only need generating again. Another number of slots, or a slot opening to the other side,
+  gives it other faces: what is picked on those that are found again is kept, and the rest is
+  reported, to be picked again (also a face that is still there but cannot be told from others
+  like it, such as a shoulder beside the slots). An operation with a
+  dovetail cutter on such a model warns when the cutter's angle is neither flank's. For agents:
+  `model.add_dovetail_blank` and `model.set_dovetail_blank` (DL-0113)
+- The Properties panel is easier to read: a larger page title, sections under a thin rule that
+  look the same open and folded, and one column of fields down the page. A setup's work offset is
+  one row under WCS, reading "Standard | G54". The stock's size and what it leaves beyond the part
+  are in a **Resulting stock** box. The WCS box point has its position in words beside it, and its
+  level is a row of its own. A machine or tool name cut short in its list is shown in full below
+  it. An operation's tabs fit the panel without scroll arrows. Options are named shortly ("Stock
+  axes", "Part axes", "Machine default"). No value or default changed
+- A milling holder modelled with its taper has a **Gauge line** of its own (#136), in the holder
+  editor's Outline section: type its height, or select the flange face's row and press **Set at
+  selected point** (**Top** puts it back at the top of the outline). The gauge lengths of the
+  tools in it, G43 in the posted program, the simulation's assembly and the post's tool table
+  follow it; the outline above it is drawn lighter and never checked for collisions. **Import
+  STEP...** can keep the taper and set the gauge line, and a Fusion holder's gauge length is
+  taken. Selecting rows of the outline table highlights their points and segments in the
+  preview, and a click on the preview selects a row. Holders without one are unchanged; tool
+  library files are version 5, older ones open unchanged
+- Tools imported from exported tool libraries (#133): a high-feed end mill whose corner radius is
+  larger than its flute length, and an indexable ball end mill whose flutes end below the ball,
+  import as they are, and their previews and the simulation draw the whole corner or ball. Thread
+  mills for a range of pitches import as **single-point** thread mills with that range: a new
+  **Thread form** choice in the Tool Library (single point shows its finest and coarsest pitch).
+  Thread milling with one takes the operation's pitch and refuses one outside the range. A probe
+  takes its stylus length from the file; its body diameter and trigger offset are listed under a
+  new report group, **Usable, with values to check**. Tool library files are version 4; older
+  ones open unchanged
+- Holders in the Tool Library have a unit of their own, **mm or inch** (#124), like tools: a
+  **Units** choice under the holder's name. The outline table (with the unit's usual decimals),
+  the summary under it, the list's Ø and Length columns, **From dimensions...** and the ISO and
+  plain turning holders' fields show and take it, and **Import STEP...** has the choice too.
+  Changing it converts what is shown; the holder stays the same. A new holder takes the preferred
+  unit; holders in existing libraries and projects open in mm (tool library files are version 3)
+- The Machine Library shows each machine in **mm or inch** (#110): a new **Units** choice, and
+  every length and rate in the machine editor (travels, rates, pivots, part offsets, the spindle
+  gauge point, the mesh tolerance, the turret and lathe sizes, the Motion Preview sliders) is
+  shown and entered in it. Changing it converts what the fields show; the machine stays the same,
+  kept in mm. Machine files save the unit (version 18); older files open as mm. The editor has
+  less text: the long notes are gone, **Machine model** and **Kinematic tree** have short titles,
+  "Jog the axes" is **Motion Preview** and **Machine orientation** has Up, Front and Isometric
+  view on rows of their own
+- 2D contours, chamfers and rotary contours cut along **open contours**: a run of edges that
+  does not close, kept together as one contour in the operation's geometry. The tool runs
+  left or right of it (the side away from the part unless the other is chosen), with the
+  operation's leads at both ends, and on past its ends by its **Extend start** and **Extend end**
+  (#117). A machining boundary still takes closed contours and faces
+  only and says so when given an open one. Projects are saved as version 3; older projects
+  open with each closed loop or face as one contour, as before
+- While picking a 2D contour's or chamfer's geometry, **Contour mode** says what a click takes:
+  **Closed** (an edge's whole outline, or a face's outline and holes; a Shift-click takes one
+  edge as an open contour of its own, and so does a click on an edge that closes no outline) or
+  **Open** (edges clicked one after another, each joining the last; Enter, a double-click or
+  Finish ends it, so one edge and a double-click is an open contour of that edge). A machining
+  boundary has no modes: a click takes an outline or a face (#117)
+- Each contour of a 2D contour or chamfer is one row of its Geometry list: its name and a
+  settings button (or double-click the row). The settings hold **Reverse side** (a contour runs
+  on the side away from the part unless it is ticked) and, for an open contour, **Extend start**
+  and **Extend end** in the project's unit. While the operation is selected the 3D view draws
+  each contour's cut: the tool's path
+  beside it on its side, the cutter where it starts and an arrow the way it goes; choosing the
+  other side moves it at once. Where a contour starts follows from its side and the Cutting tab's
+  climb or conventional; there is no Reverse (an older project's shows as **Other end** until
+  cleared) (#117)
 - 3D roughing and the 3D finishing operations take a **Machining boundary** on their Geometry
   tab: the selected faces, selected contours (closed chains of edges, or faces by their outline),
   a sketch, the part's silhouette or the part's bounding box, machined inside or outside, with
@@ -84,6 +301,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 - Every height's list offers **Picked face / edge…**, last: choosing it measures the height from
   the selected face or edge, or waits for one to be picked in the view, as the **Pick** button
   does. Esc puts the list back as it was (#89)
+- The warnings of a toolpath cut short to keep clear of the workholding or fixtures are short:
+  **Toolpath trimmed to avoid workholding** (or **fixtures**), **Rapids raised over
+  workholding** and **N holes skipped: workholding in the way** (was e.g. "kept 1 mm clear of the
+  workholding: 1 stretch of cutting (109.5 mm) left out"), in the properties, `oxcam-cli
+  generate` and MCP (#119)
+- An operation's **Work offset** choice on the Orientation tab reads **Setup (G55)** (was "The
+  setup's (G55)"), in line with **Setup WCS** (#117)
 
 ## 0.3.0
 

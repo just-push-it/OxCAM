@@ -5,6 +5,7 @@
 
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/FixtureHits.hpp>
+#include <ocam/document/Folders.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/MachineImport.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -169,7 +170,7 @@ Report checkToolLibrary(const std::filesystem::path& path) {
         }
         tools.push_back(tool);
     }
-    const auto issues = lib.validate();
+    const auto issues = lib.validate(tooling::ToolNumbers::Optional); // a library file
     if (issues.empty()) {
         say("{} tools, {} holders, no problems\n", lib.tools.size(), lib.holders.size());
     } else {
@@ -278,6 +279,10 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
         const std::string offset = document::workOffsetName(doc.project(), setup, setup.workOffset);
         say("{} ({})\n", setup.name, offset);
         Json ops = Json::array();
+        // The setup's estimate (#172): its operations' times and its program's tool changes,
+        // over the operations generated with moves.
+        double operationsTime = 0.0;
+        std::vector<Uuid> timed;
         for (const auto& op : setup.operations) {
             if (!operationChosen(op)) {
                 continue;
@@ -305,8 +310,10 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                 for (const auto& w : tp.warnings) {
                     say("      warning: {}\n", w);
                 }
-                // Where it reaches the fixtures or workholding (DL-0106): a contact is an error
-                // (it is not posted), closer than the clearance a warning.
+                // Collision detection (DL-0114).
+                entry["collision_detection"] = document::collisionDetection(op);
+                // Where it reaches the fixtures, workholding or part (DL-0106, DL-0114): a
+                // contact is an error (it is not posted), closer than the clearance a warning.
                 const LengthUnit unit = doc.project().displayUnit;
                 const std::vector<std::string> fixtureMessages =
                     document::fixtureHitMessages(tp.fixtureHits, unit);
@@ -323,6 +330,7 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                                {"distance", h.distance},
                                {"clearance", h.clearance},
                                {"contact", h.contact},
+                               {"part", h.part},
                                {"position", vec(h.position)},
                                {"tip", vec(h.tip)},
                                {"place", document::fixtureHitPlace(h, unit)}};
@@ -335,12 +343,20 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                     entry["fixture_hits"] = std::move(hits);
                     entry["fixture_messages"] = fixtureMessages;
                     entry["fixture_contact"] = tp.hasFixtureContact();
+                    // The shank or holder on the part (DL-0114), apart from the fixtures.
+                    entry["part_contact"] = std::any_of(
+                        tp.fixtureHits.begin(), tp.fixtureHits.end(),
+                        [](const toolpath::FixtureHit& h) { return h.contact && h.part; });
                 }
                 entry["tool_number"] = tp.toolNumber;
                 entry["moves"] = stats.moveCount;
                 entry["cut_length"] = stats.cutLength;
                 entry["rapid_length"] = stats.rapidLength;
                 entry["time"] = stats.totalTime;
+                operationsTime += stats.totalTime;
+                if (!tp.moves.empty()) {
+                    timed.push_back(op.id);
+                }
                 if (!stats.bounds.isEmpty()) {
                     entry["bounds"] =
                         Json{{"min", vec(stats.bounds.min)}, {"max", vec(stats.bounds.max)}};
@@ -365,10 +381,23 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
             }
             ops.push_back(entry);
         }
-        setups.push_back(Json{{"id", setup.id.toString()},
-                              {"name", setup.name},
-                              {"work_offset", offset},
-                              {"operations", ops}});
+        Json setupEntry{{"id", setup.id.toString()},
+                        {"name", setup.name},
+                        {"work_offset", offset},
+                        {"operations", ops}};
+        if (operationRef.empty()) {
+            const document::ToolChangeEstimate changes = document::toolChangeEstimate(
+                doc.project(), setup, [&](const document::Operation& o) {
+                    return std::ranges::find(timed, o.id) != timed.end();
+                });
+            const double time = operationsTime + changes.total();
+            say("  setup total {:.1f} s, with {} tool changes x {:.1f} s\n", time, changes.count,
+                changes.each);
+            setupEntry["tool_changes"] = changes.count;
+            setupEntry["tool_change_time"] = changes.each;
+            setupEntry["time"] = time;
+        }
+        setups.push_back(std::move(setupEntry));
     }
     if (!foundSetup) {
         return refused(fmt::format("no setup named '{}'", setupRef));
@@ -420,8 +449,71 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
     for (const auto& [name, value] : args.optionValues.items()) {
         options["program"][name] = value;
     }
+    // The operations to post, by id or name (#140).
+    std::vector<Uuid> only;
+    for (const std::string& ref : args.operations) {
+        const auto id = Uuid::parse(ref);
+        const document::Operation* found = nullptr;
+        int named = 0;
+        for (const auto& s : doc.project().setups) {
+            for (const auto& o : s.operations) {
+                if (id ? o.id == *id : o.name == ref) {
+                    found = &o;
+                    ++named;
+                }
+            }
+        }
+        if (!found) {
+            return refused(fmt::format("no operation named '{}'", ref));
+        }
+        if (named > 1) {
+            return refused(fmt::format("more than one operation is named '{}': use its id", ref));
+        }
+        if (std::ranges::find(only, found->id) == only.end()) {
+            only.push_back(found->id);
+        }
+    }
+    // And those of folders of the setup (#194).
+    for (const std::string& ref : args.folders) {
+        // By id, else by name (a name may look like an id).
+        const auto id = Uuid::parse(ref);
+        const document::OperationFolder* found = id ? document::findFolder(*setup, *id) : nullptr;
+        int named = found ? 1 : 0;
+        if (!found) {
+            for (const auto& f : setup->folders) {
+                if (f.name == ref) {
+                    found = &f;
+                    ++named;
+                }
+            }
+        }
+        if (!found) {
+            return refused(fmt::format("no folder named '{}' in setup '{}'", ref, setup->name));
+        }
+        if (named > 1) {
+            return refused(fmt::format("more than one folder is named '{}': use its id", ref));
+        }
+        const std::vector<Uuid> inFolder = document::folderOperations(*setup, found->id);
+        if (inFolder.empty()) {
+            return refused(fmt::format("folder '{}' has no operations", ref));
+        }
+        for (const Uuid& op : inFolder) {
+            if (std::ranges::find(only, op) == only.end()) {
+                only.push_back(op);
+            }
+        }
+    }
     r.json =
         Json{{"setup", setup->name}, {"machine", machine.name}, {"post", script.manifest().name}};
+    if (!only.empty()) {
+        Json names = Json::array();
+        for (const auto& o : setup->operations) {
+            if (std::ranges::find(only, o.id) != only.end() && o.enabled) {
+                names.push_back(o.name);
+            }
+        }
+        r.json["operations"] = names;
+    }
     // What the post receives (NC program JSON), with each operation's option values: from the
     // post's own run, or lowered alone when nothing is posted.
     const auto giveProgram = [&](const post::NcProgram& lowered) {
@@ -437,8 +529,9 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
     };
     if (!args.ir.empty() && args.output.empty() && !args.verify) {
         // The program alone, not posted (the same with --json: it changes only the printing).
-        const auto lowered = document::lowerSetup(
-            doc, setup->id, machine, post::lowerOptionsFor(script.manifest()), cancel, progress);
+        const auto lowered =
+            document::lowerSetup(doc, setup->id, machine, post::lowerOptionsFor(script.manifest()),
+                                 cancel, progress, only);
         if (!lowered.ok()) {
             for (const auto& e : lowered.errors) {
                 logError("{}", e);
@@ -451,7 +544,7 @@ Report projectPost(const document::Document& doc, const PostArgs& args, CancelTo
         return r;
     }
     const auto out =
-        document::postSetup(doc, setup->id, machine, script, cancel, progress, options);
+        document::postSetup(doc, setup->id, machine, script, cancel, progress, options, only);
     if ((!args.ir.empty() || args.includeProgram) && !out.program.operations.empty()) {
         giveProgram(out.program);
     }

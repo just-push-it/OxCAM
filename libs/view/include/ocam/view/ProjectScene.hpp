@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // What the 3D view shows of a project for a setup: its models (the setup's fixtures, its stock
-// model as stock, its workholding and lathe supports), its stock, the WCS triad and the frame
-// standard views are taken in. The GUI's view and render() both build their scene from it.
+// model as stock, its workholding and lathe supports), its stock, the WCS triad, the selected
+// operation's tool axis and the frame standard views are taken in. The GUI's view and render() both
+// build their scene from it.
 
 #pragma once
 
@@ -23,7 +24,7 @@ struct ProjectSceneOptions {
     /// Every model, to place one against any other (a model's page, DL-0096): other setups'
     /// fixtures too, stock models drawn as stock.
     bool allModels = false;
-    /// The selected operation: the triad shows its own orientation, if it has one.
+    /// The selected operation: its own tool axis shows, if it has an orientation.
     std::optional<Uuid> operation;
     bool workholdingPickable = false; ///< Workholding bodies take picks (a WCS origin on them).
 };
@@ -31,7 +32,10 @@ struct ProjectSceneOptions {
 struct ProjectScene {
     std::vector<SceneModel> models;
     std::optional<document::StockShape> stock;
-    std::optional<document::Frame> wcs; ///< The triad: the tool axis's frame.
+    std::optional<document::Frame> wcs; ///< The triad: the setup's WCS.
+    /// The selected operation's own tool axis (operationSetup's WCS, #118): a frame to compute
+    /// the toolpath in, shown as a tool axis (Scene::setToolAxis), never as a moved WCS.
+    std::optional<document::Frame> toolAxis;
     /// The frame standard views are taken in (the setup's WCS axes) and how its machine stands
     /// in it (DL-0077).
     Mat3 frame = Mat3::Identity();

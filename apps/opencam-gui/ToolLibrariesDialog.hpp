@@ -2,25 +2,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The tool library window: the libraries on the left (the open project's tools first, then the
-// user's tool libraries, see ToolLibraries), the tools and holders of the one selected on the
-// right (ToolLibraryDialog, embedded). Libraries are created, added from a file, renamed, taken
-// off the list and made the default here. Changes to the project's tools apply when another
-// library is selected or the window closes (one undo step); a library file with unsaved changes
-// asks to save them first.
+// user's tool libraries, see ToolLibraries, each with its folders under it), the tools and holders
+// of the one selected on the right (ToolLibraryDialog, embedded). A click on a folder shows its
+// tools; a right click on a library or a folder makes, renames and deletes folders. Libraries are
+// created, added from a file, renamed, taken off the list and made the default here. Import
+// takes a file by its type: a library file is added to the list, the tools of a library exported
+// from Autodesk Fusion go into the library shown. Changes to the
+// project's tools apply when another library is selected or the window closes (one undo step); a
+// library file with unsaved changes asks to save them first.
 
 #pragma once
 
 #include <ocam/tooling/ToolLibrary.hpp>
 
 #include <QDialog>
+#include <QSet>
+#include <QString>
 #include <filesystem>
 #include <functional>
 #include <optional>
 #include <vector>
 
+class QHBoxLayout;
 class QLabel;
-class QListWidget;
+class QPoint;
 class QPushButton;
+class QTreeWidget;
+class QTreeWidgetItem;
 class QVBoxLayout;
 
 namespace ocam::gui {
@@ -38,11 +46,14 @@ public:
         /// Replaces the project's tools with the edited ones (one undo step); false when that is
         /// refused (the user was told why), and the window stays on the edits.
         std::function<bool(const tooling::ToolLibrary&)> apply;
-        /// Copies library tools, with the holders they use, into the project.
-        std::function<void(const std::vector<tooling::Tool>&, const std::vector<tooling::Holder>&)>
+        /// Copies library tools, with the holders they use, into the project. When choosing a
+        /// tool, `preset` is the cutting preset highlighted in the library (none when none is).
+        std::function<void(const std::vector<tooling::Tool>&, const std::vector<tooling::Holder>&,
+                           const std::optional<Uuid>& preset)>
             copy;
         /// The window is open to choose a tool (for an operation): Select, beside Close, passes
-        /// the library's selected tool to `copy`, in place of "Copy selected to project".
+        /// the library's selected tool and highlighted preset to `copy`, in place of "Copy
+        /// selected to project".
         bool choose = false;
     };
     explicit ToolLibrariesDialog(ProjectHooks project, QWidget* parent = nullptr);
@@ -57,8 +68,18 @@ public slots:
     void reject() override;
 
 private:
-    /// The list's entries: the project (key "project"), then each library by file.
+    /// The list's entries: the project (key "project"), then each library by file, with its
+    /// folders under it.
     void reload();
+    /// The row of the entry `key`; null when it is not listed.
+    QTreeWidgetItem* entryItem(const QString& key) const;
+    /// Brings the shown library's folder rows up to date with its editor (the folders as they are
+    /// being edited, the one whose tools are shown selected). With `reveal` the editor went to
+    /// that folder itself (a new folder, an import): its row is unfolded into sight. Without, a
+    /// library the user folded stays folded.
+    void syncFolders(bool reveal);
+    /// The menu of the row at `at`: a library's or a folder's, or the list's own.
+    void showMenu(const QPoint& at);
     QString currentKey() const;
     void selectKey(const QString& key);
     /// Shows the entry `key` on the right, replacing the editor shown.
@@ -69,11 +90,15 @@ private:
     void updateButtons();
 
     ProjectHooks project_;
-    QListWidget* list_ = nullptr;
+    QTreeWidget* list_ = nullptr;
+    QSet<QString> folded_; ///< The libraries whose folders are folded away.
+    QPushButton* createButton_ = nullptr;
+    QPushButton* addFileButton_ = nullptr;
     QPushButton* renameButton_ = nullptr;
     QPushButton* removeButton_ = nullptr;
     QPushButton* defaultButton_ = nullptr;
     QPushButton* selectButton_ = nullptr; ///< Shown when choosing a tool (ProjectHooks::choose).
+    QHBoxLayout* footer_ = nullptr;       ///< The row of Select and Close.
     QVBoxLayout* editorArea_ = nullptr;
     QLabel* placeholder_ = nullptr;
     ToolLibraryDialog* editor_ = nullptr;

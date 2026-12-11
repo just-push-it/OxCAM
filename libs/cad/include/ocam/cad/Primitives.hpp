@@ -25,4 +25,12 @@ Model cylinderSolid(const Vec3& base, const Vec3& axis, double radius, double le
 /// `along`: a prism, such as hex bar stock.
 Model prismSolid(std::span<const Vec3> outline, const Vec3& along);
 
+/// A slot with one round end, as an end mill leaves it running in from the side: the half
+/// circle of `width` across about `centre`, and from it straight sides running `length` along the
+/// unit `toward` (square to `along`), all swept along `along`. `centre` is on the face the sweep
+/// starts from. Throws ocam::Error (InvalidArgument) for a width or length that is not positive
+/// or a `toward` along the sweep.
+Model slotSolid(const Vec3& centre, const Vec3& toward, double width, double length,
+                const Vec3& along);
+
 } // namespace ocam::cad

@@ -118,11 +118,12 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
 
     LengthUnit unit = LengthUnit::Millimeter;
     bool absolute = true;
-    int motion = -1; // 0-3, or 73/81..85 for canned cycles
+    int motion = -1; // 0-3, or 73/76/81..86/89 for canned cycles
     double feed = 0.0;
     bool returnToR = true;
     Vec3 pos = Vec3::Zero();
     double cycleZ = 0.0, cycleR = 0.0, cycleQ = 0.0, cycleP = 0.0;
+    double cycleI = 0.0, cycleJ = 0.0, cycleK = 0.0; // G73/G83 pecks (Haas-style)
     bool polar = false;       // polar interpolation on: X and Y in the part's frame
     bool polarRadial = false; // Haas's G112: X is a radius there
     bool polarC = false;      // Fanuc's G12.1: C is the Y
@@ -314,8 +315,16 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
             case 830:
             case 840:
             case 850:
+            case 860:
+            case 890:
                 motion = code / 10;
                 newCycle = true;
+                break;
+            case 760: // a mill's fine boring; on a lathe, G76 threads
+                if (!options.lathe) {
+                    motion = 76;
+                    newCycle = true;
+                }
                 break;
             case 800:
                 motion = -1;
@@ -464,6 +473,14 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
             if (has('P')) {
                 cycleP = dwellP;
             }
+            if (motion == 73 || motion == 83 || motion == 76) {
+                if (newCycle) {
+                    cycleI = cycleJ = cycleK = 0.0;
+                }
+                cycleI = has('I') ? toMm(w['I'], unit) : cycleI;
+                cycleJ = has('J') ? toMm(w['J'], unit) : cycleJ;
+                cycleK = has('K') ? toMm(w['K'], unit) : cycleK;
+            }
             if (!(has('X') || has('Y') || newCycle)) {
                 continue;
             }
@@ -488,6 +505,23 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
             case 85:
                 c.type = toolpath::CycleType::Bore;
                 break;
+            case 86:
+                c.type = toolpath::CycleType::BoreStop;
+                break;
+            case 89:
+                c.type = toolpath::CycleType::BoreDwell;
+                break;
+            case 76:
+                // The shift by I and J (Haas-style); with Q, its direction is the control's
+                // setting, and the spindle's angle always is.
+                c.type = toolpath::CycleType::FineBore;
+                c.shift = Vec2(cycleI, cycleJ);
+                if (has('Q')) {
+                    result.warnings.push_back(fmt::format(
+                        "line {}: G76's shift direction is the control's setting; not drawn",
+                        lineNo));
+                }
+                break;
             default:
                 c.type = toolpath::CycleType::Drill;
                 break;
@@ -499,7 +533,19 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
                       c.type == toolpath::CycleType::ChipBreak || toolpath::isPeckTap(c.type))
                          ? cycleQ
                          : 0.0;
-            c.dwell = c.type == toolpath::CycleType::Dwell ? cycleP : 0.0;
+            const bool pecks =
+                c.type == toolpath::CycleType::Peck || c.type == toolpath::CycleType::ChipBreak;
+            const bool bottomDwell =
+                c.type == toolpath::CycleType::BoreDwell || c.type == toolpath::CycleType::FineBore;
+            if (pecks && cycleI > 0.0) {
+                // I: the first peck, each next one J shallower, down to K.
+                c.peck = cycleI;
+                c.peckReduction = cycleJ;
+                c.minPeck = cycleJ > 0.0 ? cycleK : 0.0;
+            } else if (c.type == toolpath::CycleType::ChipBreak && cycleK > 0.0) {
+                c.cumulativeDepth = cycleK; // with Q: back to R once the pecks add up to K
+            }
+            c.dwell = c.type == toolpath::CycleType::Dwell || pecks || bottomDwell ? cycleP : 0.0;
             c.feedRate = feed;
             auto it = std::find(path.cycles.begin(), path.cycles.end(), c);
             const int index = static_cast<int>(it - path.cycles.begin());

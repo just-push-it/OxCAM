@@ -21,16 +21,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
-      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-cache
-      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-cache,readwrite"
+      # The archives bundle Qt, OpenCASCADE and the other ports, so a release builds every
+      # port from source and depends only on git and the upstream sources, never on the
+      # binary cache CI uses (a package there could be replaced without a trace in git).
+      VCPKG_BINARY_SOURCES: clear
     strategy:
       fail-fast: false
       matrix:
         include:
-          # deps is gui so this reuses the CI binary cache of the Qt feature set.
-          - { os: windows-2022, preset: msvc-release, triplet: x64-windows }
-          - { os: ubuntu-24.04, preset: linux-gcc-release, triplet: x64-linux }
-          - { os: macos-15, preset: macos-clang-release, triplet: arm64-osx }
+          - { os: windows-2022, preset: msvc-release }
+          - { os: ubuntu-24.04, preset: linux-gcc-release }
+          - { os: macos-15, preset: macos-clang-release }
     steps:
       - uses: actions/checkout@v7
 
@@ -100,22 +101,11 @@ jobs:
         shell: bash
         run: |
           git clone --depth 1 https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
-          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
           if [ "$RUNNER_OS" = "Windows" ]; then
             "$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
           else
             "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
           fi
-
-      - name: Restore vcpkg binary cache
-        id: vcpkg-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-gui
-          restore-keys: |
-            vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-
-            vcpkg-${{ runner.os }}-${{ matrix.triplet }}-
 
       - name: Configure
         id: configure
@@ -128,13 +118,6 @@ jobs:
             extra="$extra -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded"
           fi
           cmake --preset "${{ matrix.preset }}" $extra
-
-      - name: Save vcpkg binary cache
-        if: steps.configure.outcome == 'success' && steps.vcpkg-cache.outputs.cache-hit != 'true' && !cancelled()
-        uses: actions/cache/save@v6
-        with:
-          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-gui
 
       - name: Package
         shell: bash

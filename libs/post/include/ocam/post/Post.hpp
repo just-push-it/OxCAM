@@ -99,7 +99,7 @@ struct NcInstr {
     int tool = 0;
     std::string toolName;
     double spindle = 0.0; ///< [rev/s]
-    tooling::Coolant coolant = tooling::Coolant::Off;
+    tooling::CoolantSet coolant;
     int workOffset = 1;
     toolpath::DrillCycle cycle;
     toolpath::Compensation side = toolpath::Compensation::None;
@@ -165,7 +165,7 @@ struct NcOperation {
     std::string comment;
     std::string strategy; ///< Operation type id ("pocket2d", ...).
     int tool = 0;
-    tooling::Coolant coolant = tooling::Coolant::Off;
+    tooling::CoolantSet coolant;
     int workOffset = 1;
     NcOrientation orientation = NcOrientation::ThreeAxis;
     machine::IndexAngles index; ///< Indexed: the rotary positions [rad].
@@ -218,9 +218,11 @@ std::optional<NcOp> parseNcOp(std::string_view text) noexcept;
 /// Version 2 added operation_begin / operation_end, feed_class, and the program's project,
 /// setup, time, tools, operations and machine. Version 5 added spindle_orient and the back_bore
 /// cycle (shift_x, shift_y, orient); version 6 the `probe` instruction (DL-0090); version 7
-/// chuck, bar_feeder, sub_axis, spindle_sync and the spindle a speed is for (DL-0091, ADR-0007).
+/// chuck, bar_feeder, sub_axis, spindle_sync and the spindle a speed is for (DL-0091, ADR-0007);
+/// version 8 a cycle's peck_reduction, min_peck and cumulative_depth (DL-0115); version 9 the
+/// coolants of DL-0116 and `coolants`, an operation's and a coolant instruction's set of them.
 /// Version 1 documents are still read.
-inline constexpr int kNcProgramJsonVersion = 7;
+inline constexpr int kNcProgramJsonVersion = 9;
 Json toJson(const NcProgram& program);
 /// Throws Error(Parse) for malformed documents.
 NcProgram ncProgramFromJson(const Json& doc);
@@ -258,6 +260,9 @@ struct LowerOptions {
     bool tcp = true;
     /// With cannedCycles: the cycle types the post takes; others are expanded. Empty: all.
     std::vector<toolpath::CycleType> cycleTypes;
+    /// With cannedCycles: the features the post writes in its cycles (toolpath::featuresOf); a
+    /// cycle using another is expanded. Unset: all.
+    std::optional<std::vector<toolpath::CycleFeature>> cycleFeatures;
     /// Arc planes the post takes; arcs in other planes become lines within `tolerance`.
     std::vector<toolpath::ArcPlane> arcPlanes{toolpath::ArcPlane::XY, toolpath::ArcPlane::ZX,
                                               toolpath::ArcPlane::YZ};
@@ -278,7 +283,7 @@ struct BackplotResult {
 };
 
 /// Parses a Fanuc-style G-code subset: G0-G4, G17, G20/G21, G28 and G53 blocks (machine
-/// positions, not modelled), G40-G43/G49, G54-G59 and G154, G73/G80-G85, G90/G91, G93/G94,
+/// positions, not modelled), G40-G43/G49, G54-G59 and G154, G73/G76/G80-G86/G89, G90/G91, G93/G94,
 /// G98/G99, G187 (no motion); F S T
 /// M words; N numbers; ( ) and ; comments. A dwell P with a decimal point is in seconds, without
 /// one in milliseconds (Haas-style; Fanuc-style posts write whole milliseconds). Other G codes are

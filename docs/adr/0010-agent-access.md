@@ -121,9 +121,10 @@ Command names are `<object>.<verb>`. The first catalog:
 | Object | Commands |
 |---|---|
 | project | `project.set` (name, units, notes) |
-| model | `model.import`, `model.replace` (a revised STEP; references re-matched), `model.remove`, `model.set` (name, placement) |
-| setup | `setup.add`, `setup.set` (machine, WCS origin and axes, work offset), `setup.stock`, `setup.workholding`, `setup.remove`, `setup.duplicate` |
-| operation | `operation.add`, `operation.set` (name, tool, preset, parameters, heights, preset overrides, enabled), `operation.geometry`, `operation.move`, `operation.duplicate`, `operation.remove` |
+| model | `model.import`, `model.replace` (a revised STEP; references re-matched), `model.remove`, `model.set` (name, placement), `model.add_dovetail_blank`, `model.set_dovetail_blank` (a blank prepared for a dovetail fixture, generated from its sizes, its slots by `slot_offsets` along and `slot_across` across the dovetail; picks kept across a resize, DL-0113) |
+| setup | `setup.add`, `setup.set` (machine, WCS origin and axes, work offset), `setup.stock`, `setup.workholding`, `setup.machine_coolant` (the machine's coolants and coolant groups, DL-0116), `setup.remove`, `setup.duplicate` |
+| operation | `operation.add`, `operation.set` (name, tool, preset, parameters, heights, preset overrides, enabled), `operation.geometry`, `operation.move`, `operation.paste`, `operation.duplicate`, `operation.remove` |
+| folder (#194) | `folder.add` (empty, or grouping operations and folders), `folder.rename`, `folder.remove` (`operations`: `keep` or `delete`), `folder.move`, `folder.duplicate` |
 | tool | `tool.add`, `tool.set`, `tool.remove`, `tool.from_library`, `preset.add`, `preset.set` |
 | what a project carries (phase 5) | `holder.*`, `machine.*`, `post.*`, `workholding.*`, `fitting.*`: `add`, `set`, `remove` each, in the file form; `setup.move` |
 
@@ -257,7 +258,7 @@ oxcam-cli edit part.ocam operation.add '{"setup":"Op 1","type":"drill","name":"D
   {"ok": false, "exit_code": 2, "commands_version": 1,
    "error": {"code": "InvalidArgument", "command": "operation.set", "index": 1,
              "path": "/parameters/stock_to_leave_xy",
-             "message": "Stock to leave (XY) of Rough pocket: 150 mm is above the maximum, 100 mm"}}
+             "message": "Radial stock to leave of Rough pocket: 150 mm is above the maximum, 100 mm"}}
   ```
 
   `code` is the `ocam::ErrorCode` (or `Usage` for a command line CLI11 refuses), `index` the

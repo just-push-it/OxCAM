@@ -7,11 +7,14 @@
 #include "Queries.hpp"
 #include "Resolve.hpp"
 #include "ocam/document/Commands.hpp"
+#include "ocam/document/Folders.hpp"
+#include "ocam/document/Formulas.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
+#include "ocam/document/Stock.hpp"
 
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/foundation/Cancel.hpp>
@@ -22,6 +25,7 @@
 #include <ocam/tooling/ToolLibrary.hpp>
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
 #include <algorithm>
 #include <cmath>
@@ -30,8 +34,11 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <optional>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace ocam::document::commands {
 
@@ -219,6 +226,8 @@ std::optional<GeometrySide> sideArg(const Json& args) {
     const std::string side = args.at("side").get<std::string>();
     return side == "outside"  ? GeometrySide::Outside
            : side == "inside" ? GeometrySide::Inside
+           : side == "left"   ? GeometrySide::Left
+           : side == "right"  ? GeometrySide::Right
                               : GeometrySide::Default;
 }
 
@@ -353,11 +362,24 @@ const OverrideKey kOverrideKeys[] = {
     {"pull_feed_mm_min", &PresetOverrides::pullFeed, kPerMinute, true},
 };
 
+/// The names of a machine's coolant options, for a refusal: "off, flood, Flood + TSC".
+std::string coolantOptionNames(const machine::Machine& machine) {
+    std::string names;
+    for (const tooling::CoolantSet c : machine.coolantOptions()) {
+        const machine::CoolantGroup* g = machine.coolantGroup(c);
+        names += (names.empty() ? "" : ", ") +
+                 (g && c.size() > 1 ? fmt::format("{} ({})", tooling::toString(c), g->name)
+                                    : tooling::toString(c));
+    }
+    return names;
+}
+
 /// Applies preset overrides to an operation whose tool (`tool`, null for none) is already set:
 /// a turning tool's feed is feed_per_rev_mm, any other tool's feed_per_tooth_mm (a drill's feed
-/// per revolution, as operation.get derives it, is that times its flutes).
-void applyOverrides(PresetOverrides& o, const tooling::Tool* tool, const Json& given,
-                    std::string_view command) {
+/// per revolution, as operation.get derives it, is that times its flutes). A coolant must be one
+/// of the setup's machine's options (`machine`, null when the setup has none).
+void applyOverrides(PresetOverrides& o, const tooling::Tool* tool, const machine::Machine* machine,
+                    const Json& given, std::string_view command) {
     const bool turning = tool && tooling::isTurningTool(tool->type);
     if (given.contains("feed_per_tooth_mm") && given.contains("feed_per_rev_mm")) {
         refuse(command, "/preset_overrides/feed_per_rev_mm",
@@ -365,6 +387,27 @@ void applyOverrides(PresetOverrides& o, const tooling::Tool* tool, const Json& g
     }
     for (const auto& [key, value] : given.items()) {
         const std::string at = "/preset_overrides/" + key;
+        if (key == "coolant") { // DL-0116
+            if (value.is_null()) {
+                o.coolant = std::nullopt; // the preset's coolant again
+                continue;
+            }
+            const auto coolant = tooling::coolantFromJson(value);
+            if (!coolant) {
+                refuse(command, at,
+                       "coolant is a name (off, flood, mist, air, through_tool, "
+                       "air_through_spindle, mql, vacuum), names joined with \"+\" or an array "
+                       "of names; null takes the preset's coolant");
+            }
+            if (machine && !machine->hasCoolant(*coolant)) {
+                refuse(command, at,
+                       fmt::format("machine '{}' has no coolant {}: its coolants are {}",
+                                   machine->name, tooling::toString(*coolant),
+                                   coolantOptionNames(*machine)));
+            }
+            o.coolant = *coolant;
+            continue;
+        }
         const auto it = std::find_if(std::begin(kOverrideKeys), std::end(kOverrideKeys),
                                      [&](const OverrideKey& k) { return key == k.key; });
         if (it == std::end(kOverrideKeys)) {
@@ -372,6 +415,7 @@ void applyOverrides(PresetOverrides& o, const tooling::Tool* tool, const Json& g
             for (const OverrideKey& k : kOverrideKeys) {
                 known += known.empty() ? std::string(k.key) : ", " + std::string(k.key);
             }
+            known += ", coolant";
             refuse(command, at, fmt::format("no preset override '{}' (there are {})", key, known));
         }
         if (key == "feed_per_rev_mm" && !turning) {
@@ -588,10 +632,63 @@ void pruneParameters(Operation& op, const strategies::StrategyInfo& info) {
             }
         }
     }
+    // And the formulas of the parameters that went (issue #191).
+    for (auto it = op.formulas.begin(); it != op.formulas.end();) {
+        const bool parameter = it->first.find('.') == std::string::npos;
+        it = parameter && !info.find(it->first) ? op.formulas.erase(it) : std::next(it);
+    }
 }
 
+namespace {
+
+/// The values of the fields that have formulas (as shown), to see which ones a command sets.
+std::map<std::string, std::optional<double>> formulaFieldValues(const Project& p,
+                                                                const Operation& op) {
+    std::map<std::string, std::optional<double>> out;
+    for (const auto& [key, text] : op.formulas) {
+        if (const auto field = findOperationField(p, op, key)) {
+            out[key] = operationFieldValue(p, op, *field);
+        }
+    }
+    return out;
+}
+
+/// Sets the formulas given as {field: formula or null}: each checked for its syntax and for a
+/// field the operation has.
+void applyFormulaArgs(const Project& p, Operation& op, const Json& formulas,
+                      std::string_view command) {
+    for (const auto& [key, value] : formulas.items()) {
+        const std::string path = "/formulas/" + key;
+        if (value.is_null()) {
+            op.formulas.erase(key);
+            continue;
+        }
+        if (!value.is_string() || value.get<std::string>().empty()) {
+            refuse(command, path, "a formula is a text, or null to remove it");
+        }
+        if (!findOperationField(p, op, key)) {
+            std::string known;
+            for (const OperationField& f : operationFormulaFields(p, op)) {
+                known += known.empty() ? f.key : ", " + f.key;
+            }
+            refuse(command, path,
+                   fmt::format("the operation has no field '{}' (it has {})", key, known));
+        }
+        const std::string text = value.get<std::string>();
+        try {
+            (void)Formula(text);
+        } catch (const FormulaError& e) {
+            refuse(command, path,
+                   fmt::format("{} (at character {} of '{}')", e.what(), e.position() + 1, text));
+        }
+        op.formulas[key] = text;
+    }
+}
+
+} // namespace
+
 void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, const Json& args,
-                        std::string_view command) {
+                        std::string_view command, const std::set<std::string>& formulasGiven = {}) {
     const Project& p = doc.project();
     if (args.contains("name")) {
         op.name = nameArg(args.at("name"), command, "/name");
@@ -635,6 +732,9 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
             op.presetId = findPresetArg(*tool, args.at("preset"), command, "/preset").id;
         }
     }
+    // A value given for a field with a formula replaces the formula (as typing a number in the
+    // field does), unless the command gives the formula too.
+    const std::map<std::string, std::optional<double>> formulaValues = formulaFieldValues(p, op);
     if (args.contains("parameters")) {
         Json merged = op.parameters;
         mergeParameters(merged, args.at("parameters"));
@@ -643,13 +743,36 @@ void applyOperationArgs(const Document& doc, const Setup& setup, Operation& op, 
     }
     if (args.contains("preset_overrides")) {
         applyOverrides(op.presetOverrides, op.toolId ? p.tools.findTool(*op.toolId) : nullptr,
-                       args.at("preset_overrides"), command);
+                       findMachineFor(p, setup), args.at("preset_overrides"), command);
     }
     if (args.contains("heights")) {
         applyHeights(doc, op, args.at("heights"), command);
     }
     if (args.contains("limits")) {
         applyLimits(doc, setup, op, args.at("limits"), command);
+    }
+    std::set<std::string> given = formulasGiven;
+    if (args.contains("formulas")) {
+        for (const auto& [key, value] : args.at("formulas").items()) {
+            given.insert(key);
+        }
+    }
+    for (const auto& [key, was] : formulaFieldValues(p, op)) {
+        const auto before = formulaValues.find(key);
+        if (!given.contains(key) && before != formulaValues.end() && before->second != was) {
+            op.formulas.erase(key);
+        }
+    }
+    if (args.contains("formulas")) {
+        applyFormulaArgs(p, op, args.at("formulas"), command);
+        // A formula given must give its field a value (a cycle, an unknown variable or one
+        // without a value is refused); one an input breaks later is the field's problem.
+        for (const tooling::FormulaProblem& problem : operationFormulaProblems(p, op)) {
+            const Json& formulas = args.at("formulas");
+            if (formulas.contains(problem.field) && !formulas.at(problem.field).is_null()) {
+                refuse(command, "/formulas/" + problem.field, problem.text());
+            }
+        }
     }
     if (args.contains("start_point")) {
         const Json& v = args.at("start_point");
@@ -929,6 +1052,15 @@ Operation patchedOperation(const Operation& op, const Json& patch, std::string_v
     if (!patched && !op.parameters.contains(stepDowns) && next.parameters.is_object()) {
         next.parameters.erase(stepDowns);
     }
+    // Likewise the machining boundary, written as none while unset.
+    const std::string boundary(strategies::kBoundaryKey);
+    const bool boundaryPatched = patch.contains("parameters") &&
+                                 patch.at("parameters").is_object() &&
+                                 patch.at("parameters").contains(boundary);
+    if (!boundaryPatched && !op.parameters.contains(boundary) && next.parameters.is_object() &&
+        next.parameters.value(boundary, Json()) == Json("none")) {
+        next.parameters.erase(boundary);
+    }
     Json changed = Json::object();
     if (next.parameters.is_object()) {
         for (const auto& [key, value] : next.parameters.items()) {
@@ -1117,7 +1249,68 @@ Json modelResult(const Document& doc, const Uuid& id) {
         j["bounds"] = Json{{"min", Json::array({b->min.x(), b->min.y(), b->min.z()})},
                            {"max", Json::array({b->max.x(), b->max.y(), b->max.z()})}};
     }
+    if (m.blank) {
+        const DovetailTenon& t = m.blank->tenon;
+        Json blank{{"size", Json::array({m.blank->size.x(), m.blank->size.y(), m.blank->size.z()})},
+                   {"tenon_width", t.width},
+                   {"tenon_depth", t.depth},
+                   {"angle_a_deg", radToDeg(t.angleA)},
+                   {"angle_b_deg", radToDeg(t.angleB)}};
+        if (!t.slotOffsets.empty()) {
+            blank["slot_width"] = t.slotWidth;
+            blank["slot_offsets"] = t.slotOffsets;
+            std::vector<double> across;
+            for (std::size_t i = 0; i < t.slotOffsets.size(); ++i) {
+                across.push_back(t.slotAcrossAt(i));
+            }
+            blank["slot_across"] = across;
+        }
+        j["dovetail_blank"] = std::move(blank);
+    }
     return j;
+}
+
+/// The values of a dovetail blank the arguments give, over `spec`.
+void readBlankArgs(DovetailBlankSpec& spec, const Json& args) {
+    if (args.contains("size")) {
+        for (int k = 0; k < 3; ++k) {
+            spec.size[k] = args.at("size").at(static_cast<std::size_t>(k)).get<double>();
+        }
+    }
+    DovetailTenon& t = spec.tenon;
+    t.width = args.value("tenon_width", t.width);
+    t.depth = args.value("tenon_depth", t.depth);
+    if (args.contains("angle_a_deg")) {
+        t.angleA = degToRad(args.at("angle_a_deg").get<double>());
+    }
+    if (args.contains("angle_b_deg")) {
+        t.angleB = degToRad(args.at("angle_b_deg").get<double>());
+    }
+    t.slotWidth = args.value("slot_width", t.slotWidth);
+    if (args.contains("slot_offsets")) {
+        t.slotOffsets = args.at("slot_offsets").get<std::vector<double>>();
+        if (!args.contains("slot_across")) {
+            // The slots that stay keep their place across; new ones are on the middle.
+            t.slotAcross.resize(t.slotOffsets.size(), 0.0);
+        }
+    }
+    if (args.contains("slot_across")) {
+        t.slotAcross = args.at("slot_across").get<std::vector<double>>();
+    }
+    // Slots all on the middle have no positions across, as the project's file keeps them.
+    // (One per slot: another number of them is left for the blank's check to refuse.)
+    if (t.slotAcross.size() == t.slotOffsets.size() &&
+        std::all_of(t.slotAcross.begin(), t.slotAcross.end(), [](double v) { return v == 0.0; })) {
+        t.slotAcross.clear();
+    }
+    // A flank the blank takes as straight (within its tolerance over 90 degrees) is kept as 90:
+    // the project's file takes no more.
+    const double straight = std::numbers::pi / 2.0;
+    for (double* angle : {&t.angleA, &t.angleB}) {
+        if (*angle > straight && *angle <= straight + 1e-9) {
+            *angle = straight;
+        }
+    }
 }
 
 ImportedModel readModel(const Json& path, std::string_view command) {
@@ -1200,6 +1393,83 @@ Json modelReplace(Document& doc, const Json& args) {
     }
     Json result = modelResult(doc, id);
     result["previous_revision"] = oldRevision;
+    result["kept"] = report.kept;
+    result["moved"] = moved;
+    result["broken"] = broken;
+    return result;
+}
+
+Json modelAddDovetailBlank(Document& doc, const Json& args) {
+    constexpr std::string_view command = "model.add_dovetail_blank";
+    DovetailBlankSpec spec;
+    Frame placement;
+    if (args.contains("setup")) {
+        const Setup& setup = findSetupArg(doc.project(), args.at("setup"), command, "/setup");
+        const std::optional<StockShape> stock = doc.stockShape(setup.id);
+        if (!stock || !stock->prepared) {
+            refuse(command, "/setup",
+                   fmt::format("the stock of setup '{}' is not prepared for a dovetail holding",
+                               setup.name));
+        }
+        const PreparedStock& prepared = *stock->prepared;
+        if (!prepared.problem.empty()) {
+            refuse(command, "/setup",
+                   fmt::format("the stock of setup '{}' cannot be prepared for its dovetail "
+                               "holding: {}",
+                               setup.name, prepared.problem));
+        }
+        spec.tenon = prepared.tenon;
+        spec.size = prepared.size;
+        placement.origin = prepared.origin;
+        placement.xAxis = prepared.frame.col(0);
+        placement.zAxis = prepared.frame.col(2);
+    } else {
+        for (const char* key : {"size", "tenon_width", "tenon_depth", "angle_a_deg"}) {
+            if (!args.contains(key)) {
+                refuse(command, fmt::format("/{}", key),
+                       fmt::format("{} is required without a setup to take it from", key));
+            }
+        }
+    }
+    readBlankArgs(spec, args);
+    if (!args.contains("setup") && !args.contains("angle_b_deg")) {
+        spec.tenon.angleB = spec.tenon.angleA;
+    }
+    const std::string name =
+        args.contains("name") ? nameArg(args.at("name"), command, "/name") : "Dovetail blank";
+    return modelResult(doc, DocumentEditor::addDovetailBlank(doc, name, spec, placement));
+}
+
+Json modelSetDovetailBlank(Document& doc, const Json& args) {
+    constexpr std::string_view command = "model.set_dovetail_blank";
+    const ModelEntry& entry = findModelArg(doc.project(), args.at("model"), command, "/model");
+    if (!entry.blank) {
+        refuse(command, "/model",
+               fmt::format("the model '{}' is not a generated dovetail blank", entry.name));
+    }
+    const Uuid id = entry.id;
+    const ModelEntry before = entry;
+    DovetailBlankSpec spec = *entry.blank;
+    readBlankArgs(spec, args);
+    const ModelReplacement report = DocumentEditor::setDovetailBlank(doc, id, spec);
+    const Project& p = doc.project();
+    const ModelEntry& now = *p.findModel(id);
+    const auto kindOf = [](cad::SubShapeType t) {
+        return t == cad::SubShapeType::Edge     ? GeometryKind::Edge
+               : t == cad::SubShapeType::Vertex ? GeometryKind::Vertex
+                                                : GeometryKind::Face;
+    };
+    Json moved = Json::array();
+    for (const ModelReplacement::Moved& m : report.moved) {
+        moved.push_back(Json{{"from", geometryId(p, before, kindOf(m.type), m.from)},
+                             {"to", geometryId(p, now, kindOf(m.type), m.to)}});
+    }
+    Json broken = Json::array();
+    for (const ShapeRef& r : report.broken) {
+        broken.push_back(geometryId(p, before, kindOf(r.type), r.index));
+    }
+    Json result = modelResult(doc, id);
+    result["previous_revision"] = modelRevision(before);
     result["kept"] = report.kept;
     result["moved"] = moved;
     result["broken"] = broken;
@@ -1308,6 +1578,74 @@ Json setupStock(Document& doc, const Json& args) {
     return setSetup(doc, args, "setup.stock");
 }
 
+Json setupMachineCoolant(Document& doc, const Json& args) {
+    constexpr std::string_view command = "setup.machine_coolant";
+    const Project& p = doc.project();
+    const Setup& setup = findSetupArg(p, args.at("setup"), command, "/setup");
+    const machine::Machine* onMachine = findMachineFor(p, setup);
+    if (!onMachine) {
+        refuse(command, "/setup", machineProblem(p, setup));
+    }
+    machine::Machine next = *onMachine;
+    const auto setOf = [&](const Json& names, const std::string& at) {
+        tooling::CoolantSet set;
+        if (!names.is_array()) {
+            refuse(command, at, "a list of basic coolants' names");
+        }
+        for (const Json& n : names) {
+            const auto c =
+                n.is_string() ? tooling::parseCoolant(n.get<std::string>()) : std::nullopt;
+            if (!c || *c == tooling::Coolant::Off) {
+                refuse(command, at,
+                       "the basic coolants are flood, mist, air, through_tool, "
+                       "air_through_spindle, mql and vacuum (off the machine always has)");
+            }
+            set.insert(*c);
+        }
+        return set;
+    };
+    if (args.contains("coolants")) {
+        next.coolants = setOf(args.at("coolants"), "/coolants");
+    }
+    if (args.contains("groups")) {
+        next.coolantGroups.clear();
+        const Json& groups = args.at("groups");
+        for (std::size_t k = 0; k < groups.size(); ++k) {
+            const std::string at = fmt::format("/groups/{}", k);
+            const Json& g = groups[k];
+            if (!g.is_object() || !g.contains("name") || !g.at("name").is_string() ||
+                !g.contains("coolants")) {
+                refuse(command, at, "a group is {\"name\": ..., \"coolants\": [...]}");
+            }
+            next.coolantGroups.push_back(
+                {g.at("name").get<std::string>(), setOf(g.at("coolants"), at + "/coolants")});
+        }
+    }
+    if (const auto issues = next.validate(); !issues.empty()) {
+        refuse(command, args.contains("groups") ? "/groups" : "/coolants", issues.front());
+    }
+    const bool builtIn = !p.findMachine(setup.machine);
+    DocumentEditor::modify(doc, "Edit machine coolants", [&](Project& pr) {
+        if (builtIn) {
+            // A built-in machine becomes the project's own copy, which the setups on it then
+            // use (they may name it another way: "" is the generic mill).
+            for (Setup& s : pr.setups) {
+                if (!pr.findMachine(s.machine) && machine::builtinMachine(s.machine) == onMachine) {
+                    s.machine = next.id;
+                }
+            }
+        }
+        const auto it = std::find_if(pr.machines.begin(), pr.machines.end(),
+                                     [&](const machine::Machine& m) { return m.id == next.id; });
+        if (it == pr.machines.end()) {
+            pr.machines.push_back(next);
+        } else {
+            *it = next;
+        }
+    });
+    return machineCoolantJson(next);
+}
+
 Json setupAdd(Document& doc, const Json& args) {
     constexpr std::string_view command = "setup.add";
     const Project& p = doc.project();
@@ -1351,12 +1689,34 @@ Json setupDuplicate(Document& doc, const Json& args) {
                               ? &copy.postOptions.at("operations")
                               : nullptr;
     Json copiedOptions = Json::object();
+    // Its folders get new ids too, and what refers to them follows (#194).
+    std::map<Uuid, Uuid> newIds;
+    for (OperationFolder& f : copy.folders) {
+        const Uuid id = Uuid::generate();
+        newIds.emplace(f.id, id);
+        f.id = id;
+    }
     for (Operation& op : copy.operations) {
         const std::string was = op.id.toString();
-        op.id = Uuid::generate();
+        const Uuid id = Uuid::generate();
+        newIds.emplace(op.id, id);
+        op.id = id;
         if (options && options->is_object() && options->contains(was)) {
             copiedOptions[op.id.toString()] = options->at(was);
         }
+    }
+    const auto mapped = [&](std::optional<Uuid>& ref) {
+        if (ref) {
+            const auto it = newIds.find(*ref);
+            ref = it == newIds.end() ? std::nullopt : std::optional<Uuid>(it->second);
+        }
+    };
+    for (Operation& op : copy.operations) {
+        mapped(op.folder);
+    }
+    for (OperationFolder& f : copy.folders) {
+        mapped(f.parent);
+        mapped(f.before);
     }
     if (options) {
         copy.postOptions["operations"] = std::move(copiedOptions);
@@ -1498,12 +1858,14 @@ Json toolFromLibrary(Document& doc, const Json& args) {
             refuse(command, "/number", "a tool number is 1 or more");
         }
     }
-    if (p.tools.findToolByNumber(tool.number)) {
+    // A library tool with no number (0), or with one the project has, gets the next free one.
+    if (tool.number < 1 || p.tools.findToolByNumber(tool.number)) {
         if (args.contains("number")) {
             refuse(command, "/number", fmt::format("the project has a T{} already", tool.number));
         }
         tool.number = p.tools.nextFreeNumber();
     }
+    tool.folder.clear();                   // folders organize a library, not a project's tools
     std::optional<tooling::Holder> holder; // its holder comes along
     if (tool.holderId) {
         if (const tooling::Holder* h = lib.findHolder(*tool.holderId)) {
@@ -1581,8 +1943,10 @@ Json operationAdd(Document& doc, const Json& args) {
               });
     const Json parameters = args.value("parameters", Json::object());
     checkParameters(type, name, parameters, parameters, command, "/parameters");
-    // As the GUI's Add operation: the first suitable tool, its first preset, measured heights.
-    Operation op = newOperation(p, type, name, parameters);
+    // As the GUI's Add operation: the setup's last operation's tool and preset when the tool
+    // suits the type, else the first suitable tool and its first preset; measured heights.
+    Operation op = newOperation(p, type, name, parameters,
+                                setup.operations.empty() ? nullptr : &setup.operations.back());
     op.limits = newOperationLimits(setup, type);
     Json rest = args;
     for (const char* done : {"setup", "type", "name", "parameters", "geometry"}) {
@@ -1622,13 +1986,20 @@ Json operationSet(Document& doc, const Json& args) {
     const OperationIn in =
         findOperationArg(doc.project(), args.at("operation"), command, "/operation");
     Operation op = *in.op;
+    std::set<std::string> formulasGiven;
     if (args.contains("fields")) {
         op = patchedOperation(op, args.at("fields"), command);
+        const Json& fields = args.at("fields");
+        if (fields.contains("formulas") && fields.at("formulas").is_object()) {
+            for (const auto& [key, value] : fields.at("formulas").items()) {
+                formulasGiven.insert(key);
+            }
+        }
     }
     Json rest = args;
     rest.erase("operation");
     rest.erase("fields");
-    applyOperationArgs(doc, *in.setup, op, rest, command);
+    applyOperationArgs(doc, *in.setup, op, rest, command, formulasGiven);
     const Uuid id = op.id;
     DocumentEditor::modify(doc, "Edit " + in.op->name, [&](Project& pr) {
         if (Operation* o = pr.findOperation(id)) {
@@ -1653,22 +2024,436 @@ Json operationGeometry(Document& doc, const Json& args) {
     return operationResult(doc, id);
 }
 
+namespace {
+
+/// Every face, edge or vertex an operation refers to: its geometry, start point and picked
+/// heights and limits.
+std::vector<ShapeRef*> shapeRefsOf(Operation& op) {
+    std::vector<ShapeRef*> refs;
+    for (ShapeRef& r : op.geometry) {
+        refs.push_back(&r);
+    }
+    if (op.startPoint) {
+        refs.push_back(&*op.startPoint);
+    }
+    for (HeightSetting* h : {&op.heights.clearance, &op.heights.retract, &op.heights.feed,
+                             &op.heights.top, &op.heights.bottom}) {
+        if (h->shape) {
+            refs.push_back(&*h->shape);
+        }
+    }
+    for (LimitSetting* l : {&op.limits.front, &op.limits.back}) {
+        if (l->shape) {
+            refs.push_back(&*l->shape);
+        }
+    }
+    return refs;
+}
+
+/// Whether the setup holds the model: its part, a fixture or its stock.
+bool holdsModel(const Setup& setup, const Uuid& model) {
+    return setup.modelId == model ||
+           std::find(setup.fixtures.begin(), setup.fixtures.end(), model) != setup.fixtures.end() ||
+           (setup.stock.kind == StockKind::Model && setup.stock.model == model);
+}
+
+bool sameAxes(const Frame& a, const Frame& b) {
+    try {
+        return (a.toParent().linear() - b.toParent().linear()).cwiseAbs().maxCoeff() < 1e-9;
+    } catch (const Error&) {
+        return false;
+    }
+}
+
+/// Fits an operation that comes from setup `from` (nullptr: unknown, such as a setup deleted
+/// since it was copied) into setup `to` (#140). What it refers to on the models (geometry, picked
+/// heights and limits, a sketch) stays where it is on the part, and what is measured from the
+/// setup (stock and part heights, the WCS origin, limits) is measured in `to`: the operation is
+/// computed in `to`'s frame, never in `from`'s.
+/// - A tool orientation of its own is given in the setup's WCS: it is turned so that it keeps its
+///   direction on the part.
+/// - When the tool axis would change on the part (the setups' WCS axes differ and it has no
+///   orientation of its own), when it refers to a model `to` does not hold, or when where it came
+///   from is unknown, it is turned off, and a note says why: it is not computed or posted until
+///   the user has checked it and turns it on.
+/// Returns the notes.
+std::vector<std::string> fitToSetup(const Project& p, const Setup* from, const Setup& to,
+                                    Operation& op) {
+    std::vector<std::string> notes;
+    if (from && from->id == to.id) {
+        return notes;
+    }
+    std::vector<std::string> why;
+    if (!from) {
+        why.emplace_back("the setup it was copied from is no longer in the project");
+    } else if (!sameAxes(from->wcs, to.wcs)) {
+        if (op.orientation) {
+            try {
+                const Mat3 fromWcs = from->wcs.toParent().linear();
+                const Mat3 toWcs = to.wcs.toParent().linear();
+                const Mat3 turn = toWcs.transpose() * fromWcs;
+                op.orientation->xAxis = turn * op.orientation->xAxis;
+                op.orientation->zAxis = turn * op.orientation->zAxis;
+            } catch (const Error&) {
+                why.emplace_back("its tool orientation could not be turned into the WCS of '" +
+                                 to.name + "'");
+            }
+        } else {
+            why.push_back(fmt::format("the WCS of '{}' is turned on the part from that of '{}', "
+                                      "so its tool axis would change on the part",
+                                      to.name, from->name));
+        }
+    }
+    std::vector<Uuid> missing;
+    for (ShapeRef* r : shapeRefsOf(op)) {
+        if (!holdsModel(to, r->modelId) &&
+            std::find(missing.begin(), missing.end(), r->modelId) == missing.end()) {
+            missing.push_back(r->modelId);
+        }
+    }
+    for (const Uuid& m : missing) {
+        const ModelEntry* model = p.findModel(m);
+        why.push_back(fmt::format("it refers to faces or edges of '{}', which '{}' does not hold",
+                                  model ? model->name : m.toString(), to.name));
+    }
+    if (!why.empty() && op.enabled) {
+        op.enabled = false;
+        notes.push_back(fmt::format("'{}' is turned off: {}. Check its geometry and heights in "
+                                    "'{}', then turn it on.",
+                                    op.name, fmt::join(why, "; "), to.name));
+    }
+    return notes;
+}
+
+/// Whether the two setups post with the same post and machine (an operation's post option values
+/// are the post's).
+bool samePost(const Setup& a, const Setup& b) {
+    return a.machine == b.machine && a.post == b.post;
+}
+
+/// Moves an operation's post option values from setup `from` to `to` (#140); when they post
+/// with another post they are dropped, and a note says so.
+void movePostOptions(Setup& from, Setup& to, const Operation& op, std::vector<std::string>& notes) {
+    if (&from == &to || !from.postOptions.is_object() || !from.postOptions.contains("operations")) {
+        return;
+    }
+    Json& ops = from.postOptions["operations"];
+    const std::string key = op.id.toString();
+    if (!ops.is_object() || !ops.contains(key)) {
+        return;
+    }
+    Json values = ops.at(key);
+    ops.erase(key);
+    if (samePost(from, to)) {
+        if (!to.postOptions.is_object()) {
+            to.postOptions = Json::object();
+        }
+        to.postOptions["operations"][key] = std::move(values);
+    } else if (!values.empty()) {
+        notes.push_back(fmt::format("'{}': its post option values are not kept, as '{}' posts "
+                                    "with another post or machine than '{}'",
+                                    op.name, to.name, from.name));
+    }
+}
+
+/// Where operation.move, operation.paste and the folder commands put what they move in `to`: the
+/// folder it goes into (unset: the top level), the operation of `to` it goes in front of (an
+/// index of to.operations, counted before the move) and the item it goes in front of (for an
+/// empty folder's `before`).
+struct Place {
+    std::optional<Uuid> container;
+    std::size_t index = 0;
+    std::optional<Uuid> before;
+};
+
+/// The place args give in `to` (#194): in front of `before` (an operation or folder of `to`, in
+/// its folder), else at `index` (in the folder `folderKey` names, else in `keep`), else at the end
+/// of the folder `folderKey` names ("" or absent: the top level).
+Place placeArg(const Project& p, const Setup& to, const Json& args, std::string_view command,
+               const char* folderKey, const std::optional<Uuid>& keep) {
+    const std::string folderPath = fmt::format("/{}", folderKey);
+    std::optional<std::optional<Uuid>> folder; // given: the folder, or the top level
+    if (args.contains(folderKey)) {
+        const Json& value = args.at(folderKey);
+        if (value.get<std::string>().empty()) {
+            folder.emplace(std::nullopt);
+        } else {
+            folder.emplace(findFolderArg(p, value, command, folderPath, &to).folder->id);
+        }
+    }
+    Place place;
+    if (args.contains("before")) {
+        const ItemIn before = findItemArg(to, args.at("before"), command, "/before");
+        place.container = containerOf(to, before.id);
+        if (folder && *folder != place.container) {
+            refuse(command, "/before",
+                   fmt::format("'{}' is not in the folder {} gives", before.name, folderKey));
+        }
+        place.index = *operationsBefore(to, before.id);
+        place.before = before.id;
+        return place;
+    }
+    if (args.contains("index")) {
+        const int index = args.at("index").get<int>();
+        if (index < 0) {
+            refuse(command, "/index", "index is 0 (first) or more");
+        }
+        place.index = static_cast<std::size_t>(index);
+        place.container = folder ? *folder : keep;
+        // For an empty folder: in front of the item of the container that holds the operation
+        // at the index; none there, at the container's end.
+        if (place.index < to.operations.size()) {
+            std::optional<Uuid> item = to.operations[place.index].id;
+            while (item && containerOf(to, *item) != place.container) {
+                item = containerOf(to, *item);
+            }
+            place.before = item;
+        }
+        return place;
+    }
+    place.container = folder ? *folder : std::nullopt;
+    if (place.container) {
+        place.index =
+            *operationsBefore(to, *place.container) + folderOperations(to, *place.container).size();
+    } else {
+        place.index = to.operations.size();
+    }
+    return place;
+}
+
+/// A name for a new folder of the setup: the first of nth(1), nth(2), ... none of its folders
+/// has.
+std::string freeFolderName(const Setup& setup, const std::function<std::string(int)>& nth) {
+    for (int n = 1;; ++n) {
+        std::string name = nth(n);
+        if (std::none_of(setup.folders.begin(), setup.folders.end(),
+                         [&](const OperationFolder& f) { return f.name == name; })) {
+            return name;
+        }
+    }
+}
+
+/// Moves the operations `ids` (in this order) of setup `from` in front of position `index` of
+/// `to`'s operations (counted before the move).
+void moveBlock(Setup& from, Setup& to, const std::vector<Uuid>& ids, std::size_t index) {
+    std::vector<Operation> block;
+    for (const Uuid& id : ids) {
+        const auto it = std::find_if(from.operations.begin(), from.operations.end(),
+                                     [&](const Operation& o) { return o.id == id; });
+        if (it == from.operations.end()) {
+            continue;
+        }
+        if (&from == &to && static_cast<std::size_t>(it - from.operations.begin()) < index) {
+            --index; // it leaves its place first
+        }
+        block.push_back(std::move(*it));
+        from.operations.erase(it);
+    }
+    index = std::min(index, to.operations.size());
+    to.operations.insert(to.operations.begin() + static_cast<std::ptrdiff_t>(index),
+                         std::make_move_iterator(block.begin()),
+                         std::make_move_iterator(block.end()));
+}
+
+Json withNotes(Json result, const std::vector<std::string>& notes) {
+    if (!notes.empty()) {
+        result["notes"] = notes;
+    }
+    return result;
+}
+
+} // namespace
+
 Json operationMove(Document& doc, const Json& args) {
     constexpr std::string_view command = "operation.move";
     const Project& p = doc.project();
     const OperationIn in = findOperationArg(p, args.at("operation"), command, "/operation");
     const Setup& to =
         args.contains("setup") ? findSetupArg(p, args.at("setup"), command, "/setup") : *in.setup;
-    const int index = args.at("index").get<int>();
-    if (index < 0) {
-        refuse(command, "/index", "index is 0 (first) or more");
+    if (!args.contains("index") && !args.contains("before") && !args.contains("folder")) {
+        refuse(command, "/index", "give index, before or folder");
     }
+    const Place place = placeArg(p, to, args, command, "folder",
+                                 to.id == in.setup->id ? in.op->folder : std::nullopt);
     const Uuid id = in.op->id;
+    const Uuid fromId = in.setup->id;
     const Uuid setupId = to.id;
+    std::vector<std::string> notes;
     DocumentEditor::modify(doc, "Move " + in.op->name, [&](Project& pr) {
-        (void)pr.moveOperation(id, setupId, static_cast<std::size_t>(index));
+        const bool moved = pr.moveOperation(id, setupId, place.index);
+        if (Operation* op = pr.findOperation(id)) {
+            op->folder = place.container;
+        }
+        if (!moved || fromId == setupId) {
+            return;
+        }
+        Setup* from = pr.findSetup(fromId);
+        Setup* target = pr.findSetup(setupId);
+        Operation* op = pr.findOperation(id);
+        if (from && target && op) {
+            notes = fitToSetup(pr, from, *target, *op);
+            movePostOptions(*from, *target, *op, notes);
+        }
     });
-    return setupResult(doc, setupId);
+    return withNotes(setupResult(doc, setupId), notes);
+}
+
+Json operationPaste(Document& doc, const Json& args) {
+    constexpr std::string_view command = "operation.paste";
+    const Project& p = doc.project();
+    const Setup& to = findSetupArg(p, args.at("setup"), command, "/setup");
+    const Place place = placeArg(p, to, args, command, "folder", std::nullopt);
+    const std::size_t index = std::min(place.index, to.operations.size());
+    // The setup they were copied from; none when it has gone since (they are turned off).
+    const Setup* from = nullptr;
+    if (const auto fromId = Uuid::parse(args.at("from_setup").get<std::string>())) {
+        from = p.findSetup(*fromId);
+    }
+    const Json& given = args.at("operations");
+    const Json givenFolders = args.value("folders", Json::array());
+    if (given.empty() && givenFolders.empty()) {
+        refuse(command, "/operations", "no operations to paste");
+    }
+    // The folders, with new ids: those in a pasted folder stay in it, the others go where the
+    // operations go.
+    std::map<Uuid, Uuid> folderIds; // folder ids as copied -> pasted
+    std::map<Uuid, Uuid> itemIds;   // and those of the operations (what `before` may name)
+    std::vector<OperationFolder> folders;
+    for (std::size_t i = 0; i < givenFolders.size(); ++i) {
+        const Json& fj = givenFolders[i];
+        const std::string path = fmt::format("/folders/{}", i);
+        OperationFolder f;
+        const auto uuidAt = [&](const char* key) -> std::optional<Uuid> {
+            if (!fj.is_object() || !fj.contains(key)) {
+                return std::nullopt;
+            }
+            const Json& v = fj.at(key);
+            const auto id = v.is_string() ? Uuid::parse(v.get<std::string>()) : std::nullopt;
+            if (!id) {
+                refuse(command, fmt::format("{}/{}", path, key), "not an id");
+            }
+            return id;
+        };
+        if (!fj.is_object() || !fj.contains("id") || !fj.contains("name") ||
+            !fj.at("name").is_string()) {
+            refuse(command, path, "a folder is {id, name, parent, before} as the file has it");
+        }
+        f.id = *uuidAt("id");
+        f.name = fj.at("name").get<std::string>();
+        f.parent = uuidAt("parent");
+        f.before = uuidAt("before");
+        if (folderIds.contains(f.id)) {
+            refuse(command, path, "a folder is given twice");
+        }
+        folderIds.emplace(f.id, Uuid::generate());
+        itemIds.emplace(f.id, folderIds.at(f.id));
+        folders.push_back(std::move(f));
+    }
+    // Faces, edges and points are what the models have now, or what an operation of the project
+    // has (ADR-0010 section 2: no reference is made up).
+    std::vector<ShapeRef> known;
+    for (const Setup& s : p.setups) {
+        for (Operation op : s.operations) {
+            for (const ShapeRef* r : shapeRefsOf(op)) {
+                known.push_back(*r);
+            }
+        }
+    }
+    const Json postOptions =
+        args.contains("post_options") ? args.at("post_options") : Json::object();
+    std::vector<Operation> ops;
+    std::vector<Json> optionValues;
+    for (std::size_t i = 0; i < given.size(); ++i) {
+        const std::string path = fmt::format("/operations/{}", i);
+        Operation op;
+        try {
+            op = operationFromJson(given[i]);
+        } catch (const std::exception& e) {
+            refuse(command, path, fmt::format("not an operation: {}", e.what()));
+        }
+        for (const ShapeRef* r : shapeRefsOf(op)) {
+            const bool ok = std::any_of(known.begin(), known.end(),
+                                        [&](const ShapeRef& k) {
+                                            return k.sameShape(*r) && k.signature == r->signature;
+                                        }) ||
+                            (p.findModel(r->modelId) && stillFound(doc, *r));
+            if (!ok) {
+                refuse(command, path,
+                       fmt::format("'{}' refers to a face, edge or point that is not on the "
+                                   "project's models",
+                                   op.name));
+            }
+        }
+        const std::string was = op.id.toString();
+        optionValues.push_back(
+            postOptions.is_object() && postOptions.contains(was) ? postOptions.at(was) : Json());
+        const Uuid pastedId = Uuid::generate();
+        itemIds.emplace(op.id, pastedId);
+        op.id = pastedId;
+        const auto inPasted = op.folder ? folderIds.find(*op.folder) : folderIds.end();
+        op.folder =
+            inPasted != folderIds.end() ? std::optional<Uuid>(inPasted->second) : place.container;
+        ops.push_back(std::move(op));
+    }
+    for (OperationFolder& f : folders) {
+        f.id = folderIds.at(f.id);
+        const auto parent = f.parent ? folderIds.find(*f.parent) : folderIds.end();
+        const bool inPasted = parent != folderIds.end() && parent->second != f.id;
+        f.parent = inPasted ? std::optional<Uuid>(parent->second) : place.container;
+        const auto before = f.before ? itemIds.find(*f.before) : itemIds.end();
+        f.before = before != itemIds.end() ? std::optional<Uuid>(before->second)
+                   : inPasted              ? std::nullopt
+                                           : place.before;
+    }
+    const Uuid setupId = to.id;
+    const std::optional<Uuid> fromId = from ? std::optional<Uuid>(from->id) : std::nullopt;
+    std::vector<std::string> notes;
+    const std::string label = ops.empty()       ? "Paste folder"
+                              : ops.size() == 1 ? "Paste " + ops.front().name
+                                                : fmt::format("Paste {} operations", ops.size());
+    DocumentEditor::modify(doc, label, [&](Project& pr) {
+        Setup* target = pr.findSetup(setupId);
+        if (!target) {
+            return;
+        }
+        target->folders.insert(target->folders.end(), folders.begin(), folders.end());
+        std::size_t at = index;
+        for (std::size_t i = 0; i < ops.size(); ++i) {
+            Operation op = ops[i];
+            // Named as Duplicate names a copy, after the ones pasted before it.
+            op.name = copyName(pr, false, op.name);
+            const Setup* source = fromId ? pr.findSetup(*fromId) : nullptr;
+            const std::vector<std::string> fit = fitToSetup(pr, source, *target, op);
+            notes.insert(notes.end(), fit.begin(), fit.end());
+            if (optionValues[i].is_object() && !optionValues[i].empty()) {
+                if (source && samePost(*source, *target)) {
+                    if (!target->postOptions.is_object()) {
+                        target->postOptions = Json::object();
+                    }
+                    target->postOptions["operations"][op.id.toString()] = optionValues[i];
+                } else {
+                    notes.push_back(fmt::format("'{}': its post option values are not kept, as "
+                                                "'{}' posts with another post or machine",
+                                                op.name, target->name));
+                }
+            }
+            target->operations.insert(
+                target->operations.begin() + static_cast<std::ptrdiff_t>(at++), std::move(op));
+        }
+    });
+    Json pasted = Json::array();
+    for (const Operation& op : ops) {
+        pasted.push_back(operationResult(doc, op.id));
+    }
+    Json result{{"operations", pasted}};
+    if (!folders.empty()) {
+        Json ids = Json::array();
+        for (const OperationFolder& f : folders) {
+            ids.push_back(f.id.toString());
+        }
+        result["folders"] = ids;
+    }
+    return withNotes(result, notes);
 }
 
 Json operationDuplicate(Document& doc, const Json& args) {
@@ -1702,6 +2487,356 @@ Json operationRemove(Document& doc, const Json& args) {
         }
     });
     return Json{{"removed", name}};
+}
+
+// -- Folders (#194) -----------------------------------------------------------------------------
+
+namespace {
+
+Json folderResult(const Document& doc, const Uuid& setupId, const Uuid& folderId) {
+    const Setup* setup = doc.project().findSetup(setupId);
+    const OperationFolder* folder = setup ? findFolder(*setup, folderId) : nullptr;
+    if (!folder) {
+        return Json::object();
+    }
+    Json ops = Json::array();
+    for (const Uuid& id : folderOperations(*setup, folderId)) {
+        for (const Operation& op : setup->operations) {
+            if (op.id == id) {
+                ops.push_back(op.name);
+            }
+        }
+    }
+    Json j{{"id", folder->id.toString()},
+           {"name", folder->name},
+           {"setup", setup->name},
+           {"operations", ops}};
+    if (folder->parent) {
+        if (const OperationFolder* parent = findFolder(*setup, *folder->parent)) {
+            j["parent"] = parent->name;
+        }
+    }
+    return j;
+}
+
+} // namespace
+
+Json folderAdd(Document& doc, const Json& args) {
+    constexpr std::string_view command = "folder.add";
+    const Project& p = doc.project();
+    const Setup& setup = findSetupArg(p, args.at("setup"), command, "/setup");
+    OperationFolder folder;
+    folder.name = args.contains("name")
+                      ? nameArg(args.at("name"), command, "/name")
+                      : freeFolderName(setup, [](int n) {
+                            return n == 1 ? std::string("Folder") : fmt::format("Folder {}", n);
+                        });
+    // What it groups: operations and folders of the setup.
+    std::vector<Uuid> items;
+    for (const char* key : {"operations", "folders"}) {
+        const Json list = args.value(key, Json::array());
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const std::string path = fmt::format("/{}/{}", key, i);
+            const ItemIn item =
+                findItemArg(setup, list[i], command, path, std::string_view(key) == "folders");
+            if (std::find(items.begin(), items.end(), item.id) == items.end()) {
+                items.push_back(item.id);
+            }
+        }
+    }
+    // In the tree's order (a folder before what is in it); the first is where the folder goes.
+    std::map<Uuid, std::size_t> rank;
+    for (const Uuid& id : treeOrder(setup)) {
+        rank.emplace(id, rank.size());
+    }
+    std::sort(items.begin(), items.end(),
+              [&](const Uuid& a, const Uuid& b) { return rank.at(a) < rank.at(b); });
+    std::vector<Uuid> grouped; // the items whose container is not grouped too
+    for (const Uuid& item : items) {
+        const std::optional<Uuid> container = containerOf(setup, item);
+        if (std::none_of(items.begin(), items.end(), [&](const Uuid& other) {
+                return other != item && isWithin(setup, container, other);
+            })) {
+            grouped.push_back(item);
+        }
+    }
+    if (args.contains("parent") && !args.at("parent").get<std::string>().empty()) {
+        folder.parent = findFolderArg(p, args.at("parent"), command, "/parent", &setup).folder->id;
+    } else if (args.contains("parent") || grouped.empty()) {
+        folder.parent.reset();
+    } else {
+        folder.parent = containerOf(setup, grouped.front());
+    }
+    for (const Uuid& item : grouped) {
+        if (isWithin(setup, folder.parent, item)) {
+            refuse(command, "/parent", "a folder cannot go into a folder it would hold");
+        }
+    }
+    std::optional<std::size_t> index;
+    if (grouped.empty()) {
+        if (args.contains("before")) {
+            const ItemIn before = findItemArg(setup, args.at("before"), command, "/before");
+            if (containerOf(setup, before.id) != folder.parent) {
+                refuse(command, "/before",
+                       fmt::format("'{}' is not in the folder it goes into", before.name));
+            }
+            folder.before = before.id;
+        }
+    } else {
+        index = *operationsBefore(setup, grouped.front());
+        // Grouped without operations: in front of what came after the first of them.
+        folder.before = itemAfter(setup, grouped.front(), items);
+    }
+    std::vector<Uuid> block; // the grouped operations, in order
+    for (const Uuid& item : grouped) {
+        if (const OperationFolder* f = findFolder(setup, item)) {
+            const std::vector<Uuid> inner = folderOperations(setup, f->id);
+            block.insert(block.end(), inner.begin(), inner.end());
+        } else {
+            block.push_back(item);
+        }
+    }
+    const Uuid setupId = setup.id;
+    DocumentEditor::modify(doc, "New folder " + folder.name, [&](Project& pr) {
+        Setup* s = pr.findSetup(setupId);
+        if (!s) {
+            return;
+        }
+        if (index) {
+            moveBlock(*s, *s, block, *index);
+        }
+        for (std::size_t i = 0; i < grouped.size(); ++i) {
+            const Uuid& item = grouped[i];
+            if (OperationFolder* f = findFolder(*s, item)) {
+                f->parent = folder.id;
+                // An empty one keeps its place among the others: in front of the next.
+                f->before =
+                    i + 1 < grouped.size() ? std::optional<Uuid>(grouped[i + 1]) : std::nullopt;
+            }
+            for (Operation& op : s->operations) {
+                if (op.id == item) {
+                    op.folder = folder.id;
+                }
+            }
+        }
+        s->folders.push_back(folder);
+    });
+    return folderResult(doc, setupId, folder.id);
+}
+
+Json folderRename(Document& doc, const Json& args) {
+    constexpr std::string_view command = "folder.rename";
+    const FolderIn in = findFolderArg(doc.project(), args.at("folder"), command, "/folder");
+    const std::string name = nameArg(args.at("name"), command, "/name");
+    const Uuid setupId = in.setup->id;
+    const Uuid id = in.folder->id;
+    DocumentEditor::modify(doc, "Rename " + in.folder->name, [&](Project& pr) {
+        if (Setup* s = pr.findSetup(setupId)) {
+            if (OperationFolder* f = findFolder(*s, id)) {
+                f->name = name;
+            }
+        }
+    });
+    return folderResult(doc, setupId, id);
+}
+
+Json folderRemove(Document& doc, const Json& args) {
+    constexpr std::string_view command = "folder.remove";
+    const FolderIn in = findFolderArg(doc.project(), args.at("folder"), command, "/folder");
+    const bool deleteOperations = args.at("operations").get<std::string>() == "delete";
+    const Setup& setup = *in.setup;
+    const Uuid setupId = setup.id;
+    const Uuid id = in.folder->id;
+    const std::optional<Uuid> parent = containerOf(setup, id);
+    const std::vector<Uuid> inner = folderAndInner(setup, id);
+    const std::vector<Uuid> ops = folderOperations(setup, id);
+    // Kept: an empty folder in it at its end stays where the folder was.
+    const std::optional<Uuid> after = itemAfter(setup, id, {});
+    // What was in front of the folder goes in front of what it held, when that is kept.
+    std::optional<Uuid> firstInner;
+    const std::vector<Uuid> order = treeOrder(setup);
+    if (const auto at = std::find(order.begin(), order.end(), id);
+        at != order.end() && std::next(at) != order.end() &&
+        containerOf(setup, *std::next(at)) == id) {
+        firstInner = *std::next(at);
+    }
+    const std::string name = in.folder->name;
+    DocumentEditor::modify(doc, "Delete " + name, [&](Project& pr) {
+        Setup* s = pr.findSetup(setupId);
+        if (!s) {
+            return;
+        }
+        if (deleteOperations) {
+            std::erase_if(s->operations, [&](const Operation& o) {
+                return std::find(ops.begin(), ops.end(), o.id) != ops.end();
+            });
+            std::erase_if(s->folders, [&](const OperationFolder& f) {
+                return std::find(inner.begin(), inner.end(), f.id) != inner.end();
+            });
+        } else {
+            for (Operation& op : s->operations) {
+                if (op.folder == id) {
+                    op.folder = parent;
+                }
+            }
+            for (OperationFolder& f : s->folders) {
+                if (f.parent == id) {
+                    f.parent = parent;
+                    if (!f.before) {
+                        f.before = after;
+                    }
+                }
+            }
+            std::erase_if(s->folders, [&](const OperationFolder& f) { return f.id == id; });
+        }
+        for (OperationFolder& f : s->folders) {
+            if (f.before == id) {
+                f.before = !deleteOperations && firstInner ? firstInner : after;
+            }
+        }
+    });
+    Json result{{"removed", name}};
+    if (deleteOperations) {
+        result["operations_removed"] = ops.size();
+    }
+    return result;
+}
+
+Json folderMove(Document& doc, const Json& args) {
+    constexpr std::string_view command = "folder.move";
+    const Project& p = doc.project();
+    const FolderIn in = findFolderArg(p, args.at("folder"), command, "/folder");
+    const Setup& to =
+        args.contains("setup") ? findSetupArg(p, args.at("setup"), command, "/setup") : *in.setup;
+    if (!args.contains("index") && !args.contains("before") && !args.contains("parent") &&
+        !args.contains("setup")) {
+        refuse(command, "/index", "give index, before, parent or setup");
+    }
+    const bool sameSetup = to.id == in.setup->id;
+    const Uuid id = in.folder->id;
+    const Place place = placeArg(p, to, args, command, "parent",
+                                 sameSetup ? containerOf(*in.setup, id) : std::nullopt);
+    if (sameSetup && isWithin(to, place.container, id)) {
+        refuse(command, args.contains("before") ? "/before" : "/parent",
+               fmt::format("'{}' cannot go into itself or a folder in it", in.folder->name));
+    }
+    const std::vector<Uuid> inner = folderAndInner(*in.setup, id);
+    const std::vector<Uuid> ops = folderOperations(*in.setup, id);
+    const Uuid fromId = in.setup->id;
+    const Uuid setupId = to.id;
+    std::vector<std::string> notes;
+    DocumentEditor::modify(doc, "Move " + in.folder->name, [&](Project& pr) {
+        Setup* from = pr.findSetup(fromId);
+        Setup* target = pr.findSetup(setupId);
+        if (!from || !target) {
+            return;
+        }
+        moveBlock(*from, *target, ops, place.index);
+        if (from != target) {
+            for (const Uuid& f : inner) {
+                const auto it =
+                    std::find_if(from->folders.begin(), from->folders.end(),
+                                 [&](const OperationFolder& folder) { return folder.id == f; });
+                if (it != from->folders.end()) {
+                    target->folders.push_back(*it);
+                    from->folders.erase(it);
+                }
+            }
+            for (Operation& op : target->operations) {
+                if (std::find(ops.begin(), ops.end(), op.id) != ops.end()) {
+                    const std::vector<std::string> fit = fitToSetup(pr, from, *target, op);
+                    notes.insert(notes.end(), fit.begin(), fit.end());
+                    movePostOptions(*from, *target, op, notes);
+                }
+            }
+        }
+        if (OperationFolder* f = findFolder(*target, id)) {
+            f->parent = place.container;
+            f->before = place.before;
+        }
+    });
+    Json result = folderResult(doc, setupId, id);
+    return withNotes(result, notes);
+}
+
+Json folderDuplicate(Document& doc, const Json& args) {
+    constexpr std::string_view command = "folder.duplicate";
+    const Project& p = doc.project();
+    const FolderIn in = findFolderArg(p, args.at("folder"), command, "/folder");
+    const Setup& setup = *in.setup;
+    const Uuid id = in.folder->id;
+    std::map<Uuid, Uuid> newIds;
+    std::vector<OperationFolder> folders;
+    for (const Uuid& f : folderAndInner(setup, id)) {
+        if (const OperationFolder* folder = findFolder(setup, f)) {
+            newIds.emplace(f, Uuid::generate());
+            folders.push_back(*folder);
+        }
+    }
+    if (folders.empty() || folders.front().id != id) {
+        refuse(command, "/folder",
+               fmt::format("'{}' is not found in the tree of setup '{}' (does an operation have "
+                           "its id?)",
+                           in.folder->name, setup.name));
+    }
+    const std::vector<Uuid> opIds = folderOperations(setup, id);
+    for (const Uuid& op : opIds) {
+        newIds.emplace(op, Uuid::generate());
+    }
+    const auto mapped = [&](const std::optional<Uuid>& ref) -> std::optional<Uuid> {
+        if (!ref) {
+            return std::nullopt;
+        }
+        const auto it = newIds.find(*ref);
+        return it == newIds.end() ? std::nullopt : std::optional<Uuid>(it->second);
+    };
+    for (OperationFolder& f : folders) {
+        f.parent = f.id == id ? f.parent : mapped(f.parent);
+        f.before = f.id == id ? itemAfter(setup, id, {}) : mapped(f.before);
+        f.id = newIds.at(f.id);
+    }
+    folders.front().name =
+        args.contains("name") ? nameArg(args.at("name"), command, "/name")
+                              : freeFolderName(setup, [&](int n) {
+                                    return n == 1 ? in.folder->name + " (copy)"
+                                                  : fmt::format("{} (copy {})", in.folder->name, n);
+                                });
+    const std::size_t index = *operationsBefore(setup, id) + opIds.size();
+    const Uuid setupId = setup.id;
+    const Uuid copyId = folders.front().id;
+    DocumentEditor::modify(doc, "Duplicate " + in.folder->name, [&](Project& pr) {
+        Setup* s = pr.findSetup(setupId);
+        if (!s) {
+            return;
+        }
+        const Json* options = s->postOptions.is_object() && s->postOptions.contains("operations")
+                                  ? &s->postOptions.at("operations")
+                                  : nullptr;
+        Json copiedOptions = Json::object();
+        std::size_t at = std::min(index, s->operations.size());
+        for (const Uuid& opId : opIds) {
+            const auto it = std::find_if(s->operations.begin(), s->operations.end(),
+                                         [&](const Operation& o) { return o.id == opId; });
+            if (it == s->operations.end()) {
+                continue;
+            }
+            Operation copy = *it;
+            copy.id = newIds.at(opId);
+            copy.folder = mapped(it->folder);
+            // Named as Duplicate names a copy, after the copies made before it.
+            copy.name = copyName(pr, false, it->name);
+            if (options && options->is_object() && options->contains(opId.toString())) {
+                copiedOptions[copy.id.toString()] = options->at(opId.toString());
+            }
+            s->operations.insert(s->operations.begin() + static_cast<std::ptrdiff_t>(at++),
+                                 std::move(copy));
+        }
+        for (const auto& [key, value] : copiedOptions.items()) {
+            s->postOptions["operations"][key] = value;
+        }
+        s->folders.insert(s->folders.end(), folders.begin(), folders.end());
+    });
+    return folderResult(doc, setupId, copyId);
 }
 
 tooling::Tool patchTool(const tooling::Tool& tool, const Json& patch, std::string_view command,

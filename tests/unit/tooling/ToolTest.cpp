@@ -25,10 +25,54 @@ TEST_CASE("tool type and coolant names round-trip", "[tooling]") {
         CHECK_FALSE(displayName(t).empty());
     }
     CHECK_FALSE(parseToolType("spork").has_value());
-    for (Coolant c :
-         {Coolant::Off, Coolant::Flood, Coolant::Mist, Coolant::Air, Coolant::ThroughTool}) {
+    // The names of files from before DL-0116 are the same.
+    CHECK(toString(Coolant::Off) == "off");
+    CHECK(toString(Coolant::Flood) == "flood");
+    CHECK(toString(Coolant::Mist) == "mist");
+    CHECK(toString(Coolant::Air) == "air");
+    CHECK(toString(Coolant::ThroughTool) == "through_tool");
+    CHECK(basicCoolants().size() == 7);
+    for (Coolant c : basicCoolants()) {
         CHECK(parseCoolant(toString(c)) == c);
+        CHECK_FALSE(displayName(c).empty());
     }
+    CHECK(parseCoolant("off") == Coolant::Off);
+}
+
+TEST_CASE("coolant sets: names, order and files", "[tooling][coolant]") {
+    const CoolantSet off;
+    CHECK(off.off());
+    CHECK(toString(off) == "off");
+    CHECK(displayName(off) == "Off");
+    CHECK(CoolantSet(Coolant::Off) == off);
+    CHECK(coolantJson(off) == "off");
+    // One coolant is its name, in files as before.
+    const CoolantSet flood = Coolant::Flood;
+    CHECK(flood.size() == 1);
+    CHECK(toString(flood) == "flood");
+    CHECK(coolantJson(flood) == "flood");
+    CHECK(coolantFromJson(Json("flood")) == flood);
+    // A set: in the fixed order, whatever order it was made in.
+    const CoolantSet set{Coolant::Vacuum, Coolant::ThroughTool, Coolant::Flood};
+    CHECK(set.size() == 3);
+    CHECK(set.members() ==
+          std::vector<Coolant>{Coolant::Flood, Coolant::ThroughTool, Coolant::Vacuum});
+    CHECK(toString(set) == "flood+through_tool+vacuum");
+    CHECK(displayName(set) == "Flood + Through spindle + Vacuum");
+    CHECK(coolantJson(set) == Json::array({"flood", "through_tool", "vacuum"}));
+    CHECK(coolantFromJson(coolantJson(set)) == set);
+    CHECK(parseCoolantSet("vacuum + flood+through_tool") == set);
+    CHECK(coolantFromJson(Json("flood+through_tool+vacuum")) == set);
+    CHECK(set.includes(CoolantSet{Coolant::Flood, Coolant::Vacuum}));
+    CHECK_FALSE(flood.includes(set));
+    CHECK(flood.includes(off));
+    // Unknown names, off with others, and empty arrays are refused.
+    CHECK_FALSE(parseCoolantSet("fog").has_value());
+    CHECK_FALSE(parseCoolantSet("off+flood").has_value());
+    CHECK_FALSE(parseCoolantSet("flood+").has_value());
+    CHECK_FALSE(coolantFromJson(Json::array()).has_value());
+    CHECK_FALSE(coolantFromJson(Json::array({"off", "flood"})).has_value());
+    CHECK_FALSE(coolantFromJson(Json(3)).has_value());
 }
 
 TEST_CASE("cutting preset speeds and feeds", "[tooling]") {
@@ -47,6 +91,12 @@ TEST_CASE("every default tool is valid and rotating tools have a profile", "[too
         const Tool tool = makeDefaultTool(type, 7, 8.0);
         CHECK(tool.validate().empty());
         CHECK(tool.number == 7);
+        if (type == ToolType::FaceMill || type == ToolType::Dovetail) {
+            // Wider than their edge is tall: the default step down stays within the edge.
+            REQUIRE(tool.presets.size() == 1);
+            CHECK(tool.presets[0].axialDepth > 0.0);
+            CHECK(tool.presets[0].axialDepth <= tool.mill.fluteLength);
+        }
         if (isTurningTool(type)) {
             CHECK_THROWS_AS(toolProfile(tool), Error);
             continue;
@@ -104,6 +154,96 @@ TEST_CASE("profile shapes match the analytic tool geometry", "[tooling][profile]
         CHECK_THAT(profileRadiusAt(p, 6.0), WithinAbs(3.0, 1e-9));
         CHECK_THAT(profileRadiusAt(p, 30.0), WithinAbs(4.0, 1e-9));
         CHECK(p.maxRadius == 3.0);
+    }
+    SECTION("an end mill with a corner chamfer") {
+        Tool t = makeFlatEndMill(1, 10.0, 20.0, 60.0);
+        CHECK_THAT(profileRadiusAt(toolProfile(t), 0.0), WithinAbs(5.0, 1e-9));
+        t.mill.cornerChamfer = 1.0;
+        REQUIRE(t.validate().empty());
+        const ToolProfile p = toolProfile(t);
+        CHECK_THAT(profileRadiusAt(p, 0.0), WithinAbs(4.0, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 0.5), WithinAbs(4.5, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 1.0), WithinAbs(5.0, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 10.0), WithinAbs(5.0, 1e-9));
+        CHECK(p.maxRadius == 5.0);
+        t.mill.cornerChamfer = 5.0;
+        CHECK_FALSE(t.validate().empty());
+        t.mill.cornerChamfer = -0.1;
+        CHECK_FALSE(t.validate().empty());
+    }
+    SECTION("a face mill: square, leaning, with a corner radius") {
+        Tool t = makeDefaultTool(ToolType::FaceMill, 1, 10.0);
+        t.mill.diameter = 50.0;
+        t.mill.fluteLength = 4.0;
+        t.mill.bodyLength = 30.0;
+        t.mill.shankDiameter = 22.0;
+        t.mill.overallLength = 60.0;
+        t.mill.taperAngle = 0.0; // a square shoulder
+        REQUIRE(t.validate().empty());
+        ToolProfile p = toolProfile(t);
+        CHECK_THAT(profileRadiusAt(p, 2.0), WithinAbs(25.0, 1e-9));
+        CHECK(p.maxRadius == 25.0);
+
+        t.mill.taperAngle = degToRad(45.0);
+        REQUIRE(t.validate().empty());
+        CHECK_THAT(faceMillWidestDiameter(t.mill), WithinRel(58.0, 1e-12));
+        p = toolProfile(t);
+        CHECK_THAT(profileRadiusAt(p, 0.0), WithinAbs(25.0, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 2.0), WithinAbs(27.0, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 4.0), WithinAbs(29.0, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 20.0), WithinAbs(29.0, 1e-9)); // the body
+        CHECK_THAT(profileRadiusAt(p, 40.0), WithinAbs(11.0, 1e-9)); // the arbor
+        CHECK_THAT(p.maxRadius, WithinRel(29.0, 1e-12));
+        CHECK(p.cuttingLength == 4.0);
+
+        // The corner's arc is inside the sharp corner, and tangent to the edge: above it the
+        // outline is the edge's line.
+        t.mill.cornerRadius = 1.0;
+        REQUIRE(t.validate().empty());
+        p = toolProfile(t);
+        CHECK(profileRadiusAt(p, 0.1) < 25.1 - 1e-6);
+        CHECK(profileRadiusAt(p, 0.1) > 24.5);
+        CHECK_THAT(profileRadiusAt(p, 3.0), WithinAbs(28.0, 1e-6));
+
+        t.mill.taperAngle = degToRad(90.0);
+        CHECK_FALSE(t.validate().empty());
+        t.mill.taperAngle = degToRad(45.0);
+        t.mill.bodyLength = 2.0; // below the top of the edge
+        CHECK_FALSE(t.validate().empty());
+    }
+    SECTION("a dovetail cutter") {
+        Tool t = makeDefaultTool(ToolType::Dovetail, 1, 10.0);
+        REQUIRE(t.validate().empty());
+        t.mill.diameter = 12.0;
+        t.mill.fluteLength = 4.0;
+        t.mill.taperAngle = degToRad(45.0);
+        t.mill.neckDiameter = 0.0;
+        t.mill.neckLength = 0.0;
+        t.mill.shankDiameter = 8.0;
+        REQUIRE(t.validate().empty());
+        ToolProfile p = toolProfile(t);
+        CHECK_THAT(profileRadiusAt(p, 1.0), WithinAbs(5.0, 1e-9));
+        CHECK_THAT(dovetailTopRadius(t.mill), WithinAbs(2.0, 1e-9));
+        CHECK_THAT(profileRadiusAt(p, 10.0), WithinAbs(4.0, 1e-9)); // the shank
+        CHECK(p.maxRadius == 6.0);
+
+        // A corner radius: the diameter stays the widest, the top is wider by what the radius
+        // takes off the corner.
+        t.mill.cornerRadius = 0.5;
+        REQUIRE(t.validate().empty());
+        p = toolProfile(t);
+        CHECK_THAT(profileRadiusAt(p, 0.5), WithinAbs(6.0, 1e-4));
+        CHECK_THAT(dovetailTopRadius(t.mill), WithinAbs(2.0 + 0.5 * std::sqrt(2.0), 1e-9));
+
+        // Too tall for its angle: nothing is left at the top.
+        t.mill.fluteLength = 8.0;
+        CHECK_FALSE(t.validate().empty());
+        t.mill.fluteLength = 4.0;
+        t.mill.neckDiameter = 6.0; // wider than the cutter's top
+        t.mill.neckLength = 20.0;
+        CHECK_FALSE(t.validate().empty());
+        t.mill.taperAngle = 0.0;
+        CHECK_FALSE(t.validate().empty());
     }
     SECTION("lollipop sphere") {
         const Tool t = makeDefaultTool(ToolType::Lollipop, 1, 10.0);
@@ -253,6 +393,64 @@ TEST_CASE("stickout and the assembly's gauge length", "[tooling]") {
     CHECK(stickoutForGauge(70.0, &holder) <= 0.0); // shorter than the holder
     t.stickout = stickoutForGauge(130.0, &holder);
     CHECK_THAT(gaugeLength(t, &holder), WithinAbs(130.0, 1e-12));
+}
+
+namespace {
+
+/// A holder modelled with its taper: the flange face at 50, the taper on to 110.
+Holder taperedHolder() {
+    Holder h;
+    h.name = "CT50 shrink-fit";
+    h.profile = geom2d::Polyline::fromPoints(
+        {{0, 0}, {16, 0}, {16, 40}, {31.75, 40}, {31.75, 50}, {22, 50}, {14, 110}, {0, 110}},
+        false);
+    return h;
+}
+
+} // namespace
+
+TEST_CASE("a holder's gauge line below the top of its outline", "[tooling][gauge_line]") {
+    Holder h = taperedHolder();
+    Tool t = makeFlatEndMill(1, 10.0, 22.0, 75.0);
+    t.stickout = 40.0;
+
+    // Unset: the top of the outline, as before.
+    CHECK(h.gaugeHeight() == 110.0);
+    CHECK(gaugeLength(t, &h) == 150.0);
+    CHECK(h.outsideSpindle(0.01).size() == h.profile.vertices().size());
+
+    // At the flange face.
+    h.gaugeLine = 50.0;
+    CHECK(h.validate().empty());
+    CHECK(h.length() == 110.0); // the outline, taper included
+    CHECK(h.gaugeHeight() == 50.0);
+    CHECK(gaugeLength(t, &h) == 90.0);
+    CHECK(stickoutForGauge(130.0, &h) == 80.0);
+    CHECK(stickoutForGauge(45.0, &h) <= 0.0);
+    t.stickout = stickoutForGauge(130.0, &h);
+    CHECK(gaugeLength(t, &h) == 130.0);
+
+    // Outside the spindle: up to the flange face, back to the axis there.
+    const std::vector<Vec2> out = h.outsideSpindle(0.01);
+    const std::vector<Vec2> expected{{0, 0},      {16, 0},  {16, 40}, {31.75, 40},
+                                     {31.75, 50}, {22, 50}, {0, 50}};
+    CHECK(out == expected);
+
+    // Partway up the taper: cut where the outline crosses it.
+    h.gaugeLine = 80.0;
+    const std::vector<Vec2> mid = h.outsideSpindle(0.01);
+    REQUIRE(mid.size() == 8);
+    CHECK_THAT(mid[6].x(), WithinAbs(18.0, 1e-12));
+    CHECK(mid[6].y() == 80.0);
+    CHECK(mid[7] == Vec2(0.0, 80.0));
+
+    // Within the outline's height only.
+    for (const double bad : {0.0, -5.0, 110.5, std::nan("")}) {
+        h.gaugeLine = bad;
+        CHECK_FALSE(h.validate().empty());
+    }
+    h.gaugeLine = 110.0; // the top itself is allowed
+    CHECK(h.validate().empty());
 }
 
 TEST_CASE("an ISO holder with custom values", "[tooling][turning]") {
@@ -728,4 +926,79 @@ TEST_CASE("a bar puller: the bar it takes, and a body over it", "[tooling][barpu
     CHECK_THAT(profile.outline.vertices().front().p.y(), WithinAbs(t.mill.fluteLength, 1e-12));
     t.mill.tipDiameter = t.mill.diameter;
     CHECK_FALSE(t.validate().empty());
+}
+
+TEST_CASE("a corner radius or ball above the flutes: valid, and drawn whole",
+          "[tooling][profile][high_feed]") {
+    // DL-0112. A high-feed mill: its programmed corner radius is larger than its flute length.
+    Tool highFeed = makeBullNoseEndMill(1, 31.75, 3.0, 1.5, 100.0);
+    CHECK(highFeed.validate().empty());
+    ToolProfile p = toolProfile(highFeed);
+    CHECK(highFeed.mill.fluteLength == 1.5); // as set: how deep it cuts
+    CHECK_THAT(p.cuttingLength, WithinAbs(3.0, 1e-12));
+    CHECK_THAT(profileRadiusAt(p, 0.0), WithinAbs(31.75 / 2.0 - 3.0, 1e-9));
+    // On the corner's arc, below and above the flute length.
+    const double rc = 3.0;
+    const double inner = 31.75 / 2.0 - rc;
+    for (const double z : {1.0, 2.0}) {
+        CHECK_THAT(profileRadiusAt(p, z),
+                   WithinAbs(inner + std::sqrt(rc * rc - (rc - z) * (rc - z)), 1e-3));
+    }
+    CHECK_THAT(profileRadiusAt(p, rc), WithinAbs(31.75 / 2.0, 1e-9));
+    CHECK_THAT(profileRadiusAt(p, 10.0), WithinAbs(31.75 / 2.0, 1e-9)); // the shank
+
+    // An indexable ball mill: its flutes end below the ball's equator.
+    Tool ball = makeBallEndMill(2, 12.7, 4.0, 80.0);
+    CHECK(ball.validate().empty());
+    p = toolProfile(ball);
+    CHECK_THAT(p.cuttingLength, WithinAbs(6.35, 1e-12));
+    CHECK_THAT(profileRadiusAt(p, 3.0), WithinAbs(std::sqrt(6.35 * 6.35 - 3.35 * 3.35), 1e-3));
+    CHECK_THAT(profileRadiusAt(p, 6.35), WithinAbs(6.35, 1e-9));
+    CHECK(ball.mill.fluteLength == 4.0);
+
+    // A tool shorter than its corner or ball is not.
+    ball.mill.overallLength = 4.0;
+    CHECK_FALSE(ball.validate().empty());
+    highFeed.mill.overallLength = 2.0;
+    CHECK_FALSE(highFeed.validate().empty());
+}
+
+TEST_CASE("a single-point thread mill: a range of pitches, not one", "[tooling][thread_mill]") {
+    // DL-0112.
+    Tool multi = makeDefaultTool(ToolType::ThreadMill, 1, 8.0);
+    CHECK_FALSE(multi.mill.singlePoint);
+    CHECK_FALSE(isSinglePointThreadMill(multi));
+    CHECK(madePitch(multi) == 1.5);
+
+    Tool single = multi;
+    single.mill.singlePoint = true;
+    single.mill.minPitch = 0.75;
+    single.mill.maxPitch = 1.75;
+    CHECK(single.validate().empty());
+    CHECK(isSinglePointThreadMill(single));
+    CHECK(madePitch(single) == 0.0); // its 1.5 is not used: the operation gives the pitch
+    single.mill.threadPitch = 0.0;
+    CHECK(single.validate().empty());
+    CHECK(pitchInRange(single, 0.75));
+    CHECK(pitchInRange(single, 1.25));
+    CHECK(pitchInRange(single, 1.75));
+    CHECK_FALSE(pitchInRange(single, 0.7));
+    CHECK_FALSE(pitchInRange(single, 2.0));
+    CHECK_NOTHROW(toolProfile(single));
+
+    Tool noRange = single;
+    noRange.mill.minPitch = 0.0;
+    CHECK(noRange.validate().size() == 1);
+    Tool backwards = single;
+    backwards.mill.minPitch = 2.0;
+    CHECK(backwards.validate().size() == 1);
+    // A multi-form one still needs its pitch.
+    multi.mill.threadPitch = 0.0;
+    CHECK(multi.validate().size() == 1);
+
+    // A tap is never single point.
+    Tool tap = makeDefaultTool(ToolType::Tap, 3, 6.0);
+    tap.mill.singlePoint = true;
+    CHECK_FALSE(isSinglePointThreadMill(tap));
+    CHECK(madePitch(tap) == 1.5);
 }

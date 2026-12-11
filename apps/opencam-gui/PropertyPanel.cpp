@@ -3,7 +3,9 @@
 
 #include "PropertyPanel.hpp"
 
+#include "Appearance.hpp"
 #include "ComboLists.hpp"
+#include "FoldSection.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "MachineLibrary.hpp"
 #include "ParamEditors.hpp"
@@ -13,11 +15,15 @@
 #include "ToolTips.hpp"
 #include "Translations.hpp"
 #include "Units.hpp"
+#include "ViewColors.hpp"
 #include "WorkholdingLibrary.hpp"
 
 #include <ocam/cad/Features.hpp>
+#include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/FixtureHits.hpp>
+#include <ocam/document/Folders.hpp>
+#include <ocam/document/Formulas.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/HoleSelection.hpp>
 #include <ocam/document/LatheMachine.hpp>
@@ -34,38 +40,124 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFileDialog>
+#include <QFont>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGridLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QScrollBar>
+#include <QShowEvent>
 #include <QSpinBox>
 #include <QStandardItemModel>
 #include <QStyleOptionComboBox>
+#include <QStyleOptionToolButton>
+#include <QStylePainter>
 #include <QTabWidget>
 #include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <set>
 #include <tuple>
 #include <utility>
 
 namespace ocam::gui {
 namespace {
+
+/// The panel's spacing, the same on every page and tab: between a label and its field and
+/// between the fields and buttons of one row (the style's own layout spacing)...
+constexpr int kFieldSpacing = 6;
+/// ...and between rows, and above a row of buttons under a list.
+constexpr int kRowSpacing = 6;
+
+/// A row of fields or buttons side by side, `kFieldSpacing` apart.
+QHBoxLayout* fieldRow(QWidget* parent = nullptr) {
+    auto* row = new QHBoxLayout(parent);
+    row->setSpacing(kFieldSpacing);
+    if (parent) {
+        row->setContentsMargins(0, 0, 0, 0);
+    }
+    return row;
+}
+
+/// A form of the panel's pages, sections and tabs, with the panel's spacing.
+void spaceForm(QFormLayout* form) {
+    form->setHorizontalSpacing(kFieldSpacing);
+    form->setVerticalSpacing(kRowSpacing);
+}
+
+/// Lays a list's rows out again when its viewport changes width: a list places the widgets
+/// of its rows once, so a list that narrowed afterwards cut them off at the right.
+class RowsFollowWidth : public QObject {
+public:
+    explicit RowsFollowWidth(QListWidget* list) : QObject(list), list_(list) {
+        list->viewport()->installEventFilter(this);
+    }
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::Resize && watched == list_->viewport()) {
+            list_->doItemsLayout();
+        }
+        return false;
+    }
+
+private:
+    QListWidget* list_;
+};
+
+/// Calls `changed` with true when the mouse comes over one of the widgets or one takes the
+/// focus, and with false when it leaves or loses it (a height row and its plane, #195).
+class HoverWatch : public QObject {
+public:
+    HoverWatch(QWidget* owner, std::function<void(bool hover, bool on)> changed)
+        : QObject(owner), changed_(std::move(changed)) {}
+    void watch(QWidget* w) { w->installEventFilter(this); }
+    bool eventFilter(QObject*, QEvent* event) override {
+        switch (event->type()) {
+        case QEvent::Enter:
+            changed_(true, true);
+            break;
+        case QEvent::Leave:
+            changed_(true, false);
+            break;
+        case QEvent::FocusIn:
+            changed_(false, true);
+            break;
+        case QEvent::FocusOut:
+            changed_(false, false);
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    std::function<void(bool, bool)> changed_;
+};
 
 /// The text of a check box too long for one line, beside the box: it wraps (a check box's own
 /// text never does, and its whole width widened the page), and a click on it ticks the box as
@@ -75,6 +167,9 @@ public:
     CheckBoxText(QCheckBox* box, const QString& text) : QLabel(text), box_(box) {
         setTextFormat(Qt::PlainText);
         setWordWrap(true);
+        // Its first line beside the box, at the top as the box is: centred (a label's default)
+        // in a row taller than the text, it sat below the box (#182).
+        setAlignment(Qt::AlignLeft | Qt::AlignTop);
         setToolTip(box->toolTip());
         setEnabled(box->isEnabled());
         box->installEventFilter(this);
@@ -118,6 +213,198 @@ bool comboElided(const QComboBox* combo) {
     return needed > field.width();
 }
 
+/// The title of a section that folds (PropertyPanel::addSection), as FoldSection draws its own:
+/// bold with an arrow, the same open and folded. The button is checked while the section is
+/// open, but is not drawn as a checked button.
+class SectionHead final : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+
+protected:
+    void paintEvent(QPaintEvent* /*event*/) override {
+        QStylePainter painter(this);
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        option.state &= ~QStyle::State_On;
+        painter.drawComplexControl(QStyle::CC_ToolButton, option);
+    }
+};
+
+/// One part of a segmented control: buttons side by side with no gap that read as one control,
+/// rounded only at its outer ends, the checked part filled as a checked tool button.
+class SegmentButton final : public QToolButton {
+public:
+    enum class Place { First, Middle, Last };
+    explicit SegmentButton(Place place) : place_(place) {
+        setCheckable(true);
+        setAutoRaise(false);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+
+protected:
+    void paintEvent(QPaintEvent* /*event*/) override {
+        const ThemeColors& theme = currentTheme();
+        QStylePainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        // The rounded box reaches past the inner sides, which the clip cuts square.
+        const double reach = kCornerRadius + 1.0;
+        const QRectF shape = box.adjusted(place_ == Place::First ? 0.0 : -reach, 0.0,
+                                          place_ == Place::Last ? 0.0 : reach, 0.0);
+        QPainterPath path;
+        path.addRoundedRect(shape, kCornerRadius, kCornerRadius);
+        const bool on = isChecked();
+        const bool down = isDown();
+        const bool hover = underMouse() && isEnabled();
+        const QColor fill = !isEnabled() ? theme.window
+                            : down       ? theme.buttonPressed
+                            : on         ? theme.accentSoft
+                            : hover      ? theme.buttonHover
+                                         : theme.button;
+        painter.setClipRect(rect());
+        painter.fillPath(path, fill);
+        painter.setPen(theme.border);
+        painter.drawPath(path);
+        if (place_ != Place::Last) {
+            painter.drawLine(QPointF(box.right(), box.top()), QPointF(box.right(), box.bottom()));
+        }
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        painter.drawControl(QStyle::CE_ToolButtonLabel, option);
+    }
+    void enterEvent(QEnterEvent* event) override {
+        QToolButton::enterEvent(event);
+        update();
+    }
+    void leaveEvent(QEvent* event) override {
+        QToolButton::leaveEvent(event);
+        update();
+    }
+
+private:
+    Place place_;
+};
+
+/// A heading over a group of rows inside a section or a tab, across the form: in the muted
+/// text colour, so it reads as a caption under the section's title and not as another title.
+void addHeading(QFormLayout* form, const QString& text) {
+    QLabel* heading = mutedCaption(text);
+    heading->setObjectName(QStringLiteral("rowsHeading"));
+    heading->setTextFormat(Qt::PlainText);
+    // Apart from the rows above it, when it has any.
+    heading->setContentsMargins(0, form->rowCount() > 0 ? kRowSpacing : 0, 0, 0);
+    form->addRow(heading);
+}
+
+/// A row of a Pick button (and what the caller puts beside it) with what is picked in words
+/// under it, or that nothing is: the button alone does not tell.
+void addPickRow(QFormLayout* form, const QString& label, QHBoxLayout* row, const QString& picked,
+                const QString& name) {
+    row->setSpacing(10);
+    auto* field = new QVBoxLayout;
+    field->setContentsMargins(0, 0, 0, 0);
+    field->setSpacing(2);
+    field->addLayout(row);
+    QLabel* what = mutedCaption(picked.isEmpty() ? PropertyPanel::tr("Nothing picked") : picked);
+    what->setObjectName(name);
+    what->setTextFormat(Qt::PlainText);
+    what->setWordWrap(true);
+    field->addWidget(what);
+    form->addRow(label, field);
+}
+
+/// What the settings above it come to, read only: figures under a heading in a tinted box, what
+/// each one is on the left in the muted colour. Not rows of the form, which are for typing in.
+class ResultBox final : public QWidget {
+public:
+    explicit ResultBox(const QString& title) {
+        setObjectName(QStringLiteral("resultBox"));
+        grid_ = new QGridLayout(this);
+        grid_->setContentsMargins(8, 6, 8, 7);
+        grid_->setHorizontalSpacing(kFieldSpacing);
+        grid_->setVerticalSpacing(3);
+        grid_->setColumnStretch(1, 1);
+        QLabel* heading = mutedCaption(title);
+        heading->setTextFormat(Qt::PlainText);
+        grid_->addWidget(heading, 0, 0, 1, 2);
+    }
+    /// A figure: `value` keeps its object name and tooltip, and its text can be selected.
+    void add(const QString& what, QLabel* value) {
+        const int row = grid_->rowCount();
+        QLabel* caption = mutedCaption(what);
+        caption->setTextFormat(Qt::PlainText);
+        caption->setProperty("singleLine", true); // see compactPage
+        caption->setToolTip(value->toolTip());
+        value->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        grid_->addWidget(caption, row, 0, Qt::AlignTop);
+        grid_->addWidget(value, row, 1, Qt::AlignTop);
+    }
+
+protected:
+    void paintEvent(QPaintEvent* /*event*/) override {
+        const ThemeColors& theme = currentTheme();
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPainterPath box;
+        box.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), kCornerRadius,
+                           kCornerRadius);
+        painter.fillPath(box, theme.surface);
+        painter.setPen(theme.border);
+        painter.drawPath(box);
+    }
+
+private:
+    QGridLayout* grid_ = nullptr;
+};
+
+/// Shows a list's current entry in full under the list while the list shows it cut short (a
+/// long machine or tool name in a narrow dock), and nothing while it fits.
+class FullNameBelow final : public QObject {
+public:
+    FullNameBelow(QComboBox* combo, QLabel* below) : QObject(combo), combo_(combo), below_(below) {
+        combo->installEventFilter(this);
+        connect(combo, &QComboBox::currentTextChanged, this, [this] { update(); });
+        update();
+    }
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == combo_ &&
+            (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
+            // Once the row is laid out: showing the name changes the page's height.
+            QMetaObject::invokeMethod(this, [this] { update(); }, Qt::QueuedConnection);
+        }
+        return false;
+    }
+
+private:
+    void update() {
+        const bool cut = comboElided(combo_);
+        if (cut) {
+            below_->setText(combo_->currentText());
+        }
+        below_->setVisible(cut);
+    }
+    QComboBox* combo_;
+    QLabel* below_;
+};
+
+/// `combo` as a row's field with its current entry in full under it while it is cut short.
+QWidget* withFullName(QComboBox* combo) {
+    auto* holder = new QWidget;
+    holder->setProperty("rowInput", QVariant::fromValue<QWidget*>(combo)); // see compactPage
+    auto* layout = new QVBoxLayout(holder);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(2);
+    layout->addWidget(combo);
+    QLabel* below = mutedCaption(QString());
+    below->setObjectName(combo->objectName() + QStringLiteral("FullName"));
+    below->setTextFormat(Qt::PlainText);
+    below->setWordWrap(true);
+    below->hide();
+    layout->addWidget(below);
+    new FullNameBelow(combo, below);
+    return holder;
+}
+
 /// Puts a fitting from the library into the project, replacing the project's copy of the same
 /// id: in the same step as choosing it, so one choice is one undo step.
 void putFitting(document::Project& p, const std::optional<document::LatheFitting>& fitting) {
@@ -146,6 +433,52 @@ bool takesEdges(const document::Operation& op) {
            use == strategies::GeometryUse::Contours;
 }
 
+/// Whether `list` holds the face or edge `r` (whatever its side).
+bool holds(const std::vector<document::ShapeRef>& list, const document::ShapeRef& r) {
+    return std::any_of(list.begin(), list.end(),
+                       [&](const document::ShapeRef& x) { return x.sameShape(r); });
+}
+
+/// One click on an item of an operation's geometry: takes it out of `geometry` when any of its
+/// faces or edges is there (with the rest of a contour it is numbered in), else adds it. True
+/// when it was added.
+bool toggleItem(std::vector<document::ShapeRef>& geometry,
+                const std::vector<document::ShapeRef>& item) {
+    std::vector<int> contours; // the numbered contours of the edges clicked
+    bool there = false;
+    for (const document::ShapeRef& r : item) {
+        for (const document::ShapeRef& g : geometry) {
+            if (g.sameShape(r)) {
+                there = true;
+                if (g.contour > 0) {
+                    contours.push_back(g.contour);
+                }
+            }
+        }
+    }
+    if (there) {
+        std::erase_if(geometry, [&](const document::ShapeRef& r) {
+            return holds(item, r) || (r.contour > 0 && std::find(contours.begin(), contours.end(),
+                                                                 r.contour) != contours.end());
+        });
+        return false;
+    }
+    geometry.insert(geometry.end(), item.begin(), item.end());
+    return true;
+}
+
+/// How near edge ends must be to join into a contour, as generating chains them (mm).
+constexpr double kChainTolerance = 1e-3;
+
+/// A number for a new contour in `geometry` (ShapeRef::contour): one past the highest.
+int nextContour(const std::vector<document::ShapeRef>& geometry) {
+    int highest = 0;
+    for (const document::ShapeRef& r : geometry) {
+        highest = std::max(highest, r.contour);
+    }
+    return highest + 1;
+}
+
 using document::Project;
 using document::Setup;
 using document::StockKind;
@@ -164,6 +497,35 @@ void fillProbeNominals(const document::Document& doc, Project& pr, const Uuid& i
     } catch (const Error&) {
         // not (yet) a feature the operation measures
     }
+}
+
+/// The formula fields of the operation (document::operationFormulaFields) that set an override:
+/// those of one value share it (the cutting speed and the spindle speed, say).
+std::vector<std::string>
+overrideFormulaKeys(std::optional<double> document::PresetOverrides::*field) {
+    using O = document::PresetOverrides;
+    const std::string prefix = "preset_overrides.";
+    if (field == &O::surfaceSpeed) {
+        return {prefix + "surface_speed", prefix + "spindle_rpm"};
+    }
+    if (field == &O::feedPerTooth) {
+        return {prefix + "feed_per_tooth", prefix + "feed_per_rev", prefix + "feed_rate"};
+    }
+    const std::pair<std::optional<double> O::*, const char*> others[] = {
+        {&O::plungeFeed, "plunge_feed"},
+        {&O::rampFeed, "ramp_feed"},
+        {&O::leadFeed, "lead_feed"},
+        {&O::pullFeed, "pull_feed"},
+        {&O::leadFeedPerRev, "lead_feed_per_rev"},
+        {&O::partOffEndFeed, "part_off_end_feed"},
+        {&O::axialDepth, "axial_depth"},
+        {&O::radialDepth, "radial_depth"}};
+    for (const auto& [member, key] : others) {
+        if (field == member) {
+            return {prefix + key};
+        }
+    }
+    return {};
 }
 
 QString qs(const std::string& s) {
@@ -220,6 +582,8 @@ void PropertyPanel::withPick(const QString& id, std::optional<cad::SubShapeType>
     stopAlignPick();
     stopGeometryPick();
     pending_ = PendingPick{id, type, std::move(apply)};
+    updatePicking();
+    showHeightsOverlay(); // the heights' planes go while a pick waits (#195)
     emit pickPrompt(prompt + tr(" (Esc cancels)"));
     refreshLater(); // shows the button as waiting
 }
@@ -231,6 +595,7 @@ void PropertyPanel::startWcsPick(const Uuid& setupId, WcsTarget target) {
     }
     cancelPick();
     wcsPick_ = WcsPick{setupId, target};
+    updatePicking();
     emit workholdingPickingRequested(true);
     emit vertexPickingRequested(target == WcsTarget::Origin);
     const bool stockAxis = target == WcsTarget::StockFirstAxis || target == WcsTarget::StockZAxis;
@@ -248,6 +613,7 @@ void PropertyPanel::startWcsPick(const Uuid& setupId, WcsTarget target) {
 void PropertyPanel::stopWcsPick() {
     if (wcsPick_) {
         wcsPick_.reset();
+        updatePicking();
         emit workholdingPickingRequested(false);
         emit vertexPickingRequested(false);
         emit pickPrompt(QString());
@@ -360,12 +726,21 @@ bool PropertyPanel::applyWcsPick(const ViewPick& pick) {
 void PropertyPanel::cancelPick() {
     stopWcsPick();
     stopAlignPick();
+    setOpenChain({}); // Esc drops an open contour being picked
     stopGeometryPick();
     emit vertexPickingRequested(false);
     if (pending_) {
         pending_.reset();
+        updatePicking();
         emit pickPrompt(QString());
         refreshLater();
+    }
+}
+
+void PropertyPanel::updatePicking() {
+    if (picking() != pickingSent_) {
+        pickingSent_ = picking();
+        emit pickingChanged(pickingSent_);
     }
 }
 
@@ -374,7 +749,7 @@ void PropertyPanel::refreshLater() {
     QTimer::singleShot(0, this, [this] { showSelection(selection_); });
 }
 
-void PropertyPanel::viewSelectionChanged(bool individual) {
+void PropertyPanel::viewSelectionChanged(bool individual, bool second) {
     if (alignPick_ && doc_) {
         // A face, edge or vertex of the model being placed, then one of another model.
         for (const ViewPick& pick : viewPicks_ ? viewPicks_() : std::vector<ViewPick>{}) {
@@ -402,78 +777,70 @@ void PropertyPanel::viewSelectionChanged(bool individual) {
             stopGeometryPick();
             return;
         }
-        std::vector<document::ShapeRef> refs =
+        // The list is what the operation holds: each click adds an item to it or takes one out,
+        // and leaves nothing selected in the view (which shows the list in its own colour).
+        std::vector<document::ShapeRef> clicked =
             pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{};
-        const bool contour = takesEdges(*op);
-        std::erase_if(refs, [&](const document::ShapeRef& r) { return !accepts(*op, *owner, r); });
-        if (contour && !individual) {
-            // One click on an edge takes (or drops) its whole outline; Shift picks single edges.
-            auto same = [](const document::ShapeRef& a, const document::ShapeRef& b) {
-                return a.modelId == b.modelId && a.type == b.type && a.index == b.index;
-            };
-            auto has = [&](const std::vector<document::ShapeRef>& list,
-                           const document::ShapeRef& r) {
-                return std::any_of(list.begin(), list.end(),
-                                   [&](const document::ShapeRef& x) { return same(x, r); });
-            };
-            auto loopOf = [&](const document::ShapeRef& r) {
-                std::vector<document::ShapeRef> loop;
-                const cad::Model* model = doc_->model(r.modelId);
-                const document::ModelEntry* entry = doc_->project().findModel(r.modelId);
-                if (!model || !entry) {
-                    return std::vector<document::ShapeRef>{r};
-                }
-                // The tool axis in the model's own coordinates.
-                const Vec3 axis = entry->placement.toParent().linear().transpose() *
-                                  owner->wcs.zAxis.normalized();
-                for (const int index : cad::edgeLoopOf(*model, r.index, axis)) {
-                    loop.push_back({r.modelId, cad::SubShapeType::Edge, index,
-                                    cad::signatureOf(*model, cad::SubShapeType::Edge, index)});
-                }
-                return loop;
-            };
-            std::vector<document::ShapeRef> result = refs;
-            for (const auto& r : refs) {
-                if (r.type == cad::SubShapeType::Edge && !has(op->geometry, r)) {
-                    for (const auto& e : loopOf(r)) {
-                        if (!has(result, e)) {
-                            result.push_back(e);
-                        }
+        if (!clicked.empty()) {
+            emit highlightShapes({});
+        }
+        std::erase_if(clicked,
+                      [&](const document::ShapeRef& r) { return !accepts(*op, *owner, r); });
+        const std::vector<PickMode> modes = pickModes(*op);
+        const PickMode mode = modes.empty() ? PickMode::Contour : pickMode_;
+        if (mode == PickMode::OpenContour) {
+            // One click, one edge. A double-click finishes the contour with the edge clicked
+            // (its first click took it: the second does not take it off again).
+            if (!clicked.empty() && !(second && holds(openChain_, clicked.front()))) {
+                openContourClick(*op, *owner, clicked.front());
+            }
+            if (second) {
+                finishOpenContour();
+            }
+            return;
+        }
+        if (second) {
+            return; // the first click of the double-click took it: the second leaves it
+        }
+        // Shift takes one edge: an open contour of its own where the operation takes them.
+        const bool opens =
+            std::find(modes.begin(), modes.end(), PickMode::OpenContour) != modes.end();
+        std::vector<document::ShapeRef> geometry = op->geometry;
+        std::vector<document::ShapeRef> added;
+        for (const document::ShapeRef& r : clicked) {
+            std::vector<document::ShapeRef> item;
+            if (individual && opens && r.type == cad::SubShapeType::Edge) {
+                document::ShapeRef edge = r; // an open contour of its own (DL-0109)
+                edge.contour = nextContour(geometry);
+                item = {edge};
+            } else {
+                item = clickedItem(*op, *owner, r, individual);
+                // An edge on no closed outline across the tool axis (on no flat face across it):
+                // an open contour of its own, rather than an edge that closes nothing.
+                if (opens && r.type == cad::SubShapeType::Edge && item.size() == 1 &&
+                    !holds(geometry, r)) {
+                    const auto chain = document::contourChain(
+                        *doc_, document::operationSetup(*owner, *op), item, kChainTolerance);
+                    if (chain && !chain->path.isClosed()) {
+                        item.front().contour = nextContour(geometry);
+                        emit pickPrompt(tr("That edge is on no closed outline across the tool "
+                                           "axis: taken as an open contour"));
                     }
                 }
             }
-            for (const auto& r : op->geometry) {
-                if (r.type == cad::SubShapeType::Edge && !has(refs, r)) {
-                    for (const auto& e : loopOf(r)) {
-                        std::erase_if(result,
-                                      [&](const document::ShapeRef& x) { return same(x, e); });
-                    }
-                }
-            }
-            if (result.size() != refs.size()) {
-                emit highlightShapes(result); // show the whole outlines selected
-            }
-            refs = std::move(result);
-        }
-        if (sameSizeHoles_) {
-            const std::size_t picked = refs.size();
-            refs = withSameSizeHoles(*op, *owner, std::move(refs), op->geometry);
-            if (refs.size() != picked) {
-                emit highlightShapes(refs); // show the holes added selected
+            if (toggleItem(geometry, item)) {
+                added.insert(added.end(), item.begin(), item.end());
             }
         }
-        // Faces and edges already there keep their side (flipped or not).
-        for (document::ShapeRef& r : refs) {
-            for (const document::ShapeRef& old : op->geometry) {
-                if (old.sameShape(r)) {
-                    r.side = old.side;
-                }
+        for (const document::ShapeRef& hole : withSameSizeHoles(*op, *owner, added, op->geometry)) {
+            if (!holds(geometry, hole)) {
+                geometry.push_back(hole);
             }
         }
-        if (refs != op->geometry) {
+        if (geometry != op->geometry) {
             commit("Pick operation geometry", [&](Project& pr) {
                 if (document::Operation* o = pr.findOperation(id)) {
-                    o->geometry = refs;
+                    o->geometry = geometry;
                     fillProbeNominals(*doc_, pr, id);
                 }
             });
@@ -491,6 +858,7 @@ void PropertyPanel::viewSelectionChanged(bool individual) {
     }
     const auto apply = std::move(pending_->apply);
     pending_.reset();
+    updatePicking();
     emit pickPrompt(QString());
     apply(refs.front()); // commits, which rebuilds the page
     refreshLater();
@@ -543,6 +911,8 @@ void PropertyPanel::compactPage() {
         QString suffix;
         QStringList range;
         if (auto* d = qobject_cast<QDoubleSpinBox*>(spin)) {
+            // A UnitSpinBox's unit is in its text, and so in its minimumSizeHint, unlike a
+            // suffix: it is in `range` and not added again.
             prefix = d->prefix();
             suffix = d->suffix();
             range << d->textFromValue(d->minimum()) << d->textFromValue(d->maximum());
@@ -586,8 +956,13 @@ void PropertyPanel::compactPage() {
         line->setContentsMargins(0, 0, 0, 0);
         box->setText(QString());
         box->setAccessibleName(text);
+        auto* label = new CheckBoxText(box, text);
+        // Without its text the box is only as high as its indicator, shorter than a line of
+        // text: at the top, it sat above the middle of the text's first line (#182). As high as
+        // that line, the style centres the indicator on it.
+        box->setFixedHeight(std::max(box->sizeHint().height(), label->fontMetrics().height()));
         line->addWidget(box, 0, Qt::AlignTop);
-        line->addWidget(new CheckBoxText(box, text), 1);
+        line->addWidget(label, 1);
     }
     for (auto* button : page->findChildren<QPushButton*>()) {
         if (button->property("keepWidth").toBool()) {
@@ -599,8 +974,37 @@ void PropertyPanel::compactPage() {
     for (auto* label : page->findChildren<QLabel*>()) {
         label->setWordWrap(!label->property("singleLine").toBool());
     }
+    // The labels that sit beside their fields in the page's own forms: they get one width, so
+    // the fields line up in one column down the page, its sections and its tabs.
+    // Not in a form with a row of three or more fields side by side (a height's reference,
+    // offset and Pick): it keeps its labels' own width, so that those fit a narrow dock.
+    const auto crowded = [](const QFormLayout* form) {
+        for (int row = 0; row < form->rowCount(); ++row) {
+            if (form->itemAt(row, QFormLayout::SpanningRole)) {
+                continue; // across the form, not beside a label
+            }
+            QLayoutItem* item = form->itemAt(row, QFormLayout::FieldRole);
+            if (item && item->widget() && item->widget()->property("narrowRow").toBool()) {
+                continue; // short buttons of equal width: they fit beside any label
+            }
+            QLayout* line = !item            ? nullptr
+                            : item->layout() ? item->layout()
+                            : item->widget() ? item->widget()->layout()
+                                             : nullptr;
+            int fields = 0;
+            for (int i = 0; line && i < line->count(); ++i) {
+                fields += line->itemAt(i)->widget() ? 1 : 0;
+            }
+            if (fields >= 3) {
+                return true;
+            }
+        }
+        return false;
+    };
+    std::vector<QLabel*> beside;
     for (auto* form : page->findChildren<QFormLayout*>()) {
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        const bool aligned = form->property("pageRows").toBool() && !crowded(form);
         // A row's label explains it, titled with its name; its input field shows no tooltip
         // of its own (it would cover what is being typed or chosen).
         for (int row = 0; row < form->rowCount(); ++row) {
@@ -612,6 +1016,9 @@ void PropertyPanel::compactPage() {
             }
             QString tip = label->toolTip();
             QWidget* field = fieldItem ? fieldItem->widget() : nullptr;
+            if (field && field->property("rowInput").isValid()) {
+                field = field->property("rowInput").value<QWidget*>(); // withFullName
+            }
             if (field &&
                 (qobject_cast<QAbstractSpinBox*>(field) || qobject_cast<QComboBox*>(field) ||
                  qobject_cast<QLineEdit*>(field) || qobject_cast<QCheckBox*>(field))) {
@@ -646,8 +1053,24 @@ void PropertyPanel::compactPage() {
                 // A short label beside its field stays on one line: wrapped, it was cut off by
                 // its row (as high as the field), and the fields give way instead.
                 label->setWordWrap(false);
+                if (aligned) {
+                    beside.push_back(label);
+                }
             }
         }
+    }
+    // One long label does not push every field of the page aside: the common width is that of
+    // the widest label of ordinary length, and a form with a longer one is wider on its own.
+    const int ordinary = fontMetrics().averageCharWidth() * 22;
+    int common = 0;
+    for (const QLabel* label : beside) {
+        const int width = label->sizeHint().width();
+        if (width <= ordinary) {
+            common = std::max(common, width);
+        }
+    }
+    for (QLabel* label : beside) {
+        label->setMinimumWidth(std::max(common, label->minimumWidth()));
     }
 }
 
@@ -665,13 +1088,80 @@ void PropertyPanel::commit(const std::string& label, const std::function<void(Pr
     }
 }
 
+std::optional<FieldFormula> PropertyPanel::operationFormula(const document::Operation& op,
+                                                            const std::string& key,
+                                                            std::vector<std::string> siblings) {
+    if (!doc_ || !document::findOperationField(doc_->project(), op, key)) {
+        return std::nullopt;
+    }
+    FieldFormula f;
+    f.unit = unit_;
+    if (const auto it = op.formulas.find(key); it != op.formulas.end()) {
+        f.formula = qs(it->second);
+        // Its own problem only: the preset's formulas are the preset editor's.
+        for (const tooling::FormulaProblem& problem :
+             document::operationFormulaProblems(doc_->project(), op, false)) {
+            if (problem.field == key) {
+                f.problem = tr("%1 (at character %2)")
+                                .arg(qs(problem.message))
+                                .arg(static_cast<qulonglong>(problem.position + 1));
+                break;
+            }
+        }
+    }
+    const Uuid id = op.id;
+    // The values when the list is shown: the page may be older than the project.
+    f.variables = [this, id]() -> std::vector<tooling::FormulaVariable> {
+        if (!doc_) {
+            return {};
+        }
+        const document::Operation* o = doc_->project().findOperation(id);
+        return o ? document::operationVariables(doc_->project(), *o)
+                 : std::vector<tooling::FormulaVariable>{};
+    };
+    f.set = [this, id, key, siblings](const std::optional<std::string>& formula) {
+        commit(formula ? "Set formula of " + key : "Remove formula of " + key, [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                if (formula) {
+                    for (const std::string& other : siblings) {
+                        o->formulas.erase(other); // one value, one formula
+                    }
+                    o->formulas[key] = *formula;
+                } else {
+                    o->formulas.erase(key);
+                }
+            }
+        });
+    };
+    return f;
+}
+
+void PropertyPanel::enableOperationFormula(UnitSpinBox* box, const document::Operation& op,
+                                           const std::string& key,
+                                           std::vector<std::string> siblings) {
+    if (std::optional<FieldFormula> f = operationFormula(op, key, std::move(siblings))) {
+        box->enableFormulas(std::move(*f));
+    }
+}
+
 QFormLayout* PropertyPanel::newForm(const QString& title) {
     issuesBox_ = nullptr; // owned by the page being replaced
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
-    auto* heading = new QLabel(QStringLiteral("<b>%1</b>").arg(title.toHtmlEscaped()));
+    // What is selected, the largest text of the page: its sections' titles are bold at the
+    // text's size, the headings inside them muted.
+    auto* heading = new QLabel(title);
+    heading->setObjectName(QStringLiteral("pageTitle"));
+    heading->setTextFormat(Qt::PlainText);
+    QFont large = heading->font();
+    large.setBold(true);
+    large.setPointSizeF(large.pointSizeF() * 1.25);
+    heading->setFont(large);
     layout->addWidget(heading);
+    layout->addSpacing(2);
     auto* form = new QFormLayout;
+    form->setProperty("pageRows", true); // see compactPage
+    spaceForm(form);
     layout->addLayout(form);
     layout->addStretch();
     pageLayout_ = layout;
@@ -694,9 +1184,12 @@ QFormLayout* PropertyPanel::addSection(const QString& key, const QString& title,
     auto* box = new QWidget;
     box->setObjectName(QStringLiteral("section_") + key);
     auto* layout = new QVBoxLayout(box);
-    layout->setContentsMargins(0, 6, 0, 0);
+    layout->setContentsMargins(0, 8, 0, 0);
     layout->setSpacing(2);
-    auto* head = new QToolButton;
+    // As the Simulation panel's sections (FoldSection): a line, then the title, the same open
+    // and folded.
+    layout->addWidget(new Rule(box));
+    auto* head = new SectionHead;
     head->setObjectName(QStringLiteral("sectionHead_") + key);
     head->setText(title);
     head->setToolTip(title);
@@ -713,7 +1206,10 @@ QFormLayout* PropertyPanel::addSection(const QString& key, const QString& title,
     head->setFont(bold);
     auto* body = new QWidget;
     auto* form = new QFormLayout(body);
-    form->setContentsMargins(12, 0, 0, 0);
+    // Its rows line up with the page's own above it (compactPage gives the labels one width).
+    form->setContentsMargins(0, 2, 0, 4);
+    form->setProperty("pageRows", true);
+    spaceForm(form);
     body->setVisible(shown);
     connect(head, &QToolButton::toggled, this, [this, key, head, body](bool on) {
         sectionOpen_[key] = on;
@@ -737,6 +1233,9 @@ void PropertyPanel::addTabs(const QString& key) {
     // Names in full, scrolled when the dock is too narrow for them all.
     tabs->setElideMode(Qt::ElideNone);
     tabs->setUsesScrollButtons(true);
+    // Closer together than the application's tabs, so that an operation's five fit the dock at
+    // its usual width without scrolling.
+    tabs->setStyleSheet(QStringLiteral("QTabBar::tab { padding: 6px 6px; margin-right: 0px; }"));
     pageLayout_->addWidget(tabs, 1);
     tabs_ = tabs;
     tabsKey_ = key;
@@ -750,8 +1249,12 @@ QFormLayout* PropertyPanel::addTab(const QString& key, const QString& title, con
     area->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
+    // The tab's rows start where the rows above the tabs do, and have the dock's width.
+    layout->setContentsMargins(0, 10, 0, 6);
     auto* form = new QFormLayout;
     form->setObjectName(QStringLiteral("tabForm"));
+    form->setProperty("pageRows", true); // see compactPage
+    spaceForm(form);
     // The rows at the top, close together; the rest of the tab stays empty below them.
     form->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
     layout->addLayout(form);
@@ -810,6 +1313,8 @@ QFormLayout* PropertyPanel::finishTabs() {
     }
     tabScroll_.clear();
     auto* below = new QFormLayout;
+    below->setProperty("pageRows", true); // see compactPage
+    spaceForm(below);
     pageLayout_->addLayout(below);
     return below;
 }
@@ -824,20 +1329,39 @@ void PropertyPanel::showSelection(const Selection& selection) {
             }
         }
     }
+    if (!(selection == selection_)) {
+        chipPinned_.clear(); // a chip's highlight belongs to its page
+    }
     if (pending_ && !(selection == selection_)) {
         pending_.reset();
+        updatePicking();
         emit pickPrompt(QString());
+    }
+    // A contour's settings belong to their operation: another item shown closes them.
+    if (contourSettings_ && !(selection.kind == Selection::Kind::Operation &&
+                              selection.id == contourSettingsOperation_)) {
+        contourSettings_->reject();
     }
     if (geometryPick_ &&
         !(selection.kind == Selection::Kind::Operation && selection.id == *geometryPick_)) {
+        openChain_.clear();
+        emit openContourPicking(false);
         geometryPick_.reset();
-        emit toggleSelectionRequested(false);
+        updatePicking();
+        emit geometryPickingRequested(false);
         emit pickPrompt(QString());
     }
     selection_ = selection;
-    // The page being built says which limits it draws (buildLimits); none until it does.
+    showGeometryMarks();
+    // The page being built says which limits and heights it draws (buildLimits,
+    // buildHeightPlanes) and which feature a chip highlights; none until it does.
     limitRings_.clear();
-    QTimer::singleShot(0, this, [this] { showLimitRings(); });
+    heightPlanes_.clear();
+    heightsFromToolpath_ = false;
+    heightHovered_.clear();
+    heightFocused_.clear();
+    setChipHighlight({});
+    QTimer::singleShot(0, this, [this] { showHeightsOverlay(); });
     const auto compact = qScopeGuard([this] { compactPage(); });
     if (!doc_) {
         setWidget(new QWidget);
@@ -856,6 +1380,10 @@ void PropertyPanel::showSelection(const Selection& selection) {
         } else {
             form->addRow(new QLabel(tr("The setup is not on a lathe with a turret.")));
         }
+        return;
+    }
+    if (selection.several()) {
+        buildSeveral(selection.all());
         return;
     }
     switch (selection.kind) {
@@ -891,10 +1419,64 @@ void PropertyPanel::showSelection(const Selection& selection) {
             return;
         }
         break;
+    case Selection::Kind::Folder:
+        for (const Setup& s : p.setups) {
+            if (const document::OperationFolder* f = document::findFolder(s, selection.id)) {
+                buildFolder(s, *f);
+                return;
+            }
+        }
+        break;
     default:
         break;
     }
     buildProject();
+}
+
+void PropertyPanel::buildSeveral(const std::vector<Uuid>& operations) {
+    const Project& p = doc_->project();
+    QFormLayout* form =
+        newForm(tr("%n toolpaths selected", nullptr, static_cast<int>(operations.size())));
+    // Each setup's selected operations, in program order.
+    for (const Setup& s : p.setups) {
+        QStringList names;
+        for (const document::Operation& op : s.operations) {
+            if (std::find(operations.begin(), operations.end(), op.id) != operations.end()) {
+                names << (op.enabled ? qs(op.name) : tr("%1 (off)").arg(qs(op.name)));
+            }
+        }
+        if (names.isEmpty()) {
+            continue;
+        }
+        auto* list = new QLabel(names.join(QLatin1Char('\n')));
+        list->setWordWrap(true);
+        form->addRow(qs(s.name), list);
+    }
+    auto* hint = new QLabel(tr("Select one toolpath to edit it. Right-click for what applies to "
+                               "all of them; drag them to move them."));
+    hint->setWordWrap(true);
+    form->addRow(hint);
+}
+
+void PropertyPanel::buildFolder(const Setup& setup, const document::OperationFolder& folder) {
+    QFormLayout* form = newForm(qs(folder.name));
+    form->addRow(tr("Setup"), new QLabel(qs(setup.name)));
+    // Its operations, in program order (#194).
+    const std::vector<Uuid> ids = document::folderOperations(setup, folder.id);
+    QStringList names;
+    for (const document::Operation& op : setup.operations) {
+        if (std::find(ids.begin(), ids.end(), op.id) != ids.end()) {
+            names << (op.enabled ? qs(op.name) : tr("%1 (off)").arg(qs(op.name)));
+        }
+    }
+    auto* list = new QLabel(names.isEmpty() ? tr("None yet") : names.join(QLatin1Char('\n')));
+    list->setWordWrap(true);
+    form->addRow(tr("Operations"), list);
+    auto* hint = new QLabel(tr("A folder groups operations; they are machined in the order the "
+                               "tree shows. Right-click for what applies to all of its "
+                               "operations (Post, Generate, Simulate); drag operations into it."));
+    hint->setWordWrap(true);
+    form->addRow(hint);
 }
 
 void PropertyPanel::buildProject() {
@@ -950,13 +1532,16 @@ void PropertyPanel::buildModel(const document::ModelEntry& model) {
         });
     });
     form->addRow(tr("Name"), name);
-    auto* source = new QLabel(qs(model.sourcePath));
-    source->setWordWrap(true);
-    source->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    form->addRow(tr("Imported from"), source);
+    if (!model.blank) {
+        auto* source = new QLabel(qs(model.sourcePath));
+        source->setWordWrap(true);
+        source->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        form->addRow(tr("Imported from"), source);
+    }
 
-    buildModelPlacement(form, model);
-
+    // What the model is, read only: in a box, apart from the rows that are typed in.
+    auto* facts = new ResultBox(model.blank ? tr("Generated dovetail blank") : tr("Geometry"));
+    facts->setObjectName(QStringLiteral("modelFacts"));
     QStringList fixtureOf;
     QStringList stockOf;
     for (const auto& s : doc_->project().setups) {
@@ -967,25 +1552,30 @@ void PropertyPanel::buildModel(const document::ModelEntry& model) {
             stockOf << qs(s.name);
         }
     }
+    const auto wrapped = [](const QString& text) {
+        auto* label = new QLabel(text);
+        label->setWordWrap(true);
+        return label;
+    };
     if (!fixtureOf.isEmpty()) {
-        form->addRow(tr("Fixture in"), new QLabel(fixtureOf.join(QStringLiteral(", "))));
+        facts->add(tr("Fixture in"), wrapped(fixtureOf.join(QStringLiteral(", "))));
     }
     if (!stockOf.isEmpty()) {
-        auto* label = new QLabel(stockOf.join(QStringLiteral(", ")));
+        QLabel* label = wrapped(stockOf.join(QStringLiteral(", ")));
         label->setToolTip(tr("The stock of these setups: not machined, the toolpaths and the "
                              "simulation start from it"));
-        form->addRow(tr("Stock of"), label);
+        facts->add(tr("Stock of"), label);
     }
 
     if (const cad::Model* cadModel = doc_->model(id)) {
         const cad::ModelInfo info = cadModel->info();
         const Vec3 size = info.bounds.size();
-        form->addRow(tr("Size"), new QLabel(QStringLiteral("%1 × %2 × %3")
-                                                .arg(formatLength(size.x(), unit_, false),
-                                                     formatLength(size.y(), unit_, false),
-                                                     formatLength(size.z(), unit_))));
-        form->addRow(tr("Volume"), new QLabel(formatVolume(info.volume, unit_)));
-        form->addRow(tr("Faces"), new QLabel(QString::number(info.faces)));
+        facts->add(tr("Size"), wrapped(QStringLiteral("%1 × %2 × %3")
+                                           .arg(formatLength(size.x(), unit_, false),
+                                                formatLength(size.y(), unit_, false),
+                                                formatLength(size.z(), unit_))));
+        facts->add(tr("Volume"), new QLabel(formatVolume(info.volume, unit_)));
+        facts->add(tr("Faces"), new QLabel(QString::number(info.faces)));
         const auto holes = cad::findHoles(*cadModel);
         QStringList lines;
         for (const auto& h : holes) {
@@ -993,10 +1583,16 @@ void PropertyPanel::buildModel(const document::ModelEntry& model) {
                          .arg(formatLength(h.diameter, unit_, false), formatLength(h.depth, unit_));
         }
         auto* holesLabel = new QLabel(holes.empty() ? tr("none") : lines.join(QLatin1Char('\n')));
-        form->addRow(tr("Holes (Z)"), holesLabel);
+        facts->add(tr("Holes (Z)"), holesLabel);
     } else {
-        form->addRow(QString(), new QLabel(tr("Geometry not loaded.")));
+        facts->add(tr("Shape"), new QLabel(tr("Not loaded")));
     }
+    form->addRow(facts);
+
+    if (model.blank) {
+        buildDovetailBlank(addSection(QStringLiteral("modelShape"), tr("Shape"), true), model);
+    }
+    buildModelPlacement(addSection(QStringLiteral("modelPosition"), tr("Position"), true), model);
 }
 
 void PropertyPanel::buildSketch(const document::Sketch& sketch) {
@@ -1046,6 +1642,200 @@ void PropertyPanel::buildSketch(const document::Sketch& sketch) {
     form->addRow(QString(), open);
 }
 
+void PropertyPanel::buildDovetailBlank(QFormLayout* form, const document::ModelEntry& model) {
+    const Uuid id = model.id;
+    const document::DovetailBlankSpec& spec = *model.blank;
+    addHeading(form, tr("Block"));
+    // One value changed: the blank is made again (model.set_dovetail_blank), one undo step.
+    const auto setAll = [this, id](Json values) {
+        if (!doc_) {
+            return;
+        }
+        values["model"] = id.toString();
+        try {
+            const Json result = document::commands::run(*doc_, "model.set_dovetail_blank", values,
+                                                        "Resize dovetail blank");
+            const int broken = static_cast<int>(result.value("broken", Json::array()).size());
+            if (broken > 0) {
+                // Not from here: this runs in the changed field's own signal, and the page (the
+                // field with it) is made again while the message is up.
+                QTimer::singleShot(0, this, [this, broken] {
+                    QMessageBox::warning(
+                        this, tr("Dovetail blank"),
+                        tr("The blank has other faces now, and %n face(s), edge(s) or point(s) "
+                           "picked on it could not be found again. Pick them again in the "
+                           "operations and setups that show a problem.",
+                           nullptr, broken));
+                });
+            }
+        } catch (const Error& e) {
+            const QString why = QString::fromUtf8(e.what());
+            QTimer::singleShot(0, this, [this, why] {
+                QMessageBox::warning(this, tr("Dovetail blank"), why);
+                // The project is as it was: so are the fields.
+                showSelection(selection_);
+            });
+        }
+    };
+    const auto set = [setAll](const char* key, const Json& value) {
+        setAll(Json{{key, value}});
+    };
+    const auto length = [&](const QString& label, const char* name, double value,
+                            const QString& tip, std::function<void(double)> changed) {
+        auto* spin = new LengthSpinBox(value, unit_);
+        spin->setObjectName(QLatin1String(name));
+        spin->setToolTip(tip);
+        connect(spin, &LengthSpinBox::mmChanged, this, std::move(changed));
+        form->addRow(label, spin);
+    };
+    const char* sizeNames[] = {"blankSizeX", "blankSizeY", "blankSizeZ"};
+    const QString sizeLabels[] = {tr("Width"), tr("Length"), tr("Height")};
+    const QString sizeTips[] = {tr("The stock's size across the dovetail (the blank's X)"),
+                                tr("The stock's size along the dovetail (the blank's Y)"),
+                                tr("The stock's height, the tenon included (the blank's Z)")};
+    for (int a = 0; a < 3; ++a) {
+        length(sizeLabels[a], sizeNames[a], spec.size[a], sizeTips[a],
+               [this, id, a, set](double v) {
+                   const document::ModelEntry* m = doc_ ? doc_->project().findModel(id) : nullptr;
+                   if (!m || !m->blank) {
+                       return;
+                   }
+                   Vec3 size = m->blank->size;
+                   size[a] = v;
+                   set("size", Json::array({size.x(), size.y(), size.z()}));
+               });
+    }
+    addHeading(form, tr("Tenon"));
+    length(tr("Width"), "blankTenonWidth", spec.tenon.width,
+           tr("The tenon's width where it meets the shoulder"),
+           [set](double v) { set("tenon_width", v); });
+    length(tr("Depth"), "blankTenonDepth", spec.tenon.depth,
+           tr("From the shoulder down to the tenon's bottom"),
+           [set](double v) { set("tenon_depth", v); });
+    const auto angle = [&](const QString& label, const char* name, const char* key, double value) {
+        auto* spin = new UnitSpinBox(Quantity::Angle, degreeText());
+        spin->setObjectName(QLatin1String(name));
+        spin->setRange(0.001, 90.0); // every angle the blank takes (checkDovetailBlank)
+        spin->setDecimals(3);
+        spin->setKeyboardTracking(false);
+        spin->setValue(radToDeg(value));
+        spin->setToolTip(tr("The dovetail angle of this flank, between the shoulder and the "
+                            "flank: 60° for a 60° dovetail, the figure its cutter is named by; "
+                            "90° for a straight side"));
+        connect(spin, &QDoubleSpinBox::valueChanged, this,
+                [set, key](double degrees) { set(key, degrees); });
+        form->addRow(label, spin);
+    };
+    angle(tr("Angle at −X"), "blankAngleA", "angle_a_deg", spec.tenon.angleA);
+    angle(tr("Angle at +X"), "blankAngleB", "angle_b_deg", spec.tenon.angleB);
+    addHeading(form, tr("Locating slots"));
+    length(tr("Width"), "blankSlotWidth", spec.tenon.slotWidth,
+           tr("The locating slots' width along the dovetail: the pin's diameter and its "
+              "clearance. A slot is as deep as the tenon"),
+           [set](double v) { set("slot_width", v); });
+    // The slots' positions, in the display unit: "along" or "along:across".
+    const double perUnit = unit_ == LengthUnit::Inch ? 25.4 : 1.0;
+    // Shown rounded, to the digits a length is shown with (4 in inches, 3 in mm): a position
+    // taken from a fixture's pin is seldom round in the unit shown. An entry left as shown
+    // keeps its exact value (see below); one retyped is what was typed.
+    const int digits = lengthDecimals(unit_);
+    const auto shown = [perUnit, digits](double mm) {
+        QString text = QString::number(mm / perUnit, 'f', digits);
+        // But never as 0 what is not: across, the sign is the side the slot opens to, so a
+        // pin a hair off the middle is shown in full.
+        if (mm != 0.0 && text.toDouble() == 0.0) {
+            return QString::number(mm / perUnit, 'g', QLocale::FloatingPointShortest);
+        }
+        while (text.contains(QLatin1Char('.')) &&
+               (text.endsWith(QLatin1Char('0')) || text.endsWith(QLatin1Char('.')))) {
+            const bool point = text.endsWith(QLatin1Char('.'));
+            text.chop(1);
+            if (point) {
+                break;
+            }
+        }
+        return text == QStringLiteral("-0") ? QStringLiteral("0") : text;
+    };
+    QStringList at;
+    std::vector<std::pair<double, double>> exact;
+    for (std::size_t i = 0; i < spec.tenon.slotOffsets.size(); ++i) {
+        const double across = spec.tenon.slotAcrossAt(i);
+        const QString along = shown(spec.tenon.slotOffsets[i]);
+        at << (across == 0.0 ? along : QStringLiteral("%1:%2").arg(along, shown(across)));
+        exact.emplace_back(spec.tenon.slotOffsets[i], across);
+    }
+    auto* slotsAt = new QLineEdit(at.join(QStringLiteral(", ")));
+    slotsAt->setObjectName(QStringLiteral("blankSlotOffsets"));
+    slotsAt->setToolTip(tr("Each locating pin's centre from the stock's middle along the "
+                           "dovetail, with its place across from the tenon's middle towards +X "
+                           "after a colon (20:12), separated by commas (%1); empty for no "
+                           "slots. A slot is a half circle about its pin, open through the "
+                           "nearer side of the stock. Another number of slots gives the blank "
+                           "other faces: what is picked on it is then found again where it can "
+                           "be")
+                            .arg(lengthSuffix(unit_).trimmed()));
+    connect(
+        slotsAt, &QLineEdit::editingFinished, this, [this, slotsAt, setAll, perUnit, at, exact] {
+            Json offsets = Json::array();
+            Json acrosses = Json::array();
+            // Empty: no slots. Else every entry between the commas is a position.
+            const QString typed = slotsAt->text().trimmed();
+            if (typed == at.join(QStringLiteral(", "))) {
+                return; // as shown: nothing was typed
+            }
+            const QStringList entries =
+                typed.isEmpty() ? QStringList() : typed.split(QLatin1Char(','));
+            // An entry that says what a slot was shown as is that slot, wherever it is in the
+            // list now (one before it may have been deleted): the one at its place first.
+            std::vector<bool> taken(static_cast<std::size_t>(at.size()), false);
+            const auto shownAs = [&](qsizetype i, const QString& text) -> qsizetype {
+                if (i < at.size() && !taken[static_cast<std::size_t>(i)] && at[i] == text) {
+                    return i;
+                }
+                for (qsizetype k = 0; k < at.size(); ++k) {
+                    if (!taken[static_cast<std::size_t>(k)] && at[k] == text) {
+                        return k;
+                    }
+                }
+                return -1;
+            };
+            for (qsizetype i = 0; i < entries.size(); ++i) {
+                const QString& text = entries[i];
+                if (const qsizetype k = shownAs(i, text.trimmed()); k >= 0) {
+                    // Not retyped: the slot's own position, not the rounded one shown.
+                    taken[static_cast<std::size_t>(k)] = true;
+                    offsets.push_back(exact[static_cast<std::size_t>(k)].first);
+                    acrosses.push_back(exact[static_cast<std::size_t>(k)].second);
+                    continue;
+                }
+                const QStringList pair = text.split(QLatin1Char(':'));
+                bool ok = false;
+                const double along = pair.value(0).trimmed().toDouble(&ok);
+                bool okAcross = pair.size() < 2;
+                const double across =
+                    pair.size() < 2 ? 0.0 : pair.value(1).trimmed().toDouble(&okAcross);
+                if (!ok || !okAcross || pair.size() > 2) {
+                    QMessageBox::warning(this, tr("Dovetail blank"),
+                                         tr("'%1' is not a position: a number, or two with a colon "
+                                            "between them.")
+                                             .arg(text.trimmed()));
+                    refreshLater();
+                    return;
+                }
+                offsets.push_back(along * perUnit);
+                acrosses.push_back(across * perUnit);
+            }
+            setAll(Json{{"slot_offsets", offsets}, {"slot_across", acrosses}});
+        });
+    form->addRow(tr("Positions"), slotsAt);
+    QLabel* how = mutedCaption(tr("In %1, from the middle: along, or along:across. Commas "
+                                  "between slots.")
+                                   .arg(lengthSuffix(unit_).trimmed()));
+    how->setObjectName(QStringLiteral("blankSlotOffsetsHint"));
+    how->setWordWrap(true);
+    form->addRow(QString(), how);
+}
+
 void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::ModelEntry& model) {
     const Uuid id = model.id;
     const char* axes[] = {"X", "Y", "Z"};
@@ -1071,7 +1861,12 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
                 }
             });
         });
-        form->addRow(tr("Placement %1").arg(QLatin1String(axes[a])), spin);
+        spin->setToolTip(
+            tr("The model's origin along the project %1 axis").arg(QLatin1String(axes[a])));
+        if (a == 0) {
+            addHeading(form, tr("Origin"));
+        }
+        form->addRow(QLatin1String(axes[a]), spin);
     }
     Vec3 angles = Vec3::Zero();
     try {
@@ -1080,11 +1875,10 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
         // a degenerate placement: shown as no turn, typing a turn sets it right
     }
     for (int a = 0; a < 3; ++a) {
-        auto* spin = new QDoubleSpinBox;
+        auto* spin = new UnitSpinBox(Quantity::Angle, degreeText());
         spin->setObjectName(QStringLiteral("modelAngle") + QLatin1String(axes[a]));
         spin->setRange(-360.0, 360.0);
         spin->setDecimals(3);
-        spin->setSuffix(QStringLiteral("°"));
         spin->setKeyboardTracking(false);
         spin->setValue(radToDeg(angles[a]));
         spin->setToolTip(tr("The model's turn about the project %1 axis, about its origin (the "
@@ -1103,21 +1897,28 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
             now[a] = degToRad(degrees);
             place("Turn model", document::withPlacementAngles(m->placement, now));
         });
-        form->addRow(tr("Rotation %1").arg(QLatin1String(axes[a])), spin);
+        if (a == 0) {
+            addHeading(form, tr("Rotation"));
+        }
+        form->addRow(QLatin1String(axes[a]), spin);
     }
+    // What moves the model when pressed, apart from the values above that are the placement.
+    form = addSection(QStringLiteral("modelMove"), tr("Turn and align"), true);
     // Turns about the project axes through the model's centre: 90° or a typed angle.
-    auto* turns = new QHBoxLayout;
-    auto* angle = new QDoubleSpinBox;
+    addHeading(form, tr("Turn about its centre"));
+    auto* turnButtons = new QWidget;
+    turnButtons->setProperty("narrowRow", true); // see compactPage
+    auto* turns = fieldRow(turnButtons);
+    auto* angle = new UnitSpinBox(Quantity::Angle, degreeText());
     angle->setObjectName(QStringLiteral("modelTurnAngle"));
     angle->setRange(-360.0, 360.0);
     angle->setDecimals(3);
-    angle->setSuffix(QStringLiteral("°"));
     angle->setValue(turnAngle_);
-    angle->setToolTip(tr("The angle the buttons beside turn the model by"));
+    angle->setToolTip(tr("The angle the buttons below turn the model by"));
     connect(angle, &QDoubleSpinBox::valueChanged, this, [this](double v) { turnAngle_ = v; });
-    turns->addWidget(angle);
+    form->addRow(tr("Angle"), angle);
     for (int a = 0; a < 3; ++a) {
-        auto* turn = new QPushButton(tr("About %1").arg(QLatin1String(axes[a])));
+        auto* turn = new QPushButton(QLatin1String(axes[a]));
         turn->setObjectName(QStringLiteral("modelTurn") + QLatin1String(axes[a]));
         turn->setToolTip(tr("Turns the model by the angle about the project %1 axis, around its "
                             "centre")
@@ -1133,16 +1934,15 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
         });
         turns->addWidget(turn);
     }
-    form->addRow(tr("Turn"), turns);
+    form->addRow(tr("Turn about"), turnButtons);
 
     // Against another model: align picked faces, edges or corners, or a side at an offset.
     const Project& p = doc_->project();
     if (p.models.size() < 2) {
         return;
     }
-    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Place against another model"))));
-    auto* alignRow = new QHBoxLayout;
-    auto* align = new QPushButton(tr("Align…"));
+    addHeading(form, tr("Align with another model"));
+    auto* align = new QPushButton(tr("Pick and Align…"));
     align->setObjectName(QStringLiteral("modelAlign"));
     align->setCheckable(true);
     align->setChecked(alignPick_ && alignPick_->model == id);
@@ -1150,21 +1950,22 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
                          "this model turns and moves so that they coincide (faces against each "
                          "other), then moves on by the offset"));
     connect(align, &QPushButton::clicked, this, [this, id] { startAlignPick(id); });
-    alignRow->addWidget(align);
     auto* alignOffset = new LengthSpinBox(alignOffset_, unit_);
     alignOffset->setObjectName(QStringLiteral("modelAlignOffset"));
     alignOffset->setToolTip(tr("How far the model stays off the other one's face, along its "
                                "normal"));
     connect(alignOffset, &LengthSpinBox::mmChanged, this, [this](double v) { alignOffset_ = v; });
-    alignRow->addWidget(alignOffset);
+    form->addRow(tr("Offset"), alignOffset);
     auto* flush = new QCheckBox(tr("Flush"));
     flush->setObjectName(QStringLiteral("modelAlignFlush"));
     flush->setChecked(alignFlip_);
     flush->setToolTip(tr("Faces point the same way instead of against each other; edges run the "
                          "other way round"));
     connect(flush, &QCheckBox::toggled, this, [this](bool on) { alignFlip_ = on; });
-    alignRow->addWidget(flush);
-    form->addRow(tr("Align"), alignRow);
+    form->addRow(QString(), flush);
+    form->addRow(QString(), align);
+
+    addHeading(form, tr("Offset from another model's side"));
 
     auto* other = new QComboBox;
     other->setObjectName(QStringLiteral("modelOffsetFrom"));
@@ -1180,8 +1981,7 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
     connect(other, &QComboBox::currentIndexChanged, this, [this, other] {
         sideOffset_.other = Uuid::parse(ss(other->currentData().toString()));
     });
-    form->addRow(tr("Offset from"), other);
-    auto* sideRow = new QHBoxLayout;
+    form->addRow(tr("Model"), other);
     auto* axis = new QComboBox;
     axis->setObjectName(QStringLiteral("modelOffsetAxis"));
     for (int a = 0; a < 3; ++a) {
@@ -1190,7 +1990,7 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
     axis->setCurrentIndex(std::clamp(sideOffset_.axis, 0, 2));
     connect(axis, &QComboBox::currentIndexChanged, this,
             [this, axis] { sideOffset_.axis = axis->currentData().toInt(); });
-    sideRow->addWidget(axis);
+    form->addRow(tr("Axis"), axis);
     auto* side = new QComboBox;
     side->setObjectName(QStringLiteral("modelOffsetSide"));
     side->addItem(tr("− side"), static_cast<int>(document::BoxSide::Min));
@@ -1200,14 +2000,14 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
     connect(side, &QComboBox::currentIndexChanged, this, [this, side] {
         sideOffset_.side = static_cast<document::BoxSide>(side->currentData().toInt());
     });
-    sideRow->addWidget(side);
+    form->addRow(tr("Side"), side);
     auto* distance = new LengthSpinBox(sideOffset_.offset, unit_);
     distance->setObjectName(QStringLiteral("modelOffsetDistance"));
     distance->setToolTip(tr("From the other model's side: outwards for the − and + sides, along "
                             "the axis for the middle"));
     connect(distance, &LengthSpinBox::mmChanged, this,
             [this](double v) { sideOffset_.offset = v; });
-    sideRow->addWidget(distance);
+    form->addRow(tr("Offset"), distance);
     auto* apply = new QPushButton(tr("Apply"));
     apply->setObjectName(QStringLiteral("modelOffsetApply"));
     apply->setToolTip(tr("Moves the model along the axis only, so that its side is at the other "
@@ -1225,8 +2025,7 @@ void PropertyPanel::buildModelPlacement(QFormLayout* form, const document::Model
               document::offsetFromSide(m->placement, *mine, *theirs, sideOffset_.axis,
                                        sideOffset_.side, sideOffset_.offset));
     });
-    sideRow->addWidget(apply);
-    form->addRow(tr("Side"), sideRow);
+    form->addRow(QString(), apply);
 }
 
 void PropertyPanel::startAlignPick(const Uuid& modelId) {
@@ -1236,6 +2035,7 @@ void PropertyPanel::startAlignPick(const Uuid& modelId) {
     }
     cancelPick();
     alignPick_ = AlignPick{modelId, std::nullopt};
+    updatePicking();
     emit vertexPickingRequested(true);
     const document::ModelEntry* entry = doc_->project().findModel(modelId);
     emit pickPrompt(tr("Click the face, edge or corner of '%1' to align (Esc cancels)")
@@ -1246,6 +2046,7 @@ void PropertyPanel::startAlignPick(const Uuid& modelId) {
 void PropertyPanel::stopAlignPick() {
     if (alignPick_) {
         alignPick_.reset();
+        updatePicking();
         emit vertexPickingRequested(false);
         emit pickPrompt(QString());
         refreshLater();
@@ -1352,11 +2153,6 @@ void PropertyPanel::buildSetup(const Setup& setup) {
         edit("Change setup model", [&](Setup& s) { s.modelId = mid; });
     });
     form->addRow(tr("Model"), model);
-
-    // Work offsets as the setup's post writes them, as many as it declares and the machine has.
-    addWorkOffsetRows(form, p, setup, setup.workOffset, false, [edit](int n) {
-        edit("Change work offset", [&](Setup& s) { s.workOffset = n; });
-    });
 
     // Machine: the project's own machines, then the user's machine library (choosing one of
     // those copies it into the project), then Manage machine library.... The built-in examples
@@ -1477,8 +2273,7 @@ void PropertyPanel::buildSetup(const Setup& setup) {
         const machine::Machine* own = project.findMachine(newer->id);
         const int had = own ? own->revision : 0;
         auto* row = new QWidget;
-        auto* rowLayout = new QHBoxLayout(row);
-        rowLayout->setContentsMargins(0, 0, 0, 0);
+        auto* rowLayout = fieldRow(row);
         rowLayout->addWidget(machineBox, 1);
         auto* update = new QPushButton(tr("Update"));
         update->setObjectName(QStringLiteral("setupMachineUpdate"));
@@ -1648,6 +2443,8 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
         commit(label, [&](Project& pr) {
             if (Setup* s = pr.findSetup(id)) {
                 const bool sizeChanged = s->stock.size != size;
+                // Prepared for a dovetail holding: a box's, whatever its size comes from.
+                const bool prepared = s->stock.prepared && kind == StockKind::Box;
                 if (seeded) {
                     const double bore = s->stock.innerDiameter;
                     s->stock = *seeded;
@@ -1660,6 +2457,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                 }
                 s->stock.kind = kind;
                 s->stock.size = size;
+                s->stock.prepared = prepared;
                 s->stock.boxCorners.reset();
                 s->stock.cylinderPlacement.reset();
             }
@@ -1670,7 +2468,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
     // What the stock's directions are named by: its own axes, or the WCS axes where it lies along
     // them (lathes).
     const QString axesName = setup.stockAxes ? tr("stock") : tr("WCS");
-    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Stock settings"))));
+    addHeading(form, tr("Stock settings"));
     auto* shape = new QComboBox;
     shape->setObjectName(QStringLiteral("setupStockShape"));
     shape->addItem(tr("Box"), static_cast<int>(StockKind::Box));
@@ -1860,6 +2658,31 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
                                           "(for example 1.11 to 1.25 with 0.25); the extra goes to "
                                           "both sides in X and Y and to the top. 0 = no rounding"));
         }
+        // A box held by a dovetail: prepared for it, the tenon and slots already machined
+        // (DL-0113). Shown while set whatever holds it, so it can be turned off.
+        const document::WorkholdingTemplate* held =
+            setup.workholding ? p.findWorkholding(setup.workholding->templateId) : nullptr;
+        const document::StockHolding* holding =
+            !held ? nullptr
+            : setup.workholding->holding.empty()
+                ? (held->holdings.empty() ? nullptr : &held->holdings.front())
+                : held->findHolding(setup.workholding->holding);
+        if (!round &&
+            (stock.prepared || (holding && holding->kind == document::HoldingKind::Dovetail))) {
+            auto* prepared = new QCheckBox(tr("Prepared for the dovetail"));
+            prepared->setObjectName(QStringLiteral("setupStockPrepared"));
+            prepared->setChecked(stock.prepared);
+            prepared->setToolTip(
+                tr("The stock comes with the tenon and the locating slots the setup's dovetail "
+                   "holding asks for, already machined on the side the fixture is on. The "
+                   "stock's size is the block's before that, the tenon included. The simulation "
+                   "starts from this stock"));
+            connect(prepared, &QCheckBox::toggled, this, [edit](bool on) {
+                edit(on ? "Stock prepared for the dovetail" : "Stock not prepared",
+                     [&](document::Stock& st) { st.prepared = on; });
+            });
+            form->addRow(QString(), prepared);
+        }
         buildStockPosition(form, setup, shown, edit);
     }
 
@@ -1867,10 +2690,62 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
         const Vec3 extent = resolved->kind == document::StockShape::Kind::Box
                                 ? resolved->box.size()
                                 : resolved->bounds().size();
-        form->addRow(tr("Stock size"), new QLabel(QStringLiteral("%1 × %2 × %3")
-                                                      .arg(formatLength(extent.x(), unit_, false),
-                                                           formatLength(extent.y(), unit_, false),
-                                                           formatLength(extent.z(), unit_))));
+        // What the settings above come to: figures, not fields.
+        auto* result = new ResultBox(tr("Resulting stock"));
+        auto* sizeLabel = new QLabel(QStringLiteral("%1 × %2 × %3")
+                                         .arg(formatLength(extent.x(), unit_, false),
+                                              formatLength(extent.y(), unit_, false),
+                                              formatLength(extent.z(), unit_)));
+        sizeLabel->setObjectName(QStringLiteral("setupStockSizeResult"));
+        sizeLabel->setToolTip(tr("The stock's size along %1 X, Y and Z").arg(axesName));
+        result->add(tr("Size"), sizeLabel);
+        form->addRow(result);
+        if (const auto& blank = resolved->prepared) {
+            // What the dovetail holding asks of the stock, or why it cannot be made on it.
+            const document::DovetailTenon& t = blank->tenon;
+            const auto degrees = [](double a) {
+                return QString::number(a * 180.0 / std::numbers::pi, 'g', 4) + QStringLiteral("°");
+            };
+            auto* tenon = new QLabel(blank->problem.empty()
+                                         ? tr("%1 wide, %2 deep, %3 and %4; %n locating slot(s)",
+                                              nullptr, static_cast<int>(t.slotOffsets.size()))
+                                               .arg(formatLength(t.width, unit_),
+                                                    formatLength(t.depth, unit_), degrees(t.angleA),
+                                                    degrees(t.angleB))
+                                         : tr("The stock cannot be prepared for the dovetail: %1.")
+                                               .arg(qs(blank->problem)));
+            tenon->setObjectName(QStringLiteral("setupStockTenon"));
+            tenon->setWordWrap(true);
+            if (!blank->problem.empty()) {
+                tenon->setStyleSheet(QStringLiteral("color: #c0392b;"));
+            }
+            result->add(tr("Tenon"), tenon);
+            // On the setup whose box it is: stock taken from an earlier setup is that
+            // setup's stock as cut, which the blank's values do not describe.
+            if (blank->problem.empty() && setup.stock.kind == document::StockKind::Box) {
+                // The prepared stock as a model: the part of the job that prepares it (DL-0113).
+                auto* asModel = new QPushButton(tr("Add as a Model"));
+                asModel->setObjectName(QStringLiteral("setupStockAsModel"));
+                asModel->setToolTip(
+                    tr("Adds the prepared stock to the project as a model, where the stock is: "
+                       "the part of the job that cuts the tenon and the locating slots. Its "
+                       "sizes are changed on the model's page"));
+                connect(asModel, &QPushButton::clicked, this, [this, id] {
+                    if (!doc_) {
+                        return;
+                    }
+                    try {
+                        (void)document::commands::run(*doc_, "model.add_dovetail_blank",
+                                                      Json{{"setup", id.toString()}},
+                                                      "Add dovetail blank");
+                    } catch (const Error& e) {
+                        QMessageBox::warning(this, tr("Dovetail blank"),
+                                             QString::fromUtf8(e.what()));
+                    }
+                });
+                form->addRow(QString(), asModel);
+            }
+        }
         // Where the part ends up: the stock beyond the part's box on each side.
         const auto around = document::stockAroundPart(
             p, setup,
@@ -1890,7 +2765,7 @@ void PropertyPanel::buildStock(QFormLayout* form, const Setup& setup) {
             label->setToolTip(tr("The stock beyond the part's box along %2 %1, at each side "
                                  "(negative: the part sticks out)")
                                   .arg(QLatin1String(names[a]), axesName));
-            form->addRow(tr("Beyond part %1").arg(QLatin1String(names[a])), label);
+            result->add(tr("Beyond part %1").arg(QLatin1String(names[a])), label);
         }
     } else {
         auto* warn = new QLabel(
@@ -1973,8 +2848,7 @@ void PropertyPanel::buildStockPosition(QFormLayout* form, const Setup& setup,
         }
         }
         auto* row = new QWidget;
-        auto* line = new QHBoxLayout(row);
-        line->setContentsMargins(0, 0, 0, 0);
+        auto* line = fieldRow(row);
         line->addWidget(from, 1);
         line->addWidget(offset, 1);
         const bool round = shown.kind != StockKind::Box;
@@ -2091,7 +2965,7 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
             tr("The centre in the quill, such as a live centre, shown and checked "
                "as its model. Its tip goes at the point above, and the quill "
                "starts where it seats."));
-        centreBox->addItem(tr("A plain cone"));
+        centreBox->addItem(tr("Plain cone"));
         for (const document::LatheFitting& f : doc_->project().fittings) {
             const bool fitted = t->centre && *t->centre == f.id;
             if (f.kind == document::LatheFitting::Kind::Centre && (fits(f) || fitted)) {
@@ -2204,7 +3078,7 @@ void PropertyPanel::buildLatheSupports(QFormLayout* form, const document::Setup&
         spin(r->width, 0.01, 10000.0, tr("Width"), tr("Of its jaws, along Z"),
              [](document::Setup& s, double v) { s.steadyRest->width = v; });
         auto* grip = new LengthSpinBox(r->gripDiameter, unit_, 0.0, 10000.0);
-        grip->setSpecialValueText(tr("The stock's"));
+        grip->setSpecialValueText(tr("Stock diameter"));
         grip->setToolTip(tr("The diameter its jaws close on"));
         connect(grip, &LengthSpinBox::mmChanged, this, [edit](double v) {
             edit("Change lathe support",
@@ -2229,8 +3103,7 @@ QLabel* PropertyPanel::linkedNote(const Setup& source) {
 QWidget* PropertyPanel::setUpRow(const QString& name, const QString& objectName,
                                  const Uuid& setupId) {
     auto* row = new QWidget;
-    auto* layout = new QHBoxLayout(row);
-    layout->setContentsMargins(0, 0, 0, 0);
+    auto* layout = fieldRow(row);
     auto* label = new QLabel(name);
     label->setObjectName(objectName);
     label->setWordWrap(true);
@@ -2393,11 +3266,11 @@ void PropertyPanel::buildStockAxes(QFormLayout* form, const Setup& setup) {
             }
         });
     };
-    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Part in the stock"))));
+    addHeading(form, tr("Part in the stock"));
     const std::optional<document::WcsOrientation>& from = setup.stockAxes->from;
     auto* mode = new QComboBox;
     mode->setObjectName(QStringLiteral("setupStockAxes"));
-    mode->addItem(tr("The part's own axes"), static_cast<int>(document::OrientationMode::Default));
+    mode->addItem(tr("Part axes"), static_cast<int>(document::OrientationMode::Default));
     mode->addItem(tr("X and Z from picks"), static_cast<int>(document::OrientationMode::XZ));
     mode->addItem(tr("Y and Z from picks"), static_cast<int>(document::OrientationMode::YZ));
     if (!from) {
@@ -2437,7 +3310,7 @@ void PropertyPanel::buildStockAxes(QFormLayout* form, const Setup& setup) {
         const QString tip = tr("Click a flat or round face, or a straight or circular edge, of "
                                "the part or a fixture model: a face gives its normal (a round "
                                "one its axis), an edge its direction");
-        auto* row = new QHBoxLayout;
+        auto* row = fieldRow();
         auto* pick = new QPushButton(tr("Pick"));
         pick->setObjectName(a.target == WcsTarget::StockZAxis
                                 ? QStringLiteral("setupStockAxisPickZ")
@@ -2449,23 +3322,41 @@ void PropertyPanel::buildStockAxes(QFormLayout* form, const Setup& setup) {
         connect(pick, &QPushButton::clicked, this,
                 [this, id, target] { startWcsPick(id, target); });
         auto* flip = new QCheckBox(tr("Flip"));
+        flip->setObjectName(a.target == WcsTarget::StockZAxis
+                                ? QStringLiteral("setupStockAxisFlipZ")
+                                : QStringLiteral("setupStockAxisFlipFirst"));
         flip->setChecked(a.pick && a.pick->flip);
-        flip->setEnabled(a.pick.has_value());
         flip->setToolTip(tr("The stock's axis runs the other way: the stock and its workholding "
-                            "turn round on the part"));
-        connect(flip, &QCheckBox::toggled, this, [edit, target, o = *from](bool on) mutable {
-            auto& slot = target == WcsTarget::StockZAxis ? o.z : o.first;
-            if (!slot) {
-                return;
-            }
-            slot->flip = on;
-            edit("Flip stock axis", o);
+                            "turn round on the part. Without a pick, the axis keeps its line."));
+        connect(flip, &QCheckBox::toggled, this, [this, id, target](bool on) {
+            commit("Flip stock axis", [&](Project& pr) {
+                Setup* s = pr.findSetup(id);
+                if (!s || !s->stockAxes || !s->stockAxes->from) {
+                    return;
+                }
+                try {
+                    document::Frame current;
+                    const Mat3 now = document::stockAxesOf(*s);
+                    current.xAxis = now.col(0);
+                    current.zAxis = now.col(2);
+                    document::setStockOrientation(
+                        *s, document::flipAxis(*s->stockAxes->from,
+                                               target == WcsTarget::StockZAxis
+                                                   ? document::OrientationAxis::Z
+                                                   : document::OrientationAxis::First,
+                                               on, current));
+                } catch (const Error& e) {
+                    emit pickPrompt(QString::fromUtf8(e.what()));
+                }
+            });
         });
         // A share of the row: the page's buttons take the width they are given (compactPage).
         row->addWidget(pick, 2);
         row->addWidget(flip);
         row->addStretch(3);
-        form->addRow(a.label, row);
+        addPickRow(form, a.label, row, a.pick ? qs(a.pick->label) : QString(),
+                   a.target == WcsTarget::StockZAxis ? QStringLiteral("setupStockAxisPickedZ")
+                                                     : QStringLiteral("setupStockAxisPickedFirst"));
     }
 }
 
@@ -2487,7 +3378,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
     // A picked face, edge or vertex: what it is, the pick button and (axes) the flip box.
     auto pickRow = [this, form, id](const QString& label, const QString& picked, WcsTarget target,
                                     const QString& tip) {
-        auto* row = new QHBoxLayout;
+        auto* row = fieldRow();
         auto* pick = new QPushButton(tr("Pick"));
         pick->setObjectName(target == WcsTarget::FirstAxis ? QStringLiteral("setupWcsPickFirst")
                             : target == WcsTarget::ZAxis   ? QStringLiteral("setupWcsPickZ")
@@ -2500,20 +3391,29 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
         // A share of the row: the page's buttons take the width they are given (compactPage).
         row->addWidget(pick, 2);
         row->addStretch(3);
-        form->addRow(label, row);
+        addPickRow(form, label, row, picked,
+                   target == WcsTarget::FirstAxis ? QStringLiteral("setupWcsPickedFirst")
+                   : target == WcsTarget::ZAxis   ? QStringLiteral("setupWcsPickedZ")
+                                                  : QStringLiteral("setupWcsPickedOrigin"));
         return row;
     };
 
+    // -- The work offset the WCS is on the machine, as the setup's post writes them, as many as
+    // it declares and the machine has.
+    addWorkOffsetRows(form, doc_->project(), setup, setup.workOffset, false, [edit](int n) {
+        edit("Change work offset", [&](Setup& s) { s.workOffset = n; });
+    });
+
     // -- The WCS axes: the stock's (the part's own on a lathe), or Z and X (or Y) from picked
     // faces and edges. Only the WCS turns (DL-0103).
-    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("WCS axes"))));
+    addHeading(form, tr("WCS axes"));
     const bool ownAxes = (setup.wcs.zAxis.normalized() - Vec3::UnitZ()).norm() < 1e-9 &&
                          (setup.wcs.xAxis.normalized() - Vec3::UnitX()).norm() < 1e-9;
     const document::WcsOrientation orientation =
         setup.orientation.value_or(document::WcsOrientation{});
     auto* mode = new QComboBox;
     mode->setObjectName(QStringLiteral("setupWcsAxes"));
-    mode->addItem(setup.stockAxes ? tr("The stock's axes") : tr("The part's own axes"),
+    mode->addItem(setup.stockAxes ? tr("Stock axes") : tr("Part axes"),
                   static_cast<int>(document::OrientationMode::Default));
     mode->addItem(tr("X and Z from picks"), static_cast<int>(document::OrientationMode::XZ));
     mode->addItem(tr("Y and Z from picks"), static_cast<int>(document::OrientationMode::YZ));
@@ -2565,22 +3465,21 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
             flip->setObjectName(a.target == WcsTarget::ZAxis ? QStringLiteral("setupWcsFlipZ")
                                                              : QStringLiteral("setupWcsFlipFirst"));
             flip->setChecked(a.pick && a.pick->flip);
-            flip->setEnabled(a.pick.has_value());
-            flip->setToolTip(tr("The WCS axis runs the other way. Nothing else moves."));
+            flip->setToolTip(tr("The WCS axis runs the other way. Nothing else moves. Without a "
+                                "pick, the axis keeps its line."));
             const WcsTarget target = a.target;
             connect(flip, &QCheckBox::toggled, this, [this, edit, target](bool on) {
                 edit("Flip WCS axis", [&](Setup& s) {
                     if (!s.orientation) {
                         return;
                     }
-                    document::WcsOrientation o = *s.orientation;
-                    auto& pick = target == WcsTarget::ZAxis ? o.z : o.first;
-                    if (!pick) {
-                        return;
-                    }
-                    pick->flip = on;
                     try {
-                        document::setOrientation(s, o);
+                        document::setOrientation(
+                            s, document::flipAxis(*s.orientation,
+                                                  target == WcsTarget::ZAxis
+                                                      ? document::OrientationAxis::Z
+                                                      : document::OrientationAxis::First,
+                                                  on, s.wcs));
                     } catch (const Error& e) {
                         emit pickPrompt(QString::fromUtf8(e.what()));
                     }
@@ -2592,7 +3491,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
 
     // -- Origin: a point of the stock's, the part's or the fixtures' box, or a picked point,
     // moved by an offset along the WCS axes; kept there when the stock or the fixtures change.
-    form->addRow(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("WCS origin"))));
+    addHeading(form, tr("WCS origin"));
     auto* from = new QComboBox;
     from->addItem(tr("Stock box"), static_cast<int>(document::OriginFrom::StockBox));
     from->addItem(tr("Part box"), static_cast<int>(document::OriginFrom::PartBox));
@@ -2629,7 +3528,7 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
             connect(spin, &LengthSpinBox::mmChanged, this, [edit, a](double v) {
                 edit("Move WCS origin", [&](Setup& s) { s.wcs.origin[a] = v; });
             });
-            form->addRow(tr("Origin %1 (part's frame)").arg(QLatin1String(names[a])), spin);
+            form->addRow(tr("Origin %1 (part frame)").arg(QLatin1String(names[a])), spin);
         }
         return;
     }
@@ -2683,11 +3582,29 @@ void PropertyPanel::buildWcs(QFormLayout* form, const Setup& setup) {
                 grid->addWidget(b, row, col);
             }
         }
+        // The point seen from above, said in words beside the buttons; then its level.
+        const QString across = origin.box[0] == 0   ? tr("left")
+                               : origin.box[0] == 2 ? tr("right")
+                                                    : QString();
+        const QString along = origin.box[1] == 0   ? tr("front")
+                              : origin.box[1] == 2 ? tr("back")
+                                                   : QString();
+        QString where = QStringLiteral("%1 %2").arg(along, across).trimmed();
+        if (where.isEmpty()) {
+            where = tr("centre");
+        }
+        where[0] = where.at(0).toUpper();
+        QLabel* chosen = mutedCaption(tr("%1, seen from above").arg(where));
+        chosen->setObjectName(QStringLiteral("setupWcsBoxPointName"));
         auto* boxRow = new QHBoxLayout;
-        boxRow->addWidget(level);
+        boxRow->setSpacing(kFieldSpacing);
         boxRow->addLayout(grid);
-        boxRow->addStretch(1);
+        boxRow->addWidget(chosen, 1);
         form->addRow(tr("Box point"), boxRow);
+        level->setObjectName(QStringLiteral("setupWcsBoxLevel"));
+        level->setToolTip(tr("The level of the origin in the box: its top, its middle or its "
+                             "bottom"));
+        form->addRow(tr("Box level"), level);
     }
     const char* names[] = {"X", "Y", "Z"};
     for (int a = 0; a < 3; ++a) {
@@ -2715,14 +3632,6 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                                          const tooling::CuttingPreset& preset,
                                          const tooling::Tool& tool) {
     const Uuid id = op.id;
-    auto editOverrides = [this, id](const std::string& label,
-                                    std::function<void(document::PresetOverrides&)> change) {
-        commit(label, [&](Project& pr) {
-            if (document::Operation* o = pr.findOperation(id)) {
-                change(o->presetOverrides);
-            }
-        });
-    };
     const document::PresetOverrides& po = op.presetOverrides;
     const tooling::CuttingPreset effective = po.appliedTo(preset);
     const bool turning = tooling::isTurningTool(tool.type);
@@ -2738,52 +3647,92 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
     const int flutes = std::max(0, tool.mill.flutes);
     const int divisor = std::max(1, flutes);
     const bool inch = unit_ == LengthUnit::Inch;
-    // Values the operation sets for itself; one equal to the preset's is not stored.
-    auto store = [editOverrides](std::optional<double> document::PresetOverrides::*field,
-                                 double presetValue, double v) {
-        editOverrides("Change speeds and feeds", [&](document::PresetOverrides& o) {
-            o.*field = std::abs(v - presetValue) <= 1e-9 * std::max(1.0, std::abs(presetValue))
-                           ? std::nullopt
-                           : std::optional(v);
+    // Values the operation sets for itself; one equal to the preset's is not stored. A value
+    // typed replaces the formulas that set it (issue #191).
+    auto store = [this, id](std::optional<double> document::PresetOverrides::*field,
+                            double presetValue, double v) {
+        commit("Change speeds and feeds", [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                o->presetOverrides.*field =
+                    std::abs(v - presetValue) <= 1e-9 * std::max(1.0, std::abs(presetValue))
+                        ? std::nullopt
+                        : std::optional(v);
+                for (const std::string& key : overrideFormulaKeys(field)) {
+                    o->formulas.erase(key);
+                }
+            }
         });
     };
-    auto spin = [](double value, double min, double max, int decimals, const QString& suffix) {
-        auto* s = new QDoubleSpinBox;
+    // A field that may be a formula's: `key` after "preset_overrides.", one of `field`'s.
+    auto formulaOf = [this, &op](UnitSpinBox* box,
+                                 std::optional<double> document::PresetOverrides::*field,
+                                 const char* key) {
+        const std::string own = std::string("preset_overrides.") + key;
+        std::vector<std::string> siblings = overrideFormulaKeys(field);
+        std::erase(siblings, own);
+        enableOperationFormula(box, op, own, std::move(siblings));
+    };
+    auto setUp = [](QDoubleSpinBox* s, double value, double min, double max, int decimals) {
         s->setDecimals(decimals);
         s->setRange(min, max);
-        s->setSuffix(suffix);
         s->setKeyboardTracking(false);
         s->setValue(value);
         return s;
     };
+    // A feed or a speed: a value may be typed in any unit of its quantity.
+    auto spin = [setUp](double value, double min, double max, int decimals, Quantity quantity,
+                        const QString& unit) {
+        return static_cast<UnitSpinBox*>(
+            setUp(new UnitSpinBox(quantity, unit), value, min, max, decimals));
+    };
+    // The spindle speed (rpm is not a unit fields convert).
+    auto rpmSpin = [setUp](double value, double min, double max) {
+        return static_cast<UnitSpinBox*>(
+            setUp(new UnitSpinBox(Quantity::Length, tr("rpm")), value, min, max, 0));
+    };
 
     const auto addReset = [&] {
-        auto* reset = new QPushButton(po.empty() ? tr("From the preset") : tr("Reset to preset"));
-        reset->setEnabled(!po.empty());
+        if (po.empty()) {
+            return; // Nothing to reset: no button that cannot be pressed, and no caption.
+        }
+        auto* reset = new QPushButton(tr("Reset to preset"));
+        reset->setObjectName(QStringLiteral("presetReset"));
         reset->setToolTip(tr("Values changed here apply to this operation only; the tool's preset "
                              "stays as it is"));
-        connect(reset, &QPushButton::clicked, this, [editOverrides] {
-            editOverrides("Reset speeds and feeds", [](document::PresetOverrides& o) { o = {}; });
+        connect(reset, &QPushButton::clicked, this, [this, id] {
+            commit("Reset speeds and feeds", [&](Project& pr) {
+                if (document::Operation* o = pr.findOperation(id)) {
+                    o->presetOverrides = {};
+                    // And the formulas that set them: they would set them again.
+                    std::erase_if(o->formulas, [](const auto& f) {
+                        return f.first.starts_with("preset_overrides.");
+                    });
+                }
+            });
         });
         form->addRow(QString(), reset);
     };
     if (tool.type == tooling::ToolType::BarPuller) {
         // A bar pull (DL-0091): the spindle stands still, and its two feeds are the puller's.
         const double perMinute = inch ? 60.0 / 25.4 : 60.0;
-        const QString suffix = inch ? tr(" in/min") : tr(" mm/min");
-        form->addRow(tr("Spindle"), new QLabel(tr("Stopped: the chuck opens")));
-        auto* onto = spin(effective.plungeFeed * perMinute, 0.0, 1.0e6, inch ? 2 : 0, suffix);
+        const QString feedUnit = feedUnitText(unit_);
+        form->addRow(tr("Spindle"), new QLabel(tr("Stopped (chuck opens)")));
+        auto* onto = spin(effective.plungeFeed * perMinute, 0.0, 1.0e6, inch ? 2 : 0,
+                          Quantity::Feed, feedUnit);
         onto->setToolTip(tr("Feed of the puller onto the bar and off it again (the preset's "
                             "plunge feed)"));
         connect(onto, &QDoubleSpinBox::valueChanged, this, [store, preset, perMinute](double v) {
             store(&document::PresetOverrides::plungeFeed, preset.plungeFeed, v / perMinute);
         });
+        formulaOf(onto, &document::PresetOverrides::plungeFeed, "plunge_feed");
         form->addRow(tr("Feed onto the bar"), onto);
-        auto* pull = spin(effective.pullFeed * perMinute, 0.0, 1.0e6, inch ? 2 : 0, suffix);
+        auto* pull = spin(effective.pullFeed * perMinute, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
+                          feedUnit);
         pull->setToolTip(tr("Feed of the pull, the chuck open"));
         connect(pull, &QDoubleSpinBox::valueChanged, this, [store, preset, perMinute](double v) {
             store(&document::PresetOverrides::pullFeed, preset.pullFeed, v / perMinute);
         });
+        formulaOf(pull, &document::PresetOverrides::pullFeed, "pull_feed");
         form->addRow(tr("Pull feed"), pull);
         addReset();
         return;
@@ -2791,20 +3740,23 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
 
     // Cutting speed and spindle speed are one value: n = vc / (pi D).
     auto* vc = spin(surfaceSpeedIn(effective.surfaceSpeed, unit_), 0.1, 100000.0, 1,
-                    surfaceSpeedSuffix(unit_));
+                    Quantity::SurfaceSpeed, surfaceSpeedUnitText(unit_));
     connect(vc, &QDoubleSpinBox::valueChanged, this, [store, preset, unit = unit_](double v) {
         store(&document::PresetOverrides::surfaceSpeed, preset.surfaceSpeed,
               surfaceSpeedToMmPerSecond(v, unit));
     });
     vc->setToolTip(tr("Surface speed of the cutting edge (vc); the spindle speed follows from "
                       "it and the tool diameter"));
+    formulaOf(vc, &document::PresetOverrides::surfaceSpeed, "surface_speed");
     form->addRow(tr("Cutting speed"), vc);
     if (!turning && d > 0.0) {
-        auto* rpm = spin(effective.spindleSpeed(d) * 60.0, 1.0, 200000.0, 0, tr(" rpm"));
+        auto* rpm = rpmSpin(effective.spindleSpeed(d) * 60.0, 1.0, 200000.0);
         connect(rpm, &QDoubleSpinBox::valueChanged, this, [store, preset, d](double v) {
             store(&document::PresetOverrides::surfaceSpeed, preset.surfaceSpeed,
                   v / 60.0 * kPi * d); // rev/min -> mm/s at the cutting diameter
         });
+        rpm->setObjectName(QStringLiteral("spindleRpm"));
+        formulaOf(rpm, &document::PresetOverrides::surfaceSpeed, "spindle_rpm");
         // On a lathe a live tool's speed is its own: the part stands still.
         const Setup* owner = nullptr;
         doc_->project().findOperation(op.id, &owner);
@@ -2866,9 +3818,10 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             store(&document::PresetOverrides::feedPerTooth, preset.feedPerTooth, v / divisor);
         });
         fr->setToolTip(tr("How far the tool advances per spindle revolution"));
+        formulaOf(fr, &document::PresetOverrides::feedPerTooth, "feed_per_rev");
         form->addRow(tr("Feed per revolution"), fr);
-        auto* vf =
-            spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
+        auto* vf = spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0,
+                        Quantity::Feed, feedUnitText(unit_));
         connect(vf, &QDoubleSpinBox::valueChanged, this,
                 [store, preset, n, divisor, factor](double v) {
                     if (n > 0.0) {
@@ -2877,6 +3830,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                     }
                 });
         vf->setToolTip(tr("The feed into the hole: feed per revolution × spindle speed"));
+        formulaOf(vf, &document::PresetOverrides::feedPerTooth, "feed_rate");
         form->addRow(tr("Plunge feed rate"), vf);
     } else {
         // Chip load and feed rate are one value at that spindle speed: vf = fz z n.
@@ -2887,6 +3841,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         fz->setToolTip(turning ? tr("How far the insert advances per spindle revolution")
                                : tr("Chip load: how far the tool advances per tooth (fz); the "
                                     "feed rate follows from it"));
+        formulaOf(fz, &document::PresetOverrides::feedPerTooth, "feed_per_tooth");
         form->addRow(turning ? tr("Feed per revolution") : tr("Feed per tooth"), fz);
         if (tool.type == tooling::ToolType::TurningInsert) {
             auto* lead = new LengthSpinBox(effective.leadFeedPerRev, unit_, 0.0);
@@ -2895,6 +3850,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             });
             lead->setToolTip(tr("Feed per revolution of the lead-in and lead-out moves on and off "
                                 "the cut"));
+            formulaOf(lead, &document::PresetOverrides::leadFeedPerRev, "lead_feed_per_rev");
             form->addRow(tr("Lead feed per revolution"), lead);
         }
         if (op.type == "turn_partoff") {
@@ -2904,11 +3860,12 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             });
             end->setToolTip(tr("Feed per revolution over the end of the cut, as the part comes "
                                "off; \"End feed over the last\" sets over how much"));
+            formulaOf(end, &document::PresetOverrides::partOffEndFeed, "part_off_end_feed");
             form->addRow(tr("Part-off end feed"), end);
         }
         if (!turning && d > 0.0) {
-            auto* vf =
-                spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
+            auto* vf = spin(effective.feedRate(d, flutes) * factor, 0.0, 1.0e6, inch ? 2 : 0,
+                            Quantity::Feed, feedUnitText(unit_));
             connect(vf, &QDoubleSpinBox::valueChanged, this,
                     [store, preset, n, divisor, factor](double v) {
                         if (n > 0.0) {
@@ -2917,6 +3874,7 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
                         }
                     });
             vf->setToolTip(tr("Cutting feed: feed per tooth × flutes × spindle speed"));
+            formulaOf(vf, &document::PresetOverrides::feedPerTooth, "feed_rate");
             form->addRow(tr("Feed rate"), vf);
         }
     }
@@ -2925,9 +3883,10 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
         // The step down and stepover of every strategy are the preset's depths of cut.
         auto addLength = [&](const QString& label, const QString& tip,
                              std::optional<double> document::PresetOverrides::*field,
-                             double presetValue) {
+                             double presetValue, const char* key) {
             auto* s = new LengthSpinBox((po.*field).value_or(presetValue), unit_, 0.0);
             s->setToolTip(tip);
+            formulaOf(s, field, key);
             connect(s, &LengthSpinBox::mmChanged, this,
                     [store, field, presetValue](double v) { store(field, presetValue, v); });
             form->addRow(label, s);
@@ -2938,37 +3897,240 @@ void PropertyPanel::buildPresetOverrides(QFormLayout* form, const document::Oper
             addLength(turning ? tr("Depth of cut (ap)") : tr("Axial depth (ap)"),
                       tr("The step down: the depth of each level or pass, from the tool's "
                          "cutting preset"),
-                      &document::PresetOverrides::axialDepth, preset.axialDepth);
+                      &document::PresetOverrides::axialDepth, preset.axialDepth, "axial_depth");
         }
         if (!turning) {
             addLength(tr("Radial depth (ae)"),
                       tr("The stepover: the width of each pass, from the tool's cutting preset"),
-                      &document::PresetOverrides::radialDepth, preset.radialDepth);
+                      &document::PresetOverrides::radialDepth, preset.radialDepth, "radial_depth");
         }
     }
     if (!turning && !drilling) {
         // Plunges into material feed at their own rate.
-        auto* plunge = spin(effective.plungeFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
+        auto* plunge = spin(effective.plungeFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
+                            feedUnitText(unit_));
         plunge->setToolTip(tr("Feed for plunges straight down into the material"));
+        formulaOf(plunge, &document::PresetOverrides::plungeFeed, "plunge_feed");
         connect(plunge, &QDoubleSpinBox::valueChanged, this, [store, preset, factor](double v) {
             store(&document::PresetOverrides::plungeFeed, preset.plungeFeed, v / factor);
         });
         form->addRow(tr("Plunge feed rate"), plunge);
         // Ramps and helixes into the material, too.
-        auto* ramp = spin(effective.rampFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
+        auto* ramp = spin(effective.rampFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
+                          feedUnitText(unit_));
         ramp->setToolTip(tr("Feed for ramps and helixes into the material"));
+        formulaOf(ramp, &document::PresetOverrides::rampFeed, "ramp_feed");
         connect(ramp, &QDoubleSpinBox::valueChanged, this, [store, preset, factor](double v) {
             store(&document::PresetOverrides::rampFeed, preset.rampFeed, v / factor);
         });
         form->addRow(tr("Ramp feed rate"), ramp);
-        auto* lead = spin(effective.leadFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, rateSuffix);
+        auto* lead = spin(effective.leadFeed * factor, 0.0, 1.0e6, inch ? 2 : 0, Quantity::Feed,
+                          feedUnitText(unit_));
         lead->setToolTip(tr("Feed for the lead-in and lead-out moves on and off the wall"));
+        formulaOf(lead, &document::PresetOverrides::leadFeed, "lead_feed");
         connect(lead, &QDoubleSpinBox::valueChanged, this, [store, preset, factor](double v) {
             store(&document::PresetOverrides::leadFeed, preset.leadFeed, v / factor);
         });
         form->addRow(tr("Lead feed rate"), lead);
     }
+
+    // The coolant (DL-0116): one of the machine's options, a group shown by its name. A coolant
+    // the machine does not have stays shown, with the reason generation refuses it.
+    {
+        const Setup* owner = nullptr;
+        doc_->project().findOperation(op.id, &owner);
+        const machine::Machine* onMachine =
+            owner ? document::findMachineFor(doc_->project(), *owner) : nullptr;
+        std::vector<tooling::CoolantSet> options;
+        if (onMachine) {
+            options = onMachine->coolantOptions();
+        } else {
+            options.emplace_back(tooling::Coolant::Off);
+            for (const tooling::Coolant c : tooling::basicCoolants()) {
+                options.emplace_back(c);
+            }
+        }
+        auto* coolant = new QComboBox;
+        coolant->setObjectName(QStringLiteral("operationCoolant"));
+        for (const tooling::CoolantSet c : options) {
+            coolant->addItem(QString::fromStdString(onMachine ? onMachine->coolantName(c)
+                                                              : tooling::displayName(c)),
+                             QString::fromStdString(tooling::toString(c)));
+        }
+        const QString current = QString::fromStdString(tooling::toString(effective.coolant));
+        int index = coolant->findData(current);
+        QString problem;
+        if (index < 0) {
+            coolant->addItem(
+                tr("%1 (not on this machine)")
+                    .arg(QString::fromStdString(tooling::displayName(effective.coolant))),
+                current);
+            index = coolant->count() - 1;
+            if (onMachine) {
+                try {
+                    document::checkCoolant(*onMachine, op, effective.coolant);
+                } catch (const Error& e) {
+                    problem = QString::fromUtf8(e.what());
+                }
+            }
+        }
+        coolant->setCurrentIndex(index);
+        coolant->setToolTip(tr("Coolant for this operation: the tool's preset gives it, a value "
+                               "chosen here applies to this operation only. The list is the "
+                               "machine's coolants and coolant groups."));
+        connect(coolant, &QComboBox::currentIndexChanged, this, [this, id, preset, coolant](int) {
+            const std::optional<tooling::CoolantSet> c =
+                tooling::parseCoolantSet(coolant->currentData().toString().toStdString());
+            if (!c) {
+                return;
+            }
+            commit("Change coolant", [&](Project& pr) {
+                if (document::Operation* o = pr.findOperation(id)) {
+                    o->presetOverrides.coolant =
+                        *c == preset.coolant ? std::nullopt : std::optional(*c);
+                }
+            });
+        });
+        form->addRow(tr("Coolant"), coolant);
+        if (!problem.isEmpty()) {
+            auto* warn = new QLabel(problem);
+            warn->setObjectName(QStringLiteral("operationCoolantProblem"));
+            warn->setWordWrap(true);
+            warn->setStyleSheet(QStringLiteral("color: #c0392b;"));
+            form->addRow(QString(), warn);
+        }
+    }
     addReset();
+}
+
+void PropertyPanel::openContourSettings(const Uuid& id, const std::vector<int>& members,
+                                        document::GeometrySide natural, bool open,
+                                        const document::ShapeRef& ref, const QString& name) {
+    // One contour's settings at a time.
+    if (contourSettings_) {
+        contourSettings_->reject();
+    }
+    // The faces and edges of the contour as they are now: OK finds them again by what they are,
+    // for the list may have changed while the settings were open (an undo, a pick).
+    std::vector<document::ShapeRef> shapes;
+    if (const document::Operation* o = doc_ ? doc_->project().findOperation(id) : nullptr) {
+        for (const int m : members) {
+            if (m >= 0 && m < static_cast<int>(o->geometry.size())) {
+                shapes.push_back(o->geometry[static_cast<std::size_t>(m)]);
+            }
+        }
+    }
+    auto* dialog = new QDialog(this);
+    dialog->setObjectName(QStringLiteral("contourSettings"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    contourSettings_ = dialog;
+    contourSettingsOperation_ = id;
+    dialog->setWindowTitle(name);
+    dialog->setMinimumWidth(260);
+    auto* form = new QFormLayout(dialog);
+    // The side it opens to (away from the part) is stored as Default, as before; Reverse side
+    // takes the other (#117).
+    const document::GeometrySide other =
+        open ? (natural == document::GeometrySide::Left ? document::GeometrySide::Right
+                                                        : document::GeometrySide::Left)
+        : natural == document::GeometrySide::Outside ? document::GeometrySide::Inside
+                                                     : document::GeometrySide::Outside;
+    auto* side = new QCheckBox(tr("Reverse side"));
+    side->setObjectName(QStringLiteral("geometryReverseSide"));
+    side->setChecked(ref.side != document::GeometrySide::Default && ref.side != natural);
+    side->setToolTip(tr("Cut on the side toward the part instead of the side away from it. The "
+                        "view shows the side, and the way the tool goes"));
+    form->addRow(side);
+    LengthSpinBox* start = nullptr;
+    LengthSpinBox* end = nullptr;
+    QCheckBox* reverse = nullptr;
+    if (open) {
+        // How far the cut runs on past its ends.
+        start = new LengthSpinBox(ref.extendStart, unit_, 0.0, 10000.0);
+        start->setDecimals(unit_ == LengthUnit::Inch ? 3 : 2);
+        start->setObjectName(QStringLiteral("geometryExtendStart"));
+        start->setToolTip(tr("How far the cut runs on past the end it starts from, along the "
+                             "contour"));
+        form->addRow(tr("Extend start"), start);
+        end = new LengthSpinBox(ref.extendEnd, unit_, 0.0, 10000.0);
+        end->setDecimals(unit_ == LengthUnit::Inch ? 3 : 2);
+        end->setObjectName(QStringLiteral("geometryExtendEnd"));
+        end->setToolTip(tr("How far the cut runs on past the end it stops at, along the "
+                           "contour"));
+        form->addRow(tr("Extend end"), end);
+        if (ref.reverse) {
+            // An earlier version's Reverse: shown only to be taken off. The side and the cut
+            // direction decide where a contour starts now.
+            reverse = new QCheckBox(tr("Run from the other end"));
+            reverse->setObjectName(QStringLiteral("geometryReverse"));
+            reverse->setChecked(true);
+            reverse->setToolTip(tr("Set by an earlier version: this open contour runs from the "
+                                   "other end than its side and the cut direction give. Clear "
+                                   "it to run it as they give"));
+            form->addRow(reverse);
+        }
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(dialog, &QDialog::accepted, this, [this, id, shapes, other, side, start, end, reverse] {
+        const document::GeometrySide stored =
+            side->isChecked() ? other : document::GeometrySide::Default;
+        const double extendStart = start ? start->mm() : 0.0;
+        const double extendEnd = end ? end->mm() : 0.0;
+        const bool keepReverse = reverse && reverse->isChecked();
+        const bool openContour = start != nullptr;
+        commit("Contour settings", [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                for (document::ShapeRef& r : o->geometry) {
+                    if (std::any_of(shapes.begin(), shapes.end(),
+                                    [&r](const document::ShapeRef& s) { return s.sameShape(r); })) {
+                        r.side = stored;
+                        if (openContour) {
+                            r.extendStart = extendStart;
+                            r.extendEnd = extendEnd;
+                            r.reverse = keepReverse;
+                        }
+                    }
+                }
+            }
+        });
+    });
+    // Against the left edge of the 3D view, inside it, so the part stays in sight; or where the
+    // user last moved them, while that is on a screen (#149). Not modal: the view can be turned
+    // to look at the side while they are open.
+    dialog->adjustSize();
+    std::optional<QPoint> at;
+    if (contourSettingsPos_ && QGuiApplication::screenAt(*contourSettingsPos_ + QPoint(20, 10))) {
+        at = *contourSettingsPos_;
+    } else if (dialogArea_) {
+        const DialogArea area = dialogArea_();
+        constexpr int margin = 12;
+        const QPoint corner = area.view.topLeft() + QPoint(margin, margin);
+        // Inside the window when the view cannot hold them: its left and top edges first.
+        const QSize size = dialog->frameGeometry().size();
+        at = QPoint(std::max(area.window.left(),
+                             std::min(corner.x(), area.window.right() + 1 - size.width())),
+                    std::max(area.window.top(),
+                             std::min(corner.y(), area.window.bottom() + 1 - size.height())));
+    }
+    if (at) {
+        dialog->move(*at);
+    }
+    dialog->setModal(false);
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+    // Where they were shown, once the window system has placed them: a move from there is the
+    // user's, and the next settings open where it left them.
+    auto placed = std::make_shared<std::optional<QPoint>>();
+    QTimer::singleShot(0, dialog, [dialog, placed] { *placed = dialog->pos(); });
+    connect(dialog, &QDialog::finished, this, [this, dialog, placed] {
+        if (*placed && dialog->pos() != **placed) {
+            contourSettingsPos_ = dialog->pos();
+        }
+    });
 }
 
 void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& op,
@@ -2980,12 +4142,13 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     const bool edges = use == GeometryUse::FacesOrEdges || use == GeometryUse::Edges ||
                        use == GeometryUse::Contours;
     // A wrapped contour's side is the operation's, for open and closed curves alike, and a
-    // boundary's contours have none: no Flip.
+    // boundary's contours have none: no side of their own.
     const bool flips = edges && op.type != "rotary_contour" && use != GeometryUse::Contours;
     auto* list = new QListWidget;
     list->setObjectName(QStringLiteral("operationGeometryList"));
+    new RowsFollowWidth(list); // the rows' widgets follow the list's width
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    list->setMaximumHeight(edges ? 160 : 110);
+    list->setMaximumHeight(edges ? 200 : 110);
     // Its own height, not more: a list that may grow made the tab's form taller than its rows,
     // and the form spread the rows over the tab (Qt 6.8, Windows).
     list->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -2996,6 +4159,7 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     // Edges that make up a whole outline are one row ("Contour"); each row keeps the
     // indices of its geometry items.
     std::vector<bool> grouped(op.geometry.size(), false);
+    const Setup frame = document::operationSetup(setup, op); // the operation's WCS
     int contours = 0;
     int faces = 0;
     int singleEdges = 0;
@@ -3006,14 +4170,32 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         }
         QVariantList rows{static_cast<int>(k)};
         QString text;
-        if (ref.type == cad::SubShapeType::Edge && edges) {
+        bool open = false; // an open contour (DL-0109)
+        std::vector<document::ShapeRef> contourEdges;
+        if (ref.type == cad::SubShapeType::Edge && ref.contour > 0) {
+            // The edges numbered as one contour are one row, open or closed.
+            rows.clear();
+            for (std::size_t j = 0; j < op.geometry.size(); ++j) {
+                const auto& other = op.geometry[j];
+                if (other.type == cad::SubShapeType::Edge && other.contour == ref.contour) {
+                    rows.push_back(static_cast<int>(j));
+                    contourEdges.push_back(other);
+                    grouped[j] = true;
+                }
+            }
+            const auto chain = document::contourChain(*doc_, frame, contourEdges, kChainTolerance);
+            open = chain && !chain->path.isClosed();
+            text = !chain ? tr("Contour %1 (its edges do not join up)").arg(++contours)
+                   : open ? tr("Open contour %1").arg(++contours)
+                          : tr("Contour %1").arg(++contours);
+        } else if (ref.type == cad::SubShapeType::Edge && edges) {
             const std::vector<int> outline = outlineOf(ref.modelId, ref.index);
             std::vector<int> members;
             for (const int index : outline) {
                 for (std::size_t j = 0; j < op.geometry.size(); ++j) {
                     const auto& other = op.geometry[j];
-                    if (other.type == cad::SubShapeType::Edge && other.modelId == ref.modelId &&
-                        other.index == index) {
+                    if (other.type == cad::SubShapeType::Edge && other.contour == 0 &&
+                        other.modelId == ref.modelId && other.index == index) {
                         members.push_back(static_cast<int>(j));
                     }
                 }
@@ -3035,53 +4217,69 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
         }
         auto* item = new QListWidgetItem(flips ? QString() : text, list);
         item->setData(Qt::UserRole, rows);
+        if (open && use == GeometryUse::Contours) {
+            // A boundary encloses an area: generating refuses this one (DL-0109).
+            item->setText(tr("%1: open, not a boundary").arg(text));
+            item->setForeground(QColor(200, 40, 40));
+            item->setToolTip(tr("An open contour does not enclose an area: the machining "
+                                "boundary takes closed contours and faces. Remove it"));
+        }
         if (!flips) {
             continue;
         }
+        // A row is the name and a button that opens the contour's settings (a double-click on
+        // the row opens them too): the dock is too narrow to hold them (#117).
         auto* row = new QWidget;
         auto* layout = new QHBoxLayout(row);
-        layout->setContentsMargins(4, 1, 4, 1);
-        // The name gives way to the side (cut short; the whole name in its tooltip).
+        layout->setContentsMargins(4, 1, 10, 1);
         auto* name = new QLabel(text);
         name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         name->setToolTip(text);
         name->setProperty("singleLine", true); // one line per row (see compactPage)
         layout->addWidget(name, 1);
-        // Each outline runs on the side it opens to (away from the part); Flip runs it on the
-        // other side.
+        // Each outline runs on the side it opens to (away from the part) unless the other is
+        // chosen; an open contour on its left or right, the side away from the part unless the
+        // other is chosen. The view shows the side and the way the tool goes (#117).
         const document::GeometrySide natural = [&] {
-            const auto automatic =
-                document::automaticSide(*doc_, document::operationSetup(setup, op), ref);
+            if (open) {
+                return document::automaticContourSide(*doc_, frame, contourEdges);
+            }
+            const auto automatic = document::automaticSide(*doc_, frame, ref);
             return automatic == document::GeometrySide::Default ? document::GeometrySide::Outside
                                                                 : automatic;
         }();
-        auto* side = new QCheckBox(tr("Flip"));
-        side->setChecked(ref.side != document::GeometrySide::Default && ref.side != natural);
-        side->setToolTip(tr("Run on the other side of this outline (normally the side it opens "
-                            "to, away from the part)"));
         std::vector<int> members;
         for (const QVariant& r : rows) {
             members.push_back(r.toInt());
         }
-        const document::GeometrySide flipped = natural == document::GeometrySide::Outside
-                                                   ? document::GeometrySide::Inside
-                                                   : document::GeometrySide::Outside;
-        connect(side, &QCheckBox::toggled, this, [this, id, members, flipped](bool on) {
-            commit(on ? "Flip outline" : "Unflip outline", [&](Project& pr) {
-                if (document::Operation* o = pr.findOperation(id)) {
-                    for (const int m : members) {
-                        if (m < static_cast<int>(o->geometry.size())) {
-                            o->geometry[static_cast<std::size_t>(m)].side =
-                                on ? flipped : document::GeometrySide::Default;
-                        }
-                    }
-                }
-            });
-        });
-        layout->addWidget(side);
+        auto* settings = new QToolButton;
+        settings->setObjectName(QStringLiteral("geometryContourSettings"));
+        settings->setText(QString::fromUtf8("⚙")); // a gear
+        settings->setAutoRaise(true);
+        QFont gear = settings->font();
+        if (gear.pointSizeF() > 0) {
+            gear.setPointSizeF(gear.pointSizeF() * 1.4);
+        }
+        settings->setFont(gear);
+        settings->setToolTip(open ? tr("Side and extensions of this open contour")
+                                  : tr("Side of this contour"));
+        layout->addWidget(settings);
+        connect(settings, &QToolButton::clicked, this,
+                [this, id, members, natural, open, ref, text] {
+                    openContourSettings(id, members, natural, open, ref, text);
+                });
         item->setSizeHint(QSize(0, row->sizeHint().height()));
         list->setItemWidget(item, row);
     }
+    // A double-click on a contour's row opens its settings.
+    connect(list, &QListWidget::itemDoubleClicked, this, [list](QListWidgetItem* item) {
+        if (QWidget* row = list->itemWidget(item)) {
+            if (auto* settings =
+                    row->findChild<QToolButton*>(QStringLiteral("geometryContourSettings"))) {
+                settings->click();
+            }
+        }
+    });
     // Rows show their faces and edges selected in the view.
     connect(list, &QListWidget::itemSelectionChanged, this, [this, list, op] {
         std::vector<document::ShapeRef> shown;
@@ -3127,7 +4325,7 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     case GeometryUse::Edges:
         title = tr("Edges");
         help = tr("Edges to chamfer, across the tool axis; one click takes a whole outline. "
-                  "Each runs on the side away from the part unless flipped");
+                  "Each runs on the side away from the part unless the other is chosen");
         break;
     case GeometryUse::Chains:
         title = tr("Edges");
@@ -3146,8 +4344,8 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             break;
         }
         title = tr("Geometry");
-        help = tr("Faces, or closed loops of edges, to follow. Each runs on the side away from "
-                  "the part unless flipped");
+        help = tr("Faces, or loops or runs of edges, to follow. Each runs on the side away from "
+                  "the part unless the other is chosen");
         break;
     }
     list->setToolTip(help);
@@ -3181,33 +4379,12 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             }
         });
     };
-    connect(select, &QPushButton::clicked, this, [this, id, op, setup] {
+    connect(select, &QPushButton::clicked, this, [this, id] {
         if (geometryPick_ == id) {
             stopGeometryPick();
             return;
         }
-        cancelPick();
-        geometryPick_ = id;
-        // Faces (and edges) already selected in the view become the geometry; otherwise the
-        // view shows the current geometry selected, to add to or remove from.
-        std::vector<document::ShapeRef> already =
-            pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{};
-        std::erase_if(already, [&](const document::ShapeRef& r) { return !accepts(op, setup, r); });
-        if (!already.empty()) {
-            already = withSameSizeHoles(op, setup, std::move(already), op.geometry);
-            commit("Pick operation geometry", [&](Project& pr) {
-                if (document::Operation* o = pr.findOperation(id)) {
-                    o->geometry = already;
-                    fillProbeNominals(*doc_, pr, id);
-                }
-            });
-            emit highlightShapes(already);
-        } else {
-            emit highlightShapes(op.geometry);
-        }
-        emit toggleSelectionRequested(true);
-        emit pickPrompt(tr("Click to add or remove geometry; Done or Esc finishes"));
-        refreshLater();
+        startGeometryPick(id);
     });
     connect(remove, &QPushButton::clicked, this, [list, edit] {
         std::vector<int> rows;
@@ -3229,11 +4406,76 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     connect(clear, &QPushButton::clicked, this, [edit] {
         edit("Clear operation geometry", [&](document::Operation& o) { o.geometry.clear(); });
     });
-    auto* buttons = new QHBoxLayout;
+    // Under the list, apart from it.
+    auto* buttonsBox = new QWidget;
+    buttonsBox->setObjectName(QStringLiteral("geometryButtons"));
+    QHBoxLayout* buttons = fieldRow(buttonsBox);
+    buttons->setContentsMargins(0, kRowSpacing, 0, 0);
     buttons->addWidget(select);
     buttons->addWidget(remove);
     buttons->addWidget(clear);
-    form->addRow(QString(), buttons);
+    form->addRow(QString(), buttonsBox);
+    // While picking: what a click takes (#112).
+    if (const std::vector<PickMode> modes = pickModes(op); picking && !modes.empty()) {
+        if (std::find(modes.begin(), modes.end(), pickMode_) == modes.end()) {
+            pickMode_ = modes.front();
+        }
+        // One segmented control, one mode checked; Finish, apart from it, while an open
+        // contour is being built.
+        auto* modeBox = new QWidget;
+        modeBox->setObjectName(QStringLiteral("geometryPickModes"));
+        auto* column = new QVBoxLayout(modeBox);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(kRowSpacing);
+        auto* segments = new QHBoxLayout;
+        segments->setSpacing(0);
+        column->addLayout(segments);
+        std::size_t place = 0;
+        auto* group = new QButtonGroup(list);
+        for (const PickMode mode : modes) {
+            auto* b = new SegmentButton(place == 0                  ? SegmentButton::Place::First
+                                        : place + 1 == modes.size() ? SegmentButton::Place::Last
+                                                                    : SegmentButton::Place::Middle);
+            b->setChecked(mode == pickMode_);
+            switch (mode) {
+            case PickMode::Contour:
+                b->setText(tr("Closed"));
+                b->setObjectName(QStringLiteral("geometryPickContour"));
+                b->setToolTip(tr("A click on an edge takes its whole outline, on a face its "
+                                 "outline and its holes. Shift-click takes one edge as an open "
+                                 "contour"));
+                break;
+            case PickMode::OpenContour:
+                b->setText(tr("Open"));
+                b->setObjectName(QStringLiteral("geometryPickOpen"));
+                b->setToolTip(tr("Click edges one after another, each joining an end of the "
+                                 "last; Enter, a double-click or Finish makes them one contour"));
+                break;
+            }
+            group->addButton(b);
+            segments->addWidget(b);
+            ++place;
+            connect(b, &QToolButton::clicked, this, [this, mode] {
+                if (pickMode_ == mode) {
+                    return;
+                }
+                finishOpenContour();
+                pickMode_ = mode;
+                emit geometryPickingRequested(true); // the outline hover follows the mode
+                emit pickPrompt(pickPromptFor(mode));
+                refreshLater();
+            });
+        }
+        if (pickMode_ == PickMode::OpenContour && !openChain_.empty()) {
+            auto* finish =
+                new QPushButton(tr("Finish (%n edge(s))", "", static_cast<int>(openChain_.size())));
+            finish->setObjectName(QStringLiteral("geometryFinishContour"));
+            finish->setToolTip(tr("Make the edges clicked one open contour (Enter)"));
+            connect(finish, &QPushButton::clicked, this, [this] { finishOpenContour(); });
+            column->addWidget(finish);
+        }
+        form->addRow(tr("Contour mode"), modeBox);
+    }
     if (use == GeometryUse::Holes) {
         // How picking works, not part of the operation: the holes they add are listed, each to
         // keep or remove.
@@ -3262,6 +4504,96 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
     }
 }
 
+void PropertyPanel::startGeometryPick(const Uuid& id) {
+    const Setup* owner = nullptr;
+    const document::Operation* found = doc_ ? doc_->project().findOperation(id, &owner) : nullptr;
+    if (!found || !owner) {
+        return;
+    }
+    // Copies: the commits below replace the project the pointers are into.
+    const document::Operation op = *found;
+    const Setup setup = *owner;
+    cancelPick();
+    geometryPick_ = id;
+    updatePicking();
+    // Faces and edges already selected in the view are added to the list (each once) and no
+    // longer selected: from here on each click adds an item or takes one out.
+    std::vector<document::ShapeRef> already =
+        pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{};
+    if (!already.empty()) {
+        emit highlightShapes({});
+    }
+    std::erase_if(already, [&](const document::ShapeRef& r) { return !accepts(op, setup, r); });
+    const std::vector<PickMode> modes = pickModes(op);
+    if (!modes.empty() && std::find(modes.begin(), modes.end(), pickMode_) == modes.end()) {
+        pickMode_ = modes.front();
+    }
+    const PickMode mode = modes.empty() ? PickMode::Contour : pickMode_;
+    std::vector<document::ShapeRef> geometry = op.geometry;
+    std::vector<document::ShapeRef> added;
+    std::vector<document::ShapeRef> chain; // Open contour: the edges selected start it
+    for (const document::ShapeRef& r : already) {
+        if (mode == PickMode::OpenContour && r.type != cad::SubShapeType::Edge) {
+            continue; // not what the pick bar takes
+        }
+        if (mode == PickMode::OpenContour) {
+            if (!holds(geometry, r)) {
+                chain.push_back(r);
+            }
+            continue;
+        }
+        const std::vector<document::ShapeRef> item = clickedItem(op, setup, r, false);
+        for (const document::ShapeRef& e : item) {
+            if (!holds(geometry, e)) {
+                geometry.push_back(e);
+                added.push_back(e);
+            }
+        }
+    }
+    for (const document::ShapeRef& hole : withSameSizeHoles(op, setup, added, op.geometry)) {
+        if (!holds(geometry, hole)) {
+            geometry.push_back(hole);
+        }
+    }
+    if (geometry != op.geometry) {
+        commit("Pick operation geometry", [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                o->geometry = geometry;
+                fillProbeNominals(*doc_, pr, id);
+            }
+        });
+    }
+    emit geometryPickingRequested(true);
+    emit pickPrompt(modes.empty() ? tr("Click to add or remove geometry; Done or Esc finishes")
+                                  : pickPromptFor(mode));
+    if (!chain.empty()) {
+        if (const Setup* nowOwner = nullptr;
+            const document::Operation* now = doc_->project().findOperation(id, &nowOwner)) {
+            for (const document::ShapeRef& r : chain) {
+                openContourClick(*now, *nowOwner, r);
+            }
+        }
+    }
+    refreshLater();
+}
+
+void PropertyPanel::pickHolesAfterToolChoice(const Uuid& operationId) {
+    if (!doc_ || selection_.kind != Selection::Kind::Operation || selection_.id != operationId ||
+        geometryPick_ == operationId) {
+        return;
+    }
+    const document::Operation* op = doc_->project().findOperation(operationId);
+    const strategies::StrategyInfo* info = op ? strategies::findStrategy(op->type) : nullptr;
+    // Its holes are the next thing a new hole operation needs; one that has them is being
+    // edited, and stays where it is.
+    if (!info || !op->toolId || !op->geometry.empty() ||
+        strategies::geometryUseOf(*info, op->parameters) != strategies::GeometryUse::Holes) {
+        return;
+    }
+    tabChosen_[QStringLiteral("operation")] = QStringLiteral("geometry");
+    startGeometryPick(operationId); // as its Select button does; the page is drawn again
+}
+
 void PropertyPanel::buildStartPoint(QFormLayout* form, const document::Operation& op) {
     const Uuid id = op.id;
     auto setStart = [this, id](std::optional<document::ShapeRef> point) {
@@ -3278,14 +4610,21 @@ void PropertyPanel::buildStartPoint(QFormLayout* form, const document::Operation
                    : tr("Edge %1").arg(op.startPoint->index);
     }
     auto* label = new QLabel(text);
+    label->setObjectName(QStringLiteral("startPointValue"));
     auto* pick = pickButton(QStringLiteral("start"), tr("Pick"));
     pick->setToolTip(op.type == "trace2d"
                          ? tr("Start each chain at its end, or its point, nearest a vertex or a "
                               "vertical edge: the selected one, or the next one you pick")
                          : tr("Start the contour (its lead-in) next to a vertex or a vertical "
                               "edge: the selected one, or the next one you pick"));
-    auto* clear = new QPushButton(tr("Auto"));
-    clear->setEnabled(op.startPoint.has_value());
+    // Back to automatic: only while a point is set (the value says "Automatic" otherwise).
+    auto* clear = new QToolButton;
+    clear->setObjectName(QStringLiteral("startPointReset"));
+    clear->setText(QStringLiteral("✕"));
+    clear->setAutoRaise(true);
+    clear->setToolTip(tr("Reset to automatic"));
+    clear->setAccessibleName(tr("Reset to automatic"));
+    clear->setVisible(op.startPoint.has_value());
     connect(pick, &QPushButton::clicked, this, [this, setStart] {
         emit vertexPickingRequested(true);
         withPick(QStringLiteral("start"), std::nullopt,
@@ -3300,11 +4639,11 @@ void PropertyPanel::buildStartPoint(QFormLayout* form, const document::Operation
                      setStart(ref);
                  });
     });
-    connect(clear, &QPushButton::clicked, this, [setStart] { setStart(std::nullopt); });
-    auto* row = new QHBoxLayout;
-    row->addWidget(label);
+    connect(clear, &QToolButton::clicked, this, [setStart] { setStart(std::nullopt); });
+    auto* row = fieldRow();
+    row->addWidget(label, 1);
+    row->addWidget(clear);
     row->addWidget(pick, 1);
-    row->addWidget(clear, 1);
     form->addRow(tr("Start point"), row);
 }
 
@@ -3381,7 +4720,7 @@ bool PropertyPanel::pickingOutlines() const {
         return false;
     }
     const document::Operation* op = doc_->project().findOperation(*geometryPick_);
-    return op && takesEdges(*op);
+    return op && takesEdges(*op) && (pickModes(*op).empty() || pickMode_ == PickMode::Contour);
 }
 
 std::vector<int> PropertyPanel::outlineOf(const Uuid& model, int edgeIndex) const {
@@ -3399,16 +4738,196 @@ std::vector<int> PropertyPanel::outlineOf(const Uuid& model, int edgeIndex) cons
     return cad::edgeLoopOf(*m, edgeIndex, axis);
 }
 
+std::vector<document::ShapeRef> PropertyPanel::clickedItem(const document::Operation& op,
+                                                           const Setup& setup,
+                                                           const document::ShapeRef& ref,
+                                                           bool individual) const {
+    if (individual || ref.type != cad::SubShapeType::Edge || !takesEdges(op)) {
+        return {ref};
+    }
+    const cad::Model* model = doc_->model(ref.modelId);
+    const document::ModelEntry* entry = doc_->project().findModel(ref.modelId);
+    if (!model || !entry) {
+        return {ref};
+    }
+    // The tool axis (the operation's Z) in the model's own coordinates.
+    const Vec3 axis = entry->placement.toParent().linear().transpose() *
+                      document::operationSetup(setup, op).wcs.zAxis.normalized();
+    std::vector<document::ShapeRef> loop;
+    for (const int index : cad::edgeLoopOf(*model, ref.index, axis)) {
+        loop.push_back({ref.modelId, cad::SubShapeType::Edge, index,
+                        cad::signatureOf(*model, cad::SubShapeType::Edge, index)});
+    }
+    if (loop.empty()) {
+        loop.push_back(ref);
+    }
+    return loop;
+}
+
+void PropertyPanel::showGeometryMarks() {
+    std::vector<document::ShapeRef> marks;
+    std::vector<view::ContourRunMark> runs;
+    if (doc_ && !turretOnly_ && selection_.kind == Selection::Kind::Operation) {
+        const Setup* owner = nullptr;
+        const document::Operation* op = doc_->project().findOperation(selection_.id, &owner);
+        const strategies::StrategyInfo* info = op ? strategies::findStrategy(op->type) : nullptr;
+        if (info && strategies::selectsGeometry(*info, op->parameters)) {
+            marks = op->geometry;
+            if (geometryPick_ == op->id) {
+                marks.insert(marks.end(), openChain_.begin(), openChain_.end());
+            }
+            // Each contour's side and direction (#117), from what it holds now.
+            if (owner && !op->geometry.empty()) {
+                for (document::ContourRun& run : document::contourRuns(*doc_, *owner, *op)) {
+                    runs.push_back(
+                        {std::move(run.path), run.closed, run.toolRadius, run.axis.normalized()});
+                }
+            }
+        }
+    }
+    emit markShapes(marks);
+    emit contourRunsShown(runs);
+}
+
+std::vector<PropertyPanel::PickMode> PropertyPanel::pickModes(const document::Operation& op) {
+    const strategies::StrategyInfo* info = strategies::findStrategy(op.type);
+    if (!info) {
+        return {};
+    }
+    switch (strategies::geometryUseOf(*info, op.parameters)) {
+    case strategies::GeometryUse::FacesOrEdges: // 2D and rotary contours
+    case strategies::GeometryUse::Edges:        // chamfers
+        return {PickMode::Contour, PickMode::OpenContour};
+    default:
+        return {};
+    }
+}
+
+QString PropertyPanel::pickPromptFor(PickMode mode) const {
+    switch (mode) {
+    case PickMode::Contour:
+        return tr("Click an edge to add or remove its whole outline, or a face; Shift-click takes "
+                  "one edge; Done or Esc finishes");
+    case PickMode::OpenContour:
+        return openChain_.empty()
+                   ? tr("Click the edges of an open contour one after another; Enter, a "
+                        "double-click or Finish ends it, Esc drops it")
+                   : tr("Open contour: %n edge(s). Click the next edge at one of its ends (an "
+                        "end again takes it off); Enter, a double-click or Finish ends it, Esc "
+                        "drops it",
+                        "", static_cast<int>(openChain_.size()));
+    }
+    return {};
+}
+
+void PropertyPanel::setOpenChain(std::vector<document::ShapeRef> chain) {
+    const bool was = !openChain_.empty();
+    openChain_ = std::move(chain);
+    if (was || !openChain_.empty()) {
+        emit openContourPicking(!openChain_.empty());
+        showGeometryMarks();
+        refreshLater(); // the Finish button
+    }
+}
+
+void PropertyPanel::openContourClick(const document::Operation& op, const Setup& setup,
+                                     const document::ShapeRef& ref) {
+    if (ref.type != cad::SubShapeType::Edge) {
+        emit pickPrompt(tr("An open contour is made of edges: click an edge"));
+        return;
+    }
+    // An end clicked again: taken off.
+    if (!openChain_.empty() &&
+        (openChain_.back().sameShape(ref) || openChain_.front().sameShape(ref))) {
+        std::vector<document::ShapeRef> chain = openChain_;
+        std::erase_if(chain, [&](const document::ShapeRef& r) { return r.sameShape(ref); });
+        setOpenChain(std::move(chain));
+        emit pickPrompt(pickPromptFor(PickMode::OpenContour));
+        return;
+    }
+    if (holds(openChain_, ref)) {
+        emit pickPrompt(tr("Only an end of the open contour can be taken off: click its first "
+                           "or last edge"));
+        return;
+    }
+    // An edge of the list: its item is taken out, as in the other modes.
+    if (holds(op.geometry, ref)) {
+        std::vector<document::ShapeRef> geometry = op.geometry;
+        toggleItem(geometry, {ref});
+        const Uuid id = op.id;
+        commit("Pick operation geometry", [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                o->geometry = geometry;
+            }
+        });
+        return;
+    }
+    std::vector<document::ShapeRef> chain = openChain_;
+    chain.push_back(ref);
+    const bool sameModel = chain.front().modelId == ref.modelId;
+    const auto joined = sameModel
+                            ? document::contourChain(*doc_, document::operationSetup(setup, op),
+                                                     chain, kChainTolerance)
+                            : std::nullopt;
+    if (!joined) {
+        emit pickPrompt(openChain_.empty()
+                            ? tr("That edge cannot make a contour (it runs along the tool axis): "
+                                 "click another")
+                            : tr("That edge does not join an end of the open contour: click one "
+                                 "that does, or Finish (Enter)"));
+        return;
+    }
+    setOpenChain(std::move(chain));
+    if (joined->path.isClosed()) {
+        finishOpenContour(); // it closed: one closed contour
+        return;
+    }
+    emit pickPrompt(pickPromptFor(PickMode::OpenContour));
+}
+
+void PropertyPanel::finishOpenContour() {
+    if (openChain_.empty()) {
+        return;
+    }
+    std::vector<document::ShapeRef> chain = std::move(openChain_);
+    setOpenChain({});
+    if (!geometryPick_ || !doc_) {
+        return;
+    }
+    const Uuid id = *geometryPick_;
+    commit("Add open contour", [&](Project& pr) {
+        if (document::Operation* o = pr.findOperation(id)) {
+            const int number = nextContour(o->geometry);
+            for (document::ShapeRef r : chain) {
+                if (!holds(o->geometry, r)) {
+                    r.contour = number;
+                    r.side = document::GeometrySide::Default;
+                    r.reverse = false;
+                    r.extendStart = 0.0;
+                    r.extendEnd = 0.0;
+                    o->geometry.push_back(r);
+                }
+            }
+        }
+    });
+    if (pickMode_ == PickMode::OpenContour && geometryPick_) {
+        emit pickPrompt(pickPromptFor(PickMode::OpenContour));
+    }
+}
+
 void PropertyPanel::stopGeometryPick() {
     if (geometryPick_) {
+        finishOpenContour(); // Done ends an open contour being picked
         geometryPick_.reset();
-        emit toggleSelectionRequested(false);
+        updatePicking();
+        emit geometryPickingRequested(false);
         emit pickPrompt(QString());
         refreshLater();
     }
 }
 
-void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& op) {
+void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& op,
+                                 const Setup& setup) {
     using document::HeightRef;
     using document::HeightSetting;
     const std::string& type = op.type;
@@ -3515,7 +5034,8 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                       "Never above a hole's top")});
     }
     const strategies::StrategyInfo* info = strategies::findStrategy(type);
-    const bool geometry = info && info->geometry != strategies::GeometryUse::None;
+    // 3D roughing and finishing select geometry only while their boundary is faces or contours.
+    const bool geometry = info && strategies::selectsGeometry(*info, op.parameters);
     int rowIndex = 0;
     for (Row row : rows) {
         const HeightSetting current = effective.*row.field;
@@ -3552,7 +5072,7 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
         pick->setChecked(picking);
         pick->setToolTip(tr("Measure this height from a face or edge: the selected one, or the "
                             "next one you pick (the Z of its centre)"));
-        auto* line = new QHBoxLayout;
+        auto* line = fieldRow();
         line->addWidget(ref, 3);
         line->addWidget(offset, 2);
         line->addWidget(pick);
@@ -3561,6 +5081,8 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                            row.name.toLower().section(QLatin1Char(' '), 0, 0));
         offset->setObjectName(QStringLiteral("heightOffset_") +
                               row.name.toLower().section(QLatin1Char(' '), 0, 0));
+        pick->setObjectName(QStringLiteral("heightPick_") +
+                            row.name.toLower().section(QLatin1Char(' '), 0, 0));
         if (QWidget* rowLabel = form->labelForField(line)) {
             rowLabel->setToolTip(
                 formatToolTip(row.help + tr("\n\nThe offset is added to the reference along the "
@@ -3568,11 +5090,23 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                               row.name));
         }
         const auto field = row.field;
-        auto apply = [this, id, field](HeightSetting setting) {
+        // The offset may be a formula's (issue #191): an offset typed replaces it.
+        using H = document::OperationHeights;
+        const std::string formulaKey =
+            std::string("heights.") + (field == &H::clearance ? "clearance"
+                                       : field == &H::retract ? "retract"
+                                       : field == &H::feed    ? "feed"
+                                       : field == &H::top     ? "top"
+                                                              : "bottom");
+        enableOperationFormula(offset, op, formulaKey);
+        auto apply = [this, id, field, formulaKey](HeightSetting setting, bool typed = false) {
             commit("Change operation heights", [&](Project& pr) {
                 if (document::Operation* o = pr.findOperation(id)) {
                     o->heights = document::effectiveHeights(*o); // all of them as shown
                     o->heights.*field = setting;
+                    if (typed) {
+                        o->formulas.erase(formulaKey);
+                    }
                 }
             });
         };
@@ -3613,18 +5147,180 @@ void PropertyPanel::buildHeights(QFormLayout* form, const document::Operation& o
                 });
         connect(offset, &LengthSpinBox::mmChanged, this, [shownFrom, apply, current](double v) {
             const HeightRef from = shownFrom();
-            apply(
-                {from, v,
-                 from == HeightRef::Picked ? current.shape : std::optional<document::ShapeRef>{}});
+            apply({from, v,
+                   from == HeightRef::Picked ? current.shape : std::optional<document::ShapeRef>{}},
+                  true);
         });
         connect(pick, &QToolButton::clicked, this, startPick);
+        // Hovering the row or editing it emphasises its plane in the view (#195).
+        const QString key = row.name.toLower().section(QLatin1Char(' '), 0, 0);
+        auto* watch = new HoverWatch(ref, [this, key](bool hover, bool on) {
+            QString& state = hover ? heightHovered_ : heightFocused_;
+            if (on) {
+                state = key;
+            } else if (state == key) {
+                state.clear();
+            }
+            showHeightsOverlay();
+        });
+        watch->watch(ref);
+        watch->watch(offset);
+        watch->watch(pick);
+        if (QWidget* rowLabel = form->labelForField(line)) {
+            watch->watch(rowLabel);
+        }
+        if (current.from == R::Picked) {
+            buildHeightChip(form, op, setup, key, field);
+        }
     }
 }
 
-void PropertyPanel::showLimitRings() {
+void PropertyPanel::buildHeightChip(QFormLayout* form, const document::Operation& op,
+                                    const Setup& setup, const QString& key,
+                                    document::HeightSetting document::OperationHeights::*field) {
+    const document::HeightSetting current = document::effectiveHeights(op).*field;
+    // The feature as the model has it now: its index there and its Z in the operation's frame.
+    std::optional<document::ShapeRef> found;
+    double z = 0.0;
+    if (current.shape) {
+        const document::ModelEntry* entry = doc_->project().findModel(current.shape->modelId);
+        const cad::Model* model = entry ? doc_->model(entry->id) : nullptr;
+        if (model) {
+            try {
+                if (const auto index =
+                        cad::matchSubShape(*model, current.shape->type, current.shape->signature,
+                                           current.shape->index)) {
+                    found = *current.shape;
+                    found->index = *index;
+                    z = (document::modelToWcs(*entry, document::operationSetup(setup, op)) *
+                         current.shape->signature.centroid)
+                            .z();
+                }
+            } catch (const Error&) {
+            }
+        }
+    }
+    const bool face = !current.shape || current.shape->type == cad::SubShapeType::Face;
+    auto* chip = new QFrame;
+    chip->setObjectName(QStringLiteral("heightChip_") + key);
+    chip->setFrameShape(QFrame::StyledPanel);
+    auto* layout = new QHBoxLayout(chip);
+    layout->setContentsMargins(4, 0, 0, 0);
+    layout->setSpacing(2);
+    auto* name = new QToolButton;
+    name->setObjectName(QStringLiteral("heightChipName_") + key);
+    name->setAutoRaise(true);
+    name->setCheckable(true);
+    name->setSizePolicy(QSizePolicy::Ignored, name->sizePolicy().verticalPolicy());
+    if (found) {
+        name->setText(
+            tr("%1 · Z %2")
+                .arg(face ? tr("Face %1").arg(found->index) : tr("Edge %1").arg(found->index),
+                     formatLength(z, unit_, true)));
+        name->setToolTip(tr("The %1 the %2 height is measured from. Hover or click to show it in "
+                            "the view")
+                             .arg(face ? tr("face") : tr("edge"), key));
+    } else {
+        name->setText(face ? tr("Picked face is missing: pick it again")
+                           : tr("Picked edge is missing: pick it again"));
+        name->setStyleSheet(QStringLiteral("color: #c0392b;"));
+        name->setToolTip(tr("The model no longer has the face or edge this height was picked "
+                            "on: pick it again, or clear it with ×"));
+        name->setCheckable(false); // nothing to show
+    }
+    auto* clear = new QToolButton;
+    clear->setObjectName(QStringLiteral("heightChipClear_") + key);
+    clear->setText(QString::fromUtf8("×"));
+    clear->setAutoRaise(true);
+    clear->setToolTip(tr("Stop measuring the %1 height from this feature: back to its usual "
+                         "reference, with the offset kept")
+                          .arg(key));
+    layout->addWidget(name, 1);
+    layout->addWidget(clear);
+    form->addRow(QString(), chip);
+
+    std::vector<document::ShapeRef> shown;
+    if (found) {
+        shown.push_back(*found);
+    }
+    name->setChecked(found && chipPinned_ == key);
+    if (name->isChecked()) {
+        setChipHighlight(shown); // the page was rebuilt with its highlight on
+    }
+    auto* watch = new HoverWatch(chip, [this, key, shown](bool hover, bool on) {
+        if (!hover || !chipPinned_.isEmpty()) {
+            return; // a click keeps it highlighted
+        }
+        setChipHighlight(on ? shown : std::vector<document::ShapeRef>{});
+    });
+    watch->watch(chip);
+    connect(name, &QToolButton::toggled, this, [this, name, key, shown](bool on) {
+        if (on) {
+            // One chip highlights at a time: the one pinned before lets go.
+            for (auto* other : widget()->findChildren<QToolButton*>()) {
+                if (other != name && other->isChecked() &&
+                    other->objectName().startsWith(QStringLiteral("heightChipName_"))) {
+                    const QSignalBlocker block(other);
+                    other->setChecked(false);
+                }
+            }
+        } else if (chipPinned_ != key) {
+            return; // let go for another chip
+        }
+        chipPinned_ = on && !shown.empty() ? key : QString();
+        setChipHighlight(on ? shown : std::vector<document::ShapeRef>{});
+    });
+    const Uuid id = op.id;
+    connect(clear, &QToolButton::clicked, this, [this, id, field] {
+        chipPinned_.clear();
+        setChipHighlight({});
+        commit("Clear picked height", [&](Project& pr) {
+            if (document::Operation* o = pr.findOperation(id)) {
+                const double offset = (document::effectiveHeights(*o).*field).offset;
+                o->heights = document::effectiveHeights(*o); // all of them as shown
+                document::HeightSetting reset = document::defaultHeights(*o).*field;
+                reset.offset = offset;
+                o->heights.*field = reset;
+            }
+        });
+    });
+}
+
+void PropertyPanel::setChipHighlight(const std::vector<document::ShapeRef>& shapes) {
+    if (shapes == chipHighlight_) {
+        return;
+    }
+    chipHighlight_ = shapes;
+    emit featureHighlighted(isVisible() ? shapes : std::vector<document::ShapeRef>{});
+}
+
+void PropertyPanel::showEvent(QShowEvent* event) {
+    QScrollArea::showEvent(event);
+    showHeightsOverlay();
+    emit featureHighlighted(chipHighlight_);
+}
+
+void PropertyPanel::hideEvent(QHideEvent* event) {
+    QScrollArea::hideEvent(event);
+    showHeightsOverlay();
+    emit featureHighlighted({});
+}
+
+void PropertyPanel::showHeightsOverlay() {
     const QWidget* tab = tabs_ ? tabs_->currentWidget() : nullptr;
-    const bool onHeights = tab && tab->objectName() == QStringLiteral("tab_heights");
+    const bool onHeights = isVisible() && tab &&
+                           tab->objectName() == QStringLiteral("tab_heights") &&
+                           !pending_.has_value();
     emit limitRingsShown(onHeights ? limitRings_ : std::vector<view::LimitRing>{});
+    std::vector<view::HeightPlane> planes;
+    if (onHeights) {
+        const QString& emphasis = heightHovered_.isEmpty() ? heightFocused_ : heightHovered_;
+        for (const auto& [key, plane] : heightPlanes_) {
+            planes.push_back(plane);
+            planes.back().emphasized = key == emphasis;
+        }
+    }
+    emit heightPlanesShown(planes);
 }
 
 void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op,
@@ -3653,15 +5349,16 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         backWay = (values->frontSign > 0 ? QStringLiteral("−") : QStringLiteral("+")) + axisName;
     }
 
-    auto* title = new QLabel(tr("<b>Limits along the rotary axis</b>"));
+    QLabel* title = mutedCaption(tr("Limits along the rotary axis"));
     title->setObjectName(QStringLiteral("limitsTitle"));
+    title->setContentsMargins(0, form->rowCount() > 0 ? 6 : 0, 0, 0);
     title->setToolTip(tr("Where along the part the tool may cut. The Back is the end at the "
                          "workholding (the chuck or faceplate), the Front the free end, towards a "
                          "tailstock. Offsets go into the range: a positive one moves a limit "
                          "towards the other, a negative one out past its reference."));
     form->addRow(title);
 
-    auto label = [this](LimitRef ref) -> QString {
+    auto label = [](LimitRef ref) -> QString {
         switch (ref) {
         case LimitRef::PartFront:
             return tr("Front of part");
@@ -3726,8 +5423,8 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         pick->setToolTip(tr("Measure this limit from a face or edge: the selected one, or the "
                             "next one you pick (its centre along the axis)"));
         auto* end = new QComboBox;
-        end->addItem(tr("Open: the tool runs out past it"), static_cast<int>(LimitEnd::Open));
-        end->addItem(tr("Stop: the tool's edge stays inside"), static_cast<int>(LimitEnd::Stop));
+        end->addItem(tr("Open"), static_cast<int>(LimitEnd::Open));
+        end->addItem(tr("Stop"), static_cast<int>(LimitEnd::Stop));
         end->setItemData(0,
                          tr("What reaches the limit is open there: the tool runs out past it, "
                             "as at the part's ends"),
@@ -3741,7 +5438,7 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         offset->setObjectName(QStringLiteral("limitOffset_") + row.key);
         pick->setObjectName(QStringLiteral("limitPick_") + row.key);
         end->setObjectName(QStringLiteral("limitEnd_") + row.key);
-        auto* line = new QHBoxLayout;
+        auto* line = fieldRow();
         line->addWidget(ref, 3);
         line->addWidget(offset, 2);
         line->addWidget(pick);
@@ -3755,10 +5452,16 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
                 row.name));
         }
         const auto field = row.field;
-        auto apply = [this, id, field](LimitSetting setting) {
+        // The offset may be a formula's (issue #191): an offset typed replaces it.
+        const std::string formulaKey = "limits." + row.key.toStdString();
+        enableOperationFormula(offset, op, formulaKey);
+        auto apply = [this, id, field, formulaKey](LimitSetting setting, bool typed = false) {
             commit("Change operation limits", [&](Project& pr) {
                 if (document::Operation* o = pr.findOperation(id)) {
                     o->limits.*field = setting;
+                    if (typed) {
+                        o->formulas.erase(formulaKey);
+                    }
                 }
             });
         };
@@ -3772,7 +5475,7 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
         connect(ref, &QComboBox::currentIndexChanged, this,
                 [apply, settingNow] { apply(settingNow()); });
         connect(offset, &LengthSpinBox::mmChanged, this,
-                [apply, settingNow](double) { apply(settingNow()); });
+                [apply, settingNow](double) { apply(settingNow(), true); });
         connect(end, &QComboBox::currentIndexChanged, this,
                 [apply, settingNow] { apply(settingNow()); });
         const QString limitName = row.key == QStringLiteral("front") ? tr("Front") : tr("Back");
@@ -3827,9 +5530,6 @@ void PropertyPanel::buildLimits(QFormLayout* form, const document::Operation& op
             limitRings_.push_back(std::move(ring));
         }
     }
-    if (tabs_) {
-        connect(tabs_, &QTabWidget::currentChanged, this, [this] { showLimitRings(); });
-    }
 }
 
 void PropertyPanel::buildHeightProblems(QFormLayout* form, const document::Operation& op,
@@ -3842,6 +5542,7 @@ void PropertyPanel::buildHeightProblems(QFormLayout* form, const document::Opera
     QString summary;
     try {
         const document::OperationHeightValues hv = document::operationHeights(*doc_, setup, op);
+        buildHeightPlanes(op, setup, hv);
         QStringList parts;
         parts << tr("clearance %1").arg(formatLength(hv.clearance, unit_, false))
               << tr("retract %1").arg(formatLength(hv.retract, unit_, false));
@@ -3870,6 +5571,164 @@ void PropertyPanel::buildHeightProblems(QFormLayout* form, const document::Opera
         problems->setWordWrap(true);
         problems->setStyleSheet(QStringLiteral("color: #c0392b"));
         form->addRow(QString(), problems);
+    }
+}
+
+void PropertyPanel::buildHeightPlanes(const document::Operation& op, const Setup& setup,
+                                      const document::OperationHeightValues& hv) {
+    heightPlanes_.clear();
+    heightsFromToolpath_ = false;
+    // Each height in the colour of the toolpath moves it governs, as the view's colours are set
+    // (Preferences): rapids at Clearance, links at Retract, plunges from Feed, cuts from Top,
+    // leads down to the Bottom.
+    const view::Colors colours = ViewColors::load().sceneColors();
+    const std::uint32_t kClearance = colours.rapid;
+    const std::uint32_t kRetract = colours.link;
+    const std::uint32_t kFeed = colours.plunge;
+    const std::uint32_t kTop = colours.cut;
+    const std::uint32_t kBottom = colours.lead;
+    document::HeightsArea where = document::heightsArea(*doc_, setup, op);
+    std::vector<double> cycleFeed; // per hole of a spindle's toolpath: its R plane
+    if (where.spindleAxis) {
+        // A lathe's spindle drilling: the hole its toolpath drills, at the heights its cycles
+        // have (generation found them); none until it is generated.
+        heightsFromToolpath_ = true;
+        const ToolpathIssues generated =
+            toolpathIssues_ ? toolpathIssues_(op.id) : ToolpathIssues{};
+        const tooling::Tool* tool =
+            op.toolId ? doc_->project().tools.findTool(*op.toolId) : nullptr;
+        if (generated.path) {
+            const toolpath::Toolpath& path = *generated.path;
+            for (const toolpath::Move& m : path.moves) {
+                if (m.kind != toolpath::MoveKind::Cycle || m.cycle < 0 ||
+                    m.cycle >= static_cast<int>(path.cycles.size())) {
+                    continue;
+                }
+                const toolpath::DrillCycle& c = path.cycles[static_cast<std::size_t>(m.cycle)];
+                where.holes.push_back(
+                    {m.end.head<2>(), c.topZ, c.bottomZ, tool ? tool->mill.diameter : 0.0});
+                cycleFeed.push_back(c.retractZ);
+            }
+        }
+    }
+    geom2d::Aabb2 area = where.area;
+    if (area.isEmpty()) {
+        area.extend(Vec2(-25.0, -25.0)); // nothing to measure: around the WCS zero
+        area.extend(Vec2(25.0, 25.0));
+    }
+    // A little past the area, so a plane at the part's top shows beside its edges.
+    const double pad = 2.0 + 0.05 * std::max(area.size().x(), area.size().y());
+    const Vec2 lo = area.min - Vec2(pad, pad);
+    const Vec2 hi = area.max + Vec2(pad, pad);
+    const Transform3 toProject = document::operationSetup(setup, op).wcs.toParent();
+    int labelSlot = 0; // labels along the near edge, apart, for heights that are close
+    auto plane = [&](const QString& key, const QString& name, double z, std::uint32_t colour) {
+        view::HeightPlane p;
+        p.outlines.push_back(
+            {toProject * Vec3(lo.x(), lo.y(), z), toProject * Vec3(hi.x(), lo.y(), z),
+             toProject * Vec3(hi.x(), hi.y(), z), toProject * Vec3(lo.x(), hi.y(), z)});
+        const double x = hi.x() + 0.02 * (hi.x() - lo.x());
+        const double y = lo.y() + (hi.y() - lo.y()) * (0.1 + 0.2 * labelSlot++);
+        p.labelAt = toProject * Vec3(x, y, z);
+        p.label = QStringLiteral("%1 %2").arg(name, formatLength(z, unit_, false)).toStdString();
+        p.colour = colour;
+        heightPlanes_.emplace_back(key, std::move(p));
+    };
+    // Marks at each hole: a ring a little wider than the hole at `z(hole)`.
+    auto marks = [&](const QString& key, const QString& label, auto z, std::uint32_t colour) {
+        if (where.holes.empty()) {
+            return;
+        }
+        view::HeightPlane p;
+        for (const document::HeightsArea::Hole& h : where.holes) {
+            const double r = (h.diameter > 0.0 ? h.diameter / 2.0 : 2.0) + 1.5;
+            std::vector<Vec3> ring;
+            constexpr int n = 32;
+            for (int k = 0; k < n; ++k) {
+                const double a = 2.0 * kPi * k / n;
+                ring.push_back(toProject * Vec3(h.position.x() + r * std::cos(a),
+                                                h.position.y() + r * std::sin(a), z(h)));
+            }
+            p.outlines.push_back(std::move(ring));
+        }
+        const document::HeightsArea::Hole& first = where.holes.front();
+        const double r = (first.diameter > 0.0 ? first.diameter / 2.0 : 2.0) + 1.5;
+        p.labelAt = toProject * Vec3(first.position.x() + r + 1.0, first.position.y(), z(first));
+        p.label = label.toStdString();
+        p.colour = colour;
+        heightPlanes_.emplace_back(key, std::move(p));
+    };
+    using Hole = document::HeightsArea::Hole;
+    plane(QStringLiteral("clearance"), tr("Clearance"), hv.clearance, kClearance);
+    plane(QStringLiteral("retract"), tr("Retract"), hv.retract, kRetract);
+    // The heights a spindle's cycles have, as generated: one hole, so its values in the labels.
+    const auto atHole = [&](const Hole& h) {
+        return static_cast<std::size_t>(&h - where.holes.data());
+    };
+    const auto value = [&](double z) {
+        return formatLength(z, unit_, false);
+    };
+    // A hole operation's heights are at each hole, as generation applies them: a Feed height
+    // (the R plane) never below a hole's top; a tap or a thread mill stops at a hole's bottom.
+    const bool atHoles =
+        document::isHoleOperation(op.type) && !where.spindleAxis && !where.holes.empty();
+    const bool toHoleBottom = op.type == "tap" || op.type == "threadmill";
+    const auto stopAt = [toHoleBottom](const Hole& h, double z) {
+        return toHoleBottom ? std::max(z, h.bottom) : z;
+    };
+    if (hv.feed && atHoles) {
+        const double feed = *hv.feed;
+        marks(
+            QStringLiteral("feed"), tr("Feed %1 (at least each hole's top)").arg(value(feed)),
+            [feed](const Hole& h) { return std::max(feed, h.top); }, kFeed);
+    } else if (hv.feed) {
+        plane(QStringLiteral("feed"), tr("Feed"), *hv.feed, kFeed);
+    } else if (where.spindleAxis && !cycleFeed.empty()) {
+        marks(
+            QStringLiteral("feed"), tr("Feed (R plane) %1").arg(value(cycleFeed.front())),
+            [&](const Hole& h) { return cycleFeed[atHole(h)]; }, kFeed);
+    } else if (hv.holeFeed) {
+        const double above = *hv.holeFeed;
+        marks(
+            QStringLiteral("feed"),
+            tr("Feed %1 above each hole").arg(formatLength(above, unit_, false)),
+            [above](const Hole& h) { return h.top + above; }, kFeed);
+    }
+    if (hv.top) {
+        plane(QStringLiteral("top"), tr("Top"), *hv.top, kTop);
+    } else if (where.spindleAxis && !where.holes.empty()) {
+        marks(
+            QStringLiteral("top"), tr("Hole top %1").arg(value(where.holes.front().top)),
+            [](const Hole& h) { return h.top; }, kTop);
+    } else if (document::isHoleOperation(op.type)) {
+        marks(QStringLiteral("top"), tr("Hole top"), [](const Hole& h) { return h.top; }, kTop);
+    }
+    if (hv.bottom && atHoles) {
+        const double bottom = *hv.bottom;
+        marks(
+            QStringLiteral("bottom"),
+            (toHoleBottom ? tr("Bottom %1 (no deeper than each hole's bottom)") : tr("Bottom %1"))
+                .arg(value(bottom)),
+            [&stopAt, bottom](const Hole& h) { return stopAt(h, bottom); }, kBottom);
+    } else if (hv.bottom) {
+        plane(QStringLiteral("bottom"), tr("Bottom"), *hv.bottom, kBottom);
+    } else if (where.spindleAxis && !where.holes.empty()) {
+        // The cycle's bottom is the Bottom height as applied: no offset to add.
+        marks(
+            QStringLiteral("bottom"), tr("Bottom %1").arg(value(where.holes.front().bottom)),
+            [](const Hole& h) { return h.bottom; }, kBottom);
+    } else if (hv.holeBottomFrom) {
+        const bool fromTop = *hv.holeBottomFrom == document::HeightRef::HoleTop;
+        const double offset = hv.holeBottomOffset;
+        marks(
+            QStringLiteral("bottom"),
+            (fromTop ? tr("Bottom %1 from each hole's top")
+                     : tr("Bottom %1 from each hole's bottom"))
+                .arg(formatLength(offset, unit_, false)),
+            [&stopAt, fromTop, offset](const Hole& h) {
+                return stopAt(h, (fromTop ? h.top : h.bottom) + offset);
+            },
+            kBottom);
     }
 }
 
@@ -3965,7 +5824,7 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
                      });
                  });
     });
-    auto* orientRow = new QHBoxLayout;
+    auto* orientRow = fieldRow();
     orientRow->addWidget(zFromFace);
     orientRow->addWidget(xFromEdge);
     form->addRow(tr("Orient from pick"), orientRow);
@@ -3998,11 +5857,10 @@ void PropertyPanel::buildOrientation(QFormLayout* form, const document::Operatio
          &document::OrientationAngles::spin},
     };
     for (const Turn& turn : kTurns) {
-        auto* spin = new QDoubleSpinBox;
+        auto* spin = new UnitSpinBox(Quantity::Angle, degreeText());
         spin->setObjectName(QLatin1String(turn.name));
         spin->setRange(-360.0, 360.0);
         spin->setDecimals(3);
-        spin->setSuffix(QStringLiteral("°"));
         spin->setKeyboardTracking(false);
         spin->setValue(radToDeg(angles.*turn.angle));
         spin->setToolTip(tr(turn.tip));
@@ -4194,6 +6052,8 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
     table->setObjectName(QStringLiteral("setupTurretTable"));
     auto* grid = new QGridLayout(table);
     grid->setContentsMargins(0, 0, 0, 0);
+    grid->setHorizontalSpacing(kFieldSpacing);
+    grid->setVerticalSpacing(kRowSpacing);
     grid->setColumnStretch(1, 1);
     grid->setColumnStretch(2, 1);
     int row = 0;
@@ -4695,11 +6555,10 @@ void PropertyPanel::buildPost(QFormLayout* form, const Setup& setup,
     configure->setToolTip(tr("Choose the post and set its options for this setup"));
     connect(configure, &QPushButton::clicked, this,
             [this, setupId] { emit postSettingsRequested(setupId); });
-    configure->setProperty("keepWidth", true); // compactPage: the box shrinks, not the button
-    auto* postRow = new QHBoxLayout;
-    postRow->addWidget(box, 1);
-    postRow->addWidget(configure);
-    form->addRow(tr("Post"), postRow);
+    // Under the list, as wide as it (as Place on machine): beside it, the two did not fit a
+    // narrow dock with a scroll bar.
+    form->addRow(tr("Post"), box);
+    form->addRow(QString(), configure);
 
     // A project copy the library has a newer version of.
     if (setup.post && setup.post->inProject) {
@@ -4764,7 +6623,7 @@ void PropertyPanel::buildPostOptions(QFormLayout* form, const document::Operatio
             continue;
         }
         if (!heading) {
-            form->addRow(new QLabel(tr("<b>%1 options</b>").arg(qs(chosen->manifest().name))));
+            addHeading(form, tr("%1 options").arg(qs(chosen->manifest().name)));
             heading = true;
         }
         const std::string optionId = option.id;
@@ -4923,8 +6782,11 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
             return;
         }
         const auto tid = Uuid::parse(ss(tool->currentData().toString()));
+        // The commit draws the page again: the list and this connection may be gone after it.
+        PropertyPanel* const self = this;
+        const Uuid opId = id;
         commit("Change tool", [&](Project& pr) {
-            if (document::Operation* o = pr.findOperation(id)) {
+            if (document::Operation* o = pr.findOperation(opId)) {
                 // The tool's first preset until another is chosen, and its Live tool.
                 if (const tooling::Tool* t = tid ? pr.tools.findTool(*tid) : nullptr) {
                     document::assignTool(*o, *t);
@@ -4934,11 +6796,15 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                 }
             }
         });
+        // A new hole operation's holes are picked next (#182).
+        if (tid) {
+            self->pickHolesAfterToolChoice(opId);
+        }
     });
     if (toolless) {
         tool->deleteLater();
     } else {
-        cutting->addRow(tr("Tool"), tool);
+        cutting->addRow(tr("Tool"), withFullName(tool));
     }
 
     auto* preset = new QComboBox;
@@ -4990,7 +6856,7 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     if (!onLathe || liveTool) {
         buildOrientation(orientation, op, setup);
     }
-    buildHeights(heights, op);
+    buildHeights(heights, op, setup);
 
     // Strategy parameters, generated from the strategy's parameter descriptors: those that
     // matter with the others' values (a ramp angle only for ramp entries, say), on the tab they
@@ -5017,12 +6883,17 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                                                                                : settings;
             const std::string key = def.key;
             const Json* current = op.parameters.contains(key) ? &op.parameters.at(key) : nullptr;
+            // A number may be a formula's (issue #191): a value typed replaces it.
+            const std::optional<FieldFormula> formula = operationFormula(op, key);
             QWidget* editor = createParamEditor(
                 def, current, unit_,
                 [edit, key](const Json& v) {
-                    edit("Change " + key, [&](document::Operation& o) { o.parameters[key] = v; });
+                    edit("Change " + key, [&](document::Operation& o) {
+                        o.parameters[key] = v;
+                        o.formulas.erase(key);
+                    });
                 },
-                selectedTool);
+                selectedTool, formula ? &*formula : nullptr);
             editor->setObjectName(QStringLiteral("param_") + QString::fromStdString(key));
             tab->addRow(trStrategy(def.label), editor);
             if (boundary && key == strategies::kBoundaryKey &&
@@ -5045,9 +6916,10 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
                                       "boundary. New Sketch (in the Setup menu, or the project "
                                       "tree's menu) draws one, on a face picked in the view."));
                 connect(choose, &QComboBox::activated, this, [edit, choose](int) {
-                    const auto id = Uuid::parse(choose->currentData().toString().toStdString());
+                    const auto sketchId =
+                        Uuid::parse(choose->currentData().toString().toStdString());
                     edit("Choose boundary sketch",
-                         [&](document::Operation& o) { o.boundarySketch = id; });
+                         [&](document::Operation& o) { o.boundarySketch = sketchId; });
                 });
                 geometry->addRow(tr("Sketch"), choose);
             }
@@ -5060,6 +6932,10 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     buildHeightProblems(heights, op, setup);
     buildLimits(heights, op, setup);
     buildPostOptions(settings, op, setup);
+    if (tabs_) {
+        // The limits' rings and the heights' planes show with the Heights tab (#195).
+        connect(tabs_, &QTabWidget::currentChanged, this, [this] { showHeightsOverlay(); });
+    }
 
     finishTabs();
 }
@@ -5086,9 +6962,11 @@ void PropertyPanel::buildStepDown(QFormLayout* form, const document::Operation& 
                     std::abs(v - presetValue) <= 1e-9 * std::max(1.0, std::abs(presetValue))
                         ? std::nullopt
                         : std::optional(v);
+                o->formulas.erase("preset_overrides.axial_depth"); // a value typed replaces it
             }
         });
     });
+    enableOperationFormula(s, op, "preset_overrides.axial_depth");
     form->addRow(tr("Step down"), s);
 }
 
@@ -5131,6 +7009,19 @@ void PropertyPanel::buildTransferPickOff(QFormLayout* form, const document::Oper
 }
 
 void PropertyPanel::refreshToolpathIssues() {
+    if (heightsFromToolpath_ && doc_) {
+        // A spindle's rings follow its toolpath: built again with it.
+        const Setup* owner = nullptr;
+        if (const document::Operation* op = doc_->project().findOperation(issuesOperation_, &owner);
+            op && owner) {
+            try {
+                buildHeightPlanes(*op, *owner, document::operationHeights(*doc_, *owner, *op));
+            } catch (const Error&) {
+                heightPlanes_.clear();
+            }
+            showHeightsOverlay();
+        }
+    }
     if (!issuesBox_) {
         return;
     }
@@ -5151,9 +7042,11 @@ void PropertyPanel::refreshToolpathIssues() {
         if (!issues.fixtureHits.empty()) {
             // Where it reaches the fixtures or workholding (DL-0106): what to do about it, then
             // each place, a link that takes the simulation there.
+            const QString bodies =
+                QString::fromStdString(document::fixtureHitBodies(issues.fixtureHits, contact));
             text += QStringLiteral("<b>%1</b>")
-                        .arg((contact ? tr("Runs into the workholding: not posted")
-                                      : tr("Closer to the workholding than its clearance"))
+                        .arg((contact ? tr("Runs into %1: not posted").arg(bodies)
+                                      : tr("Closer to %1 than its clearance").arg(bodies))
                                  .toHtmlEscaped());
             for (const std::string& m : document::fixtureHitMessages(issues.fixtureHits, unit_)) {
                 text += QStringLiteral("<br>") + QString::fromStdString(m).toHtmlEscaped();

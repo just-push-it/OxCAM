@@ -4,12 +4,14 @@
 #include "MachineLibraryDialog.hpp"
 
 #include "AppStyle.hpp"
+#include "MachineLengthBox.hpp"
 #include "MachineLibrary.hpp"
 #include "MachinePartsImportDialog.hpp"
 #include "OcctView.hpp"
 #include "PostLibrary.hpp"
 #include "PostOptionsForm.hpp"
 #include "ShowBuiltins.hpp"
+#include "Units.hpp"
 
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/StepBodies.hpp>
@@ -89,6 +91,15 @@ QDoubleSpinBox* spin(double min, double max, double value, int decimals, const Q
     return s;
 }
 
+/// A time: a value may be typed in any unit of time ("1500 ms", "0.5 min").
+QDoubleSpinBox* seconds(double min, double max, double value, int decimals) {
+    auto* s = new UnitSpinBox(Quantity::Time, QStringLiteral("s"));
+    s->setRange(min, max);
+    s->setDecimals(decimals);
+    s->setValue(value);
+    return s;
+}
+
 double cellNumber(const QTableWidget* t, int row, int col) {
     const QTableWidgetItem* item = t->item(row, col);
     return item ? item->text().toDouble() : 0.0;
@@ -98,7 +109,124 @@ QTableWidgetItem* numberItem(double v) {
     return new QTableWidgetItem(QString::number(v, 'g', 10));
 }
 
+/// A number as a length in `unit`, to its decimals without the zeros at the end ("12.7", "0.5").
+QString shownNumber(double mm, LengthUnit unit) {
+    QString text = QString::number(fromMm(mm, unit), 'f', lengthDecimals(unit));
+    if (text.contains(QLatin1Char('.'))) {
+        while (text.endsWith(QLatin1Char('0'))) {
+            text.chop(1);
+        }
+        if (text.endsWith(QLatin1Char('.'))) {
+            text.chop(1);
+        }
+    }
+    return text == QStringLiteral("-0") ? QStringLiteral("0") : text;
+}
+
+/// A table cell holding a length or a rate per minute in mm, shown and edited in a unit. It keeps
+/// the value in mm as it is until another number is typed in, so showing it in another unit
+/// changes nothing.
+class LengthItem : public QTableWidgetItem {
+public:
+    LengthItem(double mm, LengthUnit unit) : QTableWidgetItem(UserType), mm_(mm), unit_(unit) {}
+
+    double mm() const { return mm_; }
+    void setUnit(LengthUnit unit) {
+        unit_ = unit;
+        QTableWidgetItem::setData(kUnitRole, static_cast<int>(unit)); // redrawn
+    }
+    QVariant data(int role) const override {
+        if (role == Qt::DisplayRole || role == Qt::EditRole) {
+            return shownNumber(mm_, unit_);
+        }
+        return QTableWidgetItem::data(role);
+    }
+    void setData(int role, const QVariant& value) override {
+        if (role != Qt::DisplayRole && role != Qt::EditRole) {
+            QTableWidgetItem::setData(role, value);
+            return;
+        }
+        const QString text = value.toString().trimmed();
+        if (text == shownNumber(mm_, unit_)) {
+            return; // what it shows: the value as it is
+        }
+        mm_ = toMm(text.toDouble(), unit_);
+        QTableWidgetItem::setData(kMmRole, mm_); // tells the table it changed
+    }
+    QTableWidgetItem* clone() const override { return new LengthItem(mm_, unit_); }
+
+private:
+    static constexpr int kMmRole = Qt::UserRole + 1;
+    static constexpr int kUnitRole = Qt::UserRole + 2;
+    double mm_ = 0.0;
+    LengthUnit unit_ = LengthUnit::Millimeter;
+};
+
+/// A cell's value in mm (a length) or as it shows (anything else).
+double cellMm(const QTableWidget* t, int row, int col) {
+    if (const auto* length = dynamic_cast<const LengthItem*>(t->item(row, col))) {
+        return length->mm();
+    }
+    return cellNumber(t, row, col);
+}
+
+/// Shows every length cell of `table` in `unit`.
+void setTableUnit(QTableWidget* table, LengthUnit unit) {
+    const QSignalBlocker block(table);
+    for (int r = 0; r < table->rowCount(); ++r) {
+        for (int c = 0; c < table->columnCount(); ++c) {
+            if (auto* length = dynamic_cast<LengthItem*>(table->item(r, c))) {
+                length->setUnit(unit);
+            }
+        }
+    }
+}
+
+bool rotaryAxisName(const std::string& name) {
+    return name == "A" || name == "B" || name == "C";
+}
+
 } // namespace
+
+MachineLengthBox* MachineLibraryDialog::lengthBox(double minMm, double maxMm, bool rate) {
+    auto* box = new MachineLengthBox(minMm, maxMm, rate);
+    box->setUnit(unit_);
+    lengthBoxes_.push_back(box);
+    return box;
+}
+
+void MachineLibraryDialog::setAxisCells(int row, const std::string& name, double min, double max,
+                                        double rate) {
+    const QSignalBlocker block(axes_);
+    if (rotaryAxisName(name)) {
+        axes_->setItem(row, 1, numberItem(min));
+        axes_->setItem(row, 2, numberItem(max));
+        axes_->setItem(row, 3, numberItem(rate));
+    } else {
+        axes_->setItem(row, 1, new LengthItem(min, unit_));
+        axes_->setItem(row, 2, new LengthItem(max, unit_));
+        axes_->setItem(row, 3, new LengthItem(rate, unit_));
+    }
+}
+
+void MachineLibraryDialog::applyUnit() {
+    {
+        const QSignalBlocker block(unitBox_);
+        unitBox_->setCurrentIndex(std::max(0, unitBox_->findData(static_cast<int>(unit_))));
+    }
+    for (MachineLengthBox* box : lengthBoxes_) {
+        box->setUnit(unit_);
+    }
+    for (QTableWidget* table : {axes_, components_, modelAxes_, parts_}) {
+        setTableUnit(table, unit_);
+    }
+    axesBox_->setTitle(tr("Axes (linear: %1, rotary: degrees; rates per minute)")
+                           .arg(lengthSuffix(unit_).trimmed()));
+}
+
+double MachineLibraryDialog::jogStep() const {
+    return unit_ == LengthUnit::Inch ? 0.01 * kMmPerInch : 1.0;
+}
 
 MachineLibraryDialog::MachineLibraryDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(tr("Machine Library"));
@@ -184,8 +312,15 @@ void MachineLibraryDialog::buildUi() {
     identityForm->addRow(tr("Id"), id_);
     identityForm->addRow(tr("Name"), name_);
     identityForm->addRow(tr("Vendor"), vendor_);
+    unitBox_ = new QComboBox;
+    unitBox_->setObjectName(QStringLiteral("machineUnit"));
+    unitBox_->addItem(tr("Millimetres (mm)"), static_cast<int>(LengthUnit::Millimeter));
+    unitBox_->addItem(tr("Inches (in)"), static_cast<int>(LengthUnit::Inch));
+    unitBox_->setToolTip(tr("The unit of this machine's lengths and rates here. Changing it "
+                            "converts what the fields show; the machine stays the same."));
+    identityForm->addRow(tr("Units"), unitBox_);
     identityForm->addRow(tr("Kinematics"), kinematics_);
-    // How it stands (DL-0077): the views' Top, Front and the view cube follow it.
+    // Its orientation (DL-0077): the views' Top, Front and the view cube follow it.
     standUp_ = new QComboBox;
     standUp_->setObjectName(QStringLiteral("machineStandUp"));
     standUp_->setToolTip(tr("The machine axis that points up: Z on a mill or a vertical lathe, "
@@ -193,8 +328,8 @@ void MachineLibraryDialog::buildUi() {
                             "Front, the view cube) and the simulation follow it"));
     standFront_ = new QComboBox;
     standFront_->setObjectName(QStringLiteral("machineStandFront"));
-    standFront_->setToolTip(tr("The machine axis that points out of its front, towards where the "
-                               "operator stands: the Front view looks from there"));
+    standFront_->setToolTip(tr("The machine axis that points out of its front, towards the "
+                               "operator: the Front view looks from there"));
     // The side the isometric view looks from (DL-0107).
     standIsometric_ = new QComboBox;
     standIsometric_->setObjectName(QStringLiteral("machineStandIsometric"));
@@ -213,13 +348,6 @@ void MachineLibraryDialog::buildUi() {
         standUp_->addItem(qs(std::string(machine::toString(a))), static_cast<int>(a));
         standFront_->addItem(qs(std::string(machine::toString(a))), static_cast<int>(a));
     }
-    auto* standRow = new QHBoxLayout;
-    standRow->addWidget(new QLabel(tr("Up")));
-    standRow->addWidget(standUp_, 1);
-    standRow->addWidget(new QLabel(tr("Front")));
-    standRow->addWidget(standFront_, 1);
-    identityForm->addRow(tr("Stands"), standRow);
-    identityForm->addRow(tr("Isometric from"), standIsometric_);
     post_ = new QComboBox;
     post_->setToolTip(tr("The post processor setups on this machine use unless they choose "
                          "another (Setup > Post Process). A post from your post library is "
@@ -232,6 +360,13 @@ void MachineLibraryDialog::buildUi() {
     postRow->addWidget(postOptionsButton_);
     identityForm->addRow(tr("Default post"), postRow);
     editorLayout->addWidget(identity);
+    auto* orientation = new QGroupBox(tr("Machine orientation"));
+    orientation->setObjectName(QStringLiteral("machineOrientation"));
+    auto* orientationForm = new QFormLayout(orientation);
+    orientationForm->addRow(tr("Up"), standUp_);
+    orientationForm->addRow(tr("Front"), standFront_);
+    orientationForm->addRow(tr("Isometric view"), standIsometric_);
+    editorLayout->addWidget(orientation);
 
     latheBox_ = new QGroupBox(tr("Lathe turret"));
     latheBox_->setObjectName(QStringLiteral("machineLatheBox"));
@@ -271,7 +406,8 @@ void MachineLibraryDialog::buildUi() {
     // The machine's collision geometry from its CAD comes first.
     buildModelUi(editorLayout);
 
-    auto* axesBox = new QGroupBox(tr("Axes (travel: mm, rotary: degrees; rates per minute)"));
+    auto* axesBox = new QGroupBox;
+    axesBox_ = axesBox;
     auto* axesLayout = new QVBoxLayout(axesBox);
     axes_ = new QTableWidget(0, 4);
     axes_->setHorizontalHeaderLabels({tr("Axis"), tr("Min"), tr("Max"), tr("Max rate")});
@@ -292,18 +428,20 @@ void MachineLibraryDialog::buildUi() {
     auto* limitsForm = new QFormLayout(limits);
     minRpm_ = spin(0, 200000, 0, 0, tr(" rpm"));
     maxRpm_ = spin(1, 200000, 10000, 0, tr(" rpm"));
-    maxFeed_ = spin(1, 200000, 10000, 0, tr(" mm/min"));
-    rapid_ = spin(1, 500000, 30000, 0, tr(" mm/min"));
+    maxFeed_ = lengthBox(1, 200000, true);
+    maxFeed_->setObjectName(QStringLiteral("machineMaxFeed"));
+    rapid_ = lengthBox(1, 500000, true);
+    rapid_->setObjectName(QStringLiteral("machineRapid"));
     toolCapacity_ = new QSpinBox;
     toolCapacity_->setRange(0, 999);
     connect(toolCapacity_, &QSpinBox::valueChanged, this, [this](int n) {
         const QSignalBlocker block(stations_);
         stations_->setValue(std::max(n, 1));
     });
-    toolChangeTime_ = spin(0, 600, 5, 1, tr(" s"));
+    toolChangeTime_ = seconds(0, 600, 5, 1);
     workOffsets_ = new QSpinBox;
     workOffsets_->setRange(1, 999);
-    pivot_ = spin(0, 5000, 0, 3, tr(" mm"));
+    pivot_ = lengthBox(0, 5000);
     pivot_->setToolTip(tr("Head machines: from the head's rotation centre to the spindle gauge "
                           "line. Used for machine positions without tool centre point control."));
     limitsForm->addRow(tr("Spindle min"), minRpm_);
@@ -315,6 +453,7 @@ void MachineLibraryDialog::buildUi() {
     limitsForm->addRow(tr("Work offsets"), workOffsets_);
     limitsForm->addRow(tr("Pivot length"), pivot_);
     editorLayout->addWidget(limits);
+    buildCoolantUi(editorLayout);
 
     // Boxes and cylinders: a quick stand-in where there is no CAD, folded away by default.
     simpleToggle_ = new QToolButton;
@@ -428,7 +567,9 @@ void MachineLibraryDialog::buildUi() {
     pickNote_->setStyleSheet(QStringLiteral("color: #e0a030"));
     pickNote_->hide();
     previewLayout->insertWidget(previewLayout->indexOf(previewNote_) + 1, pickNote_);
-    auto* jogBox = new QGroupBox(tr("Jog the axes (preview only)"));
+    auto* jogBox = new QGroupBox(tr("Motion Preview"));
+    jogBox->setObjectName(QStringLiteral("machineMotionPreview"));
+    jogBox->setToolTip(tr("Moves the axes in the preview only"));
     jogForm_ = new QFormLayout(jogBox);
     previewLayout->addWidget(jogBox);
     splitter->addWidget(previewPane);
@@ -476,11 +617,12 @@ void MachineLibraryDialog::buildUi() {
     });
     connect(addAxis, &QPushButton::clicked, this, [this] {
         const int row = axes_->rowCount();
-        axes_->insertRow(row);
-        axes_->setItem(row, 0, new QTableWidgetItem(QStringLiteral("B")));
-        axes_->setItem(row, 1, numberItem(-120));
-        axes_->setItem(row, 2, numberItem(120));
-        axes_->setItem(row, 3, numberItem(10000));
+        {
+            const QSignalBlocker block(axes_);
+            axes_->insertRow(row);
+            axes_->setItem(row, 0, new QTableWidgetItem(QStringLiteral("B")));
+        }
+        setAxisCells(row, "B", -120, 120, 10000);
         markDirty();
     });
     connect(removeAxis, &QPushButton::clicked, this, [this] {
@@ -505,8 +647,14 @@ void MachineLibraryDialog::buildUi() {
             new QTableWidgetItem(cylinder ? QStringLiteral("cylinder") : QStringLiteral("box")));
         components_->item(row, 2)->setFlags(Qt::ItemIsEnabled);
         const double values[] = {0, 0, 0, cylinder ? 0.0 : 10.0, cylinder ? 0.0 : 10.0, 10, 10, 10};
-        for (int c = 0; c < 8; ++c) {
-            components_->setItem(row, 3 + c, numberItem(values[c]));
+        {
+            const QSignalBlocker block(components_);
+            for (int c = 0; c < 8; ++c) {
+                const bool direction = cylinder && c >= 3 && c < 6; // a cylinder's axis
+                components_->setItem(row, 3 + c,
+                                     direction ? numberItem(values[c])
+                                               : new LengthItem(values[c], unit_));
+            }
         }
         markDirty();
     };
@@ -522,6 +670,14 @@ void MachineLibraryDialog::buildUi() {
     for (QLineEdit* e : {id_, name_, vendor_}) {
         connect(e, &QLineEdit::textEdited, this, &MachineLibraryDialog::markDirty);
     }
+    connect(unitBox_, &QComboBox::currentIndexChanged, this, [this] {
+        if (!loading_) {
+            unit_ = static_cast<LengthUnit>(unitBox_->currentData().toInt());
+            applyUnit();
+            rebuildJog();
+            markDirty();
+        }
+    });
     connect(kinematics_, &QComboBox::currentIndexChanged, this, [this] {
         if (!loading_) {
             ensureRotaryAxes();
@@ -549,13 +705,23 @@ void MachineLibraryDialog::buildUi() {
     });
     connect(postOptionsButton_, &QPushButton::clicked, this,
             &MachineLibraryDialog::configurePostOptions);
-    for (QDoubleSpinBox* s : {minRpm_, maxRpm_, maxFeed_, rapid_, toolChangeTime_, pivot_}) {
+    for (QDoubleSpinBox* s : std::initializer_list<QDoubleSpinBox*>{
+             minRpm_, maxRpm_, maxFeed_, rapid_, toolChangeTime_, pivot_}) {
         connect(s, &QDoubleSpinBox::valueChanged, this, &MachineLibraryDialog::markDirty);
     }
     for (QSpinBox* s : {toolCapacity_, workOffsets_}) {
         connect(s, &QSpinBox::valueChanged, this, &MachineLibraryDialog::markDirty);
     }
-    connect(axes_, &QTableWidget::itemChanged, this, &MachineLibraryDialog::markDirty);
+    connect(axes_, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
+        if (item && item->column() == 0) {
+            // Renamed: X, Y and Z have lengths, A, B and C degrees.
+            const int r = item->row();
+            setAxisCells(r, ss(item->text().toUpper()), cellMm(axes_, r, 1), cellMm(axes_, r, 2),
+                         cellMm(axes_, r, 3));
+        }
+        markDirty();
+    });
+    applyUnit();
     connect(components_, &QTableWidget::itemChanged, this, &MachineLibraryDialog::markDirty);
 }
 
@@ -773,6 +939,8 @@ void MachineLibraryDialog::loadEditor(const Item& item) {
     id_->setText(qs(m.id));
     name_->setText(qs(m.name));
     vendor_->setText(qs(m.vendor));
+    unit_ = m.unit;
+    applyUnit();
     kinematics_->setCurrentIndex(
         std::max(0, kinematics_->findData(static_cast<int>(m.kinematics))));
     standUp_->setCurrentIndex(
@@ -791,19 +959,18 @@ void MachineLibraryDialog::loadEditor(const Item& item) {
             const int row = axes_->rowCount();
             axes_->insertRow(row);
             axes_->setItem(row, 0, new QTableWidgetItem(qs(a.name)));
-            axes_->setItem(row, 1, numberItem(a.min));
-            axes_->setItem(row, 2, numberItem(a.max));
-            axes_->setItem(row, 3, numberItem(a.maxRate * kPerMinute));
+            setAxisCells(row, a.name, a.min, a.max, a.maxRate * kPerMinute);
         }
     }
     minRpm_->setValue(m.minSpindle * kPerMinute);
     maxRpm_->setValue(m.maxSpindle * kPerMinute);
-    maxFeed_->setValue(m.maxFeed * kPerMinute);
-    rapid_->setValue(m.rapidRate * kPerMinute);
+    maxFeed_->setMm(m.maxFeed * kPerMinute);
+    rapid_->setMm(m.rapidRate * kPerMinute);
     toolCapacity_->setValue(m.toolCapacity);
     toolChangeTime_->setValue(m.toolChangeTime);
     workOffsets_->setValue(m.workOffsets);
-    pivot_->setValue(m.pivotLength);
+    pivot_->setMm(m.pivotLength);
+    loadCoolants(m);
     liveTooling_->setChecked(m.liveTooling);
     liveMaxRpm_->setValue(m.liveTooling ? m.liveMaxSpindle * kPerMinute : 6000.0);
     yAxis_->setChecked(m.hasYAxis());
@@ -832,11 +999,13 @@ void MachineLibraryDialog::loadEditor(const Item& item) {
             const Vec3 p1 = cyl ? c.base : c.min;
             const Vec3 p2 = cyl ? c.axis : c.max;
             for (int k = 0; k < 3; ++k) {
-                components_->setItem(row, 3 + k, numberItem(p1[k]));
-                components_->setItem(row, 6 + k, numberItem(p2[k]));
+                components_->setItem(row, 3 + k, new LengthItem(p1[k], unit_));
+                // A cylinder's P2 is its axis's direction.
+                components_->setItem(row, 6 + k,
+                                     cyl ? numberItem(p2[k]) : new LengthItem(p2[k], unit_));
             }
-            components_->setItem(row, 9, numberItem(cyl ? c.radius : 0.0));
-            components_->setItem(row, 10, numberItem(cyl ? c.length : 0.0));
+            components_->setItem(row, 9, new LengthItem(cyl ? c.radius : 0.0, unit_));
+            components_->setItem(row, 10, new LengthItem(cyl ? c.length : 0.0, unit_));
         }
     }
     // A built-in without a model of its own shows the axis tree it moves with.
@@ -861,6 +1030,102 @@ void MachineLibraryDialog::loadEditor(const Item& item) {
     schedulePreview();
 }
 
+namespace {
+
+/// The basic coolants' names in the machine editor (DL-0116), in basicCoolants() order.
+QStringList coolantLabels() {
+    return {MachineLibraryDialog::tr("Flood"),
+            MachineLibraryDialog::tr("Mist"),
+            MachineLibraryDialog::tr("Air blast"),
+            MachineLibraryDialog::tr("Through spindle"),
+            MachineLibraryDialog::tr("Air through spindle"),
+            MachineLibraryDialog::tr("MQL"),
+            MachineLibraryDialog::tr("Vacuum")};
+}
+
+} // namespace
+
+void MachineLibraryDialog::buildCoolantUi(QVBoxLayout* editorLayout) {
+    // Its coolants (DL-0116): the basic coolants it has, and custom groups of them it runs
+    // together under a name. Operations may use off, each of these and each group.
+    auto* box = new QGroupBox(tr("Coolant"));
+    auto* layout = new QVBoxLayout(box);
+    auto* basicGrid = new QGridLayout;
+    const std::vector<tooling::Coolant> basic = tooling::basicCoolants();
+    const QStringList labels = coolantLabels();
+    for (std::size_t k = 0; k < basic.size(); ++k) {
+        auto* check = new QCheckBox(labels.value(static_cast<int>(k)));
+        check->setObjectName(
+            QStringLiteral("machineCoolant_%1").arg(QLatin1String(tooling::toString(basic[k]))));
+        basicGrid->addWidget(check, static_cast<int>(k) / 4, static_cast<int>(k) % 4);
+        connect(check, &QCheckBox::toggled, this, &MachineLibraryDialog::markDirty);
+        coolantBoxes_.emplace_back(basic[k], check);
+    }
+    layout->addLayout(basicGrid);
+    auto* groupsHelp = new QLabel(
+        tr("Coolant groups: coolants the machine turns on together, under a name (such as "
+           "\"Flood + TSC\"). An operation can use a combination only as one of these groups."));
+    groupsHelp->setWordWrap(true);
+    layout->addWidget(groupsHelp);
+    coolantGroups_ = new QTableWidget(0, static_cast<int>(basic.size()) + 1);
+    coolantGroups_->setObjectName(QStringLiteral("machineCoolantGroups"));
+    coolantGroups_->setHorizontalHeaderLabels(QStringList{tr("Name")} + labels);
+    coolantGroups_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    coolantGroups_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    coolantGroups_->verticalHeader()->hide();
+    coolantGroups_->setMinimumHeight(90);
+    layout->addWidget(coolantGroups_);
+    auto* buttons = new QHBoxLayout;
+    auto* add = new QPushButton(tr("Add group"));
+    add->setObjectName(QStringLiteral("machineCoolantAddGroup"));
+    auto* remove = new QPushButton(tr("Remove group"));
+    buttons->addWidget(add);
+    buttons->addWidget(remove);
+    buttons->addStretch();
+    layout->addLayout(buttons);
+    editorLayout->addWidget(box);
+    connect(add, &QPushButton::clicked, this, [this] {
+        addCoolantGroupRow(
+            {tr("Coolant group %1").arg(coolantGroups_->rowCount() + 1).toStdString(), {}});
+        markDirty();
+    });
+    connect(remove, &QPushButton::clicked, this, [this] {
+        const int row = coolantGroups_->currentRow();
+        if (row >= 0) {
+            coolantGroups_->removeRow(row);
+            markDirty();
+        }
+    });
+    connect(coolantGroups_, &QTableWidget::itemChanged, this, &MachineLibraryDialog::markDirty);
+}
+
+void MachineLibraryDialog::addCoolantGroupRow(const machine::CoolantGroup& group) {
+    const QSignalBlocker block(coolantGroups_);
+    const int row = coolantGroups_->rowCount();
+    coolantGroups_->insertRow(row);
+    coolantGroups_->setItem(row, 0, new QTableWidgetItem(qs(group.name)));
+    const std::vector<tooling::Coolant> basic = tooling::basicCoolants();
+    for (std::size_t k = 0; k < basic.size(); ++k) {
+        auto* cell = new QTableWidgetItem;
+        cell->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable | Qt::ItemIsSelectable);
+        cell->setCheckState(group.coolants.contains(basic[k]) ? Qt::Checked : Qt::Unchecked);
+        coolantGroups_->setItem(row, static_cast<int>(k) + 1, cell);
+    }
+}
+
+void MachineLibraryDialog::loadCoolants(const machine::Machine& m) {
+    for (const auto& [c, check] : coolantBoxes_) {
+        check->setChecked(m.coolants.contains(c));
+    }
+    {
+        const QSignalBlocker block(coolantGroups_);
+        coolantGroups_->setRowCount(0);
+    }
+    for (const machine::CoolantGroup& g : m.coolantGroups) {
+        addCoolantGroupRow(g);
+    }
+}
+
 void MachineLibraryDialog::updateStanding() {
     const auto kinematics = static_cast<machine::Kinematics>(kinematics_->currentData().toInt());
     const machine::MachineOrientation def = machine::defaultOrientation(kinematics);
@@ -881,6 +1146,7 @@ machine::Machine MachineLibraryDialog::editedMachine() const {
     m.id = ss(id_->text());
     m.name = ss(name_->text());
     m.vendor = ss(vendor_->text());
+    m.unit = unit_;
     m.kinematics = static_cast<machine::Kinematics>(kinematics_->currentData().toInt());
     const auto isometric =
         static_cast<machine::IsometricSide>(standIsometric_->currentData().toInt());
@@ -898,17 +1164,36 @@ machine::Machine MachineLibraryDialog::editedMachine() const {
     for (int r = 0; r < axes_->rowCount(); ++r) {
         const QTableWidgetItem* nameItem = axes_->item(r, 0);
         m.axes.push_back({nameItem ? ss(nameItem->text().toUpper()) : std::string(),
-                          cellNumber(axes_, r, 1), cellNumber(axes_, r, 2),
-                          cellNumber(axes_, r, 3) / kPerMinute});
+                          cellMm(axes_, r, 1), cellMm(axes_, r, 2),
+                          cellMm(axes_, r, 3) / kPerMinute});
     }
     m.minSpindle = minRpm_->value() / kPerMinute;
     m.maxSpindle = maxRpm_->value() / kPerMinute;
-    m.maxFeed = maxFeed_->value() / kPerMinute;
-    m.rapidRate = rapid_->value() / kPerMinute;
+    m.maxFeed = maxFeed_->mm() / kPerMinute;
+    m.rapidRate = rapid_->mm() / kPerMinute;
     m.toolCapacity = toolCapacity_->value();
     m.toolChangeTime = toolChangeTime_->value();
     m.workOffsets = workOffsets_->value();
-    m.pivotLength = pivot_->value();
+    m.pivotLength = pivot_->mm();
+    m.coolants = {};
+    for (const auto& [c, box] : coolantBoxes_) {
+        if (box->isChecked()) {
+            m.coolants.insert(c);
+        }
+    }
+    for (int r = 0; r < coolantGroups_->rowCount(); ++r) {
+        machine::CoolantGroup g;
+        const QTableWidgetItem* nameItem = coolantGroups_->item(r, 0);
+        g.name = nameItem ? ss(nameItem->text().trimmed()) : std::string();
+        const std::vector<tooling::Coolant> basic = tooling::basicCoolants();
+        for (std::size_t k = 0; k < basic.size(); ++k) {
+            const QTableWidgetItem* cell = coolantGroups_->item(r, static_cast<int>(k) + 1);
+            if (cell && cell->checkState() == Qt::Checked) {
+                g.coolants.insert(basic[k]);
+            }
+        }
+        m.coolantGroups.push_back(std::move(g));
+    }
     if (m.isLathe() && liveTooling_->isChecked()) {
         m.liveTooling = true;
         m.liveMaxSpindle = liveMaxRpm_->value() / kPerMinute;
@@ -926,16 +1211,16 @@ machine::Machine MachineLibraryDialog::editedMachine() const {
         }
         const bool cyl = components_->item(r, 2) &&
                          components_->item(r, 2)->text() == QStringLiteral("cylinder");
-        const Vec3 p1(cellNumber(components_, r, 3), cellNumber(components_, r, 4),
-                      cellNumber(components_, r, 5));
-        const Vec3 p2(cellNumber(components_, r, 6), cellNumber(components_, r, 7),
-                      cellNumber(components_, r, 8));
+        const Vec3 p1(cellMm(components_, r, 3), cellMm(components_, r, 4),
+                      cellMm(components_, r, 5));
+        const Vec3 p2(cellMm(components_, r, 6), cellMm(components_, r, 7),
+                      cellMm(components_, r, 8));
         if (cyl) {
             c.shape = machine::Component::Shape::Cylinder;
             c.base = p1;
             c.axis = p2.norm() > 1e-12 ? Vec3(p2.normalized()) : Vec3::UnitZ();
-            c.radius = cellNumber(components_, r, 9);
-            c.length = cellNumber(components_, r, 10);
+            c.radius = cellMm(components_, r, 9);
+            c.length = cellMm(components_, r, 10);
         } else {
             c.shape = machine::Component::Shape::Box;
             c.min = p1.cwiseMin(p2);
@@ -1184,7 +1469,7 @@ void MachineLibraryDialog::buildLatheLayoutUi(QFormLayout* latheForm) {
     form->setContentsMargins(0, 0, 0, 0);
     auto number = [&](const QString& label, const QString& tip,
                       std::function<double&(machine::LatheLayout&)> field, double lo = 0.0) {
-        auto* box = spin(lo, 100000.0, 0.0, 3, tr(" mm"));
+        auto* box = lengthBox(lo, 100000.0);
         box->setToolTip(tip);
         connect(box, &QDoubleSpinBox::valueChanged, this, &MachineLibraryDialog::markDirty);
         layoutNumbers_.emplace_back(std::move(field), box);
@@ -1394,7 +1679,7 @@ void MachineLibraryDialog::buildLatheLayoutUi(QFormLayout* latheForm) {
     form->addRow(tr("Sub-spindle highest speed"), subMaxRpm_);
     latheForm->addRow(layoutFields_);
     connect(layoutOn_, &QCheckBox::toggled, this, [this](bool on) {
-        if (on && !loading_ && layoutNumbers_.front().second->value() == 0.0) {
+        if (on && !loading_ && layoutNumbers_.front().second->mm() == 0.0) {
             // A place to start: the generic lathe's numbers, a placeholder like its others.
             const bool wasLoading = loading_;
             loading_ = true;
@@ -1444,8 +1729,7 @@ void MachineLibraryDialog::loadLatheLayout(const machine::Machine& m) {
         }
     }
     for (auto& [field, box] : layoutNumbers_) {
-        const QSignalBlocker block(box);
-        box->setValue(field(l));
+        box->setMm(field(l));
     }
     const QSignalBlocker b2(subMinRpm_);
     const QSignalBlocker b3(subMaxRpm_);
@@ -1461,7 +1745,7 @@ std::optional<machine::LatheLayout> MachineLibraryDialog::editedLatheLayout() co
     l.tailstock = machine::LatheTailstockBody{};
     l.subSpindle = machine::LatheSubSpindle{};
     for (const auto& [field, box] : layoutNumbers_) {
-        field(l) = box->value();
+        field(l) = box->mm();
     }
     l.turret.indexAtHome = indexAtHome_->isChecked();
     for (const QString& name : blockMounts_->text().split(QLatin1Char(','))) {
@@ -1512,9 +1796,7 @@ void MachineLibraryDialog::setYAxis(bool on) {
         row = axes_->rowCount();
         axes_->insertRow(row);
         axes_->setItem(row, 0, new QTableWidgetItem(QStringLiteral("Y")));
-        axes_->setItem(row, 1, numberItem(-50));
-        axes_->setItem(row, 2, numberItem(50));
-        axes_->setItem(row, 3, numberItem(10000));
+        setAxisCells(row, "Y", -50, 50, 10000);
     } else if (!on && row >= 0) {
         axes_->removeRow(row);
     }
@@ -1544,9 +1826,8 @@ void MachineLibraryDialog::ensureRotaryAxes() {
         const int row = axes_->rowCount();
         axes_->insertRow(row);
         axes_->setItem(row, 0, new QTableWidgetItem(qs(name)));
-        axes_->setItem(row, 1, numberItem(rotary ? (rotating ? -9999 : -120) : -300));
-        axes_->setItem(row, 2, numberItem(rotary ? (rotating ? 9999 : 120) : 300));
-        axes_->setItem(row, 3, numberItem(rotary ? 10000 : 30000));
+        setAxisCells(row, name, rotary ? (rotating ? -9999 : -120) : -300,
+                     rotary ? (rotating ? 9999 : 120) : 300, rotary ? 10000 : 30000);
     }
 }
 
@@ -1599,13 +1880,6 @@ QTableWidgetItem* colourItem(std::uint32_t rgb) {
     return item;
 }
 
-QDoubleSpinBox* coordinate() {
-    auto* s = spin(-1e5, 1e5, 0, 3, QString());
-    s->setMinimumWidth(80);
-    s->setMaximumWidth(110);
-    return s;
-}
-
 /// A check box centred in a table cell. A cell widget, so that clicking it keeps the rows that
 /// are selected (several rows change together).
 QWidget* checkCell(bool checked) {
@@ -1638,15 +1912,10 @@ void MachineLibraryDialog::buildModelUi(QVBoxLayout* editorLayout) {
                                 "file (base, enclosure, tables, spindle head...) becomes a part, "
                                 "placed as the file places it"));
     importRow->addWidget(importButton);
-    auto* importHelp = new QLabel(
-        tr("Build the machine from its maker's CAD: import its STEP file (every body becomes a "
-           "part in its place), then say which axis carries each part."));
-    importHelp->setWordWrap(true);
-    importRow->addWidget(importHelp, 1);
+    importRow->addStretch(1);
     editorLayout->addLayout(importRow);
 
-    auto* box =
-        new QGroupBox(tr("Machine model: parts and axes (collision geometry and simulation)"));
+    auto* box = new QGroupBox(tr("Machine model"));
     modelBox_ = box;
     auto* layout = new QVBoxLayout(box);
 
@@ -1681,20 +1950,17 @@ void MachineLibraryDialog::buildModelUi(QVBoxLayout* editorLayout) {
     auto* removePart = new QPushButton(tr("Remove selected"));
     partButtons->addWidget(removePart);
     partButtons->addWidget(new QLabel(tr("Mesh tolerance")));
-    meshTolerance_ = new QDoubleSpinBox;
-    meshTolerance_->setRange(0.01, 5.0);
-    meshTolerance_->setDecimals(2);
-    meshTolerance_->setSingleStep(0.05);
-    meshTolerance_->setSuffix(tr(" mm"));
-    meshTolerance_->setValue(0.2);
-    meshTolerance_->setKeyboardTracking(false);
+    meshTolerance_ = lengthBox(0.01, 5.0);
+    meshTolerance_->setObjectName(QStringLiteral("machineMeshTolerance"));
+    meshTolerance_->setMm(0.2);
     meshTolerance_->setToolTip(
         tr("Largest distance of the meshes from the STEP parts' exact surfaces: the meshes the "
            "views and the collision checks use, made from the STEP files when the machine is "
-           "loaded. Coarser meshes check faster; 0.2 mm suits most machines. Parts imported from "
-           "STL keep their own mesh."));
+           "loaded. Coarser meshes check faster; 0.2 mm (0.008 in) suits most machines. Parts "
+           "imported from STL keep their own mesh."));
     partButtons->addWidget(meshTolerance_);
-    connect(meshTolerance_, &QDoubleSpinBox::valueChanged, this, [this](double tolerance) {
+    connect(meshTolerance_, &QDoubleSpinBox::valueChanged, this, [this] {
+        const double tolerance = meshTolerance_->mm();
         for (machine::ModelPart& p : partData_) {
             if (p.exact()) {
                 try {
@@ -1707,22 +1973,16 @@ void MachineLibraryDialog::buildModelUi(QVBoxLayout* editorLayout) {
         markDirty();
         schedulePreview();
     });
-    auto* multiHint = new QLabel(tr("With several rows selected, a change to Carried by, Collides "
-                                    "or Shown in one of them applies to all of them."));
-    multiHint->setWordWrap(true);
-    multiHint->setStyleSheet(QStringLiteral("color: gray"));
-    partButtons->addWidget(multiHint, 1);
+    partButtons->addStretch(1);
     layout->addLayout(partButtons);
 
     // The kinematic tree.
-    auto* axesBox = new QGroupBox(tr("Kinematic tree: what each axis carries"));
+    auto* axesBox = new QGroupBox(tr("Kinematic tree"));
     auto* axesLayout = new QVBoxLayout(axesBox);
-    auto* help = new QLabel(
-        tr("Parts stand as they do with every axis at 0 (machine zero). Each axis moves what it "
-           "carries: a linear axis along its direction, a rotary axis right-handed about its "
-           "direction through its pivot. An axis that moves the table points against its machine "
-           "axis (X moving the table: direction -X). <i>Default axes</i> fills in a tree that fits "
-           "the kinematics."));
+    auto* help = new QLabel(tr("Set the parts up with the machine at zero. Each axis moves the "
+                               "parts it carries; one that moves the table points the other way "
+                               "(X moving the table: -X)."));
+    help->setObjectName(QStringLiteral("machineTreeNote"));
     help->setWordWrap(true);
     axesLayout->addWidget(help);
 
@@ -1730,6 +1990,16 @@ void MachineLibraryDialog::buildModelUi(QVBoxLayout* editorLayout) {
     modelAxes_->setHorizontalHeaderLabels({tr("Axis"), tr("Carried by"), tr("Dir x"), tr("Dir y"),
                                            tr("Dir z"), tr("Pivot x"), tr("Pivot y"),
                                            tr("Pivot z")});
+    for (const int column : {kDirX, kDirY, kDirZ}) {
+        modelAxes_->horizontalHeaderItem(column)->setToolTip(
+            tr("The axis's direction: a linear axis moves what it carries along it, a rotary axis "
+               "turns it right-handed about it. An axis that moves the table points against its "
+               "machine axis (X moving the table: -X)."));
+    }
+    for (const int column : {kPivotX, kPivotY, kPivotZ}) {
+        modelAxes_->horizontalHeaderItem(column)->setToolTip(
+            tr("A point on a rotary axis's centre line, with every axis at 0"));
+    }
     modelAxes_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     modelAxes_->verticalHeader()->hide();
     modelAxes_->setMinimumHeight(170);
@@ -1768,15 +2038,19 @@ void MachineLibraryDialog::buildModelUi(QVBoxLayout* editorLayout) {
     auto* grid = new QGridLayout(pointsBox);
     grid->setColumnStretch(9, 1);
     auto pointRow = [&](int row, const QString& title, QComboBox*& carrier,
-                        std::array<QDoubleSpinBox*, 3>& point, QPushButton*& pick,
+                        std::array<MachineLengthBox*, 3>& point, QPushButton*& pick,
                         const QString& pickText, const QString& explanation) {
         auto* name = new QLabel(QStringLiteral("<b>%1</b>").arg(title));
+        name->setToolTip(explanation);
         grid->addWidget(name, row, 0);
         grid->addWidget(new QLabel(tr("carried by")), row, 1);
         carrier = carrierCombo({}, {});
         grid->addWidget(carrier, row, 2);
         for (int k = 0; k < 3; ++k) {
-            point[static_cast<std::size_t>(k)] = coordinate();
+            MachineLengthBox* field = lengthBox(-1e5, 1e5);
+            field->setMinimumWidth(80);
+            field->setMaximumWidth(120);
+            point[static_cast<std::size_t>(k)] = field;
             grid->addWidget(new QLabel(QStringLiteral("XYZ").mid(k, 1)), row, 3 + 2 * k,
                             Qt::AlignRight);
             grid->addWidget(point[static_cast<std::size_t>(k)], row, 4 + 2 * k);
@@ -1786,16 +2060,13 @@ void MachineLibraryDialog::buildModelUi(QVBoxLayout* editorLayout) {
         pick = new QPushButton(pickText);
         pick->setCheckable(true);
         grid->addWidget(pick, row, 9, Qt::AlignLeft);
-        auto* note = new QLabel(explanation);
-        note->setWordWrap(true);
-        note->setStyleSheet(QStringLiteral("color: gray"));
-        grid->addWidget(note, row + 1, 0, 1, 10);
         connect(carrier, &QComboBox::currentIndexChanged, this, &MachineLibraryDialog::markDirty);
     };
     pointRow(0, tr("Spindle gauge point"), spindleCarrier_, spindlePoint_, pickGauge_,
              tr("Pick gauge point..."),
              tr("Where the tool holder seats in the spindle, with every axis at 0. The tool hangs "
                 "below it along the spindle axis (+Z points up the tool)."));
+    pickGauge_->setObjectName(QStringLiteral("machinePickGauge"));
     pickGauge_->setToolTip(tr("Click a round face of the spindle in the preview (the nose's bore, "
                               "taper or outside) for its centre line, then the face the holder "
                               "seats against for the height: the gauge point, at machine zero."));
@@ -1940,7 +2211,7 @@ void MachineLibraryDialog::addModelAxisRow(const machine::ModelAxis& a) {
     modelAxes_->setCellWidget(row, kAxisParent, parent);
     for (int k = 0; k < 3; ++k) {
         modelAxes_->setItem(row, kDirX + k, numberItem(a.direction[k]));
-        modelAxes_->setItem(row, kPivotX + k, numberItem(a.pivot[k]));
+        modelAxes_->setItem(row, kPivotX + k, new LengthItem(a.pivot[k], unit_));
     }
 }
 
@@ -1971,7 +2242,7 @@ void MachineLibraryDialog::addPartRow(const machine::ModelPart& p) {
     });
     parts_->setCellWidget(row, kPartCarrier, carrier);
     for (int k = 0; k < 3; ++k) {
-        parts_->setItem(row, kOffX + k, numberItem(p.offset[k]));
+        parts_->setItem(row, kOffX + k, new LengthItem(p.offset[k], unit_));
         parts_->setItem(row, kRotX + k, numberItem(p.rotation[k]));
     }
     parts_->setItem(row, kPartColour, colourItem(p.colour));
@@ -2047,14 +2318,12 @@ void MachineLibraryDialog::loadModel(const machine::Machine& m) {
         addPartRow(p);
     }
     for (int k = 0; k < 3; ++k) {
-        const QSignalBlocker b1(spindlePoint_[static_cast<std::size_t>(k)]);
-        spindlePoint_[static_cast<std::size_t>(k)]->setValue(m.model.spindlePoint[k]);
+        spindlePoint_[static_cast<std::size_t>(k)]->setMm(m.model.spindlePoint[k]);
     }
     const QSignalBlocker b3(spindleCarrier_);
     spindleCarrier_->setCurrentIndex(
         std::max(0, spindleCarrier_->findData(qs(m.model.spindleCarrier))));
-    const QSignalBlocker b4(meshTolerance_);
-    meshTolerance_->setValue(m.model.meshTolerance);
+    meshTolerance_->setMm(m.model.meshTolerance);
 }
 
 machine::MachineModel MachineLibraryDialog::editedModel() const {
@@ -2068,8 +2337,8 @@ machine::MachineModel MachineLibraryDialog::editedModel() const {
         if (a.direction.norm() > 1e-12) {
             a.direction.normalize();
         }
-        a.pivot = Vec3(cellNumber(modelAxes_, r, kPivotX), cellNumber(modelAxes_, r, kPivotY),
-                       cellNumber(modelAxes_, r, kPivotZ));
+        a.pivot = Vec3(cellMm(modelAxes_, r, kPivotX), cellMm(modelAxes_, r, kPivotY),
+                       cellMm(modelAxes_, r, kPivotZ));
         model.axes.push_back(std::move(a));
     }
     for (int r = 0; r < parts_->rowCount() && r < static_cast<int>(partData_.size()); ++r) {
@@ -2077,8 +2346,8 @@ machine::MachineModel MachineLibraryDialog::editedModel() const {
         const QTableWidgetItem* name = parts_->item(r, kPartName);
         p.name = name ? ss(name->text()) : std::string();
         p.carrier = comboData(qobject_cast<QComboBox*>(parts_->cellWidget(r, kPartCarrier)));
-        p.offset = Vec3(cellNumber(parts_, r, kOffX), cellNumber(parts_, r, kOffY),
-                        cellNumber(parts_, r, kOffZ));
+        p.offset =
+            Vec3(cellMm(parts_, r, kOffX), cellMm(parts_, r, kOffY), cellMm(parts_, r, kOffZ));
         p.rotation = Vec3(cellNumber(parts_, r, kRotX), cellNumber(parts_, r, kRotY),
                           cellNumber(parts_, r, kRotZ));
         if (const QTableWidgetItem* c = parts_->item(r, kPartColour)) {
@@ -2102,9 +2371,9 @@ machine::MachineModel MachineLibraryDialog::editedModel() const {
         return model;
     }
     model.spindleCarrier = comboData(spindleCarrier_);
-    model.meshTolerance = meshTolerance_->value();
+    model.meshTolerance = meshTolerance_->mm();
     for (int k = 0; k < 3; ++k) {
-        model.spindlePoint[k] = spindlePoint_[static_cast<std::size_t>(k)]->value();
+        model.spindlePoint[k] = spindlePoint_[static_cast<std::size_t>(k)]->mm();
     }
     return model;
 }
@@ -2127,8 +2396,7 @@ void MachineLibraryDialog::fillDefaultAxes() {
     }
     refreshCarriers();
     for (int k = 0; k < 3; ++k) {
-        const QSignalBlocker b1(spindlePoint_[static_cast<std::size_t>(k)]);
-        spindlePoint_[static_cast<std::size_t>(k)]->setValue(model.spindlePoint[k]);
+        spindlePoint_[static_cast<std::size_t>(k)]->setMm(model.spindlePoint[k]);
     }
     {
         const QSignalBlocker b3(spindleCarrier_);
@@ -2168,7 +2436,7 @@ void MachineLibraryDialog::importParts() {
     settings.setValue(QStringLiteral("machinePartsFolder"),
                       QFileInfo(files.front()).absolutePath());
     std::vector<machine::ModelPart> parts =
-        MachinePartsImportDialog::run(files, meshTolerance_->value(), this);
+        MachinePartsImportDialog::run(files, meshTolerance_->mm(), this);
     if (parts.empty()) {
         return;
     }
@@ -2203,10 +2471,12 @@ void MachineLibraryDialog::rebuildJog() {
                    std::find(std::begin(kJogOrder), std::end(kJogOrder), b);
         });
     }
-    std::map<std::string, int> keep;
+    // Where each axis was [mm or degrees], kept across a change of unit.
+    std::map<std::string, double> keep;
     for (const auto& [name, slider] : jog_) {
-        keep[name] = slider->value();
+        keep[name] = slider->value() * (machine::isRotaryAxis(name) ? 1.0 : jogSteps_[name]);
     }
+    jogSteps_.clear();
     while (jogForm_->rowCount() > 0) {
         jogForm_->removeRow(0);
     }
@@ -2217,16 +2487,24 @@ void MachineLibraryDialog::rebuildJog() {
         const bool rotary = machine::isRotaryAxis(name);
         const double lo = axis ? axis->min : (rotary ? -180.0 : -500.0);
         const double hi = axis ? axis->max : (rotary ? 180.0 : 500.0);
+        // A step of a linear axis's slider: 1 mm, or 0.01 in.
+        const double step = rotary ? 1.0 : jogStep();
+        jogSteps_[name] = step;
         auto* slider = new QSlider(Qt::Horizontal);
-        slider->setRange(static_cast<int>(std::floor(std::max(lo, -36000.0))),
-                         static_cast<int>(std::ceil(std::min(hi, 36000.0))));
+        slider->setRange(static_cast<int>(std::floor(std::max(lo / step, -36000.0))),
+                         static_cast<int>(std::ceil(std::min(hi / step, 36000.0))));
         const auto it = keep.find(name);
-        slider->setValue(it != keep.end() ? it->second
+        slider->setValue(it != keep.end() ? static_cast<int>(std::lround(it->second / step))
                                           : std::clamp(0, slider->minimum(), slider->maximum()));
         auto* value = new QLabel;
-        value->setMinimumWidth(70);
-        auto show = [value, rotary](int v) {
-            value->setText(rotary ? QStringLiteral("%1°").arg(v) : QStringLiteral("%1 mm").arg(v));
+        value->setMinimumWidth(80);
+        const LengthUnit unit = unit_;
+        auto show = [value, rotary, step, unit](int v) {
+            value->setText(
+                rotary ? QStringLiteral("%1°").arg(v)
+                       : QStringLiteral("%1%2")
+                             .arg(fromMm(v * step, unit), 0, 'f', unit == LengthUnit::Inch ? 2 : 0)
+                             .arg(lengthSuffix(unit)));
         };
         show(slider->value());
         connect(slider, &QSlider::valueChanged, this, [this, show](int v) {
@@ -2260,7 +2538,8 @@ void MachineLibraryDialog::updatePreview() {
     }
     machine::AxisPosition position;
     for (const auto& [name, slider] : jog_) {
-        const double v = slider->value();
+        // mm or degrees
+        const double v = slider->value() * (machine::isRotaryAxis(name) ? 1.0 : jogSteps_.at(name));
         if (name == "X" || name == "Y" || name == "Z") {
             position.linear[name[0] - 'X'] = v;
         } else if (name == "T") {
@@ -2380,14 +2659,12 @@ void MachineLibraryDialog::updatePreview() {
                 scene.lines.push_back({seat, seat + out * 40.0, k == 1});
             }
         }
-        previewNote_->setText(
-            m.model.empty()
-                ? tr("No model of its own: the default axes of its kinematics and its collision "
-                     "components. Triads: spindle gauge point and table centre.")
-                : tr("Triads: spindle gauge point and table centre (where the table's rotary axes "
-                     "meet); a stand-in tool (Ø16 × 100 mm) hangs from the gauge point."));
+        previewNote_->clear();
+        previewNote_->hide();
     } catch (const Error& e) {
+        // The label is for what stops the preview only.
         previewNote_->setText(QString::fromUtf8(e.what()));
+        previewNote_->show();
     }
     // The preview is in the machine's axes, turned as it stands (DL-0077).
     const bool turned = preview_->setReferenceFrame(Mat3::Identity(), m.standing().worldAxes(),
@@ -2486,12 +2763,24 @@ void MachineLibraryDialog::selectScenePart(int index) {
 
 namespace {
 
+/// A direction, to a tenth.
 QString vecText(const Vec3& v) {
     auto n = [](double x) {
         const double r = std::round(x * 10.0) / 10.0;
         return QString::number(r == 0.0 ? 0.0 : r, 'f', 1);
     };
     return QStringLiteral("(%1, %2, %3)").arg(n(v.x()), n(v.y()), n(v.z()));
+}
+
+/// A point [mm] in `unit`: to a tenth of a mm, or a thousandth of an inch.
+QString pointText(const Vec3& v, LengthUnit unit) {
+    const int decimals = unit == LengthUnit::Inch ? 3 : 1;
+    auto n = [&](double x) {
+        const double scale = std::pow(10.0, decimals);
+        const double r = std::round(fromMm(x, unit) * scale) / scale;
+        return QString::number(r == 0.0 ? 0.0 : r, 'f', decimals);
+    };
+    return QStringLiteral("(%1, %2, %3)%4").arg(n(v.x()), n(v.y()), n(v.z()), lengthSuffix(unit));
 }
 
 double tidy(double v) {
@@ -2615,11 +2904,11 @@ void MachineLibraryDialog::previewClicked(int index, double x, double y, double 
             return;
         }
         axisPick_ = AxisPick::GaugeSeat;
-        pickNote_->setText(tr("Spindle, step 2 of 2: centre line through %1 (Ø%2 mm). Now click "
+        pickNote_->setText(tr("Spindle, step 2 of 2: centre line through %1 (Ø%2). Now click "
                               "the face the holder seats against (turn the view to see it; Esc "
                               "cancels).")
-                               .arg(vecText(gaugeAxis_->point))
-                               .arg(2.0 * gaugeAxis_->radius, 0, 'f', 1));
+                               .arg(pointText(gaugeAxis_->point, unit_))
+                               .arg(formatLength(2.0 * gaugeAxis_->radius, unit_)));
         return;
     }
     if (axisPick_ == AxisPick::GaugeSeat && gaugeAxis_) {
@@ -2652,20 +2941,18 @@ void MachineLibraryDialog::previewClicked(int index, double x, double y, double 
             return;
         }
         applyAxisLine(axisPickRow_, *line,
-                      tr("%1 of '%2' (radius %3 mm)")
+                      tr("%1 of '%2' (radius %3)")
                           .arg(exact && exact->kind == Kind::Circle ? tr("a circular edge")
                                                                     : tr("a round face"),
-                               qs(part.name))
-                          .arg(line->radius, 0, 'f', 2));
+                               qs(part.name), formatLength(line->radius, unit_)));
         return;
     }
     if (exact && exact->kind == Kind::Circle) {
         // A STEP part's rim edge is the circle itself.
         const auto line = document::axisOfShape(*exact, placement);
         applyAxisLine(axisPickRow_, *line,
-                      tr("a circular edge of '%1' (radius %2 mm)")
-                          .arg(qs(part.name))
-                          .arg(line->radius, 0, 'f', 2));
+                      tr("a circular edge of '%1' (radius %2)")
+                          .arg(qs(part.name), formatLength(line->radius, unit_)));
         return;
     }
     rimPoints_.push_back(exact && exact->kind == Kind::Point ? Vec3(placement * exact->point)
@@ -2673,7 +2960,7 @@ void MachineLibraryDialog::previewClicked(int index, double x, double y, double 
     if (rimPoints_.size() < 3) {
         pickNote_->setText(tr("Rim point %1 of 3 at %2; click the next one (Esc cancels).")
                                .arg(rimPoints_.size())
-                               .arg(vecText(atZero)));
+                               .arg(pointText(atZero, unit_)));
         return;
     }
     const auto circle = geom3d::circleThrough(rimPoints_[0], rimPoints_[1], rimPoints_[2]);
@@ -2684,21 +2971,21 @@ void MachineLibraryDialog::previewClicked(int index, double x, double y, double 
         return;
     }
     applyAxisLine(axisPickRow_, *circle,
-                  tr("three rim points (radius %1 mm)").arg(circle->radius, 0, 'f', 2));
+                  tr("three rim points (radius %1)").arg(formatLength(circle->radius, unit_)));
 }
 
 void MachineLibraryDialog::finishGauge(const machine::ModelPart& part, const Vec3& gauge) {
     for (int k = 0; k < 3; ++k) {
-        spindlePoint_[static_cast<std::size_t>(k)]->setValue(tidy(gauge[k]));
+        spindlePoint_[static_cast<std::size_t>(k)]->setMm(tidy(gauge[k]));
     }
     // The model has the tool axis along Z at machine zero.
     const double lean =
         gaugeAxis_ ? std::acos(std::min(1.0, std::abs(gaugeAxis_->direction.normalized().z()))) *
                          180.0 / kPi
                    : 0.0;
-    QString note = tr("Spindle from '%1': gauge point %2. Jog Z to check the stand-in tool moves "
-                      "with the spindle.")
-                       .arg(qs(part.name), vecText(gauge));
+    QString note = tr("Spindle from '%1': gauge point %2. Move Z in Motion Preview to check the "
+                      "stand-in tool moves with the spindle.")
+                       .arg(qs(part.name), pointText(gauge, unit_));
     if (lean > 0.5) {
         note += tr(" The spindle's centre line leans %1° from Z, but the machine model needs the "
                    "tool axis along Z at machine zero: check the parts' placement.")
@@ -2739,12 +3026,16 @@ void MachineLibraryDialog::applyAxisLine(int row, const geom3d::AxisLine& line,
         }
         direction = box.clickedButton() == plus ? d : Vec3(-d);
     }
-    for (int k = 0; k < 3; ++k) {
-        modelAxes_->item(row, kDirX + k)->setText(QString::number(tidy((*direction)[k]), 'g', 10));
-        modelAxes_->item(row, kPivotX + k)->setText(QString::number(tidy(line.point[k]), 'g', 10));
+    {
+        const QSignalBlocker block(modelAxes_);
+        for (int k = 0; k < 3; ++k) {
+            modelAxes_->setItem(row, kDirX + k, numberItem(tidy((*direction)[k])));
+            modelAxes_->setItem(row, kPivotX + k, new LengthItem(tidy(line.point[k]), unit_));
+        }
     }
-    stopAxisPick(tr("%1 axis from %2: pivot %3, direction %4. Jog %1 to check it turns in place.")
-                     .arg(qs(name), from, vecText(line.point), vecText(*direction)));
+    stopAxisPick(tr("%1 axis from %2: pivot %3, direction %4. Turn %1 in Motion Preview to check "
+                    "it turns in place.")
+                     .arg(qs(name), from, pointText(line.point, unit_), vecText(*direction)));
     markDirty();
     schedulePreview();
 }

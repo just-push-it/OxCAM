@@ -84,6 +84,7 @@ No sources: the camera's frame turned by a signed permutation of the axes.
 ## Known limitations
 
 - **Upright only:** up and front are machine axes. A slant bed's X, tilted between up and back, is shown upright: X across, Y up.
-- **The simulation with the machine held still** takes its standard views in the setup's WCS axes, as before. The views turn the
-  setup's axes with the machine's standing, not the machine's turned frame.
+- **The simulation** (since #118) takes its standard views and the view cube in the machine's axes as they stand at the position
+  shown, rotary axes included, whether the machine or the work is held still: at A 180° the machine stays upright and the work
+  shows turned on it. Outside the simulation they follow the setup's WCS axes, as before.
 - **The cube's face names** are OpenCASCADE's own English names, as before, moved to the faces they stand for.

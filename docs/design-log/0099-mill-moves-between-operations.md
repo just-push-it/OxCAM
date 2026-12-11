@@ -65,7 +65,7 @@ the NC program only in that case; no toolpath changes.
 **The motion** (`MillMotion`), in machine axes from where the last operation left the machine:
 
 - `ToolChange`: Z to machine Z home (`homeZ`: the Z axis's upper limit, machine Z0 on the
-  bundled mills), then the tools swap, standing still for the machine's tool change time.
+  bundled mills), then the tools swap there at once (a step of no time; #172).
   `toolFrom` marks the first step with the new tool.
 - `HomeZ`: Z to machine Z home.
 - `Index`: the rotary axes turn to the next operation's start; the linear axes stay.
@@ -82,8 +82,9 @@ operation has an index (the post's jobs do too: `0` when it has none), and a new
 difference in the rotary positions.
 
 Each step's time is its slowest axis at its rate: `Axis::maxRate`, else the machine's rapid
-rate, else `toolpath::MachineLimits`'s; rotary axes in degrees. The tool change takes the
-machine's `toolChangeTime`.
+rate, else `toolpath::MachineLimits`'s; rotary axes in degrees. The tool swap takes no time in
+the playback: the machine's `toolChangeTime` is for cycle time estimates, where a setup's total
+adds it once per tool change of its program (`document::toolChangeEstimate`, #172).
 
 **Checks.** The moves are checked against the stock as the operation before left it, the
 fixtures and the machine:

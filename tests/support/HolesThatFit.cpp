@@ -30,7 +30,7 @@ std::vector<ShapeRef> holesThatFit(const Document& doc, const Setup& owner, cons
         return {};
     }
     const double d = tool->mill.diameter;
-    const double pitch = tool->mill.threadPitch;
+    const double pitch = tooling::madePitch(*tool);
     std::function<bool(double)> fits;
     if (op.type == "drill") {
         fits = [d](double hole) {

@@ -2,6 +2,33 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="en">
 <context>
+    <name>PropertyPanel</name>
+    <message>
+        <source>left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>front</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>top</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>QObject</name>
     <message>
         <source> in/min</source>
@@ -20,27 +47,19 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>the machine base</source>
+        <source>Machine default: %1 (post library)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>the %1 axis</source>
+        <source>Machine default: &apos;%1&apos; (not found)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The machine&apos;s default: %1 (from your post library)</source>
+        <source>Machine default: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The machine&apos;s default: &apos;%1&apos; (not found)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The machine&apos;s default: %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The machine&apos;s default (none)</source>
+        <source>Machine default (none)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -56,7 +75,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The setup&apos;s (%1)</source>
+        <source>Setup (%1)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -230,7 +249,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Stock to leave (XY)</source>
+        <source>Radial stock to leave</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Axial stock to leave</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -442,27 +465,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Tool drive</source>
+        <source>The chamfer&apos;s width, horizontal; the angle is the tool&apos;s</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>On a lathe: the spindle turns the part against a tool standing still, on the spindle&apos;s axis only. A live tool turns itself, with the part standing still, on or off the axis, if the machine has live tooling.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Spindle: the part turns</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Live tool: the tool turns</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Hole depth</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Measured from the hole&apos;s top (on a lathe, from the part&apos;s front). 0 = as deep as the hole in the part goes</source>
+        <source>Tip below the edge</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -502,15 +509,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Side-by-side passes</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Passes farther from the line first, stepping in to it: a wider slot</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Distance between the side-by-side passes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -550,10 +549,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Thread</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Internal threads are cut in the selected holes; external ones around the selected bosses, studs or turned diameters</source>
         <translation type="unfinished"></translation>
     </message>
@@ -566,15 +561,15 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>0 = the pitch a multi-form thread mill is made for. A single-point thread mill needs it set, within the pitches it cuts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>0 = internal: the hole&apos;s diameter + 1.0825 × pitch (a tap drill hole); external: the boss&apos;s diameter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Depth of the thread form; 0 = 0.6134 × pitch external, 0.5413 × pitch internal. The tool&apos;s centre runs at the major radius minus the tool radius inside, and at the major radius minus this plus the tool radius outside</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Down from the hole&apos;s or the boss&apos;s top; 0 = the hole&apos;s depth or the boss&apos;s length</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -614,23 +609,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Machines the far side of through holes from the near side: a back counterbore, spot face or chamfer, with a back-boring bar passed through off centre or a tool small enough to pass that circles the far edge.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Method</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Oriented spindle: the spindle stops at its angle, the bar shifts off centre, passes the hole, shifts back, starts and cuts upward (a back-boring cycle where the post has one). Circular interpolation: a tool that passes the hole circles the far edge with its head</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Oriented spindle: back-boring bar</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Circular interpolation</source>
+        <source>Machines the far side of through holes from the near side: a back counterbore, spot face or chamfer with a back-boring bar, the spindle oriented and the bar shifted to pass the hole.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -658,7 +637,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Circular interpolation of a counterbore: its diameter. The oriented method cuts the bar&apos;s own diameter</source>
+        <source>The counterbore&apos;s diameter (a back-boring bar cuts its own)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -670,7 +649,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Circular interpolation: the chamfer&apos;s angle from the hole&apos;s axis. The oriented method cuts the cutter&apos;s own angle</source>
+        <source>The chamfer&apos;s angle from the hole&apos;s axis (a back-boring bar cuts its own)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -726,11 +705,19 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Circular interpolation of a counterbore: rise per turn</source>
+        <source>Back bore (interpolated)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Circular interpolation: the direction the tool goes around</source>
+        <source>Machines the far side of through holes from the near side: a back counterbore, spot face or chamfer with a tool small enough to pass the hole, circling its far edge.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rise per turn around a counterbore</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The direction the tool goes around</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -742,23 +729,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Break width</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Width of the break from one face to the other, held along the edge</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Tip below the break</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Chamfer mills: how far the tip goes below the break&apos;s lower edge, so the flank cuts it rather than the tip</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Lead length</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -782,6 +757,110 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Maximum stay-down distance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Longest move at depth, at the cutting feed, from one cut to the next; a longer one lifts. A move that would cut material lifts whatever its length. 0 = always lift</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Retract type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How high the tool lifts between cuts. Minimum: the lowest that is safe (just off the floor, the approach height, or over the retract height). Full: always over the retract height</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Minimum</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full (retract height)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Machining boundary</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Where the tool may go, seen along the tool axis. None: everywhere. Selected faces: their outline (none selected: everywhere); the faces are picked on this tab once it is chosen. Selected contours: closed chains of edges, or faces by their outer outline, on the part or a fixture. Sketch: the closed profiles of a boundary sketch. Part silhouette: the part&apos;s outline. Part bounding box: the rectangle around the part. Stock bounding box: the rectangle around the stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Selected faces</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Selected contours</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sketch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Part silhouette</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Part bounding box</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stock bounding box</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Machine</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Inside: the tool stays within the boundary. Outside: it keeps out of the boundary, and goes everywhere else</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Inside the boundary</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Outside the boundary</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool containment</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Where the tool stands to the boundary: wholly on the machined side of it, its centre on it, or its edge just past it, so it reaches all of the boundary</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool inside</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool centre on the boundary</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool outside</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Boundary offset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Moves the boundary out (positive) or in (negative) before the tool containment</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Horizontal lead-out radius</source>
         <translation type="unfinished"></translation>
     </message>
@@ -795,6 +874,14 @@
     </message>
     <message>
         <source>Radius of the arc that brings the tool on to the start of each loop from the air beside it, at the loop&apos;s height, after the vertical lead-in; 0 = none. While not set, it follows the tool&apos;s size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sets the step down between the passes from the wall&apos;s slope: steeper walls get larger steps, curved blends (fillets) as many as the scallop height needs</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Caps the step on steep walls; 0 = as the scallop height allows</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -874,10 +961,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Parallel pass angle</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Which areas are finished first</source>
         <translation type="unfinished"></translation>
     </message>
@@ -919,14 +1002,6 @@
     </message>
     <message>
         <source>In front of the bar, where the puller&apos;s rapid stops and it lets go</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Dwell at the chuck</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>After the chuck opens and after it closes; 0 = none</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1010,10 +1085,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>After the sub-spindle&apos;s chuck closes; 0 = none</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Wrapped pocket</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1030,27 +1101,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Tool side</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Where the tool runs along the selected edges: on them (a slot the tool&apos;s width, a groove, a line to engrave), or its radius to one side, seen the way the edges go: an open curve from its end at the lower X (on a lathe, Z), a closed one counter-clockwise seen from outside the part, one around the part with the angle. A slot&apos;s floor (a face) is cut inside its walls whatever this is</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Left (inside a closed curve)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Right (outside a closed curve)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>How far below the selected edges or floor the tool goes; 0 = to them</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Stock to leave (floor)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1267,6 +1322,14 @@
     </message>
     <message>
         <source>Width</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pause at the chuck after it opens and after it closes; 0 = none</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pause after the sub-spindle&apos;s chuck closes; 0 = none</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1494,7 +1557,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The canned cycle. Automatic: a tap taps and other tools drill, pecking holes deeper than 3 × the tool diameter</source>
+        <source>The cycle. Automatic: a tap taps, a reamer or boring bar bores and other tools drill, pecking with full retracts in holes deeper than 3 × the tool diameter. Chip break: after each peck the tool backs off a little to break the chip. Peck: after each peck it goes back up to the R plane to clear the chips. Peck tap: the tap goes in a peck depth at a time from the R plane, reversing out to it after each; the setup&apos;s post must take peck tapping. Boring (stop + rapid out): the spindle stops at the bottom and the tool comes straight out. Fine boring: the spindle stops at its orientation and the tool shifts off the wall before it comes out, leaving no mark</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1502,27 +1565,39 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Drill (G81)</source>
+        <source>Drill (rapid out)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Dwell (G82)</source>
+        <source>Drill with dwell (rapid out)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Peck (G83)</source>
+        <source>Chip break (partial retract)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Chip break (G73)</source>
+        <source>Peck (full retract)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Tap (G84)</source>
+        <source>Tap</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Bore (G85)</source>
+        <source>Bore / ream (feed out)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Boring (dwell + feed out)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Boring (stop + rapid out)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fine boring (stop + shift before retract)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1530,15 +1605,15 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Pause at the bottom of the hole (clean flat bottoms, spot faces)</source>
+        <source>Pause at the bottom of the hole (clean flat bottoms, spot faces). Automatic: with a dwell, a drill drills with dwell</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far the tool moves off the wall, away from its cutting edge, before it comes out of the hole</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Depth</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Full diameter: the full drill diameter reaches the hole depth (the point goes deeper). Tip: the point stops at the hole depth</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1554,10 +1629,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Extra depth past the bottom of through holes</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Chamfer</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1570,14 +1641,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Horizontal; the angle is the tool&apos;s</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Tip below chamfer</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>How far the tool tip goes below the chamfer&apos;s lower edge, so the flank cuts it rather than the fragile tip</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1586,27 +1649,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Taps the selected holes with a tap in a tapping cycle (G84), the feed matched to the thread pitch.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Thread depth</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>0 = hole depth</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Thread milling</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Pitch</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>0 = the thread mill&apos;s pitch</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1630,11 +1677,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Boring</source>
+        <source>Bore</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Finishes the selected holes to size: a boring cycle with a boring bar or reamer, or a helix with an end mill.</source>
+        <source>Mills the selected holes to size with an end mill on a helix. With a boring bar or reamer it bores in a cycle, as Drilling&apos;s boring cycles do.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1643,10 +1690,6 @@
     </message>
     <message>
         <source>End mills: depth per turn</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Stock to leave (radial)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1726,10 +1769,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Sample step</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Spacing of the points along each pass: smaller follows small details and takes longer; 0 = from the tool size</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1746,19 +1785,15 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Finish only the flat areas where earlier operations left stock (simulated)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>3D flat area finishing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Finishes only the flat areas of a 3D part (floors, ledges, tops) to their exact heights, leaving the walls alone.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Stock to leave (walls)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Stock to leave (floors)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1802,19 +1837,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Cusp height</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Sets the step down between the passes from the wall&apos;s slope: steeper walls get larger steps, curved blends (fillets) as many as the cusp needs</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Max step down</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Caps the step on steep walls; 0 = as the cusp height allows</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1998,10 +2021,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Nose compensation</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>In computer: the program is the nose already offset. In control: the program follows the profile with G41/G42, so wear and a different nose radius can be set on the machine; the control needs the tool&apos;s nose radius and tip orientation on its offset page</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2038,7 +2057,39 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Depth of each peck; while not set, the tool diameter</source>
+        <source>Depth of each peck, the first one with a reduction; while not set, the tool diameter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Peck depth reduction</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Each peck this much shallower than the one before, down to the minimum peck depth; 0 = every peck the peck depth</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Minimum peck depth</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The shallowest peck: the reduction stops here; while not set, a quarter of the tool diameter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cumulative peck depth</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Once the pecks since the last full retract add up to this, the tool goes back up to the R plane to clear the chips; 0 = never</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Chip break retract</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far the tool backs off after each peck to break the chip. Where the post cannot write it, a distance other than 0.5 mm (the control&apos;s own setting, as taken) is posted as moves</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2086,7 +2137,39 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Passes</source>
+        <source>Live tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>On a lathe: the tool turns itself, with the part standing still, on or off the spindle&apos;s axis, if the machine has live tooling. Off: the spindle turns the part against the tool, on the spindle&apos;s axis only. Set from the tool&apos;s Live tool when the operation takes the tool.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Which point of the drill reaches the Bottom height. Full diameter: the full drill diameter (the point goes deeper). Tip: the point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Extra depth past the bottom of through holes, while the Bottom height is measured from each hole&apos;s bottom, at it or below it. Blind holes and other Bottom heights go to the Bottom height only</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Taps the selected holes with a tap in a tapping cycle, rigid or pecking, the feed matched to the thread pitch.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rigid: the tap feeds to the Bottom height and reverses out. Peck: it goes in a peck depth at a time from the R plane, reversing out to the R plane after each, to clear the chips; the setup&apos;s post must take peck tapping</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rigid tap</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Peck tap</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Depth of each peck, measured from the R plane; while not set, the tool diameter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2179,10 +2262,6 @@
     </message>
     <message>
         <source>Finishes surfaces with a ball end mill and a tool axis that tilts along the path (simultaneous 5-axis), to reach under overhangs or use a shorter tool.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Raster angle</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2297,6 +2376,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Face mill</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Chamfer mill</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2334,6 +2417,10 @@
     </message>
     <message>
         <source>Slot cutter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dovetail cutter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2564,6 +2651,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>An operation&apos;s geometry</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Background</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2580,6 +2671,78 @@
     <name>WorkholdingLibraryDialog</name>
     <message>
         <source>Model %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ocam::gui::AgentLink</name>
+    <message>
+        <source>an unknown program</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (process %2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1, started by %2 (process %3)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Disconnect AI agents from this window. The next agent that connects is asked about again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>AI agents cannot connect: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>AI agent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>An AI agent asks to connect to this window.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Allow</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Don&apos;t Allow</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Connected: %1.
+
+Once allowed, AI agents can read the project open here, change it (each change is a step you can undo, named &quot;Agent: ...&quot;), save it, post it, take screenshots of this window and edit tool libraries, until OxCAM closes or you disconnect them from the status bar. They write files (the project, G-code, pictures, tool libraries) in the project&apos;s folder; anywhere else OxCAM asks you first. While this is allowed, any program running as you can connect. Allow it only if you started this agent.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>AI agents are not allowed to connect to this window.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>AI agent connected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n AI agents connected</source>
+        <translation>
+            <numerusform>%n AI agent connected</numerusform>
+            <numerusform>%n AI agents connected</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>AI agents allowed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>AI agent asking to connect</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -2968,7 +3131,23 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>From the tool end to the gauge line (the spindle face): the taper above it sits in the spindle and is left out</source>
+        <source>Millimetres</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Inches</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The unit the holder&apos;s dimensions are shown and entered in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Units</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From the tool end to the gauge line (the spindle face): the taper above it sits in the spindle</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2988,6 +3167,14 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Keep the taper above the gauge line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep the whole model&apos;s outline, the part in the spindle drawn lighter and never checked for collisions; otherwise the outline stops at the gauge line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>The model is %1 long along its %2 axis; the tool comes out of its %3 end. The outline is %4 long (the top of the flange is at %5), up to Ø%6.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3000,7 +3187,149 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>The gauge line is at %1; the outline above it sits in the spindle.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>The model is not round about this axis (its sides differ by %1%): choose another axis.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ocam::gui::ImportReportDialog</name>
+    <message>
+        <source>Preset &apos;%1&apos;: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Import report</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 and %2 imported</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n tool(s)</source>
+        <translation>
+            <numerusform>%n tool</numerusform>
+            <numerusform>%n tools</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n holder(s)</source>
+        <translation>
+            <numerusform>%n holder</numerusform>
+            <numerusform>%n holders</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>From %n file(s).</source>
+        <translation>
+            <numerusform>From %n file.</numerusform>
+            <numerusform>From %n files.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>From %n file(s) into %1.</source>
+        <translation>
+            <numerusform>From %n file into %1.</numerusform>
+            <numerusform>From %n files into %1.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n tool(s) were in the library already: they stay as they are.</source>
+        <translation>
+            <numerusform>%n tool was in the library already: it stays as it is.</numerusform>
+            <numerusform>%n tools were in the library already: they stay as they are.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Could not import %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Note</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Need a value before they can be used (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left out of the library (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Usable, with values to check (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Imported differently from the file (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(the whole file)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>(unnamed)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Everything was imported as the files state it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nothing was added to the library.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show Tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shows the note&apos;s tool in the library. A double-click on the note does the same.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copies the report as text.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The report is on the clipboard.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Double-click a note to show its tool in the library.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This note is about the file&apos;s tools.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This one is not in the library.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The library shown no longer has this tool.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -3374,7 +3703,39 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Millimetres (mm)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Inches (in)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The unit of this machine&apos;s lengths and rates here. Changing it converts what the fields show; the machine stays the same.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Units</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Kinematics</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The machine axis that points out of its front, towards the operator: the Front view looks from there</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The side of the machine&apos;s front the isometric view (Alt+7) looks from, from above: front left where the operator usually sees the machine from its left, or its 4th axis or tool changer is on the left. The rear isometric view (Alt+8) is the corner opposite</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Front right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Front left</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3391,10 +3752,6 @@
     </message>
     <message>
         <source>Default post</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Axes (travel: mm, rotary: degrees; rates per minute)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3430,15 +3787,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source> mm/min</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source> s</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source> mm</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3487,6 +3836,14 @@
     </message>
     <message>
         <source>Simple solids for machines without CAD; imported parts above are exact. Boxes (P1 = min corner, P2 = max corner) and cylinders (P1 = base centre, P2 = axis, radius, length) in the frame of what carries them: &lt;i&gt;head&lt;/i&gt; (origin at the spindle gauge point, +Z up the tool axis), &lt;i&gt;table&lt;/i&gt; (the machine&apos;s axes, origin at the table centre, where the table&apos;s rotary axes meet; turns with them) or &lt;i&gt;cradle&lt;/i&gt; (turns with the outer table axis only).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Motion Preview</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Moves the axes in the preview only</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3574,22 +3931,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Largest distance of the meshes from the STEP parts&apos; exact surfaces: the meshes the views and the collision checks use, made from the STEP files when the machine is loaded. Coarser meshes check faster; 0.2 mm suits most machines. Parts imported from STL keep their own mesh.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>With several rows selected, a change to Carried by, Collides or Shown in one of them applies to all of them.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Kinematic tree: what each axis carries</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Parts stand as they do with every axis at 0 (machine zero). Each axis moves what it carries: a linear axis along its direction, a rotary axis right-handed about its direction through its pivot. An axis that moves the table points against its machine axis (X moving the table: direction -X). &lt;i&gt;Default axes&lt;/i&gt; fills in a tree that fits the kinematics.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Dir x</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3611,6 +3952,14 @@
     </message>
     <message>
         <source>Pivot z</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The axis&apos;s direction: a linear axis moves what it carries along it, a rotary axis turns it right-handed about it. An axis that moves the table points against its machine axis (X moving the table: -X).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A point on a rotary axis&apos;s centre line, with every axis at 0</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3674,6 +4023,18 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Axes (linear: %1, rotary: degrees; rates per minute)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Machine orientation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Isometric view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>X</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3710,6 +4071,18 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Largest distance of the meshes from the STEP parts&apos; exact surfaces: the meshes the views and the collision checks use, made from the STEP files when the machine is loaded. Coarser meshes check faster; 0.2 mm (0.008 in) suits most machines. Parts imported from STL keep their own mesh.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Kinematic tree</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Set the parts up with the machine at zero. Each axis moves the parts it carries; one that moves the table points the other way (X moving the table: -X).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>missing</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3734,19 +4107,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The machine axis that points out of its front, towards where the operator stands: the Front view looks from there</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Up</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Front</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Stands</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3859,10 +4224,6 @@
     </message>
     <message>
         <source>These buttons change what the preview shows. The Shown column sets what the machine shows by default, saved with it.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Jog the axes (preview only)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -4300,11 +4661,15 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Build the machine from its maker&apos;s CAD: import its STEP file (every body becomes a part in its place), then say which axis carries each part.</source>
+        <source>three rim points (radius %1)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Machine model: parts and axes (collision geometry and simulation)</source>
+        <source>Spindle from &apos;%1&apos;: gauge point %2. Move Z in Motion Preview to check the stand-in tool moves with the spindle.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 axis from %2: pivot %3, direction %4. Turn %1 in Motion Preview to check it turns in place.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -4348,23 +4713,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>No model of its own: the default axes of its kinematics and its collision components. Triads: spindle gauge point and table centre.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Triads: spindle gauge point and table centre (where the table&apos;s rotary axes meet); a stand-in tool (Ø16 × 100 mm) hangs from the gauge point.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Select a rotary axis (A, B or C) in the axes table first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>&apos;%1&apos; is not round there: click a cylindrical or conical face of the spindle (Esc cancels).</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Spindle, step 2 of 2: centre line through %1 (Ø%2 mm). Now click the face the holder seats against (turn the view to see it; Esc cancels).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -4376,23 +4729,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>%1 of &apos;%2&apos; (radius %3 mm)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>a circular edge</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>a round face</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>a circular edge of &apos;%1&apos; (radius %2 mm)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Spindle from &apos;%1&apos;: gauge point %2. Jog Z to check the stand-in tool moves with the spindle.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -4404,11 +4745,19 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The three points lie on a line: click three points spread around the rim (Esc cancels).</source>
+        <source>Spindle, step 2 of 2: centre line through %1 (Ø%2). Now click the face the holder seats against (turn the view to see it; Esc cancels).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>three rim points (radius %1 mm)</source>
+        <source>%1 of &apos;%2&apos; (radius %3)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>a circular edge of &apos;%1&apos; (radius %2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The three points lie on a line: click three points spread around the rim (Esc cancels).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -4417,10 +4766,6 @@
     </message>
     <message>
         <source>Which way does the %1 axis point? Positive %1 turns what it carries right-handed about it (an axis that turns the table points along its machine axis, e.g. A along +X).</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 axis from %2: pivot %3, direction %4. Jog %1 to check it turns in place.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -4946,11 +5291,53 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>&lt;a href=&quot;%1&quot;&gt;OxCAM %2 is available&lt;/a&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open the release&apos;s page on GitHub to download it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not find out whether a newer release is out: %1&lt;br&gt;&lt;br&gt;The releases are listed on &lt;a href=&quot;%2&quot;&gt;GitHub&lt;/a&gt;.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>OxCAM %1 is available; you have %2.
+
+Open its page on GitHub to download it?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>You have the newest release of OxCAM (%1).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Place on machine</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>&amp;Open Project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Saved %1 (AI agent)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>AI agent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>An AI agent asks to write %1 outside the project&apos;s folder:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Allow</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Don&apos;t Allow</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -4986,6 +5373,14 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>New Sketch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New S&amp;ketch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Tool Li&amp;braries</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5006,7 +5401,23 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Check for Updates</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Check for &amp;Updates...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ask GitHub whether a newer release of OxCAM is out</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Choose the post and its options, then post process the current setup into an NC program for its machine</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Draw a boundary sketch: on the flat face picked in the view, or on the current setup&apos;s XY plane</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5070,6 +5481,14 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Back bore (interpolated)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Interpolated back bore</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Holes</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5095,10 +5514,6 @@
     </message>
     <message>
         <source>Thread mill</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Boring</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5310,6 +5725,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>%1 is also open in another OxCAM (process %2 on %3): saving here may overwrite its changes.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>&amp;Undo %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5318,7 +5737,19 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Tool axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Generating…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Runs into the workholding</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close to the workholding</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5477,6 +5908,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Edit Sketch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Edit Project Tools</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5485,11 +5920,31 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>&amp;Undo placement change</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Redo placement change</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Undo sketch change</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Redo sketch change</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Setup &apos;%1&apos; keeps the workholding of setup &apos;%2&apos;: setting it up there</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Add Setup for This Model</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Machining from above: facing, pockets, contours, chamfers, traces along edges and plunge roughing</source>
+        <source>Machining from above: facing, pockets, contours, chamfers, traces along edges, plunge roughing, and bores and threads milled on a helix</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5501,7 +5956,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Hole making: drilling cycles, tapping, thread milling, boring, and back boring and chamfering</source>
+        <source>Cycles that cut along the tool&apos;s axis: drilling, pecking, reaming and boring cycles, tapping, and back boring and chamfering</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5657,10 +6112,6 @@
     </message>
     <message>
         <source>The operation uses %1 now</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Use for the operation</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -5995,6 +6446,18 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Orient the view to the selected toolpath</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Selecting an operation turns the 3D view to an isometric view with the operation&apos;s tool axis up, so an operation turned over or on a side of the part is seen from the tool&apos;s side. It turns when you select another operation or change the selected one&apos;s orientation, not while you edit it. Off: selecting never moves the view.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3D view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Show the start hub when OxCAM starts</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6004,6 +6467,26 @@
     </message>
     <message>
         <source>Startup</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Check for a newer release when OxCAM starts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Once a day OxCAM asks GitHub for the newest release&apos;s version and says when it is newer than this one. Nothing about you or your projects is sent. Help &gt; Check for Updates asks at any time.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Let AI agents connect to this window</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>An AI agent on this computer, started with `oxcam-cli mcp --attach`, can then read, change and save the project open in OxCAM&apos;s window. OxCAM asks you the first time one connects after it starts, and the status bar shows while one is connected, with a button that disconnects it. Once you allow one, any program running as you can connect too, until OxCAM closes or you disconnect them. An agent writes files in the project&apos;s folder; anywhere else OxCAM asks you first. Only your user account can connect; nothing is open to the network.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>AI agents</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6174,6 +6657,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>stock: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>fixture: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6183,6 +6670,10 @@
     </message>
     <message>
         <source>Setups</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sketches</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6319,14 +6810,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>%1 +90°</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Turns the model a quarter turn about the project %1 axis, around its centre</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Turn</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6419,10 +6902,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Snap the work to a face of the machine (a zero-point plate, a rotary table, a faceplate) in a view of the machine</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Placement</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6460,10 +6939,6 @@
     </message>
     <message>
         <source>Length</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Base %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6519,15 +6994,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Stock size</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Stock cannot be resolved with these settings.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Custom</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6623,6 +7090,339 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Click a face or edge of the part or a fixture model for the stock&apos;s axis (Esc cancels)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pick the stock&apos;s axis on the part or a fixture model, not on the workholding (Esc cancels)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>That edge is on no closed outline across the tool axis: taken as an open contour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The stock of these setups: not machined, the toolpaths and the simulation start from it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stock of</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sketch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Plane</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>On a face of %1 (follows it)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Origin %1, %2, %3; normal %4, %5, %6</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n degree(s) of freedom</source>
+        <translation>
+            <numerusform>%n degree of freedom</numerusform>
+            <numerusform>%n degrees of freedom</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Fully constrained</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Over-constrained</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Constraints</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n closed profile(s)</source>
+        <translation>
+            <numerusform>%n closed profile</numerusform>
+            <numerusform>%n closed profiles</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n open chain(s)</source>
+        <translation>
+            <numerusform>%n open chain</numerusform>
+            <numerusform>%n open chains</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Profiles</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit Sketch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The model&apos;s turn about the project %1 axis, about its origin (the turns apply about X, then Y, then Z)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rotation %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The angle the buttons beside turn the model by</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>About %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turns the model by the angle about the project %1 axis, around its centre</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Place against another model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Align…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click a face, edge or corner of this model, then one of another model: this model turns and moves so that they coincide (faces against each other), then moves on by the offset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far the model stays off the other one&apos;s face, along its normal</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Flush</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Faces point the same way instead of against each other; edges run the other way round</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Align</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Offset from</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>− side</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>+ side</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From the other model&apos;s side: outwards for the − and + sides, along the axis for the middle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Moves the model along the axis only, so that its side is at the other model&apos;s same side plus the offset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The models&apos; sizes are not known: are they loaded?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Side</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click the face, edge or corner of &apos;%1&apos; to align (Esc cancels)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Now click the face, edge or corner of another model to align it with (Esc cancels)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (built-in)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Built in: the others are in Manage machine library...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your machine library, and OxCAM&apos;s built-in machines under Show built-ins: choose one there and Use it for this setup</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From the machine (Machine Library). A hole operation with Live tool checked needs live tooling, and a hole across the part that does not cross its axis needs a Y axis.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mount the work on a face, edge or point of the machine (a zero-point plate, a rotary table, a faceplate)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hex bar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A hexagonal bar, sized across its flats</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A model of the project is the stock (a casting, a forging, a blank), where its placement puts it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Workholding: same as source setup</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep the source setup&apos;s workholding, jaws and fixtures exactly where they closed there: the stock, part and workholding stay one clamped unit. The placement and machine stay this setup&apos;s own (they start as the source&apos;s), so the unit can move onto a 4th axis, an angle plate or another angle. Turned off, this setup keeps a copy to edit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The model that is the stock. It is not machined; place it against the part on its model page</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stock model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Along %1 %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Facing %1 %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The %1 axis a pair of the bar&apos;s flats faces (for example the direction a vise closes in)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Flats</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The stock&apos;s size along %1 %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Across flats</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The bar&apos;s size across its flats (its nominal size)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Added to the part&apos;s extent from the stock&apos;s axis towards each flat</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Added to the part in %1 X and Y on every side</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Added to the part at its %2 +%1 end</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Added to the part at its %2 −%1 end</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rounds the stock&apos;s size across flats and its length up to a multiple of this value; 0 = no rounding</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Resulting stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The stock&apos;s size along %1 X, Y and Z</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 %2 · %3 %4</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The stock beyond the part&apos;s box along %2 %1, at each side (negative: the part sticks out)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Beyond part %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Choose the model that is the stock (not the part, not a fixture).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Moves the stock along %2 %1 from where it is placed (from an earlier version&apos;s Base %1). Set it to 0 to remove it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Moved along %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Centre</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From %1 (−%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From %1 (+%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>What the stock is placed from along %4 %1: its middle on the part&apos;s, or its %2 or %3 side from the part&apos;s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Moves the stock&apos;s middle along %2 +%1 from the part&apos;s middle (0 = centred)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From the part&apos;s %1 side out to the stock&apos;s %1 side (0 = flush; negative: the part sticks out)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Position along %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Position %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Tailstock</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6632,10 +7432,6 @@
     </message>
     <message>
         <source>The centre in the quill, such as a live centre, shown and checked as its model. Its tip goes at the point above, and the quill starts where it seats.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A plain cone</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6722,10 +7518,6 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The stock&apos;s</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>The diameter its jaws close on</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6738,11 +7530,23 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>From setup &apos;%1&apos;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stock: Workholding same as source setup. Set up... opens them in setup &apos;%1&apos;; turn that off to edit a copy here.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Set up...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Choose what holds the stock and its jaws, from the project or the library, and see what the project has copied in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Set up the workholding of setup &apos;%1&apos;, which this setup keeps</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6774,15 +7578,47 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Part in the stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>As set</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How the part lies in the stock. The stock&apos;s X, Y and Z are the part&apos;s as modelled, or Z from a picked face or edge of the part and X (or Y) from another. The stock is sized and placed on the part along them, the workholding holds the stock along them, and the WCS points along them unless it has picks of its own. Changing them turns the stock and its workholding on the part together; they stay as they are on the machine.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stock axes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click a flat or round face, or a straight or circular edge, of the part or a fixture model: a face gives its normal (a round one its axis), an edge its direction</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The stock&apos;s axis runs the other way: the stock and its workholding turn round on the part</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>WCS axes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Where the WCS axes point: along the stock&apos;s axes (Stock axes, under Stock), or Z from a picked face or edge and X (or Y) from another, square to Z. Only the WCS turns: the part, the stock, the workholding and their place on the machine stay as they are.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The WCS axis runs the other way. Nothing else moves.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source> mm/min</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Spindle</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Stopped: the chuck opens</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6810,11 +7646,27 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Feed</source>
+        <source>None: the tap has no thread pitch. Set its Thread pitch in the tool library.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Thread pitch × spindle speed</source>
+        <source>None: the tap has no diameter, so no spindle speed. Set its Diameter in the tool library.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>None: no spindle speed. Set the Cutting speed here or in the preset.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1%2 (%3%4 pitch × %5 rpm)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The tapping feed: the tap&apos;s thread pitch × the spindle speed. The pitch is the tap&apos;s, in the tool library.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Feed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6898,10 +7750,6 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>From the preset</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Reset to preset</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6930,14 +7778,6 @@ In your library: copied into the project when chosen</source>
     </message>
     <message>
         <source>Holes</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Contain to</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Faces to finish: the tool stays where it reaches them, between their heights unless the heights say otherwise; none = the whole part</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6993,10 +7833,6 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Auto</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Pick a vertex or a vertical edge for the start point</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7025,19 +7861,7 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Run on the other side of this outline (normally the side it opens to, away from the part)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Edges</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Edges to chamfer, across the tool axis; one click takes a whole outline. Each runs on the side away from the part unless flipped</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Faces, or closed loops of edges, to follow. Each runs on the side away from the part unless flipped</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7078,10 +7902,6 @@ In your library: copied into the project when chosen</source>
     </message>
     <message>
         <source>Clearance</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Built in</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7130,10 +7950,6 @@ In your library: copied into the project when chosen</source>
     </message>
     <message>
         <source>no Y axis</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>From the machine (Machine Library). A hole operation chooses its Tool drive: a live tool needs live tooling, and a hole across the part that does not cross its axis needs a Y axis.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7189,10 +8005,6 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Along WCS %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Axis</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7206,10 +8018,6 @@ In your library: copied into the project when chosen</source>
     </message>
     <message>
         <source>Height (Z)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The stock&apos;s size along WCS %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7229,15 +8037,7 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Added to the part in WCS X and Y on every side</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>End offset +%1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Added to the part at its WCS +%1 end</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7245,15 +8045,7 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Added to the part at its WCS −%1 end</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Rounds the stock&apos;s diameter and length up to a multiple of this value; 0 = no rounding</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Moves the stock along WCS %1 from centred on the part (0 = centred)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7263,14 +8055,6 @@ In your library: copied into the project when chosen</source>
     <message>
         <source>Picked: %1
 %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Part orientation</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The part&apos;s own axes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7306,10 +8090,6 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The axis runs the other way</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Part box</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7319,10 +8099,6 @@ In your library: copied into the project when chosen</source>
     </message>
     <message>
         <source>What the WCS origin is measured from: a point of the stock&apos;s, the part&apos;s or the fixtures&apos; (fixture models and workholding) box, or a picked circle&apos;s centre, face&apos;s centre or corner</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Origin %1 (part&apos;s frame)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7338,7 +8114,19 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>%1, seen from above</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Box point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The level of the origin in the box: its top, its middle or its bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Box level</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7350,11 +8138,11 @@ In your library: copied into the project when chosen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The faces to measure: one flat face (a surface), two parallel faces (a web or pocket), two at a right angle (a corner) or one cylindrical face (a bore or boss). Picking them fills in the nominal values</source>
+        <source>Stopped (chuck opens)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Faces of the holes to machine (an external thread: of the bosses); none = every hole or boss that fits the tool</source>
+        <source>The faces to measure: one flat face (a surface), two parallel faces (a web or pocket), two at a right angle (a corner) or one cylindrical face (a bore or boss). Picking them fills in the nominal values</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7387,6 +8175,10 @@ In your library: copied into the project when chosen</source>
     </message>
     <message>
         <source>Start each chain at its end, or its point, nearest a vertex or a vertical edge: the selected one, or the next one you pick</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reset to automatic</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7432,6 +8224,14 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Limits along the rotary axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>clearance %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7456,46 +8256,6 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>WCS +Z (top)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>WCS -Y (front)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>WCS +X (right)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>WCS +Y (back)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>WCS -X (left)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>WCS -Z (bottom)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The setup&apos;s WCS</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The tool axis this operation cuts along: the setup&apos;s WCS Z, or a direction of its own in the setup&apos;s WCS. The machine&apos;s rotary axes turn the part (or the head) to it before the operation (3+2)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Tool axis</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Tool axis along the outward normal of a planar face, origin at its centre: the selected face, or the next one you pick</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Pick a planar face for the operation&apos;s tool axis</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7504,19 +8264,7 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The operation&apos;s +X along a straight edge: the selected edge, or the next one you pick; again on the same edge reverses X</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Pick a straight edge for the operation&apos;s X direction</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The origin of the operation&apos;s frame, in the setup&apos;s WCS: heights measured from the origin, and a work offset of its own, are measured there</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Origin %1 (WCS)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7741,6 +8489,10 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>%1 options</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>The machine has no sub-spindle</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7777,15 +8529,323 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Plain cone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stock diameter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Part axes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Origin %1 (part frame)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reverse side</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cut on the side toward the part instead of the side away from it. The view shows the side, and the way the tool goes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far the cut runs on past the end it starts from, along the contour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Extend start</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far the cut runs on past the end it stops at, along the contour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Extend end</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Run from the other end</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Set by an earlier version: this open contour runs from the other end than its side and the cut direction give. Clear it to run it as they give</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Contour %1 (its edges do not join up)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open contour %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1: open, not a boundary</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>An open contour does not enclose an area: the machining boundary takes closed contours and faces. Remove it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Side and extensions of this open contour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Side of this contour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Faces of the holes to machine (an external thread: of the bosses). Only the holes selected are machined: with none, the operation is not generated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Faces whose outline is the machining boundary (finishing: between their heights unless the heights say otherwise); none = the whole part</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Contours</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Closed chains of edges, or faces by their outer outline, on the part or a fixture: together they are the machining boundary, seen along the tool axis. One click on an edge takes its whole outline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edges to chamfer, across the tool axis; one click takes a whole outline. Each runs on the side away from the part unless the other is chosen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Faces, or loops or runs of edges, to follow. Each runs on the side away from the part unless the other is chosen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Closed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A click on an edge takes its whole outline, on a face its outline and its holes. Shift-click takes one edge as an open contour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click edges one after another, each joining an end of the last; Enter, a double-click or Finish makes them one contour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Finish (%n edge(s))</source>
+        <translation>
+            <numerusform>Finish (%n edge)</numerusform>
+            <numerusform>Finish (%n edges)</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Make the edges clicked one open contour (Enter)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Contour mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select all bosses of the same size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select all holes of the same size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Picking one also adds every other of its diameter (within %1) the tool reaches along its axis in this setup. Each is added to the list, to keep or remove</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Only on the same Z level</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add only those whose top is at exactly the same Z as the top of the one picked</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click an edge to add or remove its whole outline, or a face; Shift-click takes one edge; Done or Esc finishes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click the edges of an open contour one after another; Enter, a double-click or Finish ends it, Esc drops it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Open contour: %n edge(s). Click the next edge at one of its ends (an end again takes it off); Enter, a double-click or Finish ends it, Esc drops it</source>
+        <translation>
+            <numerusform>Open contour: %n edge. Click the next edge at one of its ends (an end again takes it off); Enter, a double-click or Finish ends it, Esc drops it</numerusform>
+            <numerusform>Open contour: %n edges. Click the next edge at one of its ends (an end again takes it off); Enter, a double-click or Finish ends it, Esc drops it</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>An open contour is made of edges: click an edge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Only an end of the open contour can be taken off: click its first or last edge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>That edge cannot make a contour (it runs along the tool axis): click another</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>That edge does not join an end of the open contour: click one that does, or Finish (Enter)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Each hole&apos;s bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Where the thread ends: measured from each hole&apos;s (or boss&apos;s) own top or bottom, so holes at different heights each get theirs, or one height for all. The tool stops at a hole&apos;s bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Where the tap stops: measured from each hole&apos;s own top or bottom, so holes at different heights each get theirs, or one height for all. The tap stops at a hole&apos;s bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How deep the tool goes: measured from each hole&apos;s own top or bottom, so holes at different heights each get theirs, or one height for all. Never above a hole&apos;s top</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Where along the part the tool may cut. The Back is the end at the workholding (the chuck or faceplate), the Front the free end, towards a tailstock. Offsets go into the range: a positive one moves a limit towards the other, a negative one out past its reference.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Front of part</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back of part</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Front of stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back of stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Workholding face</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Front</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Front (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The free end of the range, away from the workholding (towards a tailstock)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The end of the range at the workholding (the chuck or faceplate)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Into the range: positive moves the limit towards the other one, negative out past its reference</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Measure this limit from a face or edge: the selected one, or the next one you pick (its centre along the axis)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>What reaches the limit is open there: the tool runs out past it, as at the part&apos;s ends</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The tool&apos;s edge, not its centre, stops at the limit: nothing past it is cut, by leads, ramps or links either</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>
+
+The offset goes into the range from the reference. Open: the tool runs out past the limit. Stop: the tool&apos;s edge stays inside it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pick a face or edge for the %1 limit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Front at %1%2, Back at %1%3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turns the tool axis to the outward normal of a planar face: the selected face, or the next one you pick. The origin stays at the setup&apos;s WCS origin</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turns the operation&apos;s +X about the tool axis along a straight edge: the selected edge, or the next one you pick; again on the same edge reverses X</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tilt</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turns the setup&apos;s WCS about its X axis (on a 4th axis about X, the A index). Applied first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lean</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turns the tilted WCS about its Y axis, between -90° and 90°. Applied after the tilt</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Spin</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turns the operation&apos;s X and Y about the tool axis. Applied last</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reset orientation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clears the orientation: the operation uses the setup&apos;s WCS again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Update from library</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Replace the project&apos;s copy of the post with the one in the post library (%1)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>&lt;b&gt;%1 options&lt;/b&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7861,6 +8921,14 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>(choose a sketch)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The sketch whose closed profiles are the machining boundary. New Sketch (in the Setup menu, or the project tree&apos;s menu) draws one, on a face picked in the view.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Step down</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7896,6 +8964,25 @@ The offset is added to the reference along the WCS Z.</source>
         <source>No toolpath</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Runs into the workholding: not posted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Closer to the workholding than its clearance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>and %n more</source>
+        <translation>
+            <numerusform>and %n more</numerusform>
+            <numerusform>and %n more</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Click a place to see it in the simulation.</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message numerus="yes">
         <source>%n warning(s)</source>
         <translation>
@@ -7905,17 +8992,141 @@ The offset is added to the reference along the WCS Z.</source>
     </message>
 </context>
 <context>
-    <name>ocam::gui::SetupPlacementDialog</name>
-    <message>
-        <source>Place %1 on %2</source>
-        <translation type="unfinished"></translation>
-    </message>
+    <name>ocam::gui::SetupPlacementPanel</name>
     <message>
         <source>the part</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>the stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Place %1 on %2&lt;/b&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click a face, an edge or a point of the machine to mount the work there. Click the work to pick its mounting point.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mounted on</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>WCS origin</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Workholding mounting datum</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Selected point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Workholding box point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stock box point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Part box point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The point of the work put where you click on the machine</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mounting point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pick</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hides the machine: click a circular edge (its centre), a face (its centre) or a corner of the work</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Top</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Middle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>front</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>centre</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The point at the %1 of the box, seen from above</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hides the machine and draws the box: click one of its points</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Box point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Offset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Moves the work along the machine&apos;s %1 axis from where it is mounted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rotation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turns the work about its own %1 axis, before it is seated on what it is mounted on (Z: spins it on the face)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drag handle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drag the arrows to move the work along them, the rings to turn it about them; the offset and rotation follow</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show the stock</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -7927,87 +9138,7 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Click a face of the machine to put the work there. To put another point of the work there than its WCS origin, click it on the work (orange) first.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A click on a face snaps to</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Its centre (a zero-point plate&apos;s or a vise base&apos;s top)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Where the rotary axis carrying it meets it (a rotary table&apos;s or a faceplate&apos;s centre)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The point clicked</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Show the stock</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Placement (machine zero, machine axes)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Base (fixed)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>%1 axis</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The axis that carries the work: it moves and turns with it. A click on a part sets it to the part&apos;s.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Carried by</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Machine point</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Use the WCS origin</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Put the setup&apos;s WCS origin on the machine point</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Use the workholding&apos;s mount datum</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Put the workholding&apos;s mount datum on the machine point: the workholding stays there and the stock, part and WCS follow it (a larger stock moves the work, not the fixture)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Work point</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Offset</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Rotation X Y Z</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The work point sits on the machine point plus the offset. The rotation turns the work about machine X, then Y, then Z (0: the part upright, as modelled). Solve, the post and the simulation use this: rotary positions without tool centre point control are measured from where the work sits on the rotary axes.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Default placement</source>
+        <source>Default</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8015,7 +9146,15 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Typed</source>
+        <source>Cancel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The project origin</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8023,35 +9162,55 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Typed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click a point of the work</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> (turns with the %1 axis)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>The table centre (default)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The workholding&apos;s mount datum (the stock, part and WCS follow the workholding)</source>
+        <source>Typed%1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>%1 (project)%2</source>
+        <source>%1%2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>, %1</source>
+        <source>Default placement (none of its own): the part&apos;s origin at the table centre, upright.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The project origin (default)</source>
+        <source>Click the point of the work it is mounted by.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The WCS origin</source>
+        <source>Click the point of the box it is mounted by, or choose it above.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The WCS origin is at %1, carried by %2.</source>
+        <source>Click the point of the box it is mounted by.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Default placement (none of its own): the part&apos;s origin at the table centre, upright. %1</source>
+        <source>Click a face, an edge or a point of the machine to mount the work there.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>a point of the box</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>the %1 axis on a face of &apos;%2&apos;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8059,7 +9218,19 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>the rotary axis on a face of &apos;%1&apos;</source>
+        <source>the centre of a circle of &apos;%1&apos;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>the axis of a round face of &apos;%1&apos;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>a corner of &apos;%1&apos;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>the middle of an edge of &apos;%1&apos;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8067,11 +9238,15 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Snapped to %1; the work is carried by %2.</source>
+        <source>Mounted on %1, seated on it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>the centre of a face of %1</source>
+        <source>Mounted on %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click one of the points drawn on the box.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8079,7 +9254,27 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Work point: %1. Now click where it goes on the machine.</source>
+        <source>a corner of %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>the centre of a circle of %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>the middle of an edge of %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>the centre of a face of %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>a point on the axis of %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mounting point: %1. Click where it goes on the machine.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -8106,43 +9301,11 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>No simulation.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Operation</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Move</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Previous operation</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Play / pause</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Next operation</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>%1×</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Playback speed against machine time (programmed feeds; rapids at 10 m/min)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Previous move</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Next move</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8171,6 +9334,58 @@ The offset is added to the reference along the WCS Z.</source>
     </message>
     <message>
         <source>Compare</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Previous operation (Up: straight to its start)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play / pause (Space)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Next operation (Down: straight to its start)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop the simulation that is running</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The operation shown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The moves of the operation done</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Previous move (Left)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Next move (Right)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop on collision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pause playback at each move where the simulation found a collision, with the collision named; play goes on to the next one</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Double-click a collision to show the simulation there</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8234,6 +9449,10 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Resolution</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8243,6 +9462,114 @@ The offset is added to the reference along the WCS Z.</source>
     </message>
     <message>
         <source>Ray spacing of the simulated stock. Auto is about 1/800 of the stock&apos;s size; finer shows walls more smoothly and takes longer. Simulate again to apply.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move %1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Problems (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Collisions (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removed so far</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 removes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Gouges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1, deepest %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stock left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1, thickest %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>None beyond %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Resolution used</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>at size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>gouge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>uncut stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not simulated yet. Simulate (F5) cuts the stock with the current setup&apos;s toolpaths.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1 collision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 collisions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1 machine collision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 machine collisions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1 workholding collision</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 workholding collisions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1 operation not simulated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 operations not simulated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1 operation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 operations</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>no collisions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8266,6 +9593,10 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>%1: %2 collision, in %3 before its first move</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>%1: machine %2 / %3, moves %4–%5</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8275,6 +9606,10 @@ The offset is added to the reference along the WCS Z.</source>
     </message>
     <message>
         <source>%1: %2 hits %3, moves %4–%5</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1: %2 hits %3, in %4 before its first move</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8290,7 +9625,7 @@ The offset is added to the reference along the WCS Z.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>%1 of %2</source>
+        <source>Stopped at a collision: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8301,67 +9636,298 @@ The offset is added to the reference along the WCS Z.</source>
         <source>Updating in-process stock…</source>
         <translation type="unfinished"></translation>
     </message>
+</context>
+<context>
+    <name>ocam::gui::SketchEditor</name>
     <message>
-        <source>Stock: %1</source>
+        <source>Cancel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>
-Removed so far: %1</source>
+        <source>Finish Sketch</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>
-%1 removes %2</source>
+        <source>Select</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>
-Gouges: %1 (deepest %2)</source>
+        <source>Select entities and constraints; drag points</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>
-No gouges</source>
+        <source>Line</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>
-Stock left: %1 (thickest %2)</source>
+        <source>Lines from click to click; Esc or a right click ends the chain</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>
-No stock left beyond %1</source>
+        <source>Rectangle</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>%1 at size</source>
+        <source>A rectangle from two corners</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>%1 gouge</source>
+        <source>Circle</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>%1 uncut stock</source>
+        <source>A circle from its centre and a point on it</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>%1 operation(s) at %2 rays, %3 collision(s)</source>
+        <source>Arc</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>, %1 machine collision(s)</source>
+        <source>An arc from its centre, start and end, counter-clockwise</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>, %1 workholding collision(s)</source>
+        <source>Point</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>
-The project changed: simulate again to update.</source>
+        <source>A point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Coincident</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Two points at one place</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Horizontal</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A line, or two points, level</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vertical</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A line, or two points, upright</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Parallel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Two lines parallel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Perpendicular</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Two lines at a right angle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Equal</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Two lines of one length, or circles and arcs of one radius</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tangent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A line and a circle or arc, or two circles or arcs, tangent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Concentric</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Two circles or arcs on one centre</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Midpoint</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A point at the middle of a line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A point on a line, circle or arc</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Symmetric</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Two points symmetric about a line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fix</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A point held where it is</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dimension</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A length, diameter, radius, distance or angle of the selection (D)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Horizontal distance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vertical distance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Radius</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Diameter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Construction</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make the selected shapes construction geometry, or back (G): they help constrain and are not part of the boundary</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Over-constrained: %n constraint(s) conflict (red)</source>
+        <translation>
+            <numerusform>Over-constrained: %n constraint conflicts (red)</numerusform>
+            <numerusform>Over-constrained: %n constraints conflict (red)</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Over-constrained: %n constraint(s) add nothing</source>
+        <translation>
+            <numerusform>Over-constrained: %n constraint adds nothing</numerusform>
+            <numerusform>Over-constrained: %n constraints add nothing</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Fully constrained</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n degree(s) of freedom (blue can still move)</source>
+        <translation>
+            <numerusform>%n degree of freedom (blue can still move)</numerusform>
+            <numerusform>%n degrees of freedom (blue can still move)</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n closed profile(s)</source>
+        <translation>
+            <numerusform>%n closed profile</numerusform>
+            <numerusform>%n closed profiles</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n open chain(s)</source>
+        <translation>
+            <numerusform>%n open chain</numerusform>
+            <numerusform>%n open chains</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Select the lines, circles or arcs to make construction geometry</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select two points</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a line, or two points</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select two lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select two lines, or two circles or arcs</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a line and a circle or arc, or two circles or arcs</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select two circles or arcs</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a point and a line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a point and a line, circle or arc</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select two points and a line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a line, a circle or arc, two points, a point and a line, or two lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Angle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Angle (degrees):</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Value (%1):</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -8401,10 +9967,6 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>Edit &gt; Preferences binds any command to a key, pins commands to the toolbar, and sets the values new operations of each type start with.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>&lt;h3&gt;Multi-axis milling&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;4th-axis wrapping and wrapped pocketing of turned parts.&lt;/li&gt;&lt;li&gt;Simultaneous 5-axis ball finishing with a tool axis you control (lead/tilt, a direction or a point).&lt;/li&gt;&lt;li&gt;4- and 5-axis kinematics, posting with tool centre point control or machine positions with inverse-time feeds, and back-plot verification of tool axes.&lt;/li&gt;&lt;li&gt;Tilted tools in the stock simulation and machine collision checks.&lt;/li&gt;&lt;/ul&gt;&lt;h3&gt;Workspace&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Your own keyboard shortcuts, toolbar buttons and starting values for each operation type (Edit &amp;gt; Preferences).&lt;/li&gt;&lt;li&gt;This start hub with recent projects.&lt;/li&gt;&lt;li&gt;A view cube that follows the selected setup, and Alt+number standard views.&lt;/li&gt;&lt;li&gt;Right-click menus in the project tree.&lt;/li&gt;&lt;li&gt;A machine library for your own machine definitions.&lt;/li&gt;&lt;li&gt;Face picking in the 3D view works again.&lt;/li&gt;&lt;/ul&gt;&lt;h3&gt;Earlier&lt;/h3&gt;&lt;p&gt;Turning on lathes, 3D milling and 3+2 indexing, rest machining, Python bindings, stock simulation and 2.5D milling.&lt;/p&gt;&lt;p style=&apos;color:gray&apos;&gt;OxCAM&apos;s G-code has not been proven on a physical controller yet: dry-run every program.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8476,6 +10038,16 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>The changes in each release are listed on [OxCAM&apos;s releases page](%1).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1
+
+*OxCAM&apos;s G-code has not been proven on a physical controller yet: dry-run every program.*</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Show this window when OxCAM starts</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8492,6 +10064,10 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>&lt;b&gt;OxCAM %1 is available&lt;/b&gt; (you have %2). &lt;a href=&quot;%3&quot;&gt;Download it from GitHub&lt;/a&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>%1
 %2   (missing)</source>
         <translation type="unfinished"></translation>
@@ -8504,15 +10080,23 @@ The project changed: simulate again to update.</source>
 <context>
     <name>ocam::gui::ToolLibrariesDialog</name>
     <message>
-        <source>New...</source>
+        <source>The project&apos;s own tools, then your tool libraries (the default first), each with its folders under it: a click on a folder shows its tools. Tools copied from a library into the project are the project&apos;s: the project keeps them wherever it is opened</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Add File...</source>
+        <source>New Library</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Rename...</source>
+        <source>Import</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Takes a file by its type. A tool library file (*.ocamtools) you already have, such as one on a shared drive, is added to this list; the file stays where it is. The tools of a library exported from Autodesk Fusion as JSON are added to the library shown, each file&apos;s in a folder of the file&apos;s name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rename</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8532,6 +10116,26 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Selected library</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a library on the left, or create one with New Library</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Uses the selected tool for the operation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>New Tool Library</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8540,15 +10144,19 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Add Tool Library</source>
+        <source>Tool libraries (*.ocamtools *.json);;OxCAM tool libraries (*.ocamtools);;Tool libraries exported from Autodesk Fusion (*.json)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>OxCAM tool libraries (*.ocamtools)</source>
+        <source>The tools of a library exported from Autodesk Fusion go into one of your tool libraries. Select the library on the left (or make one with New Library), then import the file again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Rename Tool Library</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rename Library</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
@@ -8571,23 +10179,11 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The project&apos;s own tools, then your tool libraries (the default first). Tools copied from a library into the project are the project&apos;s: the project keeps them wherever it is opened</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Creates an empty tool library</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Lists a tool library file kept elsewhere</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>The default library is listed first and opens first</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Select a library on the left, or create one with New...</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
@@ -8657,6 +10253,10 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Lead angle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Inscribed circle</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8701,6 +10301,10 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Search name, number, vendor or part numbers</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>T</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8714,10 +10318,6 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>Ø</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>New tool</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8762,6 +10362,10 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>None</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The diameter at the top of the cutting edge: the diameter, and what the lead angle adds over the edge&apos;s height on each side</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8817,11 +10421,15 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Edit Presets...</source>
+        <source>Dovetail angle</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Add Preset...</source>
+        <source>How far the cutting edge leans out from a square shoulder: 45° for most face mills, 0° for a square shoulder. Toolpaths are laid out with the diameter, the corner at the bottom: above it a cutter with a lead angle is wider, and cuts into a wall beside it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The angle between the cutter&apos;s bottom and its cutting edge, which it is named by: 60° for a 60° dovetail cutter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8961,11 +10569,15 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Open...</source>
+        <source>Trigger offset</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Trigger offset</source>
+        <source>Corner chamfer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Body height</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8998,10 +10610,6 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>Max. depth (T-MAX)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Search name, number, vendor or part number</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9041,10 +10649,6 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Clear</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Show every tool</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9053,7 +10657,91 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Finest pitch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Coarsest pitch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unsaved changes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The library differs from its file: Save writes it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save As</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Adds a tool of the type you pick</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>One piece of carbide with no insert or holder, such as a micro boring bar, set by the dimensions it is sold by</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copies the selected tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Deletes the selected tools</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Folders organize the library&apos;s tools: make, rename and delete them, and move the selected tools into one</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy to Project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copies the selected tools, with the holders they use, into the open project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>to</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clear Filters</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Geometry</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Material and vendor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The tool&apos;s number on the machine. None, or a number another tool has, is fine in a library: the tool gets its number in the project that uses it</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9085,6 +10773,22 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>A 45° chamfer at the end mill&apos;s corner, of this size along the bottom and up the side. Toolpaths are laid out as for a sharp corner: the chamfer stays in the corner between a floor and a wall</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Same as the edge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The height of the cutter body from its bottom, at its widest diameter: what the simulation and the collision checks take for it above the cutting edge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Widest diameter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Right hand</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9098,6 +10802,30 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>Thread hand</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Multi-form: one pitch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Single point: a range of pitches</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A multi-form thread mill has the whole thread&apos;s forms on its flutes, for one pitch. A single-point one has one tooth form and cuts any pitch in its range, one turn per pitch: the operation gives the pitch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Thread form</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The finest pitch this single-point thread mill cuts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The coarsest pitch this single-point thread mill cuts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9149,15 +10877,31 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Live tool</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>On a lathe: a driven tool in the turret, turning itself while the part stands still. Drilling, tapping and boring operations start with their Live tool checked when they take this tool; each operation can change it. Changing it here leaves operations that already have the tool as they are.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Product URL</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Insert part number</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Insert URL</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Save</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Save As...</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Copy selected to project</source>
+        <source>Adds the tools of tool libraries exported from Autodesk Fusion as JSON, each file&apos;s in a folder of the file&apos;s name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9192,6 +10936,14 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>Stylus length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edge height</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cutting height</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9261,6 +11013,89 @@ The project changed: simulate again to update.</source>
         </translation>
     </message>
     <message>
+        <source>All tools (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move selected tools to</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Folder name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name of the folder in %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rename folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Delete the folder %1? Its %n tool(s) stay in the library, in %2.</source>
+        <translation>
+            <numerusform>Delete the folder %1? Its %n tool stays in the library, in %2.</numerusform>
+            <numerusform>Delete the folder %1? Its %n tools stay in the library, in %2.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>no folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Import tools</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tool libraries exported from Autodesk Fusion (*.json)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n tool(s) were in the library already: they stay as they are.</source>
+        <translation type="vanished">
+            <numerusform>%n tool was in the library already: it stays as it is.</numerusform>
+            <numerusform>%n tools were in the library already: they stay as they are.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n note(s) say what was left out or changed and what the tools still need: see the details.</source>
+        <translation type="vanished">
+            <numerusform>%n note says what was left out or changed and what the tools still need: see the details.</numerusform>
+            <numerusform>%n notes say what was left out or changed and what the tools still need: see the details.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n tool(s) imported, </source>
+        <translation type="vanished">
+            <numerusform>%n tool imported, </numerusform>
+            <numerusform>%n tools imported, </numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n holder(s).</source>
+        <translation type="vanished">
+            <numerusform>%n holder.</numerusform>
+            <numerusform>%n holders.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1 was changed since it was opened here (by another program or an AI agent). Save this window&apos;s library over it?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Length</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9313,10 +11148,6 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Import STEP...</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>A holder from the vendor&apos;s solid model: its outline turned about its axis</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9345,19 +11176,11 @@ The project changed: simulate again to update.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Radius and height of each point, from the axis at the tool face (height 0) out and up to the axis at the gauge line.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Add point</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Remove point</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>From dimensions...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9398,6 +11221,70 @@ The project changed: simulate again to update.</source>
     </message>
     <message>
         <source>ISO designation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit Presets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Preset</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Holder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Import STEP</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copies the selected holder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Deletes the selected holders</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The unit this holder&apos;s dimensions are shown and entered in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Radius and height of each point, from the axis at the tool face (height 0) out and up to the axis at the top. Above the gauge line (a taper in the spindle) it is drawn lighter and never checked for collisions.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From dimensions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Gauge line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Height above the tool face where the holder seats against the spindle face. The gauge lengths of the tools in it are measured from here; the outline above it sits in the spindle.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Set at selected point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The height of the point selected in the outline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Top</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The top of the outline: the outline stops at the spindle face</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vendor and notes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9658,11 +11545,27 @@ Shank Ø%2, S %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Reduction %1 to %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Chip break %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Full retract every %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Dwell %1 s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shift %1 at %2°</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Spindle at %1°</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9718,11 +11621,31 @@ Shank Ø%2, S %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Peck tapping cycle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left-hand peck tapping cycle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Bore cycle</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Back bore cycle</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Boring cycle (dwell, feed out)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Boring cycle (stop, rapid out)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fine boring cycle</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9833,7 +11756,7 @@ Shank Ø%2, S %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The station highlighted, the turret turned to it. Choosing a row of the setup&apos;s turret table chooses it too.</source>
+        <source>The station highlighted, the turret turned to it. Choosing a row of the setup&apos;s turret table chooses it too. Stepping past the last station comes round to station 1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9925,6 +11848,21 @@ Shank Ø%2, S %3</source>
     </message>
     <message>
         <source>Turret setup: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ocam::gui::UpdateCheck</name>
+    <message>
+        <source>No release of OxCAM has been published yet.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>GitHub answered with HTTP status %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>GitHub&apos;s answer does not name a release.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -10044,10 +11982,6 @@ Shank Ø%2, S %3</source>
     </message>
     <message>
         <source>Description</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>What it is</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10271,10 +12205,6 @@ Shank Ø%2, S %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Where the stock sits. &lt;b&gt;Jaws&lt;/b&gt;: face A and face B clamp the stock&apos;s width (its side on face A, centred when both move), its bottom the grip depth below the jaw tops (seat). &lt;b&gt;Dovetail&lt;/b&gt;: the flanks A and B hold a tenon of the tenon width (0 = the flanks as modelled) and depth below its shoulder, which sits on the seat. &lt;b&gt;Seat&lt;/b&gt;: the stock&apos;s chosen point goes to the seat datum, its Z along the seat&apos;s direction and its X along the X datum&apos;s. &lt;b&gt;Chuck&lt;/b&gt;: a bar centred on the axis datum, gripped on its diameter by face A (its distance from the axis the radius gripped), its end the grip depth behind the seat (the front of the jaws); with no member moving face A (a collet), bars up to the grip range smaller. In a setup the members close on the stock and the workholding is placed around it.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Holding</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10304,10 +12234,6 @@ Shank Ø%2, S %3</source>
     </message>
     <message>
         <source>Tenon width</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Grip range</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10352,50 +12278,6 @@ Shank Ø%2, S %3</source>
     </message>
     <message>
         <source>Import the workholding&apos;s STEP parts first.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>No parts yet: start with New from STEP.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Not set up yet: run the wizard, or set it up by hand under Advanced.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A self-centring vise: the jaws move together.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A vise: one jaw moves.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Jaws that do not move.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A dovetail fixture: one flank moves to clamp the tenon.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A dovetail fixture with fixed flanks.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A seat: the stock sits on &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A chuck: its %1 jaws grip the bar together.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A collet: it grips bars up to %1 mm smaller than its bore.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source> %1 stock holdings (the setup chooses one).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10565,10 +12447,6 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>No part &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Moves the member in the preview only</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10733,6 +12611,18 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Where the stock sits. &lt;b&gt;Jaws&lt;/b&gt;: face A and face B clamp the stock&apos;s width (its side on face A, centred when both move), its bottom the grip depth below the jaw tops (seat). &lt;b&gt;Dovetail&lt;/b&gt;: the flanks A and B hold a tenon of the tenon width (0 = the flanks as modelled) and depth below its shoulder, which sits on the seat. &lt;b&gt;Seat&lt;/b&gt;: the stock&apos;s chosen point goes to the seat datum, its Z along the seat&apos;s direction and its X along the X datum&apos;s. &lt;b&gt;Chuck&lt;/b&gt;: a bar centred on the axis datum, gripped on its diameter by face A (its distance from the axis the radius gripped), its end the grip depth behind the seat (the front of the jaws); with no member moving face A (a collet chuck), stock from the collet min to max diameter. In a setup the members close on the stock and the workholding is placed around it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Collet min Ø</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Collet max Ø</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Save to library</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10816,6 +12706,22 @@ Keep this exact direction as up? No takes %4.</source>
     </message>
     <message>
         <source>STEP files (*.step *.stp *.STEP *.STP)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Diameters gripped</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Diameter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The diameter the jaws close on</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From the stock&apos;s end in the jaws to its front</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -10993,6 +12899,58 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>WCS</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 +Z (the stock&apos;s top up)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 +X (a bar along X)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 -X (a bar along X)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 +Y</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 -Y</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 -Z</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The direction out of the %1, towards the stock, along one of the stock&apos;s axes (Stock axes, under Stock): +Z holds the stock by its bottom; +X or -X holds a bar lying along X by one of its ends, as on a 4th axis&apos;s faceplate. It is set on the stock, not in the WCS: turning the WCS does not move it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>chuck</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>workholding</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Chuck faces</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Up along</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>The holding&apos;s tenon width</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11058,22 +13016,6 @@ Keep this exact direction as up? No takes %4.</source>
     </message>
     <message>
         <source>Grip depth</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>WCS X</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>WCS Y</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>WCS -X</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>WCS -Y</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -11232,14 +13174,6 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Chuck: 3, 4, 6 or more jaws move together on a bar&apos;s diameter (lathe)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Collet: a bore that grips bars a little smaller than itself (lathe)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Anything else (clamps, several stations, jaws that move on their own) can be set up by hand in the editor&apos;s Advanced section.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11276,11 +13210,11 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>How much smaller than its bore a bar may be and still be gripped</source>
+        <source>Chuck: 3, 4, 6 or more jaws move together on the stock&apos;s diameter (on a lathe&apos;s spindle, or on a mill&apos;s table, plate or zero-point system)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Grips bars smaller by up to</source>
+        <source>Collet or collet chuck: a bore that grips round stock a little smaller than itself (a lathe&apos;s collet, or an ER collet chuck on a mill)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -11532,11 +13466,47 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Click a round face on the spindle axis</source>
+        <source>Click a round face on the chuck&apos;s axis</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The chuck body&apos;s outside or its bore: its axis is the spindle&apos;s.</source>
+        <source>The chuck body&apos;s outside or its bore: the stock is held on its axis (a lathe&apos;s spindle axis; on a mill, the axis the bar stands up along, or lies along on a 4th axis).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The face of one jaw that touches the stock: its distance from the axis is the radius gripped.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The jaws&apos; front face (their top on a mill&apos;s table), or the step the stock&apos;s end sits against: the stock reaches the grip length behind it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The bore that grips the stock: the stock is held on its axis, and its diameter is the stock&apos;s.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Its front face (its top on a mill&apos;s table): the stock reaches the grip length behind it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The face it mounts by: on a lathe&apos;s spindle, on a mill&apos;s table, fixture plate or zero-point receiver, or on a 4th axis&apos;s faceplate. A setup can snap it onto the machine; on a mill that also turns it out of the face it is snapped to, when the face is square to a WCS axis (otherwise set &quot;Chuck faces&quot; on the setup page). Skip to use the centre of its back.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Grip a trial round stock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How far the stock reaches into the jaws behind their front (setups can change it)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stock diameter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From the stock&apos;s end in the jaws to its front</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -11544,15 +13514,7 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The face of one jaw that touches the bar: its distance from the axis is the radius gripped.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Click the front of the jaws</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The jaws&apos; front face, or the step the bar&apos;s end sits against: the bar reaches the grip length behind it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -11560,23 +13522,11 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The bore that grips the bar: its axis is the spindle&apos;s, its diameter the bar&apos;s.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Click the front of the collet</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Its front face: the bar reaches the grip length behind it.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Click the back of the chuck</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The face it mounts on the spindle by. Skip to use the centre of its back.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -11600,15 +13550,11 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Grip a trial bar</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>How far the bar reaches into the jaws behind their front (setups can change it)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Diameters gripped</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The smallest and largest stock diameters it grips, with any of its collets</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -11616,19 +13562,7 @@ Keep this exact direction as up? No takes %4.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Bar diameter</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Bar length</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>The diameter the jaws close on</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>From the bar&apos;s end in the jaws to its front</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

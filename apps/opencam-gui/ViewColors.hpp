@@ -24,13 +24,14 @@ struct ViewColors {
     QColor stockBox{217, 166, 89}; ///< The setup's stock, shown see-through.
     QColor rapid{230, 77, 64};
     QColor cut{64, 140, 255};
-    QColor plunge{51, 204, 77};
+    QColor plunge{31, 138, 51}; ///< Dark enough for white text on it (the Feed height's label).
     QColor ramp{51, 230, 179};
     QColor lead{217, 89, 230}; ///< Lead-ins and lead-outs.
-    QColor link{255, 179, 26};
+    QColor link{179, 116, 0};  ///< Dark enough for white text on it (the Retract height's label).
     QColor probe{0, 210, 210}; ///< A spindle probe's moves.
     QColor selected{255, 115, 0};
     QColor hover{89, 204, 255};
+    QColor geometry{43, 196, 106}; ///< The faces and edges an operation holds.
     QColor backgroundTop{77, 84, 97};
     QColor backgroundBottom{20, 23, 28};
 

@@ -4,6 +4,8 @@
 #include "HolderEditorCheck.hpp"
 
 #include "ToolLibraryDialog.hpp"
+#include "ToolProfileView.hpp"
+#include "Units.hpp"
 #include "probes/Probes.hpp"
 
 #include <ocam/foundation/Units.hpp>
@@ -14,9 +16,12 @@
 #include <QComboBox>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QTableWidget>
+#include <cmath>
 #include <cstdio>
 
 namespace ocam::gui {
@@ -279,6 +284,202 @@ void checkDimensionF(Check& c) {
     c.shot(QStringLiteral("13_f_plain_bar"));
 }
 
+/// A holder in inches: the outline, the summary and the list show inches with the unit's
+/// decimals, an edit is read in inches, the values nobody typed stay exact, and the unit is saved.
+void checkUnits(Check& c, ToolLibraryDialog& dialog) {
+    const auto holder = [&]() -> const tooling::Holder& {
+        return dialog.library().holders[5];
+    };
+    auto* table = c.widget<QTableWidget>("holderTable");
+    auto* points = c.widget<QTableWidget>("holderPoints");
+    auto* info = c.widget<QLabel>("holderInfo");
+    if (!table || !points || !info) {
+        return;
+    }
+    table->setCurrentCell(5, 0); // the milling holder: Ø40 mm, 50 mm long
+    QApplication::processEvents();
+    const geom2d::Polyline before = holder().profile;
+    const auto cell = [&](int row, int column) {
+        const QTableWidgetItem* item = points->item(row, column);
+        return item ? item->text() : QString();
+    };
+    const auto header = [&](int column) {
+        const QTableWidgetItem* item = points->horizontalHeaderItem(column);
+        return item ? item->text() : QString();
+    };
+    c.that(holder().unit == LengthUnit::Millimeter, "the holder starts in mm");
+    c.that(header(0).endsWith(QStringLiteral(" mm")), "the outline is in mm");
+    c.that(cell(1, 0) == QStringLiteral("20.000"), "mm values have 3 decimals");
+
+    c.choose("holderUnit", QStringLiteral("Inches"));
+    c.that(holder().unit == LengthUnit::Inch, "the holder is in inches");
+    c.that(holder().profile == before, "the unit does not change the outline");
+    c.that(header(0).endsWith(QStringLiteral(" in")) && header(1).endsWith(QStringLiteral(" in")),
+           "the outline's headers say inches");
+    c.that(cell(1, 0) == QStringLiteral("0.7874"), "inch values have 4 decimals");
+    c.that(cell(2, 1) == QStringLiteral("1.9685"), "the height is in inches");
+    c.that(info->text().contains(QStringLiteral("1.5748 in")) &&
+               info->text().contains(QStringLiteral("1.9685 in")),
+           "the summary is in inches");
+    const QTableWidgetItem* diameter = table->item(5, 2);
+    const QTableWidgetItem* length = table->item(5, 3);
+    c.that(diameter && diameter->text() == QStringLiteral("1.5748 in"), "the list's Ø in inches");
+    c.that(length && length->text() == QStringLiteral("1.9685 in"), "the list's length in inches");
+    c.that(table->item(4, 3) && table->item(4, 3)->text().endsWith(QStringLiteral(" mm")),
+           "the other holders stay in mm");
+
+    // Typed in inches, with more decimals than shown; the other values stay exact.
+    if (QTableWidgetItem* item = points->item(2, 1)) {
+        item->setText(QStringLiteral("2.50001"));
+    }
+    QApplication::processEvents();
+    const auto& v = holder().profile.vertices();
+    c.that(v.size() == 4 && std::abs(v[2].p.y() - 2.50001 * 25.4) < 1e-9,
+           "a typed value is read in inches, all its decimals");
+    c.that(v.size() == 4 && v[1].p.x() == 20.0 && v[2].p.x() == 20.0 && v[1].p.y() == 0.0,
+           "the values nobody typed stay exact");
+    c.shot(QStringLiteral("14_inch_holder"));
+
+    // Files keep the unit; the lengths stay in the file's unit.
+    const tooling::ToolLibrary back =
+        tooling::toolLibraryFromJson(tooling::toJson(dialog.library()));
+    c.that(back.holders[5].unit == LengthUnit::Inch, "a file keeps the holder's unit");
+    c.that(back.holders[4].unit == LengthUnit::Millimeter, "and the others' mm");
+
+    c.choose("holderUnit", QStringLiteral("Millimetres"));
+    c.that(holder().unit == LengthUnit::Millimeter, "back in mm");
+    c.that(cell(2, 1) == QStringLiteral("63.500"), "the outline shows mm again");
+}
+
+/// Pixels of `image` near `colour`.
+int pixelsNear(const QImage& image, const QColor& colour) {
+    int count = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor p = image.pixelColor(x, y);
+            if (std::abs(p.red() - colour.red()) + std::abs(p.green() - colour.green()) +
+                    std::abs(p.blue() - colour.blue()) <
+                40) {
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
+/// Pixels of `image`'s row `y` (and the rows beside it) near `colour`.
+int rowPixelsNear(const QImage& image, int y, const QColor& colour) {
+    return pixelsNear(image.copy(0, std::max(0, y - 1), image.width(), 3), colour);
+}
+
+/// A holder modelled with its taper (DL-0113): the outline rows highlight in the preview, a click
+/// in the preview picks a row, and the gauge line is set at a point, typed or put back at the top;
+/// the tools in it, the list, the summary and a file follow.
+void checkGaugeLine(Check& c, ToolLibraryDialog& dialog) {
+    const auto holder = [&]() -> const tooling::Holder& {
+        return dialog.library().holders[7];
+    };
+    const auto tool = [&]() -> const tooling::Tool& {
+        return dialog.library().tools[3];
+    };
+    test::ToolLibraryDialogProbe(dialog).showHolderTab();
+    auto* table = c.widget<QTableWidget>("holderTable");
+    auto* points = c.widget<QTableWidget>("holderPoints");
+    auto* info = c.widget<QLabel>("holderInfo");
+    auto* gauge = c.widget<LengthSpinBox>("holderGauge");
+    auto* atPoint = c.widget<QPushButton>("holderGaugeAtPoint");
+    auto* top = c.widget<QPushButton>("holderGaugeTop");
+    if (!table || !points || !info || !gauge || !atPoint || !top) {
+        return;
+    }
+    test::ToolProfileViewProbe view(test::ToolLibraryDialogProbe(dialog).preview());
+    table->setCurrentCell(7, 0);
+    QApplication::processEvents();
+    c.that(!holder().gaugeLine, "the tapered holder starts without a gauge line");
+    c.that(std::abs(gauge->mm() - 110.0) < 1e-9, "the field shows the top of the outline");
+    c.that(std::abs(view.gauge() - 110.0) < 1e-9, "the preview's gauge line is at the top");
+    c.that(std::abs(tooling::gaugeLength(tool(), &holder()) - (40.0 + 110.0)) < 1e-9,
+           "the tool's gauge length takes the whole outline");
+
+    // One row: its point and the segment to the next.
+    const QColor highlight(225, 70, 40);
+    const int before = pixelsNear(view.render(), highlight);
+    points->selectRow(4);
+    QApplication::processEvents();
+    c.that(view.highlighted() == std::vector<int>{4}, "the selected row is highlighted");
+    const QImage one = view.render();
+    c.that(pixelsNear(one, highlight) > before + 20, "the highlight is drawn");
+    const QPoint flange = view.widgetPoint({31.75, 50.0});
+    c.that(one.rect().contains(flange) &&
+               pixelsNear(one.copy(flange.x() - 3, flange.y() - 3, 7, 7), highlight) > 10,
+           "the point is marked where it is drawn");
+    c.shot(QStringLiteral("15_outline_row"));
+
+    // Several rows, the last one too: each highlights.
+    points->clearSelection();
+    points->setSelectionMode(QAbstractItemView::MultiSelection);
+    points->selectRow(2);
+    points->selectRow(7);
+    points->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    QApplication::processEvents();
+    c.that(view.highlighted() == std::vector<int>({2, 7}), "several rows are highlighted");
+    c.shot(QStringLiteral("16_outline_rows"));
+
+    // A click on a point in the preview picks its row.
+    view.click(view.widgetPoint({14.0, 110.0}));
+    QApplication::processEvents();
+    c.that(points->currentRow() == 6, "a click on a point picks its row");
+    c.that(view.highlighted() == std::vector<int>{6}, "and highlights it");
+
+    // The gauge line at the selected point: the flange face.
+    points->selectRow(4);
+    QApplication::processEvents();
+    atPoint->click();
+    QApplication::processEvents();
+    c.that(holder().gaugeLine && std::abs(*holder().gaugeLine - 50.0) < 1e-12,
+           "Set at selected point takes the point's height");
+    c.that(holder().validate().empty(), "the holder is valid");
+    c.that(std::abs(gauge->mm() - 50.0) < 1e-9, "the field shows it");
+    c.that(std::abs(view.gauge() - 50.0) < 1e-9, "the preview draws it");
+    c.that(std::abs(tooling::gaugeLength(tool(), &holder()) - (40.0 + 50.0)) < 1e-9,
+           "the tool's gauge length follows");
+    c.that(table->item(7, 3) && table->item(7, 3)->text() == formatLength(50.0, holder().unit),
+           "the list's length is to the gauge line");
+    c.that(info->text().contains(formatLength(50.0, holder().unit)), "the summary says it");
+    const QImage drawn = view.render();
+    const int gaugeRow = view.widgetPoint({0.0, 50.0}).y();
+    const QColor dash = dialog.palette().color(QPalette::Highlight);
+    c.that(rowPixelsNear(drawn, gaugeRow, dash) > 20, "the gauge line is drawn at its height");
+    c.that(view.highlighted() == std::vector<int>{4}, "the row stays highlighted");
+    c.shot(QStringLiteral("17_gauge_at_point"));
+
+    // A file keeps it.
+    const tooling::ToolLibrary back =
+        tooling::toolLibraryFromJson(tooling::toJson(dialog.library()));
+    c.that(back.holders[7].gaugeLine == holder().gaugeLine, "a file keeps the gauge line");
+    c.that(!back.holders[5].gaugeLine, "and the others have none");
+
+    // Typed; outside the outline is said.
+    gauge->setMm(60.0);
+    Q_EMIT gauge->editingFinished();
+    QApplication::processEvents();
+    c.that(holder().gaugeLine && std::abs(*holder().gaugeLine - 60.0) < 1e-9,
+           "a typed gauge line reaches the holder");
+    gauge->setMm(200.0);
+    Q_EMIT gauge->editingFinished();
+    QApplication::processEvents();
+    c.that(!holder().validate().empty(), "a gauge line above the outline is a problem");
+    c.that(info->text().contains(QStringLiteral("gauge line")), "the editor says so");
+    c.shot(QStringLiteral("18_gauge_outside"));
+
+    // Back to the top: none of its own.
+    top->click();
+    QApplication::processEvents();
+    c.that(!holder().gaugeLine, "Top drops the gauge line");
+    c.that(std::abs(tooling::gaugeLength(tool(), &holder()) - (40.0 + 110.0)) < 1e-9,
+           "the tool's gauge length is back");
+}
+
 } // namespace
 
 int checkHolderEditor(const QString& directory) {
@@ -289,12 +490,23 @@ int checkHolderEditor(const QString& directory) {
     milling.name = "Mill holder";
     milling.profile =
         geom2d::Polyline::fromPoints({Vec2(0, 0), Vec2(20, 0), Vec2(20, 50), Vec2(0, 50)}, false);
-    lib.holders = {iso("PCLNR 2525M 12"), iso("SCLNR 2525M 12"),         iso("SDJCR 1212F 07"),
-                   iso("PDJNR 2525M 15"), tooling::makeTurningStick({}), milling,
-                   iso("PCLNR 2020K 12")};
+    // Modelled with its taper: the flange face at 50, the taper on to 110.
+    tooling::Holder tapered;
+    tapered.name = "Tapered holder";
+    tapered.profile =
+        geom2d::Polyline::fromPoints({Vec2(0, 0), Vec2(16, 0), Vec2(16, 40), Vec2(31.75, 40),
+                                      Vec2(31.75, 50), Vec2(22, 50), Vec2(14, 110), Vec2(0, 110)},
+                                     false);
+    lib.holders = {iso("PCLNR 2525M 12"),         iso("SCLNR 2525M 12"),
+                   iso("SDJCR 1212F 07"),         iso("PDJNR 2525M 15"),
+                   tooling::makeTurningStick({}), milling,
+                   iso("PCLNR 2020K 12"),         tapered};
     lib.tools = {tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1),
                  tooling::makeDefaultTool(tooling::ToolType::GroovingInsert, 2),
-                 tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 3)};
+                 tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 3),
+                 tooling::makeFlatEndMill(4, 10.0, 22.0, 70.0)};
+    lib.tools[3].holderId = lib.holders[7].id;
+    lib.tools[3].stickout = 40.0;
     lib.tools[2].holderId = lib.holders[6].id;
     tooling::fitToHolder(lib.tools[2], lib.holders[6]);
     ToolLibraryDialog dialog(lib, ToolLibraryDialog::Mode::LibraryFile);
@@ -304,6 +516,8 @@ int checkHolderEditor(const QString& directory) {
     checkFilter(check, dialog);
     checkCustom(check, dialog);
     checkDimensionF(check);
+    checkUnits(check, dialog);
+    checkGaugeLine(check, dialog);
     std::fprintf(stderr, "holder editor: %d check(s) failed\n", check.failures());
     return check.failures();
 }

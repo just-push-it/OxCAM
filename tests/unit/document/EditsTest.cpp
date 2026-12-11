@@ -15,6 +15,7 @@
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Error.hpp>
 #include <ocam/foundation/Progress.hpp>
+#include <ocam/machine/Machine.hpp>
 #include <ocam/strategies/Common.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -386,6 +387,74 @@ TEST_CASE("setups, tools and presets by command", "[document][commands][edits]")
     }
 }
 
+TEST_CASE("a new operation starts from the previous operation's tool and preset when it suits",
+          "[document][commands][edits]") {
+    Built f; // T1 is the drill
+    (void)cmd::run(f.doc, "tool.add",
+                   Json{{"type", "flat_end_mill"}, {"diameter", 10.0}, {"name", "10 mm end mill"}});
+    (void)cmd::run(f.doc, "tool.add",
+                   Json{{"type", "flat_end_mill"}, {"diameter", 6.0}, {"name", "6 mm end mill"}});
+    (void)cmd::run(f.doc, "preset.add", Json{{"tool", "6 mm end mill"}, {"name", "Aluminium"}});
+    const Project& p = f.doc.project();
+    const auto op = [&](const char* name) -> const Operation& {
+        const Operation* o = p.findOperation(
+            *Uuid::parse(cmd::query(f.doc, "operation.get", Json{{"operation", name}})
+                             .at("id")
+                             .get<std::string>()));
+        REQUIRE(o);
+        return *o;
+    };
+    // The tools as they are now (T1 the drill, T2 and T3 the end mills).
+    const tooling::Tool drill = p.tools.tools[0];
+    const tooling::Tool first = p.tools.tools[1];
+    const tooling::Tool six = p.tools.tools[2];
+    REQUIRE(six.presets.size() == 2);
+
+    // The first operation of a setup: the first suitable tool, its first preset, as before.
+    (void)cmd::run(f.doc, "operation.add", Json{{"setup", "Op 1"}, {"type", "zlevel_rough"}});
+    CHECK(op("3D roughing").toolId == first.id);
+    CHECK(op("3D roughing").presetId == first.presets.front().id);
+    // The roughing runs the 6 mm end mill's second preset, with an override of its own.
+    (void)cmd::run(f.doc, "operation.set",
+                   Json{{"operation", "3D roughing"},
+                        {"tool", "6 mm end mill"},
+                        {"preset", "Aluminium"},
+                        {"preset_overrides", {{"axial_depth_mm", 2.0}}}});
+    REQUIRE(op("3D roughing").presetOverrides.axialDepth);
+
+    SECTION("a 2D contour after it keeps its end mill and preset, not its overrides") {
+        (void)cmd::run(f.doc, "operation.add", Json{{"setup", "Op 1"}, {"type", "contour2d"}});
+        const Operation& contour = op("2D contour");
+        CHECK(contour.toolId == six.id);
+        CHECK(contour.presetId == six.presets.back().id);
+        CHECK_FALSE(contour.presetOverrides.axialDepth);
+    }
+    SECTION("a drilling after it gets the first drill, as before") {
+        (void)cmd::run(f.doc, "operation.add", Json{{"setup", "Op 1"}, {"type", "drill"}});
+        CHECK(op("Drilling").toolId == drill.id);
+        CHECK(op("Drilling").presetId == drill.presets.front().id);
+    }
+    SECTION("a tool given to operation.add wins") {
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 1"}, {"type", "contour2d"}, {"tool", "10 mm end mill"}});
+        CHECK(op("2D contour").toolId == first.id);
+        CHECK(op("2D contour").presetId == first.presets.front().id);
+    }
+    SECTION("a preset given to operation.add wins") {
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 1"}, {"type", "contour2d"}, {"preset", "Default"}});
+        CHECK(op("2D contour").toolId == six.id);
+        CHECK(op("2D contour").presetId == six.presets.front().id);
+    }
+    SECTION("the first operation of another setup gets the first suitable tool") {
+        (void)cmd::run(f.doc, "setup.add", Json{{"name", "Op 2"}});
+        (void)cmd::run(f.doc, "operation.add",
+                       Json{{"setup", "Op 2"}, {"type", "contour2d"}, {"name", "Other"}});
+        CHECK(op("Other").toolId == first.id);
+        CHECK(op("Other").presetId == first.presets.front().id);
+    }
+}
+
 TEST_CASE("document actions: save writes the file, undo and redo report the history",
           "[document][commands][edits]") {
     Built f;
@@ -427,14 +496,24 @@ TEST_CASE("setups and operations read back from their project-file form exactly"
         const Document doc = Document::open(entry.path());
         for (const Setup& s : doc.project().setups) {
             INFO(entry.path().filename().string() << " " << s.name);
+            // Written while unset: 2D step downs (off) and 3D finishing's boundary (none).
+            const auto unsetAgain = [](const Operation& op, Operation& read) {
+                for (const char* key : {"multiple_step_downs", "boundary"}) {
+                    if (!op.parameters.contains(key)) {
+                        read.parameters.erase(key);
+                    }
+                }
+            };
             Setup back = setupFromJson(setupToJson(s));
+            REQUIRE(back.operations.size() == s.operations.size());
+            for (std::size_t k = 0; k < s.operations.size(); ++k) {
+                unsetAgain(s.operations[k], back.operations[k]);
+            }
             CHECK(back == s);
             for (const Operation& op : s.operations) {
                 INFO(op.name);
                 Operation read = operationFromJson(operationToJson(op));
-                if (!op.parameters.contains("multiple_step_downs")) {
-                    read.parameters.erase("multiple_step_downs"); // written while unset
-                }
+                unsetAgain(op, read);
                 CHECK(read == op);
             }
         }
@@ -559,6 +638,79 @@ TEST_CASE("the property panel may leave a problem it shows; an agent's edit may 
     CHECK(doc.project().findSetup(setupId)->stock.kind == StockKind::Model);
     CHECK(doc.undoLabel() == "Change stock");
     CHECK_FALSE(doc.project().validate().empty()); // shown as a problem, as before
+}
+
+TEST_CASE("a sized, prepared box stock changed to stock from a model",
+          "[document][commands][edits]") {
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
+    REQUIRE_FALSE(doc.project().setups.empty());
+    const Uuid setupId = doc.project().setups.front().id;
+    // A box of its own size, placed and prepared: values the file keeps for a box only.
+    cmd::applyChange(doc, "Box", [&](Project& p) {
+        Stock& stock = p.findSetup(setupId)->stock;
+        stock.kind = StockKind::Box;
+        stock.size = StockSize::Fixed;
+        stock.boxSize = Vec3(50, 60, 70);
+        stock.position[0] = {StockSide::Min, 2.5};
+        stock.prepared = true;
+    });
+    REQUIRE(doc.project().findSetup(setupId)->stock.boxSize == Vec3(50, 60, 70));
+    // From model, as the setup page's Shape list does it: the box's values are not a model
+    // stock's, and are not in the change.
+    CHECK_NOTHROW(cmd::applyChange(doc, "Change stock shape", [&](Project& p) {
+        Stock& stock = p.findSetup(setupId)->stock;
+        stock.kind = StockKind::Model;
+        stock.prepared = false;
+    }));
+    CHECK(doc.project().findSetup(setupId)->stock.kind == StockKind::Model);
+    // And from an earlier setup's.
+    doc.undo();
+    CHECK_NOTHROW(cmd::applyChange(doc, "Change stock shape", [&](Project& p) {
+        p.findSetup(setupId)->stock.kind = StockKind::FromSetup;
+    }));
+    CHECK(doc.project().findSetup(setupId)->stock.kind == StockKind::FromSetup);
+}
+
+TEST_CASE("a change elsewhere leaves a stock that holds more than its kind writes",
+          "[document][commands][edits]") {
+    Document doc = Document::open(std::filesystem::path(OCAM_FIXTURE_DIR) / "sample_project.ocam");
+    REQUIRE_FALSE(doc.project().setups.empty());
+    const Uuid setupId = doc.project().setups.front().id;
+    // A stock from an earlier setup that still has a box's size: not what the file keeps for it.
+    ::ocam::test::edit(doc).modify("left over", [&](Project& p) {
+        Stock& stock = p.findSetup(setupId)->stock;
+        stock.kind = StockKind::FromSetup;
+        stock.boxSize = Vec3(50, 60, 70);
+    });
+    const Stock was = doc.project().findSetup(setupId)->stock;
+    REQUIRE_FALSE(setupFromJson(setupToJson(*doc.project().findSetup(setupId))).stock == was);
+    // A change that leaves the setup alone: its stock is not compared as the file would keep it.
+    CHECK_NOTHROW(cmd::applyChange(doc, "Rename", [&](Project& p) { p.name = "Other name"; }));
+    CHECK(doc.project().name == "Other name");
+    CHECK(doc.project().findSetup(setupId)->stock == was);
+    // Nor where the document changes the setup itself, with no command on it: its machine made
+    // a lathe, which takes the setup's stock axes away.
+    ::ocam::test::edit(doc).modify("a mill", [&](Project& p) {
+        machine::Machine mill = machine::genericMill3();
+        mill.id = "the-machine";
+        p.machines.push_back(mill);
+        p.findSetup(setupId)->machine = mill.id;
+    });
+    REQUIRE(doc.project().findSetup(setupId)->stockAxes);
+    const Stock kept = doc.project().findSetup(setupId)->stock;
+    REQUIRE_FALSE(setupFromJson(setupToJson(*doc.project().findSetup(setupId))).stock == kept);
+    CHECK_NOTHROW(cmd::applyChange(doc, "Lathe", [&](Project& p) {
+        machine::Machine lathe = machine::genericLathe2();
+        lathe.id = "the-machine";
+        p.machines.back() = lathe;
+    }));
+    CHECK(doc.project().machines.back().isLathe());
+    CHECK_FALSE(doc.project().findSetup(setupId)->stockAxes);
+    CHECK(doc.project().findSetup(setupId)->stock == kept);
+    // One that sets the setup: the commands take it as the file has it, the stock too.
+    CHECK_NOTHROW(cmd::applyChange(
+        doc, "Rename", [&](Project& p) { p.findSetup(setupId)->name = "Other setup"; }));
+    CHECK(doc.project().findSetup(setupId)->name == "Other setup");
 }
 
 TEST_CASE("integer arguments fit an int, and a batch's args are objects",
@@ -908,4 +1060,128 @@ TEST_CASE("an operation's orientation by command turns the WCS, never moves it",
     (void)cmd::run(f.doc, "operation.set",
                    Json{{"operation", "Front"}, {"tool_orientation", Json::object()}});
     CHECK_FALSE(op().orientation);
+}
+
+TEST_CASE("a 3D finishing operation's heights change with its boundary left unset",
+          "[document][commands][edits]") {
+    Built f;
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"}, {"type", "flat3d"}, {"name", "Flats"}});
+    const Uuid id = f.doc.project().setups.front().operations.back().id;
+    REQUIRE_FALSE(f.doc.project().findOperation(id)->parameters.contains("boundary"));
+    // The file writes the boundary while unset ("none"): set through its fields, the operation
+    // keeps it unset, so the change is exactly the heights.
+    CHECK_NOTHROW(cmd::applyChange(f.doc, "Change operation heights", [&](Project& p) {
+        Operation* o = p.findOperation(id);
+        o->heights = effectiveHeights(*o);
+        o->heights.top.offset += 1.0;
+    }));
+    CHECK_FALSE(f.doc.project().findOperation(id)->parameters.contains("boundary"));
+    // Set in the patch, it is kept.
+    (void)cmd::run(
+        f.doc, "operation.set",
+        Json{{"operation", "Flats"}, {"fields", {{"parameters", {{"boundary", "none"}}}}}});
+    CHECK(f.doc.project().findOperation(id)->parameters.value("boundary", "") == "none");
+}
+
+TEST_CASE("coolant: the operation's from its preset or its own, one of its machine's options",
+          "[document][commands][edits][coolant]") {
+    using tooling::Coolant;
+    using tooling::CoolantSet;
+    Built f;
+    const Json holes = cmd::query(f.doc, "model.holes", Json{{"setup", "Op 1"}});
+    (void)cmd::run(f.doc, "operation.add",
+                   Json{{"setup", "Op 1"},
+                        {"type", "drill"},
+                        {"name", "Drill"},
+                        {"geometry", {{"set", Json::array({holes.at("holes").at(0).at("id")})}}}});
+    const auto overrides = [&](const Json& given) {
+        return Json{{"operation", "Drill"}, {"preset_overrides", given}};
+    };
+    const auto op = [&]() -> const Operation& {
+        return f.doc.project().setups.front().operations.front();
+    };
+    // The preset's (a new tool's: flood), until the operation changes it.
+    Json got = cmd::query(f.doc, "operation.get", Json{{"operation", "Drill"}});
+    CHECK(got.at("coolant").at("coolant") == "flood");
+    CHECK(got.at("coolant").at("name") == "Flood");
+    CHECK(got.at("coolant").at("on_machine") == true);
+
+    // The machine's options: a built-in machine has flood, mist, air and through the spindle.
+    Json setup = cmd::query(f.doc, "setup.get", Json{{"setup", "Op 1"}});
+    CHECK(setup.at("machine").at("coolant").at("coolants") ==
+          Json::array({"flood", "mist", "air", "through_tool"}));
+    CHECK(setup.at("machine").at("coolant").at("options").size() == 5); // and off
+
+    // A combination is one only as a group of the machine.
+    cmd::CommandError no =
+        refused(f.doc, "operation.set", overrides({{"coolant", "flood+through_tool"}}));
+    CHECK(no.path() == "/preset_overrides/coolant");
+    CHECK_THAT(std::string(no.what()), ContainsSubstring("has no coolant flood+through_tool"));
+    CHECK(refused(f.doc, "operation.set", overrides({{"coolant", "vacuum"}})).path() ==
+          "/preset_overrides/coolant");
+    CHECK(refused(f.doc, "operation.set", overrides({{"coolant", "fog"}})).path() ==
+          "/preset_overrides/coolant");
+    const Json machine =
+        cmd::run(f.doc, "setup.machine_coolant",
+                 Json{{"setup", "Op 1"},
+                      {"coolants", Json::array({"flood", "through_tool", "air", "vacuum"})},
+                      {"groups",
+                       Json::array({Json{{"name", "Flood + TSC"},
+                                         {"coolants", Json::array({"through_tool", "flood"})}}})}});
+    CHECK(machine.at("options").back().at("name") == "Flood + TSC");
+    CHECK(refused(f.doc, "setup.machine_coolant",
+                  Json{{"setup", "Op 1"},
+                       {"groups", Json::array({Json{{"name", "Mist + air"},
+                                                    {"coolants", Json::array({"mist", "air"})}}})}})
+              .path() == "/groups");
+    got = cmd::run(f.doc, "operation.set",
+                   overrides({{"coolant", Json::array({"through_tool", "flood"})}}));
+    CHECK(op().presetOverrides.coolant == CoolantSet{Coolant::Flood, Coolant::ThroughTool});
+    CHECK(got.at("preset_overrides").at("coolant") == "flood+through_tool");
+    CHECK(got.at("coolant").at("name") == "Flood + TSC");
+
+    // It generates, with its coolant; saved and opened again, it is the same.
+    const auto generate = [&] {
+        CancelToken cancel;
+        NullProgress progress;
+        return cachedToolpath(f.doc, f.doc.project().setups.front(), op(), cancel, progress);
+    };
+    CHECK(generate()->coolant == CoolantSet{Coolant::Flood, Coolant::ThroughTool});
+    const auto path = std::filesystem::temp_directory_path() / "oxcam-coolant-test.ocam";
+    std::filesystem::remove(path);
+    const std::u8string text = path.u8string();
+    (void)cmd::runAction(f.doc, "save_as", Json{{"path", std::string(text.begin(), text.end())}});
+    {
+        CancelToken cancel;
+        NullProgress progress;
+        const Document reopened = Document::open(path, cancel, progress);
+        const Operation& again = reopened.project().setups.front().operations.front();
+        CHECK(again.presetOverrides.coolant == op().presetOverrides.coolant);
+        CHECK(reopened.project().machines == f.doc.project().machines);
+    }
+    std::filesystem::remove(path);
+
+    // The machine loses the group: the kept toolpath is refused, naming all three.
+    (void)cmd::run(f.doc, "setup.machine_coolant",
+                   Json{{"setup", "Op 1"}, {"groups", Json::array()}});
+    try {
+        (void)generate();
+        FAIL("expected the coolant to be refused");
+    } catch (const Error& e) {
+        CHECK_THAT(std::string(e.what()),
+                   ContainsSubstring("operation 'Drill' uses coolant Flood + Through spindle, "
+                                     "which machine '"));
+        CHECK_THAT(std::string(e.what()), ContainsSubstring("as a coolant group"));
+    }
+
+    // Reset to preset: no override, the preset's coolant again.
+    (void)cmd::run(f.doc, "operation.set", overrides({{"coolant", nullptr}}));
+    CHECK(op().presetOverrides.empty());
+    CHECK(generate()->coolant == Coolant::Flood);
+    // A preset's coolant the machine lacks is refused as well.
+    (void)cmd::run(
+        f.doc, "preset.set",
+        Json{{"tool", "6 mm drill"}, {"preset", "Default"}, {"fields", {{"coolant", "mql"}}}});
+    CHECK_THROWS_WITH(generate(), ContainsSubstring("uses coolant MQL"));
 }

@@ -12,6 +12,9 @@
 #include <ocam/foundation/Uuid.hpp>
 #include <ocam/geom2d/Polyline.hpp>
 
+#include <cmath>
+#include <initializer_list>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,6 +27,9 @@ enum class ToolType {
     FlatEndMill,
     BallEndMill,
     BullNoseEndMill,
+    /// A face mill or shoulder mill: a flat bottom and an edge that stands square or leans
+    /// outwards going up (DL-0111).
+    FaceMill,
     Chamfer,
     Engraver,
     Drill,
@@ -34,6 +40,8 @@ enum class ToolType {
     Tap,
     ThreadMill,
     SlotCutter,
+    /// A dovetail cutter: widest at its bottom, its edge leaning inwards going up (DL-0111).
+    Dovetail,
     Lollipop,
     Form,
     /// A spindle probe: a touch-trigger probe in the spindle, which measures and does not cut.
@@ -71,9 +79,58 @@ std::optional<HolderKind> parseHolderKind(std::string_view text) noexcept;
 /// The kind of holder a tool of `type` sits in.
 HolderKind holderKindFor(ToolType type) noexcept;
 
-enum class Coolant { Off, Flood, Mist, Air, ThroughTool };
+/// A basic coolant (DL-0116). Names in files: "off", "flood", "mist", "air" (air blast),
+/// "through_tool" (coolant through the spindle), "air_through_spindle", "mql" (minimum quantity
+/// lubrication), "vacuum" (chip or dust extraction).
+enum class Coolant { Off, Flood, Mist, Air, ThroughTool, AirThroughSpindle, Mql, Vacuum };
 std::string_view toString(Coolant c) noexcept;
 std::optional<Coolant> parseCoolant(std::string_view text) noexcept;
+/// "Off", "Flood", "Mist", "Air blast", "Through spindle", "Air through spindle", "MQL",
+/// "Vacuum".
+std::string_view displayName(Coolant c) noexcept;
+/// The basic coolants but Off, in the fixed order posts turn them on (DL-0116).
+const std::vector<Coolant>& basicCoolants();
+
+/// A coolant setting: a set of basic coolants, none for off (DL-0116). One basic coolant
+/// converts to it.
+class CoolantSet {
+public:
+    constexpr CoolantSet() noexcept = default;
+    // NOLINTNEXTLINE(google-explicit-constructor): a basic coolant is a set of one
+    constexpr CoolantSet(Coolant c) noexcept : bits_(bit(c)) {}
+    CoolantSet(std::initializer_list<Coolant> coolants) noexcept {
+        for (const Coolant c : coolants) {
+            insert(c);
+        }
+    }
+
+    bool off() const noexcept { return bits_ == 0; }
+    bool contains(Coolant c) const noexcept { return c != Coolant::Off && (bits_ & bit(c)) != 0; }
+    void insert(Coolant c) noexcept { bits_ |= bit(c); }
+    void erase(Coolant c) noexcept { bits_ &= static_cast<unsigned>(~bit(c)); }
+    /// How many basic coolants it has.
+    int size() const noexcept;
+    /// Whether every coolant of `other` is one of these.
+    bool includes(CoolantSet other) const noexcept { return (other.bits_ & ~bits_) == 0; }
+    /// Its coolants in basicCoolants() order (none when off).
+    std::vector<Coolant> members() const;
+    bool operator==(const CoolantSet&) const = default;
+
+private:
+    static constexpr unsigned bit(Coolant c) noexcept {
+        return c == Coolant::Off ? 0U : 1U << static_cast<unsigned>(c);
+    }
+    unsigned bits_ = 0;
+};
+
+/// "off", one name ("flood"), or the names in basicCoolants() order joined with "+"
+/// ("flood+through_tool").
+std::string toString(CoolantSet c);
+/// toString()'s form ("+" between names, spaces around them ignored); nullopt for an unknown
+/// name. "off" alone is off; "off" with other names is refused.
+std::optional<CoolantSet> parseCoolantSet(std::string_view text);
+/// "Off", "Flood", "Flood + Through spindle".
+std::string displayName(CoolantSet c);
 
 /// Cutting data for one tool in one workpiece material.
 struct CuttingPreset {
@@ -91,7 +148,11 @@ struct CuttingPreset {
     double partOffEndFeed = 0.0; ///< Feed per revolution over the end of a part-off [mm].
     double leadFeedPerRev = 0.0; ///< Feed per revolution of turning's lead moves [mm].
     double pullFeed = 0.0;       ///< Bar pullers: feed rate of the pull, the chuck open [mm/s].
-    Coolant coolant = Coolant::Flood;
+    CoolantSet coolant = Coolant::Flood;
+    /// Formulas of its fields (issue #191), by field key (presetFormulaFields in Formulas.hpp):
+    /// the user's rules for those values, evaluated in the tool's unit (applyPresetFormulas). The
+    /// values above stay what everything reads: a formula only sets them.
+    std::map<std::string, std::string> formulas;
 
     /// Spindle speed n = vc / (pi D) [rev/s]. 0 for a non-positive diameter.
     double spindleSpeed(double toolDiameter) const noexcept;
@@ -103,8 +164,10 @@ struct CuttingPreset {
 
 /// Geometry of rotating tools. Field meaning per type:
 ///  - diameter: largest cutting diameter.
-///  - cornerRadius: bull-nose radius (BullNoseEndMill).
-///  - fluteLength: cutting length; for SlotCutter the cutting width.
+///  - cornerRadius: bull-nose radius (BullNoseEndMill). It may be larger than the flute length,
+///    as on a high-feed mill: the profile draws the whole corner (DL-0112).
+///  - fluteLength: cutting length; for SlotCutter the cutting width. A ball end mill's may be
+///    shorter than its radius (an indexable ball mill).
 ///  - tipAngle: included point angle (Drill, SpotDrill, CenterDrill, Chamfer, Engraver); a
 ///    Drill or SpotDrill may have 180 degrees, a flat bottom (an indexable drill). A
 ///    BoringBar with a neck: the included angle of the cone that narrows its head's top to the
@@ -112,7 +175,11 @@ struct CuttingPreset {
 ///    cutter).
 ///  - tipDiameter: flat at the tip (Chamfer, Engraver) or pilot diameter (CenterDrill).
 ///  - tipLength: pilot length (CenterDrill).
-///  - threadPitch: Tap, ThreadMill.
+///  - threadPitch: Tap, multi-form ThreadMill: the one pitch it is made for.
+///  - singlePoint, minPitch, maxPitch: ThreadMill (DL-0112). A single-point thread mill has one
+///    tooth form and cuts any pitch from minPitch to maxPitch, one turn per pitch: the operation
+///    gives the pitch, and its threadPitch is not used. A multi-form one (singlePoint false) is
+///    made for threadPitch.
 ///  - neckDiameter / neckLength: relieved neck above the head, measured from the tip
 ///    (SlotCutter, Lollipop; optional for end mills and boring bars). 0 = no neck.
 ///  - formProfile: Form tools only; (radius, height) points from the tip, starting on the axis.
@@ -121,6 +188,14 @@ struct CuttingPreset {
 ///    triggerOffset the effective trigger offset.
 ///  - BarPuller (DL-0091): diameter is its body's, tipDiameter the largest bar it grips,
 ///    fluteLength how deep the bar goes into its jaws (its grip), from its front.
+///  - FlatEndMill: cornerChamfer is the size of a 45 degree chamfer at its corner; 0 = none.
+///  - FaceMill (DL-0111): diameter is the cutting diameter at its bottom (what its speeds are
+///    for), fluteLength the height of its cutting edge, taperAngle its lead angle: the edge's lean
+///    outwards from the axis (0 = a square shoulder), cornerRadius the radius between bottom and
+///    edge, and bodyLength the height of the cutter body from the bottom (0 = the edge's height).
+///  - Dovetail (DL-0111): diameter is its widest, at the bottom; taperAngle the edge's lean
+///    inwards from the axis (90 degrees less the angle it is named by); fluteLength the cutting
+///    height; cornerRadius its bottom corner's.
 struct MillGeometry {
     double diameter = 0.0;
     double cornerRadius = 0.0;
@@ -139,9 +214,31 @@ struct MillGeometry {
     /// Probe: how far the stylus ball travels past first contact before the probe triggers, as
     /// its calibration finds it [mm]. The ball's effective radius is its radius less this.
     double triggerOffset = 0.0;
+    double cornerChamfer = 0.0; ///< Flat end mill: its corner's 45 degree chamfer; 0 = none.
+    /// Face mill, dovetail cutter: the cutting edge's angle from the tool's axis [rad].
+    double taperAngle = 0.0;
+    double bodyLength = 0.0;  ///< Face mill: the cutter body's height from the bottom.
+    bool singlePoint = false; ///< Thread mill: one tooth form, for a range of pitches.
+    double minPitch = 0.0;    ///< Single-point thread mill: the finest pitch it cuts [mm].
+    double maxPitch = 0.0;    ///< Single-point thread mill: the coarsest pitch it cuts [mm].
 
     bool operator==(const MillGeometry&) const = default;
 };
+
+/// A face mill's widest diameter, at the top of its leaning edge: more than its diameter by
+/// what the edge leans out over its height.
+inline double faceMillWidestDiameter(const MillGeometry& g) {
+    return g.diameter + 2.0 * g.fluteLength * std::tan(g.taperAngle);
+}
+
+/// A dovetail cutter's radius at the top of its cutting height.
+inline double dovetailTopRadius(const MillGeometry& g) {
+    const double rc = g.cornerRadius;
+    const double a = g.taperAngle;
+    // The corner's arc ends where the edge starts, at height rc (1 + sin a).
+    return g.diameter / 2.0 - rc + rc * std::cos(a) -
+           (g.fluteLength - rc * (1.0 + std::sin(a))) * std::tan(a);
+}
 
 /// A probe's effective stylus radius: the ball's radius less the trigger offset. Measured surfaces
 /// are this far from where the stylus centre stops.
@@ -201,9 +298,14 @@ struct SolidBar {
 
 struct Tool {
     Uuid id = Uuid::generate();
-    int number = 1; ///< Pocket / T number.
+    /// Pocket / T number. 0 = none yet: a library's tools may have none, or share one, and get
+    /// theirs in the project that uses them (ToolLibrary::validate, DL-0110).
+    int number = 1;
     std::string name;
     std::string comment;
+    /// The folder of its library it is in: names joined by '/' ("Drills/Carbide"); empty = the
+    /// library's top level (ToolLibrary::folders).
+    std::string folder;
     ToolType type = ToolType::FlatEndMill;
     std::string material = "carbide";
     std::string coating;
@@ -271,8 +373,9 @@ struct TurningStick {
 };
 
 /// Tool holder as a revolved outline in the (radius, height) half-plane. Height 0 is the face
-/// that the tool protrudes from; heights increase towards the spindle, and the top of the outline
-/// is the gauge line (the spindle face): the taper inside the spindle is not part of it.
+/// that the tool protrudes from; heights increase towards the spindle. The gauge line (where the
+/// holder seats against the spindle face) is the top of the outline, or `gaugeLine` when the
+/// outline goes on into the spindle (a modelled taper).
 struct Holder {
     Uuid id = Uuid::generate();
     HolderKind kind = HolderKind::Milling;
@@ -285,12 +388,23 @@ struct Holder {
     std::optional<TurningHolderCode> iso;
     /// Plain turning holders: their shape, which the profile follows.
     std::optional<TurningStick> stick;
+    /// Unit the holder is described in (display and entry only; values are stored in mm).
+    LengthUnit unit = LengthUnit::Millimeter;
+    /// Height of the gauge line above the tool face [mm], when the outline goes on above it into
+    /// the spindle (a modelled taper). Unset: the top of the outline.
+    std::optional<double> gaugeLine;
 
     std::vector<std::string> validate() const;
     /// Largest radius of the outline (0 when empty).
     double maxRadius() const;
-    /// Height of the outline: from the tool face to the gauge line (0 when empty).
+    /// Height of the whole outline, a taper above the gauge line included (0 when empty).
     double length() const;
+    /// From the tool face to the gauge line: gaugeLine, or the top of the outline.
+    double gaugeHeight() const;
+    /// The outline up to the gauge line, back to the axis there: the part of the holder outside
+    /// the spindle, which collision checks and the simulation use. Points along the outline, its
+    /// arcs within `tolerance` [mm].
+    std::vector<Vec2> outsideSpindle(double tolerance) const;
     bool operator==(const Holder&) const = default;
 };
 
@@ -298,12 +412,21 @@ struct Holder {
 /// only: their designation describes an indexable insert's seat.
 bool holds(const Holder& holder, ToolType type) noexcept;
 
+/// A single-point thread mill (DL-0112): one tooth form, which cuts any pitch from its minPitch to
+/// its maxPitch.
+bool isSinglePointThreadMill(const Tool& tool) noexcept;
+/// The one pitch a tap or a multi-form thread mill is made for (its threadPitch); 0 for every
+/// other tool, a single-point thread mill too: its operation gives the pitch.
+double madePitch(const Tool& tool) noexcept;
+/// Whether a single-point thread mill's range holds `pitch` (to within a micrometre).
+bool pitchInRange(const Tool& tool, double pitch) noexcept;
+
 /// Length of a rotating tool out of its holder: the stickout, or the overall length when the
 /// stickout is 0.
 double visibleLength(const Tool& tool) noexcept;
-/// From the spindle gauge line to the tool tip: the visible length plus the holder's height
-/// (from its tool face to its gauge line). The machine's tool length (G43), the simulation's
-/// tool assembly and the post's tool table all use it.
+/// From the spindle gauge line to the tool tip: the visible length plus the holder's
+/// gaugeHeight() (from its tool face to its gauge line). The machine's tool length (G43), the
+/// simulation's tool assembly and the post's tool table all use it.
 double gaugeLength(const Tool& tool, const Holder* holder) noexcept;
 /// Length of a Drill's or SpotDrill's point, from its tip to its full diameter:
 /// radius / tan(point angle / 2). 0 for a flat bottom (180 degrees), for no point angle and for

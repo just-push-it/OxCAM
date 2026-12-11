@@ -341,6 +341,13 @@ int main(int argc, char** argv) {
                         "A post option, name=value (repeat for more)");
     postCmd->add_option("--machine", postArgs.machine,
                         "Machine definition (*.json; default: the setup's machine)");
+    postCmd->add_option("--operation", postArgs.operations,
+                        "Post only this operation of the setup (name or id; repeat for more): a "
+                        "complete program of them, in program order; those turned off are not "
+                        "posted");
+    postCmd->add_option("--folder", postArgs.folders,
+                        "Post only the operations of this folder of the setup (name or id; repeat "
+                        "for more), as --operation does");
     postCmd->add_option("-o,--output", postArgs.output, "Output file (default: standard output)");
     postCmd->add_option("--ir", postArgs.ir,
                         "Also write the NC program (post API JSON) for external post processors");
@@ -408,7 +415,7 @@ int main(int argc, char** argv) {
     renderCmd->add_option("--setup", renderArgs.setup, "Setup id or name (default: the first)");
     renderCmd->add_option("--view", renderArgs.view,
                           "iso (default), top, bottom, front, back, left or right, as the "
-                          "setup's machine stands");
+                          "setup's machine is oriented");
     renderCmd->add_option("--width", renderArgs.width, "Width in pixels (default 1200)");
     renderCmd->add_option("--height", renderArgs.height, "Height in pixels (default 800)");
     renderCmd->add_option("--toolpaths", renderArgs.toolpaths,

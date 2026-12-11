@@ -206,6 +206,9 @@ struct ZLevelRoughParams {
     /// and links stay in it, and the material beyond the tool's reach from it is left standing
     /// as the part's is; empty = everywhere.
     geom2d::Regions boundary;
+    /// The places the tool may not go at each level (collision avoidance, DL-0034): forbidden
+    /// to tool centres as the part is, each level's passes go around them.
+    std::vector<KeepOut> keepOut;
 };
 
 /// Roughing by levels, leaving stock-to-leave on the part, the cutter's engagement kept within
@@ -250,6 +253,21 @@ struct FlatFinishParams {
     /// Tool-centre containment (the machining boundary, DL-0103): the passes and the entries
     /// from the side stay in it; empty = everywhere.
     geom2d::Regions boundary;
+    /// Rest machining (DL-0013): the XY regions where earlier operations left stock standing
+    /// above `z` (a flat's height plus its Z allowance) by more than the minimum thickness.
+    /// When set, each flat is finished only within reach of that stock, every entry and link
+    /// stays there, and flats without any are skipped.
+    std::function<geom2d::Regions(double z)> restMaterial;
+    /// With `restMaterial`: the top of the in-process stock under a tool of `radius` centred at
+    /// `centre`, counting only stock standing above `z` by more than the thinnest rest kept;
+    /// -infinity where there is none. Entries from above start over it. Unset: they start over
+    /// the top height, as without rest machining.
+    std::function<double(const Vec2& centre, double radius, double z)> restTop;
+    /// Remaining stock narrower than about twice this is ignored (raster slivers) [mm].
+    double restOpening = 0.0;
+    /// The places the tool may not go at each flat's height (collision avoidance, DL-0034):
+    /// forbidden to tool centres as the part is, no pass, entry or link goes there.
+    std::vector<KeepOut> keepOut;
 };
 
 /// Finishes every flat area of the part between bottomZ and topZ: at the height of each one,

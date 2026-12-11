@@ -12,6 +12,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QObject>
@@ -75,11 +76,11 @@ std::vector<PostEntry> postEntries(const document::Project& project, const docum
         if (it != library.end()) {
             machineEntry.id = machine.post;
             machineEntry.library = *it;
-            machineEntry.label = QObject::tr("The machine's default: %1 (from your post library)")
-                                     .arg(qs(it->post.manifest().name));
+            machineEntry.label =
+                QObject::tr("Machine default: %1 (post library)").arg(qs(it->post.manifest().name));
         } else {
             machineEntry.label =
-                QObject::tr("The machine's default: '%1' (not found)").arg(qs(machine.post));
+                QObject::tr("Machine default: '%1' (not found)").arg(qs(machine.post));
         }
     } else {
         document::Setup plain = setup;
@@ -87,10 +88,9 @@ std::vector<PostEntry> postEntries(const document::Project& project, const docum
         try {
             const post::PostScript p = document::postFor(project, plain, machine);
             machineEntry.id = p.manifest().id;
-            machineEntry.label =
-                QObject::tr("The machine's default: %1").arg(qs(p.manifest().name));
+            machineEntry.label = QObject::tr("Machine default: %1").arg(qs(p.manifest().name));
         } catch (const Error& e) {
-            machineEntry.label = QObject::tr("The machine's default (none)");
+            machineEntry.label = QObject::tr("Machine default (none)");
             if (problems) {
                 *problems << qs(e.what());
             }
@@ -229,7 +229,7 @@ void addWorkOffsetRows(QFormLayout* form, const document::Project& project,
     if (setupsChoice) {
         const auto own = post::workOffsetCode(manifest, setup.workOffset);
         range->addItem(
-            QObject::tr("The setup's (%1)").arg(qs(own.value_or(std::to_string(setup.workOffset)))),
+            QObject::tr("Setup (%1)").arg(qs(own.value_or(std::to_string(setup.workOffset)))),
             kSetups);
     }
     for (std::size_t i = 0; i < ranges.size(); ++i) {
@@ -247,9 +247,13 @@ void addWorkOffsetRows(QFormLayout* form, const document::Project& project,
         const int i = range->currentData().toInt();
         set(i == kSetups ? 0 : ranges.at(static_cast<std::size_t>(i)).from);
     });
-    form->addRow(QObject::tr("Work offset"), range);
+    // The range and the number in its code on one row: [Extended] [G154 P2].
+    auto* row = new QWidget;
+    auto* rowLayout = new QHBoxLayout(row);
+    rowLayout->setContentsMargins(0, 0, 0, 0);
+    rowLayout->addWidget(range, 1);
+    form->addRow(QObject::tr("Work offset"), row);
 
-    // The number in the range's code: "G154 P" [2].
     if (useSetups || rangeIndex < 0) {
         if (!useSetups) {
             auto* missing =
@@ -266,6 +270,9 @@ void addWorkOffsetRows(QFormLayout* form, const document::Project& project,
     auto* number = new QSpinBox;
     number->setRange(r.start, r.start + (r.to - r.from));
     number->setValue(r.start + (shown - r.from));
+    // The code as the post writes it, in the field: "G54", "G154 P2".
+    number->setObjectName(QStringLiteral("workOffsetNumber"));
+    number->setPrefix(qs(r.code.substr(0, at)));
     number->setSuffix(qs(r.code.substr(at + 2)));
     number->setKeyboardTracking(false); // typed numbers count when entered
     number->setToolTip(QObject::tr("%1 to %2")
@@ -273,9 +280,7 @@ void addWorkOffsetRows(QFormLayout* form, const document::Project& project,
                                 qs(*post::workOffsetCode(manifest, r.to))));
     QObject::connect(number, &QSpinBox::valueChanged, number,
                      [r, set](int v) { set(r.from + (v - r.start)); });
-    auto* label = new QLabel(qs(r.code.substr(0, at)).trimmed());
-    label->setProperty("singleLine", true);
-    form->addRow(label, number);
+    rowLayout->addWidget(number, 1);
     if (shown > last) {
         auto* beyond = new QLabel(QObject::tr("Beyond the machine's %1 work offsets (machine "
                                               "library: Work offsets)")

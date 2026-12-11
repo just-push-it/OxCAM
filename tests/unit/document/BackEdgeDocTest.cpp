@@ -137,6 +137,24 @@ TEST_CASE("back boring the far side of a through hole", "[document][backbore]") 
         const Uuid tight = f.addOperation("backbore", bar, hole, Json{{"shift", 0.5}});
         CHECK_THROWS_WITH(f.generate(tight), ContainsSubstring("cannot pass through the hole"));
     }
+    SECTION("interpolated, its own operation: a slot cutter circles the far edge (#185)") {
+        tooling::Tool cutter = tooling::makeDefaultTool(tooling::ToolType::SlotCutter, 8, 8.0);
+        cutter.mill.diameter = 8.0;
+        cutter.mill.fluteLength = 2.0;
+        cutter.mill.neckDiameter = 2.0;
+        cutter.mill.neckLength = 35.0;
+        cutter.mill.overallLength = 70.0;
+        cutter.mill.shankDiameter = 8.0;
+        cutter = f.addTool(cutter);
+        const Uuid circled = f.addOperation("backbore_interpolated", cutter, hole,
+                                            Json{{"depth", 2.0}, {"diameter", 15.0}});
+        const toolpath::Toolpath around = f.generate(circled);
+        CHECK(around.cycles.empty());
+        CHECK(around.strategy == "backbore"); // the toolpath it always made
+        CHECK(std::any_of(around.moves.begin(), around.moves.end(), [](const toolpath::Move& m) {
+            return m.feedClass == toolpath::FeedClass::Cut;
+        }));
+    }
     SECTION("nothing selected is refused, not every hole the bar passes (#19)") {
         const Uuid none = f.addOperation("backbore", bar, {}, Json{{"depth", 3.0}});
         CHECK_THROWS_WITH(f.generate(none),

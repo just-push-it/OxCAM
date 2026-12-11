@@ -4,6 +4,9 @@
 // Simulation dock: runs the stock simulation of a setup in the background and plays it back
 // (operation checkpoints plus a move slider), with the part comparison colour map, the tool,
 // statistics, the list of collisions and the machine moving with its axes (DL-0037).
+//
+// The playback controls stay at the top; what is shown, the machine, the stock's figures and the
+// collisions are sections below them that fold away and scroll.
 
 #pragma once
 
@@ -39,6 +42,8 @@ class QToolButton;
 namespace ocam::gui {
 
 class InFlightSimulations;
+class UnitSpinBox;
+class FoldSection;
 struct StockSourceContext;
 
 namespace test {
@@ -122,6 +127,8 @@ protected:
     /// Playback keys while the simulation shows (Space, the arrow keys), unless the focus is
     /// somewhere that takes them (text, lists, the slider, menus).
     bool eventFilter(QObject* watched, QEvent* event) override;
+    /// A change of theme: the drawn pictures and coloured texts follow it.
+    void changeEvent(QEvent* event) override;
 
 private:
     /// A playback position: `move` moves of operation `op` done, and `fraction` of the next.
@@ -175,9 +182,11 @@ private:
     /// The tool tip and axis at a position (WCS), interpolated within the move.
     std::pair<Vec3, Vec3> toolPose(const Position& at) const;
     /// The machine at a position: the scene of its parts and the project frame in the view
-    /// (nullopt without a machine to show); `axes` gets the axis positions (machines with their
-    /// own model).
+    /// (nullopt where the machine has no position); `axes` gets the axis positions (machines with
+    /// their own model). With the machine hidden, its frame in the view alone (`shown` false).
     struct MachineAt {
+        bool shown = false; ///< The machine is drawn: `scene` and `modelMoves` hold it.
+        bool fixed = false; ///< Drawn in its own frame, the work placed on it (Machine fixed).
         OcctView::MachineScene scene;
         Transform3 viewFromProject = Transform3::Identity();
         Transform3 viewFromMachine = Transform3::Identity(); ///< The machine's frame in the view.
@@ -194,10 +203,33 @@ private:
     /// The tool in the spindle at a position: the operation's, or the one before it's until the
     /// tool change between them.
     std::shared_ptr<const sim::ToolShape> toolAt(const Position& at) const;
-    /// Puts the playback clock at the slider position.
+    /// Puts the playback clock at the slider position. At an operation's start that is its first
+    /// move: the machine's moves before it show when playback runs into it from the one before.
     void syncPlayTime();
+    /// The position shown with playback paused: where playback paused in the machine's moves
+    /// between operations, else the slider's.
+    Position shownPosition() const;
+    /// What the machine does at a position in its moves between operations (`between` set): the
+    /// tool change, the index or the approach.
+    QString betweenText(const Position& at) const;
     void updateMoveLabel();
     void updateStatus();
+    /// A status that is one plain text (updateStatus writes the simulation's).
+    void setStatus(const QString& text);
+    /// The play button shows play or pause.
+    void setPlaying(bool playing);
+    /// Draws the buttons' pictures and the coloured texts in the current theme's colours.
+    void applyTheme();
+    /// The collisions section shows with their number, or not at all when there are none.
+    void updateCollisionsSection();
+    /// A line of the stock's figures: what it is and its value (`alert`: drawn as a problem).
+    struct StatRow {
+        QString label;
+        QString value;
+        bool alert = false;
+    };
+    std::vector<StatRow> statRows_;
+    void showStats();
 
     /// The machine's parts from this index on are the tools in a lathe's turret (toggled with the
     /// Tool box, not listed with the machine's parts).
@@ -310,6 +342,9 @@ private:
     /// is the operation's duration) and the tool tip before each move.
     std::vector<std::vector<double>> startTimes_;
     std::vector<std::vector<Vec3>> startTips_;
+    /// Per operation: its tool's number in the project when simulated (-1 without one), for
+    /// naming the tool change before it.
+    std::vector<int> toolNumbers_;
     double playTime_ = 0.0; ///< Machine time into the current operation [s].
     Position playAt_;
     QElapsedTimer playClock_;
@@ -322,11 +357,18 @@ private:
     QComboBox* opCombo_ = nullptr;
     QSlider* slider_ = nullptr;
     QLabel* moveLabel_ = nullptr;
-    QToolButton* playButton_ = nullptr;
+    QToolButton* previousOperation_ = nullptr;
+    QToolButton* nextOperation_ = nullptr;
+    QToolButton* stepBack_ = nullptr;
+    QToolButton* stepForward_ = nullptr;
+    QPushButton* playButton_ = nullptr;
     QComboBox* speedCombo_ = nullptr;
     QCheckBox* stopOnCollision_ = nullptr;
+    /// Playback running into the next operation shows the machine's moves between them: the
+    /// retract, the tool change and the index (kept between sessions).
+    QCheckBox* showBetween_ = nullptr;
     QLabel* stopLabel_ = nullptr; ///< The collision playback stopped at.
-    QDoubleSpinBox* resolution_ = nullptr;
+    UnitSpinBox* resolution_ = nullptr;
     double resolutionMm_ = 0.0; ///< Ray spacing for new simulations; 0 = automatic.
     QCheckBox* showTool_ = nullptr;
     QCheckBox* showPart_ = nullptr;
@@ -337,7 +379,7 @@ private:
     PathsShown pathsShown() const;
     /// Trail: how much of the path behind the tool shows [mm along the path]; 0 = all of the
     /// current operation's path done so far.
-    QDoubleSpinBox* trailLength_ = nullptr;
+    UnitSpinBox* trailLength_ = nullptr;
     double trailLengthMm_ = 50.0;
     /// The path the tool has come along in the current operation up to `at`, the last
     /// trailLengthMm_ of it (nullptr when there is none).
@@ -359,9 +401,13 @@ private:
     bool partShown(const machine::ModelPart& part) const;
     void rebuildPartList();
     bool fitMachine_ = false; ///< Fit the view when the machine next shows.
+    /// With fitMachine_: a new simulation, seen from the machine's standard view first.
+    bool standMachine_ = false;
     QLabel* legend_ = nullptr;
     QLabel* stats_ = nullptr;
     QListWidget* collisions_ = nullptr;
+    FoldSection* collisionsSection_ = nullptr;
+    FoldSection* machineSection_ = nullptr;
     QTimer* playTimer_ = nullptr;
     QTimer* progressTimer_ = nullptr;
     std::optional<Uuid> lastSetup_;

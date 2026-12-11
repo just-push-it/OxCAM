@@ -9,6 +9,7 @@
 
 #include <ocam/cad/Primitives.hpp>
 #include <ocam/cad/occt/ShapeAccess.hpp>
+#include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
 
 #include <AIS_Point.hxx>
@@ -151,6 +152,9 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
             }
         }
     }
+    if (!marked_.empty() || !markPrs_.empty() || !highlighted_.empty() || !highlightPrs_.empty()) {
+        showMarks(); // on the models as they are now
+    }
     return wasEmpty && !shown_.empty();
 }
 
@@ -161,7 +165,21 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
     }
     if (stock) {
         cad::Model solid;
-        if (stock->kind == document::StockShape::Kind::Box) {
+        // Prepared for a dovetail holding (DL-0113): the box with the tenon and slots, in its
+        // own coordinates. When they cannot be made on it, the box (the setup's page says why).
+        bool prepared = false;
+        if (stock->kind == document::StockShape::Kind::Box && stock->prepared &&
+            stock->prepared->problem.empty()) {
+            try {
+                solid = document::dovetailBlank(stock->prepared->tenon, stock->prepared->size);
+                prepared = true;
+            } catch (const Error&) {
+                solid = {};
+            }
+        }
+        if (prepared) {
+            // made above
+        } else if (stock->kind == document::StockShape::Kind::Box) {
             const Vec3 size = stock->box.size();
             if ((size.array() > 1e-9).all()) {
                 solid = cad::boxSolid(stock->box.min, size);
@@ -180,7 +198,9 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
         const TopoDS_Shape shape = solid.isNull() ? TopoDS_Shape() : cad::occtShape(solid);
         if (!shape.IsNull()) {
             occ::handle<AIS_Shape> ais = new AIS_Shape(shape);
-            if (stock->kind == document::StockShape::Kind::Box) {
+            if (prepared) {
+                ais->SetLocalTransformation(toTrsf(stock->prepared->toProject()));
+            } else if (stock->kind == document::StockShape::Kind::Box) {
                 ais->SetLocalTransformation(toTrsf(stock->boxToProject())); // box coordinates
             }
             ais->SetColor(quantity(colors_.stockBox));
@@ -188,7 +208,7 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
             ais->SetDisplayMode(AIS_Shaded);
             context_->Display(ais, AIS_Shaded, -1, false);
             context_->Deactivate(ais); // not selectable
-            if (simActive_) {
+            if (simActive_ || !stockShown_) {
                 context_->Erase(ais, false);
             }
             stock_ = ais;
@@ -221,6 +241,61 @@ void Scene::setWcs(const std::optional<document::Frame>& wcs) {
             // invalid frame: nothing to show
         }
     }
+}
+
+void Scene::setToolAxis(const std::optional<document::Frame>& frame, const std::string& label) {
+    for (const auto& prs : toolAxisPrs_) {
+        context_->Remove(prs, false);
+    }
+    toolAxisPrs_.clear();
+    if (!frame) {
+        return;
+    }
+    document::Frame f;
+    try {
+        f = frame->normalized();
+    } catch (const Error&) {
+        return; // invalid frame: nothing to show
+    }
+    // Twice as long as the WCS triad's axes, with a head: it reads as a direction, not as axes.
+    const double length = 40.0;
+    const double head = 6.0;
+    const Vec3 z = f.zAxis;
+    const Vec3 x = f.xAxis;
+    const Vec3 tip = f.origin + length * z;
+    std::vector<std::pair<Vec3, Vec3>> segments{
+        {f.origin, tip},
+        {tip, tip - head * z + 0.5 * head * x},
+        {tip, tip - head * z - 0.5 * head * x},
+        {tip, tip - head * z + 0.5 * head * z.cross(x)},
+        {tip, tip - head * z - 0.5 * head * z.cross(x)},
+    };
+    constexpr std::uint32_t kColour = 0xF0B030; // amber: none of the triad's axis colours
+    occ::handle<AIS_InteractiveObject> lines = new LinesPrs(std::move(segments), kColour, 3.0);
+    // Over everything, like the triad.
+    lines->SetZLayer(Graphic3d_ZLayerId_Topmost);
+    context_->Display(lines, 0, -1, false);
+    context_->Deactivate(lines);
+    context_->SetLocation(lines, TopLoc_Location(toTrsf(viewFromProject_)));
+    toolAxisPrs_.push_back(lines);
+    if (label.empty()) {
+        return;
+    }
+    occ::handle<AIS_TextLabel> text = new AIS_TextLabel();
+    const Vec3 at = tip + 2.0 * z;
+    text->SetPosition(gp_Pnt(at.x(), at.y(), at.z()));
+    text->SetHJustification(Graphic3d_HTA_LEFT);
+    text->SetVJustification(Graphic3d_VTA_BOTTOM);
+    text->SetHeight(14.0);
+    text->SetColor(quantity(kColour));
+    text->SetDisplayType(Aspect_TODT_SHADOW);
+    text->SetColorSubTitle(Quantity_Color(0.0, 0.0, 0.0, Quantity_TOC_sRGB));
+    text->SetZLayer(Graphic3d_ZLayerId_Topmost);
+    text->SetText(TCollection_ExtendedString(label.c_str(), true));
+    context_->Display(text, 0, -1, false);
+    context_->Deactivate(text);
+    context_->SetLocation(text, TopLoc_Location(toTrsf(viewFromProject_)));
+    toolAxisPrs_.push_back(text);
 }
 
 void Scene::setLimitRings(const std::vector<LimitRing>& rings) {
@@ -273,6 +348,54 @@ void Scene::setLimitRings(const std::vector<LimitRing>& rings) {
             context_->Deactivate(label);
             context_->SetLocation(label, TopLoc_Location(toTrsf(viewFromProject_)));
             limitPrs_.push_back(label);
+        }
+    }
+}
+
+void Scene::setHeightPlanes(const std::vector<HeightPlane>& planes) {
+    if (planes == heightPlanes_) {
+        return;
+    }
+    heightPlanes_ = planes;
+    for (const auto& prs : heightPrs_) {
+        context_->Remove(prs, false);
+    }
+    heightPrs_.clear();
+    for (const HeightPlane& plane : planes) {
+        std::vector<std::pair<Vec3, Vec3>> segments;
+        for (const std::vector<Vec3>& loop : plane.outlines) {
+            for (std::size_t k = 0; k < loop.size(); ++k) {
+                segments.emplace_back(loop[k], loop[(k + 1) % loop.size()]);
+            }
+        }
+        if (segments.empty()) {
+            continue;
+        }
+        // Thin, over the part: the part stays visible through and around them.
+        occ::handle<AIS_InteractiveObject> lines =
+            new LinesPrs(std::move(segments), plane.colour, plane.emphasized ? 3.5 : 1.5);
+        lines->SetZLayer(Graphic3d_ZLayerId_Topmost);
+        context_->Display(lines, 0, -1, false);
+        context_->Deactivate(lines);
+        context_->SetLocation(lines, TopLoc_Location(toTrsf(viewFromProject_)));
+        heightPrs_.push_back(lines);
+        if (!plane.label.empty()) {
+            occ::handle<AIS_TextLabel> label = new AIS_TextLabel();
+            label->SetPosition(gp_Pnt(plane.labelAt.x(), plane.labelAt.y(), plane.labelAt.z()));
+            label->SetHJustification(Graphic3d_HTA_LEFT);
+            label->SetVJustification(Graphic3d_VTA_CENTER);
+            label->SetHeight(plane.emphasized ? 16.0 : 13.0);
+            // An overlay that reads over the model and the lines: white text on an opaque box of
+            // the plane's own colour, two spaces either side.
+            label->SetColor(Quantity_Color(1.0, 1.0, 1.0, Quantity_TOC_sRGB));
+            label->SetDisplayType(Aspect_TODT_SUBTITLE);
+            label->SetColorSubTitle(quantity(plane.colour));
+            label->SetZLayer(Graphic3d_ZLayerId_Topmost);
+            label->SetText(TCollection_ExtendedString(("  " + plane.label + "  ").c_str(), true));
+            context_->Display(label, 0, -1, false);
+            context_->Deactivate(label);
+            context_->SetLocation(label, TopLoc_Location(toTrsf(viewFromProject_)));
+            heightPrs_.push_back(label);
         }
     }
 }
@@ -339,7 +462,7 @@ void Scene::setSimulation(const std::optional<SimulationScene>& scene) {
         simInsert_.reset();
         simTrail_.reset();
         simCollisions_.clear();
-        if (simActive_ && stock_) {
+        if (simActive_ && stock_ && stockShown_) {
             context_->Display(stock_, false);
             context_->Deactivate(stock_);
         }
@@ -437,15 +560,183 @@ void Scene::setSimulation(const std::optional<SimulationScene>& scene) {
     setMachine(scene ? scene->machine : std::nullopt);
 }
 
+Transform3 Scene::modelInView(const Uuid& id, const ShownModel& shown) const {
+    const auto move = modelMoves_.find(id);
+    const Transform3 at = viewFromProject_ * shown.placement;
+    return move == modelMoves_.end() ? at : move->second * at;
+}
+
 void Scene::placeModels() {
     for (auto& [id, shown] : shown_) {
         if (shown.ais) {
-            const auto move = modelMoves_.find(id);
-            const Transform3 at = viewFromProject_ * shown.placement;
-            context_->SetLocation(
-                shown.ais,
-                TopLoc_Location(toTrsf(move == modelMoves_.end() ? at : move->second * at)));
+            context_->SetLocation(shown.ais, TopLoc_Location(toTrsf(modelInView(id, shown))));
         }
+        for (const auto* prs : {&markPrs_, &highlightPrs_}) {
+            if (const auto mark = prs->find(id); mark != prs->end()) {
+                context_->SetLocation(mark->second.first,
+                                      TopLoc_Location(toTrsf(modelInView(id, shown))));
+            }
+        }
+    }
+}
+
+void Scene::setMarkedShapes(const std::vector<MarkedShape>& shapes) {
+    if (shapes == marked_) {
+        return;
+    }
+    marked_ = shapes;
+    showMarks();
+}
+
+std::size_t Scene::markedShapesShown() const {
+    std::size_t n = 0;
+    for (const auto& [id, mark] : markPrs_) {
+        n += mark.second;
+    }
+    return n;
+}
+
+void Scene::setHighlightedShapes(const std::vector<MarkedShape>& shapes) {
+    if (shapes == highlighted_) {
+        return;
+    }
+    highlighted_ = shapes;
+    showMarks();
+}
+
+void Scene::setContourRuns(const std::vector<ContourRunMark>& runs) {
+    if (runs == runs_) {
+        return;
+    }
+    runs_ = runs;
+    showMarks();
+}
+
+std::size_t Scene::contourRunsShown() const {
+    return runsShown_;
+}
+
+void Scene::showMarks() {
+    for (auto* prs : {&markPrs_, &highlightPrs_}) {
+        for (auto& [id, mark] : *prs) {
+            context_->Remove(mark.first, false);
+        }
+        prs->clear();
+    }
+    if (runPrs_) {
+        context_->Remove(runPrs_, false);
+        runPrs_.Nullify();
+    }
+    runsShown_ = 0;
+    if (simActive_) {
+        return; // the simulated stock shows what is cut
+    }
+    // Each contour's run: its path, the cutter where it starts and an arrow the way it goes.
+    std::vector<std::pair<Vec3, Vec3>> segments;
+    for (const ContourRunMark& run : runs_) {
+        const std::vector<Vec3>& p = run.path;
+        if (p.size() < 2) {
+            continue;
+        }
+        ++runsShown_;
+        for (std::size_t k = 0; k + 1 < p.size(); ++k) {
+            segments.emplace_back(p[k], p[k + 1]);
+        }
+        if (run.closed && !p.front().isApprox(p.back(), 1e-9)) {
+            segments.emplace_back(p.back(), p.front());
+        }
+        const Vec3 axis = run.axis.normalized();
+        double length = 0.0;
+        for (std::size_t k = 0; k + 1 < p.size(); ++k) {
+            length += (p[k + 1] - p[k]).norm();
+        }
+        if (run.toolRadius > 1e-6) {
+            const Vec3 u = axis.unitOrthogonal();
+            const Vec3 v = axis.cross(u);
+            constexpr int n = 48;
+            const auto at = [&](int k) {
+                const double a = 2.0 * kPi * k / n;
+                return Vec3(p.front() + run.toolRadius * (std::cos(a) * u + std::sin(a) * v));
+            };
+            for (int k = 0; k < n; ++k) {
+                segments.emplace_back(at(k), at(k + 1));
+            }
+        }
+        // The arrow a little way along, past the cutter: its head points the way the tool goes.
+        const double size = std::clamp(0.12 * length, 1.0, std::max(4.0, run.toolRadius));
+        const double want = std::min(0.4 * length, std::max(run.toolRadius, 0.0) + 1.5 * size);
+        double walked = 0.0;
+        for (std::size_t k = 0; k + 1 < p.size(); ++k) {
+            const Vec3 d = p[k + 1] - p[k];
+            const double step = d.norm();
+            if (step < 1e-12) {
+                continue;
+            }
+            if (walked + step >= want) {
+                const Vec3 t = d / step;
+                const Vec3 tip = p[k] + (want - walked) * t;
+                const Vec3 n = axis.cross(t).normalized();
+                segments.emplace_back(tip, tip - size * t + 0.5 * size * n);
+                segments.emplace_back(tip, tip - size * t - 0.5 * size * n);
+                break;
+            }
+            walked += step;
+        }
+    }
+    if (!segments.empty()) {
+        runPrs_ = new LinesPrs(std::move(segments), colors_.geometry, 2.0);
+        runPrs_->SetZLayer(Graphic3d_ZLayerId_Topmost);
+        context_->Display(runPrs_, 0, -1, false);
+        context_->Deactivate(runPrs_);
+        context_->SetLocation(runPrs_, TopLoc_Location(toTrsf(viewFromProject_)));
+    }
+    // The operation's geometry, then over it the highlighted feature.
+    drawShapes(marked_, colors_.geometry, markPrs_);
+    drawShapes(highlighted_, colors_.selected, highlightPrs_);
+}
+
+void Scene::drawShapes(const std::vector<MarkedShape>& shapes, std::uint32_t rgb,
+                       std::map<Uuid, std::pair<occ::handle<AIS_Shape>, std::size_t>>& out) {
+    std::map<Uuid, std::vector<const MarkedShape*>> byModel;
+    for (const MarkedShape& m : shapes) {
+        byModel[m.model].push_back(&m);
+    }
+    const Quantity_Color colour = quantity(rgb);
+    for (const auto& [id, marks] : byModel) {
+        const auto it = shown_.find(id);
+        if (it == shown_.end() || !context_->IsDisplayed(it->second.ais)) {
+            continue;
+        }
+        std::vector<std::pair<cad::SubShapeType, int>> refs;
+        refs.reserve(marks.size());
+        for (const MarkedShape* m : marks) {
+            refs.emplace_back(m->type, m->index);
+        }
+        // cad builds the compound: view includes no OpenCASCADE modelling (ModuleGraph.cmake).
+        const TopoDS_Shape compound = cad::subShapesCompound(it->second.model, refs);
+        if (compound.IsNull()) {
+            continue;
+        }
+        occ::handle<AIS_Shape> prs = new AIS_Shape(compound);
+        const occ::handle<Prs3d_Drawer>& drawer = prs->Attributes();
+        occ::handle<Prs3d_ShadingAspect> shading = new Prs3d_ShadingAspect();
+        shading->SetColor(colour);
+        // Unlit, as the selection: the same colour whichever way a face points.
+        shading->Aspect()->SetShadingModel(Graphic3d_TypeOfShadingModel_Unlit);
+        drawer->SetShadingAspect(shading);
+        for (const auto& line : {drawer->WireAspect(), drawer->FreeBoundaryAspect(),
+                                 drawer->UnFreeBoundaryAspect(), drawer->LineAspect()}) {
+            if (line) {
+                line->SetColor(colour);
+                line->SetWidth(3.0);
+            }
+        }
+        drawer->SetFaceBoundaryDraw(false);
+        prs->SetZLayer(Graphic3d_ZLayerId_Top); // over the model, as the selection is
+        context_->Display(prs, AIS_Shaded, -1, false);
+        context_->Deactivate(prs);
+        context_->SetLocation(prs, TopLoc_Location(toTrsf(modelInView(id, it->second))));
+        out.emplace(id, std::make_pair(prs, static_cast<std::size_t>(compound.NbChildren())));
     }
 }
 
@@ -470,9 +761,16 @@ void Scene::setViewFromProject(const Transform3& xf) {
     place(simMarkersPrs_, xf);
     place(simTrailPrs_, xf);
     place(wcs_, xf);
+    for (const auto& prs : toolAxisPrs_) {
+        place(prs, xf);
+    }
     for (const auto& prs : limitPrs_) {
         place(prs, xf);
     }
+    for (const auto& prs : heightPrs_) {
+        place(prs, xf);
+    }
+    place(runPrs_, xf);
 }
 
 void Scene::setMachine(const std::optional<MachineScene>& scene) {
@@ -687,6 +985,10 @@ Transform3 Scene::handleMove() const {
 }
 
 void Scene::applyModelVisibility() {
+    if (marksHidden_ != simActive_) {
+        marksHidden_ = simActive_;
+        showMarks(); // none while simulating
+    }
     // The scene's Part box decides whether the part shows. Over an opaque stock the part would be
     // hidden inside it, so it is drawn see-through on top of the stock instead.
     const bool hideModels = simActive_ && !sceneShowsModels_;
@@ -702,7 +1004,8 @@ void Scene::applyModelVisibility() {
         }
     }
     const bool hideFixtures = simActive_ && !sceneShowsFixtures_;
-    const bool hideStock = simActive_; // the simulated stock takes its place
+    // While simulating, the simulated stock takes its place; View > Show Stock off hides it.
+    const bool hideStock = simActive_ || !stockShown_;
     if (hideModels == modelsHidden_ && hideFixtures == fixturesHidden_ &&
         hideStock == stockModelsHidden_) {
         return;
@@ -710,10 +1013,13 @@ void Scene::applyModelVisibility() {
     modelsHidden_ = hideModels;
     fixturesHidden_ = hideFixtures;
     stockModelsHidden_ = hideStock;
+    bool changed = false; // a model shown or hidden: its marks and highlights go with it
     for (auto& [id, shown] : shown_) {
         if (shown.stock ? hideStock : shown.fixture ? hideFixtures : hideModels) {
+            changed = changed || context_->IsDisplayed(shown.ais);
             context_->Erase(shown.ais, false);
         } else if (!context_->IsDisplayed(shown.ais)) {
+            changed = true;
             if (shown.selectable) {
                 context_->Display(shown.ais, false);
                 activateSelection(shown.ais);
@@ -723,6 +1029,29 @@ void Scene::applyModelVisibility() {
             }
         }
     }
+    if (changed && !simActive_) {
+        showMarks(); // drawn only on models shown: those hidden lose theirs, those back get them
+    }
+}
+
+void Scene::setStockShown(bool on) {
+    if (on == stockShown_) {
+        return;
+    }
+    stockShown_ = on;
+    if (stock_ && !simActive_) {
+        if (on) {
+            context_->Display(stock_, false);
+            context_->Deactivate(stock_); // not selectable
+        } else {
+            context_->Erase(stock_, false);
+        }
+    }
+    applyModelVisibility();
+}
+
+bool Scene::stockOverlayShown() const {
+    return stock_ && context_->IsDisplayed(stock_);
 }
 
 void Scene::ghostModel(const occ::handle<AIS_InteractiveObject>& ais) {
@@ -776,6 +1105,9 @@ void Scene::setColors(const Colors& colors) {
     colors_ = colors;
     applyHighlightColours();
     applyModelColor();
+    if (!marked_.empty() || !runs_.empty() || !highlighted_.empty()) {
+        showMarks();
+    }
     for (auto& [id, shown] : shown_) {
         if (shown.stock) {
             context_->SetColor(shown.ais, quantity(colors_.stockBox), false);

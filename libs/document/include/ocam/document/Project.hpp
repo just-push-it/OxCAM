@@ -24,6 +24,7 @@
 #include <ocam/machine/Machine.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <map>
@@ -49,6 +50,48 @@ struct Frame {
     bool operator==(const Frame&) const = default;
 };
 
+/// The tenon a dovetail holding holds (DL-0113): what the stock's bottom must be machined to.
+/// Seen along the dovetail, flank A on the left: the tenon is `width` wide where it meets the
+/// stock's shoulder and widens going down to its bottom, `depth` below.
+struct DovetailTenon {
+    double width = 0.0; ///< At the shoulder [mm].
+    double depth = 0.0; ///< From the shoulder down to the tenon's bottom [mm].
+    /// The dovetail angle of each flank, between the seat's plane and the flank [rad]: 60° for a
+    /// 60° dovetail, the figure a dovetail cutter is named by (DL-0111); 90°: a straight side.
+    double angleA = 0.0;
+    double angleB = 0.0;
+    /// The locating slots (StockHolding), one per round pin: each pin's centre from the stock's
+    /// middle along the dovetail [mm]; empty = none.
+    std::vector<double> slotOffsets;
+    /// Each pin's centre across the dovetail, from the tenon's middle towards flank B [mm]; as
+    /// long as `slotOffsets`, or empty = all on the middle. A slot runs from a half circle about
+    /// its pin out through the tenon's nearer side (flank B's for a pin on the middle), so an end
+    /// mill runs in from that side and out again.
+    std::vector<double> slotAcross;
+    /// Along the dovetail, the half circle's diameter [mm]. A slot is as deep as the tenon: from
+    /// its bottom up to the shoulder.
+    double slotWidth = 0.0;
+
+    /// Slot `i`'s pin centre across the dovetail.
+    double slotAcrossAt(std::size_t i) const noexcept {
+        return i < slotAcross.size() ? slotAcross[i] : 0.0;
+    }
+
+    /// The tenon's width at its bottom, its widest.
+    double bottomWidth() const;
+    bool operator==(const DovetailTenon&) const = default;
+};
+
+/// A blank prepared for a dovetail holding, as the values a model is generated from (DL-0113):
+/// `dovetailBlank(tenon, size)` (Workholding.hpp), in its coordinates (X across the dovetail, Y
+/// along it, Z up, the origin at the middle of the tenon's bottom).
+struct DovetailBlankSpec {
+    DovetailTenon tenon;
+    Vec3 size = Vec3::Zero(); ///< The stock's box: across, along, and its height with the tenon.
+
+    bool operator==(const DovetailBlankSpec&) const = default;
+};
+
 /// A STEP model embedded in the project, identified by the SHA-256 of its file content.
 struct ModelEntry {
     Uuid id = Uuid::generate();
@@ -56,6 +99,9 @@ struct ModelEntry {
     std::string sourcePath; ///< Where it was imported from (informational).
     std::string sha256;     ///< Key of the embedded file: models/<sha256>.step
     Frame placement;        ///< Model frame within the project.
+    /// Generated, not imported: the blank this model is made from (DL-0113). Its file is the
+    /// blank written as STEP; Document::setDovetailBlank makes it again from other values.
+    std::optional<DovetailBlankSpec> blank;
 
     bool operator==(const ModelEntry&) const = default;
 };
@@ -148,6 +194,10 @@ struct Stock {
     /// its own. The source's are copied into the setup (keepLinkedWorkholdings), never edited
     /// there.
     bool workholdingFromSource = false;
+    /// Box: prepared for the setup's dovetail holding (DL-0113): the tenon and the locating slots
+    /// the holding asks for are already machined on the side the workholding is on. The box's
+    /// size includes the tenon.
+    bool prepared = false;
     /// Model: the model of Project::models that is the stock (a casting, a forging, a blank
     /// machined elsewhere). It is not machined itself; its placement puts it in the project.
     std::optional<Uuid> model;
@@ -157,9 +207,13 @@ struct Stock {
 
 /// The side of a selected outline a contour or chamfer runs on.
 enum class GeometrySide {
-    Default, ///< The operation's side.
-    Outside,
-    Inside,
+    Default, ///< The side it opens to (away from the part), else the operation's.
+    Outside, ///< A closed outline: outside it.
+    Inside,  ///< A closed outline: inside it.
+    /// An open contour: on its left or right, looking along it from its end with the lower X
+    /// (then Y).
+    Left,
+    Right,
 };
 
 /// Reference to a face or edge of a model, robust to re-import (see cad/SubShape.hpp).
@@ -168,9 +222,22 @@ struct ShapeRef {
     cad::SubShapeType type = cad::SubShapeType::Face;
     int index = 0; ///< 1-based hint.
     cad::ShapeSignature signature;
-    /// Contours and chamfers: the side of this face's outline, or of the closed loop this edge
-    /// belongs to (all edges of a loop carry the same side).
+    /// Contours and chamfers: the side of this face's outline, or of the contour this edge
+    /// belongs to (all edges of a contour carry the same side).
     GeometrySide side = GeometrySide::Default;
+    /// The contour this edge belongs to in an operation's geometry (1, 2, ...): the edges with
+    /// the same number make one contour, open or closed, in the order they were picked (DL-0109).
+    /// 0: none of its own (a face, or an edge of a file before version 3, whose edges make closed
+    /// loops with the others).
+    int contour = 0;
+    /// An open contour (all its edges carry it): run from its other end, the other way from the
+    /// one the operation's cut direction gives. Kept from files that set it; the side and the cut
+    /// direction decide where a contour starts now (#117).
+    bool reverse = false;
+    /// An open contour (all its edges carry them): how far the cut runs on past the end it starts
+    /// from and the end it stops at, along the contour's tangent there [mm] (#117).
+    double extendStart = 0.0;
+    double extendEnd = 0.0;
 
     bool operator==(const ShapeRef&) const = default;
     /// The same face, edge or vertex (whatever its side).
@@ -267,6 +334,16 @@ enum class HoldingKind {
 std::string_view toString(HoldingKind kind) noexcept;
 std::optional<HoldingKind> parseHoldingKind(std::string_view text) noexcept;
 
+/// The first two of a dovetail's locating slots that cut into each other (DL-0113), by their
+/// places in `offsets`; nullopt when none do. A slot is `width` wide about its position along
+/// the dovetail, and runs from a half circle about its pin (`across` from the tenon's middle;
+/// empty = all 0) out through the nearer side, +X from the middle. Two slots nearer than
+/// `width` along the dovetail overlap when they open to the same side, or when their pins are
+/// nearer than `width` (their round ends reach each other).
+std::optional<std::pair<std::size_t, std::size_t>>
+overlappingDovetailSlots(double width, const std::vector<double>& offsets,
+                         const std::vector<double>& across);
+
 /// Where and how a workholding holds the stock (DL-0035); a template may have several (two vise
 /// stations, step jaws).
 struct StockHolding {
@@ -290,10 +367,35 @@ struct StockHolding {
     /// diameters it grips, with any of its collets [mm]. The collet as modelled is not resized.
     double minDiameter = 0.0;
     double maxDiameter = 0.0;
-    double depth = 5.0; ///< Dovetail: the tenon's height below the shoulder [mm].
+    /// Dovetail: the tenon's height below the shoulder, typed [mm]; 0 = `floorDepth` less
+    /// `floorClearance` (tenonDepth()).
+    double depth = 5.0;
+    /// Dovetail: from the seat down to where the flanks end, the fixture's floor between them,
+    /// read from the flank faces (dovetailFloorDepth, DL-0113) [mm]; 0 = not known.
+    double floorDepth = 0.0;
+    /// Dovetail: what the tenon's bottom stays above the floor, so the stock sits on its
+    /// shoulder and never on the floor [mm].
+    double floorClearance = 0.5;
     /// Dovetail: the tenon's width at the shoulder it is made for [mm]; 0 = the flanks as
     /// modelled.
     double tenonWidth = 0.0;
+    /// Dovetail: the slots across the tenon's bottom that the fixture's locating pins or keys
+    /// sit in, so the stock cannot slide along the flanks (DL-0113): one per pin (several
+    /// dovetail vises on one block have one each), all of one size. Each slot's middle from the
+    /// stock's middle along the dovetail (the holding's Y: up × the direction from flank A to
+    /// flank B) [mm]; empty = the fixture locates no slot.
+    std::vector<double> slotOffsets;
+    /// Dovetail: each pin's centre across the dovetail, from the middle between the flanks
+    /// towards flank B [mm]; as long as `slotOffsets`, or empty = all on the middle
+    /// (DovetailTenon::slotAcross).
+    std::vector<double> slotAcross;
+    /// Dovetail: a slot's width along the dovetail [mm]. A slot is as deep as the tenon.
+    double slotWidth = 0.0;
+    /// Dovetail: the tenon's height below the shoulder: `depth` when typed, else the floor's
+    /// depth less the clearance (0 when neither is known).
+    double tenonDepth() const noexcept {
+        return depth > 0.0 ? depth : std::max(floorDepth - floorClearance, 0.0);
+    }
     /// Seat: the point of the stock's box at the frame's origin, per stock axis 0 = min,
     /// 1 = middle, 2 = max.
     std::array<int, 3> anchor{1, 1, 0};
@@ -352,6 +454,22 @@ struct JawSet {
     bool operator==(const JawSet&) const = default;
 };
 
+/// The common kinds of workholding: what the setup wizard asks for, and which settings the
+/// editor shows. Others are set up by hand (members, datums and holdings).
+enum class FixtureType {
+    Vise,             ///< A fixed jaw and a moving jaw.
+    SelfCentringVise, ///< Two jaws moving apart symmetrically.
+    Dovetail,         ///< Flanks holding a tenon; one may move.
+    Seat,             ///< A face the stock sits on (a plate, a custom fixture).
+    Chuck,            ///< Jaws (3, 4, 6 or any number) moving together on round stock.
+    Collet,           ///< A bore gripping round stock a little smaller than itself.
+    Custom,           ///< Set up by hand: none of the above, or several holdings.
+};
+/// The type's name in files ("self_centring_vise").
+std::string_view toString(FixtureType type) noexcept;
+/// The type of that name; nullopt for a name that is none.
+std::optional<FixtureType> fixtureTypeFrom(std::string_view name) noexcept;
+
 /// A reusable fixture (DL-0035): STEP parts on a fixed base or on moving members, datums on
 /// them, and the stock holdings that say where the stock goes. `mount` is the datum the
 /// workholding sits on the machine by (its base's bottom, a zero-point pin); empty = the
@@ -365,6 +483,10 @@ struct WorkholdingTemplate {
     std::vector<WorkholdingDatum> datums;
     std::vector<StockHolding> holdings;
     std::string mount;
+    /// What kind of workholding it is: which settings the editor shows. It changes nothing a
+    /// setup computes (the holdings do that). Unset in files written before it was kept: the
+    /// editor asks.
+    std::optional<FixtureType> type;
     Vec3 up = Vec3::UnitZ();          ///< Up, out of the fixture, template coordinates.
     std::optional<JawMount> jawMount; ///< A chuck that takes jaw sets.
     std::optional<JawSet> jawSet;     ///< A jaw set, not a fixture of its own.
@@ -590,10 +712,14 @@ struct PresetOverrides {
     std::optional<double> partOffEndFeed; ///< Feed per revolution over a part-off's end [mm].
     std::optional<double> leadFeedPerRev; ///< Feed per revolution of turning's lead moves [mm].
     std::optional<double> pullFeed;       ///< A bar pull's feed rate [mm/s].
+    /// The operation's coolant (DL-0116): a basic coolant or a set of them, one of its setup's
+    /// machine's options.
+    std::optional<tooling::CoolantSet> coolant;
 
     bool empty() const noexcept {
         return !surfaceSpeed && !feedPerTooth && !axialDepth && !radialDepth && !plungeFeed &&
-               !rampFeed && !leadFeed && !partOffEndFeed && !leadFeedPerRev && !pullFeed;
+               !rampFeed && !leadFeed && !partOffEndFeed && !leadFeedPerRev && !pullFeed &&
+               !coolant;
     }
     /// The preset with these values applied.
     tooling::CuttingPreset appliedTo(const tooling::CuttingPreset& preset) const;
@@ -658,6 +784,13 @@ struct Operation {
     /// boundary parameter is "sketch" (DL-0105).
     std::optional<Uuid> boundarySketch;
     std::string comment;
+    /// The folder of Setup::folders it is in (#194); unset: the setup's top level.
+    std::optional<Uuid> folder;
+    /// Formulas of its numeric fields (issue #191), by field key (OperationField in Formulas.hpp:
+    /// a parameter's key, "preset_overrides.<field>", "heights.<height>", "limits.<limit>"). The
+    /// values stay where they are and are what everything reads; the document sets them from
+    /// these (applyFormulas).
+    std::map<std::string, std::string> formulas;
 
     bool operator==(const Operation&) const = default;
 };
@@ -696,12 +829,17 @@ struct Setup;
 /// of the stock, stopping at the tool's edge. Default limits for types without them.
 OperationLimits newOperationLimits(const Setup& setup, std::string_view type);
 
-/// A face or edge picked to give a WCS axis (WcsOrientation).
+/// A face or edge picked to give a WCS axis (WcsOrientation), or the axis as it was when it was
+/// flipped without a pick (`current`, flipAxis).
 struct AxisPick {
     std::string label;              ///< What was picked, as shown.
     std::optional<ShapeRef> shape;  ///< On the part or a fixture model (shown selected).
     Vec3 direction = Vec3::UnitZ(); ///< The direction it gave, project frame (unit).
     bool flip = false;              ///< The axis runs the other way.
+    /// Nothing was picked: `direction` is the axis as it was when Flip was set (flipAxis), kept so
+    /// that working the axes out again does not flip it again. Not a workholding pick, which has
+    /// no `shape` either.
+    bool current = false;
 
     bool operator==(const AxisPick&) const = default;
 };
@@ -881,6 +1019,22 @@ struct StationBlock {
     bool operator==(const StationBlock&) const = default;
 };
 
+/// A folder of a setup's operations in the project tree (#194). Folders only group the setup's
+/// operations: Setup::operations stays the order they are machined, generated, simulated and
+/// posted in, and the operations of a folder (with those of the folders in it) follow one
+/// another there (normalizeFolders, Folders.hpp).
+struct OperationFolder {
+    Uuid id = Uuid::generate();
+    std::string name;
+    std::optional<Uuid> parent; ///< The folder it is in; unset: the setup's top level.
+    /// While it holds no operation: the operation or folder of its parent it is shown in front
+    /// of; unset (or not there): at the end of its parent. A folder with operations is where
+    /// its first operation is.
+    std::optional<Uuid> before;
+
+    bool operator==(const OperationFolder&) const = default;
+};
+
 struct Setup {
     Uuid id = Uuid::generate();
     std::string name;
@@ -920,6 +1074,8 @@ struct Setup {
     /// {id: value}}}. Options left out take the post's defaults, which the editors show.
     Json postOptions = Json::object();
     std::vector<Operation> operations;
+    /// Folders of its operations in the project tree (Operation::folder), in no particular order.
+    std::vector<OperationFolder> folders;
 
     bool operator==(const Setup&) const = default;
 };

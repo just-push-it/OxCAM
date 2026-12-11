@@ -3,6 +3,7 @@
 
 #include "ocam/document/ProjectIo.hpp"
 
+#include "ocam/document/Folders.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -19,7 +20,7 @@
 #include <regex>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV2;
+extern const std::string_view projectSchemaV3;
 }
 
 namespace ocam::document {
@@ -108,6 +109,9 @@ Json stockJson(const Stock& s) {
         position.push_back({{"side", std::string(toString(at.side))}, {"offset", at.offset}});
     }
     j["position"] = std::move(position);
+    if (s.kind == StockKind::Box && s.prepared) {
+        j["prepared"] = true;
+    }
     if (s.boxCorners) {
         j["box_min"] = vec((*s.boxCorners)[0]);
         j["box_max"] = vec((*s.boxCorners)[1]);
@@ -135,6 +139,7 @@ Stock stockFrom(const Json& j) {
     if (j.contains("model")) {
         s.model = uuidFrom(j.at("model"));
     }
+    s.prepared = j.value("prepared", false);
     if (j.contains("shape")) {
         s.kind = parseStockKind(j.at("shape").get<std::string>()).value();
         if (j.contains("size")) {
@@ -208,7 +213,22 @@ Json shapeRefJson(const ShapeRef& r) {
              {"direction", vec(r.signature.direction)},
              {"measure", r.signature.measure}}}};
     if (r.side != GeometrySide::Default) {
-        j["side"] = r.side == GeometrySide::Outside ? "outside" : "inside";
+        j["side"] = r.side == GeometrySide::Outside  ? "outside"
+                    : r.side == GeometrySide::Inside ? "inside"
+                    : r.side == GeometrySide::Left   ? "left"
+                                                     : "right";
+    }
+    if (r.contour > 0) {
+        j["contour"] = r.contour;
+    }
+    if (r.reverse) {
+        j["reverse"] = true;
+    }
+    if (r.extendStart > 0.0) {
+        j["extend_start"] = r.extendStart;
+    }
+    if (r.extendEnd > 0.0) {
+        j["extend_end"] = r.extendEnd;
     }
     return j;
 }
@@ -228,7 +248,13 @@ ShapeRef shapeRefFrom(const Json& j) {
     const std::string side = j.value("side", "");
     r.side = side == "outside"  ? GeometrySide::Outside
              : side == "inside" ? GeometrySide::Inside
+             : side == "left"   ? GeometrySide::Left
+             : side == "right"  ? GeometrySide::Right
                                 : GeometrySide::Default;
+    r.contour = j.value("contour", 0);
+    r.reverse = j.value("reverse", false);
+    r.extendStart = j.value("extend_start", 0.0);
+    r.extendEnd = j.value("extend_end", 0.0);
     return r;
 }
 
@@ -236,6 +262,13 @@ ShapeRef shapeRefFrom(const Json& j) {
 bool hasStepDownsFlag(const std::string& type) {
     const strategies::StrategyInfo* info = strategies::findStrategy(type);
     return info && info->find(strategies::kMultipleStepDownsKey);
+}
+
+/// Whether operations of `type` had their machining boundary default to the selected faces
+/// (3D finishing, until #141); it is none now.
+bool hadFacesBoundary(const std::string& type) {
+    return type == "parallel3d" || type == "waterline3d" || type == "contour3d" ||
+           type == "flat3d" || type == "pencil3d" || type == "steep_shallow3d";
 }
 
 Json operationJson(const Operation& op) {
@@ -250,6 +283,12 @@ Json operationJson(const Operation& op) {
     if (hasStepDownsFlag(op.type) && parameters.is_object() && !parameters.contains(stepDowns)) {
         parameters[stepDowns] = false;
     }
+    // Written even while unset (none): a file without it is older, where the boundary was the
+    // selected faces (adoptFaceBoundaries).
+    const std::string boundary(strategies::kBoundaryKey);
+    if (hadFacesBoundary(op.type) && parameters.is_object() && !parameters.contains(boundary)) {
+        parameters[boundary] = "none";
+    }
     Json j{{"id", op.id.toString()},
            {"name", op.name},
            {"type", op.type},
@@ -257,6 +296,9 @@ Json operationJson(const Operation& op) {
            {"geometry", std::move(geometry)},
            {"parameters", std::move(parameters)},
            {"comment", op.comment}};
+    if (op.folder) {
+        j["folder"] = op.folder->toString();
+    }
     if (op.toolId) {
         j["tool"] = op.toolId->toString();
     }
@@ -325,7 +367,13 @@ Json operationJson(const Operation& op) {
                 o[key] = **v;
             }
         }
+        if (po.coolant) {
+            o["coolant"] = tooling::coolantJson(*po.coolant);
+        }
         j["preset_overrides"] = std::move(o);
+    }
+    if (!op.formulas.empty()) {
+        j["formulas"] = op.formulas;
     }
     return j;
 }
@@ -336,6 +384,9 @@ Operation operationFrom(const Json& j) {
     op.name = j.value("name", "");
     op.type = j.at("type").get<std::string>();
     op.enabled = j.value("enabled", true);
+    if (j.contains("folder")) {
+        op.folder = uuidFrom(j.at("folder"));
+    }
     if (j.contains("tool")) {
         op.toolId = uuidFrom(j.at("tool"));
     }
@@ -416,8 +467,15 @@ Operation operationFrom(const Json& j) {
                 *v = o.at(key).get<double>();
             }
         }
+        if (const auto it = o.find("coolant"); it != o.end()) {
+            // The schema allows only tooling::coolantJson's form.
+            po.coolant = tooling::coolantFromJson(*it);
+        }
     }
     op.comment = j.value("comment", "");
+    if (j.contains("formulas")) {
+        op.formulas = j.at("formulas").get<std::map<std::string, std::string>>();
+    }
     return op;
 }
 
@@ -425,6 +483,9 @@ Json axisPickJson(const AxisPick& a) {
     Json j{{"label", a.label}, {"direction", vec(a.direction)}, {"flip", a.flip}};
     if (a.shape) {
         j["shape"] = shapeRefJson(*a.shape);
+    }
+    if (a.current) {
+        j["current"] = true;
     }
     return j;
 }
@@ -434,6 +495,7 @@ AxisPick axisPickFrom(const Json& j) {
     a.label = j.value("label", "");
     a.direction = vecFrom(j.at("direction"));
     a.flip = j.value("flip", false);
+    a.current = j.value("current", false);
     if (j.contains("shape")) {
         a.shape = shapeRefFrom(j.at("shape"));
     }
@@ -489,6 +551,21 @@ Json setupJson(const Setup& s) {
            {"retract_height", s.retractHeight},
            {"machine", s.machine},
            {"operations", std::move(ops)}};
+    if (!s.folders.empty()) {
+        // Left out without folders: such a setup is written as before them (#194).
+        Json folders = Json::array();
+        for (const OperationFolder& f : s.folders) {
+            Json fj{{"id", f.id.toString()}, {"name", f.name}};
+            if (f.parent) {
+                fj["parent"] = f.parent->toString();
+            }
+            if (f.before) {
+                fj["before"] = f.before->toString();
+            }
+            folders.push_back(std::move(fj));
+        }
+        j["folders"] = std::move(folders);
+    }
     if (const auto& o = s.orientation) {
         j["orientation"] = orientationJson(*o);
     }
@@ -837,6 +914,19 @@ Setup setupFrom(const Json& j) {
     for (const Json& op : j.value("operations", Json::array())) {
         s.operations.push_back(operationFrom(op));
     }
+    for (const Json& fj : j.value("folders", Json::array())) {
+        OperationFolder f;
+        f.id = uuidFrom(fj.at("id"));
+        f.name = fj.value("name", "");
+        if (fj.contains("parent")) {
+            f.parent = uuidFrom(fj.at("parent"));
+        }
+        if (fj.contains("before")) {
+            f.before = uuidFrom(fj.at("before"));
+        }
+        s.folders.push_back(std::move(f));
+    }
+    normalizeFolders(s);
     return s;
 }
 
@@ -896,6 +986,29 @@ void adoptStepDowns(Project& p) {
             if (it == op.parameters.end()) {
                 op.parameters[key] = true;
             } else if (it->is_boolean() && !it->get<bool>()) {
+                op.parameters.erase(it);
+            }
+        }
+    }
+}
+
+// 3D finishing's machining boundary is none by default now; it was the selected faces. Files
+// written since always have it, so a finishing operation without it is an older one: with faces
+// selected it keeps them as its boundary (without, the faces meant everywhere, as none does).
+// None as written is unset again (as it was before saving).
+void adoptFaceBoundaries(Project& p) {
+    const std::string key(strategies::kBoundaryKey);
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            if (!hadFacesBoundary(op.type) || !op.parameters.is_object()) {
+                continue;
+            }
+            const auto it = op.parameters.find(key);
+            if (it == op.parameters.end()) {
+                if (!op.geometry.empty()) {
+                    op.parameters[key] = "faces";
+                }
+            } else if (it->is_string() && it->get<std::string>() == "none") {
                 op.parameters.erase(it);
             }
         }
@@ -1003,6 +1116,24 @@ void adoptToolLengths(Project& p) {
     }
 }
 
+// Back boring had two methods (#185): "method": "interpolated" is its own operation now, in the
+// 2D group, with the same parameters and toolpath; the oriented bar's stays `backbore`.
+void adoptBackBoreMethods(Project& p) {
+    for (Setup& s : p.setups) {
+        for (Operation& op : s.operations) {
+            if (op.type != "backbore" || !op.parameters.is_object() ||
+                !op.parameters.contains("method")) {
+                continue;
+            }
+            const Json method = op.parameters.at("method");
+            op.parameters.erase("method");
+            if (method == "interpolated") {
+                op.type = "backbore_interpolated";
+            }
+        }
+    }
+}
+
 // Contours and chamfers had one side for all their outlines ("side"); each outline has its own
 // now (the side it opens to while not flipped). An operation's side goes onto its outlines
 // without one, so they cut as before.
@@ -1105,9 +1236,21 @@ void adoptExplicitFeeds(Project& p, const Json& doc) {
     }
     const Json& setups = doc.at("setups");
     for (std::size_t s = 0; s < p.setups.size() && s < setups.size(); ++s) {
+        // Each operation with its own JSON, by id: reading may have put them in another order
+        // (normalizeFolders, #194).
+        std::map<Uuid, const Json*> jsonOf;
         const Json ops = setups[s].value("operations", Json::array());
-        for (std::size_t k = 0; k < p.setups[s].operations.size() && k < ops.size(); ++k) {
-            Operation& op = p.setups[s].operations[k];
+        for (const Json& oj : ops) {
+            if (oj.contains("id")) {
+                jsonOf.emplace(uuidFrom(oj.at("id")), &oj);
+            }
+        }
+        for (Operation& op : p.setups[s].operations) {
+            const auto own = jsonOf.find(op.id);
+            if (own == jsonOf.end()) {
+                continue;
+            }
+            const Json& opJson = *own->second;
             const tooling::Tool* tool = op.toolId ? p.tools.findTool(*op.toolId) : nullptr;
             const tooling::CuttingPreset* preset =
                 tool && op.presetId ? tool->findPreset(*op.presetId) : nullptr;
@@ -1130,8 +1273,8 @@ void adoptExplicitFeeds(Project& p, const Json& doc) {
             const double vf =
                 po.appliedTo(*preset).feedRate(tool->mill.diameter, tool->mill.flutes);
             const bool ownFeed = po.surfaceSpeed || po.feedPerTooth;
-            const auto it = ops[k].find("preset_overrides");
-            if (it != ops[k].end() && it->contains("plunge_feed_factor") &&
+            const auto it = opJson.find("preset_overrides");
+            if (it != opJson.end() && it->contains("plunge_feed_factor") &&
                 !it->contains("plunge_feed")) {
                 po.plungeFeed = it->at("plunge_feed_factor").get<double>() * vf;
             } else if (was != old.end() && was->second.plungeShare && ownFeed && !po.plungeFeed) {
@@ -1156,6 +1299,10 @@ const FormatSpec& projectFormat() {
             migrateHoleDepths(doc);
             migrateStockPositions(doc);
         };
+        // Version 3 keeps a contour's edges together (ShapeRef::contour, DL-0109). Version 2
+        // edges have no contour of their own: they make closed loops with the others, as before.
+        s.migrations[2] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -1163,12 +1310,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV2, "project.v2.schema.json"));
+        parseJson(embedded::projectSchemaV3, "project.v3.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV2, "project.v2.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV3, "project.v3.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));
@@ -1311,11 +1458,34 @@ Operation operationFromJson(const Json& json) {
 Json toJson(const Project& project) {
     Json models = Json::array();
     for (const auto& m : project.models) {
-        models.push_back({{"id", m.id.toString()},
-                          {"name", m.name},
-                          {"source_path", m.sourcePath},
-                          {"sha256", m.sha256},
-                          {"placement", frameJson(m.placement)}});
+        Json model{{"id", m.id.toString()},
+                   {"name", m.name},
+                   {"source_path", m.sourcePath},
+                   {"sha256", m.sha256},
+                   {"placement", frameJson(m.placement)}};
+        if (m.blank) {
+            // Generated from these values (DL-0113); the file above is what they give.
+            const DovetailTenon& t = m.blank->tenon;
+            Json blank{
+                {"size", Json::array({m.blank->size.x(), m.blank->size.y(), m.blank->size.z()})},
+                {"tenon_width", t.width},
+                {"tenon_depth", t.depth},
+                {"angle_a_deg", radToDeg(t.angleA)},
+                {"angle_b_deg", radToDeg(t.angleB)}};
+            // The slots' width is kept without slots too: it is there when one is added again.
+            if (t.slotWidth != 0.0) {
+                blank["slot_width"] = t.slotWidth;
+            }
+            if (!t.slotOffsets.empty()) {
+                blank["slot_offsets"] = t.slotOffsets;
+                if (std::any_of(t.slotAcross.begin(), t.slotAcross.end(),
+                                [](double v) { return v != 0.0; })) {
+                    blank["slot_across"] = t.slotAcross;
+                }
+            }
+            model["dovetail_blank"] = std::move(blank);
+        }
+        models.push_back(std::move(model));
     }
     Json setups = Json::array();
     for (const auto& s : project.setups) {
@@ -1388,6 +1558,22 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
             if (m.contains("placement")) {
                 e.placement = frameFrom(m.at("placement"));
             }
+            if (m.contains("dovetail_blank")) {
+                const Json& b = m.at("dovetail_blank");
+                DovetailBlankSpec spec;
+                for (int k = 0; k < 3; ++k) {
+                    spec.size[k] = b.at("size").at(static_cast<std::size_t>(k)).get<double>();
+                }
+                spec.tenon.width = b.at("tenon_width").get<double>();
+                spec.tenon.depth = b.at("tenon_depth").get<double>();
+                spec.tenon.angleA = degToRad(b.at("angle_a_deg").get<double>());
+                spec.tenon.angleB = degToRad(b.at("angle_b_deg").get<double>());
+                spec.tenon.slotWidth = b.value("slot_width", 0.0);
+                // "slot_depth" of earlier files is not used: a slot is as deep as the tenon.
+                spec.tenon.slotOffsets = b.value("slot_offsets", std::vector<double>{});
+                spec.tenon.slotAcross = b.value("slot_across", std::vector<double>{});
+                e.blank = std::move(spec);
+            }
             p.models.push_back(std::move(e));
         }
         p.tools =
@@ -1415,10 +1601,12 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
         }
         adoptStepParameters(p);
         adoptStepDowns(p);
+        adoptFaceBoundaries(p);
         mergeRoughingTypes(p);
         adoptExplicitFeeds(p, doc);
         adoptToolLengths(p);
         adoptOutlineSides(p);
+        adoptBackBoreMethods(p);
         adoptLiveTool(p);
         keepLinkedWorkholdings(p);
         return p;

@@ -449,6 +449,85 @@ TEST_CASE("holder kinds: written for turning holders, migrated in older files",
     CHECK(loadError(badKind) == ErrorCode::Parse);
 }
 
+TEST_CASE("a holder's unit in tool library files", "[tooling][library][holder_unit]") {
+    ToolLibrary lib = sampleLibrary();
+    lib.holders[0].unit = LengthUnit::Inch;
+    Holder metric = makeHolder("Metric holder", {});
+    lib.holders.push_back(metric);
+    const Json doc = toJson(lib);
+    CHECK(doc.at("version") == kToolLibraryVersion);
+    CHECK(doc.at("holders").at(0).at("units") == "in");
+    CHECK_FALSE(doc.at("holders").at(1).contains("units")); // mm: as before
+    // The unit is how the holder is shown: its lengths stay in the file's unit.
+    CHECK(doc.at("holders").at(0).at("profile") ==
+          toJson(sampleLibrary()).at("holders").at(0).at("profile"));
+    const ToolLibrary back = toolLibraryFromJson(doc);
+    CHECK(back == lib);
+    CHECK(back.holders[0].unit == LengthUnit::Inch);
+    CHECK(back.holders[1].unit == LengthUnit::Millimeter);
+    // Inch files too.
+    CHECK(toolLibraryFromJson(toJson(lib, LengthUnit::Inch)).holders[0].unit == LengthUnit::Inch);
+
+    // Version 2 files have no holder units: their holders are in mm, unchanged.
+    const Json v2 = Json::parse(R"({
+        "format": "oxcam.toollib", "version": 2, "units": "in", "tools": [],
+        "holders": [
+            {"id": "00000000-0000-4000-8000-0000000000a1", "name": "CT40 ER32",
+             "profile": [[0,0],[1,0],[1,2.5],[0,2.5]]}
+        ]
+    })");
+    const ToolLibrary old = toolLibraryFromJson(v2);
+    REQUIRE(old.holders.size() == 1);
+    CHECK(old.holders[0].unit == LengthUnit::Millimeter);
+    CHECK_THAT(old.holders[0].maxRadius(), WithinAbs(25.4, 1e-9));
+    CHECK_THAT(old.holders[0].length(), WithinAbs(63.5, 1e-9));
+    CHECK(toJson(old).at("version") == kToolLibraryVersion);
+
+    Json badUnit = doc;
+    badUnit["holders"][0]["units"] = "ft";
+    CHECK(loadError(badUnit) == ErrorCode::Parse);
+}
+
+TEST_CASE("a holder's gauge line in tool library files", "[tooling][library][gauge_line]") {
+    ToolLibrary lib = sampleLibrary();
+    Holder tapered = makeHolder("Tapered", {});
+    std::vector<geom2d::Vertex> v = tapered.profile.vertices();
+    v.back().p = {20.0, v.back().p.y()};
+    v.push_back({{12.0, 110.0}, 0.0});
+    v.push_back({{0.0, 110.0}, 0.0});
+    tapered.profile = geom2d::Polyline(std::move(v), false);
+    tapered.gaugeLine = 76.0;
+    REQUIRE(tapered.validate().empty());
+    lib.holders.push_back(tapered);
+
+    const Json doc = toJson(lib);
+    CHECK(doc.at("version") == kToolLibraryVersion);
+    CHECK_FALSE(doc.at("holders").at(0).contains("gauge_line")); // none: as before
+    CHECK(doc.at("holders").back().at("gauge_line") == 76.0);
+    const ToolLibrary back = toolLibraryFromJson(doc);
+    CHECK(back == lib);
+    CHECK_FALSE(back.holders[0].gaugeLine);
+    CHECK(back.holders.back().gaugeLine == 76.0);
+    // Inch files: in the file's unit.
+    const Json inch = toJson(lib, LengthUnit::Inch);
+    CHECK_THAT(inch.at("holders").back().at("gauge_line").get<double>(),
+               WithinAbs(76.0 / 25.4, 1e-12));
+    CHECK_THAT(*toolLibraryFromJson(inch).holders.back().gaugeLine, WithinAbs(76.0, 1e-9));
+
+    // Version 4 files have no gauge lines: the top of the outline, unchanged.
+    const ToolLibrary sample = sampleLibrary();
+    Json v4 = toJson(sample);
+    v4["version"] = 4;
+    const ToolLibrary old = toolLibraryFromJson(v4);
+    CHECK(old == sample);
+    CHECK_FALSE(old.holders[0].gaugeLine);
+    CHECK(toJson(old).at("version") == kToolLibraryVersion);
+
+    Json bad = doc;
+    bad["holders"].back()["gauge_line"] = "high";
+    CHECK(loadError(bad) == ErrorCode::Parse);
+}
+
 TEST_CASE("tool list filters", "[tooling][library]") {
     const ToolLibrary lib = sampleLibrary();
     auto shown = [&](const ToolFilter& f) {
@@ -541,4 +620,229 @@ TEST_CASE("a bar puller and its pull feed in tool library files", "[tooling][lib
         j["tools"][0]["presets"][0]["pull_feed"] = -1.0;
         CHECK(loadError(j) != ErrorCode::Internal);
     }
+}
+
+TEST_CASE("folders organize a library's tools", "[tooling][library][folders]") {
+    CHECK(normalizedFolder(" Drills / Carbide ") == "Drills/Carbide");
+    CHECK(normalizedFolder("/Drills//") == "Drills");
+    CHECK(normalizedFolder(" / ").empty());
+    CHECK(parentFolder("Drills/Carbide/Long") == "Drills/Carbide");
+    CHECK(parentFolder("Drills").empty());
+    CHECK(folderName("Drills/Carbide") == "Carbide");
+    CHECK(isInFolder("Drills/Carbide", "Drills"));
+    CHECK(isInFolder("Drills", "Drills"));
+    CHECK(isInFolder("Drills", ""));
+    CHECK_FALSE(isInFolder("Drills and taps", "Drills"));
+    CHECK_FALSE(isInFolder("Drills", "Drills/Carbide"));
+
+    ToolLibrary lib;
+    lib.tools = {makeFlatEndMill(1, 6.0, 12.0, 50.0), makeFlatEndMill(2, 8.0, 16.0, 60.0),
+                 makeFlatEndMill(3, 10.0, 20.0, 70.0)};
+    CHECK(lib.addFolder("Mills/Steel ") == "Mills/Steel"); // its parent comes with it
+    lib.addFolder("Empty");
+    CHECK(lib.folders == std::vector<std::string>{"Empty", "Mills", "Mills/Steel"});
+    lib.tools[0].folder = "Mills";
+    lib.tools[1].folder = "Mills/Steel";
+
+    // The filter shows a folder's tools and those of the folders in it.
+    ToolFilter filter;
+    filter.folder = "Mills";
+    CHECK_FALSE(filter.empty());
+    CHECK(filter.matches(lib.tools[0]));
+    CHECK(filter.matches(lib.tools[1]));
+    CHECK_FALSE(filter.matches(lib.tools[2]));
+    filter.folder = "Mills/Steel";
+    CHECK_FALSE(filter.matches(lib.tools[0]));
+    CHECK(filter.matches(lib.tools[1]));
+
+    SECTION("in the file: folders and each tool's folder, empty folders too") {
+        const Json doc = toJson(lib);
+        CHECK(doc.at("folders") == Json({"Empty", "Mills", "Mills/Steel"}));
+        CHECK(doc.at("tools").at(1).at("folder") == "Mills/Steel");
+        CHECK_FALSE(doc.at("tools").at(2).contains("folder")); // the top level
+        CHECK(toolLibraryFromJson(doc) == lib);
+
+        // A library without folders is written as before.
+        ToolLibrary plain;
+        plain.tools = {makeFlatEndMill(1, 6.0, 12.0, 50.0)};
+        CHECK_FALSE(toJson(plain).contains("folders"));
+
+        // A tool in a folder the file does not list: the folder is added, with its parents.
+        Json loose = toJson(plain);
+        loose["tools"][0]["folder"] = " A / B ";
+        const ToolLibrary read = toolLibraryFromJson(loose);
+        CHECK(read.tools[0].folder == "A/B");
+        CHECK(read.folders == std::vector<std::string>{"A", "A/B"});
+    }
+    SECTION("a folder moves with its folders and tools") {
+        lib.moveFolder("Mills", "End mills");
+        CHECK(lib.folders == std::vector<std::string>{"Empty", "End mills", "End mills/Steel"});
+        CHECK(lib.tools[0].folder == "End mills");
+        CHECK(lib.tools[1].folder == "End mills/Steel");
+        lib.moveFolder("End mills/Steel", "Empty/Steel"); // into another folder
+        CHECK(lib.tools[1].folder == "Empty/Steel");
+        CHECK_THROWS_AS(lib.moveFolder("Empty", "Empty/Deeper"), Error); // into itself
+        CHECK_THROWS_AS(lib.moveFolder("Empty", "End mills"), Error);    // taken
+        CHECK_THROWS_AS(lib.moveFolder("Nowhere", "X"), Error);
+        CHECK_THROWS_AS(lib.moveFolder("Empty", " "), Error);
+    }
+    SECTION("removing a folder keeps its tools, in the folder it was in") {
+        lib.removeFolder("Mills/Steel");
+        CHECK(lib.tools[1].folder == "Mills");
+        lib.removeFolder("Mills");
+        CHECK(lib.tools[0].folder.empty());
+        CHECK(lib.tools[1].folder.empty());
+        CHECK(lib.folders == std::vector<std::string>{"Empty"});
+        CHECK(lib.tools.size() == 3);
+    }
+}
+
+TEST_CASE("corner chamfer, edge angle and body height in the file", "[tooling][library]") {
+    // DL-0111. A file without them is written as before.
+    ToolLibrary lib;
+    lib.id = Uuid::generate();
+    lib.tools.push_back(makeFlatEndMill(1, 10.0, 20.0, 60.0));
+    lib.tools.push_back(makeFlatEndMill(2, 10.0, 20.0, 60.0));
+    lib.tools.back().mill.cornerChamfer = 0.5;
+    lib.tools.push_back(makeDefaultTool(ToolType::FaceMill, 3, 10.0));
+    lib.tools.push_back(makeDefaultTool(ToolType::Dovetail, 4, 10.0));
+    lib.tools.push_back(makeDefaultTool(ToolType::FaceMill, 5, 10.0));
+    lib.tools.back().mill.taperAngle = 0.0; // a square shoulder
+    lib.tools.back().mill.bodyLength = 0.0;
+    REQUIRE(lib.validate().empty());
+    const Json doc = toJson(lib);
+    const Json& tools = doc.at("tools");
+    for (const char* key : {"corner_chamfer", "taper_angle_deg", "body_length"}) {
+        CHECK_FALSE(tools.at(0).at("geometry").contains(key));
+        CHECK_FALSE(tools.at(4).at("geometry").contains(key));
+    }
+    CHECK(tools.at(1).at("geometry").at("corner_chamfer") == 0.5);
+    CHECK(tools.at(2).at("type") == "face_mill");
+    CHECK_THAT(tools.at(2).at("geometry").at("taper_angle_deg").get<double>(),
+               WithinRel(45.0, 1e-12));
+    CHECK(tools.at(2).at("geometry").at("body_length") == 40.0);
+    CHECK(tools.at(3).at("type") == "dovetail_cutter");
+    CHECK_THAT(tools.at(3).at("geometry").at("taper_angle_deg").get<double>(),
+               WithinRel(30.0, 1e-12));
+
+    const ToolLibrary back = toolLibraryFromJson(doc);
+    REQUIRE(back.tools.size() == 5);
+    CHECK(back.tools[1].mill.cornerChamfer == 0.5);
+    CHECK(back.tools[2].type == ToolType::FaceMill);
+    CHECK_THAT(back.tools[2].mill.taperAngle, WithinRel(degToRad(45.0), 1e-12));
+    CHECK(back.tools[2].mill.bodyLength == 40.0);
+    CHECK(back.tools[3].type == ToolType::Dovetail);
+    CHECK_THAT(back.tools[3].mill.taperAngle, WithinRel(degToRad(30.0), 1e-12));
+    CHECK(back.tools[4].mill.taperAngle == 0.0);
+    CHECK(toJson(back) == doc);
+}
+
+TEST_CASE("a library file's tools may have no number, or share one", "[tooling][library]") {
+    ToolLibrary lib;
+    lib.tools = {makeFlatEndMill(1, 6.0, 12.0, 50.0), makeFlatEndMill(1, 8.0, 16.0, 60.0),
+                 makeFlatEndMill(0, 10.0, 20.0, 70.0), makeFlatEndMill(0, 12.0, 24.0, 80.0)};
+    // A tool without a number is a whole tool: it has a profile and a preview.
+    CHECK(lib.tools[2].validate().empty());
+    CHECK(lib.validate(ToolNumbers::Optional).empty());
+    // A project calls its tools by number: each needs its own.
+    const auto issues = lib.validate(); // ToolNumbers::Required
+    CHECK(std::count_if(issues.begin(), issues.end(), [](const std::string& issue) {
+              return issue.find("tool number must be at least 1") != std::string::npos;
+          }) == 2);
+    CHECK(std::count_if(issues.begin(), issues.end(), [](const std::string& issue) {
+              return issue.find("is used more than once") != std::string::npos;
+          }) == 2);
+    CHECK(lib.nextFreeNumber() == 2);
+    // The file keeps "none" (0).
+    const ToolLibrary read = toolLibraryFromJson(toJson(lib));
+    CHECK(read.tools[2].number == 0);
+    CHECK(read == lib);
+    // No number is not the number 0: searching "0" or "T0" does not find such a tool.
+    ToolFilter filter;
+    filter.text = "T0";
+    CHECK_FALSE(filter.matches(lib.tools[2]));
+    lib.tools[0].number = -1;
+    CHECK_FALSE(lib.validate(ToolNumbers::Optional).empty());
+}
+
+TEST_CASE("single-point thread mills in the file; older files' thread mills are multi-form",
+          "[tooling][library][thread_mill]") {
+    // DL-0112.
+    ToolLibrary lib;
+    lib.id = Uuid::generate();
+    lib.tools.push_back(makeDefaultTool(ToolType::ThreadMill, 1, 8.0));
+    Tool single = makeDefaultTool(ToolType::ThreadMill, 2, 8.0);
+    single.mill.singlePoint = true;
+    single.mill.threadPitch = 0.0;
+    single.mill.minPitch = 0.75;
+    single.mill.maxPitch = 1.75;
+    single.unit = LengthUnit::Inch;
+    lib.tools.push_back(single);
+    REQUIRE(lib.validate().empty());
+    const Json doc = toJson(lib);
+    CHECK(doc.at("version") == kToolLibraryVersion);
+    const Json& multi = doc.at("tools").at(0).at("geometry");
+    for (const char* key : {"single_point", "min_pitch", "max_pitch"}) {
+        CHECK_FALSE(multi.contains(key)); // written as before
+    }
+    const Json& g = doc.at("tools").at(1).at("geometry");
+    CHECK(g.at("single_point") == true);
+    CHECK(g.at("min_pitch") == 0.75);
+    CHECK(g.at("max_pitch") == 1.75);
+    const ToolLibrary back = toolLibraryFromJson(doc);
+    CHECK(back == lib);
+    CHECK(toolLibraryFromJson(toJson(lib, LengthUnit::Inch)).tools[1].mill.singlePoint);
+    CHECK_THAT(toolLibraryFromJson(toJson(lib, LengthUnit::Inch)).tools[1].mill.maxPitch,
+               WithinAbs(1.75, 1e-9));
+
+    // A version 3 file's thread mill opens as it was: multi-form, with its pitch.
+    const Json v3 = Json::parse(R"({
+        "format": "oxcam.toollib", "version": 3, "units": "mm", "holders": [],
+        "tools": [{"id": "00000000-0000-4000-8000-0000000000b1", "number": 4,
+                   "type": "thread_mill", "presets": [],
+                   "geometry": {"diameter": 8, "flute_length": 16, "overall_length": 60,
+                                "thread_pitch": 1.25}}]
+    })");
+    const ToolLibrary old = toolLibraryFromJson(v3);
+    REQUIRE(old.tools.size() == 1);
+    CHECK_FALSE(old.tools[0].mill.singlePoint);
+    CHECK(old.tools[0].mill.threadPitch == 1.25);
+    CHECK(madePitch(old.tools[0]) == 1.25);
+    CHECK(old.tools[0].validate().empty());
+    CHECK(toJson(old).at("version") == kToolLibraryVersion);
+
+    // Only a thread mill is single point.
+    Json tap = v3;
+    tap["version"] = kToolLibraryVersion;
+    tap["tools"][0]["type"] = "tap";
+    tap["tools"][0]["geometry"]["single_point"] = true;
+    CHECK_FALSE(toolLibraryFromJson(tap).tools[0].mill.singlePoint);
+
+    Json badRange = doc;
+    badRange["tools"][1]["geometry"]["min_pitch"] = "fine";
+    CHECK(loadError(badRange) == ErrorCode::Parse);
+}
+
+TEST_CASE("a preset's coolant: a set, and the names of older files",
+          "[tooling][library][coolant]") {
+    const ToolLibrary base = sampleLibrary();
+    ToolLibrary lib = base;
+    lib.tools[0].presets[0].coolant = {Coolant::Flood, Coolant::ThroughTool};
+    lib.tools[1].presets[0].coolant = Coolant::Mql;
+    const Json doc = toJson(lib);
+    CHECK(doc.at("version") == kToolLibraryVersion);
+    CHECK(doc.at("tools").at(0).at("presets").at(0).at("coolant") ==
+          Json::array({"flood", "through_tool"}));
+    CHECK(doc.at("tools").at(1).at("presets").at(0).at("coolant") == "mql");
+    CHECK(toolLibraryFromJson(doc) == lib);
+
+    // A version 5 file with one coolant reads as it did.
+    Json old = toJson(base);
+    old["version"] = 5;
+    CHECK(old.at("tools").at(0).at("presets").at(0).at("coolant") == "mist");
+    CHECK(toolLibraryFromJson(old) == base);
+
+    Json wrong = doc;
+    wrong["tools"][0]["presets"][0]["coolant"] = Json::array({"flood"}); // a set of one is a name
+    CHECK(loadError(wrong) != ErrorCode::Internal);
 }

@@ -234,6 +234,16 @@ TEST_CASE("project JSON round-trip is exact and deterministic", "[document][io]"
     op.geometry = {ShapeRef{p.models.front().id, cad::SubShapeType::Edge, 4, {}},
                    ShapeRef{p.models.front().id, cad::SubShapeType::Face, 2, {}}};
     op.geometry.front().side = GeometrySide::Inside;
+    // An open contour of two edges (DL-0109), on its right, reversed, run past its ends (#117).
+    for (const int index : {5, 6}) {
+        ShapeRef edge{p.models.front().id, cad::SubShapeType::Edge, index, {}};
+        edge.contour = 1;
+        edge.side = GeometrySide::Right;
+        edge.reverse = true;
+        edge.extendStart = 2.5;
+        edge.extendEnd = 4.0;
+        op.geometry.push_back(edge);
+    }
     // The embedded tools keep their links and insert part numbers.
     REQUIRE_FALSE(p.tools.tools.empty());
     p.tools.tools.front().productUrl = "https://example.com/tools/em-6";
@@ -244,6 +254,14 @@ TEST_CASE("project JSON round-trip is exact and deterministic", "[document][io]"
     const Json& written = doc.at("setups").at(0).at("operations").at(0).at("geometry");
     CHECK(written.at(0).at("side") == "inside");
     CHECK_FALSE(written.at(1).contains("side"));
+    CHECK_FALSE(written.at(0).contains("contour")); // written only when set
+    CHECK_FALSE(written.at(0).contains("reverse"));
+    CHECK(written.at(2).at("side") == "right");
+    CHECK(written.at(2).at("contour") == 1);
+    CHECK(written.at(2).at("reverse") == true);
+    CHECK_FALSE(written.at(0).contains("extend_start"));
+    CHECK(written.at(2).at("extend_start") == 2.5);
+    CHECK(written.at(2).at("extend_end") == 4.0);
     const Project back = projectFromJson(doc);
     CHECK(back == p);
     CHECK(dumpJson(toJson(back)) == dumpJson(doc));
@@ -750,7 +768,7 @@ TEST_CASE("stock from a model: resolution, validation and round-trip", "[documen
     CHECK(back.setups[0].stock == st);
     REQUIRE(back.findModel(casting.id));
     CHECK(back.findModel(casting.id)->placement == casting.placement);
-    CHECK(j.at("version") == 2);
+    CHECK(j.at("version") == kProjectVersion);
 }
 
 TEST_CASE("stock shapes and sizes", "[document][stock]") {
@@ -1276,7 +1294,7 @@ TEST_CASE("stock shapes and sizes round-trip; earlier kinds open as the same sto
         CHECK(written.at("position").at(1) == Json{{"side", "centre"}, {"offset", 1.0}});
         // Version 2: older builds refuse it rather than centre the stock; 'shift' is gone.
         Json v2 = toJson(q);
-        CHECK(v2.at("version") == 2);
+        CHECK(v2.at("version") >= 2);
         v2.at("setups").at(0).at("stock")["shift"] = {5, 1, -2};
         CHECK_THROWS_AS(projectFromJson(v2), Error);
     }
@@ -1523,4 +1541,102 @@ TEST_CASE("version 1 hole depths open as the operations' Bottom heights",
     const Json saved = toJson(p);
     CHECK(saved.at("version") == kProjectVersion);
     CHECK(toJson(projectFromJson(saved, "saved")) == saved);
+}
+
+TEST_CASE("a setup's estimate counts its program's tool changes", "[document][estimate]") {
+    // Three operations with tools T1, T1, T2, on a machine taking 15 s for a tool change (#172).
+    Project p = testing::sampleProject();
+    machine::Machine vmc = machine::genericMill3();
+    vmc.id = "vmc-15s";
+    vmc.toolChangeTime = 15.0;
+    p.machines.push_back(vmc);
+    Setup& setup = p.setups[0];
+    setup.machine = vmc.id;
+    const Uuid t1 = p.tools.tools[0].id;
+    const Uuid t2 = p.tools.tools[1].id;
+    setup.operations[1].enabled = true;
+    Operation drill = p.setups[1].operations[0];
+    drill.id = Uuid::generate();
+    REQUIRE(drill.toolId == t2);
+    setup.operations.push_back(drill);
+    REQUIRE(setup.operations[0].toolId == t1);
+    REQUIRE(setup.operations[1].toolId == t1);
+
+    SECTION("one change for each new tool, the first one's load included") {
+        const ToolChangeEstimate e = toolChangeEstimate(p, setup);
+        CHECK(e.count == 2);
+        CHECK(e.each == 15.0);
+        CHECK(e.total() == 30.0);
+    }
+    SECTION("an operation turned off is not in the program") {
+        // T1, (T2 off), T1: one change.
+        setup.operations.insert(setup.operations.begin() + 1, drill);
+        setup.operations[1].id = Uuid::generate();
+        setup.operations[1].enabled = false;
+        setup.operations.pop_back();
+        REQUIRE(setup.operations.size() == 3);
+        CHECK(toolChangeEstimate(p, setup).count == 1);
+        // Turned on, T1, T2, T1: three.
+        setup.operations[1].enabled = true;
+        CHECK(toolChangeEstimate(p, setup).count == 3);
+    }
+    SECTION("only the operations counted") {
+        const Uuid first = setup.operations[0].id;
+        const ToolChangeEstimate e =
+            toolChangeEstimate(p, setup, [&](const Operation& op) { return op.id != first; });
+        CHECK(e.count == 2); // T1 is still loaded for the second operation
+        CHECK(toolChangeEstimate(p, setup, [](const Operation&) { return false; }).count == 0);
+    }
+    SECTION("a machine without a tool change time adds nothing") {
+        p.machines[0].toolChangeTime = 0.0;
+        const ToolChangeEstimate e = toolChangeEstimate(p, setup);
+        CHECK(e.count == 2);
+        CHECK(e.total() == 0.0);
+    }
+    SECTION("an unknown machine adds nothing") {
+        setup.machine = "no-such-machine";
+        CHECK(toolChangeEstimate(p, setup).total() == 0.0);
+    }
+}
+
+TEST_CASE("interpolated back boring opens as its own operation (#185)",
+          "[document][io][backbore]") {
+    Project p = testing::sampleProject();
+    Operation oriented;
+    oriented.name = "Back counterbore";
+    oriented.type = "backbore";
+    oriented.parameters = Json{{"method", "oriented"}, {"depth", 3.0}, {"dwell", 0.2}};
+    Operation interpolated;
+    interpolated.name = "Back chamfer";
+    interpolated.type = "backbore";
+    interpolated.parameters = Json{{"method", "interpolated"},
+                                   {"feature", "chamfer"},
+                                   {"chamfer_width", 0.5},
+                                   {"helix_pitch", 0.4},
+                                   {"direction", "conventional"}};
+    Operation plain;
+    plain.name = "Back counterbore 2";
+    plain.type = "backbore";
+    plain.parameters = Json{{"depth", 2.0}};
+    p.setups[0].operations.push_back(oriented);
+    p.setups[0].operations.push_back(interpolated);
+    p.setups[0].operations.push_back(plain);
+
+    const Project back = projectFromJson(toJson(p));
+    const std::vector<Operation>& ops = back.setups[0].operations;
+    const Operation& o = ops[ops.size() - 3];
+    const Operation& i = ops[ops.size() - 2];
+    const Operation& n = ops[ops.size() - 1];
+    // The method is the operation now: the choice is gone, every other value kept.
+    CHECK(o.type == "backbore");
+    CHECK(o.parameters == Json{{"depth", 3.0}, {"dwell", 0.2}});
+    CHECK(i.type == "backbore_interpolated");
+    CHECK(i.parameters == Json{{"feature", "chamfer"},
+                               {"chamfer_width", 0.5},
+                               {"helix_pitch", 0.4},
+                               {"direction", "conventional"}});
+    CHECK(i.id == interpolated.id);
+    CHECK(n.type == "backbore");
+    CHECK(n.parameters == plain.parameters);
+    CHECK(isHoleOperation("backbore_interpolated"));
 }

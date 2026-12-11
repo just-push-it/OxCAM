@@ -3,6 +3,9 @@
 
 #include "SimulationPanel.hpp"
 
+#include "AppStyle.hpp"
+#include "Appearance.hpp"
+#include "FoldSection.hpp"
 #include "OcctView.hpp"
 #include "Units.hpp"
 
@@ -24,17 +27,22 @@
 #include <QColor>
 #include <QComboBox>
 #include <QDoubleSpinBox>
-#include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSettings>
 #include <QSlider>
 #include <QStandardPaths>
@@ -50,6 +58,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <mutex>
+#include <numbers>
 #include <set>
 #include <tuple>
 
@@ -324,12 +333,85 @@ private:
     std::shared_ptr<std::atomic<double>> value_;
 };
 
-QString swatch(const sim::Rgb& c) {
+/// A legend entry: the colour and what it stands for. The colour stays with the first word; a
+/// long name breaks at its spaces rather than widen the panel.
+QString legendEntry(const sim::Rgb& c, const QString& name) {
     return QStringLiteral(
-               "<span style='background-color:rgb(%1,%2,%3)'>&nbsp;&nbsp;&nbsp;&nbsp;</span>")
+               "<span style='background-color:rgb(%1,%2,%3)'>&nbsp;&nbsp;&nbsp;</span>&nbsp;%4")
         .arg(c[0])
         .arg(c[1])
-        .arg(c[2]);
+        .arg(c[2])
+        .arg(name.toHtmlEscaped());
+}
+
+/// On an item of the collision list: true when it is an operation that was not simulated (its
+/// error), not a collision.
+constexpr int kNotSimulatedRole = Qt::UserRole + 2;
+
+/// The colour of a problem (a collision, a gouge) in text, readable on the theme's background.
+QColor problemColour() {
+    return currentTheme().dark ? QColor(255, 112, 112) : QColor(200, 40, 40);
+}
+
+/// The pictures on the playback buttons. They are drawn, not characters: the characters for them
+/// come out as coloured emoji on some systems and as empty boxes on others.
+enum class Glyph { Play, Pause, Move, Operation };
+
+/// A playback picture in a 16 pixel box, pointing forwards or backwards.
+QIcon glyphIcon(Glyph glyph, bool backwards, const QColor& colour, const QColor& disabledColour) {
+    QPainterPath path;
+    const auto triangle = [&path](double from, double to) {
+        path.moveTo(from, 3.5);
+        path.lineTo(to, 8.0);
+        path.lineTo(from, 12.5);
+        path.closeSubpath();
+    };
+    switch (glyph) {
+    case Glyph::Play:
+        triangle(4.5, 12.5);
+        break;
+    case Glyph::Pause:
+        path.addRect(4.0, 3.5, 3.0, 9.0);
+        path.addRect(9.0, 3.5, 3.0, 9.0);
+        break;
+    case Glyph::Move: // one move on: an arrow up to a bar
+        triangle(3.5, 10.5);
+        path.addRect(11.0, 3.5, 1.75, 9.0);
+        break;
+    case Glyph::Operation: // a whole operation on: two arrows up to a bar
+        triangle(1.5, 7.0);
+        triangle(7.0, 12.5);
+        path.addRect(13.0, 3.5, 1.75, 9.0);
+        break;
+    }
+    QIcon icon;
+    const qreal ratio = qApp->devicePixelRatio();
+    for (const auto& [mode, fill] :
+         {std::pair{QIcon::Normal, colour}, std::pair{QIcon::Disabled, disabledColour}}) {
+        QPixmap pixmap(QSize(16, 16) * ratio);
+        pixmap.setDevicePixelRatio(ratio);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        if (backwards) {
+            painter.translate(16.0, 0.0);
+            painter.scale(-1.0, 1.0);
+        }
+        painter.fillPath(path, fill);
+        painter.end();
+        icon.addPixmap(pixmap, mode);
+    }
+    return icon;
+}
+
+/// The axis positions as one text that breaks between axes only: an axis stays with its value.
+QString axisReadout(QStringList axes) {
+    for (QString& axis : axes) {
+        // Every space but the one inside a colouring tag.
+        axis.replace(QLatin1Char(' '), QStringLiteral("&nbsp;"));
+        axis.replace(QStringLiteral("<span&nbsp;"), QStringLiteral("<span "));
+    }
+    return axes.join(QStringLiteral("&nbsp;&nbsp; "));
 }
 
 } // namespace
@@ -352,45 +434,64 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
       toolpaths_(std::move(toolpaths)), inFlight_(std::make_shared<InFlightSimulations>()) {
     auto* layout = new QVBoxLayout(this);
 
+    // Simulate turns into Cancel while a simulation runs; the bar under it shows only then.
     auto* runRow = new QHBoxLayout;
     runButton_ = new QPushButton(tr("Simulate"), this);
     runButton_->setToolTip(tr("Simulate the current setup (F5)"));
     cancelButton_ = new QPushButton(tr("Cancel"), this);
+    cancelButton_->setToolTip(tr("Stop the simulation that is running"));
     closeButton_ = new QPushButton(tr("Close"), this);
     closeButton_->setToolTip(tr("Remove the simulation from the view"));
     runRow->addWidget(runButton_);
     runRow->addWidget(cancelButton_);
+    runRow->addStretch(1);
     runRow->addWidget(closeButton_);
     layout->addLayout(runRow);
 
     progress_ = new QProgressBar(this);
     progress_->setRange(0, 1000);
     progress_->setTextVisible(false);
-    progress_->setMaximumHeight(8);
+    progress_->setMaximumHeight(6);
     layout->addWidget(progress_);
-    status_ = new QLabel(tr("No simulation."), this);
+    status_ = new QLabel(this);
     status_->setWordWrap(true);
     layout->addWidget(status_);
 
-    auto* form = new QFormLayout;
+    // Playback: the operation between the buttons to the one before and after it, the moves of
+    // it on the slider, then stepping and playing.
+    auto* operationRow = new QHBoxLayout;
+    operationRow->setSpacing(4);
+    previousOperation_ = new QToolButton(this);
+    previousOperation_->setToolTip(tr("Previous operation (Up: straight to its start)"));
     opCombo_ = new QComboBox(this);
-    form->addRow(tr("Operation"), opCombo_);
+    opCombo_->setToolTip(tr("The operation shown"));
+    // A long operation name does not set the panel's width.
+    opCombo_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    opCombo_->setMinimumContentsLength(12);
+    nextOperation_ = new QToolButton(this);
+    nextOperation_->setToolTip(tr("Next operation (Down: straight to its start)"));
+    operationRow->addWidget(previousOperation_);
+    operationRow->addWidget(opCombo_, 1);
+    operationRow->addWidget(nextOperation_);
+    layout->addLayout(operationRow);
+
     slider_ = new QSlider(Qt::Horizontal, this);
-    form->addRow(tr("Move"), slider_);
-    moveLabel_ = new QLabel(this);
-    form->addRow(QString(), moveLabel_);
-    layout->addLayout(form);
+    slider_->setToolTip(tr("The moves of the operation done"));
+    layout->addWidget(slider_);
+    moveLabel_ = mutedCaption(QString(), this);
+    layout->addWidget(moveLabel_);
 
     auto* playRow = new QHBoxLayout;
-    auto* back = new QToolButton(this);
-    back->setText(QStringLiteral("⏮"));
-    back->setToolTip(tr("Previous operation (Up: straight to its start)"));
-    playButton_ = new QToolButton(this);
-    playButton_->setText(QStringLiteral("▶"));
+    playRow->setSpacing(4);
+    stepBack_ = new QToolButton(this);
+    stepBack_->setToolTip(tr("Previous move (Left)"));
+    stepBack_->setAutoRepeat(true);
+    playButton_ = new QPushButton(this);
     playButton_->setToolTip(tr("Play / pause (Space)"));
-    auto* forward = new QToolButton(this);
-    forward->setText(QStringLiteral("⏭"));
-    forward->setToolTip(tr("Next operation (Down: straight to its start)"));
+    setPrimaryButton(playButton_);
+    stepForward_ = new QToolButton(this);
+    stepForward_->setToolTip(tr("Next move (Right)"));
+    stepForward_->setAutoRepeat(true);
     speedCombo_ = new QComboBox(this);
     for (const double speed : {0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 100.0, 500.0}) {
         speedCombo_->addItem(tr("%1×").arg(speed), speed);
@@ -404,22 +505,22 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     });
     speedCombo_->setToolTip(tr("Playback speed against machine time (programmed feeds; rapids "
                                "at 10 m/min)"));
-    auto* stepBack = new QToolButton(this);
-    stepBack->setText(QStringLiteral("|◀"));
-    stepBack->setToolTip(tr("Previous move (Left)"));
-    stepBack->setAutoRepeat(true);
-    auto* stepForward = new QToolButton(this);
-    stepForward->setText(QStringLiteral("▶|"));
-    stepForward->setToolTip(tr("Next move (Right)"));
-    stepForward->setAutoRepeat(true);
-    connect(stepBack, &QToolButton::clicked, this, [this] { stepMove(-1); });
-    connect(stepForward, &QToolButton::clicked, this, [this] { stepMove(1); });
-    playRow->addWidget(back);
-    playRow->addWidget(stepBack);
+    const int rowHeight = opCombo_->sizeHint().height();
+    for (QToolButton* button : {previousOperation_, nextOperation_, stepBack_, stepForward_}) {
+        button->setIconSize(QSize(16, 16));
+        button->setFixedSize(rowHeight + 4, rowHeight);
+    }
+    playButton_->setIconSize(QSize(16, 16));
+    playButton_->setFixedSize(2 * rowHeight + 8, rowHeight);
+    connect(stepBack_, &QToolButton::clicked, this, [this] { stepMove(-1); });
+    connect(stepForward_, &QToolButton::clicked, this, [this] { stepMove(1); });
+    playRow->addWidget(stepBack_);
     playRow->addWidget(playButton_);
-    playRow->addWidget(stepForward);
-    playRow->addWidget(forward);
-    playRow->addWidget(speedCombo_, 1);
+    playRow->addWidget(stepForward_);
+    playRow->addStretch(1);
+    playRow->addWidget(mutedCaption(tr("Speed"), this));
+    playRow->addWidget(speedCombo_);
+    layout->addLayout(playRow);
     // Pausing at each collision, so finding one needs no scrubbing (kept between sessions).
     stopOnCollision_ = new QCheckBox(tr("Stop on collision"), this);
     stopOnCollision_->setObjectName(QStringLiteral("simulationStopOnCollision"));
@@ -430,15 +531,48 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
         QSettings().value(QStringLiteral("simulationStopOnCollision"), false).toBool());
     connect(stopOnCollision_, &QCheckBox::toggled, this,
             [](bool on) { QSettings().setValue(QStringLiteral("simulationStopOnCollision"), on); });
-    playRow->addWidget(stopOnCollision_);
-    layout->addLayout(playRow);
+    layout->addWidget(stopOnCollision_);
+    showBetween_ = new QCheckBox(tr("Show tool changes and indexing between operations"), this);
+    showBetween_->setObjectName(QStringLiteral("simulationShowBetween"));
+    showBetween_->setToolTip(tr("Playback running from one operation into the next shows the "
+                                "retract, the tool change and the index between them. Play from "
+                                "an operation's start begins at its first move"));
+    showBetween_->setChecked(
+        QSettings().value(QStringLiteral("simulationShowBetween"), true).toBool());
+    connect(showBetween_, &QCheckBox::toggled, this,
+            [](bool on) { QSettings().setValue(QStringLiteral("simulationShowBetween"), on); });
+    layout->addWidget(showBetween_);
     stopLabel_ = new QLabel(this);
     stopLabel_->setWordWrap(true);
-    stopLabel_->setStyleSheet(QStringLiteral("color: rgb(200, 40, 40);"));
     stopLabel_->hide();
     layout->addWidget(stopLabel_);
 
-    auto* options = new QHBoxLayout;
+    // Below the playback controls: sections that fold away, scrolling when the panel is short.
+    auto* scroll = new QScrollArea(this);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* content = new QWidget(scroll);
+    auto* sections = new QVBoxLayout(content);
+    sections->setContentsMargins(0, 0, 0, 0);
+    scroll->setWidget(content);
+    layout->addWidget(scroll, 1);
+
+    // The collisions found, first: there only when there are some.
+    collisionsSection_ =
+        new FoldSection(QStringLiteral("simulationSection/collisions"), tr("Collisions"), this);
+    collisions_ = new QListWidget(this);
+    collisions_->setToolTip(tr("Double-click a collision to show the simulation there"));
+    collisions_->setWordWrap(true);
+    collisions_->setResizeMode(QListView::Adjust);
+    collisions_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    collisions_->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+    collisions_->setMaximumHeight(170);
+    collisionsSection_->body()->addWidget(collisions_);
+    sections->addWidget(collisionsSection_);
+
+    // What shows in the view with the stock.
+    auto* showSection = new FoldSection(QStringLiteral("simulationSection/show"), tr("Show"), this);
     showTool_ = new QCheckBox(tr("Tool"), this);
     showTool_->setChecked(true);
     showPart_ = new QCheckBox(tr("Part"), this);
@@ -451,16 +585,17 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     compare_ = new QCheckBox(tr("Compare"), this);
     compare_->setToolTip(tr("Colour the stock by its deviation from the part"));
     compare_->setChecked(true);
-    options->addWidget(showTool_);
-    options->addWidget(showPart_);
-    options->addWidget(showFixtures_);
-    options->addWidget(compare_);
-    options->addStretch(1);
-    layout->addLayout(options);
+    auto* showGrid = new QGridLayout;
+    showGrid->addWidget(showTool_, 0, 0);
+    showGrid->addWidget(showPart_, 0, 1);
+    showGrid->addWidget(showFixtures_, 1, 0);
+    showGrid->addWidget(compare_, 1, 1);
+    showSection->body()->addLayout(showGrid);
 
-    // The toolpaths over the stock: none, all, or only the trail behind the tool.
+    // The toolpaths over the stock: none, all, or only the trail behind the tool (then with the
+    // trail's length beside it).
     auto* pathsRow = new QHBoxLayout;
-    pathsRow->addWidget(new QLabel(tr("Paths"), this));
+    pathsRow->addWidget(mutedCaption(tr("Paths"), this));
     pathsCombo_ = new QComboBox(this);
     pathsCombo_->setObjectName(QStringLiteral("simulationPaths"));
     pathsCombo_->addItem(tr("None"), static_cast<int>(PathsShown::None));
@@ -471,7 +606,7 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     const int savedPaths =
         pathsCombo_->findData(QSettings().value(QStringLiteral("simulationPaths"), 0).toInt());
     pathsCombo_->setCurrentIndex(std::max(0, savedPaths));
-    trailLength_ = new QDoubleSpinBox(this);
+    trailLength_ = new UnitSpinBox(Quantity::Length, lengthUnitText(LengthUnit::Millimeter), this);
     trailLength_->setObjectName(QStringLiteral("simulationTrailLength"));
     trailLength_->setSpecialValueText(tr("All of the operation"));
     trailLength_->setKeyboardTracking(false);
@@ -481,12 +616,13 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     trailLengthMm_ =
         std::max(0.0, QSettings().value(QStringLiteral("simulationTrailLength"), 50.0).toDouble());
     pathsRow->addWidget(pathsCombo_);
-    pathsRow->addWidget(new QLabel(tr("Trail"), this));
     pathsRow->addWidget(trailLength_, 1);
-    layout->addLayout(pathsRow);
+    showSection->body()->addLayout(pathsRow);
+    sections->addWidget(showSection);
     connect(pathsCombo_, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue(QStringLiteral("simulationPaths"), pathsCombo_->currentData());
         trailLength_->setEnabled(sim_ && !simRunning_ && pathsShown() == PathsShown::Trail);
+        trailLength_->setVisible(pathsShown() == PathsShown::Trail);
         requestFrame(lastFrame_);
     });
     connect(trailLength_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
@@ -495,8 +631,9 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
         requestFrame(lastFrame_);
     });
 
-    // The machine moving with its axes.
-    auto* machineRow = new QHBoxLayout;
+    // The machine moving with its axes: there when the setup has a machine with a model.
+    machineSection_ =
+        new FoldSection(QStringLiteral("simulationSection/machine"), tr("Machine"), this);
     showMachine_ = new QCheckBox(tr("Machine"), this);
     showMachine_->setToolTip(tr("Show the machine moving with its axes"));
     showMachine_->setChecked(QSettings().value(QStringLiteral("simulationMachine"), true).toBool());
@@ -513,23 +650,25 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
                                   "the machine without it. It is still checked for collisions."));
     showEnclosure_->setChecked(
         QSettings().value(QStringLiteral("simulationEnclosure"), true).toBool());
-    machineRow->addWidget(showMachine_);
-    machineRow->addWidget(showEnclosure_);
-    machineRow->addWidget(machineFixed_);
-    machineRow->addStretch(1);
-    layout->addLayout(machineRow);
+    auto* machineGrid = new QGridLayout;
+    machineGrid->addWidget(showMachine_, 0, 0);
+    machineGrid->addWidget(showEnclosure_, 0, 1);
+    machineGrid->addWidget(machineFixed_, 1, 0, 1, 2);
+    machineSection_->body()->addLayout(machineGrid);
     axes_ = new QLabel(this);
     axes_->setTextFormat(Qt::RichText);
     axes_->setToolTip(tr("Machine axis positions (from the machine model), red beyond their "
                          "travel"));
-    layout->addWidget(axes_);
+    axes_->setWordWrap(true);
+    machineSection_->body()->addWidget(axes_);
     partList_ = new QListWidget(this);
     partList_->setToolTip(tr("Machine parts shown in the view (for this session; the machine "
                              "library sets the defaults). Hidden parts are still checked for "
                              "collisions."));
-    partList_->setMaximumHeight(120);
+    partList_->setMaximumHeight(130);
     partList_->hide();
-    layout->addWidget(partList_);
+    machineSection_->body()->addWidget(partList_);
+    sections->addWidget(machineSection_);
     connect(partList_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (!sim_ || !sim_->machine) {
             return;
@@ -539,10 +678,21 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
         requestFrame();
     });
 
-    // Ray spacing of the simulated stock (kept between sessions).
+    // The stock: its colours, its figures at the position shown, and its ray spacing (kept
+    // between sessions).
+    auto* stockSection =
+        new FoldSection(QStringLiteral("simulationSection/stock"), tr("Stock"), this);
+    legend_ = new QLabel(this);
+    legend_->setTextFormat(Qt::RichText);
+    legend_->setWordWrap(true);
+    stockSection->body()->addWidget(legend_);
+    stats_ = new QLabel(this);
+    stats_->setWordWrap(true);
+    stats_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    stockSection->body()->addWidget(stats_);
     auto* resolutionRow = new QHBoxLayout;
-    resolutionRow->addWidget(new QLabel(tr("Resolution"), this));
-    resolution_ = new QDoubleSpinBox(this);
+    resolutionRow->addWidget(mutedCaption(tr("Resolution"), this));
+    resolution_ = new UnitSpinBox(Quantity::Length, lengthUnitText(LengthUnit::Millimeter), this);
     resolution_->setObjectName(QStringLiteral("simResolution"));
     resolution_->setSpecialValueText(tr("Auto"));
     resolution_->setKeyboardTracking(false);
@@ -552,27 +702,15 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     resolutionMm_ =
         std::max(0.0, QSettings().value(QStringLiteral("simResolution"), 0.0).toDouble());
     resolutionRow->addWidget(resolution_, 1);
-    layout->addLayout(resolutionRow);
+    stockSection->body()->addLayout(resolutionRow);
+    sections->addWidget(stockSection);
+    sections->addStretch(1);
     setDisplayUnit(unit_);
     connect(resolution_, &QDoubleSpinBox::valueChanged, this, [this](double v) {
         resolutionMm_ = v * (unit_ == LengthUnit::Inch ? 25.4 : 1.0);
         QSettings().setValue(QStringLiteral("simResolution"), resolutionMm_);
         markStale();
     });
-
-    legend_ = new QLabel(this);
-    legend_->setTextFormat(Qt::RichText);
-    legend_->setWordWrap(true);
-    layout->addWidget(legend_);
-
-    stats_ = new QLabel(this);
-    stats_->setWordWrap(true);
-    stats_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    layout->addWidget(stats_);
-
-    layout->addWidget(new QLabel(tr("Collisions"), this));
-    collisions_ = new QListWidget(this);
-    layout->addWidget(collisions_, 1);
 
     playTimer_ = new QTimer(this);
     playTimer_->setInterval(16); // the tool moves every display frame
@@ -591,9 +729,9 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
     });
     connect(opCombo_, &QComboBox::currentIndexChanged, this, &SimulationPanel::operationChanged);
     connect(slider_, &QSlider::valueChanged, this, &SimulationPanel::sliderChanged);
-    connect(playButton_, &QToolButton::clicked, this, &SimulationPanel::togglePlay);
-    connect(back, &QToolButton::clicked, this, [this] { step(-1); });
-    connect(forward, &QToolButton::clicked, this, [this] { step(1); });
+    connect(playButton_, &QPushButton::clicked, this, &SimulationPanel::togglePlay);
+    connect(previousOperation_, &QToolButton::clicked, this, [this] { step(-1); });
+    connect(nextOperation_, &QToolButton::clicked, this, [this] { step(1); });
     connect(showTool_, &QCheckBox::toggled, this, [this] { requestFrame(); });
     connect(showPart_, &QCheckBox::toggled, this, [this] { requestFrame(); });
     connect(showFixtures_, &QCheckBox::toggled, this, [this] { requestFrame(); });
@@ -619,7 +757,7 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
         const int op = item->data(Qt::UserRole).toInt();
         const auto move = item->data(Qt::UserRole + 1).toULongLong();
         playTimer_->stop();
-        playButton_->setText(QStringLiteral("▶"));
+        setPlaying(false);
         opCombo_->setCurrentIndex(op);
         slider_->setValue(static_cast<int>(std::min<std::size_t>(move + 1, movesOf(op))));
     });
@@ -630,7 +768,13 @@ SimulationPanel::SimulationPanel(OcctView* view, SnapshotFn snapshot, ToolpathsF
         }
         updatePreviewBusy();
     });
+    applyTheme();
+    updateCollisionsSection();
+    updateStatus();
     rebuildControls();
+    // The sections keep the width their widgets need: the panel does not get narrower than that.
+    scroll->setMinimumWidth(content->minimumSizeHint().width() +
+                            style()->pixelMetric(QStyle::PM_ScrollBarExtent));
     // The playback keys work wherever the focus is in the window (the 3D view, the panel).
     qApp->installEventFilter(this);
 }
@@ -652,6 +796,10 @@ bool SimulationPanel::eventFilter(QObject* watched, QEvent* event) {
         return QWidget::eventFilter(watched, event);
     }
     const bool inPanel = isAncestorOf(target) || target == this;
+    if (inPanel && dynamic_cast<FoldSection*>(target->parentWidget()) &&
+        qobject_cast<QToolButton*>(target)) {
+        return QWidget::eventFilter(watched, event); // a section's title: Space folds it
+    }
     for (QWidget* w = target; w; w = w->parentWidget()) {
         if (qobject_cast<QLineEdit*>(w) || qobject_cast<QAbstractSpinBox*>(w) ||
             qobject_cast<QTextEdit*>(w) || qobject_cast<QPlainTextEdit*>(w) ||
@@ -737,7 +885,7 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
     }
     cancelSimulation();
     playTimer_->stop();
-    playButton_->setText(QStringLiteral("▶"));
+    setPlaying(false);
     stale_ = false;
     // Nothing that affects the result changed: show the simulation already computed (this
     // setup's, even after looking at another).
@@ -754,7 +902,7 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
         simCancel_ = prepareCancel_;
         simProgress_ = prepareProgress_;
         progressTimer_->start();
-        status_->setText(tr("Simulating %1…").arg(QString::fromStdString(setup->name)));
+        setStatus(tr("Simulating %1…").arg(QString::fromStdString(setup->name)));
         rebuildControls();
         updatePreviewBusy();
         return;
@@ -778,7 +926,7 @@ void SimulationPanel::simulate(const Uuid& setupId, std::optional<Uuid> lastOper
     simProgress_ = std::make_shared<std::atomic<double>>(0.0);
     progress_->setValue(0);
     progressTimer_->start();
-    status_->setText(tr("Simulating %1…").arg(QString::fromStdString(setup->name)));
+    setStatus(tr("Simulating %1…").arg(QString::fromStdString(setup->name)));
     rebuildControls();
     updatePreviewBusy();
 
@@ -845,13 +993,15 @@ SimulationPanel::simulationOptions(const std::shared_ptr<const document::Documen
     if (toolpaths_) {
         options.toolpathFor = toolpathsFrom(toolpaths_(*doc, setup.id));
     }
-    // The setup's latest simulation: what has not changed since is not simulated again.
+    // The setup's recent simulation that goes furthest with its stock unchanged (a preview up to
+    // an earlier operation included): what has not changed since is not simulated again (#198).
+    std::vector<std::shared_ptr<const document::SetupSimulation>> earlier;
     for (const Recent& r : recent_) {
         if (r.setupId == setup.id) {
-            options.resumeFrom = r.sim;
-            break;
+            earlier.push_back(r.sim);
         }
     }
+    options.resumeFrom = document::bestResumeFrom(*doc, setup, options, earlier);
     context = std::make_shared<StockSourceContext>();
     context->epoch = simulationEpoch.load();
     context->doc = doc;
@@ -1004,13 +1154,14 @@ void SimulationPanel::cancelSimulation() {
 void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimulation> sim,
                                      const QString& error) {
     if (!sim) {
-        status_->setText(error.isEmpty() ? tr("Simulation failed.") : error);
+        setStatus(error.isEmpty() ? tr("Simulation failed.") : error);
         progress_->setValue(0);
         rebuildControls();
         emit simulationFinished(false);
         return;
     }
     fitMachine_ = !sim_ || sim_->setupId != sim->setupId;
+    standMachine_ = fitMachine_;
     sim_ = std::move(sim);
     machineModel_ = {};
     machineParts_.reset();
@@ -1036,6 +1187,22 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
     startTimes_.clear();
     startTips_.clear();
     startLengths_.clear();
+    // The tool numbers, for naming the tool changes between operations.
+    toolNumbers_.assign(sim_->operations.size(), -1);
+    if (const auto doc = snapshot_ ? snapshot_() : nullptr) {
+        if (const document::Setup* setup = doc->project().findSetup(sim_->setupId)) {
+            for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
+                for (const document::Operation& o : setup->operations) {
+                    if (o.id != sim_->operations[i].operationId || !o.toolId) {
+                        continue;
+                    }
+                    if (const tooling::Tool* tool = doc->project().tools.findTool(*o.toolId)) {
+                        toolNumbers_[i] = tool->number;
+                    }
+                }
+            }
+        }
+    }
     for (const auto& op : sim_->operations) {
         // How far along the path each move starts, for the trail.
         std::vector<double> lengths{0.0};
@@ -1157,11 +1324,13 @@ void SimulationPanel::simulationDone(std::shared_ptr<const document::SetupSimula
                 collisions_);
             item->setData(Qt::UserRole, static_cast<int>(i));
             item->setData(Qt::UserRole + 1, 0);
+            item->setData(kNotSimulatedRole, true);
         }
     }
     std::sort(stops_.begin(), stops_.end(), [](const CollisionStop& a, const CollisionStop& b) {
         return std::tie(a.op, a.time, a.move) < std::tie(b.op, b.time, b.move);
     });
+    updateCollisionsSection();
     rebuildControls();
     showFinal();
     if (startAt_) {
@@ -1182,14 +1351,21 @@ void SimulationPanel::rebuildControls() {
     const bool has = static_cast<bool>(sim_);
     runButton_->setEnabled(!simRunning_ && lastSetup_.has_value());
     cancelButton_->setEnabled(simRunning_);
+    runButton_->setVisible(!simRunning_);
+    cancelButton_->setVisible(simRunning_);
+    progress_->setVisible(simRunning_);
     // Close leaves simulation mode even with no simulation shown.
     closeButton_->setEnabled(!simRunning_);
-    for (QWidget* w :
-         std::initializer_list<QWidget*>{opCombo_, slider_, playButton_, speedCombo_, showTool_,
-                                         showPart_, showFixtures_, pathsCombo_, compare_}) {
+    for (QWidget* w : std::initializer_list<QWidget*>{
+             opCombo_, slider_, playButton_, speedCombo_, showTool_, showPart_, showFixtures_,
+             pathsCombo_, compare_, previousOperation_, nextOperation_, stepBack_, stepForward_}) {
         w->setEnabled(has && !simRunning_);
     }
     trailLength_->setEnabled(has && !simRunning_ && pathsShown() == PathsShown::Trail);
+    trailLength_->setVisible(pathsShown() == PathsShown::Trail);
+    // A machine with axes but nothing to draw still has its axis positions to show; the drawing
+    // controls below are disabled then.
+    machineSection_->setVisible(has && (machineParts_ || !machineModel_.empty()));
     compare_->setEnabled(has && !simRunning_ && !sim_->part.isEmpty());
     showMachine_->setEnabled(has && !simRunning_ && machineParts_);
     partList_->setVisible(has && machineParts_ && showMachine_->isChecked());
@@ -1199,6 +1375,7 @@ void SimulationPanel::rebuildControls() {
         axes_->clear();
     }
     legend_->setVisible(has);
+    stats_->setVisible(has);
     const QSignalBlocker block(opCombo_);
     opCombo_->clear();
     if (has) {
@@ -1233,6 +1410,7 @@ void SimulationPanel::showFinal() {
         slider_->setRange(0, static_cast<int>(movesOf(last)));
         slider_->setValue(static_cast<int>(movesOf(last)));
     }
+    syncPlayTime();
     updateMoveLabel();
     requestFrame();
 }
@@ -1251,6 +1429,7 @@ void SimulationPanel::showPosition(int op, std::size_t move) {
         slider_->setRange(0, static_cast<int>(movesOf(op)));
         slider_->setValue(static_cast<int>(std::min(move, movesOf(op))));
     }
+    syncPlayTime();
     updateMoveLabel();
     requestFrame();
 }
@@ -1284,11 +1463,20 @@ void SimulationPanel::syncPlayTime() {
         return;
     }
     const auto& times = startTimes_[static_cast<std::size_t>(op)];
-    // From an operation's start, playing shows what the machine does before its first move.
-    playTime_ = slider_->value() <= 0
-                    ? 0.0
-                    : times[std::min(static_cast<std::size_t>(slider_->value()), times.size() - 1)];
-    playAt_ = {op, static_cast<std::size_t>(std::max(0, slider_->value())), 0.0};
+    // From an operation's start, playing starts at its first move, as the paused frame shows it:
+    // the machine's moves before it (the last tool's retract, the tool change, the index) show
+    // when playback runs into the operation from the one before.
+    const auto move = static_cast<std::size_t>(std::max(0, slider_->value()));
+    playTime_ = times[std::min(move, times.size() - 1)];
+    playAt_ = {op, move, 0.0};
+}
+
+SimulationPanel::Position SimulationPanel::shownPosition() const {
+    const int op = std::max(0, opCombo_->currentIndex());
+    if (playAt_.between >= 0.0 && playAt_.op == op && slider_->value() <= 0) {
+        return playAt_; // paused (or playing) in the machine's moves before the first move
+    }
+    return Position{op, static_cast<std::size_t>(std::max(0, slider_->value())), 0.0};
 }
 
 double SimulationPanel::durationOf(int op) const {
@@ -1422,10 +1610,7 @@ std::optional<SimulationPanel::MachineAt> SimulationPanel::latheMachineAt(const 
         if (machineModel_.axis("Z2")) {
             parts << QStringLiteral("Z2 %1").arg(formatLength(position.z2, unit_));
         }
-        *axes = parts.join(QStringLiteral(" &nbsp; "));
-    }
-    if (!machineParts_ || !showMachine_->isChecked()) {
-        return std::nullopt;
+        *axes = axisReadout(parts);
     }
     machine::AxisPosition workAt = position;
     if (workHeld) {
@@ -1434,10 +1619,18 @@ std::optional<SimulationPanel::MachineAt> SimulationPanel::latheMachineAt(const 
     const Transform3 machineFromProject =
         machine::poseAt(machineModel_, workAt).carried(machineModel_, op.mount->carrier) *
         op.mount->wcs * wcsToProject_.inverse();
-    const bool fixed = machineFixed_->isChecked();
+    const bool shown = machineParts_ && showMachine_->isChecked();
+    const bool fixed = shown && machineFixed_->isChecked();
     const Transform3 viewFromMachine =
         fixed ? Transform3::Identity() : Transform3(machineFromProject.inverse());
     MachineAt out;
+    out.fixed = fixed;
+    out.viewFromProject = fixed ? machineFromProject : Transform3::Identity();
+    out.viewFromMachine = viewFromMachine;
+    if (!shown) {
+        return out; // the machine's frame alone, for the standard views
+    }
+    out.shown = true;
     out.scene.parts = machineParts_;
     for (std::size_t i = 0; i < machineParts_->size(); ++i) {
         const machine::ModelPart& p = (*machineParts_)[i];
@@ -1445,8 +1638,6 @@ std::optional<SimulationPanel::MachineAt> SimulationPanel::latheMachineAt(const 
                                        p.placement());
         out.scene.hidden.push_back(i < toolPartsFrom_ ? !partShown(p) : !showTool_->isChecked());
     }
-    out.viewFromProject = fixed ? machineFromProject : Transform3::Identity();
-    out.viewFromMachine = viewFromMachine;
     if (std::abs(position.w - motion.held.w) > 1e-9) {
         // The setup's quill is a model of the setup, standing where W has it to cut.
         Transform3 move = Transform3::Identity();
@@ -1511,26 +1702,29 @@ std::optional<SimulationPanel::MachineAt> SimulationPanel::machineAt(const Posit
             parts << (over ? QStringLiteral("<span style=\"color:#d04040\">%1</span>").arg(text)
                            : text);
         }
-        *axes = parts.join(QStringLiteral(" &nbsp; "));
-    }
-    if (!machineParts_ || !showMachine_->isChecked()) {
-        return std::nullopt;
+        *axes = axisReadout(parts);
     }
     // The work moves with the axis its placement puts it on (the WCS squared by mountedWcs).
     const Transform3 machineFromProject =
         pose.carried(machineModel_, op.mount->carrier) * op.mount->wcs * wcsToProject_.inverse();
-    const bool fixed = machineFixed_->isChecked();
+    const bool shown = machineParts_ && showMachine_->isChecked();
+    const bool fixed = shown && machineFixed_->isChecked();
     const Transform3 viewFromMachine =
         fixed ? Transform3::Identity() : Transform3(machineFromProject.inverse());
     MachineAt out;
+    out.fixed = fixed;
+    out.viewFromProject = fixed ? machineFromProject : Transform3::Identity();
+    out.viewFromMachine = viewFromMachine;
+    if (!shown) {
+        return out; // the machine's frame alone, for the standard views
+    }
+    out.shown = true;
     out.scene.parts = machineParts_;
     for (const machine::ModelPart& p : *machineParts_) {
         out.scene.placements.push_back(viewFromMachine * pose.carried(machineModel_, p.carrier) *
                                        p.placement());
         out.scene.hidden.push_back(!partShown(p));
     }
-    out.viewFromProject = fixed ? machineFromProject : Transform3::Identity();
-    out.viewFromMachine = viewFromMachine;
     return out;
 }
 
@@ -1655,19 +1849,176 @@ std::shared_ptr<const toolpath::Toolpath> SimulationPanel::trailAt(const Positio
     return trail;
 }
 
+QString SimulationPanel::betweenText(const Position& at) const {
+    if (!sim_ || at.between < 0.0 || at.op < 0 ||
+        at.op >= static_cast<int>(sim_->operations.size())) {
+        return {};
+    }
+    const auto& op = sim_->operations[static_cast<std::size_t>(at.op)];
+    const QString moving = tr("Moving to the first cut");
+    const auto toolChange = [&] {
+        // The operation before it that the machine comes from (as the simulation found it).
+        int from = -1;
+        for (int k = at.op - 1; k >= 0; --k) {
+            const auto& before = sim_->operations[static_cast<std::size_t>(k)];
+            if (before.error.empty() && !before.toolpath.moves.empty()) {
+                from = k < static_cast<int>(toolNumbers_.size())
+                           ? toolNumbers_[static_cast<std::size_t>(k)]
+                           : -1;
+                break;
+            }
+        }
+        const int to = at.op < static_cast<int>(toolNumbers_.size())
+                           ? toolNumbers_[static_cast<std::size_t>(at.op)]
+                           : -1;
+        if (to < 0) {
+            return tr("Tool change");
+        }
+        return from >= 0 && from != to ? tr("Tool change: T%1 → T%2").arg(from).arg(to)
+                                       : tr("Tool change: T%1").arg(to);
+    };
+    if (op.millMotion) {
+        const machine::MillMotion& motion = *op.millMotion;
+        std::size_t step = 0;
+        motion.at(at.between, &step);
+        // A Z return belongs to the index it clears the part for.
+        using Kind = machine::LinkStep::Kind;
+        for (std::size_t k = step; k < motion.steps.size(); ++k) {
+            const Kind kind = motion.steps[k].kind;
+            if (kind == Kind::ToolChange) {
+                return toolChange();
+            }
+            if (kind == Kind::Index) {
+                const machine::IndexAngles& from =
+                    k > 0 ? motion.steps[k - 1].to.rotary : motion.start.rotary;
+                const machine::IndexAngles& to = motion.steps[k].to.rotary;
+                QStringList axes;
+                const auto add = [&](const QString& name, double a, double b) {
+                    if (std::abs(b - a) > 1e-9) {
+                        const double degrees = std::round(b * 180.0 / std::numbers::pi * 1000.0);
+                        axes << tr("%1 to %2°").arg(name).arg(degrees / 1000.0 + 0.0);
+                    }
+                };
+                add(QStringLiteral("A"), from.a, to.a);
+                add(QStringLiteral("B"), from.b, to.b);
+                add(QStringLiteral("C"), from.c, to.c);
+                return axes.isEmpty() ? tr("Indexing")
+                                      : tr("Indexing %1").arg(axes.join(QStringLiteral(", ")));
+            }
+            if (kind != Kind::HomeZ) {
+                break;
+            }
+        }
+        return moving;
+    }
+    if (op.latheMotion) {
+        const std::vector<machine::LatheStep>& steps = op.latheMotion->steps;
+        std::size_t step = steps.size();
+        double left = at.between;
+        for (std::size_t k = 0; k < steps.size(); ++k) {
+            if (left < steps[k].duration) {
+                step = k;
+                break;
+            }
+            left -= steps[k].duration;
+        }
+        // The rapids out of the way belong to what they clear the way for.
+        for (std::size_t k = step; k < steps.size(); ++k) {
+            switch (steps[k].kind) {
+            case machine::LatheStep::Kind::Index:
+                return toolChange();
+            case machine::LatheStep::Kind::Tailstock:
+                return tr("Moving the tailstock");
+            case machine::LatheStep::Kind::Transfer:
+                return tr("Transferring the part");
+            case machine::LatheStep::Kind::Rapid:
+                break;
+            }
+        }
+    }
+    return moving;
+}
+
 void SimulationPanel::updateMoveLabel() {
     const int op = opCombo_->currentIndex();
-    if (sim_ && playTimer_->isActive() && playAt_.op == op && playAt_.between >= 0.0) {
-        moveLabel_->setText(tr("Before the first move"));
+    if (sim_) {
+        // Playback running into the operation (or paused on its way there): what the machine does.
+        if (const Position at = shownPosition(); at.between >= 0.0) {
+            moveLabel_->setText(betweenText(at));
+            return;
+        }
+    }
+    moveLabel_->setText(sim_ ? tr("Move %1 of %2").arg(slider_->value()).arg(movesOf(op))
+                             : QString());
+}
+
+void SimulationPanel::setPlaying(bool playing) {
+    const ThemeColors& theme = currentTheme();
+    playButton_->setIcon(glyphIcon(playing ? Glyph::Pause : Glyph::Play, false, theme.accentText,
+                                   theme.disabledText));
+}
+
+void SimulationPanel::applyTheme() {
+    const ThemeColors& theme = currentTheme();
+    previousOperation_->setIcon(glyphIcon(Glyph::Operation, true, theme.text, theme.disabledText));
+    nextOperation_->setIcon(glyphIcon(Glyph::Operation, false, theme.text, theme.disabledText));
+    stepBack_->setIcon(glyphIcon(Glyph::Move, true, theme.text, theme.disabledText));
+    stepForward_->setIcon(glyphIcon(Glyph::Move, false, theme.text, theme.disabledText));
+    setPlaying(playTimer_ && playTimer_->isActive());
+    stopLabel_->setStyleSheet(QStringLiteral("color: %1;").arg(problemColour().name()));
+    showStats();
+    // Only the simulation's summary has colours (it is the one rich text): a failure or a
+    // cancellation shown over an earlier simulation stays.
+    if (sim_ && !simRunning_ && status_->textFormat() == Qt::RichText) {
+        updateStatus();
+    }
+}
+
+void SimulationPanel::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && playTimer_) {
+        applyTheme(); // not before the panel is built
+    }
+}
+
+void SimulationPanel::updateCollisionsSection() {
+    const int count = collisions_->count();
+    bool notSimulated = false;
+    for (int i = 0; i < count && !notSimulated; ++i) {
+        notSimulated = collisions_->item(i)->data(kNotSimulatedRole).toBool();
+    }
+    // The list also names the operations that could not be simulated: those are not collisions.
+    collisionsSection_->setTitle(
+        (notSimulated ? tr("Problems (%1)") : tr("Collisions (%1)")).arg(count));
+    collisionsSection_->setVisible(count > 0);
+}
+
+void SimulationPanel::showStats() {
+    if (statRows_.empty()) {
         return;
     }
-    moveLabel_->setText(sim_ ? tr("%1 of %2").arg(slider_->value()).arg(movesOf(op)) : QString());
+    // What each figure is on the left, muted; the figure on the right.
+    const QString muted = palette().color(QPalette::PlaceholderText).name();
+    const QString problem = problemColour().name();
+    QString html = QStringLiteral("<table width='100%' cellspacing='0' cellpadding='1'>");
+    for (const StatRow& row : statRows_) {
+        const QString value = row.value.toHtmlEscaped();
+        html += QStringLiteral("<tr><td style='color:%1'>%2</td><td align='right'>%3</td></tr>")
+                    .arg(muted, row.label.toHtmlEscaped(),
+                         row.alert ? QStringLiteral("<span style='color:%1; font-weight:600'>%2"
+                                                    "</span>")
+                                         .arg(problem, value)
+                                   : value);
+    }
+    html += QStringLiteral("</table>");
+    stats_->setTextFormat(Qt::RichText);
+    stats_->setText(html);
 }
 
 void SimulationPanel::togglePlay() {
     if (playTimer_->isActive()) {
         playTimer_->stop();
-        playButton_->setText(QStringLiteral("▶"));
+        setPlaying(false);
         return;
     }
     if (!sim_ || sim_->operations.empty()) {
@@ -1683,7 +2034,10 @@ void SimulationPanel::togglePlay() {
         slider_->setRange(0, static_cast<int>(movesOf(0)));
         slider_->setValue(0);
     }
-    syncPlayTime();
+    // Paused in the machine's moves before an operation's first move, playing goes on from there.
+    if (shownPosition().between < 0.0) {
+        syncPlayTime();
+    }
     // Playing on from the collision stop playback paused at, or from after a colliding move (a
     // collision picked in the list), passes that stop. From an operation's start, a collision in
     // the moves before it still stops playback.
@@ -1708,7 +2062,7 @@ void SimulationPanel::togglePlay() {
     clearStop();
     playClock_.start();
     playTimer_->start();
-    playButton_->setText(QStringLiteral("⏸"));
+    setPlaying(true);
 }
 
 void SimulationPanel::step(int direction) {
@@ -1774,6 +2128,9 @@ void SimulationPanel::playTick() {
         }
         t -= durationOf(op);
         ++op;
+        if (!showBetween_->isChecked()) {
+            t += betweenDuration(op); // straight to its first move
+        }
     }
     if (stopOnCollision_->isChecked()) {
         if (const auto stop = nextStop(fromOp, fromTime, op, t)) {
@@ -1790,7 +2147,7 @@ void SimulationPanel::playTick() {
     if (end) {
         // The end: show the final state.
         playTimer_->stop();
-        playButton_->setText(QStringLiteral("▶"));
+        setPlaying(false);
         {
             const QSignalBlocker block(slider_);
             slider_->setValue(static_cast<int>(movesOf(op)));
@@ -1826,7 +2183,7 @@ std::optional<std::size_t> SimulationPanel::nextStop(int op0, double t0, int op1
 void SimulationPanel::pauseAtStop(std::size_t index) {
     const CollisionStop& s = stops_[index];
     playTimer_->stop();
-    playButton_->setText(QStringLiteral("▶"));
+    setPlaying(false);
     {
         const QSignalBlocker blockCombo(opCombo_);
         const QSignalBlocker blockSlider(slider_);
@@ -1932,10 +2289,7 @@ void SimulationPanel::requestFrame(std::optional<Position> at) {
     if (!sim_) {
         return;
     }
-    const Position target =
-        at ? *at
-           : Position{std::max(0, opCombo_->currentIndex()),
-                      static_cast<std::size_t>(std::max(0, slider_->value())), 0.0};
+    const Position target = at ? *at : shownPosition();
     if (frameRunning_) {
         pending_ = target;
         return;
@@ -2084,15 +2438,20 @@ void SimulationPanel::startFrame(Position target) {
                 QString axesText;
                 Transform3 viewFromMachine = Transform3::Identity();
                 if (const auto m = machineAt(target, &axesText); m && dockShown_) {
-                    scene.machine = m->scene;
-                    scene.viewFromProject = m->viewFromProject;
                     viewFromMachine = m->viewFromMachine;
-                    scene.modelMoves = m->modelMoves;
-                    if (sim->machine && sim->machine->lathe) {
-                        // Every tool is on the turret, the one cutting too.
-                        scene.tool.reset();
-                        scene.insert.reset();
-                        scene.toolParts.reset();
+                    // Standard views as the machine stands, the work turned on it (#118).
+                    scene.machineAxes = viewFromMachine.linear();
+                    if (m->shown) {
+                        scene.machine = m->scene;
+                        scene.viewFromProject = m->viewFromProject;
+                        scene.machineFixed = m->fixed;
+                        scene.modelMoves = m->modelMoves;
+                        if (sim->machine && sim->machine->lathe) {
+                            // Every tool is on the turret, the one cutting too.
+                            scene.tool.reset();
+                            scene.insert.reset();
+                            scene.toolParts.reset();
+                        }
                     }
                 }
                 axes_->setText(axesText);
@@ -2100,44 +2459,57 @@ void SimulationPanel::startFrame(Position target) {
                     const bool fit = fitMachine_ && scene.machine;
                     view_->setSimulation(scene);
                     if (fit) {
-                        // The machine came into the view: show all of it once. A lathe from
-                        // its door, the spindle on the left (DL-0077: as the machine stands).
-                        if (sim->machine && sim->machine->lathe) {
+                        // The machine came into the view: show all of it once. A new simulation
+                        // starts on the machine upright as it stands (DL-0077, #152): a lathe
+                        // from its door, the spindle on the left; a mill from its isometric
+                        // side. Shown again, it stays seen from where the camera was.
+                        if (standMachine_ && sim->machine && sim->machine->lathe) {
                             const Mat3 world =
                                 viewFromMachine.linear() * sim->machine->standing().worldAxes();
                             view_->lookFrom(world * Vec3(-0.3, -1.0, 0.45), world.col(2));
+                        } else if (standMachine_) {
+                            view_->snapView(view_->isometricView(), false);
                         }
                         view_->fitAll();
                         fitMachine_ = false;
+                        standMachine_ = false;
                     }
                 }
 
                 auto volumeText = [this](double mm3) {
                     return formatVolume(mm3, unit_);
                 };
-                QString text = tr("Stock: %1").arg(volumeText(result->volume));
-                text += tr("\nRemoved so far: %1")
-                            .arg(volumeText(result->initialVolume - result->volume));
+                statRows_.clear();
+                statRows_.push_back({tr("Stock"), volumeText(result->volume)});
+                statRows_.push_back(
+                    {tr("Removed so far"), volumeText(result->initialVolume - result->volume)});
                 if (!sim->operations.empty()) {
                     const auto& op = sim->operations[static_cast<std::size_t>(target.op)];
-                    text += tr("\n%1 removes %2")
-                                .arg(QString::fromStdString(op.name), volumeText(op.removedVolume));
+                    statRows_.push_back({tr("%1 removes").arg(QString::fromStdString(op.name)),
+                                         volumeText(op.removedVolume)});
                 }
                 if (result->comparison) {
                     const auto& c = *result->comparison;
-                    text += c.hasGouges() ? tr("\nGouges: %1 (deepest %2)")
-                                                .arg(volumeText(c.gougeVolume),
-                                                     formatLength(c.maxGouge, unit_))
-                                          : tr("\nNo gouges");
-                    text +=
-                        c.excessRays > 0
-                            ? tr("\nStock left: %1 (thickest %2)")
-                                  .arg(volumeText(c.excessVolume), formatLength(c.maxExcess, unit_))
-                            : tr("\nNo stock left beyond %1").arg(formatLength(c.tolerance, unit_));
+                    statRows_.push_back({tr("Gouges"),
+                                         c.hasGouges() ? tr("%1, deepest %2")
+                                                             .arg(volumeText(c.gougeVolume),
+                                                                  formatLength(c.maxGouge, unit_))
+                                                       : tr("None"),
+                                         c.hasGouges()});
+                    statRows_.push_back(
+                        {tr("Stock left"),
+                         c.excessRays > 0
+                             ? tr("%1, thickest %2")
+                                   .arg(volumeText(c.excessVolume),
+                                        formatLength(c.maxExcess, unit_))
+                             : tr("None beyond %1").arg(formatLength(c.tolerance, unit_))});
                 }
-                stats_->setText(text);
+                statRows_.push_back({tr("Resolution used"), formatLength(sim->resolution, unit_)});
+                showStats();
                 legend_->setVisible(true);
             } else if (!result->error.isEmpty()) {
+                statRows_.clear();
+                stats_->setTextFormat(Qt::PlainText);
                 stats_->setText(result->error);
             }
             if (pending_ && *pending_ != target) {
@@ -2153,38 +2525,70 @@ void SimulationPanel::updateLegend() {
     QStringList parts;
     if (sim_) {
         for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
-            parts << QStringLiteral("%1 %2").arg(
-                swatch(sim::operationColour(static_cast<int>(i))),
-                QString::fromStdString(sim_->operations[i].name).toHtmlEscaped());
+            parts << legendEntry(sim::operationColour(static_cast<int>(i)),
+                                 QString::fromStdString(sim_->operations[i].name));
         }
     }
-    parts << tr("%1 at size").arg(swatch(sim::comparisonColour(0, 0, 0.02, 2)))
-          << tr("%1 gouge").arg(swatch(sim::comparisonColour(0, 1, 0.02, 2)))
-          << tr("%1 uncut stock").arg(swatch(stockColour_));
-    legend_->setText(parts.join(QStringLiteral(" &nbsp; ")));
+    parts << legendEntry(sim::comparisonColour(0, 0, 0.02, 2), tr("at size"))
+          << legendEntry(sim::comparisonColour(0, 1, 0.02, 2), tr("gouge"))
+          << legendEntry(stockColour_, tr("uncut stock"));
+    // Each colour stays with its name's first word; the line breaks between entries and words.
+    legend_->setText(parts.join(QStringLiteral("&nbsp;&nbsp; ")));
+}
+
+void SimulationPanel::setStatus(const QString& text) {
+    status_->setTextFormat(Qt::PlainText);
+    status_->setText(text);
 }
 
 void SimulationPanel::updateStatus() {
     if (!sim_) {
-        status_->setText(tr("No simulation."));
+        setStatus(tr("Not simulated yet. Simulate (F5) cuts the stock with the current setup's "
+                     "toolpaths."));
         return;
     }
-    QString text = tr("%1 operation(s) at %2 rays, %3 collision(s)")
-                       .arg(sim_->operations.size())
-                       .arg(formatLength(sim_->resolution, unit_))
-                       .arg(sim_->collisionCount());
+    const auto counted = [](std::size_t n, const QString& one, const QString& many) {
+        return n == 1 ? one : many.arg(n);
+    };
+    QStringList hits;
+    if (sim_->collisionCount() > 0) {
+        hits << counted(sim_->collisionCount(), tr("1 collision"), tr("%1 collisions"));
+    }
     if (sim_->machineCollisionCount() > 0) {
-        text += tr(", %1 machine collision(s)").arg(sim_->machineCollisionCount());
+        hits << counted(sim_->machineCollisionCount(), tr("1 machine collision"),
+                        tr("%1 machine collisions"));
     }
     if (sim_->fixtureCollisionCount() > 0) {
-        text += tr(", %1 workholding collision(s)").arg(sim_->fixtureCollisionCount());
+        hits << counted(sim_->fixtureCollisionCount(), tr("1 workholding collision"),
+                        tr("%1 workholding collisions"));
     }
+    const auto notSimulated =
+        static_cast<std::size_t>(std::count_if(sim_->operations.begin(), sim_->operations.end(),
+                                               [](const auto& op) { return !op.error.empty(); }));
+    const bool collisionFree = hits.isEmpty();
+    if (notSimulated > 0) {
+        hits << counted(notSimulated, tr("1 operation not simulated"),
+                        tr("%1 operations not simulated"));
+    }
+    // The collisions and the operations left out stand out; the rest is plain.
+    QString text =
+        counted(sim_->operations.size(), tr("1 operation"), tr("%1 operations")).toHtmlEscaped() +
+        QStringLiteral(", ") +
+        (hits.isEmpty()
+             ? tr("no collisions").toHtmlEscaped()
+             : (collisionFree ? tr("no collisions").toHtmlEscaped() + QStringLiteral(", ")
+                              : QString()) +
+                   QStringLiteral("<span style='color:%1; font-weight:600'>%2</span>")
+                       .arg(problemColour().name(),
+                            hits.join(QStringLiteral(", ")).toHtmlEscaped()));
     for (const auto& w : sim_->warnings) {
-        text += QStringLiteral("\n") + QString::fromStdString(w);
+        text += QStringLiteral("<br>") + QString::fromStdString(w).toHtmlEscaped();
     }
     if (stale_) {
-        text += tr("\nThe project changed: simulate again to update.");
+        text += QStringLiteral("<br>") +
+                tr("The project changed: simulate again to update.").toHtmlEscaped();
     }
+    status_->setTextFormat(Qt::RichText);
     status_->setText(text);
 }
 
@@ -2199,14 +2603,14 @@ void SimulationPanel::setDisplayUnit(LengthUnit unit) {
     resolution_->setDecimals(inch ? 4 : 3);
     resolution_->setRange(0.0, 5.0 / factor);
     resolution_->setSingleStep(inch ? 0.001 : 0.025);
-    resolution_->setSuffix(lengthSuffix(unit));
+    resolution_->setUnitText(lengthUnitText(unit));
     resolution_->setValue(resolutionMm_ / factor);
     if (trailLength_) {
         const QSignalBlocker blockTrail(trailLength_);
         trailLength_->setDecimals(inch ? 3 : 1);
         trailLength_->setRange(0.0, 10000.0 / factor);
         trailLength_->setSingleStep(inch ? 0.5 : 10.0);
-        trailLength_->setSuffix(lengthSuffix(unit));
+        trailLength_->setUnitText(lengthUnitText(unit));
         trailLength_->setValue(trailLengthMm_ / factor);
     }
 }
@@ -2289,7 +2693,7 @@ bool SimulationPanel::showOperationEnd(const Uuid& operationId) {
     for (std::size_t i = 0; i < sim_->operations.size(); ++i) {
         if (sim_->operations[i].operationId == operationId) {
             playTimer_->stop();
-            playButton_->setText(QStringLiteral("▶"));
+            setPlaying(false);
             showPosition(static_cast<int>(i), movesOf(static_cast<int>(i)));
             return true;
         }
@@ -2383,16 +2787,18 @@ void SimulationPanel::stopPreview() {
 void SimulationPanel::closeSimulation() {
     cancelSimulation();
     playTimer_->stop();
-    playButton_->setText(QStringLiteral("▶"));
+    setPlaying(false);
     sim_.reset();
     cached_.reset();
     collisions_->clear();
     stops_.clear();
     passedStop_.reset();
     clearStop();
+    statRows_.clear();
     stats_->clear();
     progress_->setValue(0);
     view_->setSimulation(std::nullopt);
+    updateCollisionsSection();
     rebuildControls();
     updateStatus();
 }

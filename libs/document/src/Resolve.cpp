@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <optional>
 
 namespace ocam::document::commands::detail {
 
@@ -69,6 +70,93 @@ OperationIn findOperationArg(const Project& p, const Json& value, std::string_vi
         refuse(command, path, fmt::format("no operation '{}' in the project", ref));
     }
     return found;
+}
+
+FolderIn findFolderArg(const Project& p, const Json& value, std::string_view command,
+                       std::string_view path, const Setup* in) {
+    const std::string ref = value.get<std::string>();
+    FolderIn found;
+    const auto uuid = Uuid::parse(ref);
+    for (const Setup& s : p.setups) {
+        if (in && s.id != in->id) {
+            continue;
+        }
+        for (const OperationFolder& f : s.folders) {
+            if (uuid && f.id == *uuid) {
+                return {&s, &f};
+            }
+        }
+    }
+    for (const Setup& s : p.setups) {
+        if (in && s.id != in->id) {
+            continue;
+        }
+        for (const OperationFolder& f : s.folders) {
+            if (f.name == ref) {
+                if (found.folder) {
+                    refuse(command, path,
+                           fmt::format("several folders are named '{}': use the folder's id", ref));
+                }
+                found = {&s, &f};
+            }
+        }
+    }
+    if (!found.folder) {
+        refuse(command, path,
+               in ? fmt::format("no folder '{}' in setup '{}'", ref, in->name)
+                  : fmt::format("no folder '{}' in the project", ref));
+    }
+    return found;
+}
+
+ItemIn findItemArg(const Setup& setup, const Json& value, std::string_view command,
+                   std::string_view path, std::optional<bool> folder) {
+    const std::string ref = value.get<std::string>();
+    const bool operations = folder != std::optional<bool>(true);
+    const bool folders = folder != std::optional<bool>(false);
+    if (const auto uuid = Uuid::parse(ref)) {
+        for (const Operation& op : setup.operations) {
+            if (operations && op.id == *uuid) {
+                return {op.id, false, op.name};
+            }
+        }
+        for (const OperationFolder& f : setup.folders) {
+            if (folders && f.id == *uuid) {
+                return {f.id, true, f.name};
+            }
+        }
+    }
+    const std::string_view what = !folder   ? "operations or folders"
+                                  : *folder ? "folders"
+                                            : "operations";
+    std::optional<ItemIn> found;
+    const auto take = [&](ItemIn item) {
+        if (found) {
+            refuse(command, path,
+                   fmt::format("several {} of setup '{}' are named '{}': use the id", what,
+                               setup.name, ref));
+        }
+        found = std::move(item);
+    };
+    for (const Operation& op : setup.operations) {
+        if (operations && op.name == ref) {
+            take({op.id, false, op.name});
+        }
+    }
+    for (const OperationFolder& f : setup.folders) {
+        if (folders && f.name == ref) {
+            take({f.id, true, f.name});
+        }
+    }
+    if (!found) {
+        refuse(command, path,
+               fmt::format("'{}' is not {} of setup '{}'", ref,
+                           !folder   ? "an operation or folder"
+                           : *folder ? "a folder"
+                                     : "an operation",
+                           setup.name));
+    }
+    return *found;
 }
 
 const ModelEntry& findModelArg(const Project& p, const Json& value, std::string_view command,
@@ -163,6 +251,28 @@ const tooling::CuttingPreset& findPresetArg(const tooling::Tool& tool, const Jso
         refuse(command, path, fmt::format("{} has no cutting preset '{}'", tool.name, ref));
     }
     return *found;
+}
+
+Json machineCoolantJson(const machine::Machine& machine) {
+    const auto names = [](tooling::CoolantSet set) {
+        Json j = Json::array();
+        for (const tooling::Coolant c : set.members()) {
+            j.push_back(std::string(tooling::toString(c)));
+        }
+        return j;
+    };
+    Json groups = Json::array();
+    for (const machine::CoolantGroup& g : machine.coolantGroups) {
+        groups.push_back(Json{{"name", g.name}, {"coolants", names(g.coolants)}});
+    }
+    Json options = Json::array();
+    for (const tooling::CoolantSet c : machine.coolantOptions()) {
+        options.push_back(
+            Json{{"coolant", tooling::toString(c)}, {"name", machine.coolantName(c)}});
+    }
+    return Json{{"coolants", names(machine.coolants)},
+                {"groups", std::move(groups)},
+                {"options", std::move(options)}};
 }
 
 } // namespace ocam::document::commands::detail

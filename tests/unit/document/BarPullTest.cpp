@@ -367,7 +367,7 @@ TEST_CASE("bar pull posts on the Fanuc-style lathe", "[document][lathe][barpull]
         }
         CHECK(ops == std::vector<std::string>{"open", "close"});
         const Json j = post::toJson(program);
-        CHECK(j["version"] == post::kNcProgramJsonVersion); // chuck is version 7
+        CHECK(j["version"] == post::kNcProgramJsonVersion); // chuck is version 7 on
         CHECK(post::ncProgramFromJson(j).instrs.size() == program.instrs.size());
         toolpath::Toolpath turning = job.path;
         turning.spindleSpeed = 10.0;

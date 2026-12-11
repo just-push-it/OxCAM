@@ -460,6 +460,19 @@ TopoDS_Shape dovetailFixture() {
                  kLength)});
 }
 
+TopoDS_Shape dovetailFixtureWithPin() {
+    using namespace dovetail;
+    const double top = kModelledWidth / 2.0;
+    const double bottom =
+        top + (kSeat - kBaseTop) * std::tan(kFlankAngle * std::numbers::pi / 180.0);
+    return compound(
+        {box(-kLength / 2.0, -kOuter, 0, kLength / 2.0, kOuter, kBaseTop),
+         prismYZ({{-kOuter, kBaseTop}, {-bottom, kBaseTop}, {-top, kSeat}, {-kOuter, kSeat}},
+                 kLength),
+         prismYZ({{bottom, kBaseTop}, {kOuter, kBaseTop}, {kOuter, kSeat}, {top, kSeat}}, kLength),
+         zCylinder(kPinX, kPinY, kPinDiameter, kBaseTop, kBaseTop + kPinHeight)});
+}
+
 TopoDS_Shape fixturePlate() {
     using namespace plate;
     return compound({box(0, 0, 0, kLength, kWidth, kThickness),
@@ -835,6 +848,7 @@ int main(int argc, char** argv) {
         write(selfCentringViseWithExtras(), "selfcentring_extras.step");
         write(selfCentringViseYUp(), "selfcentring_yup_assembly.step");
         write(dovetailFixture(), "dovetail_assembly.step");
+        write(dovetailFixtureWithPin(), "dovetail_pins_assembly.step");
         write(fixturePlate(), "plate_assembly.step");
         write(latheChuck(), "chuck_assembly.step");
         write(colletChuck(), "collet_assembly.step");
@@ -858,7 +872,9 @@ int main(int argc, char** argv) {
             return ref;
         };
         ::ocam::test::edit(doc).modify("Add tooling", [&](document::Project& p) {
-            tooling::Tool mill = withPreset(tooling::makeFlatEndMill(1, 10.0, 22.0, 72.0));
+            // Flutes longer than the block is deep: the profile goes round it to the bottom,
+            // and a shank beside the wall would rub it (Shank / neck, DL-0114).
+            tooling::Tool mill = withPreset(tooling::makeFlatEndMill(1, 10.0, 35.0, 72.0));
             tooling::Tool small = withPreset(tooling::makeFlatEndMill(2, 6.0, 15.0, 57.0));
             auto op = [&](const char* name, const char* type, const tooling::Tool& tool,
                           std::vector<document::ShapeRef> geometry, Json params,
@@ -1266,6 +1282,32 @@ int main(int argc, char** argv) {
         });
         saveFixture(inVise, out / "vise_origin_project.ocam");
         std::printf("wrote %s\n", (out / "vise_origin_project.ocam").string().c_str());
+
+        // A block on the dovetail fixture, its stock prepared for it (DL-0113): the fixture
+        // with two locating pins 40 mm apart.
+        {
+            document::WorkholdingPackage pinned =
+                document::loadWorkholdingFile(out / "dovetail.ocamhold");
+            document::StockHolding& h = pinned.workholding.holdings.front();
+            h.slotWidth = 6.0;
+            h.slotOffsets = {-20.0, 20.0};
+            h.slotAcross = {12.0, 12.0}; // near flank B: the slots open there
+            document::Document onDovetail;
+            const Uuid setupId = ::ocam::test::edit(onDovetail).addSetup(std::nullopt);
+            ::ocam::test::edit(onDovetail).modify("Stock", [&](document::Project& p) {
+                p.name = "block on a dovetail fixture";
+                document::Setup& s = *p.findSetup(setupId);
+                s.stock.size = document::StockSize::Fixed;
+                s.stock.boxSize = Vec3(60.0, 80.0, 25.0);
+            });
+            onDovetail.useWorkholding(
+                pinned, document::importWorkholdingBodies(pinned, cancel, progress), setupId);
+            ::ocam::test::edit(onDovetail).modify("Prepared", [&](document::Project& p) {
+                p.findSetup(setupId)->stock.prepared = true;
+            });
+            saveFixture(onDovetail, out / "dovetail_project.ocam");
+            std::printf("wrote %s\n", (out / "dovetail_project.ocam").string().c_str());
+        }
 
         // A 3D project on the dome: roughing, rest roughing, parallel and waterline finishing.
         document::Document dome;

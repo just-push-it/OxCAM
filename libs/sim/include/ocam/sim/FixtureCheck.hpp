@@ -32,6 +32,9 @@ struct FixtureCollision {
     std::string toolPart;         ///< "tool", "tool shank" or "tool holder".
     Vec3 position = Vec3::Zero(); ///< A point of the contact on the body (WCS).
     double distance = 0.0;        ///< Smallest distance found (0 = overlap) [mm].
+    /// The clearance it was found within: FixtureCheckOptions::clearance, or narrowClearance
+    /// for a neck or shank no wider than the cutting part [mm].
+    double clearance = 0.0;
     /// The tool part touches or cuts into the body somewhere along it; else it only comes
     /// within the clearance.
     bool contact = false;
@@ -44,6 +47,13 @@ struct FixtureCheckOptions {
     double clearance = 0.0; ///< Distances below this count [mm]; 0 = touching only.
     double step = 1.0;      ///< Largest tip travel between checked poses [mm].
     std::size_t maxCollisions = 200;
+    /// Check the cutting part too. Off: only what is above it, the shank where it is wider
+    /// than the cutting part and the holder (the part model, DL-0114).
+    bool cutter = true;
+    /// With `cutter` off: also the neck, and the shank where it is no wider than the cutting
+    /// part, within `narrowClearance` (it must not rub the part, DL-0114).
+    bool narrowShank = false;
+    double narrowClearance = 0.0;
 };
 
 /// Checks a toolpath (CL, WCS; canned cycles expanded) against the bodies. Consecutive poses

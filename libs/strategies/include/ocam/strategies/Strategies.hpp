@@ -54,6 +54,9 @@ struct PocketParams {
     std::function<geom2d::Regions(double z, double zAbove)> restMaterial;
     /// Remaining material narrower than about twice this is ignored (raster slivers) [mm].
     double restOpening = 0.0;
+    /// The places the tool may not go at each level (collision avoidance, DL-0034): each level
+    /// is cleared around them, its entries, leads and links too.
+    std::vector<KeepOut> keepOut;
 };
 
 /// Clears `pocket` (outer boundary plus islands as holes, in XY) from `topZ` down to `bottomZ`
@@ -72,6 +75,7 @@ inline constexpr double kContourLeadShare = 0.5;  ///< Contour lead arc radius, 
 inline constexpr double kChamferLeadShare = 0.25; ///< Chamfer lead arc radius, of D.
 inline constexpr double kThreadLeadShare = 0.5;   ///< External thread milling lead arc, of D.
 inline constexpr double kPeckShare = 1.0;         ///< Peck depth, of D.
+inline constexpr double kMinPeckShare = 0.25;     ///< Minimum peck depth (with a reduction), of D.
 inline constexpr double kPlungePitchShare = 0.5;  ///< Plunge spacing along a row, of D.
 inline constexpr double kVerticalLeadShare = 0.5; ///< Vertical lead arc radius, of D (DL-0094).
 
@@ -141,8 +145,69 @@ struct ContourParams {
 };
 
 /// Profiles the boundary of `shape` (outside: around it; inside: within it, including islands).
+/// With its top at or below its floor it cuts one level at the floor.
 toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bottomZ,
                            const ContourParams& params, const Context& ctx);
+
+/// What `contour` cuts along `shape`, to show it: each loop of the final pass (the tool centre at
+/// `toolRadius` from the wall, with the stock to leave) as it runs, from where it starts.
+std::vector<geom2d::Polyline> contourPreview(const geom2d::Regions& shape,
+                                             const ContourParams& params, double toolRadius,
+                                             double chordTolerance);
+
+/// A contour that does not close (a line, or a run of edges), flattened onto XY (DL-0109).
+struct OpenContour {
+    geom2d::Polyline path; ///< Open.
+    bool left = true;      ///< The tool runs on its left, looking along `path`; else on its right.
+    /// Run it from its other end: the other way from the one the cut direction gives. Kept from
+    /// files that set it; nothing sets it now.
+    bool reverse = false;
+    /// How far it runs on past the end it starts from and the end it stops at, along its tangent
+    /// there [mm].
+    double extendStart = 0.0;
+    double extendEnd = 0.0;
+};
+
+/// Whether the tool runs along `open.path` from its first point (else from its last): climb
+/// milling has the material on the right of travel.
+bool runsForward(const OpenContour& open, CutDirection direction);
+
+/// `open.path` (same orientation) run on past its ends by its extensions: extendStart where the
+/// tool starts (runsForward), extendEnd where it stops.
+geom2d::Polyline extendedPath(const OpenContour& open, CutDirection direction);
+
+/// Open contours cut as one (#151), and which of the given ones it is made of, in cutting order.
+struct JoinedOpenContour {
+    OpenContour contour;
+    std::vector<std::size_t> members;
+};
+
+/// The open contours `open` (at heights `z`, as many) as they are cut: those in line joined into
+/// one where an extension reaches across the gap between them (#151). In line: at the same height
+/// (within `tolerance`), the tool on the same side and running the same way, the end of one and
+/// the start of the next pointing the same way, the gap along that line; how far they are off it
+/// within `tolerance`. Reaching: the extension past the end of the first and before the start of
+/// the next are together at least the gap. The joined contour runs along the first, straight across
+/// the gap at the cut feed and along the next (A, B, C: all three), with the first's extension at
+/// its start and the last's at its end. The others stay as they are. In the order of each one's
+/// member given first.
+std::vector<JoinedOpenContour> joinInLine(const std::vector<OpenContour>& open,
+                                          const std::vector<double>& z, CutDirection direction,
+                                          double tolerance);
+
+/// Profiles beside an open contour on its side, from `topZ` down to `bottomZ`: each pass runs from
+/// one end to the other, on at its start and off at its end by the leads, from and back to the
+/// clearance height, past its ends by its extensions. Stock to leave, passes, levels, leads,
+/// direction and compensation are as `contour`'s (`side` is the open contour's own); holding tabs
+/// hold closed outlines only and are left out (with a warning while on). With its top at or below
+/// its floor it cuts one level at the floor.
+toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bottomZ,
+                               const ContourParams& params, const Context& ctx);
+
+/// What `openContour` cuts, to show it: its final pass (as contourPreview) as it runs.
+std::vector<geom2d::Polyline> openContourPreview(const OpenContour& open,
+                                                 const ContourParams& params, double toolRadius,
+                                                 double chordTolerance);
 
 // -- Drilling -------------------------------------------------------------------------------
 
@@ -160,8 +225,16 @@ enum class DepthMode { Tip, FullDiameter };
 struct DrillParams {
     std::optional<toolpath::CycleType> cycle; ///< nullopt = choose from tool type and depth.
     std::optional<double> peckDepth;          ///< [mm]; unset: kPeckShare D.
-    double dwell = 0.0;                       ///< [s]
-    double retractClearance = 2.0;            ///< R plane above each hole top [mm].
+    double peckReduction = 0.0;               ///< [mm] each peck shallower than the last
+    std::optional<double> minPeck;            ///< [mm] with a reduction; unset: kMinPeckShare D.
+    double cumulativeDepth = 0.0;             ///< [mm] chip break: full retract after (0 never)
+    /// [mm] chip break: back off after each peck (drillParams reads the operation's).
+    double chipBreakRetract = toolpath::kControlChipBreakRetract;
+    double dwell = 0.0;            ///< [s]
+    double shift = 0.0;            ///< [mm] fine boring: off the wall before the tool comes out
+    double shiftAngle = 0.0;       ///< [rad] its direction in the program's X and Y
+    double orient = 0.0;           ///< [rad] fine boring: the spindle's orientation angle
+    double retractClearance = 2.0; ///< R plane above each hole top [mm].
     /// An absolute R plane (the operation's feed height) instead; never below a hole's top.
     std::optional<double> rPlaneZ;
     DepthMode depthMode = DepthMode::FullDiameter;
@@ -196,6 +269,10 @@ ChamferGeometry chamferGeometry(const tooling::Tool& tool, double width, double 
 /// Chamfers the boundary of `shape` (outside or inside edges) lying at height `edgeZ`.
 toolpath::Toolpath chamfer(const geom2d::Regions& shape, double edgeZ, const ChamferParams& params,
                            const Context& ctx);
+/// Chamfers an open contour's edge lying at height `edgeZ`, on its side (DL-0109): as `chamfer`,
+/// from one end to the other (`params.side` does not apply).
+toolpath::Toolpath chamferOpen(const OpenContour& open, double edgeZ, const ChamferParams& params,
+                               const Context& ctx);
 
 // -- Trace ----------------------------------------------------------------------------------
 
@@ -262,7 +339,7 @@ struct ThreadMillParams {
     /// Internal: in holes. External: around bosses and studs (HoleTarget is then the boss: its
     /// top, its length below it and its diameter).
     bool external = false;
-    double pitch = 0.0; ///< 0 = the thread mill's pitch.
+    double pitch = 0.0; ///< 0 = a multi-form thread mill's pitch; a single-point one needs it.
     /// 0 = internal: hole diameter + 1.0825 × pitch (ISO tap drill size); external: the boss's.
     double majorDiameter = 0.0;
     /// Radial depth of the thread form; 0 = 0.6134 × pitch external, 0.5413 × pitch internal.

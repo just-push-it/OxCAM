@@ -109,6 +109,24 @@ TEST_CASE("ramp along a loop ends at the first vertex at depth", "[toolpath]") {
     CHECK_THAT(rampRun, WithinRel(3.0 / std::tan(degToRad(2.0)), 1e-9));
 }
 
+TEST_CASE("a long ramp around a short loop is ramped all the way down", "[toolpath]") {
+    // 61 mm down at 0.1 degrees around a 2 mm loop: about 17500 laps (more than the 10000 the
+    // ramp once stopped at).
+    Toolpath tp;
+    tp.start = Vec3(0, 0, 61);
+    PathBuilder b(tp);
+    const auto loop = geom2d::Polyline::rectangle({0, 0}, {0.5, 0.5});
+    b.rampAlong(loop, 0.0, degToRad(0.1), 10.0);
+    CHECK(b.position() == Vec3(0, 0, 0));
+    Vec3 pos = tp.start;
+    for (const Move& m : tp.moves) {
+        // Never steeper than the ramp, so nothing is left to plunge.
+        const double run = (m.end - pos).head<2>().norm();
+        CHECK(pos.z() - m.end.z() <= run * std::tan(degToRad(0.1)) + 1e-9);
+        pos = m.end;
+    }
+}
+
 TEST_CASE("canned cycles expand into explicit moves", "[toolpath]") {
     Toolpath tp;
     tp.start = Vec3(0, 0, 20);
@@ -148,6 +166,189 @@ TEST_CASE("canned cycles expand into explicit moves", "[toolpath]") {
     b2.cycle({0, 0}, dwell);
     const Stats s = computeStats(tp2, MachineLimits{1e9});
     CHECK_THAT(s.feedTime, WithinRel(12.0 / 2.0 + 1.5, 1e-9));
+}
+
+namespace {
+
+/// The cycle's moves at one hole: kind and Z of each, after the approach to the R plane.
+std::vector<std::pair<MoveKind, double>> holeMoves(const DrillCycle& c) {
+    Toolpath tp;
+    tp.start = Vec3(0, 0, c.retractZ);
+    PathBuilder b(tp);
+    b.cycle({0, 0}, c);
+    std::vector<std::pair<MoveKind, double>> out;
+    for (const Move& m : expandCycles(tp).moves) {
+        out.emplace_back(m.kind, m.end.z());
+    }
+    return out;
+}
+
+DrillCycle peckCycle(CycleType type) {
+    DrillCycle c;
+    c.type = type;
+    c.topZ = 0;
+    c.bottomZ = -10;
+    c.retractZ = 2;
+    c.peck = 4;
+    c.feedRate = 2.0;
+    return c;
+}
+
+} // namespace
+
+TEST_CASE("peck reduction, cumulative depth, chip break retract and dwell", "[toolpath][cycles]") {
+    using K = MoveKind;
+    SECTION("pecks get shallower down to the minimum") {
+        DrillCycle c = peckCycle(CycleType::Peck);
+        c.peckReduction = 1.5;
+        c.minPeck = 1.5;
+        // From R = 2: pecks of 4, 2.5, 1.5, 1.5, 1.5, 1 (to the bottom).
+        const std::vector<std::pair<K, double>> want{
+            {K::Linear, -2},  {K::Rapid, 2},     {K::Rapid, -1.5}, {K::Linear, -4.5},
+            {K::Rapid, 2},    {K::Rapid, -4},    {K::Linear, -6},  {K::Rapid, 2},
+            {K::Rapid, -5.5}, {K::Linear, -7.5}, {K::Rapid, 2},    {K::Rapid, -7},
+            {K::Linear, -9},  {K::Rapid, 2},     {K::Rapid, -8.5}, {K::Linear, -10},
+            {K::Rapid, 2}};
+        const auto got = holeMoves(c);
+        REQUIRE(got.size() == want.size());
+        for (std::size_t k = 0; k < want.size(); ++k) {
+            CHECK(got[k].first == want[k].first);
+            CHECK_THAT(got[k].second, WithinAbs(want[k].second, 1e-9));
+        }
+    }
+    SECTION("chip break: its retract, and back to R once the pecks add up") {
+        DrillCycle c = peckCycle(CycleType::ChipBreak);
+        c.peck = 3;
+        c.chipBreakRetract = 1.0;
+        c.cumulativeDepth = 6;
+        // Pecks to -1, -4 (6 mm: back to R), -7, -10.
+        const std::vector<std::pair<K, double>> want{
+            {K::Linear, -1}, {K::Rapid, 0},  {K::Linear, -4},  {K::Rapid, 2}, {K::Rapid, -3.5},
+            {K::Linear, -7}, {K::Rapid, -6}, {K::Linear, -10}, {K::Rapid, 2}};
+        const auto got = holeMoves(c);
+        REQUIRE(got.size() == want.size());
+        for (std::size_t k = 0; k < want.size(); ++k) {
+            CHECK(got[k].first == want[k].first);
+            CHECK_THAT(got[k].second, WithinAbs(want[k].second, 1e-9));
+        }
+    }
+    SECTION("a peck cycle dwells at the bottom") {
+        DrillCycle c = peckCycle(CycleType::Peck);
+        c.dwell = 0.8;
+        const auto got = holeMoves(c);
+        REQUIRE(got.size() >= 2);
+        CHECK(got[got.size() - 2].first == K::Dwell);
+        CHECK_THAT(got[got.size() - 2].second, WithinAbs(-10, 1e-9));
+    }
+    SECTION("the features a cycle asks of a post") {
+        DrillCycle c = peckCycle(CycleType::ChipBreak);
+        CHECK(featuresOf(c).empty());
+        c.peckReduction = 1;
+        c.minPeck = 1;
+        c.cumulativeDepth = 5;
+        c.dwell = 1;
+        c.chipBreakRetract = 0.2;
+        CHECK(featuresOf(c) ==
+              std::vector<CycleFeature>{CycleFeature::PeckReduction, CycleFeature::CumulativePeck,
+                                        CycleFeature::CumulativeReducingPeck,
+                                        CycleFeature::PeckDwell, CycleFeature::ChipBreakRetract});
+        c.type = CycleType::Peck; // cumulative depth and retract are the chip break's
+        CHECK(featuresOf(c) ==
+              std::vector<CycleFeature>{CycleFeature::PeckReduction, CycleFeature::PeckDwell});
+        c.type = CycleType::Drill;
+        CHECK(featuresOf(c).empty());
+        for (const CycleFeature f : {CycleFeature::PeckReduction, CycleFeature::CumulativePeck,
+                                     CycleFeature::CumulativeReducingPeck, CycleFeature::PeckDwell,
+                                     CycleFeature::ChipBreakRetract}) {
+            CHECK(parseCycleFeature(toString(f)) == f);
+        }
+    }
+    SECTION("expanded only where the post does not take it") {
+        Toolpath tp;
+        tp.start = Vec3(0, 0, 20);
+        PathBuilder b(tp);
+        DrillCycle plain = peckCycle(CycleType::Peck);
+        DrillCycle reducing = plain;
+        reducing.peckReduction = 1;
+        reducing.minPeck = 2;
+        b.cycle({0, 0}, plain);
+        b.cycle({10, 0}, reducing);
+        const Toolpath out =
+            expandOtherCycles(tp, [](const DrillCycle& c) { return featuresOf(c).empty(); });
+        REQUIRE(out.cycles.size() == 1);
+        CHECK(out.cycles[0] == plain);
+        CHECK(std::ranges::count_if(out.moves,
+                                    [](const Move& m) { return m.kind == MoveKind::Cycle; }) == 1);
+    }
+    SECTION("the new values survive the toolpath's JSON, and are left out when unused") {
+        Toolpath tp;
+        PathBuilder b(tp);
+        DrillCycle c = peckCycle(CycleType::ChipBreak);
+        b.cycle({0, 0}, c);
+        CHECK_FALSE(toJson(tp).at("cycles").at(0).contains("peck_reduction"));
+        CHECK_FALSE(toJson(tp).at("cycles").at(0).contains("cumulative_depth"));
+        tp.cycles[0].peckReduction = 0.5;
+        tp.cycles[0].minPeck = 1.25;
+        tp.cycles[0].cumulativeDepth = 7;
+        tp.cycles[0].chipBreakRetract = 0.3;
+        const Toolpath back = toolpathFromJson(parseJson(dumpJson(toJson(tp)), "tp"));
+        CHECK(back.cycles == tp.cycles);
+    }
+}
+
+TEST_CASE("boring cycles: dwell and feed out, stop and rapid out, fine boring",
+          "[toolpath][cycles]") {
+    using K = MoveKind;
+    DrillCycle c = peckCycle(CycleType::BoreDwell);
+    c.peck = 0;
+    c.dwell = 0.4;
+    std::vector<std::pair<K, double>> got = holeMoves(c);
+    REQUIRE(got.size() == 3);
+    CHECK(got[0] == std::pair{K::Linear, -10.0});
+    CHECK(got[1] == std::pair{K::Dwell, -10.0});
+    CHECK(got[2] == std::pair{K::Linear, 2.0}); // fed out
+
+    c.type = CycleType::BoreStop;
+    Toolpath tp;
+    tp.start = Vec3(0, 0, 2);
+    PathBuilder b(tp);
+    b.cycle({0, 0}, c);
+    Toolpath flat = expandCycles(tp);
+    REQUIRE(flat.moves.size() == 2); // no dwell: the control does not dwell in it
+    CHECK(flat.moves[0].kind == K::Linear);
+    CHECK_FALSE(flat.moves[0].spindleStop);
+    CHECK(flat.moves[1].kind == K::Rapid);
+    CHECK(flat.moves[1].spindleStop);
+    CHECK(flat.moves[1].end.z() == 2.0);
+    // The stopped spindle survives the JSON.
+    CHECK(toolpathFromJson(parseJson(dumpJson(toJson(flat)), "tp")).moves[1].spindleStop);
+
+    c.type = CycleType::FineBore;
+    c.shift = Vec2(-0.2, 0);
+    c.orient = 0.5;
+    Toolpath fine;
+    fine.start = Vec3(5, 5, 2);
+    PathBuilder fb(fine);
+    fb.cycle({5, 5}, c);
+    flat = expandCycles(fine);
+    REQUIRE(flat.moves.size() == 5);
+    CHECK(flat.moves[0].end == Vec3(5, 5, -10));
+    CHECK_FALSE(flat.moves[0].orient);
+    CHECK(flat.moves[1].kind == K::Dwell);
+    // Oriented: off the wall, out, back onto the axis.
+    CHECK((flat.moves[2].end - Vec3(4.8, 5, -10)).norm() < 1e-12);
+    CHECK((flat.moves[3].end - Vec3(4.8, 5, 2)).norm() < 1e-12);
+    CHECK((flat.moves[4].end - Vec3(5, 5, 2)).norm() < 1e-12);
+    for (std::size_t k = 2; k < 5; ++k) {
+        CHECK(flat.moves[k].kind == K::Rapid);
+        CHECK(flat.moves[k].orient == 0.5);
+    }
+    // The shift and angle survive the toolpath's JSON; names round-trip.
+    const Toolpath back = toolpathFromJson(parseJson(dumpJson(toJson(fine)), "tp"));
+    CHECK(back.cycles == fine.cycles);
+    for (const CycleType t : {CycleType::BoreDwell, CycleType::BoreStop, CycleType::FineBore}) {
+        CHECK(parseCycleType(toString(t)) == t);
+    }
 }
 
 TEST_CASE("toolpath JSON round-trip and comparison", "[toolpath]") {

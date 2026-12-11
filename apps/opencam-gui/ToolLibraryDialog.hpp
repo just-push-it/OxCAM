@@ -9,25 +9,33 @@
 // type or family, diameter and text (the type and diameter filters are kept per user); a tool's
 // holder is picked among holders of its kind, and its stickout and the assembly's gauge length are
 // edited together. A tool's cutting presets are edited in their own window (CuttingPresetDialog). A
-// library file's name is edited at the top; closing with unsaved changes asks first.
+// library file's name is edited at the top; closing with unsaved changes asks first. A library
+// file's tools are organized in folders, shown beside the list (a click shows a folder's tools),
+// and may have no tool number, or share one: they get theirs in the project (DL-0110). Import
+// adds the tools of tool libraries exported from Autodesk Fusion as JSON, each file's in a folder.
 
 #pragma once
 
+#include <ocam/tooling/FusionImport.hpp>
 #include <ocam/tooling/ToolLibrary.hpp>
 
 #include <QDialog>
 #include <QMap>
+#include <QPointer>
+#include <QStringList>
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
+class QBoxLayout;
 class QCheckBox;
 class QComboBox;
 class QDialogButtonBox;
 class QDoubleSpinBox;
 class QFormLayout;
-class QGroupBox;
 class QKeyEvent;
 class QLabel;
 class QLineEdit;
@@ -37,10 +45,14 @@ class QSpinBox;
 class QStackedWidget;
 class QTabWidget;
 class QTableWidget;
+class QMenu;
+class QTreeWidget;
 
 namespace ocam::gui {
 
+class FoldSection;
 class LengthSpinBox;
+class UnitSpinBox;
 class ToolProfileView;
 
 namespace test {
@@ -55,6 +67,7 @@ public:
     enum class Mode { LibraryFile, ProjectTools };
 
     ToolLibraryDialog(tooling::ToolLibrary library, Mode mode, QWidget* parent = nullptr);
+    ~ToolLibraryDialog() override;
 
     const tooling::ToolLibrary& library() const noexcept { return lib_; }
 
@@ -69,10 +82,17 @@ public:
     void setAddToProjectHandler(AddToProjectHandler handler);
     /// The selected tools the filters show, and the holders they reference.
     std::pair<std::vector<tooling::Tool>, std::vector<tooling::Holder>> selectedTools() const;
+    /// The id of the preset highlighted in the current tool's Cutting presets list; none when
+    /// no preset is highlighted.
+    std::optional<Uuid> selectedPreset() const;
 
     /// Shows the editor as a part of another window (the tool libraries window): no window
-    /// frame, no Open... or OK/Cancel/Close buttons, and Escape goes to the window.
-    void setEmbedded();
+    /// frame, no Open, Import or OK/Cancel/Close buttons, and Escape goes to the window. With
+    /// `footer`, the window's row of buttons, the line that says how the library stands goes at
+    /// the start of that row. With `foldersHosted` the window shows the library's folders itself
+    /// (under the library, in its list): the folder list beside the tools stays hidden, and
+    /// foldersChanged() and currentFolderChanged() say when the window's copy is out of date.
+    void setEmbedded(QBoxLayout* footer = nullptr, bool foldersHosted = false);
     /// Takes a library name being typed, then, for a library file with unsaved changes, asks to
     /// save them (Save, Discard or Cancel). False when cancelled.
     bool finishEditing();
@@ -99,6 +119,47 @@ public:
     /// LibraryFile mode: true when the library differs from the file.
     bool isModified() const;
 
+    /// What importTools() did, for the user to read.
+    struct ImportSummary {
+        int tools = 0;      ///< Tools added.
+        int holders = 0;    ///< Holders added.
+        int present = 0;    ///< Tools the library had already: left as they are.
+        QStringList notes;  ///< What was left out or changed, "<file>: <note>".
+        QStringList failed; ///< The files that could not be read, with the reason.
+        int files = 0;      ///< The files asked for.
+        /// One of `notes` in its parts.
+        struct Detail {
+            QString file; ///< The file's name without its extension.
+            tooling::ImportNote note;
+        };
+        std::vector<Detail> details; ///< The notes in the order of `notes`.
+    };
+    /// LibraryFile mode: adds the tools of tool libraries exported from Autodesk Fusion as JSON
+    /// (tooling::importFusionTools), each file's in a folder of the file's name.
+    ImportSummary importTools(const QStringList& paths);
+    /// LibraryFile mode: importTools(), then the import report (ImportReportDialog), which stays
+    /// open beside this window until it is closed or the next import.
+    void importAndReport(const QStringList& paths);
+    /// Shows the tool with this id: its folder, its row (also when the filters hide it) and its
+    /// editor. False when the library has no such tool.
+    bool showTool(const Uuid& id);
+    /// LibraryFile mode: the folder whose tools the list shows; empty for all tools.
+    QString currentFolder() const;
+    void setCurrentFolder(const QString& path);
+    /// LibraryFile mode: adds the folder `path` (names joined by '/') and shows it.
+    void addFolder(const QString& path);
+    /// LibraryFile mode: moves the selected tools into the folder `path`; empty for no folder.
+    void moveSelectedTo(const QString& path);
+    /// LibraryFile mode: fills `menu` with what is done to the folder shown and with the selected
+    /// tools' move into a folder.
+    void fillFolderMenu(QMenu* menu);
+
+signals:
+    /// LibraryFile mode: the library's folders, or the count of tools in one, changed.
+    void foldersChanged();
+    /// LibraryFile mode: another folder's tools are shown.
+    void currentFolderChanged();
+
 public slots:
     /// LibraryFile mode: asks to save unsaved changes first (Save, Discard or Cancel).
     void reject() override;
@@ -107,9 +168,26 @@ protected:
     /// Enter only commits the field it is pressed in: it presses no button (Qt would press the
     /// first one, Duplicate, or OK).
     void keyPressEvent(QKeyEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
+    /// A section of an editor and the form of labelled fields in it.
+    struct FormSection {
+        FoldSection* section = nullptr;
+        QFormLayout* form = nullptr;
+    };
+
     void buildUi();
+    /// Shows or hides the row of `field` in the tool editor.
+    void setRowVisible(QWidget* field, bool on);
+    /// The label of `field`'s row in the tool editor.
+    QLabel* rowLabel(QWidget* field) const;
+    /// Lines up the fields of `parts` in one column; with `hideEmpty`, a section none of whose
+    /// rows shows is hidden.
+    static void tidySections(const std::vector<FormSection>& parts, bool hideEmpty);
+    /// Makes Tab go through `parts` from top to bottom.
+    static void chainTabOrder(const std::vector<FormSection>& parts);
     void rebuildTable();
     /// Orders `rows_` by the sort column (tool number by default), then number, then name.
     void sortRows();
@@ -142,14 +220,24 @@ private:
     void commitGauge();
     void openFile();
     bool saveFile(bool askForPath);
+    /// The library's problems: a library file's tools need no number of their own.
+    std::vector<std::string> issues() const;
+    /// Fills the folder list from the library, keeping the folder shown; hidden while the library
+    /// has no folder.
+    void rebuildFolders();
+    void newFolder();
+    void renameFolder();
+    void deleteFolder();
+    /// Asks for exported libraries, imports them and says what happened.
+    void importFromFiles();
     tooling::Tool* currentTool();
 
     // Holders.
     QWidget* buildHolderList();
     QWidget* buildHolderEditor();
     void showHolders(bool on);
-    QWidget* buildIsoHolderBox();
-    QWidget* buildStickHolderBox();
+    void buildIsoHolderBox();
+    void buildStickHolderBox(QFormLayout* form);
     void commitStickHolder();
     void loadIsoHolder(const tooling::TurningHolderCode& code);
     void commitIsoHolder();
@@ -165,6 +253,11 @@ private:
     void loadHolderEditor();
     void commitHolderEditor();
     void commitHolderPoints();
+    /// Sets the current holder's gauge line at `mm` above its tool face; unset at the top of its
+    /// outline.
+    void setHolderGauge(std::optional<double> mm);
+    /// Highlights the outline rows selected in the table in the preview.
+    void highlightOutlineRows();
     void duplicateHolder();
     void deleteHolders();
     void holderFromDimensions();
@@ -183,7 +276,11 @@ private:
     AddToProjectHandler addToProject_;
 
     QTableWidget* table_ = nullptr;
-    QFormLayout* form_ = nullptr;
+    QTreeWidget* folders_ = nullptr;     ///< LibraryFile mode: the library's folders.
+    QWidget* toolEditor_ = nullptr;      ///< The selected tool's fields.
+    std::vector<FormSection> toolForms_; ///< Its sections, top to bottom.
+    FoldSection* holderSection_ = nullptr;
+    QLabel* modified_ = nullptr; ///< LibraryFile mode: says the library has unsaved changes.
     QSpinBox* number_ = nullptr;
     QLineEdit* name_ = nullptr;
     QComboBox* type_ = nullptr;
@@ -197,9 +294,10 @@ private:
     QLineEdit* comment_ = nullptr;
     QComboBox* holder_ = nullptr;
     QLabel* holderNote_ = nullptr;
+    QLabel* widest_ = nullptr; ///< A face mill's widest diameter, which follows from its edge.
     QComboBox* locking_ = nullptr;
-    QDoubleSpinBox* stickout_ = nullptr;
-    QDoubleSpinBox* gauge_ = nullptr;
+    UnitSpinBox* stickout_ = nullptr;
+    UnitSpinBox* gauge_ = nullptr;
     QCheckBox* live_ = nullptr;
     QLineEdit* filterText_ = nullptr;
     QComboBox* filterType_ = nullptr;
@@ -208,21 +306,26 @@ private:
     QLabel* filterCount_ = nullptr;
     QSpinBox* flutes_ = nullptr;
     QComboBox* threadHand_ = nullptr;
+    QComboBox* threadForm_ = nullptr; ///< A thread mill's: multi-form or single point.
     QSpinBox* orientation_ = nullptr;
     QComboBox* hand_ = nullptr;
     QComboBox* unit_ = nullptr;
     QComboBox* insertShape_ = nullptr;
-    QMap<QString, QDoubleSpinBox*> lengths_; ///< keyed by field id
+    QMap<QString, UnitSpinBox*> lengths_; ///< keyed by field id
     QLineEdit* libraryName_ = nullptr;
     QListWidget* presets_ = nullptr;
     QPushButton* editPresets_ = nullptr;
     ToolProfileView* preview_ = nullptr;
-    QLabel* issues_ = nullptr;
+    QPointer<QLabel> issues_;
+    bool statusHosted_ = false; ///< `issues_` is in the footer of the window this is part of.
     QPushButton* copyToProject_ = nullptr;
     QPushButton* openButton_ = nullptr;
+    QPushButton* importButton_ = nullptr;
     QDialogButtonBox* buttonBox_ = nullptr;
     bool embedded_ = false;
-    QGroupBox* presetsBox_ = nullptr;
+    bool foldersHosted_ = false;     ///< The window this is part of shows the folders.
+    QPointer<QDialog> importReport_; ///< The last import's report, while it is open.
+    FoldSection* presetsBox_ = nullptr;
     QTabWidget* lists_ = nullptr;
     QStackedWidget* editors_ = nullptr;
 
@@ -232,20 +335,25 @@ private:
     QWidget* holderEditor_ = nullptr;
     QLineEdit* holderName_ = nullptr;
     QComboBox* holderKind_ = nullptr;
+    QComboBox* holderUnit_ = nullptr;
     QLineEdit* holderVendor_ = nullptr;
     QLineEdit* holderPartNumber_ = nullptr;
     QLineEdit* holderComment_ = nullptr;
     QTableWidget* holderPoints_ = nullptr;
+    LengthSpinBox* holderGauge_ = nullptr;
+    QPushButton* holderGaugeAtPoint_ = nullptr;
+    QWidget* holderGaugeRow_ = nullptr;
     QLabel* holderInfo_ = nullptr;
     QFormLayout* holderForm_ = nullptr;
-    QGroupBox* holderOutline_ = nullptr;
+    std::vector<FormSection> holderForms_; ///< The holder editor's sections with a form.
+    FoldSection* holderOutline_ = nullptr;
     // ISO turning holders: the designation, letter by letter.
-    QGroupBox* isoBox_ = nullptr;
-    QGroupBox* stickBox_ = nullptr;
+    FoldSection* isoBox_ = nullptr;
+    FoldSection* stickBox_ = nullptr;
     QComboBox* stickType_ = nullptr;
-    QDoubleSpinBox* stickWidth_ = nullptr;
-    QDoubleSpinBox* stickF_ = nullptr;
-    QDoubleSpinBox* stickLength_ = nullptr;
+    UnitSpinBox* stickWidth_ = nullptr;
+    UnitSpinBox* stickF_ = nullptr;
+    UnitSpinBox* stickLength_ = nullptr;
     QFormLayout* isoForm_ = nullptr;
     QLineEdit* isoDesignation_ = nullptr;
     QComboBox* isoType_ = nullptr;
@@ -253,16 +361,16 @@ private:
     QComboBox* isoClamping_ = nullptr;
     QComboBox* isoShape_ = nullptr;
     QComboBox* isoStyle_ = nullptr;
-    QDoubleSpinBox* isoStyleAngle_ = nullptr;
+    UnitSpinBox* isoStyleAngle_ = nullptr;
     QComboBox* isoClearance_ = nullptr;
-    QDoubleSpinBox* isoClearanceAngle_ = nullptr;
-    QDoubleSpinBox* isoLengthValue_ = nullptr;
+    UnitSpinBox* isoClearanceAngle_ = nullptr;
+    UnitSpinBox* isoLengthValue_ = nullptr;
     QComboBox* isoHand_ = nullptr;
-    QDoubleSpinBox* isoHeight_ = nullptr;
-    QDoubleSpinBox* isoWidth_ = nullptr;
+    UnitSpinBox* isoHeight_ = nullptr;
+    UnitSpinBox* isoWidth_ = nullptr;
     QComboBox* isoLength_ = nullptr;
     QSpinBox* isoSize_ = nullptr;
-    QDoubleSpinBox* isoF_ = nullptr;
+    UnitSpinBox* isoF_ = nullptr;
 };
 
 } // namespace ocam::gui

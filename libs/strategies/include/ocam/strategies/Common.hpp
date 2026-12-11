@@ -9,6 +9,7 @@
 #include <ocam/foundation/Cancel.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Progress.hpp>
+#include <ocam/geom2d/Region.hpp>
 #include <ocam/tooling/Tool.hpp>
 #include <ocam/toolpath/Toolpath.hpp>
 
@@ -30,7 +31,7 @@ struct Feeds {
     double partOffEnd = 0.0; ///< The end of a part-off.
     double pull = 0.0;       ///< A bar pull, the chuck open (DL-0091).
     double spindle = 0.0;
-    tooling::Coolant coolant = tooling::Coolant::Flood;
+    tooling::CoolantSet coolant = tooling::Coolant::Flood;
 };
 
 /// The feeds of a cutting preset for the given tool, exactly as the preset gives them: the
@@ -64,6 +65,16 @@ struct Context {
     double rapidRate = 0.0;
     /// The project's display unit, for the lengths that warnings give.
     LengthUnit unit = LengthUnit::Millimeter;
+};
+
+/// Places the tool may not go (collision avoidance, DL-0034): at a tool tip height z, the
+/// tool-centre regions where the tool, its shank or its holder would come nearer an obstacle
+/// than its clearance. They only grow downward (what is forbidden at z is at every lower z).
+/// The level-based strategies (3D roughing, pockets, flat area finishing) plan each level's
+/// passes, entries, leads and links around them, and leave the material that only the
+/// forbidden places reach.
+struct KeepOut {
+    std::function<geom2d::Regions(double z)> at;
 };
 
 /// Starts a toolpath with the tool, spindle and coolant filled in and the tool at clearance
@@ -145,6 +156,9 @@ struct StrategyInfo {
     std::vector<ParamDef> params;
     GeometryUse geometry = GeometryUse::None;
     std::string description; ///< What the strategy is for, in a sentence or two.
+    /// It offers rest machining (kRestMachiningKey and its group, the same on every strategy):
+    /// with it on, its toolpath depends on the in-process stock before it (usesStockBefore).
+    bool restMachining = false;
 
     const ParamDef* find(std::string_view key) const;
     /// Whether a parameter matters for these values (defaults where unset): its condition holds.
@@ -155,21 +169,48 @@ struct StrategyInfo {
 /// flag is on; then in levels a step down apart (stepDownOf, presetStepDown).
 inline constexpr std::string_view kMultipleStepDownsKey = "multiple_step_downs";
 
+/// Rest machining (DL-0013): cut only what the setup's earlier operations left, found on the
+/// simulated in-process stock at `rest_resolution`, ignoring rest thinner than
+/// `rest_min_thickness`.
+inline constexpr std::string_view kRestMachiningKey = "rest_machining";
+inline constexpr std::string_view kRestResolutionKey = "rest_resolution";
+inline constexpr std::string_view kRestMinThicknessKey = "rest_min_thickness";
+
 /// Drilling, tapping and boring on a lathe: a live tool turns (on), or the spindle turns the part
 /// (off).
 inline constexpr std::string_view kLiveToolKey = "live_tool";
 
 /// The machining boundary of the 3D roughing and finishing operations (DL-0103): what it is
-/// ("none", "faces", "contours", "silhouette", "box"), which side is machined ("inside",
-/// "outside"), where the tool stands to it ("inside", "center", "outside") and how far it is
-/// offset.
+/// ("none", "faces", "contours", "sketch", "silhouette", "box", "stock_box"), which side is
+/// machined ("inside", "outside"), where the tool stands to it ("inside", "center", "outside") and
+/// how far it is offset.
 inline constexpr std::string_view kBoundaryKey = "boundary";
 inline constexpr std::string_view kBoundarySideKey = "boundary_side";
 inline constexpr std::string_view kBoundaryToolKey = "boundary_tool";
 inline constexpr std::string_view kBoundaryOffsetKey = "boundary_offset";
 
+/// How a milling operation deals with collisions of the tool assembly with the fixtures and
+/// workholding, and of its shank and holder with the part (DL-0114): "disabled", "avoid"
+/// (avoid or trim, flag where it cannot) or "fail". The holder clearance is the closest the
+/// shank and holder may come to the part. Check shank: the neck, and a shank no wider than the
+/// cutting part, must not rub the part either (kShankTouch).
+inline constexpr std::string_view kCollisionKey = "collision_detection";
+inline constexpr std::string_view kHolderClearanceKey = "holder_clearance";
+inline constexpr std::string_view kCheckShankKey = "check_shank";
+
+enum class CollisionMode { Disabled, Avoid, Fail };
+
+/// An operation's collision detection, read through ParamReader: its ParamDef's default
+/// (Avoid) where the operation does not set it; Avoid for strategies without it (turning).
+CollisionMode collisionMode(std::string_view strategy, const Json& parameters);
+
 const std::vector<StrategyInfo>& strategies();
 const StrategyInfo* findStrategy(std::string_view id);
+
+/// Whether an operation of this strategy with these parameter values works on the in-process
+/// stock its setup's earlier operations leave: it offers rest machining and has it on. (On a
+/// lathe every operation does as well: document::dependsOnStockBefore.) Invalid values: false.
+bool usesStockBefore(const StrategyInfo& info, const Json& values);
 
 /// Whether an operation with these parameter values reads its selected geometry: the strategy
 /// selects some, and a boundary strategy only while its boundary is selected faces or contours.

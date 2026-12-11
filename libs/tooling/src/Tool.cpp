@@ -22,10 +22,11 @@ struct TypeInfo {
     std::string_view display;
 };
 
-constexpr std::array<TypeInfo, 21> kTypes{{
+constexpr std::array<TypeInfo, 23> kTypes{{
     {ToolType::FlatEndMill, "flat_end_mill", "Flat end mill"},
     {ToolType::BallEndMill, "ball_end_mill", "Ball end mill"},
     {ToolType::BullNoseEndMill, "bull_nose_end_mill", "Bull-nose end mill"},
+    {ToolType::FaceMill, "face_mill", "Face mill"},
     {ToolType::Chamfer, "chamfer_mill", "Chamfer mill"},
     {ToolType::Engraver, "engraver", "Engraver"},
     {ToolType::Drill, "drill", "Drill"},
@@ -36,6 +37,7 @@ constexpr std::array<TypeInfo, 21> kTypes{{
     {ToolType::Tap, "tap", "Tap"},
     {ToolType::ThreadMill, "thread_mill", "Thread mill"},
     {ToolType::SlotCutter, "slot_cutter", "Slot cutter"},
+    {ToolType::Dovetail, "dovetail_cutter", "Dovetail cutter"},
     {ToolType::Lollipop, "lollipop", "Lollipop cutter"},
     {ToolType::Form, "form", "Form tool"},
     {ToolType::Probe, "probe", "Probe"},
@@ -46,12 +48,21 @@ constexpr std::array<TypeInfo, 21> kTypes{{
     {ToolType::BarPuller, "bar_puller", "Bar puller"},
 }};
 
-constexpr std::array<std::pair<Coolant, std::string_view>, 5> kCoolants{{
-    {Coolant::Off, "off"},
-    {Coolant::Flood, "flood"},
-    {Coolant::Mist, "mist"},
-    {Coolant::Air, "air"},
-    {Coolant::ThroughTool, "through_tool"},
+struct CoolantName {
+    Coolant coolant;
+    std::string_view id;
+    std::string_view display;
+};
+// The stored names of the first five are those of files from before DL-0116.
+constexpr std::array<CoolantName, 8> kCoolants{{
+    {Coolant::Off, "off", "Off"},
+    {Coolant::Flood, "flood", "Flood"},
+    {Coolant::Mist, "mist", "Mist"},
+    {Coolant::Air, "air", "Air blast"},
+    {Coolant::ThroughTool, "through_tool", "Through spindle"},
+    {Coolant::AirThroughSpindle, "air_through_spindle", "Air through spindle"},
+    {Coolant::Mql, "mql", "MQL"},
+    {Coolant::Vacuum, "vacuum", "Vacuum"},
 }};
 
 bool isDrill(ToolType t) {
@@ -179,21 +190,118 @@ std::optional<InsertLocking> parseInsertLocking(std::string_view text) noexcept 
 }
 
 std::string_view toString(Coolant c) noexcept {
-    for (const auto& [value, id] : kCoolants) {
-        if (value == c) {
-            return id;
+    for (const CoolantName& n : kCoolants) {
+        if (n.coolant == c) {
+            return n.id;
         }
     }
     return "off";
 }
 
 std::optional<Coolant> parseCoolant(std::string_view text) noexcept {
-    for (const auto& [value, id] : kCoolants) {
-        if (id == text) {
-            return value;
+    for (const CoolantName& n : kCoolants) {
+        if (n.id == text) {
+            return n.coolant;
         }
     }
     return std::nullopt;
+}
+
+std::string_view displayName(Coolant c) noexcept {
+    for (const CoolantName& n : kCoolants) {
+        if (n.coolant == c) {
+            return n.display;
+        }
+    }
+    return "Off";
+}
+
+const std::vector<Coolant>& basicCoolants() {
+    // Flood first and extraction last; through the spindle after what flows around the tool
+    // (DL-0116).
+    static const std::vector<Coolant> all{Coolant::Flood,
+                                          Coolant::Mist,
+                                          Coolant::Air,
+                                          Coolant::ThroughTool,
+                                          Coolant::AirThroughSpindle,
+                                          Coolant::Mql,
+                                          Coolant::Vacuum};
+    return all;
+}
+
+int CoolantSet::size() const noexcept {
+    int n = 0;
+    for (unsigned b = bits_; b != 0; b &= b - 1) {
+        ++n;
+    }
+    return n;
+}
+
+std::vector<Coolant> CoolantSet::members() const {
+    std::vector<Coolant> out;
+    for (const Coolant c : basicCoolants()) {
+        if (contains(c)) {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+std::string toString(CoolantSet c) {
+    if (c.off()) {
+        return "off";
+    }
+    std::string out;
+    for (const Coolant m : c.members()) {
+        if (!out.empty()) {
+            out += '+';
+        }
+        out += toString(m);
+    }
+    return out;
+}
+
+std::optional<CoolantSet> parseCoolantSet(std::string_view text) {
+    CoolantSet set;
+    bool sawOff = false;
+    int names = 0;
+    std::size_t start = 0;
+    while (start <= text.size()) {
+        const std::size_t plus = std::min(text.find('+', start), text.size());
+        std::string_view name = text.substr(start, plus - start);
+        while (!name.empty() && name.front() == ' ') {
+            name.remove_prefix(1);
+        }
+        while (!name.empty() && name.back() == ' ') {
+            name.remove_suffix(1);
+        }
+        const auto c = parseCoolant(name);
+        if (!c) {
+            return std::nullopt;
+        }
+        sawOff = sawOff || *c == Coolant::Off;
+        set.insert(*c);
+        ++names;
+        start = plus + 1;
+    }
+    if (sawOff && names > 1) {
+        return std::nullopt;
+    }
+    return set;
+}
+
+std::string displayName(CoolantSet c) {
+    if (c.off()) {
+        return std::string(displayName(Coolant::Off));
+    }
+    std::string out;
+    for (const Coolant m : c.members()) {
+        if (!out.empty()) {
+            out += " + ";
+        }
+        out += displayName(m);
+    }
+    return out;
 }
 
 double CuttingPreset::spindleSpeed(double toolDiameter) const noexcept {
@@ -218,7 +326,6 @@ std::vector<std::string> Tool::validate() const {
         }
     };
 
-    require(number >= 1, fmt::format("tool number must be at least 1 (is {})", number));
     require(stickout >= 0.0, "stickout must not be negative");
     if (solid) {
         require(type == ToolType::TurningInsert || type == ToolType::GroovingInsert ||
@@ -297,14 +404,60 @@ std::vector<std::string> Tool::validate() const {
                 "point angle must be greater than 0 and less than 180 degrees");
     }
 
+    constexpr double kSteepest = 89.0 * kPi / 180.0; // an edge angle from the axis
     switch (type) {
+    case ToolType::FlatEndMill:
+        require(g.cornerChamfer >= 0.0 && g.cornerChamfer < r,
+                "corner chamfer must not be negative and must be smaller than the radius");
+        require(g.fluteLength >= g.cornerChamfer, "flute length must cover the corner chamfer");
+        break;
+    case ToolType::FaceMill: {
+        const bool angle = g.taperAngle >= 0.0 && g.taperAngle <= kSteepest;
+        const bool corner = g.cornerRadius >= 0.0 && g.cornerRadius < r;
+        require(angle, "lead angle must be from 0 to 89 degrees");
+        require(corner, "corner radius must not be negative and must be smaller than the radius");
+        if (angle && corner) {
+            const double turn = kPi / 2.0 - g.taperAngle;
+            require(g.fluteLength >=
+                        g.cornerRadius * std::tan(turn / 2.0) * std::cos(g.taperAngle) - 1e-9,
+                    "edge height must cover the corner radius");
+        }
+        require(g.bodyLength == 0.0 ||
+                    (g.bodyLength >= g.fluteLength && g.bodyLength <= g.overallLength),
+                "body height must reach the top of the edge and not exceed the overall length");
+        break;
+    }
+    case ToolType::Dovetail: {
+        const bool angle = g.taperAngle > 0.0 && g.taperAngle <= kSteepest;
+        const bool corner = g.cornerRadius >= 0.0 && g.cornerRadius < r;
+        require(angle, "dovetail angle must be at least 1 and less than 90 degrees");
+        require(corner, "corner radius must not be negative and must be smaller than the radius");
+        if (angle && corner) {
+            const bool covers =
+                g.fluteLength >= g.cornerRadius * (1.0 + std::sin(g.taperAngle)) - 1e-9;
+            require(covers, "cutting height must cover the corner radius");
+            if (covers) {
+                require(
+                    dovetailTopRadius(g) > 0.0,
+                    "the dovetail angle and cutting height leave nothing of the cutter at its top");
+                require(g.neckDiameter <= 0.0 ||
+                            g.neckDiameter / 2.0 <= dovetailTopRadius(g) + 1e-9,
+                        "neck diameter must not exceed the cutter's diameter at its top");
+            }
+        }
+        break;
+    }
     case ToolType::BallEndMill:
-        require(g.fluteLength >= r, "flute length of a ball end mill must reach the full diameter");
+        // An indexable ball mill's flutes may end below the ball's equator: the profile draws
+        // the whole ball, and the flute length is how deep it cuts (DL-0112).
+        require(g.overallLength >= r, "overall length must reach the top of the ball");
         break;
     case ToolType::BullNoseEndMill:
+        // A high-feed mill's corner radius is often larger than its flute length (DL-0112).
         require(g.cornerRadius > 0.0 && g.cornerRadius < r,
                 "corner radius must be positive and smaller than the radius");
-        require(g.fluteLength >= g.cornerRadius, "flute length must cover the corner radius");
+        require(g.overallLength >= g.cornerRadius,
+                "overall length must reach the top of the corner radius");
         break;
     case ToolType::Drill:
     case ToolType::SpotDrill:
@@ -322,8 +475,16 @@ std::vector<std::string> Tool::validate() const {
         require(g.tipLength > 0.0, "pilot length must be positive");
         break;
     case ToolType::Tap:
-    case ToolType::ThreadMill:
         require(g.threadPitch > 0.0, "thread pitch must be positive");
+        break;
+    case ToolType::ThreadMill:
+        if (g.singlePoint) {
+            require(g.minPitch > 0.0 && g.maxPitch >= g.minPitch,
+                    "a single-point thread mill's pitch range must be positive, its coarsest "
+                    "pitch not finer than its finest");
+        } else {
+            require(g.threadPitch > 0.0, "thread pitch must be positive");
+        }
         break;
     case ToolType::SlotCutter:
         require(g.neckDiameter > 0.0 && g.neckDiameter < g.diameter,
@@ -399,6 +560,17 @@ std::vector<std::string> Holder::validate() const {
     if (length() <= 0.0 || maxRadius() <= 0.0) {
         issues.emplace_back("holder profile needs a positive length and radius");
     }
+    if (gaugeLine) {
+        double lo = v.front().p.y();
+        double hi = lo;
+        for (const auto& p : v) {
+            lo = std::min(lo, p.p.y());
+            hi = std::max(hi, p.p.y());
+        }
+        if (!std::isfinite(*gaugeLine) || *gaugeLine <= lo || *gaugeLine > hi) {
+            issues.emplace_back("the gauge line must be within the outline's height");
+        }
+    }
     if (iso) {
         for (std::string& issue : tooling::validate(*iso)) {
             issues.push_back(std::move(issue));
@@ -411,25 +583,27 @@ bool holds(const Holder& holder, ToolType type) noexcept {
     return holder.kind == holderKindFor(type) && (!holder.iso || type == ToolType::TurningInsert);
 }
 
-namespace {
-
-/// Height of the holder's gauge line above its tool face (height 0).
-double holderTop(const Holder& holder) noexcept {
-    double top = 0.0;
-    for (const auto& v : holder.profile.vertices()) {
-        top = std::max(top, v.p.y());
-    }
-    return top;
+bool isSinglePointThreadMill(const Tool& tool) noexcept {
+    return tool.type == ToolType::ThreadMill && tool.mill.singlePoint;
 }
 
-} // namespace
+double madePitch(const Tool& tool) noexcept {
+    const bool made =
+        tool.type == ToolType::Tap || (tool.type == ToolType::ThreadMill && !tool.mill.singlePoint);
+    return made ? tool.mill.threadPitch : 0.0;
+}
+
+bool pitchInRange(const Tool& tool, double pitch) noexcept {
+    constexpr double kMicrometre = 1e-3;
+    return pitch >= tool.mill.minPitch - kMicrometre && pitch <= tool.mill.maxPitch + kMicrometre;
+}
 
 double visibleLength(const Tool& tool) noexcept {
     return tool.stickout > 0.0 ? tool.stickout : tool.mill.overallLength;
 }
 
 double gaugeLength(const Tool& tool, const Holder* holder) noexcept {
-    return visibleLength(tool) + (holder ? holderTop(*holder) : 0.0);
+    return visibleLength(tool) + (holder ? holder->gaugeHeight() : 0.0);
 }
 
 double drillPointLength(const Tool& tool) noexcept {
@@ -441,7 +615,7 @@ double drillPointLength(const Tool& tool) noexcept {
 }
 
 double stickoutForGauge(double gauge, const Holder* holder) noexcept {
-    return gauge - (holder ? holderTop(*holder) : 0.0);
+    return gauge - (holder ? holder->gaugeHeight() : 0.0);
 }
 
 double Holder::maxRadius() const {
@@ -464,6 +638,47 @@ double Holder::length() const {
         hi = std::max(hi, p.p.y());
     }
     return hi - lo;
+}
+
+double Holder::gaugeHeight() const {
+    if (gaugeLine) {
+        return *gaugeLine;
+    }
+    double top = 0.0;
+    for (const auto& v : profile.vertices()) {
+        top = std::max(top, v.p.y());
+    }
+    return top;
+}
+
+std::vector<Vec2> Holder::outsideSpindle(double tolerance) const {
+    std::vector<Vec2> pts = profile.discretize(tolerance);
+    if (!gaugeLine || pts.empty()) {
+        return pts;
+    }
+    // Clipped to heights up to the gauge line: where the outline crosses it, the crossing.
+    const double g = *gaugeLine;
+    std::vector<Vec2> out;
+    const auto add = [&](const Vec2& p) {
+        if (out.empty() || (out.back() - p).norm() > 1e-12) {
+            out.push_back(p);
+        }
+    };
+    for (std::size_t k = 0; k < pts.size(); ++k) {
+        if (k > 0 && (pts[k - 1].y() <= g) != (pts[k].y() <= g)) {
+            const Vec2& a = pts[k - 1];
+            const Vec2& b = pts[k];
+            const double t = (g - a.y()) / (b.y() - a.y());
+            add({a.x() + t * (b.x() - a.x()), g});
+        }
+        if (pts[k].y() <= g) {
+            add(pts[k]);
+        }
+    }
+    if (!out.empty() && out.back().x() != 0.0) {
+        add({0.0, out.back().y()});
+    }
+    return out;
 }
 
 Holder makeHolder(std::string name, const HolderDimensions& d) {
@@ -575,6 +790,22 @@ Tool makeDefaultTool(ToolType type, int number, double d) {
         t = makeDrill(number, d, degToRad(118.0), d, oal);
         t.mill.tipDiameter = d / 2.5;
         t.mill.tipLength = d / 2.0;
+        break;
+    case ToolType::FaceMill:
+        // An arbor-mounted cutter five times the size: a 45 degree edge, as most face mills have.
+        t = makeFlatEndMill(number, 5.0 * d, d / 2.0, std::max(oal, 5.0 * d));
+        t.mill.taperAngle = degToRad(45.0);
+        t.mill.bodyLength = 4.0 * d;
+        t.mill.shankDiameter = 2.0 * d;
+        t.mill.flutes = 5;
+        break;
+    case ToolType::Dovetail:
+        // 60 degrees between its bottom and its edge: 30 from the axis.
+        t = makeFlatEndMill(number, 2.0 * d, d / 2.0, oal);
+        t.mill.taperAngle = degToRad(30.0);
+        t.mill.neckDiameter = d;
+        t.mill.neckLength = 2.0 * d;
+        t.mill.shankDiameter = d;
         break;
     case ToolType::SlotCutter:
         t = makeFlatEndMill(number, 3.0 * d, d / 3.0, oal);
@@ -719,6 +950,12 @@ CuttingPreset defaultPreset(const Tool& tool) {
         vc(150.0);
         p.feedPerTooth = std::clamp(0.008 * d, 0.01, 0.12);
         p.axialDepth = 0.5 * d;
+        // A face mill and a dovetail cutter are wider than their cutting edge is tall: not
+        // deeper than the edge (DL-0111).
+        if ((tool.type == ToolType::FaceMill || tool.type == ToolType::Dovetail) &&
+            tool.mill.fluteLength > 0.0) {
+            p.axialDepth = std::min(p.axialDepth, tool.mill.fluteLength);
+        }
         p.radialDepth = 0.4 * d;
         break;
     }

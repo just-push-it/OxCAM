@@ -45,10 +45,13 @@ Json modelImport(Document& doc, const Json& args);
 Json modelReplace(Document& doc, const Json& args);
 Json modelRemove(Document& doc, const Json& args);
 Json modelSet(Document& doc, const Json& args);
+Json modelAddDovetailBlank(Document& doc, const Json& args);
+Json modelSetDovetailBlank(Document& doc, const Json& args);
 
 Json setupAdd(Document& doc, const Json& args);
 Json setupSet(Document& doc, const Json& args);
 Json setupStock(Document& doc, const Json& args);
+Json setupMachineCoolant(Document& doc, const Json& args);
 Json setupRemove(Document& doc, const Json& args);
 Json setupDuplicate(Document& doc, const Json& args);
 Json setupMove(Document& doc, const Json& args);
@@ -84,8 +87,15 @@ Json operationAdd(Document& doc, const Json& args);
 Json operationSet(Document& doc, const Json& args);
 Json operationGeometry(Document& doc, const Json& args);
 Json operationMove(Document& doc, const Json& args);
+Json operationPaste(Document& doc, const Json& args);
 Json operationDuplicate(Document& doc, const Json& args);
 Json operationRemove(Document& doc, const Json& args);
+
+Json folderAdd(Document& doc, const Json& args);
+Json folderRename(Document& doc, const Json& args);
+Json folderRemove(Document& doc, const Json& args);
+Json folderMove(Document& doc, const Json& args);
+Json folderDuplicate(Document& doc, const Json& args);
 
 /// A tool with `patch` (its tool-library form, no id) merged into it; refused (CommandError at
 /// `path`) when the result is not a valid tool.
