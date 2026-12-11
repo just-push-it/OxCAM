@@ -168,8 +168,12 @@ struct OperationIndex {
 
 /// Throws Error(InvalidArgument) with a user-facing message when the machine cannot reach the
 /// orientation (or, with the setup's work offset, the setup's own 3+2 index).
+/// `instance` moves the operation to an instance of its pattern folders (DL-0121): its frame
+/// is the operation's moved by it (a copy turned about the 4th axis gets its own index). A copy
+/// of an operation with a work offset of its own is refused.
 OperationIndex operationIndex(const Setup& setup, const Operation& op,
-                              const machine::Machine& machine);
+                              const machine::Machine& machine,
+                              const Transform3& instance = Transform3::Identity());
 
 /// A setup lowered to the NC intermediate representation (before formatting): the input of
 /// built-in and external post processors (see post::toJson(NcProgram)).

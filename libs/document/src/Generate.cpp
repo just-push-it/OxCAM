@@ -43,6 +43,7 @@
 #include <fmt/ranges.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -4033,14 +4034,231 @@ toolpath::Toolpath withCutterWarnings(const Document& doc, const Setup& setup, c
 
 } // namespace
 
+namespace {
+
+/// A stock-dependent operation in a pattern (DL-0121) is generated once, on the stock before
+/// its instance 1: right only while no two instances reach into one another. Refuses, naming
+/// two instances, when their cuts (feed moves, sampled) come within a tool diameter.
+void checkCopiesApart(const Setup& setup, const toolpath::Toolpath& wcs,
+                      const std::vector<MachiningStep>& copies) {
+    const double reach = std::max(wcs.toolDiameter, 1e-3);
+    std::vector<Vec3> cuts;
+    for (const toolpath::PathRun& run : toolpath::sampleRuns(wcs, 0.05)) {
+        if (run.feedClass == toolpath::FeedClass::Rapid ||
+            run.feedClass == toolpath::FeedClass::Link) {
+            continue;
+        }
+        for (std::size_t k = 0; k < run.points.size(); ++k) {
+            // Spaced no more than half the reach apart, so that a cut between two is not missed.
+            if (k > 0) {
+                const Vec3 a = run.points[k - 1];
+                const Vec3 b = run.points[k];
+                const int n = static_cast<int>(std::ceil((b - a).norm() / (0.5 * reach)));
+                for (int j = 1; j < n; ++j) {
+                    cuts.push_back(a + (b - a) * (static_cast<double>(j) / n));
+                }
+            }
+            cuts.push_back(run.points[k]);
+        }
+    }
+    if (cuts.empty()) {
+        return;
+    }
+    // Cells a reach wide: two points within the reach are in the same or neighbouring cells.
+    using Cell = std::array<long long, 3>;
+    std::map<Cell, std::vector<std::pair<std::size_t, Vec3>>> grid;
+    const auto cellOf = [&](const Vec3& p) {
+        return Cell{static_cast<long long>(std::floor(p.x() / reach)),
+                    static_cast<long long>(std::floor(p.y() / reach)),
+                    static_cast<long long>(std::floor(p.z() / reach))};
+    };
+    for (std::size_t c = 0; c < copies.size(); ++c) {
+        for (const Vec3& q : cuts) {
+            const Vec3 p = copies[c].transform * q;
+            const Cell at = cellOf(p);
+            for (long long dx = -1; dx <= 1; ++dx) {
+                for (long long dy = -1; dy <= 1; ++dy) {
+                    for (long long dz = -1; dz <= 1; ++dz) {
+                        const auto it = grid.find(Cell{at[0] + dx, at[1] + dy, at[2] + dz});
+                        if (it == grid.end()) {
+                            continue;
+                        }
+                        for (const auto& [other, o] : it->second) {
+                            if (other != c && (o - p).norm() < reach) {
+                                const auto name = [&](std::size_t k) {
+                                    const std::string l = instanceLabel(setup, copies[k]);
+                                    return l.empty() ? std::string("instance 1") : l;
+                                };
+                                throw userError(fmt::format(
+                                    "it works on the stock the operations before it leave, and "
+                                    "is generated once for its pattern, but its {} and {} cut "
+                                    "within a tool diameter of each other, so they do not start "
+                                    "from the same stock: move it out of the pattern folder or "
+                                    "space the instances further apart",
+                                    name(other), name(c)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (const Vec3& q : cuts) {
+            const Vec3 p = copies[c].transform * q;
+            grid[cellOf(p)].emplace_back(c, p);
+        }
+    }
+}
+
+/// Checks the copies of an operation in pattern folders (DL-0121) against the setup's fixtures
+/// and workholding and against the part, as multi-axis toolpaths are checked (DL-0106, DL-0114):
+/// a copy is the same moves elsewhere and cannot be trimmed. What a copy reaches goes into the
+/// toolpath's fixture hits, keyed by the copy and named by its instance; with Collision
+/// detection Fail it refuses the operation. `inFrame` is the operation's toolpath in its frame.
+void checkPatternCopies(const Document& doc, const Setup& setup, const Operation& op,
+                        toolpath::Toolpath& inFrame, CancelToken& cancel) {
+    const std::vector<MachiningStep> copies = patternCopies(doc, setup, op); // throws
+    if (copies.size() < 2 || inFrame.moves.empty() || inFrame.transfer) {
+        return;
+    }
+    const Transform3 frame = operationFrame(op);
+    std::vector<std::size_t> toWcs;
+    const toolpath::Toolpath wcs =
+        op.orientation ? toolpath::transformed(inFrame, frame, 1e-3, &toWcs) : inFrame;
+    if (dependsOnStockBefore(doc, setup, op)) {
+        checkCopiesApart(setup, wcs, copies);
+    }
+    // A copy the pattern turns away from the setup's Z is indexed for (a circular pattern about
+    // the 4th axis): refused here when the machine cannot reach it.
+    if (!toolpath::isMultiAxis(inFrame) && !isWrapped(op.type)) {
+        const machine::Machine& machine = machineFor(doc.project(), setup);
+        for (std::size_t c = 1; c < copies.size(); ++c) {
+            const bool tilts = (copies[c].transform.linear().col(2) - Vec3::UnitZ()).norm() > 1e-9;
+            if (!tilts && !op.orientation) {
+                continue;
+            }
+            if (tilts && !machine.hasRotary()) {
+                throw userError(fmt::format(
+                    "its pattern turns its {} away from the setup's Z axis, and the machine "
+                    "'{}' has no rotary axis to index it: pattern it about the setup's Z or use a "
+                    "4th-axis machine",
+                    instanceLabel(setup, copies[c]), machine.name));
+            }
+            try {
+                (void)operationIndex(setup, op, machine, copies[c].transform);
+            } catch (const Error& e) {
+                throw userError(
+                    fmt::format("at its {}: {}", instanceLabel(setup, copies[c]), e.what()));
+            }
+        }
+    }
+    const strategies::CollisionMode mode = strategies::collisionMode(op.type, op.parameters);
+    if (mode == strategies::CollisionMode::Disabled || inFrame.isTurning()) {
+        return;
+    }
+    const Project& project = doc.project();
+    const tooling::Tool* tool = op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
+    if (!tool) {
+        return;
+    }
+    const tooling::Holder* holder =
+        tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;
+    const strategies::ParamReader params(*strategies::findStrategy(op.type), op.parameters);
+    const double holderClearance = params.number(strategies::kHolderClearanceKey);
+    const bool checkShank = params.flag(strategies::kCheckShankKey);
+    const double offset =
+        inFrame.compensation != toolpath::Compensation::None ? tool->mill.diameter / 2.0 : 0.0;
+    const sim::ToolShape shape = sim::ToolShape::fromTool(*tool, holder);
+    std::vector<sim::FixtureBody> fixtures;
+    if (hasFixtures(setup)) {
+        fixtures = fixtureBodiesInWcs(doc, setup);
+    }
+    std::vector<sim::FixtureBody> part;
+    const ModelEntry* model = setup.modelId ? project.findModel(*setup.modelId) : nullptr;
+    if (model && !std::isinf(aboveCutter(shape, holderClearance, checkShank))) {
+        part.push_back({model->name, partMeshInWcs(doc, setup, 0.005)});
+    }
+    if (fixtures.empty() && part.empty()) {
+        return;
+    }
+    std::vector<toolpath::FixtureHit> found;
+    for (std::size_t c = 1; c < copies.size(); ++c) {
+        cancel.throwIfCancelled();
+        const MachiningStep& step = copies[c];
+        std::vector<std::size_t> moved;
+        const toolpath::Toolpath copy = toolpath::transformed(wcs, step.transform, 1e-3, &moved);
+        std::vector<std::size_t> expandedOf;
+        const toolpath::Toolpath expanded = toolpath::expandCycles(copy, {}, &expandedOf);
+        // Back to a move of the toolpath as generated (in its frame).
+        const auto original = [&](std::size_t e) {
+            std::size_t m = toolpath::moveBeforeExpansion(expandedOf, e);
+            m = toolpath::moveBeforeExpansion(moved, m);
+            return op.orientation ? toolpath::moveBeforeExpansion(toWcs, m) : m;
+        };
+        const Transform3 back = (step.transform * frame).inverse();
+        const auto check = [&](const std::vector<sim::FixtureBody>& bodies, double clearance,
+                               bool onPart) {
+            if (bodies.empty()) {
+                return;
+            }
+            sim::FixtureCheckOptions options;
+            options.clearance = clearance + offset;
+            options.cutter = !onPart;
+            options.narrowShank = onPart && checkShank;
+            options.narrowClearance = strategies::kShankTouch + offset;
+            for (const sim::FixtureCollision& col :
+                 sim::checkFixtures(expanded, bodies, shape, options, &cancel)) {
+                toolpath::FixtureHit h;
+                h.firstMove = original(col.firstMove);
+                h.lastMove = std::max(h.firstMove, original(col.lastMove));
+                h.toolPart = col.toolPart;
+                h.body = col.body;
+                h.distance = std::max(0.0, col.distance - offset);
+                h.clearance = col.clearance - offset;
+                h.contact = col.contact || (offset > 0.0 && h.distance <= 0.0);
+                h.part = onPart;
+                const toolpath::Move& m =
+                    expanded.moves.at(std::min(col.firstMove, expanded.moves.size() - 1));
+                // Kept as at instance 1, in the toolpath's frame: they move with the copy.
+                h.position = back * col.position;
+                h.tip = back * m.end;
+                const Vec3 axis = m.axis.normalized();
+                if ((step.transform.linear().col(2) - Vec3::UnitZ()).norm() > 1e-9 &&
+                    std::abs(axis.x()) < 1e-6) {
+                    const double d =
+                        std::fmod(radToDeg(std::atan2(axis.y(), axis.z())) + 360.0, 360.0);
+                    h.rotary = "A";
+                    h.angle = d >= 359.9995 ? 0.0 : d;
+                }
+                h.copy = c;
+                h.instance = instanceLabel(setup, step);
+                found.push_back(std::move(h));
+            }
+        };
+        check(fixtures, setup.fixtureClearance, false);
+        check(part, holderClearance, true);
+    }
+    if (found.empty()) {
+        return;
+    }
+    if (mode == strategies::CollisionMode::Fail) {
+        // The message names the instance.
+        throw userError(fixtureHitMessages({found.front()}, project.displayUnit).front());
+    }
+    inFrame.fixtureHits.insert(inFrame.fixtureHits.end(), found.begin(), found.end());
+}
+
+} // namespace
+
 toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& setup,
                                            const Operation& op, CancelToken& cancel,
                                            ProgressSink& progress) {
     // A field whose formula cannot be evaluated has no value to cut with (ADR-0004, #191).
     checkFormulas(doc.project(), op);
     if (!op.orientation) {
-        return withCutterWarnings(doc, setup, op,
-                                  generateIn(doc, setup, setup, op, cancel, progress));
+        toolpath::Toolpath tp =
+            withCutterWarnings(doc, setup, op, generateIn(doc, setup, setup, op, cancel, progress));
+        checkPatternCopies(doc, setup, op, tp, cancel); // DL-0121
+        return tp;
     }
     if (op.type.rfind("turn_", 0) == 0 || op.type == "bar_pull" || op.type == "spindle_transfer") {
         throw userError("turning operations cannot have a tool orientation of their own");
@@ -4056,8 +4274,10 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
         // Refused here already when the machine cannot index to it (throws).
         (void)operationIndex(setup, op, machineFor(doc.project(), setup));
     }
-    return withCutterWarnings(
+    toolpath::Toolpath tp = withCutterWarnings(
         doc, setup, op, generateIn(doc, setup, operationSetup(setup, op), op, cancel, progress));
+    checkPatternCopies(doc, setup, op, tp, cancel);
+    return tp;
 }
 
 toolpath::Toolpath toolpathInWcs(const toolpath::Toolpath& inFrame, const Operation& op) {
@@ -4687,14 +4907,22 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // Toolpath patterns (DL-0121): the copies are checked with the toolpath, so the patterns of
     // the folders it is in are among its inputs; plain folders are not. The stock an operation
     // works on holds the copies of the operations before it, so their patterns count too.
-    for (const Operation& o : subset.setups.back().operations) {
-        const auto in = std::find_if(setup.operations.begin(), setup.operations.end(),
-                                     [&](const Operation& s) { return s.id == o.id; });
-        if (in == setup.operations.end()) {
+    // An earlier setup whose stock it works on (rest machining, lathes) counts with the copies
+    // its operations cut.
+    for (const Setup& in : subset.setups) {
+        const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
+        if (!own || (own != &setup && !rest && !lathe)) {
             continue;
         }
-        if (const std::string key = patternKey(setup, *in); !key.empty()) {
-            h.update(fmt::format("{} {}", o.id.toString(), key));
+        for (const Operation& o : in.operations) {
+            const auto at = std::find_if(own->operations.begin(), own->operations.end(),
+                                         [&](const Operation& x) { return x.id == o.id; });
+            if (at == own->operations.end()) {
+                continue;
+            }
+            if (const std::string key = patternKey(*own, *at); !key.empty()) {
+                h.update(fmt::format("{} {}", o.id.toString(), key));
+            }
         }
     }
     h.update(dumpJson(toJson(subset)));
