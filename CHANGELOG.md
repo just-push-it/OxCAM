@@ -64,6 +64,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   too), and rest machining's generation. A setup whose WCS origin is kept at a reference no longer
   has every toolpath generated and simulated again on any edit (the origin moved by a rounding
   step each time) (#198)
+- A WCS origin kept at a reference is measured again only when what it is measured from changes:
+  the part, the stock, the workholding, the setup's WCS or Origin from, or an earlier setup.
+  Other edits (operations, tools, names, folders) leave it exactly where it is, without the
+  1e-9 mm tolerance #198 used (#205)
 - A generated dovetail blank whose change gives it other faces (a slot more or fewer, a slot
   opening to the other side) keeps what is picked on the faces, edges and corners that are found
   again; picks on what was cut in two or removed are reported, and so are picks on a face that
