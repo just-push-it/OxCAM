@@ -35,6 +35,7 @@
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/FixtureHits.hpp>
+#include <ocam/document/Folders.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/GeometryIds.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -85,6 +86,16 @@
 
 namespace ocam::gui {
 namespace {
+
+/// The setup a folder of operations is in (#194), or nullptr.
+const document::Setup* setupOfFolder(const document::Project& p, const Uuid& folder) {
+    for (const document::Setup& s : p.setups) {
+        if (document::findFolder(s, folder)) {
+            return &s;
+        }
+    }
+    return nullptr;
+}
 
 /// Transparency of the simulated stock with View > Transparent Stock: enough to see the part
 /// inside, solid enough to see where stock is left.
@@ -200,6 +211,9 @@ public:
         case Selection::Kind::Sketch:
             s.kind = "sketch";
             break;
+        case Selection::Kind::Folder:
+            s.kind = "folder";
+            break;
         }
         s.id = item.id;
         if (item.several()) {
@@ -225,6 +239,8 @@ public:
             item.kind = Selection::Kind::Operation;
         } else if (s.kind == "sketch") {
             item.kind = Selection::Kind::Sketch;
+        } else if (s.kind == "folder") {
+            item.kind = Selection::Kind::Folder;
         }
         item.id = s.id;
         if (item.kind != Selection::Kind::None) {
@@ -423,6 +439,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
         }
     });
     connect(tree_, &ProjectTree::operationsMoveRequested, this, &MainWindow::moveOperations);
+    connect(tree_, &ProjectTree::folderMoveRequested, this, &MainWindow::moveFolder);
+    // A double-click on a folder renames it (#194).
+    connect(tree_, &ProjectTree::folderDoubleClicked, this, [this](const Uuid& id) {
+        if (!simulationMode_) {
+            tree_->select({Selection::Kind::Folder, id});
+            renameSelected();
+        }
+    });
     connect(tree_, &ProjectTree::setupMoveRequested, this, [this](const Uuid& id, int index) {
         if (simulationMode_) {
             return;
@@ -1523,8 +1547,8 @@ void MainWindow::refreshToolpathDisplay() {
     const document::Setup* setup = setupId ? doc_->project().findSetup(*setupId) : nullptr;
     if (setup && !toolpathsHeldOff_) {
         const Selection selected = tree_->selection();
-        const std::vector<Uuid> chosen =
-            selected.kind == Selection::Kind::Operation ? selected.all() : std::vector<Uuid>{};
+        // The selected operations, or a selected folder's (#194).
+        const std::vector<Uuid> chosen = selectedOperations();
         const Transform3 wcsToProject = setup->wcs.toParent();
         for (const auto& op : setup->operations) {
             auto it = toolpaths_.find(op.id);
@@ -1754,6 +1778,11 @@ std::optional<Uuid> MainWindow::currentSetupId() const {
     if (s.kind == Selection::Kind::Operation) {
         const document::Setup* owner = nullptr;
         if (p.findOperation(s.id, &owner)) {
+            return owner->id;
+        }
+    }
+    if (s.kind == Selection::Kind::Folder) {
+        if (const document::Setup* owner = setupOfFolder(p, s.id)) {
             return owner->id;
         }
     }
@@ -2005,6 +2034,11 @@ void MainWindow::simulateCurrentSetup() {
         doc_->project().findOperation(selected.id, &owner) && owner && owner->id == *setupId) {
         startAt = selected.id;
     }
+    // A folder's: at its first (#194).
+    if (const std::vector<Uuid> ops = selectedOperations();
+        selected.kind == Selection::Kind::Folder && !ops.empty()) {
+        startAt = ops.front();
+    }
     simDock_->show();
     simDock_->raise();
     simPanel_->simulate(*setupId, std::nullopt, startAt);
@@ -2096,6 +2130,9 @@ void MainWindow::deleteSelected() {
     }
     case Selection::Kind::Setup:
         runCommand("Delete setup", "setup.remove", Json{{"setup", s.id.toString()}});
+        break;
+    case Selection::Kind::Folder:
+        deleteFolder(s.id);
         break;
     case Selection::Kind::Sketch:
         runCommand("Delete sketch", "sketch.remove", Json{{"sketch", s.id.toString()}});
@@ -2483,8 +2520,14 @@ void MainWindow::showContextMenu(const Selection& selection, const QString& grou
         statusBar()->showMessage(tr("Close the simulation to edit the program."), 4000);
         return;
     }
-    const document::Project& p = doc_->project();
     QMenu menu(this);
+    if (fillContextMenu(menu, selection, group)) {
+        menu.exec(pos);
+    }
+}
+
+bool MainWindow::fillContextMenu(QMenu& menu, const Selection& selection, const QString& group) {
+    const document::Project& p = doc_->project();
     if (group == QStringLiteral("setups")) {
         menu.addAction(tr("Add Setup"), this, &MainWindow::addSetup);
     } else if (group == QStringLiteral("sketches")) {
@@ -2524,6 +2567,8 @@ void MainWindow::showContextMenu(const Selection& selection, const QString& grou
         case Selection::Kind::Setup: {
             const Uuid id = selection.id;
             populateOperationMenu(menu.addMenu(tr("Add Operation")));
+            menu.addAction(tr("New Folder"), this, [this, id] { newFolder(id, {}, {}); })
+                ->setObjectName(QStringLiteral("newFolder"));
             menu.addAction(tr("Import Fixture"), this, [this, id] { importFixtureDialog(id); });
             menu.addSeparator();
             // The commands themselves, so the menu shows the user's shortcuts.
@@ -2546,7 +2591,7 @@ void MainWindow::showContextMenu(const Selection& selection, const QString& grou
             const document::Setup* owner = nullptr;
             const document::Operation* op = p.findOperation(id, &owner);
             if (!op) {
-                return;
+                return false;
             }
             // With several selected, what applies to all of them (#140).
             const std::vector<Uuid> ids = selectedOperations();
@@ -2574,6 +2619,17 @@ void MainWindow::showContextMenu(const Selection& selection, const QString& grou
             menu.addAction(tr("Duplicate"), this, [this, ids] { duplicateOperations(ids); });
             menu.addAction(copyAction_);
             menu.addAction(pasteAction_);
+            // Folders (#194): an empty one after it, or one holding the selected operations.
+            const Uuid setupId = owner->id;
+            const std::optional<Uuid> container = document::containerOf(*owner, id);
+            const std::optional<Uuid> after = document::itemAfter(*owner, id);
+            menu.addAction(
+                    tr("New Folder"), this,
+                    [this, setupId, container, after] { newFolder(setupId, container, after); })
+                ->setObjectName(QStringLiteral("newFolder"));
+            menu.addAction(tr("Group in Folder"), this,
+                           [this, setupId, ids] { groupInFolder(setupId, ids); })
+                ->setObjectName(QStringLiteral("groupInFolder"));
             menu.addSeparator();
             menu.addAction(simulateAction_);
             menu.addAction(postSelectedAction_);
@@ -2581,11 +2637,53 @@ void MainWindow::showContextMenu(const Selection& selection, const QString& grou
             menu.addAction(deleteAction_);
             break;
         }
+        case Selection::Kind::Folder: {
+            // What the operations' menu offers, for all of the folder's operations (#194).
+            const Uuid id = selection.id;
+            const document::Setup* owner = setupOfFolder(p, id);
+            if (!owner) {
+                return false;
+            }
+            const Uuid setupId = owner->id;
+            const std::vector<Uuid> ids = document::folderOperations(*owner, id);
+            const bool allOn = std::all_of(ids.begin(), ids.end(), [&](const Uuid& o) {
+                const document::Operation* each = p.findOperation(o);
+                return each && each->enabled;
+            });
+            QAction* enabled = menu.addAction(tr("Enabled"));
+            enabled->setCheckable(true);
+            enabled->setChecked(!ids.empty() && allOn);
+            enabled->setEnabled(!ids.empty());
+            enabled->setObjectName(QStringLiteral("folderEnabled"));
+            connect(enabled, &QAction::toggled, this,
+                    [this, ids](bool on) { setOperationsEnabled(ids, on); });
+            menu.addAction(tr("Regenerate Toolpaths"), this,
+                           [this, ids] { regenerateOperations(ids); })
+                ->setEnabled(!ids.empty());
+            menu.addSeparator();
+            menu.addAction(tr("New Folder"), this,
+                           [this, setupId, id] { newFolder(setupId, id, {}); })
+                ->setObjectName(QStringLiteral("newFolder"));
+            menu.addAction(renameAction_);
+            menu.addAction(tr("Duplicate"), this, [this, id] { duplicateFolder(id); })
+                ->setObjectName(QStringLiteral("duplicateFolder"));
+            menu.addAction(copyAction_);
+            menu.addAction(pasteAction_);
+            menu.addSeparator();
+            menu.addAction(simulateAction_);
+            // Post: as Post Selected with exactly the folder's operations.
+            QAction* post = menu.addAction(tr("Post"), this, &MainWindow::postSelected);
+            post->setObjectName(QStringLiteral("folderPost"));
+            post->setEnabled(!ids.empty());
+            menu.addSeparator();
+            menu.addAction(deleteAction_);
+            break;
+        }
         case Selection::Kind::None:
-            return;
+            return false;
         }
     }
-    menu.exec(pos);
+    return true;
 }
 
 void MainWindow::renameSelected() {
@@ -2616,6 +2714,11 @@ void MainWindow::renameSelected() {
             current = QString::fromStdString(sk->name);
         }
         break;
+    case Selection::Kind::Folder:
+        if (const document::Setup* owner = setupOfFolder(p, s.id)) {
+            current = QString::fromStdString(document::findFolder(*owner, s.id)->name);
+        }
+        break;
     default:
         return;
     }
@@ -2642,6 +2745,9 @@ void MainWindow::renameSelected() {
         break;
     case Selection::Kind::Sketch:
         runCommand("Rename", "sketch.set", Json{{"sketch", s.id.toString()}, {"name", n}});
+        break;
+    case Selection::Kind::Folder:
+        runCommand("Rename", "folder.rename", Json{{"folder", s.id.toString()}, {"name", n}});
         break;
     default:
         break;
@@ -2700,6 +2806,11 @@ const QString kOperationsMime = QStringLiteral("application/x-oxcam-operations+j
 
 std::vector<Uuid> MainWindow::selectedOperations() const {
     const Selection s = tree_->selection();
+    if (s.kind == Selection::Kind::Folder) {
+        // A folder's (#194).
+        const document::Setup* owner = setupOfFolder(doc_->project(), s.id);
+        return owner ? document::folderOperations(*owner, s.id) : std::vector<Uuid>{};
+    }
     if (s.kind != Selection::Kind::Operation) {
         return {};
     }
@@ -2741,10 +2852,10 @@ void MainWindow::showNotes(const QString& title, const Json& results) {
 }
 
 void MainWindow::moveOperations(const std::vector<Uuid>& operations, const Uuid& setupId,
-                                const std::optional<Uuid>& before) {
+                                const std::optional<Uuid>& before,
+                                const std::optional<Uuid>& folder) {
     const document::Project& p = doc_->project();
-    const document::Setup* to = p.findSetup(setupId);
-    if (simulationMode_ || !to || operations.empty()) {
+    if (simulationMode_ || !p.findSetup(setupId) || operations.empty()) {
         return;
     }
     std::vector<Uuid> ordered;
@@ -2755,32 +2866,15 @@ void MainWindow::moveOperations(const std::vector<Uuid>& operations, const Uuid&
             }
         }
     }
-    // Dropped where they already are, one after the other: nothing moves.
-    {
-        const auto& ops = to->operations;
-        const auto first = std::find_if(ops.begin(), ops.end(), [&](const document::Operation& o) {
-            return o.id == ordered.front();
-        });
-        bool same =
-            first != ops.end() && static_cast<std::size_t>(ops.end() - first) >= ordered.size();
-        for (std::size_t i = 0; same && i < ordered.size(); ++i) {
-            same = (first + static_cast<std::ptrdiff_t>(i))->id == ordered[i];
-        }
-        if (same) {
-            const auto next = first + static_cast<std::ptrdiff_t>(ordered.size());
-            same = before ? next != ops.end() && next->id == *before : next == ops.end();
-        }
-        if (same) {
-            return;
-        }
-    }
+    // In front of `before` one after the other, or each at the end of the folder (or setup).
+    // Dropped where they already are, nothing changes and no undo step is made.
     Json commands = Json::array();
     for (const Uuid& id : ordered) {
         Json args{{"operation", id.toString()}, {"setup", setupId.toString()}};
         if (before) {
             args["before"] = before->toString();
         } else {
-            args["index"] = static_cast<int>(to->operations.size() + ordered.size()); // the end
+            args["folder"] = folder ? folder->toString() : std::string();
         }
         commands.push_back(Json{{"command", "operation.move"}, {"args", args}});
     }
@@ -2795,13 +2889,127 @@ void MainWindow::moveOperations(const std::vector<Uuid>& operations, const Uuid&
     showNotes(tr("Move"), result);
 }
 
+void MainWindow::moveFolder(const Uuid& folderId, const Uuid& setupId,
+                            const std::optional<Uuid>& before, const std::optional<Uuid>& parent) {
+    if (simulationMode_ || !doc_->project().findSetup(setupId)) {
+        return;
+    }
+    Json args{{"folder", folderId.toString()}, {"setup", setupId.toString()}};
+    if (before) {
+        args["before"] = before->toString();
+    } else {
+        args["parent"] = parent ? parent->toString() : std::string();
+    }
+    const Json result =
+        runBatch("Move folder", Json::array({Json{{"command", "folder.move"}, {"args", args}}}));
+    if (result.is_null()) {
+        return;
+    }
+    tree_->rebuild(doc_->project());
+    tree_->select({Selection::Kind::Folder, folderId});
+    showNotes(tr("Move"), result);
+}
+
+void MainWindow::newFolder(const Uuid& setupId, const std::optional<Uuid>& parent,
+                           const std::optional<Uuid>& before) {
+    Json args{{"setup", setupId.toString()}};
+    if (parent) {
+        args["parent"] = parent->toString();
+    }
+    if (before) {
+        args["before"] = before->toString();
+    }
+    const Json added = runCommand("New folder", "folder.add", args);
+    if (added.is_null()) {
+        return;
+    }
+    tree_->rebuild(doc_->project());
+    if (const auto id = Uuid::parse(added.value("id", std::string()))) {
+        tree_->select({Selection::Kind::Folder, *id});
+    }
+}
+
+void MainWindow::groupInFolder(const Uuid& setupId, const std::vector<Uuid>& operations) {
+    Json ids = Json::array();
+    for (const Uuid& id : operations) {
+        ids.push_back(id.toString());
+    }
+    const Json added = runCommand("Group in folder", "folder.add",
+                                  Json{{"setup", setupId.toString()}, {"operations", ids}});
+    if (added.is_null()) {
+        return;
+    }
+    tree_->rebuild(doc_->project());
+    if (const auto id = Uuid::parse(added.value("id", std::string()))) {
+        tree_->select({Selection::Kind::Folder, *id});
+    }
+}
+
+void MainWindow::duplicateFolder(const Uuid& folderId) {
+    const Json copy =
+        runCommand("Duplicate folder", "folder.duplicate", Json{{"folder", folderId.toString()}});
+    if (copy.is_null()) {
+        return;
+    }
+    tree_->rebuild(doc_->project());
+    if (const auto id = Uuid::parse(copy.value("id", std::string()))) {
+        tree_->select({Selection::Kind::Folder, *id});
+    }
+}
+
+void MainWindow::deleteFolder(const Uuid& folderId) {
+    const document::Setup* owner = setupOfFolder(doc_->project(), folderId);
+    if (!owner) {
+        return;
+    }
+    const std::size_t count = document::folderOperations(*owner, folderId).size();
+    std::string what = "keep";
+    if (count > 0 || owner->folders.size() > 1) {
+        // Its operations go with it, or move up to where it was (#194).
+        QMessageBox box(QMessageBox::Question, tr("Delete folder"),
+                        tr("Delete the folder's %n operations too, or keep them where the folder "
+                           "was?",
+                           nullptr, static_cast<int>(count)),
+                        QMessageBox::Cancel, this);
+        QPushButton* deleteAll =
+            box.addButton(tr("Delete Operations"), QMessageBox::DestructiveRole);
+        QPushButton* keep = box.addButton(tr("Keep Operations"), QMessageBox::AcceptRole);
+        deleteAll->setObjectName(QStringLiteral("deleteOperations"));
+        keep->setObjectName(QStringLiteral("keepOperations"));
+        box.setDefaultButton(keep);
+        box.exec();
+        if (box.clickedButton() == deleteAll) {
+            what = "delete";
+        } else if (box.clickedButton() != keep) {
+            return;
+        }
+    }
+    runCommand("Delete folder", "folder.remove",
+               Json{{"folder", folderId.toString()}, {"operations", what}});
+}
+
 void MainWindow::copySelected() {
     const std::vector<Uuid> ids = selectedOperations();
-    if (ids.empty()) {
+    const Selection selected = tree_->selection();
+    const document::Project& p = doc_->project();
+    // A folder goes with its folders and operations (#194).
+    Json folders = Json::array();
+    if (selected.kind == Selection::Kind::Folder) {
+        if (const document::Setup* owner = setupOfFolder(p, selected.id)) {
+            const Json all = document::setupToJson(*owner).value("folders", Json::array());
+            for (const Uuid& f : document::folderAndInner(*owner, selected.id)) {
+                for (const Json& fj : all) {
+                    if (fj.value("id", std::string()) == f.toString()) {
+                        folders.push_back(Json{{"setup", owner->id.toString()}, {"folder", fj}});
+                    }
+                }
+            }
+        }
+    }
+    if (ids.empty() && folders.empty()) {
         statusBar()->showMessage(tr("Select the toolpaths to copy in the project tree."), 4000);
         return;
     }
-    const document::Project& p = doc_->project();
     Json items = Json::array();
     for (const Uuid& id : ids) {
         const document::Setup* owner = nullptr;
@@ -2818,9 +3026,11 @@ void MainWindow::copySelected() {
         items.push_back(std::move(item));
     }
     auto* mime = new QMimeData;
-    mime->setData(kOperationsMime,
-                  QByteArray::fromStdString(
-                      Json{{"project", p.id.toString()}, {"operations", items}}.dump()));
+    Json copied{{"project", p.id.toString()}, {"operations", items}};
+    if (!folders.empty()) {
+        copied["folders"] = folders;
+    }
+    mime->setData(kOperationsMime, QByteArray::fromStdString(copied.dump()));
     QGuiApplication::clipboard()->setMimeData(mime);
     statusBar()->showMessage(tr("Copied %n toolpaths", nullptr, static_cast<int>(items.size())),
                              4000);
@@ -2848,18 +3058,23 @@ void MainWindow::pasteOperations() {
                                     "pasted only into the project they come from."));
         return;
     }
-    // After the selected toolpath, or at the end of the selected setup.
+    // After the selected toolpath (in its folder), at the end of the selected folder (#194), or
+    // at the end of the selected setup.
     const Selection s = tree_->selection();
     std::optional<Uuid> setupId;
     std::optional<Uuid> before;
+    std::optional<Uuid> folder;
     if (s.kind == Selection::Kind::Operation) {
         const document::Setup* owner = nullptr;
-        if (const document::Operation* op = p.findOperation(s.id, &owner)) {
+        if (p.findOperation(s.id, &owner)) {
             setupId = owner->id;
-            const auto next = static_cast<std::size_t>(op - owner->operations.data()) + 1;
-            if (next < owner->operations.size()) {
-                before = owner->operations[next].id;
-            }
+            before = document::itemAfter(*owner, s.id);
+            folder = document::containerOf(*owner, s.id);
+        }
+    } else if (s.kind == Selection::Kind::Folder) {
+        if (const document::Setup* owner = setupOfFolder(p, s.id)) {
+            setupId = owner->id;
+            folder = s.id;
         }
     } else {
         setupId = currentSetupId();
@@ -2879,6 +3094,8 @@ void MainWindow::pasteOperations() {
                       {"post_options", Json::object()}};
             if (before) {
                 args["before"] = before->toString();
+            } else {
+                args["folder"] = folder ? folder->toString() : std::string();
             }
             commands.push_back(Json{{"command", "operation.paste"}, {"args", args}});
         }
@@ -2889,23 +3106,56 @@ void MainWindow::pasteOperations() {
                 item.at("post_options");
         }
     }
+    // A copied folder: its folders go with the paste of its setup's operations (#194).
+    const Json copiedFolders = copied.value("folders", Json::array());
+    if (!copiedFolders.empty()) {
+        const std::string from = copiedFolders.front().value("setup", std::string());
+        auto paste = std::find_if(commands.begin(), commands.end(),
+                                  [&](const Json& c) { return c["args"]["from_setup"] == from; });
+        if (paste == commands.end()) {
+            Json args{{"setup", setupId->toString()},
+                      {"from_setup", from},
+                      {"operations", Json::array()}};
+            if (before) {
+                args["before"] = before->toString();
+            } else {
+                args["folder"] = folder ? folder->toString() : std::string();
+            }
+            commands.push_back(Json{{"command", "operation.paste"}, {"args", args}});
+            paste = std::prev(commands.end());
+        }
+        Json list = Json::array();
+        for (const Json& f : copiedFolders) {
+            list.push_back(f.at("folder"));
+        }
+        (*paste)["args"]["folders"] = list;
+    }
     if (commands.empty()) {
         return;
     }
-    const Json result = runBatch("Paste operations", commands);
+    const Json result =
+        runBatch(copiedFolders.empty() ? "Paste operations" : "Paste folder", commands);
     if (result.is_null()) {
         return;
     }
     std::vector<Uuid> pasted;
+    std::optional<Uuid> pastedFolder;
     for (const Json& r : result.at("results")) {
         for (const Json& op : r.value("operations", Json::array())) {
             if (const auto id = Uuid::parse(op.value("id", std::string()))) {
                 pasted.push_back(*id);
             }
         }
+        for (const Json& f : r.value("folders", Json::array())) {
+            if (!pastedFolder) {
+                pastedFolder = Uuid::parse(f.get<std::string>());
+            }
+        }
     }
     tree_->rebuild(doc_->project());
-    if (!pasted.empty()) {
+    if (pastedFolder) {
+        tree_->select({Selection::Kind::Folder, *pastedFolder});
+    } else if (!pasted.empty()) {
         tree_->select({Selection::Kind::Operation, pasted.front(),
                        pasted.size() > 1 ? pasted : std::vector<Uuid>{}});
     }

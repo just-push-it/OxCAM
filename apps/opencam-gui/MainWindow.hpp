@@ -192,13 +192,23 @@ private:
     void deleteSelected();
     /// Posts a setup, or with `only` just those of its operations (#140), and shows the program.
     void postProcess(const Uuid& setupId, const std::vector<Uuid>& only);
-    /// The operations selected in the project tree, in program order (none when other items
-    /// are).
+    /// The operations selected in the project tree, in program order, or a selected folder's
+    /// (none when other items are).
     std::vector<Uuid> selectedOperations() const;
-    /// Moves operations (in program order) to a setup, in front of `before` or at its end, as one
-    /// undo step (#140).
+    /// Moves operations (in program order) to a setup, in front of the operation or folder
+    /// `before`, or at the end of `folder` (unset: of the setup), as one undo step (#140, #194).
     void moveOperations(const std::vector<Uuid>& operations, const Uuid& setup,
-                        const std::optional<Uuid>& before);
+                        const std::optional<Uuid>& before, const std::optional<Uuid>& folder);
+    /// Folders of operations (#194): moved as moveOperations moves operations; a new empty one
+    /// (in `parent`, in front of `before`); one holding operations; a copy; deleted, asking
+    /// whether its operations go too.
+    void moveFolder(const Uuid& folder, const Uuid& setup, const std::optional<Uuid>& before,
+                    const std::optional<Uuid>& parent);
+    void newFolder(const Uuid& setup, const std::optional<Uuid>& parent,
+                   const std::optional<Uuid>& before);
+    void groupInFolder(const Uuid& setup, const std::vector<Uuid>& operations);
+    void duplicateFolder(const Uuid& folder);
+    void deleteFolder(const Uuid& folder);
     /// Copies the selected operations to the clipboard, and pastes them after the selected one or
     /// at the end of the selected setup (#140).
     void copySelected();
@@ -220,6 +230,8 @@ private:
     bool changeProject(const std::string& label,
                        const std::function<void(document::Project&)>& change);
     void showContextMenu(const Selection& selection, const QString& group, const QPoint& pos);
+    /// The project tree's menu for an item or a group; false when there is none.
+    bool fillContextMenu(QMenu& menu, const Selection& selection, const QString& group);
     void renameSelected();
     void duplicateSetup(const Uuid& setupId);
     void duplicateOperation(const Uuid& operationId);

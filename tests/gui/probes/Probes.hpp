@@ -34,6 +34,7 @@
 
 class QComboBox;
 class QDialog;
+class QMenu;
 class QMessageBox;
 class QToolButton;
 class QTreeWidgetItem;
@@ -73,6 +74,7 @@ class OcctView;
 class LatheFittingsDialog;
 class ProjectTree;
 class PropertyPanel;
+struct Selection;
 class SetupPlacementPanel;
 class SimulationPanel;
 class SketchEditor;
@@ -189,6 +191,9 @@ public:
     /// Regenerates the setup's toolpaths, as its right-click menu does.
     void regenerateToolpaths(const Uuid& setupId);
     void selectOperationById(const Uuid& id);
+    /// Fills `menu` as a right-click on the project tree's selection does (#194); its actions
+    /// do what the menu's do. False when there is no menu.
+    bool contextMenu(QMenu& menu, const Selection& selection);
     /// The Properties dock's page.
     PropertyPanel* propertyPanel() const;
     /// Selects a model in the project tree (its page shows).

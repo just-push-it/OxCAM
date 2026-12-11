@@ -22,6 +22,7 @@
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Commands.hpp>
 #include <ocam/document/FixtureHits.hpp>
+#include <ocam/document/Folders.hpp>
 #include <ocam/document/Formulas.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/HoleSelection.hpp>
@@ -1418,6 +1419,14 @@ void PropertyPanel::showSelection(const Selection& selection) {
             return;
         }
         break;
+    case Selection::Kind::Folder:
+        for (const Setup& s : p.setups) {
+            if (const document::OperationFolder* f = document::findFolder(s, selection.id)) {
+                buildFolder(s, *f);
+                return;
+            }
+        }
+        break;
     default:
         break;
     }
@@ -1445,6 +1454,27 @@ void PropertyPanel::buildSeveral(const std::vector<Uuid>& operations) {
     }
     auto* hint = new QLabel(tr("Select one toolpath to edit it. Right-click for what applies to "
                                "all of them; drag them to move them."));
+    hint->setWordWrap(true);
+    form->addRow(hint);
+}
+
+void PropertyPanel::buildFolder(const Setup& setup, const document::OperationFolder& folder) {
+    QFormLayout* form = newForm(qs(folder.name));
+    form->addRow(tr("Setup"), new QLabel(qs(setup.name)));
+    // Its operations, in program order (#194).
+    const std::vector<Uuid> ids = document::folderOperations(setup, folder.id);
+    QStringList names;
+    for (const document::Operation& op : setup.operations) {
+        if (std::find(ids.begin(), ids.end(), op.id) != ids.end()) {
+            names << (op.enabled ? qs(op.name) : tr("%1 (off)").arg(qs(op.name)));
+        }
+    }
+    auto* list = new QLabel(names.isEmpty() ? tr("None yet") : names.join(QLatin1Char('\n')));
+    list->setWordWrap(true);
+    form->addRow(tr("Operations"), list);
+    auto* hint = new QLabel(tr("A folder groups operations; they are machined in the order the "
+                               "tree shows. Right-click for what applies to all of its "
+                               "operations (Post, Generate, Simulate); drag operations into it."));
     hint->setWordWrap(true);
     form->addRow(hint);
 }

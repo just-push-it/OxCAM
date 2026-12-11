@@ -246,6 +246,7 @@ private:
     void buildProject();
     /// Several operations selected (#140): what they are, no editor.
     void buildSeveral(const std::vector<Uuid>& operations);
+    void buildFolder(const document::Setup& setup, const document::OperationFolder& folder);
     void buildModel(const document::ModelEntry& model);
     void buildSketch(const document::Sketch& sketch);
     void buildTool(const tooling::Tool& tool);
