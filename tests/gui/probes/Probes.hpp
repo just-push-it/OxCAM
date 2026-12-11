@@ -52,6 +52,8 @@ public:
     std::size_t heightPresentationsDisplayed() const;
     /// How many faces and edges it highlights without selecting them (setHighlightedShapes).
     std::size_t highlightedShapes() const;
+    /// Whether the stock overlay is drawn now as its outline only (no fill).
+    bool stockOutlined() const;
 
 private:
     const Scene& s_;
@@ -151,6 +153,9 @@ public:
     bool drawsModel(const Uuid& id) const;
     /// Whether the stock overlay (a box, cylinder or hex stock) is drawn now.
     bool drawsStockOverlay() const;
+    /// Whether it is drawn as its outline only (no fill), as while a pick waits with View > Stock
+    /// Outline While Picking on (#225).
+    bool drawsStockOutline() const;
     /// How many toolpaths the view draws now (each with its marks), hidden ones not counted.
     int toolpathsDrawn() const;
 
@@ -670,6 +675,9 @@ private:
 class PropertyPanelProbe {
 public:
     explicit PropertyPanelProbe(PropertyPanel& panel) : d_(panel) {}
+
+    /// Starts aligning a model, as its page's Pick and Align… does.
+    void startAlignPick(const Uuid& modelId);
 
     /// The contour settings open now, or nullptr; and where the user last moved them, if they
     /// did this session (#149).

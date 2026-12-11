@@ -215,6 +215,13 @@
 //                                   "Selected Operation Only"; a geometry Select and a height
 //                                   Pick hide every toolpath while they wait; Done, Esc and a
 //                                   picked face show them again in the same mode (#196)
+//   --pick-hides-all-stock-test <step>
+//                                   with --smoke-test of the sample project: Show Stock on; a
+//                                   geometry Select or a height Pick hides the in-process stock,
+//                                   the stock box and a stock model imported from <step> while
+//                                   it waits; Done and Esc show what was shown before; with
+//                                   View > Stock Outline While Picking on, the box shows as its
+//                                   outline while a pick waits (#225)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -5313,6 +5320,316 @@ int pickHidesToolpathsTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// Every stock while a pick waits (#225), on the sample project's Pocket (operation 1) with
+/// View > Show Stock on: with In-Process on, the Geometry tab's Select hides the in-process stock
+/// and draws no stock box in its place; Done brings the in-process stock back, still with no box.
+/// With In-Process off, the box is drawn before, hidden while Select or a height Pick waits, and
+/// drawn again after Done or Esc. With View > Stock Outline While Picking on (off by default),
+/// a waiting pick draws the box as its outline only, with In-Process on or off, and Done brings
+/// back what was drawn before. A model imported from `step` and made the setup's stock is hidden
+/// while a geometry pick waits, with the option on or off. A height pick and aligning it keep it
+/// drawn, and a click in the view picks it: the height is measured from its face, and it is
+/// aligned with the part. Show Stock stays on throughout. The exit code of the test.
+int pickHidesAllStockTest(ocam::gui::MainWindow& window, const QString& step) {
+    namespace doc = ocam::document;
+    MainWindowProbe probe(window);
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto action = [&](const char* id) -> QAction* {
+        const ocam::gui::Command* c = window.commands().find(QString::fromLatin1(id));
+        return c ? c->action : nullptr;
+    };
+    QAction* show = action("view.showStock");
+    QAction* inProcess = action("view.inProcessStock");
+    QAction* outlineOption = action("view.stockOutlineWhilePicking");
+    QAction* escape = nullptr;
+    for (QAction* a : window.actions()) {
+        if (a->shortcut() == QKeySequence(Qt::Key_Escape)) {
+            escape = a;
+        }
+    }
+    const doc::Document& d = *probe.document();
+    if (!panel || !show || !inProcess || !outlineOption || !escape || d.project().setups.empty() ||
+        d.project().setups.front().operations.size() < 2 ||
+        d.project().setups.front().stock.kind != doc::StockKind::Box) {
+        std::fprintf(stderr, "needs the stock commands, Esc and the sample project\n");
+        return 2;
+    }
+    const auto simShown = [&] {
+        return OcctViewProbe(*view).simulationShown();
+    };
+    const auto box = [&] {
+        return OcctViewProbe(*view).drawsStockOverlay();
+    };
+    const auto outline = [&] {
+        return OcctViewProbe(*view).drawsStockOutline();
+    };
+    const auto waitShown = [&](int ms) {
+        QElapsedTimer t;
+        t.start();
+        while (!simShown() && t.elapsed() < ms) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return simShown();
+    };
+    const auto selectButton = [&]() -> QPushButton* {
+        showOperationTab(window, QStringLiteral("geometry"));
+        auto* row = panel->findChild<QWidget*>(QStringLiteral("geometryButtons"));
+        QList<QPushButton*> buttons =
+            row ? row->findChildren<QPushButton*>() : QList<QPushButton*>{};
+        std::sort(buttons.begin(), buttons.end(),
+                  [](const QPushButton* a, const QPushButton* b) { return a->x() < b->x(); });
+        return buttons.isEmpty() ? nullptr : buttons.front();
+    };
+    // Select, then Done: `during` while it waits, `after` once Done.
+    const auto selectThenDone = [&](const std::function<void()>& during,
+                                    const std::function<void()>& after) {
+        QPushButton* select = selectButton();
+        expect(select != nullptr, "the Geometry tab has Select");
+        if (!select) {
+            return;
+        }
+        select->click();
+        waitFor(300);
+        expect(panel->picking(), "Select: a pick waits");
+        during();
+        if ((select = selectButton())) {
+            select->click(); // Done
+        }
+        waitFor(300);
+        expect(!panel->picking(), "Done: no pick waits");
+        after();
+    };
+    // As the menu does: In-Process acts on triggered, not on toggled.
+    const auto setInProcess = [&](bool on) {
+        if (inProcess->isChecked() != on) {
+            inProcess->trigger();
+        }
+    };
+    show->setChecked(true);
+    expect(outlineOption->isCheckable() && !outlineOption->isChecked(),
+           "Stock Outline While Picking is off by default");
+
+    // In-Process on: the in-process stock goes while the pick waits, and no box takes its place.
+    setInProcess(true);
+    probe.selectOperation(1);
+    if (!waitShown(240000)) {
+        std::fprintf(stderr, "the in-process stock of operation 1 is not shown\n");
+        return 2;
+    }
+    view->selectShapes({}); // nothing selected: a pick waits
+    waitFor(300);
+    expect(!box(), "In-Process on: no box under the in-process stock");
+    selectThenDone(
+        [&] {
+            expect(!simShown(), "In-Process on, Select: no in-process stock");
+            expect(!box(), "In-Process on, Select: no stock box in its place");
+        },
+        [&] {
+            expect(waitShown(240000), "In-Process on, Done: the in-process stock is back");
+            expect(!box(), "In-Process on, Done: still no box");
+        });
+    expect(show->isChecked(), "In-Process on: Show Stock is still on");
+
+    // In-Process off: the box is drawn before, hidden while a pick waits, drawn after.
+    setInProcess(false);
+    waitFor(500);
+    expect(!simShown() && box(), "In-Process off: the box is drawn");
+    selectThenDone([&] { expect(!box(), "In-Process off, Select: the box is hidden"); },
+                   [&] { expect(box(), "In-Process off, Done: the box is drawn again"); });
+    if (QPushButton* select = selectButton()) {
+        select->click();
+        waitFor(300);
+        expect(panel->picking() && !box(), "In-Process off, Select again: the box is hidden");
+        escape->trigger();
+        waitFor(300);
+        expect(!panel->picking() && box(), "In-Process off, Esc: the box is drawn again");
+    }
+    showOperationTab(window, QStringLiteral("heights"));
+    if (QToolButton* pick = PropertyPanelProbe(*panel).heightPick(QStringLiteral("bottom"))) {
+        pick->click();
+        waitFor(500);
+        expect(panel->picking() && !box(), "height Pick: the box is hidden");
+        escape->trigger();
+        waitFor(300);
+        expect(!panel->picking() && box(), "height Pick, Esc: the box is drawn again");
+    } else {
+        expect(false, "the Bottom row has a Pick button");
+    }
+    expect(show->isChecked(), "In-Process off: Show Stock is still on");
+
+    // Stock Outline While Picking on: the box's outline only while a pick waits.
+    outlineOption->setChecked(true);
+    waitFor(200);
+    expect(QSettings().value(QStringLiteral("stockOutlineWhilePicking")) == QVariant(true),
+           "outline on: remembered in the settings");
+    expect(box() && !outline(), "outline on, In-Process off: the box is drawn filled");
+    selectThenDone(
+        [&] {
+            expect(box() && outline(), "outline on, In-Process off, Select: the box's outline");
+        },
+        [&] {
+            expect(box() && !outline(), "outline on, In-Process off, Done: the box filled again");
+        });
+    setInProcess(true);
+    if (!waitShown(240000)) {
+        expect(false, "outline on, In-Process on: the in-process stock is shown");
+    }
+    expect(!box(), "outline on, In-Process on: no box under the in-process stock");
+    selectThenDone(
+        [&] {
+            expect(!simShown(), "outline on, In-Process on, Select: no in-process stock");
+            expect(box() && outline(), "outline on, In-Process on, Select: the box's outline");
+        },
+        [&] {
+            expect(waitShown(240000), "outline on, In-Process on, Done: the in-process stock");
+            expect(!box(), "outline on, In-Process on, Done: no box");
+        });
+    setInProcess(false);
+    outlineOption->setChecked(false);
+    waitFor(500);
+    expect(box() && !outline(), "outline off again: the box is drawn filled");
+    expect(show->isChecked(), "outline: Show Stock is still on");
+
+    // A stock model: drawn before, hidden while a pick waits, drawn after.
+    if (!probe.importInBackground(step)) {
+        std::fprintf(stderr, "the import of %s failed\n", step.toUtf8().constData());
+        return 2;
+    }
+    const ocam::Uuid stockId = d.project().models.back().id;
+    probe.modify("Stock from a model", [&](doc::Project& p) {
+        doc::Setup& s = p.setups.front();
+        s.stock.kind = doc::StockKind::Model;
+        s.stock.model = stockId;
+    });
+    probe.selectOperation(1);
+    waitFor(500);
+    view->selectShapes({});
+    waitFor(300);
+    expect(OcctViewProbe(*view).showsAsStock(stockId), "the model is the setup's stock");
+    expect(OcctViewProbe(*view).drawsModel(stockId), "stock model: drawn");
+    selectThenDone(
+        [&] {
+            expect(!OcctViewProbe(*view).drawsModel(stockId), "stock model, Select: hidden");
+            expect(!box(), "stock model, Select: no box");
+        },
+        [&] {
+            expect(OcctViewProbe(*view).drawsModel(stockId), "stock model, Done: drawn again");
+        });
+    outlineOption->setChecked(true);
+    waitFor(200);
+    selectThenDone(
+        [&] {
+            expect(!OcctViewProbe(*view).drawsModel(stockId),
+                   "stock model, outline on, Select: hidden");
+        },
+        [&] {
+            expect(OcctViewProbe(*view).drawsModel(stockId),
+                   "stock model, outline on, Done: drawn again");
+        });
+    outlineOption->setChecked(false);
+    expect(show->isChecked(), "stock model: Show Stock is still on");
+
+    // A height pick may land on a stock model, and an alignment may move one or align with it:
+    // they keep the stock models (the box stays hidden), and a click in the view picks them. The
+    // stock model is lifted above the part, so from the top its faces are the first hit.
+    probe.modify("Lift the stock model", [&](doc::Project& p) {
+        for (doc::ModelEntry& m : p.models) {
+            if (m.id == stockId) {
+                m.placement = doc::Frame{};
+                m.placement.origin = ocam::Vec3(0.0, 0.0, 500.0);
+            }
+        }
+    });
+    probe.selectOperation(1);
+    waitFor(500);
+    view->selectShapes({});
+    waitFor(300);
+    view->snapView(V3d_Zpos, false);
+    waitFor(300);
+    // Clicks across the view, as a user would, until one picks a face of the stock model; then
+    // the click is reported as the view does. False when no click reaches it.
+    const auto clickStockModel = [&] {
+        const QRect r = view->rect();
+        for (int y = 1; y < 16; ++y) {
+            for (int x = 1; x < 16; ++x) {
+                const QPoint at(r.left() + r.width() * x / 16, r.top() + r.height() * y / 16);
+                const QString picked = OcctViewProbe(*view).pickAt(at);
+                const auto shapes = view->selectedShapes();
+                if (!shapes.empty() && shapes.front().model == stockId &&
+                    shapes.front().type == ocam::cad::SubShapeType::Face) {
+                    std::printf("picked: %s\n", picked.toUtf8().constData());
+                    emit view->selectionChanged(picked); // as a click in the view does
+                    return true;
+                }
+            }
+        }
+        view->selectShapes({});
+        return false;
+    };
+    const auto opBottom = [&] {
+        return doc::effectiveHeights(d.project().setups.front().operations.at(1)).bottom;
+    };
+    showOperationTab(window, QStringLiteral("heights"));
+    if (QToolButton* pick = PropertyPanelProbe(*panel).heightPick(QStringLiteral("bottom"))) {
+        pick->click();
+        waitFor(500);
+        expect(panel->picking() && OcctViewProbe(*view).drawsModel(stockId),
+               "stock model, height Pick: drawn");
+        expect(!box(), "stock model, height Pick: no box");
+        expect(clickStockModel(), "stock model, height Pick: a click picks its face");
+        waitFor(500);
+        const doc::HeightSetting bottom = opBottom();
+        expect(!panel->picking() && bottom.from == doc::HeightRef::Picked && bottom.shape &&
+                   bottom.shape->modelId == stockId,
+               "stock model, height Pick: the Bottom is measured from its face");
+        expect(OcctViewProbe(*view).drawsModel(stockId), "stock model, height picked: drawn");
+    } else {
+        expect(false, "stock model: the Bottom row has a Pick button");
+    }
+
+    // Aligning the stock model: a face of it, then a face of the part; it is placed.
+    const doc::Frame lifted = d.project().findModel(stockId)->placement;
+    const ocam::Uuid partId = *d.project().setups.front().modelId;
+    int partFace = 0;
+    if (const ocam::cad::Model* part = d.model(partId)) {
+        for (int i = 1; i <= ocam::cad::subShapeCount(*part, ocam::cad::SubShapeType::Face); ++i) {
+            if (ocam::cad::subShapeGeometry(*part, ocam::cad::SubShapeType::Face, i).kind ==
+                ocam::cad::SubShapeGeometry::Kind::Plane) {
+                partFace = i;
+                break;
+            }
+        }
+    }
+    expect(partFace > 0, "the part has a flat face");
+    probe.selectModel(stockId);
+    waitFor(300);
+    view->selectShapes({});
+    PropertyPanelProbe(*panel).startAlignPick(stockId);
+    waitFor(300);
+    expect(panel->picking() && OcctViewProbe(*view).drawsModel(stockId),
+           "stock model, aligning it: drawn");
+    expect(clickStockModel(), "stock model, aligning it: a click picks its face");
+    waitFor(300);
+    expect(panel->picking(), "stock model, aligning it: waits for the face to align it with");
+    view->selectShapes({{partId, ocam::cad::SubShapeType::Face, partFace}});
+    emit view->selectionChanged(QString()); // as a click in the view does
+    waitFor(500);
+    expect(!panel->picking(), "stock model, aligned: no pick waits");
+    expect(!(d.project().findModel(stockId)->placement == lifted),
+           "stock model, aligned: it was placed");
+    expect(OcctViewProbe(*view).drawsModel(stockId), "stock model, aligned: drawn");
+    std::printf("pick hides all stock test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 /// View > Show Stock (#163), on the dome project (a box stock): off hides the box; a model
 /// imported from `step` and placed above the part as the setup's stock is hidden too, so a height
 /// pick from the top lands on the part's face, not on the stock; on shows the stock, and picks
@@ -6874,6 +7191,13 @@ int main(int argc, char** argv) {
                        "selected operation, a geometry Select and a height Pick hide every "
                        "toolpath while they wait; Done, Esc and a pick show them again (#196)."));
     parser.addOption(pickHidesToolpathsTestOption);
+    const QCommandLineOption pickHidesAllStockTestOption(
+        QStringLiteral("pick-hides-all-stock-test"),
+        QStringLiteral("With --smoke-test of the sample project: no stock is drawn while a pick "
+                       "waits (the box's outline with Stock Outline While Picking on), and it "
+                       "comes back after (#225); <step> is the stock model."),
+        QStringLiteral("step"));
+    parser.addOption(pickHidesAllStockTestOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -9287,6 +9611,11 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(pickHidesToolpathsTestOption)) {
                     QApplication::exit(pickHidesToolpathsTest(window));
+                    return;
+                }
+                if (parser.isSet(pickHidesAllStockTestOption)) {
+                    QApplication::exit(
+                        pickHidesAllStockTest(window, parser.value(pickHidesAllStockTestOption)));
                     return;
                 }
                 if (parser.isSet(showStockTestOption)) {

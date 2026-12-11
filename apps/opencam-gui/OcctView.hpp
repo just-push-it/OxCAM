@@ -56,6 +56,12 @@ public:
     /// Whether the stock shows (View > Show Stock): off, neither the stock overlay nor a stock
     /// model is drawn or picked. The simulated stock is not affected.
     void setStockShown(bool on);
+    /// While a pick waits (#225): no stock is drawn (the overlay and the stock models) whatever
+    /// Show Stock says; off, the stock shows as before. Show Stock is not changed.
+    /// `keepStockModels`: the pick may land on a stock model (view::Scene::setPicking).
+    void setPicking(bool on, bool keepStockModels = false);
+    /// View > Stock Outline While Picking (view::Scene::setPickOutline).
+    void setPickOutline(bool on);
 
     /// Work coordinate system triad, or none.
     void setWcs(const std::optional<document::Frame>& wcs);
@@ -221,6 +227,9 @@ private:
     /// The scene's settings given before the viewer is made.
     double stockTransparency_ = 0.0;
     bool stockShown_ = true;
+    bool picking_ = false;
+    bool pickKeepsStockModels_ = false;
+    bool pickOutline_ = false;
     bool vertexPicking_ = false;
     /// The background in colors_.
     void applyViewColors();

@@ -55,6 +55,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- While a pick waits in the view (an operation's geometry, a height, a start point, a setup's WCS
+  or an alignment), no stock covers the part: the stock box and stock models are hidden as well
+  as the in-process stock, where the box used to show in place of the in-process stock. When the
+  pick ends the view shows the stock as before, and View > Show Stock is not changed. A height
+  pick and an alignment keep the stock models, which they may pick on. The new
+  **View > Stock Outline While Picking** (off by default) draws the initial stock's outline, with
+  no fill, while a pick waits (#225)
 - Posting no longer crashes now and then when the post finishes just as its progress dialog
   updates
 - Adding, renaming or nesting a folder, or moving an operation into or out of one without changing
