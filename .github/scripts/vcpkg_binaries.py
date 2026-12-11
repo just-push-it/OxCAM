@@ -17,6 +17,9 @@ Configure, before anything restored is executed:
                sources for that second Configure in rebuild-sources).
              - Attested, but the attestation does not verify (made by another workflow, ref or
                a self-hosted runner): someone made it on purpose. The job fails.
+             - The verifier itself cannot run (gh cannot load Sigstore's trust root, the network
+               fails) even after retries: a cache miss with a warning, never a failure, since
+               the binary is not used.
   --replace  (main, with --verify) first deletes each unattested version from the feed, so the
              rebuild uploads an attested one in its place; otherwise the feed keeps the
              unattested version (GitHub refuses a second upload of a version) and every run
@@ -38,6 +41,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -164,17 +168,41 @@ def attestation_count(path, repo):
     return None
 
 
+# gh's output when the verifier cannot run at all, as opposed to a verification that ran and
+# failed: Sigstore's trust root (TUF) could not be loaded, or the network failed. Anything else
+# counts as a failed verification.
+VERIFIER_UNAVAILABLE = re.compile(
+    r"verifier (is )?not available|verifiers? could (not|n't) be initiali[sz]ed|creating sigstore verifier"
+    r"|choose verifier|initiali[sz]ation may have failed|\btuf\b|trusted.?root"
+    r"|HTTP (408|429|5\d\d)|timed? ?out|timeout|connection (reset|refused)|no such host"
+    r"|TLS handshake|unexpected EOF|temporary failure",
+    re.I)
+
+# gh keeps Sigstore's trust root in a cache shared by every `gh attestation verify`: run one at a
+# time, so parallel first runs do not race to fill it (which fails as "verifier not available").
+VERIFY_LOCK = threading.Lock()
+
+
 def verify(path, repo):
-    """Whether one of the file's attestations comes from ci.yml on main, on a hosted runner."""
+    """("ok" | "fail" | "unavailable", detail): whether one of the file's attestations comes from
+    ci.yml on main on a hosted runner, or that the verifier could not run, even after retries."""
     detail = ""
-    for _ in range(2):
-        result = gh("attestation", "verify", path, "--repo", repo,
-                    "--signer-workflow", f"{repo}/.github/workflows/ci.yml",
-                    "--source-ref", "refs/heads/main", "--deny-self-hosted-runners")
+    for attempt in range(5):
+        with VERIFY_LOCK:
+            result = gh("attestation", "verify", path, "--repo", repo,
+                        "--signer-workflow", f"{repo}/.github/workflows/ci.yml",
+                        "--source-ref", "refs/heads/main", "--deny-self-hosted-runners")
         if result.returncode == 0:
-            return True, ""
-        detail = ((result.stderr or result.stdout).strip().splitlines() or [""])[-1]
-    return False, detail
+            return "ok", ""
+        output = (result.stderr or "") + "\n" + (result.stdout or "")
+        detail = (output.strip().splitlines() or [""])[-1]
+        if not VERIFIER_UNAVAILABLE.search(output):
+            # It ran and said no. Check once more, in case the failure was not a verdict.
+            if attempt >= 1:
+                return "fail", detail
+        if attempt < 4:
+            time.sleep(10 * 2 ** attempt)
+    return "unavailable", detail
 
 
 def delete_version(owner, package_id, version):
@@ -303,8 +331,10 @@ def main():
                 ours = bool(published and started and published >= started)
                 detail = "no attestation yet (uploaded during this run)" if ours else "no attestation"
                 return package_id, "miss", detail, version, not ours
-            ok, detail = verify(path, repo)
-            return package_id, ("ok" if ok else "fail"), detail, version, False
+            state, detail = verify(path, repo)
+            if state == "unavailable":
+                return package_id, "miss", f"the attestation verifier could not run: {detail}", version, False
+            return package_id, state, detail, version, False
 
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             checked = list(pool.map(check, to_verify))
@@ -326,7 +356,8 @@ def main():
             elif misses:
                 summary += ["", "Not used; built from source instead, with the ports that depend on them:"]
                 for _, (package_id, _, detail, version, deletable) in misses:
-                    line = f"- `{package_id}` {version or ''}: {detail}"
+                    unverified = detail.startswith("the attestation verifier could not run")
+                    line = f"- {'**warning** ' if unverified else ''}`{package_id}` {version or ''}: {detail}"
                     if args.replace and deletable:
                         error = delete_version(owner, package_id, version)
                         if error:
@@ -336,7 +367,10 @@ def main():
                             line += f"; **could not delete it from the feed**: {error}"
                         else:
                             line += "; deleted from the feed, the rebuild uploads an attested one"
-                    print(f"vcpkg binary {package_id} {version or ''}: {detail}; building it from source")
+                    if unverified:
+                        print(f"::warning::vcpkg binary {package_id}: {detail}; building it from source")
+                    else:
+                        print(f"vcpkg binary {package_id} {version or ''}: {detail}; building it from source")
                     summary.append(line)
                 remove_ports(args.build_dir, sorted({f"{p[0]}:{p[1]}" for p, _ in misses}))
                 outputs["rebuild"] = "true"

@@ -61,6 +61,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   pick ends the view shows the stock as before, and View > Show Stock is not changed. The new
   **View > Stock Outline While Picking** (off by default) draws the initial stock's outline, with
   no fill, while a pick waits (#225)
+- Posting no longer crashes now and then when the post finishes just as its progress dialog
+  updates
 - Adding, renaming or nesting a folder, or moving an operation into or out of one without changing
   its place in the setup's order, no longer generates the setup's toolpaths again, nor those of
   the setups that take its stock. A project saved with folders generates its toolpaths once more
