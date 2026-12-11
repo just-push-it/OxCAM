@@ -8,6 +8,18 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Pattern folders** (DL-0121): a folder can machine its operations at every instance of a
+  **linear** pattern (one direction or a grid, along WCS X, Y or Z or a picked edge or face) or a
+  **circular** one (about the setup's Z through a centre, a picked cylinder or circle, or the 4th
+  axis, which indexes A for each instance). Instances can be skipped, the folder orders them
+  **by operation** (fewer tool changes) or **by instance**, and pattern folders nest. Each
+  operation is generated once and its toolpath moved to the other instances, with the same
+  feeds and speeds; every copy is checked against the fixtures, the part and the machine's
+  reach, simulated and posted. Rest operations reuse their first toolpath and are refused when
+  the copies would overlap. Mills only for now: a lathe setup refuses them. **New Pattern
+  Folder** and **Group in Pattern** in the tree's menus, the pattern on the folder's page; the
+  view draws the copies fainter, the tree's times and tool changes count them. Agents:
+  `folder.add` and the new `folder.set` take `pattern` (#220)
 - Drilling's peck cycles have more options (DL-0115): **Peck depth reduction** and **Minimum
   peck depth** (Peck and Chip break), **Cumulative peck depth** (a chip break goes back to the R
   plane once its pecks add up to it) and **Chip break retract** (the 0.5 mm it always used, now

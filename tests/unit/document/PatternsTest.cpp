@@ -604,3 +604,31 @@ TEST_CASE("a circular pattern about the 4th axis indexes A for each copy",
     CHECK((out.gcode.find("G0 A-180.") != std::string::npos ||
            out.gcode.find("G0 A180.") != std::string::npos));
 }
+
+TEST_CASE("time estimates count every instance", "[document][patterns]") {
+    Program f;
+    (void)f.run("tool.add", Json{{"type", "drill"}, {"diameter", 8.0}, {"name", "8 mm drill"}});
+    (void)f.run("operation.set", Json{{"operation", "C"}, {"tool", "8 mm drill"}});
+    const Json two{{"type", "linear"},
+                   {"direction1", {{"axis", "x"}, {"count", 2}, {"spacing", 50}}}};
+    (void)f.run(
+        "folder.add",
+        Json{{"setup", "Op 1"}, {"name", "P"}, {"operations", {"B", "C"}}, {"pattern", two}});
+    CHECK(timesMachined(f.doc, f.setup(), f.op("A")) == 1);
+    CHECK(timesMachined(f.doc, f.setup(), f.op("B")) == 2);
+    // The operations' order alone: A B C D, three tool changes.
+    CHECK(toolChangeEstimate(f.doc.project(), f.setup()).count == 3);
+    SECTION("by operation: A B@1 B@2 C@1 C@2 D changes tools as often") {
+        CHECK(toolChangeEstimate(f.doc, f.setup()).count == 3);
+    }
+    SECTION("by instance: A B@1 C@1 B@2 C@2 D changes at each instance") {
+        (void)f.run("folder.set", Json{{"folder", "P"}, {"pattern", {{"order", "by_instance"}}}});
+        CHECK(toolChangeEstimate(f.doc, f.setup()).count == 5);
+    }
+    SECTION("a skipped instance is not counted") {
+        (void)f.run(
+            "folder.set",
+            Json{{"folder", "P"}, {"pattern", {{"direction1", {{"count", 3}}}, {"skip", {2, 3}}}}});
+        CHECK(timesMachined(f.doc, f.setup(), f.op("B")) == 1);
+    }
+}

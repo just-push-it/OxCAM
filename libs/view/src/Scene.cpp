@@ -38,6 +38,14 @@ constexpr double kGhostTransparency = 0.6;
 /// A stock model, as the stock overlay of other stock shapes (setStock).
 constexpr double kStockModelTransparency = 0.75;
 
+/// Whether a toolpath's pattern copies are where they were (#220).
+bool sameTransforms(const std::vector<Transform3>& a, const std::vector<Transform3>& b) {
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](const Transform3& x, const Transform3& y) {
+               return x.isApprox(y, 1e-12);
+           });
+}
+
 } // namespace
 
 occ::handle<V3d_Viewer> makeViewer(const occ::handle<Graphic3d_GraphicDriver>& driver) {
@@ -402,7 +410,8 @@ void Scene::setToolpaths(const std::vector<ToolpathView>& paths) {
     for (auto it = toolpaths_.begin(); it != toolpaths_.end();) {
         const auto found = std::find_if(paths.begin(), paths.end(), [&](const ToolpathView& v) {
             return v.operationId == it->first && v.path == it->second.path &&
-                   v.emphasized == it->second.emphasized;
+                   v.emphasized == it->second.emphasized &&
+                   sameTransforms(v.copies, it->second.copies);
         });
         if (found == paths.end()) {
             context_->Remove(it->second.prs, false);
@@ -416,14 +425,15 @@ void Scene::setToolpaths(const std::vector<ToolpathView>& paths) {
             continue;
         }
         occ::handle<ToolpathPrs> prs =
-            new ToolpathPrs(*v.path, v.wcsToProject, v.emphasized, colors_);
+            new ToolpathPrs(*v.path, v.wcsToProject, v.emphasized, colors_, v.copies);
         context_->Display(prs, 0, -1, false);
         context_->Deactivate(prs);
         context_->SetLocation(prs, TopLoc_Location(toTrsf(viewFromProject_)));
         if (toolpathsHidden_) {
             context_->Erase(prs, false);
         }
-        toolpaths_.emplace(v.operationId, ShownToolpath{v.path, v.emphasized, v.wcsToProject, prs});
+        toolpaths_.emplace(v.operationId,
+                           ShownToolpath{v.path, v.emphasized, v.wcsToProject, prs, v.copies});
     }
 }
 
@@ -1150,7 +1160,8 @@ void Scene::setColors(const Colors& colors) {
     // Toolpaths: drawn again in the new colours.
     for (auto& [id, shown] : toolpaths_) {
         context_->Remove(shown.prs, false);
-        shown.prs = new ToolpathPrs(*shown.path, shown.wcsToProject, shown.emphasized, colors_);
+        shown.prs = new ToolpathPrs(*shown.path, shown.wcsToProject, shown.emphasized, colors_,
+                                    shown.copies);
         context_->Display(shown.prs, 0, -1, false);
         context_->Deactivate(shown.prs);
         if (toolpathsHidden_) {

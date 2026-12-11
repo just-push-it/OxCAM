@@ -56,6 +56,9 @@ struct ToolpathView {
     std::shared_ptr<const toolpath::Toolpath> path;
     Transform3 wcsToProject = Transform3::Identity();
     bool emphasized = false;
+    /// Where a pattern folder machines it again (#220): from instance 1 to each other instance,
+    /// in the WCS (ToolpathPrs).
+    std::vector<Transform3> copies;
 };
 
 /// A machine in the scene (DL-0037): its parts' meshes and where each one is.
@@ -320,6 +323,7 @@ private:
         bool emphasized = false;
         Transform3 wcsToProject = Transform3::Identity();
         occ::handle<AIS_InteractiveObject> prs;
+        std::vector<Transform3> copies;
     };
     std::map<Uuid, ShownToolpath> toolpaths_;
     occ::handle<AIS_InteractiveObject> stock_;

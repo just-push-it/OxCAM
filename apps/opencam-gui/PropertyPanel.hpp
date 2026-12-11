@@ -257,6 +257,14 @@ private:
     /// Several operations selected (#140): what they are, no editor.
     void buildSeveral(const std::vector<Uuid>& operations);
     void buildFolder(const document::Setup& setup, const document::OperationFolder& folder);
+    /// A pattern folder's pattern on its page (#220, DL-0121).
+    void buildPattern(QFormLayout* form, const document::Setup& setup,
+                      const document::OperationFolder& folder);
+    /// Sets a folder's pattern (none: a plain folder), one undo step; refused, with a message,
+    /// when the values make no pattern or a picked shape is not one the pattern takes.
+    void setFolderPattern(const Uuid& setupId, const Uuid& folderId,
+                          const std::optional<document::OperationPattern>& pattern,
+                          const std::string& label);
     void buildModel(const document::ModelEntry& model);
     void buildSketch(const document::Sketch& sketch);
     void buildTool(const tooling::Tool& tool);

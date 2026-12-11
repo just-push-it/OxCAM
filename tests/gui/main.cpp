@@ -175,6 +175,11 @@
 //                                   toolpaths, drag them and a setup, copy, paste and delete
 //                                   them in the project tree (#140); make a folder, drag
 //                                   toolpaths into it, reorder it and post it from its menu (#194)
+//   --pattern-folder-test <png>     with --smoke-test of the sample project: New Pattern Folder
+//                                   from the setup's menu, drag Pocket into it, set a 3 × 2 grid
+//                                   with instance 4 skipped on its page; the tree, the undo
+//                                   steps, the time estimate (× 5) and the toolpath's copies,
+//                                   saved as <png> (#220)
 //   --tool-order-test               with --smoke-test of the sample project and --select-setup:
 //                                   add T2 before T1; the project tree and the project tools
 //                                   window list them by number (T1 first), the project keeps its
@@ -382,6 +387,7 @@
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/LatheFitting.hpp>
 #include <ocam/document/LatheMachine.hpp>
+#include <ocam/document/Patterns.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectLock.hpp>
 #include <ocam/document/StepBodies.hpp>
@@ -3770,6 +3776,192 @@ int treeOrganizeTest(ocam::gui::MainWindow& window) {
            QStringLiteral("the folder's program has exactly its toolpaths: %1")
                .arg(program.left(300)));
     std::printf("tree organize test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
+/// Pattern folders (#220, DL-0121), on the sample project: New Pattern Folder from the setup's
+/// menu makes one (one undo step) that the tree shows with its pattern; Pocket dragged into it;
+/// its page sets a 3 × 2 grid 100 mm apart with instance 4 skipped, each change one undo step;
+/// Pocket's time in the tree counts its 5 instances, and the view, saved as `png`, shows the
+/// copies. The exit code of the test.
+int patternFolderTest(ocam::gui::MainWindow& window, const QString& png) {
+    namespace doc = ocam::document;
+    using ocam::Uuid;
+    using ocam::gui::Selection;
+    MainWindowProbe probe(window);
+    ocam::gui::ProjectTree* tree = probe.tree();
+    ocam::gui::PropertyPanel* panel = probe.propertyPanel();
+    int failed = 0;
+    const auto expect = [&](bool ok, const QString& what) {
+        std::printf("%s: %s\n", what.toUtf8().constData(), ok ? "ok" : "FAILED");
+        failed += ok ? 0 : 1;
+    };
+    const doc::Project& project = probe.document()->project();
+    if (project.setups.empty()) {
+        std::fprintf(stderr, "the sample project has a setup\n");
+        return 2;
+    }
+    const Uuid setupId = project.setups.front().id;
+    std::optional<Uuid> pocketId;
+    for (const doc::Operation& op : project.setups.front().operations) {
+        if (op.name == "Pocket") {
+            pocketId = op.id;
+        }
+    }
+    if (!pocketId) {
+        std::fprintf(stderr, "the sample project has a Pocket\n");
+        return 2;
+    }
+    const auto setup = [&]() -> const doc::Setup& {
+        return *project.findSetup(setupId);
+    };
+    const auto undoLabel = [&] {
+        return QString::fromStdString(probe.document()->undoLabel());
+    };
+    ProjectTreeProbe t(*tree);
+    const int folderKind = static_cast<int>(Selection::Kind::Folder);
+    const auto click = [&](int kind, const Uuid& id) {
+        if (const auto point = t.itemPoint(kind, id)) {
+            t.click(*point);
+        }
+        waitFor(200);
+    };
+    const auto menuAction = [&](const char* name) -> QAction* {
+        auto* menu = new QMenu(&window);
+        if (!probe.contextMenu(*menu, tree->selection())) {
+            return nullptr;
+        }
+        return menu->findChild<QAction*>(QString::fromLatin1(name));
+    };
+    const auto treeItem = [&](const Uuid& id) -> QTreeWidgetItem* {
+        for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+            if ((*it)->data(0, Qt::UserRole + 1).toString() ==
+                QString::fromStdString(id.toString())) {
+                return *it;
+            }
+        }
+        return nullptr;
+    };
+
+    // New Pattern Folder from the setup's menu.
+    click(static_cast<int>(Selection::Kind::Setup), setupId);
+    QAction* add = menuAction("newPatternFolder");
+    expect(add != nullptr, QStringLiteral("the setup's menu has New Pattern Folder"));
+    if (add) {
+        add->trigger();
+    }
+    waitFor(300);
+    const doc::OperationFolder* folder =
+        setup().folders.empty() ? nullptr : &setup().folders.front();
+    expect(folder && folder->pattern && folder->pattern->kind == doc::PatternKind::Linear,
+           QStringLiteral("a linear pattern folder is made"));
+    if (!folder) {
+        return 6;
+    }
+    const Uuid folderId = folder->id;
+    expect(tree->selection() == Selection(Selection::Kind::Folder, folderId),
+           QStringLiteral("and selected"));
+    expect(undoLabel() == QStringLiteral("New pattern folder"),
+           QStringLiteral("one undo step: %1").arg(undoLabel()));
+
+    // Pocket dragged onto it.
+    click(static_cast<int>(Selection::Kind::Operation), *pocketId);
+    if (const auto f = t.itemPoint(folderKind, folderId)) {
+        expect(t.dropAt(*f, 2), QStringLiteral("Pocket drops onto the pattern folder"));
+    }
+    waitFor(500);
+    expect(doc::folderOperations(setup(), folderId) == std::vector<Uuid>{*pocketId},
+           QStringLiteral("Pocket is in the pattern folder"));
+
+    // Its page: count 3, 100 mm apart, a second direction, instance 4 skipped.
+    click(folderKind, folderId);
+    const auto pattern = [&]() -> doc::OperationPattern {
+        const doc::OperationFolder* f = doc::findFolder(setup(), folderId);
+        return f && f->pattern ? *f->pattern : doc::OperationPattern{};
+    };
+    if (auto* count = panel->findChild<QSpinBox*>(QStringLiteral("pattern1Count"))) {
+        count->setValue(3);
+    }
+    waitFor(300);
+    expect(pattern().first.count == 3, QStringLiteral("Count sets direction 1's count"));
+    expect(undoLabel() == QStringLiteral("Change pattern"),
+           QStringLiteral("one undo step: %1").arg(undoLabel()));
+    if (auto* spacing =
+            panel->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("pattern1Spacing"))) {
+        spacing->setMm(100.0);
+    }
+    waitFor(300);
+    expect(std::abs(pattern().first.spacing - 100.0) < 1e-9,
+           QStringLiteral("Spacing sets direction 1's spacing: %1").arg(pattern().first.spacing));
+    if (auto* grid = panel->findChild<QCheckBox*>(QStringLiteral("patternGrid"))) {
+        grid->setChecked(true);
+    }
+    waitFor(300);
+    if (auto* spacing =
+            panel->findChild<ocam::gui::LengthSpinBox*>(QStringLiteral("pattern2Spacing"))) {
+        spacing->setMm(100.0);
+    }
+    waitFor(300);
+    expect(pattern().second && pattern().second->count == 2 &&
+               std::abs(pattern().second->spacing - 100.0) < 1e-9,
+           QStringLiteral("a second direction, 2 instances 100 mm apart"));
+    if (auto* skip = panel->findChild<QLineEdit*>(QStringLiteral("patternSkip"))) {
+        skip->setText(QStringLiteral("4"));
+        emit skip->editingFinished();
+    }
+    waitFor(300);
+    expect(pattern().skip == std::vector<int>{4}, QStringLiteral("Skip takes instance 4"));
+    const QString summary = QString::fromStdString(
+        doc::patternSummary(pattern(), probe.document()->project().displayUnit));
+    QTreeWidgetItem* folderItem = treeItem(folderId);
+    expect(folderItem && folderItem->text(1) == summary,
+           QStringLiteral("the tree shows the pattern: %1 | %2")
+               .arg(folderItem ? folderItem->text(1) : QString(), summary));
+    // A skip it does not have is refused: the pattern stays.
+    QTimer::singleShot(400, &window, [] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            box->close();
+        }
+    });
+    if (auto* skip = panel->findChild<QLineEdit*>(QStringLiteral("patternSkip"))) {
+        skip->setText(QStringLiteral("9"));
+        emit skip->editingFinished();
+    }
+    waitFor(800);
+    expect(pattern().skip == std::vector<int>{4}, QStringLiteral("instance 9 is refused"));
+
+    // Pocket generated again: its time counts its 5 instances, the view shows the copies.
+    QElapsedTimer timer;
+    timer.start();
+    do {
+        waitFor(200);
+    } while ((probe.toolpathsBusy() || !probe.toolpath(*pocketId)) && timer.elapsed() < 240000);
+    QTreeWidgetItem* pocketItem = treeItem(*pocketId);
+    const QString tip = pocketItem ? pocketItem->toolTip(0) : QString();
+    expect(tip.contains(QStringLiteral(" × 5 = ")),
+           QStringLiteral("Pocket's time counts its 5 instances: %1").arg(tip.left(300)));
+    click(folderKind, folderId);
+    // From the top, everything in sight: Pocket at its five instances.
+    if (const ocam::gui::Command* top = window.commands().find(QStringLiteral("view.top"))) {
+        top->action->trigger();
+    }
+    probe.view()->fitAll();
+    waitFor(500);
+    if (!png.isEmpty()) {
+        expect(OcctViewProbe(*probe.view()).dumpImage(png), QStringLiteral("the view saved"));
+    }
+    // Make Plain Folder from its menu: the pattern goes, one undo step.
+    if (QAction* plain = menuAction("folderPattern")) {
+        plain->trigger();
+    }
+    waitFor(300);
+    const doc::OperationFolder* plainFolder = doc::findFolder(setup(), folderId);
+    expect(plainFolder && !plainFolder->pattern,
+           QStringLiteral("Make Plain Folder takes the pattern away"));
+    expect(undoLabel() == QStringLiteral("Make plain folder"),
+           QStringLiteral("one undo step: %1").arg(undoLabel()));
+    std::printf("pattern folder test: %s\n", failed == 0 ? "all ok" : "FAILED");
     std::fflush(stdout);
     return failed == 0 ? 0 : 6;
 }
@@ -7338,6 +7530,14 @@ int main(int argc, char** argv) {
                        "them to another setup and back, drag a setup, copy, paste and delete in "
                        "the project tree (#140)."));
     parser.addOption(treeOrganizeTestOption);
+    const QCommandLineOption patternFolderTestOption(
+        QStringLiteral("pattern-folder-test"),
+        QStringLiteral("With --smoke-test of the sample project: make a pattern folder, drag "
+                       "Pocket into it, set a 3 x 2 grid with instance 4 skipped on its page; "
+                       "check the tree, undo steps and time estimate, save the view as <png> "
+                       "(#220)."),
+        QStringLiteral("png"));
+    parser.addOption(patternFolderTestOption);
     const QCommandLineOption heightPickTestOption(
         QStringLiteral("height-pick-test"),
         QStringLiteral("With --smoke-test of the dome project: choose \"Picked face / edge…\" in "
@@ -10417,6 +10617,11 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(treeOrganizeTestOption)) {
                         QApplication::exit(treeOrganizeTest(window));
+                        return;
+                    }
+                    if (parser.isSet(patternFolderTestOption)) {
+                        QApplication::exit(
+                            patternFolderTest(window, parser.value(patternFolderTestOption)));
                         return;
                     }
                     if (parser.isSet(setupDoubleClickTestOption)) {

@@ -8,6 +8,7 @@
 #include <ocam/document/Folders.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/MachineImport.hpp>
+#include <ocam/document/Patterns.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Simulate.hpp>
 #include <ocam/document/Workholding.hpp>
@@ -353,7 +354,12 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                 entry["cut_length"] = stats.cutLength;
                 entry["rapid_length"] = stats.rapidLength;
                 entry["time"] = stats.totalTime;
-                operationsTime += stats.totalTime;
+                // In a pattern folder it is machined at every instance (DL-0121).
+                const std::size_t times = document::timesMachined(doc, setup, op);
+                if (times > 1) {
+                    entry["times_machined"] = times;
+                }
+                operationsTime += stats.totalTime * static_cast<double>(times);
                 if (!tp.moves.empty()) {
                     timed.push_back(op.id);
                 }
@@ -386,8 +392,8 @@ Report projectToolpaths(const document::Document& doc, const std::string& jsonDi
                         {"work_offset", offset},
                         {"operations", ops}};
         if (operationRef.empty()) {
-            const document::ToolChangeEstimate changes = document::toolChangeEstimate(
-                doc.project(), setup, [&](const document::Operation& o) {
+            const document::ToolChangeEstimate changes =
+                document::toolChangeEstimate(doc, setup, [&](const document::Operation& o) {
                     return std::ranges::find(timed, o.id) != timed.end();
                 });
             const double time = operationsTime + changes.total();

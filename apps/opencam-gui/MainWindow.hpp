@@ -204,9 +204,13 @@ private:
     /// whether its operations go too.
     void moveFolder(const Uuid& folder, const Uuid& setup, const std::optional<Uuid>& before,
                     const std::optional<Uuid>& parent);
+    /// With `pattern` (folder.add's), a pattern folder (#220): its page sets the pattern.
     void newFolder(const Uuid& setup, const std::optional<Uuid>& parent,
-                   const std::optional<Uuid>& before);
-    void groupInFolder(const Uuid& setup, const std::vector<Uuid>& operations);
+                   const std::optional<Uuid>& before, const Json& pattern = Json());
+    void groupInFolder(const Uuid& setup, const std::vector<Uuid>& operations,
+                       const Json& pattern = Json());
+    /// Makes a folder a pattern folder (a linear pattern to start from) or a plain one again.
+    void setFolderPattern(const Uuid& folder, bool pattern);
     void duplicateFolder(const Uuid& folder);
     void deleteFolder(const Uuid& folder);
     /// Copies the selected operations to the clipboard, and pastes them after the selected one or

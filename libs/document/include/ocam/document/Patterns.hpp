@@ -100,6 +100,10 @@ struct MachiningStep {
 /// (patternCopies).
 std::vector<MachiningStep> machiningSteps(const Document& doc, const Setup& setup);
 
+/// How many times `op` is machined: once outside any pattern, at every instance that is not
+/// skipped in pattern folders (as machiningSteps has it). For time estimates.
+std::size_t timesMachined(const Document& doc, const Setup& setup, const Operation& op);
+
 /// The instances of `op` (its pattern folders' instances combined, the outermost applied last),
 /// instance 1 first: just instance 1 outside any pattern. Throws Error(InvalidArgument) with a
 /// user-facing message, naming the folder, when one of its patterns cannot be resolved
