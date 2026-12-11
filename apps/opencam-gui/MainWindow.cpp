@@ -38,6 +38,7 @@
 #include <ocam/document/Folders.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/GeometryIds.hpp>
+#include <ocam/document/Patterns.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/ProjectIo.hpp>
 #include <ocam/document/ToolpathCache.hpp>
@@ -127,6 +128,13 @@ public:
 private:
     std::shared_ptr<std::atomic<double>> value_;
 };
+
+/// Whether the setup is on a lathe: its menus offer no pattern folders (DL-0121).
+bool isLatheSetup(const document::Project& project, const Uuid& setupId) {
+    const document::Setup* setup = project.findSetup(setupId);
+    const machine::Machine* m = setup ? document::findMachineFor(project, *setup) : nullptr;
+    return m && m->isLathe();
+}
 
 } // namespace
 
@@ -476,8 +484,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
             return info;
         }
         // The operations the setup's total has a time of: those with a toolpath.
-        const document::ToolChangeEstimate changes = document::toolChangeEstimate(
-            doc_->project(), *setup, [this](const document::Operation& op) {
+        const document::ToolChangeEstimate changes =
+            document::toolChangeEstimate(*doc_, *setup, [this](const document::Operation& op) {
                 const auto it = toolpaths_.find(op.id);
                 return it != toolpaths_.end() && !it->second.pending &&
                        it->second.error.isEmpty() && it->second.path &&
@@ -1558,7 +1566,21 @@ void MainWindow::refreshToolpathDisplay() {
             }
             if (op.enabled && it != toolpaths_.end() && it->second.path) {
                 const bool emphasized = isSelected;
-                views.push_back({op.id, it->second.path, wcsToProject, emphasized});
+                // In a pattern folder (#220): its copies at the other instances, fainter.
+                std::vector<Transform3> copies;
+                if (!document::enclosingPatterns(*setup, op).empty()) {
+                    try {
+                        for (const document::MachiningStep& step :
+                             document::patternCopies(*doc_, *setup, op)) {
+                            if (!step.original()) {
+                                copies.push_back(step.transform);
+                            }
+                        }
+                    } catch (const Error&) {
+                        copies.clear(); // its toolpath says why (generating refuses)
+                    }
+                }
+                views.push_back({op.id, it->second.path, wcsToProject, emphasized, copies});
             }
         }
     }
@@ -1671,8 +1693,20 @@ ProjectTree::OperationInfo MainWindow::operationInfo(const Uuid& operationId) co
             it->second.statsRapidRate = limits.rapidRate;
         }
         const toolpath::Stats& stats = *it->second.stats;
-        info.seconds = stats.totalTime;
-        rows += row(tr("Estimated time"), formatRunTime(stats.totalTime));
+        // In a pattern folder it is machined at every instance (DL-0121): the tree's times
+        // count them all.
+        const std::size_t times = owner ? document::timesMachined(*doc_, *owner, *op) : 1;
+        info.seconds = stats.totalTime * static_cast<double>(times);
+        if (times > 1) {
+            rows += row(tr("Estimated time"), tr("%1 × %2 = %3")
+                                                  .arg(formatRunTime(stats.totalTime))
+                                                  .arg(times)
+                                                  .arg(formatRunTime(*info.seconds)));
+            rows += row(tr("Machined"), tr("%n time(s), at each instance of its pattern", nullptr,
+                                           static_cast<int>(times)));
+        } else {
+            rows += row(tr("Estimated time"), formatRunTime(stats.totalTime));
+        }
         rows += row(tr("Moves"), QString::number(stats.moveCount));
         rows += row(tr("Feed length"), formatLength(stats.cutLength, p.displayUnit));
         rows += row(tr("Rapid length"), formatLength(stats.rapidLength, p.displayUnit));
@@ -2569,6 +2603,12 @@ bool MainWindow::fillContextMenu(QMenu& menu, const Selection& selection, const 
             populateOperationMenu(menu.addMenu(tr("Add Operation")));
             menu.addAction(tr("New Folder"), this, [this, id] { newFolder(id, {}, {}); })
                 ->setObjectName(QStringLiteral("newFolder"));
+            // Patterns are for mills (DL-0121).
+            if (!isLatheSetup(p, id)) {
+                menu.addAction(tr("New Pattern Folder"), this,
+                               [this, id] { newFolder(id, {}, {}, Json{{"type", "linear"}}); })
+                    ->setObjectName(QStringLiteral("newPatternFolder"));
+            }
             menu.addAction(tr("Import Fixture"), this, [this, id] { importFixtureDialog(id); });
             menu.addSeparator();
             // The commands themselves, so the menu shows the user's shortcuts.
@@ -2630,6 +2670,14 @@ bool MainWindow::fillContextMenu(QMenu& menu, const Selection& selection, const 
             menu.addAction(tr("Group in Folder"), this,
                            [this, setupId, ids] { groupInFolder(setupId, ids); })
                 ->setObjectName(QStringLiteral("groupInFolder"));
+            // A pattern of them (#220): machined at every instance; its page sets the pattern.
+            if (!isLatheSetup(p, setupId)) {
+                menu.addAction(tr("Group in Pattern"), this,
+                               [this, setupId, ids] {
+                                   groupInFolder(setupId, ids, Json{{"type", "linear"}});
+                               })
+                    ->setObjectName(QStringLiteral("groupInPattern"));
+            }
             menu.addSeparator();
             menu.addAction(simulateAction_);
             menu.addAction(postSelectedAction_);
@@ -2664,6 +2712,13 @@ bool MainWindow::fillContextMenu(QMenu& menu, const Selection& selection, const 
             menu.addAction(tr("New Folder"), this,
                            [this, setupId, id] { newFolder(setupId, id, {}); })
                 ->setObjectName(QStringLiteral("newFolder"));
+            const document::OperationFolder* folder = document::findFolder(*owner, id);
+            const bool isPattern = folder && folder->pattern;
+            if (isPattern || !isLatheSetup(p, setupId)) {
+                menu.addAction(isPattern ? tr("Make Plain Folder") : tr("Make Pattern"), this,
+                               [this, id, isPattern] { setFolderPattern(id, !isPattern); })
+                    ->setObjectName(QStringLiteral("folderPattern"));
+            }
             menu.addAction(renameAction_);
             menu.addAction(tr("Duplicate"), this, [this, id] { duplicateFolder(id); })
                 ->setObjectName(QStringLiteral("duplicateFolder"));
@@ -2911,15 +2966,20 @@ void MainWindow::moveFolder(const Uuid& folderId, const Uuid& setupId,
 }
 
 void MainWindow::newFolder(const Uuid& setupId, const std::optional<Uuid>& parent,
-                           const std::optional<Uuid>& before) {
+                           const std::optional<Uuid>& before, const Json& pattern) {
     Json args{{"setup", setupId.toString()}};
+    if (!pattern.is_null()) {
+        args["name"] = tr("Pattern").toStdString();
+        args["pattern"] = pattern;
+    }
     if (parent) {
         args["parent"] = parent->toString();
     }
     if (before) {
         args["before"] = before->toString();
     }
-    const Json added = runCommand("New folder", "folder.add", args);
+    const Json added =
+        runCommand(pattern.is_null() ? "New folder" : "New pattern folder", "folder.add", args);
     if (added.is_null()) {
         return;
     }
@@ -2929,13 +2989,19 @@ void MainWindow::newFolder(const Uuid& setupId, const std::optional<Uuid>& paren
     }
 }
 
-void MainWindow::groupInFolder(const Uuid& setupId, const std::vector<Uuid>& operations) {
+void MainWindow::groupInFolder(const Uuid& setupId, const std::vector<Uuid>& operations,
+                               const Json& pattern) {
     Json ids = Json::array();
     for (const Uuid& id : operations) {
         ids.push_back(id.toString());
     }
-    const Json added = runCommand("Group in folder", "folder.add",
-                                  Json{{"setup", setupId.toString()}, {"operations", ids}});
+    Json args{{"setup", setupId.toString()}, {"operations", ids}};
+    if (!pattern.is_null()) {
+        args["name"] = tr("Pattern").toStdString();
+        args["pattern"] = pattern;
+    }
+    const Json added =
+        runCommand(pattern.is_null() ? "Group in folder" : "Group in pattern", "folder.add", args);
     if (added.is_null()) {
         return;
     }
@@ -2943,6 +3009,16 @@ void MainWindow::groupInFolder(const Uuid& setupId, const std::vector<Uuid>& ope
     if (const auto id = Uuid::parse(added.value("id", std::string()))) {
         tree_->select({Selection::Kind::Folder, *id});
     }
+}
+
+void MainWindow::setFolderPattern(const Uuid& folderId, bool pattern) {
+    const Json args{{"folder", folderId.toString()},
+                    {"pattern", pattern ? Json{{"type", "linear"}} : Json::object()}};
+    if (runCommand(pattern ? "Make pattern" : "Make plain folder", "folder.set", args).is_null()) {
+        return;
+    }
+    tree_->rebuild(doc_->project());
+    tree_->select({Selection::Kind::Folder, folderId});
 }
 
 void MainWindow::duplicateFolder(const Uuid& folderId) {

@@ -20,8 +20,11 @@ class ToolpathPrs : public AIS_InteractiveObject {
 
 public:
     /// `wcsToProject` maps the toolpath's WCS coordinates into the viewer's project frame.
+    /// `copies`: where a pattern folder machines it again (#220, DL-0121), the transforms from
+    /// instance 1 to its other instances in the WCS, in patternCopies' order: drawn dimmer, with
+    /// the fixture hits found at each (FixtureHit::copy) there.
     ToolpathPrs(const toolpath::Toolpath& path, const Transform3& wcsToProject, bool emphasized,
-                const Colors& colors);
+                const Colors& colors, const std::vector<Transform3>& copies = {});
 
     bool AcceptDisplayMode(const int mode) const override { return mode == 0; }
 
@@ -33,6 +36,7 @@ protected:
 
 private:
     std::vector<toolpath::PathRun> runs_;
+    std::vector<toolpath::PathRun> copyRuns_; ///< The copies' (project frame).
     /// A fixture hit's moves (project frame) and the tool tip where it starts.
     struct Hit {
         bool contact = false;

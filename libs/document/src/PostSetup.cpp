@@ -322,15 +322,18 @@ toolpath::MachineLimits machineLimitsFor(const Project& project, const Setup& se
     return limits;
 }
 
-ToolChangeEstimate toolChangeEstimate(const Project& project, const Setup& setup,
-                                      const std::function<bool(const Operation&)>& counted) {
+namespace {
+ToolChangeEstimate countToolChanges(const Project& project, const Setup& setup,
+                                    const std::vector<const Operation*>& order,
+                                    const std::function<bool(const Operation&)>& counted) {
     ToolChangeEstimate estimate;
     if (const machine::Machine* m = findMachineFor(project, setup)) {
         estimate.each = std::max(m->toolChangeTime, 0.0);
     }
     const Operation* transfer = transferOperation(setup);
     std::optional<int> current;
-    for (const Operation& op : setup.operations) {
+    for (const Operation* at : order) {
+        const Operation& op = *at;
         if (!op.enabled || &op == transfer || (counted && !counted(op))) {
             continue;
         }
@@ -344,6 +347,25 @@ ToolChangeEstimate toolChangeEstimate(const Project& project, const Setup& setup
         }
     }
     return estimate;
+}
+} // namespace
+
+ToolChangeEstimate toolChangeEstimate(const Project& project, const Setup& setup,
+                                      const std::function<bool(const Operation&)>& counted) {
+    std::vector<const Operation*> order;
+    for (const Operation& op : setup.operations) {
+        order.push_back(&op);
+    }
+    return countToolChanges(project, setup, order, counted);
+}
+
+ToolChangeEstimate toolChangeEstimate(const Document& doc, const Setup& setup,
+                                      const std::function<bool(const Operation&)>& counted) {
+    std::vector<const Operation*> order;
+    for (const MachiningStep& step : machiningSteps(doc, setup)) {
+        order.push_back(&setup.operations[step.operation]);
+    }
+    return countToolChanges(doc.project(), setup, order, counted);
 }
 
 const post::PostScript& defaultPostFor(const machine::Machine& machine) {

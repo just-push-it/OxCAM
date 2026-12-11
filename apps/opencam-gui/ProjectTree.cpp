@@ -4,6 +4,7 @@
 #include "ProjectTree.hpp"
 
 #include <ocam/document/Folders.hpp>
+#include <ocam/document/Patterns.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/tooling/Tool.hpp>
 
@@ -17,6 +18,7 @@
 #include <QSet>
 #include <QStyle>
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace ocam::gui {
@@ -30,6 +32,32 @@ constexpr int kSecondsRole = Qt::UserRole + 4; ///< An operation's estimated tim
 
 QString qs(const std::string& s) {
     return QString::fromStdString(s);
+}
+
+/// A pattern folder's icon (#220): a grid of squares for a linear pattern, dots round a circle
+/// for a circular one, the first instance filled.
+QIcon patternIcon(document::PatternKind kind, const QColor& colour) {
+    constexpr int kSize = 16;
+    QPixmap pixmap(kSize, kSize);
+    pixmap.fill(Qt::transparent);
+    QPainter p(&pixmap);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(colour, 1.2));
+    if (kind == document::PatternKind::Linear) {
+        for (int i = 0; i < 2; ++i) {
+            for (int j = 0; j < 2; ++j) {
+                p.setBrush(i == 0 && j == 1 ? QBrush(colour) : QBrush(Qt::NoBrush));
+                p.drawRect(QRectF(1.5 + i * 7.5, 1.5 + j * 7.5, 5.0, 5.0));
+            }
+        }
+    } else {
+        for (int i = 0; i < 6; ++i) {
+            const double a = i * kPi / 3.0;
+            p.setBrush(i == 0 ? QBrush(colour) : QBrush(Qt::NoBrush));
+            p.drawEllipse(QPointF(8.0 + 5.2 * std::cos(a), 8.0 - 5.2 * std::sin(a)), 1.9, 1.9);
+        }
+    }
+    return QIcon(pixmap);
 }
 
 /// A short length in a tool's unit: 0.5" or 12.7mm.
@@ -450,10 +478,18 @@ void ProjectTree::rebuild(const document::Project& project) {
                     if (item.isFolder) {
                         const document::OperationFolder* folder = document::findFolder(s, item.id);
                         const QString name = folder ? qs(folder->name) : QString();
+                        // A pattern folder says its pattern (#220): "Circular 6 × 60°".
+                        const bool pattern = folder && folder->pattern;
                         auto* folderItem =
-                            addItem(parent, name, Selection::Kind::Folder, item.id, tr("folder"));
+                            addItem(parent, name, Selection::Kind::Folder, item.id,
+                                    pattern ? qs(document::patternSummary(*folder->pattern,
+                                                                          project.displayUnit))
+                                            : tr("folder"));
                         folderItem->setData(0, kNameRole, name);
-                        folderItem->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
+                        folderItem->setIcon(0, pattern
+                                                   ? patternIcon(folder->pattern->kind,
+                                                                 palette().color(QPalette::Text))
+                                                   : style()->standardIcon(QStyle::SP_DirIcon));
                         fill(folderItem, item.items);
                         int count = 0;
                         int off = 0;

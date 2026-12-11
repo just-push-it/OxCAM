@@ -67,6 +67,10 @@ struct ToolChangeEstimate {
 /// estimating time.
 ToolChangeEstimate toolChangeEstimate(const Project& project, const Setup& setup,
                                       const std::function<bool(const Operation&)>& counted = {});
+/// The same, with the operations in pattern folders at every instance in the order they are
+/// machined (machiningSteps, DL-0121): a pattern ordered by instance changes tools at each.
+ToolChangeEstimate toolChangeEstimate(const Document& doc, const Setup& setup,
+                                      const std::function<bool(const Operation&)>& counted = {});
 
 /// Where a setup without a placement sits on the machine, as setups sat before placements
 /// existed and as the setup's properties show it: the work on the end of the table chain

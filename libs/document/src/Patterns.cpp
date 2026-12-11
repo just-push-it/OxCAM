@@ -398,6 +398,17 @@ std::vector<MachiningStep> machiningSteps(const Document& doc, const Setup& setu
     return steps;
 }
 
+std::size_t timesMachined(const Document& doc, const Setup& setup, const Operation& op) {
+    if (enclosingPatterns(setup, op).empty()) {
+        return 1;
+    }
+    std::size_t n = 0;
+    for (const MachiningStep& step : machiningSteps(doc, setup)) {
+        n += setup.operations[step.operation].id == op.id ? 1 : 0;
+    }
+    return std::max<std::size_t>(n, 1);
+}
+
 std::vector<MachiningStep> patternCopies(const Document& doc, const Setup& setup,
                                          const Operation& op) {
     std::size_t opIndex = 0;

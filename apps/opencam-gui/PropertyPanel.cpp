@@ -28,6 +28,7 @@
 #include <ocam/document/HoleSelection.hpp>
 #include <ocam/document/LatheMachine.hpp>
 #include <ocam/document/ModelPlacement.hpp>
+#include <ocam/document/Patterns.hpp>
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/document/Probing.hpp>
 #include <ocam/document/Wcs.hpp>
@@ -62,6 +63,7 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QScrollBar>
 #include <QShowEvent>
@@ -1472,11 +1474,378 @@ void PropertyPanel::buildFolder(const Setup& setup, const document::OperationFol
     auto* list = new QLabel(names.isEmpty() ? tr("None yet") : names.join(QLatin1Char('\n')));
     list->setWordWrap(true);
     form->addRow(tr("Operations"), list);
-    auto* hint = new QLabel(tr("A folder groups operations; they are machined in the order the "
-                               "tree shows. Right-click for what applies to all of its "
-                               "operations (Post, Generate, Simulate); drag operations into it."));
+    buildPattern(form, setup, folder);
+    auto* hint = new QLabel(
+        folder.pattern
+            ? tr("Its operations are generated once, at instance 1, and machined at every "
+                 "instance: the copies are checked against the fixtures and the part, simulated "
+                 "and posted with the same feeds and speeds. Drag operations into it.")
+            : tr("A folder groups operations; they are machined in the order the tree shows. "
+                 "Right-click for what applies to all of its operations (Post, Generate, "
+                 "Simulate); drag operations into it."));
     hint->setWordWrap(true);
     form->addRow(hint);
+}
+
+void PropertyPanel::setFolderPattern(const Uuid& setupId, const Uuid& folderId,
+                                     const std::optional<document::OperationPattern>& pattern,
+                                     const std::string& label) {
+    if (!doc_) {
+        return;
+    }
+    if (pattern) {
+        // As folder.set checks it: values that make a pattern, picks it can take.
+        const document::Setup* setup = doc_->project().findSetup(setupId);
+        std::string problem = document::patternProblem(*pattern);
+        if (problem.empty() && setup) {
+            try {
+                (void)document::patternAxes(*doc_, *setup, *pattern);
+            } catch (const Error& e) {
+                problem = e.what();
+            }
+        }
+        if (!problem.empty()) {
+            const QString why = QString::fromStdString(problem);
+            QTimer::singleShot(0, this, [this, why] {
+                QMessageBox::warning(this, tr("Pattern"), why);
+                showSelection(selection_); // the fields as the project has them
+            });
+            return;
+        }
+    }
+    commit(label, [&](Project& p) {
+        document::Setup* setup = p.findSetup(setupId);
+        document::OperationFolder* folder =
+            setup ? document::findFolder(*setup, folderId) : nullptr;
+        if (folder) {
+            folder->pattern = pattern;
+        }
+    });
+}
+
+void PropertyPanel::buildPattern(QFormLayout* form, const document::Setup& setup,
+                                 const document::OperationFolder& folder) {
+    using document::OperationPattern;
+    using document::PatternKind;
+    const Uuid setupId = setup.id;
+    const Uuid folderId = folder.id;
+    const std::optional<OperationPattern> now = folder.pattern;
+    // One value changed: the pattern as it is with that change, one undo step.
+    const auto change = [this, setupId, folderId,
+                         now](const std::function<void(OperationPattern&)>& edit) {
+        OperationPattern p = now.value_or(OperationPattern{});
+        edit(p);
+        setFolderPattern(setupId, folderId, p, "Change pattern");
+    };
+    addHeading(form, tr("Pattern"));
+    // Patterns are for mills (DL-0121): a lathe setup's folder says so, unless it has one
+    // already (moved there), which it can only take away.
+    const machine::Machine* onMachine =
+        doc_ ? document::findMachineFor(doc_->project(), setup) : nullptr;
+    if (onMachine && onMachine->isLathe() && !now) {
+        auto* note = new QLabel(tr("Pattern folders are for mills: this setup is on a lathe."));
+        note->setWordWrap(true);
+        form->addRow(note);
+        return;
+    }
+    auto* type = new QComboBox;
+    type->setObjectName(QStringLiteral("patternType"));
+    type->addItem(tr("None (a plain folder)"));
+    type->addItem(tr("Linear"));
+    type->addItem(tr("Circular"));
+    type->setCurrentIndex(!now ? 0 : now->kind == PatternKind::Linear ? 1 : 2);
+    type->setToolTip(tr("A pattern folder machines its operations at every instance of a linear "
+                        "or circular pattern (mills only)"));
+    connect(type, &QComboBox::activated, this, [this, setupId, folderId, now](int index) {
+        if (index == 0) {
+            setFolderPattern(setupId, folderId, std::nullopt, "Make plain folder");
+            return;
+        }
+        OperationPattern p = now.value_or(OperationPattern{});
+        p.kind = index == 1 ? PatternKind::Linear : PatternKind::Circular;
+        setFolderPattern(setupId, folderId, p, "Set pattern");
+    });
+    form->addRow(tr("Type"), type);
+    if (!now) {
+        return;
+    }
+    const OperationPattern& pat = *now;
+    const auto countBox = [](int value, const QString& name, const QString& tip) {
+        auto* box = new QSpinBox;
+        box->setObjectName(name);
+        box->setRange(1, 10000);
+        box->setValue(value);
+        box->setKeyboardTracking(false);
+        box->setToolTip(tip);
+        return box;
+    };
+    const auto shapeText = [this](const std::optional<document::ShapeRef>& ref) {
+        if (!ref) {
+            return QString();
+        }
+        const document::ModelEntry* entry =
+            doc_ ? doc_->project().findModel(ref->modelId) : nullptr;
+        const QString what = ref->type == cad::SubShapeType::Edge ? tr("edge") : tr("face");
+        return entry ? tr("A %1 of %2").arg(what, qs(entry->name)) : tr("A %1").arg(what);
+    };
+    if (pat.kind == PatternKind::Linear) {
+        // Direction 1, and direction 2 for a grid.
+        const auto direction = [&](bool second) {
+            const document::PatternDirection d =
+                second ? pat.second.value_or(document::PatternDirection{
+                             document::PatternAxis::Y, std::nullopt, false, 2, 10.0,
+                             document::PatternSpacing::Between})
+                       : pat.first;
+            const auto editDir = [change, second](
+                                     const std::function<void(document::PatternDirection&)>& e) {
+                change([&](OperationPattern& p) {
+                    if (second) {
+                        document::PatternDirection d2 =
+                            p.second.value_or(document::PatternDirection{document::PatternAxis::Y});
+                        e(d2);
+                        p.second = d2;
+                    } else {
+                        e(p.first);
+                    }
+                });
+            };
+            const QString prefix = second ? QStringLiteral("pattern2") : QStringLiteral("pattern1");
+            addHeading(form, second ? tr("Direction 2") : tr("Direction 1"));
+            auto* row = new QHBoxLayout;
+            auto* axis = new QComboBox;
+            axis->setObjectName(prefix + QStringLiteral("Axis"));
+            axis->addItem(tr("X"));
+            axis->addItem(tr("Y"));
+            axis->addItem(tr("Z"));
+            axis->addItem(tr("Picked"));
+            axis->setCurrentIndex(static_cast<int>(d.axis));
+            axis->setToolTip(tr("Along the setup's WCS X, Y or Z, or a picked straight edge or "
+                                "planar face (its normal)"));
+            connect(axis, &QComboBox::activated, this, [editDir](int index) {
+                editDir([&](document::PatternDirection& dir) {
+                    dir.axis = static_cast<document::PatternAxis>(index);
+                });
+            });
+            row->addWidget(axis);
+            const QString pickId = prefix + QStringLiteral("Pick");
+            auto* pick = pickButton(pickId, tr("Pick"));
+            pick->setObjectName(pickId);
+            pick->setToolTip(tr("Along a straight edge, or a planar face's normal: the selected "
+                                "one, or the next one you pick"));
+            connect(pick, &QPushButton::clicked, this, [this, pickId, editDir] {
+                withPick(pickId, std::nullopt,
+                         tr("Pick a straight edge or a planar face for the pattern's direction"),
+                         [editDir](const document::ShapeRef& ref) {
+                             editDir([&](document::PatternDirection& dir) {
+                                 dir.axis = document::PatternAxis::Picked;
+                                 dir.shape = ref;
+                             });
+                         });
+            });
+            row->addWidget(pick);
+            auto* flip = new QCheckBox(tr("Flip"));
+            flip->setObjectName(prefix + QStringLiteral("Flip"));
+            flip->setChecked(d.flip);
+            flip->setToolTip(tr("The other way along the direction"));
+            connect(flip, &QCheckBox::toggled, this, [editDir](bool on) {
+                editDir([&](document::PatternDirection& dir) { dir.flip = on; });
+            });
+            row->addWidget(flip);
+            row->addStretch();
+            addPickRow(form, tr("Along"), row,
+                       d.axis == document::PatternAxis::Picked ? shapeText(d.shape) : QString(),
+                       prefix + QStringLiteral("Picked"));
+            auto* count = countBox(d.count, prefix + QStringLiteral("Count"),
+                                   tr("Instances along this direction, the first included"));
+            connect(count, &QSpinBox::valueChanged, this, [editDir](int v) {
+                editDir([&](document::PatternDirection& dir) { dir.count = v; });
+            });
+            form->addRow(tr("Count"), count);
+            auto* spacing = new LengthSpinBox(d.spacing, unit_, -100000.0, 100000.0);
+            spacing->setObjectName(prefix + QStringLiteral("Spacing"));
+            spacing->setToolTip(tr("Between neighbouring instances, or from the first to the "
+                                   "last (Spacing is)"));
+            connect(spacing, &LengthSpinBox::mmChanged, this, [editDir](double v) {
+                editDir([&](document::PatternDirection& dir) { dir.spacing = v; });
+            });
+            form->addRow(tr("Spacing"), spacing);
+            auto* spacingIs = new QComboBox;
+            spacingIs->setObjectName(prefix + QStringLiteral("SpacingIs"));
+            spacingIs->addItem(tr("Between neighbours"));
+            spacingIs->addItem(tr("First to last"));
+            spacingIs->setCurrentIndex(d.spacingIs == document::PatternSpacing::Total ? 1 : 0);
+            connect(spacingIs, &QComboBox::activated, this, [editDir](int index) {
+                editDir([&](document::PatternDirection& dir) {
+                    dir.spacingIs = index == 1 ? document::PatternSpacing::Total
+                                               : document::PatternSpacing::Between;
+                });
+            });
+            form->addRow(tr("Spacing is"), spacingIs);
+        };
+        direction(false);
+        auto* grid = new QCheckBox(tr("Second direction (a grid)"));
+        grid->setObjectName(QStringLiteral("patternGrid"));
+        grid->setChecked(pat.second.has_value());
+        connect(grid, &QCheckBox::toggled, this, [change](bool on) {
+            change([&](OperationPattern& p) {
+                if (on) {
+                    p.second = document::PatternDirection{document::PatternAxis::Y};
+                } else {
+                    p.second.reset();
+                }
+            });
+        });
+        form->addRow(QString(), grid);
+        if (pat.second) {
+            direction(true);
+        }
+    } else {
+        addHeading(form, tr("Axis"));
+        auto* row = new QHBoxLayout;
+        auto* axis = new QComboBox;
+        axis->setObjectName(QStringLiteral("patternAxis"));
+        axis->addItem(tr("Setup Z"));
+        axis->addItem(tr("4th axis (A)"));
+        axis->addItem(tr("Picked"));
+        axis->setCurrentIndex(static_cast<int>(pat.axis));
+        axis->setToolTip(tr("About the setup's Z through the centre, the 4th axis (each "
+                            "instance indexed on A), or a picked cylindrical face or circular "
+                            "edge"));
+        connect(axis, &QComboBox::activated, this, [change](int index) {
+            change(
+                [&](OperationPattern& p) { p.axis = static_cast<document::CircularAxis>(index); });
+        });
+        row->addWidget(axis);
+        const QString pickId = QStringLiteral("patternAxisPick");
+        auto* pick = pickButton(pickId, tr("Pick"));
+        pick->setObjectName(pickId);
+        pick->setToolTip(tr("About a cylindrical face or a circular edge: the selected one, or "
+                            "the next one you pick"));
+        connect(pick, &QPushButton::clicked, this, [this, pickId, change] {
+            withPick(pickId, std::nullopt,
+                     tr("Pick a cylindrical face or a circular edge for the pattern's axis"),
+                     [change](const document::ShapeRef& ref) {
+                         change([&](OperationPattern& p) {
+                             p.axis = document::CircularAxis::Picked;
+                             p.axisShape = ref;
+                         });
+                     });
+        });
+        row->addWidget(pick);
+        row->addStretch();
+        addPickRow(form, tr("About"), row,
+                   pat.axis == document::CircularAxis::Picked ? shapeText(pat.axisShape)
+                                                              : QString(),
+                   QStringLiteral("patternAxisPicked"));
+        if (pat.axis == document::CircularAxis::SetupZ) {
+            const char* names[] = {"patternCentreX", "patternCentreY"};
+            const QString labels[] = {tr("Centre X"), tr("Centre Y")};
+            for (int a = 0; a < 2; ++a) {
+                auto* centre = new LengthSpinBox(pat.centre[a], unit_);
+                centre->setObjectName(QLatin1String(names[a]));
+                centre->setToolTip(tr("Where the axis is, in the setup's WCS"));
+                connect(centre, &LengthSpinBox::mmChanged, this, [change, a](double v) {
+                    change([&](OperationPattern& p) { p.centre[a] = v; });
+                });
+                form->addRow(labels[a], centre);
+            }
+        }
+        auto* count = countBox(pat.count, QStringLiteral("patternCount"),
+                               tr("Instances round the axis, the first included"));
+        connect(count, &QSpinBox::valueChanged, this,
+                [change](int v) { change([&](OperationPattern& p) { p.count = v; }); });
+        form->addRow(tr("Count"), count);
+        auto* equal = new QCheckBox(tr("Equal spacing"));
+        equal->setObjectName(QStringLiteral("patternEqual"));
+        equal->setChecked(pat.equalSpacing);
+        equal->setToolTip(tr("The angle is the total the instances share out (360°: all round); "
+                             "otherwise it is the angle between neighbours"));
+        connect(equal, &QCheckBox::toggled, this,
+                [change](bool on) { change([&](OperationPattern& p) { p.equalSpacing = on; }); });
+        form->addRow(QString(), equal);
+        auto* angle = new QDoubleSpinBox;
+        angle->setObjectName(QStringLiteral("patternAngle"));
+        angle->setRange(-360.0, 360.0);
+        angle->setDecimals(3);
+        angle->setSuffix(degreeText());
+        angle->setValue(pat.angle);
+        angle->setKeyboardTracking(false);
+        connect(angle, &QDoubleSpinBox::valueChanged, this,
+                [change](double v) { change([&](OperationPattern& p) { p.angle = v; }); });
+        form->addRow(pat.equalSpacing ? tr("Total angle") : tr("Angle between"), angle);
+        auto* step = new QLabel(
+            tr("%1 between neighbours")
+                .arg(QString::number(document::circularStep(pat), 'g', 6) + degreeText()));
+        step->setObjectName(QStringLiteral("patternStep"));
+        form->addRow(QString(), step);
+        auto* direction = new QComboBox;
+        direction->setObjectName(QStringLiteral("patternDirection"));
+        direction->addItem(tr("Anticlockwise"));
+        direction->addItem(tr("Clockwise"));
+        direction->setCurrentIndex(pat.clockwise ? 1 : 0);
+        direction->setToolTip(tr("Seen from the positive end of the axis"));
+        connect(direction, &QComboBox::activated, this, [change](int index) {
+            change([&](OperationPattern& p) { p.clockwise = index == 1; });
+        });
+        form->addRow(tr("Direction"), direction);
+    }
+    addHeading(form, tr("Instances"));
+    QStringList skipped;
+    for (int n : pat.skip) {
+        skipped << QString::number(n);
+    }
+    auto* skip = new QLineEdit(skipped.join(QStringLiteral(", ")));
+    skip->setObjectName(QStringLiteral("patternSkip"));
+    skip->setPlaceholderText(tr("none"));
+    skip->setToolTip(tr("Instance numbers not machined, such as 3, 5 (instance 1, the operations "
+                        "as they are, is always machined). A linear pattern numbers along "
+                        "direction 1 first."));
+    connect(skip, &QLineEdit::editingFinished, this, [this, skip, change, now] {
+        std::vector<int> numbers;
+        for (const QString& part : skip->text().split(
+                 QRegularExpression(QStringLiteral("[,;\\s]+")), Qt::SkipEmptyParts)) {
+            bool ok = false;
+            const int n = part.toInt(&ok);
+            if (!ok) {
+                QTimer::singleShot(0, this, [this, part] {
+                    QMessageBox::warning(this, tr("Pattern"),
+                                         tr("'%1' is not an instance number").arg(part));
+                    showSelection(selection_);
+                });
+                return;
+            }
+            numbers.push_back(n);
+        }
+        std::sort(numbers.begin(), numbers.end());
+        numbers.erase(std::unique(numbers.begin(), numbers.end()), numbers.end());
+        if (numbers == now->skip) {
+            return;
+        }
+        change([&](OperationPattern& p) { p.skip = numbers; });
+    });
+    form->addRow(tr("Skip"), skip);
+    auto* order = new QComboBox;
+    order->setObjectName(QStringLiteral("patternOrder"));
+    order->addItem(tr("By operation"));
+    order->addItem(tr("By instance"));
+    order->setCurrentIndex(pat.order == document::PatternOrder::ByInstance ? 1 : 0);
+    order->setToolTip(tr("By operation: each operation at every instance before the next "
+                         "operation (fewer tool changes). By instance: all the operations at "
+                         "an instance before the next instance."));
+    connect(order, &QComboBox::activated, this, [change](int index) {
+        change([&](OperationPattern& p) {
+            p.order = index == 1 ? document::PatternOrder::ByInstance
+                                 : document::PatternOrder::ByOperation;
+        });
+    });
+    form->addRow(tr("Order"), order);
+    const int all = document::instanceCount(pat);
+    const int machined = all - static_cast<int>(pat.skip.size());
+    auto* summary = new QLabel(qs(document::patternSummary(pat, unit_)) + QLatin1Char('\n') +
+                               tr("%n instance(s) machined", nullptr, std::max(machined, 0)));
+    summary->setObjectName(QStringLiteral("patternSummary"));
+    summary->setWordWrap(true);
+    form->addRow(tr("Machined"), summary);
 }
 
 void PropertyPanel::buildProject() {

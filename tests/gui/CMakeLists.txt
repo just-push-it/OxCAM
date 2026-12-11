@@ -634,6 +634,14 @@ add_test(NAME gui.tree_organize
             --tree-organize-test)
 set_tests_properties(gui.tree_organize PROPERTIES LABELS gui TIMEOUT 300
     PASS_REGULAR_EXPRESSION "tree organize test: all ok")
+# Pattern folders (#220): made from the setup's menu, an operation dragged in, the pattern set on
+# the folder's page; the tree, the undo steps, the time estimate and the view of the copies.
+add_test(NAME gui.pattern_folder
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-pattern_folder
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --pattern-folder-test ${PROJECT_BINARY_DIR}/pattern-folder.png)
+set_tests_properties(gui.pattern_folder PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "pattern folder test: all ok")
 # The Properties dock at the default window size fits every page, with no horizontal scroll bar
 # (#85): a 4th-axis setup with a WCS of an earlier version, and a second setup keeping the vise
 # of the first ("Workholding: same as source setup").

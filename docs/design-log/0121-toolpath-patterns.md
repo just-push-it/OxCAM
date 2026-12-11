@@ -114,6 +114,14 @@ for the copies, as ordinary moves (posts are exempt from ADR-0004 and may make s
 offsets of them). Tool changes follow the order: by operation, an operation's copies run on one
 tool.
 
+**GUI.** The setup's menu has **New Pattern Folder**, an operation's **Group in Pattern** and a
+folder's **Make Pattern** / **Make Plain Folder** (none on a lathe). A pattern folder has its own
+icon and its pattern's summary in the tree. Its page edits the pattern (type, directions or axis
+with Pick, count, spacing or angle, skipped instances typed as numbers, order), each change one
+undo step, checked as `folder.set` checks it. The 3D view draws an operation's copies fainter
+than instance 1, with the fixture hits found at each copy where it is. The tree's times count an
+operation once per instance, and its tool changes follow `machiningSteps`.
+
 **Agent API.** `folder.add` takes `pattern`; `folder.set` changes a folder's name and pattern
 (what is given changes; `{}` makes it plain). `describe_command` documents the pattern's form,
 `setup.get` shows it in the tree with its summary.
@@ -151,3 +159,4 @@ tool.
 - The overlap test for stock-dependent operations is conservative (a tool diameter between cut
   points), so closely spaced instances that do not really overlap can be refused.
 - Lathe patterns (C) are not offered.
+- Instances to skip are typed on the folder's page; they cannot be picked in the 3D view yet.
