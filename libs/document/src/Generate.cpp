@@ -4821,8 +4821,10 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             subset.machines.push_back(*m);
         }
     }
-    // Folders only group operations in the tree (#219): out of the key. A pattern folder's
-    // pattern is hashed below, for its own operations.
+    // Folders only group operations in the project tree (#194): nothing generated depends on
+    // them, so adding, renaming or nesting one, or moving an operation into one, keeps the keys
+    // (#219). The order of Setup::operations, which rest machining and the stock follow, stays.
+    // A pattern folder's pattern is hashed below, for its own operations (DL-0121).
     for (Setup& s : subset.setups) {
         s.folders.clear();
         for (Operation& o : s.operations) {
