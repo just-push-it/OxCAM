@@ -998,8 +998,9 @@ void Scene::applyModelVisibility() {
     }
     const bool hideFixtures = simActive_ && !sceneShowsFixtures_;
     // While simulating, the simulated stock takes its place; View > Show Stock off hides it, and
-    // so does a pick waiting (#225): no stock covers the part being picked.
-    const bool hideStock = simActive_ || !stockShown_ || picking_;
+    // so does a pick waiting (#225): no stock covers the part being picked, unless the pick may
+    // land on a stock model.
+    const bool hideStock = simActive_ || !stockShown_ || (picking_ && !pickKeepsStockModels_);
     if (hideModels == modelsHidden_ && hideFixtures == fixturesHidden_ &&
         hideStock == stockModelsHidden_) {
         return;
@@ -1037,11 +1038,13 @@ void Scene::setStockShown(bool on) {
     applyModelVisibility();
 }
 
-void Scene::setPicking(bool on) {
-    if (on == picking_) {
+void Scene::setPicking(bool on, bool keepStockModels) {
+    keepStockModels = on && keepStockModels;
+    if (on == picking_ && keepStockModels == pickKeepsStockModels_) {
         return;
     }
     picking_ = on;
+    pickKeepsStockModels_ = keepStockModels;
     applyStockOverlay();
     applyModelVisibility();
 }

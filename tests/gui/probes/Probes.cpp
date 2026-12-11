@@ -1823,6 +1823,10 @@ QToolButton* PropertyPanelProbe::heightPick(const QString& row) const {
     return page ? page->findChild<QToolButton*>(QStringLiteral("heightPick_") + row) : nullptr;
 }
 
+void PropertyPanelProbe::startAlignPick(const Uuid& modelId) {
+    d_.startAlignPick(modelId);
+}
+
 QString PropertyPanelProbe::pendingPick() const {
     return d_.pending_ ? d_.pending_->id : QString();
 }

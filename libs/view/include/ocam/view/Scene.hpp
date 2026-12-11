@@ -208,7 +208,9 @@ public:
     /// While a pick waits in the view (#225): the stock overlay and the stock models are not
     /// drawn, whatever Show Stock and the simulation say, so no stock covers the part. Off, they
     /// show again as those say. Show Stock itself is not changed.
-    void setPicking(bool on);
+    /// `keepStockModels`: a pick that may land on a stock model (a height, an alignment) keeps
+    /// them drawn and pickable as Show Stock says; the overlay is hidden all the same.
+    void setPicking(bool on, bool keepStockModels = false);
     /// View > Stock Outline While Picking (#225): while a pick waits the stock overlay is drawn
     /// as its outline only (no fill over the part), when Show Stock is on. The simulated stock
     /// and the stock models stay hidden.
@@ -330,10 +332,11 @@ private:
     bool simActive_ = false;
     bool modelsHidden_ = false;
     bool fixturesHidden_ = false;
-    bool stockModelsHidden_ = false; ///< Hidden: simulating, stock off or a pick waiting.
-    bool stockShown_ = true;         ///< View > Show Stock.
-    bool picking_ = false;           ///< A pick waits in the view: no stock drawn (#225).
-    bool pickOutline_ = false;       ///< ...except the stock overlay's outline.
+    bool stockModelsHidden_ = false;    ///< Hidden: simulating, stock off or a pick waiting.
+    bool stockShown_ = true;            ///< View > Show Stock.
+    bool picking_ = false;              ///< A pick waits in the view: no stock drawn (#225).
+    bool pickOutline_ = false;          ///< ...except the stock overlay's outline.
+    bool pickKeepsStockModels_ = false; ///< ...and the stock models, for a pick that takes them.
     bool toolpathsHidden_ = false;
     std::vector<std::shared_ptr<const sim::DisplayMesh>> simMeshes_;
     Transform3 simXf_ = Transform3::Identity();

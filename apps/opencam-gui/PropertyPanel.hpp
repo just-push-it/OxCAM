@@ -103,6 +103,10 @@ public:
     /// True while any pick in the view waits: one of waitingForPick's, or an operation's
     /// geometry being picked (pickingChanged says when this changes).
     bool picking() const noexcept { return waitingForPick() || geometryPick_.has_value(); }
+    /// True while the pick waiting may land on a stock model, which the view keeps then (#225):
+    /// a height or a rotary limit (measured from a picked face or edge of the part or the
+    /// stock), or an alignment (a stock model is aligned, or another model with it).
+    bool pickTakesStock() const;
 
     /// What is wrong with an operation's toolpath: why it could not be generated, or its
     /// warnings. Shown in a box at the top of the operation's page.
@@ -133,7 +137,7 @@ signals:
     /// Also a message about a pick (an error) with none waiting: what waits is pickingChanged's.
     void pickPrompt(const QString& prompt);
     /// A pick in the view started (`on`) or ended (done, cancelled or another item selected):
-    /// picking() changed. The view shows the part while it waits (#150).
+    /// picking() or pickTakesStock() changed. The view shows the part while it waits (#150).
     void pickingChanged(bool on);
     /// Show these faces and edges selected in the view (none: nothing selected).
     void highlightShapes(const std::vector<document::ShapeRef>& shapes);
@@ -412,8 +416,10 @@ private:
     /// Starts picking operation `id`'s geometry, as its Geometry tab's Select button does: what
     /// is selected in the view is added, and each click adds or removes an item.
     void startGeometryPick(const Uuid& id);
-    /// What pickingChanged last said; updatePicking sends it again when picking() differs.
+    /// What pickingChanged last said; updatePicking sends it again when picking() differs, or
+    /// pickTakesStock() does while a pick waits.
     bool pickingSent_ = false;
+    bool pickTakesStockSent_ = false;
     void updatePicking();
     /// What a click takes while picking an operation's geometry: the pick bar's choice (#112).
     /// Contour: an edge's whole outline (Shift: that edge alone, as an open contour), or a face.

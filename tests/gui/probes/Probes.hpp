@@ -676,6 +676,9 @@ class PropertyPanelProbe {
 public:
     explicit PropertyPanelProbe(PropertyPanel& panel) : d_(panel) {}
 
+    /// Starts aligning a model, as its page's Pick and Align… does.
+    void startAlignPick(const Uuid& modelId);
+
     /// The contour settings open now, or nullptr; and where the user last moved them, if they
     /// did this session (#149).
     QDialog* contourSettings() const;

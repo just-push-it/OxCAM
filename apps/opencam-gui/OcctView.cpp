@@ -215,7 +215,7 @@ void OcctView::ensureViewer() {
     scene_->setColors(colors_.sceneColors());
     scene_->setStockTransparency(stockTransparency_);
     scene_->setStockShown(stockShown_);
-    scene_->setPicking(picking_);
+    scene_->setPicking(picking_, pickKeepsStockModels_);
     scene_->setPickOutline(pickOutline_);
     scene_->setVertexPicking(vertexPicking_);
 
@@ -282,12 +282,13 @@ void OcctView::setStockShown(bool on) {
     requestRedraw();
 }
 
-void OcctView::setPicking(bool on) {
+void OcctView::setPicking(bool on, bool keepStockModels) {
     picking_ = on;
+    pickKeepsStockModels_ = keepStockModels;
     if (!scene_) {
         return;
     }
-    scene_->setPicking(on);
+    scene_->setPicking(on, keepStockModels);
     requestRedraw();
 }
 

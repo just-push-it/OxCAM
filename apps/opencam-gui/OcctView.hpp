@@ -58,7 +58,8 @@ public:
     void setStockShown(bool on);
     /// While a pick waits (#225): no stock is drawn (the overlay and the stock models) whatever
     /// Show Stock says; off, the stock shows as before. Show Stock is not changed.
-    void setPicking(bool on);
+    /// `keepStockModels`: the pick may land on a stock model (view::Scene::setPicking).
+    void setPicking(bool on, bool keepStockModels = false);
     /// View > Stock Outline While Picking (view::Scene::setPickOutline).
     void setPickOutline(bool on);
 
@@ -227,6 +228,7 @@ private:
     double stockTransparency_ = 0.0;
     bool stockShown_ = true;
     bool picking_ = false;
+    bool pickKeepsStockModels_ = false;
     bool pickOutline_ = false;
     bool vertexPicking_ = false;
     /// The background in colors_.

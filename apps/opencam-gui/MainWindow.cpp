@@ -407,7 +407,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     // pick state, not the prompt, which also carries messages with no pick waiting.
     connect(panel_, &PropertyPanel::pickingChanged, simPanel_, &SimulationPanel::setSuppressed);
     // Nor any other stock (#225): the stock box or stock models would take its place otherwise.
-    connect(panel_, &PropertyPanel::pickingChanged, view_, &OcctView::setPicking);
+    // A pick that may land on a stock model (a height, an alignment) keeps the stock models.
+    connect(panel_, &PropertyPanel::pickingChanged, this,
+            [this](bool on) { view_->setPicking(on, on && panel_->pickTakesStock()); });
     // So are the toolpaths and their marks (#196); they come back by View > Toolpaths after.
     connect(panel_, &PropertyPanel::pickingChanged, this, [this](bool on) {
         toolpathsHeldOff_ = on;

@@ -5327,8 +5327,9 @@ int pickHidesToolpathsTest(ocam::gui::MainWindow& window) {
 /// drawn again after Done or Esc. With View > Stock Outline While Picking on (off by default),
 /// a waiting pick draws the box as its outline only, with In-Process on or off, and Done brings
 /// back what was drawn before. A model imported from `step` and made the setup's stock is hidden
-/// while a pick waits, with the option on or off. Show Stock stays on throughout. The exit code of
-/// the test.
+/// while a geometry pick waits, with the option on or off, and stays drawn for a height pick and
+/// for aligning it, which may land on it. Show Stock stays on throughout. The exit code of the
+/// test.
 int pickHidesAllStockTest(ocam::gui::MainWindow& window, const QString& step) {
     namespace doc = ocam::document;
     MainWindowProbe probe(window);
@@ -5534,6 +5535,33 @@ int pickHidesAllStockTest(ocam::gui::MainWindow& window, const QString& step) {
         });
     outlineOption->setChecked(false);
     expect(show->isChecked(), "stock model: Show Stock is still on");
+
+    // A height pick may land on a stock model, and an alignment may move one or align with it:
+    // they keep the stock models (the box stays hidden).
+    showOperationTab(window, QStringLiteral("heights"));
+    if (QToolButton* pick = PropertyPanelProbe(*panel).heightPick(QStringLiteral("bottom"))) {
+        pick->click();
+        waitFor(500);
+        expect(panel->picking() && OcctViewProbe(*view).drawsModel(stockId),
+               "stock model, height Pick: drawn, it can be picked");
+        expect(!box(), "stock model, height Pick: no box");
+        escape->trigger();
+        waitFor(300);
+        expect(!panel->picking() && OcctViewProbe(*view).drawsModel(stockId),
+               "stock model, height Pick, Esc: drawn");
+    } else {
+        expect(false, "stock model: the Bottom row has a Pick button");
+    }
+    probe.selectModel(stockId);
+    waitFor(300);
+    PropertyPanelProbe(*panel).startAlignPick(stockId);
+    waitFor(300);
+    expect(panel->picking() && OcctViewProbe(*view).drawsModel(stockId),
+           "stock model, aligning it: drawn, it can be picked");
+    escape->trigger();
+    waitFor(300);
+    expect(!panel->picking() && OcctViewProbe(*view).drawsModel(stockId),
+           "stock model, aligning it, Esc: drawn");
     std::printf("pick hides all stock test: %s\n", failed == 0 ? "all ok" : "FAILED");
     std::fflush(stdout);
     return failed == 0 ? 0 : 6;

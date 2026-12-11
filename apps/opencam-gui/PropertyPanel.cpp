@@ -737,9 +737,17 @@ void PropertyPanel::cancelPick() {
     }
 }
 
+bool PropertyPanel::pickTakesStock() const {
+    return alignPick_.has_value() ||
+           (pending_ && (pending_->id.startsWith(QStringLiteral("height")) ||
+                         pending_->id.startsWith(QStringLiteral("limit_"))));
+}
+
 void PropertyPanel::updatePicking() {
-    if (picking() != pickingSent_) {
+    const bool takesStock = picking() && pickTakesStock();
+    if (picking() != pickingSent_ || takesStock != pickTakesStockSent_) {
         pickingSent_ = picking();
+        pickTakesStockSent_ = takesStock;
         emit pickingChanged(pickingSent_);
     }
 }
