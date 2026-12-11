@@ -25,6 +25,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 class QDialog;
@@ -85,8 +86,13 @@ public:
     /// become one item of the operation's geometry. Nothing when none is being picked.
     void finishOpenContour();
     /// True while picking a 2D contour's geometry as whole contours (edges come as whole
-    /// outlines).
+    /// outlines), or as an open contour (hovering an edge shows what a click on it adds).
     bool pickingOutlines() const;
+    /// The edges hovering `edgeIndex` highlights while picking geometry: its closed outline
+    /// (outlineOf), or in the Open contour mode the edges a click on it would add to the open
+    /// contour ({edgeIndex} alone, and the refusal in the status bar, when it would close it).
+    /// `edgeIndex` 0: nothing hovered (a refusal shown goes).
+    std::vector<int> hoverOutline(const Uuid& model, int edgeIndex);
     /// The edge indices of the closed outline edge `edgeIndex` belongs to, across the tool axis
     /// of the operation being edited ({edgeIndex} when there is none).
     std::vector<int> outlineOf(const Uuid& model, int edgeIndex) const;
@@ -103,6 +109,10 @@ public:
     /// True while any pick in the view waits: one of waitingForPick's, or an operation's
     /// geometry being picked (pickingChanged says when this changes).
     bool picking() const noexcept { return waitingForPick() || geometryPick_.has_value(); }
+    /// True while the pick waiting may land on a stock model, which the view keeps then (#225):
+    /// a height or a rotary limit (measured from a picked face or edge of the part or the
+    /// stock), or an alignment (a stock model is aligned, or another model with it).
+    bool pickTakesStock() const;
 
     /// What is wrong with an operation's toolpath: why it could not be generated, or its
     /// warnings. Shown in a box at the top of the operation's page.
@@ -133,7 +143,7 @@ signals:
     /// Also a message about a pick (an error) with none waiting: what waits is pickingChanged's.
     void pickPrompt(const QString& prompt);
     /// A pick in the view started (`on`) or ended (done, cancelled or another item selected):
-    /// picking() changed. The view shows the part while it waits (#150).
+    /// picking() or pickTakesStock() changed. The view shows the part while it waits (#150).
     void pickingChanged(bool on);
     /// Show these faces and edges selected in the view (none: nothing selected).
     void highlightShapes(const std::vector<document::ShapeRef>& shapes);
@@ -412,8 +422,10 @@ private:
     /// Starts picking operation `id`'s geometry, as its Geometry tab's Select button does: what
     /// is selected in the view is added, and each click adds or removes an item.
     void startGeometryPick(const Uuid& id);
-    /// What pickingChanged last said; updatePicking sends it again when picking() differs.
+    /// What pickingChanged last said; updatePicking sends it again when picking() differs, or
+    /// pickTakesStock() does while a pick waits.
     bool pickingSent_ = false;
+    bool pickTakesStockSent_ = false;
     void updatePicking();
     /// What a click takes while picking an operation's geometry: the pick bar's choice (#112).
     /// Contour: an edge's whole outline (Shift: that edge alone, as an open contour), or a face.
@@ -421,7 +433,12 @@ private:
     PickMode pickMode_ = PickMode::Contour;
     /// The pick bar's choices for `op`, in its order; none: the operation has no bar.
     static std::vector<PickMode> pickModes(const document::Operation& op);
-    /// The open contour being picked: edges that join end to end, in the order clicked.
+    /// The status bar shows why the edge hovered cannot join the open contour (hoverOutline).
+    bool hoverRefused_ = false;
+    /// The edge (model, index) the status bar speaks of, from a click on it or a hover's
+    /// refusal: hovering it again leaves the status bar as it is.
+    std::optional<std::pair<Uuid, int>> promptEdge_;
+    /// The open contour being picked: edges that join end to end, in order from one end.
     std::vector<document::ShapeRef> openChain_;
     /// The status bar's prompt while picking in `mode`.
     QString pickPromptFor(PickMode mode) const;
@@ -431,6 +448,14 @@ private:
     /// takes it off an end, takes out the item of the list that holds it, or refuses it.
     void openContourClick(const document::Operation& op, const document::Setup& setup,
                           const document::ShapeRef& ref);
+    /// `ref` joined to the open contour being picked, by the shortest run of edges when it does
+    /// not touch an end (#212): document::joinOpenContour, refused (Closes) when the contour it
+    /// makes would close.
+    document::OpenContourJoin joinOpenChain(const document::Operation& op,
+                                            const document::Setup& setup,
+                                            const document::ShapeRef& ref) const;
+    /// Why joinOpenChain refused an edge, for the status bar.
+    QString openChainRefusal(const document::OpenContourJoin& join) const;
     /// Shows the geometry of the operation shown in the view (markShapes) and how its contours
     /// are cut (contourRunsShown); none for anything else.
     void showGeometryMarks();

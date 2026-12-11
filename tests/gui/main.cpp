@@ -135,12 +135,18 @@
 //                                   screen, and close when the setup is selected (#149)
 //   --open-contour-test <x,y,z/x,y,z/x,y,z>  with --smoke-test: add a 2D contour, press Select
 //                                   and the pick bar's Open contour, click the edges at the
-//                                   first point, the second (refused: it does not join) and the
+//                                   first point, the second (refused: no edges join it) and the
 //                                   third, then Finish; fail unless they make one open contour
 //                                   with a side choice and Extend start and end, drawn with its
 //                                   side and direction (the other side moves it), and a
 //                                   double-click or a Shift-click adds the second on its own
 //                                   (#112, #117)
+//   --open-contour-path-test <a/b/c/d>  with --smoke-test: add a 2D contour, press Select and
+//                                   Open, click the edges at the points a and b (apart): the
+//                                   edge between joins them; c and d (the two edges that could
+//                                   join them) leave the chain as it is, the one that would close
+//                                   it refused with a prompt; Finish adds one open contour of
+//                                   three edges (#212)
 //   --geometry-tab-test <x,y,z>:<png>  with --smoke-test: add a 2D contour and check its
 //                                   Geometry tab's spacing at rest, picking (the edge at the
 //                                   point, in Open) and with a start point; save the panel to
@@ -215,6 +221,13 @@
 //                                   "Selected Operation Only"; a geometry Select and a height
 //                                   Pick hide every toolpath while they wait; Done, Esc and a
 //                                   picked face show them again in the same mode (#196)
+//   --pick-hides-all-stock-test <step>
+//                                   with --smoke-test of the sample project: Show Stock on; a
+//                                   geometry Select or a height Pick hides the in-process stock,
+//                                   the stock box and a stock model imported from <step> while
+//                                   it waits; Done and Esc show what was shown before; with
+//                                   View > Stock Outline While Picking on, the box shows as its
+//                                   outline while a pick waits (#225)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -665,13 +678,13 @@ QStringList geometryTabCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
 
 /// --open-contour-test: the pick bar on a new 2D contour (#112, #117). Its Contour mode offers
 /// Closed and Open (a face is clicked in Closed). Open: clicks the edge at `first`, then one that
-/// does not join it (`apart`, refused), then one that does (`next`), and finishes: one open contour
-/// of two edges, numbered together, listed as its name and a settings button that opens its Reverse
-/// side and Extend start and end (saved to `dialogPng` when given), and drawn in the
-/// view with its side and direction. Choosing the other side moves the drawing, and Extend start
-/// (opened by a double-click on the row) lengthens it. A double-click on `apart` makes it an open
-/// contour of its own; in Contour mode a Shift-click on it takes it out, and another adds it again
-/// on its own. Prints what is wrong; empty when nothing is.
+/// no edges join it to (`apart`, refused), then one that does (`next`), and finishes: one open
+/// contour of two edges, numbered together, listed as its name and a settings button that opens its
+/// Reverse side and Extend start and end (saved to `dialogPng` when given), and drawn in the view
+/// with its side and direction. Choosing the other side moves the drawing, and Extend start (opened
+/// by a double-click on the row) lengthens it. A double-click on `apart` makes it an open contour
+/// of its own; in Contour mode a Shift-click on it takes it out, and another adds it again on its
+/// own. Prints what is wrong; empty when nothing is.
 QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& first,
                              const ocam::Vec3& apart, const ocam::Vec3& next,
                              const QString& dialogPng) {
@@ -762,8 +775,8 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         problems << QStringLiteral("the open contour was added before it was finished");
     }
     if (marked != 1) {
-        problems << QStringLiteral("%1 edges drawn while picking, not 1 (the edge that does not "
-                                   "join was taken)")
+        problems << QStringLiteral("%1 edges drawn while picking, not 1 (the edge no edges join "
+                                   "was taken)")
                         .arg(marked);
     }
     click(next);
@@ -974,6 +987,181 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     }
     if (PropertyPanelProbe(*probe.propertyPanel()).geometryPicking() != id) {
         problems << QStringLiteral("picking stopped");
+    }
+    return problems;
+}
+
+/// --open-contour-path-test: filling the gap of an open contour (#212). On a new 2D contour, in
+/// the pick bar's Open mode: clicks the edge at `first`, then the one at `apart` (no edge of
+/// the chain touches it): the chain holds three edges, the one between them added. Then clicks
+/// the edges at `sideA` and `sideB` (the two that could join them; one is in the chain now, the
+/// other would close it): the chain keeps its three edges, and the one that would close it is
+/// refused with a prompt saying so. Finish adds them as one open contour. Prints what is wrong;
+/// empty when nothing is.
+QStringList openContourPathCheck(ocam::gui::MainWindow& window, const ocam::Vec3& first,
+                                 const ocam::Vec3& apart, const ocam::Vec3& sideA,
+                                 const ocam::Vec3& sideB) {
+    using ocam::gui::test::MainWindowProbe;
+    using ocam::gui::test::OcctViewProbe;
+    QStringList problems;
+    const auto wait = [](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+    };
+    MainWindowProbe probe(window);
+    const auto& setup = probe.document()->project().setups.front();
+    if (setup.operations.empty() || setup.operations.back().type != "contour2d") {
+        return {QStringLiteral("no 2D contour was added")};
+    }
+    const ocam::Uuid id = setup.operations.back().id;
+    const auto geometry = [&] {
+        const auto* op = probe.document()->project().findOperation(id);
+        return op ? op->geometry : std::vector<ocam::document::ShapeRef>{};
+    };
+    // A widget of the page shown now once it is there, up to 5 s (see openContourCheck).
+    const auto waitShown = [&]<typename T>(const QString& name, T*) -> T* {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < 5000) {
+            for (T* w : window.findChildren<T*>(name)) {
+                if (w->isVisible()) {
+                    return w;
+                }
+            }
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+        return nullptr;
+    };
+    ocam::gui::OcctView* view = probe.view();
+    view->snapView(V3d_Zpos, false);
+    wait(200);
+    // A click in the view, and what the status bar says then.
+    const auto click = [&](const ocam::Vec3& p) {
+        const QString picked = OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(p));
+        window.statusBar()->clearMessage();
+        emit view->selectionChanged(picked); // as a click in the view does
+        wait(300);
+        const QString said = window.statusBar()->currentMessage();
+        std::printf("clicked (%g, %g, %g): %s; %zu drawn; \"%s\"\n", p.x(), p.y(), p.z(),
+                    qPrintable(picked), OcctViewProbe(*view).markedShapes(), qPrintable(said));
+        return said;
+    };
+    const QString selectText = QCoreApplication::translate("ocam::gui::PropertyPanel", "Select");
+    for (QPushButton* b : window.findChildren<QPushButton*>()) {
+        if (b->text() == selectText && b->isVisible()) {
+            b->click();
+            break;
+        }
+    }
+    wait(500);
+    QToolButton* open =
+        waitShown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
+    if (!open) {
+        return {QStringLiteral("no Open contour mode while picking")};
+    }
+    open->click();
+    wait(300);
+    click(first);
+    if (OcctViewProbe(*view).markedShapes() != 1) {
+        return {QStringLiteral("the first edge did not start the open contour")};
+    }
+    click(apart);
+    if (const std::size_t marked = OcctViewProbe(*view).markedShapes(); marked != 3) {
+        problems << QStringLiteral("%1 edges in the open contour after the edge apart, not 3 (it, "
+                                   "the first and the one between)")
+                        .arg(marked);
+    }
+    // The edge of the part at a project point, for the hover.
+    const auto edgeAt = [&](const ocam::Vec3& p) {
+        const auto& project = probe.document()->project();
+        const ocam::Uuid modelId = project.setups.front().modelId.value_or(ocam::Uuid());
+        const ocam::document::ModelEntry* entry = project.findModel(modelId);
+        const ocam::cad::Model* model = probe.document()->model(modelId);
+        int found = 0;
+        double nearest = 1e-3;
+        for (int i = 1;
+             entry && model && i <= ocam::cad::subShapeCount(*model, ocam::cad::SubShapeType::Edge);
+             ++i) {
+            const ocam::Vec3 c =
+                entry->placement.toParent() *
+                ocam::cad::signatureOf(*model, ocam::cad::SubShapeType::Edge, i).centroid;
+            if ((c - p).norm() < nearest) {
+                nearest = (c - p).norm();
+                found = i;
+            }
+        }
+        return std::pair{modelId, found};
+    };
+    ocam::gui::PropertyPanel* panel = probe.propertyPanel();
+    bool refusedClosing = false;
+    for (const ocam::Vec3& side : {sideA, sideB}) {
+        // Hovered (the refusal shows for the edge that would close), clicked, then left for
+        // empty space: what the click said stays (#212).
+        const auto [modelId, index] = edgeAt(side);
+        if (index == 0) {
+            problems << QStringLiteral("no edge of the part at (%1, %2, %3)")
+                            .arg(side.x())
+                            .arg(side.y())
+                            .arg(side.z());
+            continue;
+        }
+        panel->hoverOutline(modelId, index);
+        const QString hovered = window.statusBar()->currentMessage();
+        const QString said = click(side);
+        panel->hoverOutline(ocam::Uuid(), 0);
+        const QString left = window.statusBar()->currentMessage();
+        std::printf("hovered: \"%s\"; left: \"%s\"\n", qPrintable(hovered), qPrintable(left));
+        if (left != said) {
+            problems << QStringLiteral("leaving the edge replaced what the click said (\"%1\") "
+                                       "with \"%2\"")
+                            .arg(said, left);
+        }
+        refusedClosing = refusedClosing || said.contains(QStringLiteral("would close"));
+        if (said.contains(QStringLiteral("would close")) &&
+            !hovered.contains(QStringLiteral("would close"))) {
+            problems << QStringLiteral("hovering the edge that would close the contour did not "
+                                       "say so");
+        }
+        if (const std::size_t marked = OcctViewProbe(*view).markedShapes(); marked != 3) {
+            problems << QStringLiteral("a click on a side changed the open contour to %1 edges")
+                            .arg(marked);
+        }
+    }
+    if (!refusedClosing) {
+        problems << QStringLiteral("no prompt that the edge would close the open contour");
+    }
+    if (!geometry().empty()) {
+        problems << QStringLiteral("the open contour was added before it was finished");
+    }
+    QPushButton* finish =
+        waitShown(QStringLiteral("geometryFinishContour"), static_cast<QPushButton*>(nullptr));
+    if (!finish || !finish->isEnabled()) {
+        return problems << QStringLiteral("no Finish to press");
+    }
+    finish->click();
+    wait(500);
+    const auto list = geometry();
+    std::printf("finished: %zu edge(s), contours", list.size());
+    for (const auto& r : list) {
+        std::printf(" %d", r.contour);
+    }
+    std::printf("\n");
+    if (list.size() != 3 ||
+        std::any_of(list.begin(), list.end(), [&](const ocam::document::ShapeRef& r) {
+            return r.contour == 0 || r.contour != list.front().contour;
+        })) {
+        problems << QStringLiteral("finishing did not make one contour of three edges");
+    }
+    // The project now (the commits replaced the one `setup` was in).
+    const auto chain = ocam::document::contourChain(
+        *probe.document(), probe.document()->project().setups.front(), list, 1e-3);
+    if (!chain || chain->path.isClosed()) {
+        problems << QStringLiteral("the contour added is not one open chain");
     }
     return problems;
 }
@@ -5313,6 +5501,316 @@ int pickHidesToolpathsTest(ocam::gui::MainWindow& window) {
     return failed == 0 ? 0 : 6;
 }
 
+/// Every stock while a pick waits (#225), on the sample project's Pocket (operation 1) with
+/// View > Show Stock on: with In-Process on, the Geometry tab's Select hides the in-process stock
+/// and draws no stock box in its place; Done brings the in-process stock back, still with no box.
+/// With In-Process off, the box is drawn before, hidden while Select or a height Pick waits, and
+/// drawn again after Done or Esc. With View > Stock Outline While Picking on (off by default),
+/// a waiting pick draws the box as its outline only, with In-Process on or off, and Done brings
+/// back what was drawn before. A model imported from `step` and made the setup's stock is hidden
+/// while a geometry pick waits, with the option on or off. A height pick and aligning it keep it
+/// drawn, and a click in the view picks it: the height is measured from its face, and it is
+/// aligned with the part. Show Stock stays on throughout. The exit code of the test.
+int pickHidesAllStockTest(ocam::gui::MainWindow& window, const QString& step) {
+    namespace doc = ocam::document;
+    MainWindowProbe probe(window);
+    auto* panel = window.findChild<ocam::gui::PropertyPanel*>();
+    ocam::gui::OcctView* view = probe.view();
+    int failed = 0;
+    const auto expect = [&](bool ok, const char* what) {
+        std::printf("%s: %s\n", what, ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto action = [&](const char* id) -> QAction* {
+        const ocam::gui::Command* c = window.commands().find(QString::fromLatin1(id));
+        return c ? c->action : nullptr;
+    };
+    QAction* show = action("view.showStock");
+    QAction* inProcess = action("view.inProcessStock");
+    QAction* outlineOption = action("view.stockOutlineWhilePicking");
+    QAction* escape = nullptr;
+    for (QAction* a : window.actions()) {
+        if (a->shortcut() == QKeySequence(Qt::Key_Escape)) {
+            escape = a;
+        }
+    }
+    const doc::Document& d = *probe.document();
+    if (!panel || !show || !inProcess || !outlineOption || !escape || d.project().setups.empty() ||
+        d.project().setups.front().operations.size() < 2 ||
+        d.project().setups.front().stock.kind != doc::StockKind::Box) {
+        std::fprintf(stderr, "needs the stock commands, Esc and the sample project\n");
+        return 2;
+    }
+    const auto simShown = [&] {
+        return OcctViewProbe(*view).simulationShown();
+    };
+    const auto box = [&] {
+        return OcctViewProbe(*view).drawsStockOverlay();
+    };
+    const auto outline = [&] {
+        return OcctViewProbe(*view).drawsStockOutline();
+    };
+    const auto waitShown = [&](int ms) {
+        QElapsedTimer t;
+        t.start();
+        while (!simShown() && t.elapsed() < ms) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return simShown();
+    };
+    const auto selectButton = [&]() -> QPushButton* {
+        showOperationTab(window, QStringLiteral("geometry"));
+        auto* row = panel->findChild<QWidget*>(QStringLiteral("geometryButtons"));
+        QList<QPushButton*> buttons =
+            row ? row->findChildren<QPushButton*>() : QList<QPushButton*>{};
+        std::sort(buttons.begin(), buttons.end(),
+                  [](const QPushButton* a, const QPushButton* b) { return a->x() < b->x(); });
+        return buttons.isEmpty() ? nullptr : buttons.front();
+    };
+    // Select, then Done: `during` while it waits, `after` once Done.
+    const auto selectThenDone = [&](const std::function<void()>& during,
+                                    const std::function<void()>& after) {
+        QPushButton* select = selectButton();
+        expect(select != nullptr, "the Geometry tab has Select");
+        if (!select) {
+            return;
+        }
+        select->click();
+        waitFor(300);
+        expect(panel->picking(), "Select: a pick waits");
+        during();
+        if ((select = selectButton())) {
+            select->click(); // Done
+        }
+        waitFor(300);
+        expect(!panel->picking(), "Done: no pick waits");
+        after();
+    };
+    // As the menu does: In-Process acts on triggered, not on toggled.
+    const auto setInProcess = [&](bool on) {
+        if (inProcess->isChecked() != on) {
+            inProcess->trigger();
+        }
+    };
+    show->setChecked(true);
+    expect(outlineOption->isCheckable() && !outlineOption->isChecked(),
+           "Stock Outline While Picking is off by default");
+
+    // In-Process on: the in-process stock goes while the pick waits, and no box takes its place.
+    setInProcess(true);
+    probe.selectOperation(1);
+    if (!waitShown(240000)) {
+        std::fprintf(stderr, "the in-process stock of operation 1 is not shown\n");
+        return 2;
+    }
+    view->selectShapes({}); // nothing selected: a pick waits
+    waitFor(300);
+    expect(!box(), "In-Process on: no box under the in-process stock");
+    selectThenDone(
+        [&] {
+            expect(!simShown(), "In-Process on, Select: no in-process stock");
+            expect(!box(), "In-Process on, Select: no stock box in its place");
+        },
+        [&] {
+            expect(waitShown(240000), "In-Process on, Done: the in-process stock is back");
+            expect(!box(), "In-Process on, Done: still no box");
+        });
+    expect(show->isChecked(), "In-Process on: Show Stock is still on");
+
+    // In-Process off: the box is drawn before, hidden while a pick waits, drawn after.
+    setInProcess(false);
+    waitFor(500);
+    expect(!simShown() && box(), "In-Process off: the box is drawn");
+    selectThenDone([&] { expect(!box(), "In-Process off, Select: the box is hidden"); },
+                   [&] { expect(box(), "In-Process off, Done: the box is drawn again"); });
+    if (QPushButton* select = selectButton()) {
+        select->click();
+        waitFor(300);
+        expect(panel->picking() && !box(), "In-Process off, Select again: the box is hidden");
+        escape->trigger();
+        waitFor(300);
+        expect(!panel->picking() && box(), "In-Process off, Esc: the box is drawn again");
+    }
+    showOperationTab(window, QStringLiteral("heights"));
+    if (QToolButton* pick = PropertyPanelProbe(*panel).heightPick(QStringLiteral("bottom"))) {
+        pick->click();
+        waitFor(500);
+        expect(panel->picking() && !box(), "height Pick: the box is hidden");
+        escape->trigger();
+        waitFor(300);
+        expect(!panel->picking() && box(), "height Pick, Esc: the box is drawn again");
+    } else {
+        expect(false, "the Bottom row has a Pick button");
+    }
+    expect(show->isChecked(), "In-Process off: Show Stock is still on");
+
+    // Stock Outline While Picking on: the box's outline only while a pick waits.
+    outlineOption->setChecked(true);
+    waitFor(200);
+    expect(QSettings().value(QStringLiteral("stockOutlineWhilePicking")) == QVariant(true),
+           "outline on: remembered in the settings");
+    expect(box() && !outline(), "outline on, In-Process off: the box is drawn filled");
+    selectThenDone(
+        [&] {
+            expect(box() && outline(), "outline on, In-Process off, Select: the box's outline");
+        },
+        [&] {
+            expect(box() && !outline(), "outline on, In-Process off, Done: the box filled again");
+        });
+    setInProcess(true);
+    if (!waitShown(240000)) {
+        expect(false, "outline on, In-Process on: the in-process stock is shown");
+    }
+    expect(!box(), "outline on, In-Process on: no box under the in-process stock");
+    selectThenDone(
+        [&] {
+            expect(!simShown(), "outline on, In-Process on, Select: no in-process stock");
+            expect(box() && outline(), "outline on, In-Process on, Select: the box's outline");
+        },
+        [&] {
+            expect(waitShown(240000), "outline on, In-Process on, Done: the in-process stock");
+            expect(!box(), "outline on, In-Process on, Done: no box");
+        });
+    setInProcess(false);
+    outlineOption->setChecked(false);
+    waitFor(500);
+    expect(box() && !outline(), "outline off again: the box is drawn filled");
+    expect(show->isChecked(), "outline: Show Stock is still on");
+
+    // A stock model: drawn before, hidden while a pick waits, drawn after.
+    if (!probe.importInBackground(step)) {
+        std::fprintf(stderr, "the import of %s failed\n", step.toUtf8().constData());
+        return 2;
+    }
+    const ocam::Uuid stockId = d.project().models.back().id;
+    probe.modify("Stock from a model", [&](doc::Project& p) {
+        doc::Setup& s = p.setups.front();
+        s.stock.kind = doc::StockKind::Model;
+        s.stock.model = stockId;
+    });
+    probe.selectOperation(1);
+    waitFor(500);
+    view->selectShapes({});
+    waitFor(300);
+    expect(OcctViewProbe(*view).showsAsStock(stockId), "the model is the setup's stock");
+    expect(OcctViewProbe(*view).drawsModel(stockId), "stock model: drawn");
+    selectThenDone(
+        [&] {
+            expect(!OcctViewProbe(*view).drawsModel(stockId), "stock model, Select: hidden");
+            expect(!box(), "stock model, Select: no box");
+        },
+        [&] {
+            expect(OcctViewProbe(*view).drawsModel(stockId), "stock model, Done: drawn again");
+        });
+    outlineOption->setChecked(true);
+    waitFor(200);
+    selectThenDone(
+        [&] {
+            expect(!OcctViewProbe(*view).drawsModel(stockId),
+                   "stock model, outline on, Select: hidden");
+        },
+        [&] {
+            expect(OcctViewProbe(*view).drawsModel(stockId),
+                   "stock model, outline on, Done: drawn again");
+        });
+    outlineOption->setChecked(false);
+    expect(show->isChecked(), "stock model: Show Stock is still on");
+
+    // A height pick may land on a stock model, and an alignment may move one or align with it:
+    // they keep the stock models (the box stays hidden), and a click in the view picks them. The
+    // stock model is lifted above the part, so from the top its faces are the first hit.
+    probe.modify("Lift the stock model", [&](doc::Project& p) {
+        for (doc::ModelEntry& m : p.models) {
+            if (m.id == stockId) {
+                m.placement = doc::Frame{};
+                m.placement.origin = ocam::Vec3(0.0, 0.0, 500.0);
+            }
+        }
+    });
+    probe.selectOperation(1);
+    waitFor(500);
+    view->selectShapes({});
+    waitFor(300);
+    view->snapView(V3d_Zpos, false);
+    waitFor(300);
+    // Clicks across the view, as a user would, until one picks a face of the stock model; then
+    // the click is reported as the view does. False when no click reaches it.
+    const auto clickStockModel = [&] {
+        const QRect r = view->rect();
+        for (int y = 1; y < 16; ++y) {
+            for (int x = 1; x < 16; ++x) {
+                const QPoint at(r.left() + r.width() * x / 16, r.top() + r.height() * y / 16);
+                const QString picked = OcctViewProbe(*view).pickAt(at);
+                const auto shapes = view->selectedShapes();
+                if (!shapes.empty() && shapes.front().model == stockId &&
+                    shapes.front().type == ocam::cad::SubShapeType::Face) {
+                    std::printf("picked: %s\n", picked.toUtf8().constData());
+                    emit view->selectionChanged(picked); // as a click in the view does
+                    return true;
+                }
+            }
+        }
+        view->selectShapes({});
+        return false;
+    };
+    const auto opBottom = [&] {
+        return doc::effectiveHeights(d.project().setups.front().operations.at(1)).bottom;
+    };
+    showOperationTab(window, QStringLiteral("heights"));
+    if (QToolButton* pick = PropertyPanelProbe(*panel).heightPick(QStringLiteral("bottom"))) {
+        pick->click();
+        waitFor(500);
+        expect(panel->picking() && OcctViewProbe(*view).drawsModel(stockId),
+               "stock model, height Pick: drawn");
+        expect(!box(), "stock model, height Pick: no box");
+        expect(clickStockModel(), "stock model, height Pick: a click picks its face");
+        waitFor(500);
+        const doc::HeightSetting bottom = opBottom();
+        expect(!panel->picking() && bottom.from == doc::HeightRef::Picked && bottom.shape &&
+                   bottom.shape->modelId == stockId,
+               "stock model, height Pick: the Bottom is measured from its face");
+        expect(OcctViewProbe(*view).drawsModel(stockId), "stock model, height picked: drawn");
+    } else {
+        expect(false, "stock model: the Bottom row has a Pick button");
+    }
+
+    // Aligning the stock model: a face of it, then a face of the part; it is placed.
+    const doc::Frame lifted = d.project().findModel(stockId)->placement;
+    const ocam::Uuid partId = *d.project().setups.front().modelId;
+    int partFace = 0;
+    if (const ocam::cad::Model* part = d.model(partId)) {
+        for (int i = 1; i <= ocam::cad::subShapeCount(*part, ocam::cad::SubShapeType::Face); ++i) {
+            if (ocam::cad::subShapeGeometry(*part, ocam::cad::SubShapeType::Face, i).kind ==
+                ocam::cad::SubShapeGeometry::Kind::Plane) {
+                partFace = i;
+                break;
+            }
+        }
+    }
+    expect(partFace > 0, "the part has a flat face");
+    probe.selectModel(stockId);
+    waitFor(300);
+    view->selectShapes({});
+    PropertyPanelProbe(*panel).startAlignPick(stockId);
+    waitFor(300);
+    expect(panel->picking() && OcctViewProbe(*view).drawsModel(stockId),
+           "stock model, aligning it: drawn");
+    expect(clickStockModel(), "stock model, aligning it: a click picks its face");
+    waitFor(300);
+    expect(panel->picking(), "stock model, aligning it: waits for the face to align it with");
+    view->selectShapes({{partId, ocam::cad::SubShapeType::Face, partFace}});
+    emit view->selectionChanged(QString()); // as a click in the view does
+    waitFor(500);
+    expect(!panel->picking(), "stock model, aligned: no pick waits");
+    expect(!(d.project().findModel(stockId)->placement == lifted),
+           "stock model, aligned: it was placed");
+    expect(OcctViewProbe(*view).drawsModel(stockId), "stock model, aligned: drawn");
+    std::printf("pick hides all stock test: %s\n", failed == 0 ? "all ok" : "FAILED");
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 6;
+}
+
 /// View > Show Stock (#163), on the dome project (a box stock): off hides the box; a model
 /// imported from `step` and placed above the part as the setup's stock is hidden too, so a height
 /// pick from the top lands on the part's face, not on the stock; on shows the stock, and picks
@@ -6874,6 +7372,13 @@ int main(int argc, char** argv) {
                        "selected operation, a geometry Select and a height Pick hide every "
                        "toolpath while they wait; Done, Esc and a pick show them again (#196)."));
     parser.addOption(pickHidesToolpathsTestOption);
+    const QCommandLineOption pickHidesAllStockTestOption(
+        QStringLiteral("pick-hides-all-stock-test"),
+        QStringLiteral("With --smoke-test of the sample project: no stock is drawn while a pick "
+                       "waits (the box's outline with Stock Outline While Picking on), and it "
+                       "comes back after (#225); <step> is the stock model."),
+        QStringLiteral("step"));
+    parser.addOption(pickHidesAllStockTestOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -7027,6 +7532,16 @@ int main(int argc, char** argv) {
                        "open contour, and Single edge then adds the second on its own."),
         QStringLiteral("points"));
     parser.addOption(openContourTest);
+    const QCommandLineOption openContourPathTest(
+        QStringLiteral("open-contour-path-test"),
+        QStringLiteral("With --smoke-test: add a 2D contour to the first setup, press Select and "
+                       "Open, click the edges at the project points <a/b/c/d> in the top view: "
+                       "a and b apart (the edge between joins them), then c and d (the edges "
+                       "that could join them: neither changes the chain, the one closing it is "
+                       "refused) and Finish; fail unless one open contour of three edges is "
+                       "added (#212)."),
+        QStringLiteral("points"));
+    parser.addOption(openContourPathTest);
     const QCommandLineOption contourSettingsPlaceTest(
         QStringLiteral("contour-settings-place-test"),
         QStringLiteral("With --smoke-test: add a 2D contour to the first setup, make the edge at "
@@ -9289,6 +9804,11 @@ int main(int argc, char** argv) {
                     QApplication::exit(pickHidesToolpathsTest(window));
                     return;
                 }
+                if (parser.isSet(pickHidesAllStockTestOption)) {
+                    QApplication::exit(
+                        pickHidesAllStockTest(window, parser.value(pickHidesAllStockTestOption)));
+                    return;
+                }
                 if (parser.isSet(showStockTestOption)) {
                     QApplication::exit(showStockTest(window, parser.value(showStockTestOption)));
                     return;
@@ -9520,6 +10040,38 @@ int main(int argc, char** argv) {
                         }
                         if (problems.isEmpty()) {
                             std::printf("open contour pick: ok\n");
+                        }
+                        std::fflush(stdout);
+                        if (parser.isSet(screenshotWindow)) {
+                            window.grab().save(parser.value(screenshotWindow));
+                        }
+                        QApplication::exit(problems.isEmpty() ? 0 : 8);
+                    });
+                    return;
+                }
+                if (parser.isSet(openContourPathTest)) {
+                    const QStringList points =
+                        parser.value(openContourPathTest).split(QLatin1Char('/'));
+                    const auto point = [points](int k) {
+                        const QStringList c = points.value(k).split(QLatin1Char(','));
+                        return ocam::Vec3(c.value(0).toDouble(), c.value(1).toDouble(),
+                                          c.value(2).toDouble());
+                    };
+                    const auto* add = window.commands().find(QStringLiteral("operation.contour2d"));
+                    if (points.size() != 4 || !add) {
+                        QApplication::exit(2);
+                        return;
+                    }
+                    add->action->trigger();
+                    QTimer::singleShot(1000, &app, [&, point] {
+                        showOperationTab(window, QStringLiteral("geometry"));
+                        const QStringList problems =
+                            openContourPathCheck(window, point(0), point(1), point(2), point(3));
+                        for (const QString& p : problems) {
+                            std::printf("FAIL: %s\n", p.toUtf8().constData());
+                        }
+                        if (problems.isEmpty()) {
+                            std::printf("open contour path: ok\n");
                         }
                         std::fflush(stdout);
                         if (parser.isSet(screenshotWindow)) {

@@ -8,6 +8,7 @@
 
 #include "ocam/document/Document.hpp"
 
+#include <ocam/cad/EdgePath.hpp>
 #include <ocam/geom2d/Region.hpp>
 #include <ocam/sim/FixtureCheck.hpp>
 #include <ocam/sim/Lathe.hpp>
@@ -262,6 +263,23 @@ struct ContourChain {
 /// the project.
 std::optional<ContourChain> contourChain(const Document& doc, const Setup& setup,
                                          const std::vector<ShapeRef>& item, double tolerance);
+/// An edge joined to an open contour being picked (#212): cad::openChainJoin on the setup's
+/// model, its axis the setup's Z.
+struct OpenContourJoin {
+    cad::OpenChainJoin::Result result = cad::OpenChainJoin::Result::Invalid;
+    /// Joined: the contour's edges end to end, those of `chain` as they were and the edges added,
+    /// the one clicked among them.
+    std::vector<ShapeRef> chain;
+    int added = 0; ///< Joined: how many edges were added.
+};
+/// `edge` joined to an end of the open contour `chain` (edges of one model, end to end), by the
+/// shortest run of the model's edges between them when it does not touch one; never through
+/// `excluded` (the operation's geometry), and never closing the contour (cad::openChainJoin);
+/// ends meet as contourChain's do with this `tolerance` (cad::chainJoinTolerance).
+/// Invalid when the edges are not of one model in the project or are not found in it.
+OpenContourJoin joinOpenContour(const Document& doc, const Setup& setup,
+                                const std::vector<ShapeRef>& chain, const ShapeRef& edge,
+                                const std::vector<ShapeRef>& excluded, double tolerance);
 /// The side an open contour of these edges opens to, where the part is not (as automaticSide,
 /// at the middle of its longest segment): Left or Right, looking along ContourChain::path. Left
 /// when that cannot be told; automaticSide of the first edge when they close a loop.

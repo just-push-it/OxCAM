@@ -8,6 +8,7 @@
 #include "ocam/document/Formulas.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/MachineImport.hpp"
+#include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/ResizedModel.hpp"
 #include "ocam/document/ToolpathCache.hpp"
@@ -27,6 +28,8 @@
 #include <cmath>
 #include <limits>
 #include <mutex>
+#include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -75,9 +78,56 @@ std::map<std::string, cad::Model> importWorkholdingBodies(const WorkholdingPacka
 
 /// The chord deflection of the meshes modelRadius and modelReach measure [mm].
 constexpr double kMeshDeflection = 0.01;
-/// How far apart [mm] a WCS origin measured again from its reference may be from where it is and
-/// still be left there (keepWcsOrigins): rounding, not a change.
-constexpr double kOriginRounding = 1e-9;
+/// What of a setup its WCS origin is not measured from (keepWcsOrigins): its name, operations and
+/// folders, heights, work offset and post. Everything else of it is an input, so that a field
+/// added later is one unless it is put here.
+struct NotOriginInputs {
+    std::string name;
+    std::vector<Operation> operations;
+    std::vector<OperationFolder> folders;
+    double clearanceHeight = 0.0;
+    double retractHeight = 0.0;
+    int workOffset = 0;
+    std::optional<PostChoice> post;
+    Json postOptions;
+
+    /// Exchanges these with the setup's own (twice: as they were).
+    void swap(Setup& s) {
+        std::swap(name, s.name);
+        std::swap(operations, s.operations);
+        std::swap(folders, s.folders);
+        std::swap(clearanceHeight, s.clearanceHeight);
+        std::swap(retractHeight, s.retractHeight);
+        std::swap(workOffset, s.workOffset);
+        std::swap(post, s.post);
+        std::swap(postOptions, s.postOptions);
+    }
+};
+
+/// Whether two states of the project's models are alike for measuring a WCS origin: equal but
+/// for their names and where they were imported from.
+bool sameMeasuredModels(const std::vector<ModelEntry>& a, const std::vector<ModelEntry>& b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(),
+                      [](const ModelEntry& x, const ModelEntry& y) {
+                          ModelEntry named = y;
+                          named.name = x.name;
+                          named.sourcePath = x.sourcePath;
+                          return x == named;
+                      });
+}
+
+/// Whether `a` and `b`, two states of a setup, measure its WCS origin from the same inputs: equal
+/// but for NotOriginInputs, which are set aside (moved, not copied) while comparing.
+bool sameOriginInputs(Setup& a, Setup& b) {
+    NotOriginInputs asideA;
+    NotOriginInputs asideB;
+    asideA.swap(a);
+    asideB.swap(b);
+    const bool same = a == b;
+    asideA.swap(a);
+    asideB.swap(b);
+    return same;
+}
 
 /// The vertices of models' meshes in their own frames, made once per file and thread-safe.
 struct Document::MeshPoints {
@@ -332,32 +382,49 @@ void Document::keepWcsOrigins(Project& next) {
                      [](const Setup& s) { return s.originFrom.has_value(); })) {
         return;
     }
-    // Measured on the project being made: its stock, part and workholding as they now are. The
-    // point does not depend on where the origin was (the stock and workholding move with it).
-    std::vector<std::pair<Uuid, Vec3>> origins;
-    std::swap(project_, next);
-    try {
-        for (const Setup& s : project_.setups) {
-            try {
-                if (const auto origin = resolveWcsOrigin(*this, s)) {
-                    origins.emplace_back(s.id, *origin);
-                }
-            } catch (const Error&) {
-                // left where it was; the setup's page says why it cannot be found
-            }
+    // Measured again only when what it is measured from changed (#205): the models (but for
+    // their names), machines, workholdings and fittings, the setup itself (its stock, part,
+    // fixtures, workholding, WCS, Origin from) or an earlier one (stock and workholding go on from
+    // earlier setups). Measuring an unchanged origin again can put it a rounding step away
+    // (#198), which would change every key of the setup and of the setups going on from it.
+    // project_ is the project as it was until the measurement swaps it with `next`.
+    bool sameEarlier =
+        sameMeasuredModels(project_.models, next.models) && project_.machines == next.machines &&
+        project_.workholdings == next.workholdings && project_.fittings == next.fittings;
+    // On a lathe, stock from an earlier setup is what that setup left (DL-0044) and its chuck
+    // closes on it: the earlier setups' operations, and the tools and sketches they cut with, are
+    // inputs of such a setup too.
+    bool sameEarlierCuts = project_.tools == next.tools && project_.sketches == next.sketches;
+    for (std::size_t i = 0; i < next.setups.size(); ++i) {
+        Setup& s = next.setups[i];
+        const bool sameSetup = i < project_.setups.size() && project_.setups[i].id == s.id;
+        const machine::Machine* machine = findMachineFor(next, s);
+        const bool carriesCuts =
+            s.stock.kind == StockKind::FromSetup && machine && machine->isLathe();
+        const bool same = sameEarlier && sameSetup && (!carriesCuts || sameEarlierCuts) &&
+                          sameOriginInputs(project_.setups[i], s);
+        sameEarlierCuts =
+            sameEarlierCuts && sameSetup && project_.setups[i].operations == s.operations;
+        // Once one changed, every setup after it is measured again: its origin may have moved.
+        sameEarlier = same;
+        if (same || !s.originFrom) {
+            continue;
         }
-    } catch (...) {
+        // Measured on the project being made: its stock, part and workholding as they now are,
+        // with the origins of the setups before it as just kept.
+        std::optional<Vec3> origin;
         std::swap(project_, next);
-        throw;
-    }
-    std::swap(project_, next);
-    for (const auto& [id, origin] : origins) {
-        // Measured again from where the origin is, the point can come out a rounding step away
-        // (#198): moving it would change every key of the setup and of the setups going on from
-        // it, so that any edit generated and simulated them all again.
-        Vec3& kept = next.findSetup(id)->wcs.origin;
-        if ((origin - kept).cwiseAbs().maxCoeff() > kOriginRounding) {
-            kept = origin;
+        try {
+            origin = resolveWcsOrigin(*this, project_.setups[i]);
+        } catch (const Error&) {
+            // left where it was; the setup's page says why it cannot be found
+        } catch (...) {
+            std::swap(project_, next);
+            throw;
+        }
+        std::swap(project_, next);
+        if (origin) {
+            next.setups[i].wcs.origin = *origin;
         }
     }
 }

@@ -8,6 +8,8 @@
 #include <ocam/foundation/Math.hpp>
 #include <ocam/geom2d/Region.hpp>
 
+#include <algorithm>
+
 namespace ocam::cad {
 
 /// Cross-section of the model's solids with the plane Z = z, as regions in XY.
@@ -46,6 +48,12 @@ FaceOutline faceOutline(const Model& model, int faceIndex, const Transform3& toF
 /// frame's coordinates).
 FaceOutline edgeLoops(const Model& model, const std::vector<int>& edgeIndices,
                       const Transform3& toFrame, double curveTolerance = 1e-3);
+
+/// How near the ends of two edges are when edgeChains, discretizing within `curveTolerance`,
+/// chains them: one rule for every chain of edges (openChainJoin too).
+constexpr double chainJoinTolerance(double curveTolerance) {
+    return std::max(1e-4, 10.0 * curveTolerance);
+}
 
 /// A chain of edges flattened onto a frame's XY plane.
 struct EdgeChain {

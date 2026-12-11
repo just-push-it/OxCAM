@@ -737,9 +737,17 @@ void PropertyPanel::cancelPick() {
     }
 }
 
+bool PropertyPanel::pickTakesStock() const {
+    return alignPick_.has_value() ||
+           (pending_ && (pending_->id.startsWith(QStringLiteral("height")) ||
+                         pending_->id.startsWith(QStringLiteral("limit_"))));
+}
+
 void PropertyPanel::updatePicking() {
-    if (picking() != pickingSent_) {
+    const bool takesStock = picking() && pickTakesStock();
+    if (picking() != pickingSent_ || takesStock != pickTakesStockSent_) {
         pickingSent_ = picking();
+        pickTakesStockSent_ = takesStock;
         emit pickingChanged(pickingSent_);
     }
 }
@@ -4720,7 +4728,63 @@ bool PropertyPanel::pickingOutlines() const {
         return false;
     }
     const document::Operation* op = doc_->project().findOperation(*geometryPick_);
-    return op && takesEdges(*op) && (pickModes(*op).empty() || pickMode_ == PickMode::Contour);
+    return op && takesEdges(*op);
+}
+
+std::vector<int> PropertyPanel::hoverOutline(const Uuid& model, int edgeIndex) {
+    const Setup* owner = nullptr;
+    const document::Operation* op =
+        doc_ && geometryPick_ ? doc_->project().findOperation(*geometryPick_, &owner) : nullptr;
+    const std::vector<PickMode> modes = op ? pickModes(*op) : std::vector<PickMode>{};
+    if (!op || !owner || modes.empty() || pickMode_ == PickMode::Contour) {
+        return edgeIndex > 0 ? outlineOf(model, edgeIndex) : std::vector<int>{};
+    }
+    // Open contour: what a click would add (#212). A refusal shown for the edge hovered goes when
+    // the hover leaves it; other prompts (a click's) stay.
+    // The edge the status bar speaks of hovered again (the view hovers it anew after a click):
+    // what it says stays.
+    const bool spokenOf = edgeIndex > 0 && promptEdge_ == std::pair{model, edgeIndex};
+    const auto refuse = [&](const QString& why) {
+        if (!spokenOf) {
+            hoverRefused_ = true;
+            promptEdge_ = std::pair{model, edgeIndex};
+            emit pickPrompt(why);
+        }
+    };
+    const auto accept = [&] {
+        if (spokenOf) {
+            return;
+        }
+        promptEdge_.reset();
+        if (hoverRefused_) {
+            hoverRefused_ = false;
+            emit pickPrompt(pickPromptFor(PickMode::OpenContour));
+        }
+    };
+    const cad::Model* m = doc_->model(model);
+    if (!m || edgeIndex < 1 || edgeIndex > cad::subShapeCount(*m, cad::SubShapeType::Edge)) {
+        accept();
+        return {};
+    }
+    const document::ShapeRef ref{model, cad::SubShapeType::Edge, edgeIndex,
+                                 cad::signatureOf(*m, cad::SubShapeType::Edge, edgeIndex)};
+    if (holds(openChain_, ref) || holds(op->geometry, ref)) {
+        accept();
+        return {edgeIndex}; // a click takes it off
+    }
+    const document::OpenContourJoin join = joinOpenChain(*op, *owner, ref);
+    if (join.result != cad::OpenChainJoin::Result::Joined) {
+        refuse(openChainRefusal(join));
+        return {edgeIndex};
+    }
+    accept();
+    std::vector<int> added;
+    for (const document::ShapeRef& r : join.chain) {
+        if (!holds(openChain_, r)) {
+            added.push_back(r.index);
+        }
+    }
+    return added;
 }
 
 std::vector<int> PropertyPanel::outlineOf(const Uuid& model, int edgeIndex) const {
@@ -4787,6 +4851,11 @@ void PropertyPanel::showGeometryMarks() {
     }
     emit markShapes(marks);
     emit contourRunsShown(runs);
+    if (geometryPick_ && pickMode_ == PickMode::OpenContour) {
+        // The open contour or the geometry may have changed (a click, Undo): what hovering an
+        // edge shows is worked out again.
+        emit geometryPickingRequested(true);
+    }
 }
 
 std::vector<PropertyPanel::PickMode> PropertyPanel::pickModes(const document::Operation& op) {
@@ -4832,6 +4901,8 @@ void PropertyPanel::setOpenChain(std::vector<document::ShapeRef> chain) {
 
 void PropertyPanel::openContourClick(const document::Operation& op, const Setup& setup,
                                      const document::ShapeRef& ref) {
+    hoverRefused_ = false; // what the click says replaces what the hover said, and stays
+    promptEdge_ = std::pair{ref.modelId, ref.index};
     if (ref.type != cad::SubShapeType::Edge) {
         emit pickPrompt(tr("An open contour is made of edges: click an edge"));
         return;
@@ -4862,27 +4933,57 @@ void PropertyPanel::openContourClick(const document::Operation& op, const Setup&
         });
         return;
     }
-    std::vector<document::ShapeRef> chain = openChain_;
-    chain.push_back(ref);
-    const bool sameModel = chain.front().modelId == ref.modelId;
-    const auto joined = sameModel
-                            ? document::contourChain(*doc_, document::operationSetup(setup, op),
-                                                     chain, kChainTolerance)
-                            : std::nullopt;
-    if (!joined) {
-        emit pickPrompt(openChain_.empty()
-                            ? tr("That edge cannot make a contour (it runs along the tool axis): "
-                                 "click another")
-                            : tr("That edge does not join an end of the open contour: click one "
-                                 "that does, or Finish (Enter)"));
+    // An edge away from the ends brings the edges between: one step of the open contour.
+    document::OpenContourJoin join = joinOpenChain(op, setup, ref);
+    if (join.result != cad::OpenChainJoin::Result::Joined) {
+        emit pickPrompt(openChainRefusal(join));
         return;
     }
-    setOpenChain(std::move(chain));
-    if (joined->path.isClosed()) {
-        finishOpenContour(); // it closed: one closed contour
-        return;
+    setOpenChain(std::move(join.chain));
+    emit pickPrompt(join.added > 1
+                        ? tr("%1 (%n edge(s) added to join the one clicked)", "", join.added - 1)
+                              .arg(pickPromptFor(PickMode::OpenContour))
+                        : pickPromptFor(PickMode::OpenContour));
+}
+
+document::OpenContourJoin PropertyPanel::joinOpenChain(const document::Operation& op,
+                                                       const Setup& setup,
+                                                       const document::ShapeRef& ref) const {
+    using Result = cad::OpenChainJoin::Result;
+    const Setup frame = document::operationSetup(setup, op);
+    document::OpenContourJoin join =
+        document::joinOpenContour(*doc_, frame, openChain_, ref, op.geometry, kChainTolerance);
+    if (join.result != Result::Joined) {
+        return join;
     }
-    emit pickPrompt(pickPromptFor(PickMode::OpenContour));
+    // What the contour will be: one open chain across the tool axis.
+    const auto chained = document::contourChain(*doc_, frame, join.chain, kChainTolerance);
+    if (!chained || chained->path.isClosed()) {
+        join.result = chained ? Result::Closes : Result::Invalid;
+        join.chain.clear();
+        join.added = 0;
+    }
+    return join;
+}
+
+QString PropertyPanel::openChainRefusal(const document::OpenContourJoin& join) const {
+    switch (join.result) {
+    case cad::OpenChainJoin::Result::Joined:
+        return {};
+    case cad::OpenChainJoin::Result::Closes:
+        return tr("That edge would close the open contour: an open contour stays open (the "
+                  "Closed mode picks closed contours)");
+    case cad::OpenChainJoin::Result::NoPath:
+        return tr("No path of edges joins that edge to an end of the open contour without "
+                  "closing it: click another, or Finish (Enter)");
+    case cad::OpenChainJoin::Result::Invalid:
+        break;
+    }
+    return openChain_.empty() ? tr("That edge cannot make a contour (it runs along the tool axis): "
+                                   "click another")
+                              : tr("That edge cannot join the open contour (it is on another model "
+                                   "or runs along the tool axis): click another, or Finish "
+                                   "(Enter)");
 }
 
 void PropertyPanel::finishOpenContour() {
