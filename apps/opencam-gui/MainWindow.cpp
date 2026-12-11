@@ -553,10 +553,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
             });
     connect(panel_, &PropertyPanel::contourRunsShown, view_, &OcctView::setContourRuns);
     connect(panel_, &PropertyPanel::geometryPickingRequested, this, [this](bool on) {
-        // Contours: hovering an edge shows its whole outline.
+        // Contours: hovering an edge shows its whole outline, or what it adds to an open one.
         view_->setOutlineHover(on && panel_->pickingOutlines()
                                    ? OcctView::OutlineFn([this](const Uuid& model, int edge) {
-                                         return panel_->outlineOf(model, edge);
+                                         return panel_->hoverOutline(model, edge);
                                      })
                                    : OcctView::OutlineFn());
     });

@@ -860,6 +860,59 @@ std::optional<ContourChain> contourChain(const Document& doc, const Setup& setup
     return out;
 }
 
+OpenContourJoin joinOpenContour(const Document& doc, const Setup& setup,
+                                const std::vector<ShapeRef>& chain, const ShapeRef& edge,
+                                const std::vector<ShapeRef>& excluded, double tolerance) {
+    OpenContourJoin out;
+    const ModelEntry* entry = doc.project().findModel(edge.modelId);
+    const cad::Model* model = doc.model(edge.modelId);
+    if (!entry || !model || edge.type != cad::SubShapeType::Edge) {
+        return out;
+    }
+    const auto indexOf = [&](const ShapeRef& ref) -> std::optional<int> {
+        if (ref.modelId != edge.modelId || ref.type != cad::SubShapeType::Edge) {
+            return std::nullopt;
+        }
+        return cad::matchSubShape(*model, ref.type, ref.signature, ref.index);
+    };
+    const std::optional<int> clicked = indexOf(edge);
+    if (!clicked) {
+        return out;
+    }
+    std::vector<int> indices;
+    for (const ShapeRef& ref : chain) {
+        const std::optional<int> index = indexOf(ref);
+        if (!index) {
+            return out;
+        }
+        indices.push_back(*index);
+    }
+    std::vector<int> skipped;
+    for (const ShapeRef& ref : excluded) {
+        if (const std::optional<int> index = indexOf(ref)) {
+            skipped.push_back(*index);
+        }
+    }
+    // The setup's Z in model coordinates.
+    const Vec3 axis = modelToWcs(*entry, setup).linear().transpose() * Vec3::UnitZ();
+    const cad::OpenChainJoin join =
+        cad::openChainJoin(*model, indices, *clicked, skipped, axis, tolerance);
+    out.result = join.result;
+    out.added = join.added;
+    for (const int index : join.chain) {
+        const auto was = std::find(indices.begin(), indices.end(), index);
+        if (was != indices.end()) {
+            out.chain.push_back(chain[static_cast<std::size_t>(was - indices.begin())]);
+        } else if (index == *clicked) {
+            out.chain.push_back(edge);
+        } else {
+            out.chain.push_back({edge.modelId, cad::SubShapeType::Edge, index,
+                                 cad::signatureOf(*model, cad::SubShapeType::Edge, index)});
+        }
+    }
+    return out;
+}
+
 GeometrySide automaticContourSide(const Document& doc, const Setup& setup,
                                   const std::vector<ShapeRef>& item) {
     constexpr double tol = 0.01;
