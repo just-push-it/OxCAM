@@ -5,10 +5,14 @@
 # https://learn.microsoft.com/vcpkg/consume/binary-caching-github-packages
 #
 # Every built port is a NuGet package "<port>_<triplet>" whose version carries its ABI hash, so
-# each job restores exactly the binaries that match its compiler, triplet and port versions, and
-# vcpkg uploads a port as soon as it builds one. The feed is not part of the 10 GB Actions
-# cache and is never evicted. Run after vcpkg is bootstrapped into $VCPKG_ROOT; the job needs
-# `packages: write` to upload (`packages: read` to restore only).
+# each job restores exactly the binaries that match its compiler, triplet and port versions.
+# With mode readwrite (CI on main only) vcpkg uploads each port it builds. The feed is not part
+# of the 10 GB Actions cache and is never evicted. Run after vcpkg is bootstrapped into
+# $VCPKG_ROOT; the job needs `packages: write` to upload (`packages: read` to restore only).
+#
+# vcpkg trusts what it downloads, so CI attests what main uploads and verifies what every job
+# restores (.github/scripts/vcpkg_binaries.py): an unattested package is rebuilt from source,
+# and on main replaced on the feed. Release builds do not use the feed at all.
 #
 # To clear a port (a bad binary, or old ABI versions taking space): the owner's profile >
 # Packages, or `gh api -X DELETE /user/packages/nuget/<port>_<triplet>`.
