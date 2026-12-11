@@ -200,6 +200,86 @@ std::optional<LimitEnd> parseLimitEnd(std::string_view text) noexcept {
     return std::nullopt;
 }
 
+namespace {
+
+template <typename E, std::size_t N>
+std::string_view nameOf(const std::array<std::pair<E, std::string_view>, N>& names, E value) {
+    for (const auto& [v, name] : names) {
+        if (v == value) {
+            return name;
+        }
+    }
+    return names.front().second;
+}
+
+template <typename E, std::size_t N>
+std::optional<E> valueOf(const std::array<std::pair<E, std::string_view>, N>& names,
+                         std::string_view text) {
+    for (const auto& [v, name] : names) {
+        if (name == text) {
+            return v;
+        }
+    }
+    return std::nullopt;
+}
+
+constexpr std::array<std::pair<PatternKind, std::string_view>, 2> kPatternKinds{{
+    {PatternKind::Linear, "linear"},
+    {PatternKind::Circular, "circular"},
+}};
+constexpr std::array<std::pair<PatternSpacing, std::string_view>, 2> kPatternSpacings{{
+    {PatternSpacing::Between, "between"},
+    {PatternSpacing::Total, "total"},
+}};
+constexpr std::array<std::pair<PatternOrder, std::string_view>, 2> kPatternOrders{{
+    {PatternOrder::ByOperation, "by_operation"},
+    {PatternOrder::ByInstance, "by_instance"},
+}};
+constexpr std::array<std::pair<PatternAxis, std::string_view>, 4> kPatternAxes{{
+    {PatternAxis::X, "x"},
+    {PatternAxis::Y, "y"},
+    {PatternAxis::Z, "z"},
+    {PatternAxis::Picked, "picked"},
+}};
+constexpr std::array<std::pair<CircularAxis, std::string_view>, 3> kCircularAxes{{
+    {CircularAxis::SetupZ, "z"},
+    {CircularAxis::Rotary, "rotary"},
+    {CircularAxis::Picked, "picked"},
+}};
+
+} // namespace
+
+std::string_view toString(PatternKind kind) noexcept {
+    return nameOf(kPatternKinds, kind);
+}
+std::optional<PatternKind> parsePatternKind(std::string_view text) noexcept {
+    return valueOf(kPatternKinds, text);
+}
+std::string_view toString(PatternSpacing spacing) noexcept {
+    return nameOf(kPatternSpacings, spacing);
+}
+std::optional<PatternSpacing> parsePatternSpacing(std::string_view text) noexcept {
+    return valueOf(kPatternSpacings, text);
+}
+std::string_view toString(PatternOrder order) noexcept {
+    return nameOf(kPatternOrders, order);
+}
+std::optional<PatternOrder> parsePatternOrder(std::string_view text) noexcept {
+    return valueOf(kPatternOrders, text);
+}
+std::string_view toString(PatternAxis axis) noexcept {
+    return nameOf(kPatternAxes, axis);
+}
+std::optional<PatternAxis> parsePatternAxis(std::string_view text) noexcept {
+    return valueOf(kPatternAxes, text);
+}
+std::string_view toString(CircularAxis axis) noexcept {
+    return nameOf(kCircularAxes, axis);
+}
+std::optional<CircularAxis> parseCircularAxis(std::string_view text) noexcept {
+    return valueOf(kCircularAxes, text);
+}
+
 bool usesAxialLimits(std::string_view type) noexcept {
     return type == "rotary_pocket" || type == "rotary_contour" || type == "multiaxis_finish";
 }

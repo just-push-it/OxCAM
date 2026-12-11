@@ -55,6 +55,25 @@ void addEdit(std::vector<Entry>& r, std::string name, std::string label, std::st
                  std::move(fn)});
 }
 
+// The pattern folder.add and folder.set take (DL-0121).
+std::string patternHelp() {
+    return "A pattern of its operations (mills only). Linear: {type: \"linear\", direction1: "
+           "{axis, flip, count, spacing, spacing_is}, direction2: {...} (optional, a grid)}; "
+           "axis is x, y or z (the setup's WCS) or the id of a straight edge or flat face (its "
+           "normal), flip goes the other way, count is the instances along it with the first "
+           "(default 2), spacing in mm between neighbours (spacing_is \"between\", default) or "
+           "from the first to the last (\"total\"). Instances are numbered along direction1 "
+           "first. Circular: {type: \"circular\", axis, centre, count, angle, equal_spacing, "
+           "direction}; axis is z (the setup's Z through centre [x, y] mm), rotary (the 4th "
+           "axis, the WCS X axis: each instance is indexed on A) or the id of a cylindrical "
+           "face or circular edge; angle in degrees between neighbours, or with equal_spacing "
+           "the total (360: all round); direction clockwise or anticlockwise (default), seen "
+           "from the axis's positive end. Both: skip, instance numbers not machined (instance "
+           "1 is the operations as they are, always machined); order by_operation (each "
+           "operation at every instance, fewer tool changes; default) or by_instance. Pattern "
+           "folders nest.";
+}
+
 // The arguments operation.add and operation.set share.
 std::vector<Arg> operationArgs() {
     return {
@@ -534,8 +553,21 @@ void addEdits(std::vector<Entry>& r) {
              arg("operations", ArgType::StringList, false,
                  "Operations of the setup to put in it (ids or unique names)."),
              arg("folders", ArgType::StringList, false,
-                 "Folders of the setup to put in it (ids or unique names).")},
+                 "Folders of the setup to put in it (ids or unique names)."),
+             arg("pattern", ArgType::Object, false, patternHelp())},
             e::folderAdd);
+    addEdit(r, "folder.set", "Change folder",
+            "Renames a folder or sets its pattern: a pattern folder machines its operations at "
+            "every instance of a linear or circular pattern (DL-0121). Each operation is "
+            "generated once, at instance 1; the other instances are copies of its toolpath, "
+            "moved, checked against the fixtures and the part, simulated and posted in the "
+            "folder's order. Feeds and speeds are the operation's at every instance.",
+            {arg("folder", ArgType::String, true, "The folder's id or unique name."),
+             arg("name", ArgType::String, false, "Its new name."),
+             arg("pattern", ArgType::Object, false,
+                 patternHelp() + " Only what is given changes (a new type starts from the "
+                                 "defaults); {} or null makes it a plain folder again.")},
+            e::folderSet);
     addEdit(r, "folder.rename", "Rename folder", "Renames a folder of operations.",
             {arg("folder", ArgType::String, true, "The folder's id or unique name."),
              arg("name", ArgType::String, true, "Its new name.")},

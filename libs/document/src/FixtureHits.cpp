@@ -69,13 +69,19 @@ std::string fixtureHitPlace(const toolpath::FixtureHit& hit, LengthUnit unit) {
         return lengthNumber(mm, unit);
     };
     const std::string_view u = toString(unit);
+    if (hit.copy > 0) {
+        // At a copy of a pattern (DL-0121), its place said as at instance 1: the copy names it.
+        return hit.instance;
+    }
+    const std::string at = hit.instance.empty() ? std::string() : hit.instance + ", ";
     if (hit.rotary == "A") {
-        return fmt::format("A {}, X {} {}", angleText(hit.angle), n(hit.tip.x()), u);
+        return fmt::format("{}A {}, X {} {}", at, angleText(hit.angle), n(hit.tip.x()), u);
     }
     if (hit.rotary == "C") {
-        return fmt::format("C {}, Z {} {}", angleText(hit.angle), n(hit.tip.z()), u);
+        return fmt::format("{}C {}, Z {} {}", at, angleText(hit.angle), n(hit.tip.z()), u);
     }
-    return fmt::format("X {} Y {} Z {} {}", n(hit.tip.x()), n(hit.tip.y()), n(hit.tip.z()), u);
+    return fmt::format("{}X {} Y {} Z {} {}", at, n(hit.tip.x()), n(hit.tip.y()), n(hit.tip.z()),
+                       u);
 }
 
 std::string fixtureHitLine(const toolpath::FixtureHit& hit, LengthUnit unit) {

@@ -9,6 +9,7 @@
 #include "ocam/document/HoleSelection.hpp"
 #include "ocam/document/LatheFitting.hpp"
 #include "ocam/document/LatheMachine.hpp"
+#include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Probing.hpp"
 #include "ocam/document/ProjectIo.hpp"
@@ -4665,6 +4666,7 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // Folders only group operations in the project tree (#194): nothing generated depends on
     // them, so adding, renaming or nesting one, or moving an operation into one, keeps the keys
     // (#219). The order of Setup::operations, which rest machining and the stock follow, stays.
+    // A pattern folder's pattern is hashed below, for its own operations (DL-0121).
     for (Setup& s : subset.setups) {
         s.folders.clear();
         for (Operation& o : s.operations) {
@@ -4681,6 +4683,19 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // Fixture hits are kept in mm and said in it when shown, so no other key changes with it.
     if (op.type == "multiaxis_finish" || op.type == "swarf5x") {
         h.update(fmt::format("unit {}|", toString(p.displayUnit)));
+    }
+    // Toolpath patterns (DL-0121): the copies are checked with the toolpath, so the patterns of
+    // the folders it is in are among its inputs; plain folders are not. The stock an operation
+    // works on holds the copies of the operations before it, so their patterns count too.
+    for (const Operation& o : subset.setups.back().operations) {
+        const auto in = std::find_if(setup.operations.begin(), setup.operations.end(),
+                                     [&](const Operation& s) { return s.id == o.id; });
+        if (in == setup.operations.end()) {
+            continue;
+        }
+        if (const std::string key = patternKey(setup, *in); !key.empty()) {
+            h.update(fmt::format("{} {}", o.id.toString(), key));
+        }
     }
     h.update(dumpJson(toJson(subset)));
     return Sha256::toHex(h.finish());
