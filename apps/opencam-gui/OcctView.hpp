@@ -117,7 +117,8 @@ public:
     /// Vertices become pickable too (picking a start point).
     void setVertexPicking(bool on);
     /// While set, hovering an edge (without Shift) also highlights the other edges `outline`
-    /// returns for it (the edge indices of its closed outline); nullptr turns it off.
+    /// returns for it (the edge indices of its closed outline); nullptr turns it off. Called
+    /// with edge 0 when the cursor leaves the edge for no edge.
     using OutlineFn = std::function<std::vector<int>(const Uuid& model, int edgeIndex)>;
     void setOutlineHover(OutlineFn outline);
     /// Shift was held for the last click in the view.

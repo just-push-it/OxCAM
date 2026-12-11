@@ -135,12 +135,18 @@
 //                                   screen, and close when the setup is selected (#149)
 //   --open-contour-test <x,y,z/x,y,z/x,y,z>  with --smoke-test: add a 2D contour, press Select
 //                                   and the pick bar's Open contour, click the edges at the
-//                                   first point, the second (refused: it does not join) and the
+//                                   first point, the second (refused: no edges join it) and the
 //                                   third, then Finish; fail unless they make one open contour
 //                                   with a side choice and Extend start and end, drawn with its
 //                                   side and direction (the other side moves it), and a
 //                                   double-click or a Shift-click adds the second on its own
 //                                   (#112, #117)
+//   --open-contour-path-test <a/b/c/d>  with --smoke-test: add a 2D contour, press Select and
+//                                   Open, click the edges at the points a and b (apart): the
+//                                   edge between joins them; c and d (the two edges that could
+//                                   join them) leave the chain as it is, the one that would close
+//                                   it refused with a prompt; Finish adds one open contour of
+//                                   three edges (#212)
 //   --geometry-tab-test <x,y,z>:<png>  with --smoke-test: add a 2D contour and check its
 //                                   Geometry tab's spacing at rest, picking (the edge at the
 //                                   point, in Open) and with a start point; save the panel to
@@ -672,13 +678,13 @@ QStringList geometryTabCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
 
 /// --open-contour-test: the pick bar on a new 2D contour (#112, #117). Its Contour mode offers
 /// Closed and Open (a face is clicked in Closed). Open: clicks the edge at `first`, then one that
-/// does not join it (`apart`, refused), then one that does (`next`), and finishes: one open contour
-/// of two edges, numbered together, listed as its name and a settings button that opens its Reverse
-/// side and Extend start and end (saved to `dialogPng` when given), and drawn in the
-/// view with its side and direction. Choosing the other side moves the drawing, and Extend start
-/// (opened by a double-click on the row) lengthens it. A double-click on `apart` makes it an open
-/// contour of its own; in Contour mode a Shift-click on it takes it out, and another adds it again
-/// on its own. Prints what is wrong; empty when nothing is.
+/// no edges join it to (`apart`, refused), then one that does (`next`), and finishes: one open
+/// contour of two edges, numbered together, listed as its name and a settings button that opens its
+/// Reverse side and Extend start and end (saved to `dialogPng` when given), and drawn in the view
+/// with its side and direction. Choosing the other side moves the drawing, and Extend start (opened
+/// by a double-click on the row) lengthens it. A double-click on `apart` makes it an open contour
+/// of its own; in Contour mode a Shift-click on it takes it out, and another adds it again on its
+/// own. Prints what is wrong; empty when nothing is.
 QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& first,
                              const ocam::Vec3& apart, const ocam::Vec3& next,
                              const QString& dialogPng) {
@@ -769,8 +775,8 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
         problems << QStringLiteral("the open contour was added before it was finished");
     }
     if (marked != 1) {
-        problems << QStringLiteral("%1 edges drawn while picking, not 1 (the edge that does not "
-                                   "join was taken)")
+        problems << QStringLiteral("%1 edges drawn while picking, not 1 (the edge no edges join "
+                                   "was taken)")
                         .arg(marked);
     }
     click(next);
@@ -981,6 +987,181 @@ QStringList openContourCheck(ocam::gui::MainWindow& window, const ocam::Vec3& fi
     }
     if (PropertyPanelProbe(*probe.propertyPanel()).geometryPicking() != id) {
         problems << QStringLiteral("picking stopped");
+    }
+    return problems;
+}
+
+/// --open-contour-path-test: filling the gap of an open contour (#212). On a new 2D contour, in
+/// the pick bar's Open mode: clicks the edge at `first`, then the one at `apart` (no edge of
+/// the chain touches it): the chain holds three edges, the one between them added. Then clicks
+/// the edges at `sideA` and `sideB` (the two that could join them; one is in the chain now, the
+/// other would close it): the chain keeps its three edges, and the one that would close it is
+/// refused with a prompt saying so. Finish adds them as one open contour. Prints what is wrong;
+/// empty when nothing is.
+QStringList openContourPathCheck(ocam::gui::MainWindow& window, const ocam::Vec3& first,
+                                 const ocam::Vec3& apart, const ocam::Vec3& sideA,
+                                 const ocam::Vec3& sideB) {
+    using ocam::gui::test::MainWindowProbe;
+    using ocam::gui::test::OcctViewProbe;
+    QStringList problems;
+    const auto wait = [](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < ms) {
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+    };
+    MainWindowProbe probe(window);
+    const auto& setup = probe.document()->project().setups.front();
+    if (setup.operations.empty() || setup.operations.back().type != "contour2d") {
+        return {QStringLiteral("no 2D contour was added")};
+    }
+    const ocam::Uuid id = setup.operations.back().id;
+    const auto geometry = [&] {
+        const auto* op = probe.document()->project().findOperation(id);
+        return op ? op->geometry : std::vector<ocam::document::ShapeRef>{};
+    };
+    // A widget of the page shown now once it is there, up to 5 s (see openContourCheck).
+    const auto waitShown = [&]<typename T>(const QString& name, T*) -> T* {
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < 5000) {
+            for (T* w : window.findChildren<T*>(name)) {
+                if (w->isVisible()) {
+                    return w;
+                }
+            }
+            QApplication::processEvents(QEventLoop::AllEvents, 10);
+            QThread::msleep(5);
+        }
+        return nullptr;
+    };
+    ocam::gui::OcctView* view = probe.view();
+    view->snapView(V3d_Zpos, false);
+    wait(200);
+    // A click in the view, and what the status bar says then.
+    const auto click = [&](const ocam::Vec3& p) {
+        const QString picked = OcctViewProbe(*view).pickAt(OcctViewProbe(*view).widgetPoint(p));
+        window.statusBar()->clearMessage();
+        emit view->selectionChanged(picked); // as a click in the view does
+        wait(300);
+        const QString said = window.statusBar()->currentMessage();
+        std::printf("clicked (%g, %g, %g): %s; %zu drawn; \"%s\"\n", p.x(), p.y(), p.z(),
+                    qPrintable(picked), OcctViewProbe(*view).markedShapes(), qPrintable(said));
+        return said;
+    };
+    const QString selectText = QCoreApplication::translate("ocam::gui::PropertyPanel", "Select");
+    for (QPushButton* b : window.findChildren<QPushButton*>()) {
+        if (b->text() == selectText && b->isVisible()) {
+            b->click();
+            break;
+        }
+    }
+    wait(500);
+    QToolButton* open =
+        waitShown(QStringLiteral("geometryPickOpen"), static_cast<QToolButton*>(nullptr));
+    if (!open) {
+        return {QStringLiteral("no Open contour mode while picking")};
+    }
+    open->click();
+    wait(300);
+    click(first);
+    if (OcctViewProbe(*view).markedShapes() != 1) {
+        return {QStringLiteral("the first edge did not start the open contour")};
+    }
+    click(apart);
+    if (const std::size_t marked = OcctViewProbe(*view).markedShapes(); marked != 3) {
+        problems << QStringLiteral("%1 edges in the open contour after the edge apart, not 3 (it, "
+                                   "the first and the one between)")
+                        .arg(marked);
+    }
+    // The edge of the part at a project point, for the hover.
+    const auto edgeAt = [&](const ocam::Vec3& p) {
+        const auto& project = probe.document()->project();
+        const ocam::Uuid modelId = project.setups.front().modelId.value_or(ocam::Uuid());
+        const ocam::document::ModelEntry* entry = project.findModel(modelId);
+        const ocam::cad::Model* model = probe.document()->model(modelId);
+        int found = 0;
+        double nearest = 1e-3;
+        for (int i = 1;
+             entry && model && i <= ocam::cad::subShapeCount(*model, ocam::cad::SubShapeType::Edge);
+             ++i) {
+            const ocam::Vec3 c =
+                entry->placement.toParent() *
+                ocam::cad::signatureOf(*model, ocam::cad::SubShapeType::Edge, i).centroid;
+            if ((c - p).norm() < nearest) {
+                nearest = (c - p).norm();
+                found = i;
+            }
+        }
+        return std::pair{modelId, found};
+    };
+    ocam::gui::PropertyPanel* panel = probe.propertyPanel();
+    bool refusedClosing = false;
+    for (const ocam::Vec3& side : {sideA, sideB}) {
+        // Hovered (the refusal shows for the edge that would close), clicked, then left for
+        // empty space: what the click said stays (#212).
+        const auto [modelId, index] = edgeAt(side);
+        if (index == 0) {
+            problems << QStringLiteral("no edge of the part at (%1, %2, %3)")
+                            .arg(side.x())
+                            .arg(side.y())
+                            .arg(side.z());
+            continue;
+        }
+        panel->hoverOutline(modelId, index);
+        const QString hovered = window.statusBar()->currentMessage();
+        const QString said = click(side);
+        panel->hoverOutline(ocam::Uuid(), 0);
+        const QString left = window.statusBar()->currentMessage();
+        std::printf("hovered: \"%s\"; left: \"%s\"\n", qPrintable(hovered), qPrintable(left));
+        if (left != said) {
+            problems << QStringLiteral("leaving the edge replaced what the click said (\"%1\") "
+                                       "with \"%2\"")
+                            .arg(said, left);
+        }
+        refusedClosing = refusedClosing || said.contains(QStringLiteral("would close"));
+        if (said.contains(QStringLiteral("would close")) &&
+            !hovered.contains(QStringLiteral("would close"))) {
+            problems << QStringLiteral("hovering the edge that would close the contour did not "
+                                       "say so");
+        }
+        if (const std::size_t marked = OcctViewProbe(*view).markedShapes(); marked != 3) {
+            problems << QStringLiteral("a click on a side changed the open contour to %1 edges")
+                            .arg(marked);
+        }
+    }
+    if (!refusedClosing) {
+        problems << QStringLiteral("no prompt that the edge would close the open contour");
+    }
+    if (!geometry().empty()) {
+        problems << QStringLiteral("the open contour was added before it was finished");
+    }
+    QPushButton* finish =
+        waitShown(QStringLiteral("geometryFinishContour"), static_cast<QPushButton*>(nullptr));
+    if (!finish || !finish->isEnabled()) {
+        return problems << QStringLiteral("no Finish to press");
+    }
+    finish->click();
+    wait(500);
+    const auto list = geometry();
+    std::printf("finished: %zu edge(s), contours", list.size());
+    for (const auto& r : list) {
+        std::printf(" %d", r.contour);
+    }
+    std::printf("\n");
+    if (list.size() != 3 ||
+        std::any_of(list.begin(), list.end(), [&](const ocam::document::ShapeRef& r) {
+            return r.contour == 0 || r.contour != list.front().contour;
+        })) {
+        problems << QStringLiteral("finishing did not make one contour of three edges");
+    }
+    // The project now (the commits replaced the one `setup` was in).
+    const auto chain = ocam::document::contourChain(
+        *probe.document(), probe.document()->project().setups.front(), list, 1e-3);
+    if (!chain || chain->path.isClosed()) {
+        problems << QStringLiteral("the contour added is not one open chain");
     }
     return problems;
 }
@@ -7351,6 +7532,16 @@ int main(int argc, char** argv) {
                        "open contour, and Single edge then adds the second on its own."),
         QStringLiteral("points"));
     parser.addOption(openContourTest);
+    const QCommandLineOption openContourPathTest(
+        QStringLiteral("open-contour-path-test"),
+        QStringLiteral("With --smoke-test: add a 2D contour to the first setup, press Select and "
+                       "Open, click the edges at the project points <a/b/c/d> in the top view: "
+                       "a and b apart (the edge between joins them), then c and d (the edges "
+                       "that could join them: neither changes the chain, the one closing it is "
+                       "refused) and Finish; fail unless one open contour of three edges is "
+                       "added (#212)."),
+        QStringLiteral("points"));
+    parser.addOption(openContourPathTest);
     const QCommandLineOption contourSettingsPlaceTest(
         QStringLiteral("contour-settings-place-test"),
         QStringLiteral("With --smoke-test: add a 2D contour to the first setup, make the edge at "
@@ -9849,6 +10040,38 @@ int main(int argc, char** argv) {
                         }
                         if (problems.isEmpty()) {
                             std::printf("open contour pick: ok\n");
+                        }
+                        std::fflush(stdout);
+                        if (parser.isSet(screenshotWindow)) {
+                            window.grab().save(parser.value(screenshotWindow));
+                        }
+                        QApplication::exit(problems.isEmpty() ? 0 : 8);
+                    });
+                    return;
+                }
+                if (parser.isSet(openContourPathTest)) {
+                    const QStringList points =
+                        parser.value(openContourPathTest).split(QLatin1Char('/'));
+                    const auto point = [points](int k) {
+                        const QStringList c = points.value(k).split(QLatin1Char(','));
+                        return ocam::Vec3(c.value(0).toDouble(), c.value(1).toDouble(),
+                                          c.value(2).toDouble());
+                    };
+                    const auto* add = window.commands().find(QStringLiteral("operation.contour2d"));
+                    if (points.size() != 4 || !add) {
+                        QApplication::exit(2);
+                        return;
+                    }
+                    add->action->trigger();
+                    QTimer::singleShot(1000, &app, [&, point] {
+                        showOperationTab(window, QStringLiteral("geometry"));
+                        const QStringList problems =
+                            openContourPathCheck(window, point(0), point(1), point(2), point(3));
+                        for (const QString& p : problems) {
+                            std::printf("FAIL: %s\n", p.toUtf8().constData());
+                        }
+                        if (problems.isEmpty()) {
+                            std::printf("open contour path: ok\n");
                         }
                         std::fflush(stdout);
                         if (parser.isSet(screenshotWindow)) {

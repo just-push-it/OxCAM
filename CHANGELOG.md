@@ -110,6 +110,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- Picking an **open contour**, a click on an edge away from its ends adds the edges of the
+  shortest run of the model's edges that joins it to an end, and the edge clicked, in one click
+  (when the contour and the edge are at one height, the shortest run at that height when there is
+  one); hovering an edge shows what a click would add. An open contour never closes: an edge
+  that would close it is refused with a prompt (the Closed mode picks closed contours), where it
+  used to finish it as a closed contour (#212)
 - **Folders in the project tree**: **New Folder** and **Group in Folder** in the context menu,
   rename with F2 or a double-click, collapse and expand. Operations and folders drag in, out
   and between folders and setups; the tree's order is the machining order. A folder's menu

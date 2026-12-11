@@ -533,6 +533,7 @@ void OcctView::updateOutlineHover() {
     clearOutlineHover();
     hoverKey_ = key;
     if (key.second == 0) {
+        outlineHover_(key.first, 0); // nothing hovered now
         return;
     }
     for (const int index : outlineHover_(key.first, key.second)) {

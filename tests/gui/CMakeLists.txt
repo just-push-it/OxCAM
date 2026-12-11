@@ -798,10 +798,19 @@ set_tests_properties(gui.trace_pick_open_chain PROPERTIES LABELS gui TIMEOUT 120
 add_test(NAME gui.open_contour_pick
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
-            --open-contour-test 50,0,30/50,60,30/100,30,30
+            --open-contour-test 50,0,30/50,20,30/100,30,30
             --screenshot-window ${PROJECT_BINARY_DIR}/open_contour_pick.png)
 set_tests_properties(gui.open_contour_pick PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "open contour pick: ok")
+# Open contour picking fills a gap with the shortest run of edges and never closes the contour
+# (#212): the block's front and back top edges, then its left and right ones.
+add_test(NAME gui.open_contour_path
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --open-contour-path-test 50,0,30/50,60,30/0,30,30/100,30,30
+            --screenshot-window ${PROJECT_BINARY_DIR}/open_contour_path.png)
+set_tests_properties(gui.open_contour_path PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "open contour path: ok")
 # A contour's settings open against the 3D view's left edge, inside it, not over the part, and
 # not modal; moved, the next open where they were left while that is on a screen (#149). The
 # block's front top edge made an open contour of its own.
