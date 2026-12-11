@@ -10961,13 +10961,11 @@ int main(int argc, char** argv) {
                         check("the Down key from station 1: the last station", at(last));
                         box->setValue(1);
                         // The wheel turns a field only once it has the focus (WheelGuard), as
-                        // after a click in it.
-                        ocam::gui::test::takeFocus(box, Qt::MouseFocusReason);
-                        settle();
-                        const QWidget* focus = QApplication::focusWidget();
-                        std::printf("  focus on the box: %s\n",
-                                    focus && (focus == box || box->isAncestorOf(focus)) ? "yes"
-                                                                                        : "no");
+                        // after a click in it. Other tests' windows on the display can take the
+                        // activation whenever events are handled: the wheel goes in as soon as
+                        // the box has the focus, no event handled in between.
+                        const bool focused = ocam::gui::test::takeFocus(box, Qt::MouseFocusReason);
+                        std::printf("  focus on the box: %s\n", focused ? "yes" : "no");
                         const QPointF middle(box->width() / 2.0, box->height() / 2.0);
                         QWheelEvent wheel(middle, box->mapToGlobal(middle), QPoint(),
                                           QPoint(0, -120), Qt::NoButton, Qt::NoModifier,

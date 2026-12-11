@@ -24,6 +24,22 @@ ocam_add_executable(oxcam-gui-test
     DEPS
         oxcam_gui_lib)
 target_include_directories(oxcam-gui-test PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
+# Qt's offscreen platform, for gui.formula_fields (never installed): a shared plugin goes beside
+# the program in platforms/, a static one is linked in.
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+if(TARGET Qt6::QOffscreenIntegrationPlugin)
+    get_target_property(_ocam_offscreen_type Qt6::QOffscreenIntegrationPlugin TYPE)
+    if(_ocam_offscreen_type STREQUAL "SHARED_LIBRARY" OR _ocam_offscreen_type STREQUAL "MODULE_LIBRARY")
+        add_custom_command(TARGET oxcam-gui-test POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:oxcam-gui-test>/platforms
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    $<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin>
+                    $<TARGET_FILE_DIR:oxcam-gui-test>/platforms/
+            VERBATIM)
+    else()
+        qt_import_plugins(oxcam-gui-test INCLUDE Qt6::QOffscreenIntegrationPlugin)
+    endif()
+endif()
 ocam_add_memory_cap(oxcam-gui-test 0)
 # Runs from bin/ beside oxcam-gui, which copies Qt's platform plugin there.
 add_dependencies(oxcam-gui-test oxcam-gui)
@@ -1332,7 +1348,10 @@ add_test(NAME gui.formula_fields
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-formula_fields
             --quiet-windows --check-formula-fields)
 set_tests_properties(gui.formula_fields PROPERTIES LABELS gui TIMEOUT 60
-    PASS_REGULAR_EXPRESSION "formula fields check: all ok")
+    PASS_REGULAR_EXPRESSION "formula fields check: all ok"
+    # Its own small window, on Qt's offscreen platform: its steps need the focus while events
+    # are handled, which another test's window on a shared display (xvfb) can take at any time.
+    ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 add_test(NAME gui.turning_holder_plain
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --screenshot-tools ${PROJECT_BINARY_DIR}/turning_holder_plain.png
