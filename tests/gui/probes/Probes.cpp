@@ -28,6 +28,7 @@
 #include <ocam/document/PostSetup.hpp>
 #include <ocam/view/ToolpathPrs.hpp>
 
+#include <AIS_DisplayMode.hxx>
 #include <AIS_ManipulatorOwner.hxx>
 #include <AIS_ViewCube.hxx>
 #include <Graphic3d_Camera.hxx>
@@ -393,6 +394,10 @@ bool OcctViewProbe::drawsModel(const Uuid& id) const {
 
 bool OcctViewProbe::drawsStockOverlay() const {
     return v_.scene_ && v_.scene_->stockOverlayShown();
+}
+
+bool OcctViewProbe::drawsStockOutline() const {
+    return v_.scene_ && view::test::SceneProbe(*v_.scene_).stockOutlined();
 }
 
 int OcctViewProbe::toolpathsDrawn() const {
@@ -2074,6 +2079,11 @@ std::size_t SceneProbe::heightPresentationsDisplayed() const {
     return static_cast<std::size_t>(
         std::count_if(s_.heightPrs_.begin(), s_.heightPrs_.end(),
                       [&](const auto& prs) { return s_.context_->IsDisplayed(prs); }));
+}
+
+bool SceneProbe::stockOutlined() const {
+    return s_.stock_ && s_.context_->IsDisplayed(s_.stock_) &&
+           s_.stock_->DisplayMode() == AIS_WireFrame;
 }
 
 std::size_t SceneProbe::highlightedShapes() const {

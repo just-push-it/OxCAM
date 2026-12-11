@@ -208,10 +208,8 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
             ais->SetDisplayMode(AIS_Shaded);
             context_->Display(ais, AIS_Shaded, -1, false);
             context_->Deactivate(ais); // not selectable
-            if (simActive_ || !stockShown_) {
-                context_->Erase(ais, false);
-            }
             stock_ = ais;
+            applyStockOverlay();
         }
     }
 }
@@ -462,16 +460,11 @@ void Scene::setSimulation(const std::optional<SimulationScene>& scene) {
         simInsert_.reset();
         simTrail_.reset();
         simCollisions_.clear();
-        if (simActive_ && stock_ && stockShown_) {
-            context_->Display(stock_, false);
-            context_->Deactivate(stock_);
-        }
         simActive_ = false;
+        applyStockOverlay(); // back, unless the stock is off or a pick waits
     } else {
-        if (!simActive_ && stock_) {
-            context_->Erase(stock_, false);
-        }
         simActive_ = true;
+        applyStockOverlay(); // the simulated stock takes its place
         const bool moved = !simXf_.isApprox(scene->wcsToProject);
         // Only the chunks whose meshes changed are rebuilt.
         if (moved || scene->stock.size() != simMeshes_.size()) {
@@ -1004,8 +997,9 @@ void Scene::applyModelVisibility() {
         }
     }
     const bool hideFixtures = simActive_ && !sceneShowsFixtures_;
-    // While simulating, the simulated stock takes its place; View > Show Stock off hides it.
-    const bool hideStock = simActive_ || !stockShown_;
+    // While simulating, the simulated stock takes its place; View > Show Stock off hides it, and
+    // so does a pick waiting (#225): no stock covers the part being picked.
+    const bool hideStock = simActive_ || !stockShown_ || picking_;
     if (hideModels == modelsHidden_ && hideFixtures == fixturesHidden_ &&
         hideStock == stockModelsHidden_) {
         return;
@@ -1039,15 +1033,47 @@ void Scene::setStockShown(bool on) {
         return;
     }
     stockShown_ = on;
-    if (stock_ && !simActive_) {
-        if (on) {
-            context_->Display(stock_, false);
-            context_->Deactivate(stock_); // not selectable
-        } else {
+    applyStockOverlay();
+    applyModelVisibility();
+}
+
+void Scene::setPicking(bool on) {
+    if (on == picking_) {
+        return;
+    }
+    picking_ = on;
+    applyStockOverlay();
+    applyModelVisibility();
+}
+
+void Scene::setPickOutline(bool on) {
+    if (on == pickOutline_) {
+        return;
+    }
+    pickOutline_ = on;
+    applyStockOverlay();
+}
+
+void Scene::applyStockOverlay() {
+    if (!stock_) {
+        return;
+    }
+    // While a pick waits the simulated stock is not shown (the simulation panel holds it off).
+    const bool outline = picking_ && pickOutline_;
+    const bool show = stockShown_ && (picking_ ? outline : !simActive_);
+    const int mode = outline ? AIS_WireFrame : AIS_Shaded;
+    if (!show) {
+        if (context_->IsDisplayed(stock_)) {
             context_->Erase(stock_, false);
         }
+        return;
     }
-    applyModelVisibility();
+    if (stock_->DisplayMode() != mode) {
+        context_->SetDisplayMode(stock_, mode, false);
+    }
+    if (!context_->IsDisplayed(stock_)) {
+        context_->Display(stock_, mode, -1, false); // not selectable
+    }
 }
 
 bool Scene::stockOverlayShown() const {

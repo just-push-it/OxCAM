@@ -406,6 +406,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
     // While a pick waits the in-process stock is hidden, so the part can be picked (#150): by the
     // pick state, not the prompt, which also carries messages with no pick waiting.
     connect(panel_, &PropertyPanel::pickingChanged, simPanel_, &SimulationPanel::setSuppressed);
+    // Nor any other stock (#225): the stock box or stock models would take its place otherwise.
+    connect(panel_, &PropertyPanel::pickingChanged, view_, &OcctView::setPicking);
     // So are the toolpaths and their marks (#196); they come back by View > Toolpaths after.
     connect(panel_, &PropertyPanel::pickingChanged, this, [this](bool on) {
         toolpathsHeldOff_ = on;
@@ -884,6 +886,22 @@ void MainWindow::createActions() {
     });
     command("view.transparentStock", viewCategory, tr("Transparent Stock"),
             transparentStockAction_);
+    // While a pick waits no stock is drawn (#225), unless this shows the initial stock's outline.
+    QAction* pickOutline = viewMenu->addAction(tr("Stock &Outline While Picking"));
+    pickOutline->setCheckable(true);
+    pickOutline->setToolTip(
+        formatToolTip(tr("While a pick waits in the view, draw the outline of the setup's initial "
+                         "stock (with Show on). Off, no stock is drawn while picking"),
+                      tr("Stock Outline While Picking")));
+    pickOutline->setChecked(
+        QSettings().value(QStringLiteral("stockOutlineWhilePicking"), false).toBool());
+    view_->setPickOutline(pickOutline->isChecked());
+    connect(pickOutline, &QAction::toggled, this, [this](bool on) {
+        QSettings().setValue(QStringLiteral("stockOutlineWhilePicking"), on);
+        view_->setPickOutline(on);
+    });
+    command("view.stockOutlineWhilePicking", viewCategory, tr("Stock Outline While Picking"),
+            pickOutline);
     QMenu* pathsMenu = viewMenu->addMenu(tr("&Toolpaths"));
     auto* pathsGroup = new QActionGroup(this);
     const struct {

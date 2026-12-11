@@ -215,6 +215,8 @@ void OcctView::ensureViewer() {
     scene_->setColors(colors_.sceneColors());
     scene_->setStockTransparency(stockTransparency_);
     scene_->setStockShown(stockShown_);
+    scene_->setPicking(picking_);
+    scene_->setPickOutline(pickOutline_);
     scene_->setVertexPicking(vertexPicking_);
 
     window_ = new Aspect_NeutralWindow();
@@ -277,6 +279,24 @@ void OcctView::setStockShown(bool on) {
         return;
     }
     scene_->setStockShown(on);
+    requestRedraw();
+}
+
+void OcctView::setPicking(bool on) {
+    picking_ = on;
+    if (!scene_) {
+        return;
+    }
+    scene_->setPicking(on);
+    requestRedraw();
+}
+
+void OcctView::setPickOutline(bool on) {
+    pickOutline_ = on;
+    if (!scene_) {
+        return;
+    }
+    scene_->setPickOutline(on);
     requestRedraw();
 }
 
