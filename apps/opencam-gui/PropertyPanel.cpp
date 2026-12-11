@@ -4729,25 +4729,37 @@ std::vector<int> PropertyPanel::hoverOutline(const Uuid& model, int edgeIndex) {
         doc_ && geometryPick_ ? doc_->project().findOperation(*geometryPick_, &owner) : nullptr;
     const std::vector<PickMode> modes = op ? pickModes(*op) : std::vector<PickMode>{};
     if (!op || !owner || modes.empty() || pickMode_ == PickMode::Contour) {
-        return outlineOf(model, edgeIndex);
+        return edgeIndex > 0 ? outlineOf(model, edgeIndex) : std::vector<int>{};
     }
-    // Open contour: what a click would add (#212).
+    // Open contour: what a click would add (#212). A refusal shown for the edge hovered goes when
+    // the hover leaves it; other prompts (a click's) stay.
+    const auto refuse = [&](const QString& why) {
+        hoverRefused_ = true;
+        emit pickPrompt(why);
+    };
+    const auto accept = [&] {
+        if (hoverRefused_) {
+            hoverRefused_ = false;
+            emit pickPrompt(pickPromptFor(PickMode::OpenContour));
+        }
+    };
     const cad::Model* m = doc_->model(model);
-    if (!m || openChain_.empty() || edgeIndex < 1 ||
-        edgeIndex > cad::subShapeCount(*m, cad::SubShapeType::Edge)) {
-        return {edgeIndex};
+    if (!m || edgeIndex < 1 || edgeIndex > cad::subShapeCount(*m, cad::SubShapeType::Edge)) {
+        accept();
+        return {};
     }
     const document::ShapeRef ref{model, cad::SubShapeType::Edge, edgeIndex,
                                  cad::signatureOf(*m, cad::SubShapeType::Edge, edgeIndex)};
     if (holds(openChain_, ref) || holds(op->geometry, ref)) {
+        accept();
         return {edgeIndex}; // a click takes it off
     }
     const document::OpenContourJoin join = joinOpenChain(*op, *owner, ref);
     if (join.result != cad::OpenChainJoin::Result::Joined) {
-        emit pickPrompt(openChainRefusal(join));
+        refuse(openChainRefusal(join));
         return {edgeIndex};
     }
-    emit pickPrompt(pickPromptFor(PickMode::OpenContour));
+    accept();
     std::vector<int> added;
     for (const document::ShapeRef& r : join.chain) {
         if (!holds(openChain_, r)) {
@@ -4821,6 +4833,11 @@ void PropertyPanel::showGeometryMarks() {
     }
     emit markShapes(marks);
     emit contourRunsShown(runs);
+    if (geometryPick_ && pickMode_ == PickMode::OpenContour) {
+        // The open contour or the geometry may have changed (a click, Undo): what hovering an
+        // edge shows is worked out again.
+        emit geometryPickingRequested(true);
+    }
 }
 
 std::vector<PropertyPanel::PickMode> PropertyPanel::pickModes(const document::Operation& op) {
@@ -4859,9 +4876,6 @@ void PropertyPanel::setOpenChain(std::vector<document::ShapeRef> chain) {
     openChain_ = std::move(chain);
     if (was || !openChain_.empty()) {
         emit openContourPicking(!openChain_.empty());
-        if (geometryPick_) {
-            emit geometryPickingRequested(true); // the hover shows what a click adds now
-        }
         showGeometryMarks();
         refreshLater(); // the Finish button
     }

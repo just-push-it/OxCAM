@@ -276,7 +276,7 @@ FaceOutline edgeLoops(const Model& model, const std::vector<int>& edgeIndices,
         throw Error(ErrorCode::InvalidArgument, "no edges");
     }
     // Chain the edges end to start (reversing them as needed) into closed loops, in plan view.
-    const double joinTol = std::max(1e-4, 10.0 * curveTolerance);
+    const double joinTol = chainJoinTolerance(curveTolerance);
     auto near = [&](const gp_Pnt& a, const gp_Pnt& b) {
         return std::hypot(a.X() - b.X(), a.Y() - b.Y()) <= joinTol;
     };
@@ -360,7 +360,7 @@ std::vector<EdgeChain> edgeChains(const Model& model, const std::vector<int>& ed
     }
     // Chained end to end in space (edges above one another stay apart), each chain as far as it
     // goes both ways from the edge it starts with.
-    const double joinTol = std::max(1e-4, 10.0 * curveTolerance);
+    const double joinTol = chainJoinTolerance(curveTolerance);
     const auto near = [&](const gp_Pnt& a, const gp_Pnt& b) {
         return a.Distance(b) <= joinTol;
     };

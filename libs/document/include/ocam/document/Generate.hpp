@@ -274,7 +274,8 @@ struct OpenContourJoin {
 };
 /// `edge` joined to an end of the open contour `chain` (edges of one model, end to end), by the
 /// shortest run of the model's edges between them when it does not touch one; never through
-/// `excluded` (the operation's geometry), and never closing the contour (cad::openChainJoin).
+/// `excluded` (the operation's geometry), and never closing the contour (cad::openChainJoin);
+/// ends meet as contourChain's do with this `tolerance` (cad::chainJoinTolerance).
 /// Invalid when the edges are not of one model in the project or are not found in it.
 OpenContourJoin joinOpenContour(const Document& doc, const Setup& setup,
                                 const std::vector<ShapeRef>& chain, const ShapeRef& edge,

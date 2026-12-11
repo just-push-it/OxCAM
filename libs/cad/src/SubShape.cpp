@@ -263,9 +263,10 @@ ShapeSignature signatureOf(const Model& model, SubShapeType type, int index) {
     return signatureOfShape(map(index), type);
 }
 
-std::optional<int> matchSubShape(const Model& model, SubShapeType type,
-                                 const ShapeSignature& signature, int hintIndex, double tolerance) {
-    const ShapeIndexMap map = mapOf(model, type);
+namespace {
+
+std::optional<int> matchIn(const ShapeIndexMap& map, SubShapeType type,
+                           const ShapeSignature& signature, int hintIndex, double tolerance) {
     if (hintIndex >= 1 && hintIndex <= map.Extent() &&
         std::isfinite(mismatch(signatureOfShape(map(hintIndex), type), signature, tolerance))) {
         return hintIndex;
@@ -280,6 +281,28 @@ std::optional<int> matchSubShape(const Model& model, SubShapeType type,
         }
     }
     return best;
+}
+
+} // namespace
+
+std::optional<int> matchSubShape(const Model& model, SubShapeType type,
+                                 const ShapeSignature& signature, int hintIndex, double tolerance) {
+    return matchIn(mapOf(model, type), type, signature, hintIndex, tolerance);
+}
+
+std::vector<std::optional<int>>
+matchSubShapes(const Model& model, SubShapeType type,
+               const std::vector<std::pair<ShapeSignature, int>>& wanted, double tolerance) {
+    std::vector<std::optional<int>> out;
+    if (wanted.empty()) {
+        return out;
+    }
+    const ShapeIndexMap map = mapOf(model, type);
+    out.reserve(wanted.size());
+    for (const auto& [signature, hint] : wanted) {
+        out.push_back(matchIn(map, type, signature, hint, tolerance));
+    }
+    return out;
 }
 
 std::vector<int> edgeLoopOf(const Model& model, int edgeIndex, const Vec3& axis) {

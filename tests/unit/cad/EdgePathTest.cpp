@@ -186,3 +186,26 @@ TEST_CASE("no run of edges joins the chain (#212)", "[cad][edgepath]") {
         CHECK(join.result == Result::NoPath);
     }
 }
+
+TEST_CASE("edge ends meet as contour chains' do (#212)", "[cad][edgepath]") {
+    // Two blocks 0.005 mm apart: their front top edges chain (edgeChains joins ends within
+    // chainJoinTolerance(1e-3), 0.01 mm), so the second joins the first.
+    const cad::Model model = cad::compound({cad::boxSolid(Vec3(0, 0, 0), Vec3(10, 10, 10)),
+                                            cad::boxSolid(Vec3(10.005, 0, 0), Vec3(10, 10, 10))});
+    const auto edgeAt = [&](const Vec3& centroid) {
+        for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Edge); ++i) {
+            if ((cad::signatureOf(model, cad::SubShapeType::Edge, i).centroid - centroid).norm() <
+                1e-6) {
+                return i;
+            }
+        }
+        FAIL("no edge there");
+        return 0;
+    };
+    const int first = edgeAt(Vec3(5, 0, 10));
+    const int second = edgeAt(Vec3(15.005, 0, 10));
+    const auto join = cad::openChainJoin(model, {first}, second, {}, Vec3::UnitZ());
+    REQUIRE(join.result == Result::Joined);
+    CHECK(join.added == 1);
+    CHECK(open(model, join.chain));
+}

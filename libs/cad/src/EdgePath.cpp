@@ -40,12 +40,17 @@ struct EdgeInfo {
     bool walkable = false;  ///< Neither degenerate nor closed on itself.
 };
 
-/// Points within `tolerance` of one another as one: the first point met stands for them.
+/// Points that meet: any two within `tolerance` of one another are one point, and so are the
+/// points joined to it that way (each pair measured, the grid only finding the near ones).
 class Points {
 public:
     explicit Points(double tolerance) : tol_(std::max(tolerance, 1e-9)) {}
 
-    int at(const Vec3& p) {
+    /// Adds a point; its index.
+    int add(const Vec3& p) {
+        const int k = static_cast<int>(points_.size());
+        points_.push_back(p);
+        parent_.push_back(k);
         const std::array<long long, 3> cell = cellOf(p);
         for (long long dx = -1; dx <= 1; ++dx) {
             for (long long dy = -1; dy <= 1; ++dy) {
@@ -54,23 +59,43 @@ public:
                     if (it == grid_.end()) {
                         continue;
                     }
-                    for (const int k : it->second) {
-                        if ((points_[static_cast<std::size_t>(k)] - p).norm() <= tol_) {
-                            return k;
+                    for (const int j : it->second) {
+                        if ((points_[static_cast<std::size_t>(j)] - p).norm() <= tol_) {
+                            parent_[static_cast<std::size_t>(root(j))] = root(k);
                         }
                     }
                 }
             }
         }
-        const int k = static_cast<int>(points_.size());
-        points_.push_back(p);
         grid_[cell].push_back(k);
         return k;
     }
 
-    std::size_t size() const noexcept { return points_.size(); }
+    /// The meeting points, numbered 0, 1, ...: `place` of each point added, and how many there are.
+    std::size_t places(std::vector<int>& place) {
+        place.assign(points_.size(), -1);
+        std::vector<int> number(points_.size(), -1);
+        int count = 0;
+        for (std::size_t k = 0; k < points_.size(); ++k) {
+            const auto r = static_cast<std::size_t>(root(static_cast<int>(k)));
+            if (number[r] < 0) {
+                number[r] = count++;
+            }
+            place[k] = number[r];
+        }
+        return static_cast<std::size_t>(count);
+    }
 
 private:
+    int root(int k) {
+        while (parent_[static_cast<std::size_t>(k)] != k) {
+            auto& up = parent_[static_cast<std::size_t>(k)];
+            up = parent_[static_cast<std::size_t>(up)];
+            k = up;
+        }
+        return k;
+    }
+
     std::array<long long, 3> cellOf(const Vec3& p) const {
         return {static_cast<long long>(std::floor(p.x() / tol_)),
                 static_cast<long long>(std::floor(p.y() / tol_)),
@@ -79,6 +104,7 @@ private:
 
     double tol_;
     std::vector<Vec3> points_;
+    std::vector<int> parent_;
     std::map<std::array<long long, 3>, std::vector<int>> grid_;
 };
 
@@ -104,9 +130,8 @@ std::vector<EdgeInfo> edgeInfos(const Model& model, const Vec3& axis, double tol
         }
         const Vec3 p0 = vec(BRep_Tool::Pnt(first));
         const Vec3 p1 = vec(BRep_Tool::Pnt(last));
-        info.a = points.at(p0);
-        info.b = points.at(p1);
-        info.walkable = info.a != info.b;
+        info.a = points.add(p0); // the points added for now; their meeting points below
+        info.b = points.add(p1);
         const BRepAdaptor_Curve curve(edge);
         info.length = GCPnts_AbscissaPoint::Length(curve);
         info.low = std::min(axis.dot(p0), axis.dot(p1));
@@ -125,7 +150,15 @@ std::vector<EdgeInfo> edgeInfos(const Model& model, const Vec3& axis, double tol
             }
         }
     }
-    pointCount = points.size();
+    std::vector<int> place;
+    pointCount = points.places(place);
+    for (EdgeInfo& info : out) {
+        if (info.a >= 0) {
+            info.a = place[static_cast<std::size_t>(info.a)];
+            info.b = place[static_cast<std::size_t>(info.b)];
+            info.walkable = info.a != info.b;
+        }
+    }
     return out;
 }
 
@@ -329,7 +362,7 @@ OpenChainJoin openChainJoin(const Model& model, const std::vector<int>& chain, i
 
     // All at one height across the axis: in that plane first.
     const auto flatAt = [&](int e, double h) {
-        return info(e).high - info(e).low <= tolerance && std::abs(info(e).low - h) <= tolerance;
+        return std::abs(info(e).low - h) <= tolerance && std::abs(info(e).high - h) <= tolerance;
     };
     const double height = info(edge).low;
     const bool flat = flatAt(edge, height) && std::all_of(chain.begin(), chain.end(),

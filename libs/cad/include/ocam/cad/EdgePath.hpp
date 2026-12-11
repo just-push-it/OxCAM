@@ -7,6 +7,7 @@
 #pragma once
 
 #include "ocam/cad/Model.hpp"
+#include "ocam/cad/Section.hpp"
 
 #include <ocam/foundation/Math.hpp>
 
@@ -33,18 +34,19 @@ struct OpenChainJoin {
 /// order; empty to start one) with edge `edge` joined to one of its ends, by the edges of the
 /// shortest run of the model's edges from that end to `edge` when it does not touch it.
 ///
-/// The edges walked meet where their ends are within `tolerance` of one another. They are none of
+/// The edges walked meet where their ends are within `tolerance` of one another (or of ends that
+/// meet them): edgeChains' rule, chainJoinTolerance of its curve tolerance. They are none of
 /// `chain` or `excluded`, and none that runs straight along `axis` (model coordinates), closes on
 /// itself or is degenerate. The run never passes through a point of the chain other than the end it
 /// starts from, nor through the far end of `edge`; and `edge`'s far end is no point of the chain:
 /// the chain stays open.
 ///
 /// Shortest means the least total length; runs within 1e-6 mm per edge of one another go to the
-/// one with fewer edges. When the chain and `edge` all lie across `axis` at one height (within
-/// `tolerance`), a run of edges at that height is taken when there is one, however long; only
-/// when there is none may the run leave that plane.
+/// one with fewer edges. When the chain and `edge` all lie across `axis` at one height (all of
+/// each within `tolerance` of it), a run of edges at that height is taken when there is one,
+/// however long; only when there is none may the run leave that plane.
 OpenChainJoin openChainJoin(const Model& model, const std::vector<int>& chain, int edge,
                             const std::vector<int>& excluded, const Vec3& axis,
-                            double tolerance = 1e-3);
+                            double tolerance = chainJoinTolerance(1e-3));
 
 } // namespace ocam::cad
