@@ -40,6 +40,7 @@ ocam_add_test(document
         StockResumeBench.cpp
         TransferTest.cpp
         TurningBench.cpp
+        WcsChangeTest.cpp
         WcsTest.cpp
         WorkholdingLinkTest.cpp
         WorkholdingTest.cpp

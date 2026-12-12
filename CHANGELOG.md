@@ -123,6 +123,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   where to set it (was the fixed text "Thread pitch × spindle speed", #87)
 - Edges that do not close a loop (a contour's, a chamfer's) are refused naming the gap, from
   where the chain stops to where it began
+- A setup placed on the machine by its WCS origin stays where it is when you turn the WCS or move
+  its origin: it is then placed by the point where the origin was (#70)
 
 ### UX Improvements
 
