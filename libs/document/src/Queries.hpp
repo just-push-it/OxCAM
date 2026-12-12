@@ -13,6 +13,9 @@
 namespace ocam::document::commands::queries {
 
 Json projectGet(const Document& doc, const Json& args);
+/// A pattern folder's pattern as the commands show it and folder.set takes it (DL-0121):
+/// picked shapes as geometry ids, with its summary and instance count.
+Json patternJson(const Document& doc, const OperationPattern& pattern);
 Json projectCheck(const Document& doc, const Json& args);
 Json setupGet(const Document& doc, const Json& args);
 Json sketchGet(const Document& doc, const Json& args);

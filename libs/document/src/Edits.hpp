@@ -93,6 +93,7 @@ Json operationRemove(Document& doc, const Json& args);
 
 Json folderAdd(Document& doc, const Json& args);
 Json folderRename(Document& doc, const Json& args);
+Json folderSet(Document& doc, const Json& args);
 Json folderRemove(Document& doc, const Json& args);
 Json folderMove(Document& doc, const Json& args);
 Json folderDuplicate(Document& doc, const Json& args);

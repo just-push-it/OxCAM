@@ -258,6 +258,94 @@ ShapeRef shapeRefFrom(const Json& j) {
     return r;
 }
 
+Json patternDirectionJson(const PatternDirection& d) {
+    Json j{{"axis", std::string(toString(d.axis))}, {"count", d.count}, {"spacing", d.spacing}};
+    if (d.shape) {
+        j["shape"] = shapeRefJson(*d.shape);
+    }
+    if (d.flip) {
+        j["flip"] = true;
+    }
+    if (d.spacingIs != PatternSpacing::Between) {
+        j["spacing_is"] = std::string(toString(d.spacingIs));
+    }
+    return j;
+}
+
+PatternDirection patternDirectionFrom(const Json& j) {
+    PatternDirection d;
+    d.axis = parsePatternAxis(j.at("axis").get<std::string>()).value();
+    if (j.contains("shape")) {
+        d.shape = shapeRefFrom(j.at("shape"));
+    }
+    d.flip = j.value("flip", false);
+    d.count = j.at("count").get<int>();
+    d.spacing = j.at("spacing").get<double>();
+    d.spacingIs = parsePatternSpacing(j.value("spacing_is", "between")).value();
+    return d;
+}
+
+} // namespace
+
+Json patternToJson(const OperationPattern& p) {
+    Json j{{"type", std::string(toString(p.kind))}};
+    if (p.kind == PatternKind::Linear) {
+        j["direction1"] = patternDirectionJson(p.first);
+        if (p.second) {
+            j["direction2"] = patternDirectionJson(*p.second);
+        }
+    } else {
+        j["axis"] = std::string(toString(p.axis));
+        if (p.axis == CircularAxis::SetupZ) {
+            j["centre"] = vec(p.centre);
+        }
+        if (p.axisShape) {
+            j["shape"] = shapeRefJson(*p.axisShape);
+        }
+        j["count"] = p.count;
+        j["angle"] = p.angle;
+        j["equal_spacing"] = p.equalSpacing;
+        j["clockwise"] = p.clockwise;
+    }
+    if (!p.skip.empty()) {
+        j["skip"] = p.skip;
+    }
+    j["order"] = std::string(toString(p.order));
+    return j;
+}
+
+OperationPattern patternFromJson(const Json& j) {
+    OperationPattern p;
+    const auto kind = parsePatternKind(j.at("type").get<std::string>());
+    if (!kind) {
+        throw Error(ErrorCode::Parse, "unknown pattern type: " + j.at("type").dump());
+    }
+    p.kind = *kind;
+    if (p.kind == PatternKind::Linear) {
+        p.first = patternDirectionFrom(j.at("direction1"));
+        if (j.contains("direction2")) {
+            p.second = patternDirectionFrom(j.at("direction2"));
+        }
+    } else {
+        p.axis = parseCircularAxis(j.value("axis", "z")).value();
+        if (j.contains("centre")) {
+            p.centre = vecFrom(j.at("centre"));
+        }
+        if (j.contains("shape")) {
+            p.axisShape = shapeRefFrom(j.at("shape"));
+        }
+        p.count = j.at("count").get<int>();
+        p.angle = j.value("angle", 360.0);
+        p.equalSpacing = j.value("equal_spacing", true);
+        p.clockwise = j.value("clockwise", false);
+    }
+    p.skip = j.value("skip", std::vector<int>{});
+    p.order = parsePatternOrder(j.value("order", "by_operation")).value();
+    return p;
+}
+
+namespace {
+
 /// Whether operations of `type` have the 2D "multiple_step_downs" flag.
 bool hasStepDownsFlag(const std::string& type) {
     const strategies::StrategyInfo* info = strategies::findStrategy(type);
@@ -561,6 +649,9 @@ Json setupJson(const Setup& s) {
             }
             if (f.before) {
                 fj["before"] = f.before->toString();
+            }
+            if (f.pattern) {
+                fj["pattern"] = patternToJson(*f.pattern);
             }
             folders.push_back(std::move(fj));
         }
@@ -923,6 +1014,9 @@ Setup setupFrom(const Json& j) {
         }
         if (fj.contains("before")) {
             f.before = uuidFrom(fj.at("before"));
+        }
+        if (fj.contains("pattern")) {
+            f.pattern = patternFromJson(fj.at("pattern"));
         }
         s.folders.push_back(std::move(f));
     }

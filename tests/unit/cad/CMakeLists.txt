@@ -5,6 +5,7 @@ ocam_add_test(cad
     SOURCES
         AssemblyTest.cpp
         DatumTest.cpp
+        EdgePathTest.cpp
         ImportTest.cpp
         RevolveTest.cpp
         SectionFeatureTest.cpp

@@ -292,6 +292,13 @@ struct FixtureHit {
     /// angle is the setup WCS's, not changed by transformed().
     std::string rotary;
     double angle = 0.0;
+    /// Pattern copies (DL-0121): found at a copy of the toolpath, not at the toolpath itself.
+    /// `copy` is the copy's place among the operation's instances (1, 2, ...; 0: this toolpath),
+    /// its position and tip in this toolpath's frame as at instance 1; `instance` names it
+    /// ("instance 3"). Moved to its copy (document::stepToolpath) a hit keeps the name, with
+    /// `copy` 0 and its position and tip where the copy is.
+    std::size_t copy = 0;
+    std::string instance;
 
     bool operator==(const FixtureHit&) const = default;
 };
@@ -402,7 +409,10 @@ std::size_t moveBeforeExpansion(const std::vector<std::size_t>& firstOf, std::si
 /// where their plane is still an arc plane (any arc under a translation, XY arcs under a turn
 /// about Z), else they become lines within `chordTolerance`; canned cycles stay cycles where
 /// Z still maps to Z, else they are expanded (expandCycles). Fixture hits move with their moves.
-Toolpath transformed(const Toolpath& path, const Transform3& t, double chordTolerance = 1e-3);
+/// `firstOf`, when given, receives the first move of the result each move of `path` became (and
+/// the result's move count last), as expandCycles gives it.
+Toolpath transformed(const Toolpath& path, const Transform3& t, double chordTolerance = 1e-3,
+                     std::vector<std::size_t>* firstOf = nullptr);
 
 /// Points along the path for display and checks, grouped into runs of the same feed class.
 /// Arcs are sampled within `chordTolerance`. Cycles are expanded.

@@ -67,6 +67,12 @@ std::optional<int> matchSubShape(const Model& model, SubShapeType type,
                                  const ShapeSignature& signature, int hintIndex,
                                  double tolerance = 1e-4);
 
+/// matchSubShape for many sub-shapes of one type at once (the model's sub-shapes listed once):
+/// for each (signature, hint index), its index or nullopt.
+std::vector<std::optional<int>>
+matchSubShapes(const Model& model, SubShapeType type,
+               const std::vector<std::pair<ShapeSignature, int>>& wanted, double tolerance = 1e-4);
+
 /// The edges (1-based) of the outline containing edge `edgeIndex` on a planar face
 /// perpendicular to `axis` (model coordinates): one click on a pocket's or a part's outline
 /// gives all of it. Just {edgeIndex} when no such face has the edge.

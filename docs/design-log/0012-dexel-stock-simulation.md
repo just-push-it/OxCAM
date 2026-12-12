@@ -191,10 +191,12 @@ the toolpath keys of the enabled operations up to k. Equal keys mean equal stock
   the simulation's, so it does not take the dock's checkpoints: that would change the stock rest
   machining sees, and its toolpaths. Regenerate Toolpaths drops the kept stocks with the
   toolpaths.
-- **Keys must not move by themselves:** a WCS origin kept at a reference is measured again on
-  every edit. It is left where it is when the new point is within 1e-9 mm, since moving it by a
-  rounding step changed every key of the setup and of the setups after it, so that any edit
-  generated and simulated them all again.
+- **Keys must not move by themselves:** a WCS origin kept at a reference is measured again only
+  when what it is measured from changed (#205): the models, machines, workholdings and fittings,
+  the setup but for its name, operations, folders, heights, work offset and post, or an earlier
+  setup. Measured again, the point can come out a rounding step away, which changed every key of
+  the setup and of the setups after it; so on any other edit it keeps its value exactly. (#198
+  had left it where it was when the new point was within 1e-9 mm; that tolerance is gone.)
 
 The display mesh is built again for a new simulation; on the measured project that takes tens
 of milliseconds against seconds per simulated operation, so it does not follow the resume.

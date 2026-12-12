@@ -230,7 +230,7 @@ private:
     /// Applies `change` to a copy of the project and records it as one undo step labelled
     /// `label`. If `change` throws, nothing is modified. No-op changes are not recorded.
     /// After the change, setups whose WCS origin is kept at a reference (Setup::originFrom)
-    /// have it moved there (resolveWcsOrigin).
+    /// have it moved there (resolveWcsOrigin) when what it is measured from changed.
     void modify(const std::string& label, const std::function<void(Project&)>& change);
     /// Adds an imported model (undoable) and returns its entry id.
     Uuid addImportedModel(ImportedModel imported);
@@ -273,7 +273,8 @@ private:
     void setProject(Project project);
     /// Records the step from `before` to the current project (no-op when they are equal).
     void record(const std::string& label, Project before);
-    /// Moves the WCS origins kept at a reference (Setup::originFrom) there, in `next`.
+    /// Moves the WCS origins kept at a reference (Setup::originFrom) there, in `next`: those whose
+    /// inputs changed from the current project (#205). Any other keeps its origin exactly.
     void keepWcsOrigins(Project& next);
     /// Keeps a setup placed by its WCS origin on the machine through a change of the WCS
     /// (keepPlacementsInPlace in Wcs.hpp), measured on `next`.

@@ -610,7 +610,42 @@
         "id": { "$ref": "#/definitions/uuid" },
         "name": { "type": "string" },
         "parent": { "$ref": "#/definitions/uuid" },
-        "before": { "$ref": "#/definitions/uuid" }
+        "before": { "$ref": "#/definitions/uuid" },
+        "pattern": { "$ref": "#/definitions/operationPattern" }
+      },
+      "additionalProperties": false
+    },
+    "patternDirection": {
+      "description": "One direction of a linear pattern: a WCS axis or a picked straight edge or planar face ('shape', with axis 'picked'), the other way with 'flip'; 'count' instances along it (the first included) 'spacing' mm apart ('spacing_is' between) or from the first to the last (total).",
+      "type": "object",
+      "required": ["axis", "count", "spacing"],
+      "properties": {
+        "axis": { "enum": ["x", "y", "z", "picked"] },
+        "shape": { "$ref": "#/definitions/shapeRef" },
+        "flip": { "type": "boolean" },
+        "count": { "type": "integer", "minimum": 1 },
+        "spacing": { "type": "number" },
+        "spacing_is": { "enum": ["between", "total"] }
+      },
+      "additionalProperties": false
+    },
+    "operationPattern": {
+      "description": "A pattern folder's pattern (DL-0121): its operations are machined at every instance. Linear: 'direction1' and optionally 'direction2'. Circular: 'count' instances about 'axis' (the WCS Z through 'centre', the rotary axis, or a picked cylindrical face or circular edge 'shape'), 'angle' degrees between neighbours or, with 'equal_spacing', in all; 'clockwise' seen from the axis's positive end. 'skip' lists instances not machined (2, 3, ...); 'order' by_operation (each operation at every instance) or by_instance.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["linear", "circular"] },
+        "direction1": { "$ref": "#/definitions/patternDirection" },
+        "direction2": { "$ref": "#/definitions/patternDirection" },
+        "axis": { "enum": ["z", "rotary", "picked"] },
+        "centre": { "$ref": "#/definitions/vec3" },
+        "shape": { "$ref": "#/definitions/shapeRef" },
+        "count": { "type": "integer", "minimum": 1 },
+        "angle": { "type": "number" },
+        "equal_spacing": { "type": "boolean" },
+        "clockwise": { "type": "boolean" },
+        "skip": { "type": "array", "items": { "type": "integer", "minimum": 2 } },
+        "order": { "enum": ["by_operation", "by_instance"] }
       },
       "additionalProperties": false
     }

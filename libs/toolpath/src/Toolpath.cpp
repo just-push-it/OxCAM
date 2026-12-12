@@ -641,11 +641,13 @@ Toolpath expandOtherCycles(const Toolpath& path, const std::function<bool(const 
     return out;
 }
 
-Toolpath transformed(const Toolpath& path, const Transform3& t, double chordTolerance) {
+Toolpath transformed(const Toolpath& path, const Transform3& t, double chordTolerance,
+                     std::vector<std::size_t>* firstOf) {
     const Mat3 R = t.linear();
     const bool keepsZ = (R.col(2) - Vec3::UnitZ()).norm() < 1e-12;
     const bool turns = (R - Mat3::Identity()).norm() > 1e-12;
-    const Toolpath src = keepsZ ? path : expandCycles(path);
+    std::vector<std::size_t> expandedFrom;
+    const Toolpath src = keepsZ ? path : expandCycles(path, {}, &expandedFrom);
     Toolpath out = src;
     out.moves.clear();
     out.start = t * src.start;
@@ -684,6 +686,16 @@ Toolpath transformed(const Toolpath& path, const Transform3& t, double chordTole
     }
     starts.push_back(out.moves.size());
     remapHits(out.fixtureHits, starts);
+    if (firstOf) {
+        if (keepsZ) {
+            *firstOf = starts;
+        } else {
+            firstOf->clear();
+            for (std::size_t k : expandedFrom) {
+                firstOf->push_back(starts.at(std::min(k, starts.size() - 1)));
+            }
+        }
+    }
     for (FixtureHit& h : out.fixtureHits) {
         h.position = t * h.position;
         h.tip = t * h.tip;
@@ -905,6 +917,12 @@ Json toJson(const Toolpath& path) {
             if (h.part) {
                 j["part"] = true;
             }
+            if (h.copy > 0) {
+                j["copy"] = h.copy;
+            }
+            if (!h.instance.empty()) {
+                j["instance"] = h.instance;
+            }
             hits.push_back(std::move(j));
         }
         doc["fixture_hits"] = std::move(hits);
@@ -1073,6 +1091,8 @@ Toolpath toolpathFromJson(const Json& doc) {
             }
             h.rotary = j.value("rotary", "");
             h.angle = j.value("angle_deg", 0.0);
+            h.copy = j.value("copy", std::size_t{0});
+            h.instance = j.value("instance", "");
             p.fixtureHits.push_back(std::move(h));
         }
         if (const auto it = doc.find("tool"); it != doc.end()) {

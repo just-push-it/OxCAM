@@ -5,6 +5,7 @@
 
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/LatheMachine.hpp"
+#include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/ToolpathCache.hpp"
@@ -40,15 +41,65 @@ toolpath::Toolpath toolpathOf(const Document& doc, const Setup& setup, const Ope
     return *cachedToolpath(doc, setup, op, cancel, progress);
 }
 
+/// The setup's enabled operations as they are machined, every pattern copy a step of its own
+/// (DL-0121); with options.lastOperation, up to its last step.
+std::vector<MachiningStep> simulatedSteps(const Document& doc, const Setup& setup,
+                                          const SimulationOptions& options) {
+    std::vector<MachiningStep> steps = machiningSteps(doc, setup);
+    if (options.lastOperation) {
+        std::size_t end = steps.size();
+        for (std::size_t k = 0; k < steps.size(); ++k) {
+            if (setup.operations[steps[k].operation].id == *options.lastOperation) {
+                end = k + 1;
+            }
+        }
+        steps.resize(end);
+    }
+    std::erase_if(steps,
+                  [&](const MachiningStep& s) { return !setup.operations[s.operation].enabled; });
+    return steps;
+}
+
 /// Whether an operation runs at a fixed tool orientation of its own (3+2): every move of its
 /// toolpath (WCS) along the orientation's Z axis.
-bool positional(const Operation& op, const toolpath::Toolpath& wcsPath) {
-    if (!op.orientation) {
+bool positional(const Operation& op, const MachiningStep& step, const toolpath::Toolpath& wcsPath) {
+    const Mat3 turn = step.transform.linear();
+    const bool tilted = (turn.col(2) - Vec3::UnitZ()).norm() > 1e-9;
+    if (!op.orientation && !tilted) {
         return false;
     }
-    const Vec3 z = operationFrame(op).linear().col(2);
+    const Vec3 z = turn * operationFrame(op).linear().col(2);
     return std::all_of(wcsPath.moves.begin(), wcsPath.moves.end(),
                        [&](const toolpath::Move& m) { return (m.axis - z).norm() < 1e-9; });
+}
+
+/// Chamfer zones moved with a pattern copy (DL-0121): turned about Z and moved, as the copy is;
+/// none when the copy tilts the tool.
+std::vector<ChamferZone> movedZones(std::vector<ChamferZone> zones, const Transform3& t) {
+    if ((t.linear().col(2) - Vec3::UnitZ()).norm() > 1e-9) {
+        return {};
+    }
+    const Eigen::Matrix2d turn = t.linear().topLeftCorner<2, 2>();
+    const Vec2 shift = t.translation().head<2>();
+    const auto movePolyline = [&](geom2d::Polyline& line) {
+        for (geom2d::Vertex& v : line.vertices()) {
+            v.p = turn * v.p + shift; // a turn keeps each arc's bulge
+        }
+    };
+    const auto moveRegions = [&](geom2d::Regions& regions) {
+        for (geom2d::Region& r : regions) {
+            movePolyline(r.outer);
+            for (geom2d::Polyline& h : r.holes) {
+                movePolyline(h);
+            }
+        }
+    };
+    for (ChamferZone& z : zones) {
+        moveRegions(z.outline);
+        moveRegions(z.band);
+        z.z += t.translation().z();
+    }
+    return zones;
 }
 
 /// Sorts per-ray intervals and merges those that overlap.
@@ -139,7 +190,11 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
         if (op == setup.operations.end() || !os.error.empty()) {
             continue;
         }
-        const std::vector<ChamferZone> zones = chamferZones(doc, setup, *op);
+        std::vector<ChamferZone> zones = chamferZones(doc, setup, *op);
+        if (!os.instance.isApprox(Transform3::Identity(), 1e-12)) {
+            // A pattern's copy (DL-0121): the zones where the copy is; none where it tilts.
+            zones = movedZones(zones, os.instance);
+        }
         // A thread mill takes the thread out of a hole modelled at its tap drill: as a chamfer's
         // cut, all of it is meant, and not required of the stock.
         const bool thread = op->type == "threadmill";
@@ -948,7 +1003,9 @@ void carryEarlierSetups(const Document& doc, const Setup& setup, sim::Stock& sto
     NullProgress quiet;
     for (const Setup* source : sources) {
         const Transform3 move = toFrame * source->wcs.toParent();
-        for (const Operation& op : source->operations) {
+        // Every copy of its pattern folders too (DL-0121).
+        for (const MachiningStep& step : machiningSteps(doc, *source)) {
+            const Operation& op = source->operations[step.operation];
             if (!op.enabled) {
                 continue;
             }
@@ -963,10 +1020,14 @@ void carryEarlierSetups(const Document& doc, const Setup& setup, sim::Stock& sto
                     tool->holderId ? project.tools.findHolder(*tool->holderId) : nullptr;
                 const auto tp = cachedToolpath(doc, *source, op, cancel, quiet);
                 sim::simulateToolpath(stock, sim::ToolShape::fromTool(*tool, holder),
-                                      toolpath::transformed(*tp, move, chord), options, &cancel);
+                                      toolpath::transformed(*tp, move * step.transform, chord),
+                                      options, &cancel);
             } catch (const OperationCancelled&) {
                 throw;
             } catch (const Error& e) {
+                if (step.copy > 0) {
+                    continue; // said once, for the operation
+                }
                 warnings.push_back(fmt::format("the stock from setup '{}' leaves out '{}', which "
                                                "failed: {}",
                                                source->name, op.name, e.what()));
@@ -1037,20 +1098,29 @@ std::string hashed(const std::string& text) {
     return Sha256::toHex(Sha256::hash(text));
 }
 
+/// A step's part of a simulation key: its operation's toolpath key, and which copy it is.
+std::string stepKey(const Document& doc, const Setup& setup, const MachiningStep& step,
+                    const Operation& op) {
+    std::string key = toolpathInputKey(doc, setup, op);
+    if (!step.at.empty()) {
+        key += fmt::format(" copy {}", step.copy);
+    }
+    return key;
+}
+
 } // namespace
 
 std::string simulationInputKey(const Document& doc, const Setup& setup,
                                const SimulationOptions& options) {
     std::string text = keyBase(doc, setup, options);
-    for (const Operation& op : setup.operations) {
-        if (op.enabled) {
-            text += '|';
-            text += toolpathInputKey(doc, setup, op);
-        }
-        if (options.lastOperation && op.id == *options.lastOperation) {
-            text += "|up to " + op.id.toString();
-            break;
-        }
+    const std::vector<MachiningStep> steps = simulatedSteps(doc, setup, options);
+    for (const MachiningStep& step : steps) {
+        const Operation& op = setup.operations[step.operation];
+        text += '|';
+        text += stepKey(doc, setup, step, op);
+    }
+    if (options.lastOperation) {
+        text += "|up to " + options.lastOperation->toString();
     }
     return hashed(text);
 }
@@ -1059,15 +1129,10 @@ std::vector<std::string> stockInputKeys(const Document& doc, const Setup& setup,
                                         const SimulationOptions& options) {
     std::string text = keyBase(doc, setup, options);
     std::vector<std::string> keys{hashed(text + "|initial")};
-    for (const Operation& op : setup.operations) {
-        if (op.enabled) {
-            text += '|';
-            text += toolpathInputKey(doc, setup, op);
-            keys.push_back(hashed(text));
-        }
-        if (options.lastOperation && op.id == *options.lastOperation) {
-            break;
-        }
+    for (const MachiningStep& step : simulatedSteps(doc, setup, options)) {
+        text += '|';
+        text += stepKey(doc, setup, step, setup.operations[step.operation]);
+        keys.push_back(hashed(text));
     }
     return keys;
 }
@@ -1401,15 +1466,8 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
         }
     }
 
-    std::vector<const Operation*> ops;
-    for (const Operation& op : setup->operations) {
-        if (op.enabled) {
-            ops.push_back(&op);
-        }
-        if (options.lastOperation && op.id == *options.lastOperation) {
-            break;
-        }
-    }
+    // Every operation at every instance of its pattern folders (DL-0121).
+    const std::vector<MachiningStep> steps = simulatedSteps(doc, *setup, options);
     // Table rotary axes that do not carry the work must stay at 0: the first one the operation
     // turns, or empty.
     auto turnedAxis = [&](const machine::RotaryTrack& rotary) {
@@ -1433,16 +1491,19 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
                            op.name, axis);
     };
     const double opShare = options.compare ? 0.9 : 1.0;
-    for (std::size_t i = 0; i < ops.size(); ++i) {
-        const Operation& op = *ops[i];
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        const MachiningStep& step = steps[i];
+        const Operation& op = setup->operations[step.operation];
+        const std::string label = instanceLabel(*setup, step);
+        const std::string name = label.empty() ? op.name : fmt::format("{}, {}", op.name, label);
         cancel.throwIfCancelled();
-        const double f0 = opShare * static_cast<double>(i) / static_cast<double>(ops.size());
-        const double f1 = opShare * static_cast<double>(i + 1) / static_cast<double>(ops.size());
+        const double f0 = opShare * static_cast<double>(i) / static_cast<double>(steps.size());
+        const double f1 = opShare * static_cast<double>(i + 1) / static_cast<double>(steps.size());
         // Unchanged since the earlier simulation (and so is everything before it): taken as it is.
         if (resume && i == out.operations.size() && i < resume->operations.size() &&
             resume->operations[i].inputKey == keys[i + 1]) {
             OperationSimulation os = resume->operations[i];
-            os.name = op.name;
+            os.name = name;
             if (const std::string axis = turnedAxis(os.rotary); !axis.empty()) {
                 out.warnings.push_back(turnedWarning(op, axis));
             }
@@ -1457,12 +1518,13 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
 
         OperationSimulation os;
         os.operationId = op.id;
-        os.name = op.name;
+        os.name = name;
+        os.instance = step.transform;
         os.inputKey = keys[i + 1];
         os.stockAfter = current;
         try {
-            os.toolpath =
-                toolpath::expandCycles(toolpathOf(doc, *setup, op, options, cancel, genRange));
+            os.toolpath = toolpath::expandCycles(
+                stepToolpath(toolpathOf(doc, *setup, op, options, cancel, genRange), step));
             const tooling::Tool* tool = op.toolId ? project.tools.findTool(*op.toolId) : nullptr;
             if (!tool) {
                 throw Error(ErrorCode::InvalidArgument, "the operation has no tool");
@@ -1485,9 +1547,10 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
             os.stockAfter = stock;
             current = std::move(stock);
             sim::MachineCheckOptions checkOptions;
-            if (positional(op, os.toolpath)) {
-                // Positional (3+2): the rotary axes stay at the operation's index.
-                checkOptions.index = operationIndex(placed, op, machine).angles;
+            if (positional(op, step, os.toolpath)) {
+                // Positional (3+2): the rotary axes stay at the operation's index (a copy's, as
+                // its pattern turns it, DL-0121).
+                checkOptions.index = operationIndex(placed, op, machine, step.transform).angles;
             }
             os.rotary = machine::rotaryTrack(machine, os.toolpath, wcsInTable,
                                              checkOptions.index ? &*checkOptions.index : nullptr);
@@ -1542,13 +1605,16 @@ StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const 
                                  const Transform3& frame) {
     const Transform3 toFrame = frame.inverse();
     const bool inWcs = frame.isApprox(Transform3::Identity(), 1e-12);
-    std::vector<const Operation*> earlier;
-    for (const Operation& op : setup.operations) {
+    // The steps before the operation's first (its instance 1): with pattern folders, the
+    // copies machined before it too (DL-0121).
+    std::vector<MachiningStep> earlier;
+    for (const MachiningStep& step : machiningSteps(doc, setup)) {
+        const Operation& op = setup.operations[step.operation];
         if (op.id == operationId) {
             break;
         }
         if (op.enabled) {
-            earlier.push_back(&op);
+            earlier.push_back(step);
         }
     }
     // The stock before each earlier operation and after the last is kept under its simulation's
@@ -1605,12 +1671,13 @@ StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const 
     options.checkCollisions = false;
     const Project& project = doc.project();
     for (std::size_t i = from; i < earlier.size(); ++i) {
-        const Operation& op = *earlier[i];
+        const Operation& op = setup.operations[earlier[i].operation];
         ProgressRange range(
             progress, static_cast<double>(i - from) / static_cast<double>(earlier.size() - from),
             static_cast<double>(i + 1 - from) / static_cast<double>(earlier.size() - from));
         try {
-            auto tp = cachedToolpath(doc, setup, op, cancel, range);
+            auto tp = std::make_shared<const toolpath::Toolpath>(
+                stepToolpath(*cachedToolpath(doc, setup, op, cancel, range), earlier[i]));
             if (!inWcs) {
                 tp =
                     std::make_shared<const toolpath::Toolpath>(toolpath::transformed(*tp, toFrame));
@@ -1623,8 +1690,10 @@ StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const 
         } catch (const OperationCancelled&) {
             throw;
         } catch (const Error& e) {
-            out.warnings.push_back(
-                fmt::format("rest stock ignores '{}', which failed: {}", op.name, e.what()));
+            if (earlier[i].copy == 0) {
+                out.warnings.push_back(
+                    fmt::format("rest stock ignores '{}', which failed: {}", op.name, e.what()));
+            }
         }
         keep(i + 1, out);
     }

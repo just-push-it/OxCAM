@@ -6,6 +6,7 @@
 
 #include "DocumentProbe.hpp"
 #include "FixtureSpecs.hpp"
+#include "TestProject.hpp"
 
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Document.hpp>
@@ -22,6 +23,10 @@
 
 #include <array>
 #include <filesystem>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::document;
@@ -199,27 +204,228 @@ TEST_CASE("the WCS origin from the stock, the part or a picked point, with an of
     CHECK_THROWS_WITH(resolveWcsOrigin(doc, setup()), ContainsSubstring("no fixtures"));
 }
 
-TEST_CASE("an origin measured again a rounding step away stays where it is (#198)",
+TEST_CASE("a WCS origin is measured again only when what it is measured from changes (#205)",
           "[document][wcs]") {
+    using namespace fixtures::block_pocket;
     CancelToken cancel;
     NullProgress progress;
     Document doc;
     const Uuid model =
         ::ocam::test::edit(doc).importModel(kFixtures / "block_pocket.step", cancel, progress);
-    const Uuid id = ::ocam::test::edit(doc).addSetup(model);
-    REQUIRE(doc.project().findSetup(id)->originFrom);
-    // Where measuring it again from another origin would put it: a rounding step away. Moving it
-    // there would change every key of the setup on any edit.
-    const Vec3 rounded = doc.project().findSetup(id)->wcs.origin + Vec3(0.0, 0.0, 3e-14);
-    ::ocam::test::edit(doc).modify("rounded",
-                                   [&](Project& p) { p.findSetup(id)->wcs.origin = rounded; });
-    CHECK(doc.project().findSetup(id)->wcs.origin == rounded);
-    ::ocam::test::edit(doc).modify("name", [&](Project& p) { p.findSetup(id)->name = "Other"; });
-    CHECK(doc.project().findSetup(id)->wcs.origin == rounded);
-    // A real change still moves it.
-    ::ocam::test::edit(doc).modify("wider",
-                                   [&](Project& p) { p.findSetup(id)->stock.offsetSide = 5.0; });
-    CHECK(near(doc.project().findSetup(id)->wcs.origin, rounded + Vec3(-4, -4, 0)));
+    const Uuid first = ::ocam::test::edit(doc).addSetup(model);
+    const Uuid second = ::ocam::test::edit(doc).addSetup(model); // its stock from the first's
+    const tooling::Tool tool = testing::withPreset(tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
+    Uuid facing;
+    ::ocam::test::edit(doc).modify("facing", [&](Project& p) {
+        p.tools.tools.push_back(tool);
+        for (Setup& s : p.setups) {
+            Operation op;
+            op.name = "Face";
+            op.type = "facing";
+            op.toolId = tool.id;
+            op.presetId = tool.presets.front().id;
+            s.operations.push_back(op);
+            if (s.id == first) {
+                facing = op.id;
+            }
+        }
+    });
+    auto setup = [&](const Uuid& id) -> const Setup& {
+        return *doc.project().findSetup(id);
+    };
+    REQUIRE(setup(first).originFrom);
+    REQUIRE(setup(second).originFrom);
+    REQUIRE(setup(second).stock.kind == StockKind::FromSetup);
+    // The toolpath keys of the operations there are now.
+    std::vector<Uuid> ops;
+    for (const Setup& s : doc.project().setups) {
+        ops.push_back(s.operations.front().id);
+    }
+    auto keys = [&] {
+        std::vector<std::string> out;
+        for (const Uuid& id : ops) {
+            const Setup* owner = nullptr;
+            const Operation* op = doc.project().findOperation(id, &owner);
+            out.push_back(toolpathInputKey(doc, *owner, *op));
+        }
+        return out;
+    };
+
+    // Where measuring it again could put an origin: a rounding step away from where it is (as a
+    // file read back may have it, #198). Put there as it is, not kept by an edit.
+    Project rounded = doc.project();
+    for (Setup& s : rounded.setups) {
+        s.wcs.origin += Vec3(3e-14, 0.0, -3e-14);
+    }
+    ::ocam::test::edit(doc).putProject(rounded);
+    const Vec3 firstAt = setup(first).wcs.origin;
+    const Vec3 secondAt = setup(second).wcs.origin;
+    REQUIRE(keys().size() == 2);
+
+    // Edits that do not change what an origin is measured from leave it exactly where it is.
+    // Those that are not in the toolpath keys either leave every key as it was: a name is in
+    // them, an operation added to the first setup is in the second's (its stock goes on from it).
+    struct Edit {
+        std::string label;
+        bool keysKept;
+        std::function<void(Project&)> change;
+    };
+    const std::vector<Edit> unrelated = {
+        {"project name", true,
+         [&](Project& p) {
+             p.name = "Renamed";
+         }},
+        {"notes", true,
+         [&](Project& p) {
+             p.notes = "a note";
+         }},
+        {"folder", true,
+         [&](Project& p) {
+             OperationFolder f;
+             f.name = "Roughing";
+             p.findSetup(first)->folders.push_back(f);
+         }},
+        {"another tool", true,
+         [&](Project& p) {
+             p.tools.tools.push_back(
+                 testing::withPreset(tooling::makeFlatEndMill(2, 10.0, 20.0, 60.0)));
+         }},
+        {"heights", false,
+         [&](Project& p) {
+             p.findSetup(first)->clearanceHeight = 25.0;
+             p.findSetup(first)->retractHeight = 8.0;
+         }},
+        {"work offset", false,
+         [&](Project& p) {
+             p.findSetup(second)->workOffset = 2;
+         }},
+        {"model name", false,
+         [&](Project& p) {
+             p.models.front().name = "Block";
+         }},
+        {"setup name", false,
+         [&](Project& p) {
+             p.findSetup(first)->name = "Other";
+         }},
+        {"operation name", false,
+         [&](Project& p) {
+             p.findOperation(facing)->name = "Top";
+         }},
+        {"another operation", false,
+         [&](Project& p) {
+             Operation op = p.findSetup(first)->operations.front();
+             op.id = Uuid::generate();
+             op.name = "Again";
+             p.findSetup(first)->operations.push_back(op);
+         }},
+    };
+    for (const Edit& e : unrelated) {
+        INFO(e.label);
+        const std::vector<std::string> before = keys();
+        ::ocam::test::edit(doc).modify(e.label, e.change);
+        CHECK(setup(first).wcs.origin == firstAt);
+        CHECK(setup(second).wcs.origin == secondAt);
+        if (e.keysKept) {
+            CHECK(keys() == before);
+        }
+    }
+
+    // Each input moves it again: measured, not left a rounding step away.
+    auto measured = [&](const Uuid& id) {
+        return *resolveWcsOrigin(doc, setup(id));
+    };
+    SECTION("the stock, and the stock of the setups going on from it") {
+        ::ocam::test::edit(doc).modify(
+            "wider", [&](Project& p) { p.findSetup(first)->stock.offsetSide = 5.0; });
+        CHECK(near(setup(first).wcs.origin, firstAt + Vec3(-4, -4, 0)));
+        CHECK(near(setup(first).wcs.origin, measured(first), 1e-9));
+        CHECK_FALSE(near(setup(second).wcs.origin, secondAt, 1e-3));
+        CHECK(near(setup(second).wcs.origin, measured(second), 1e-9));
+    }
+    SECTION("the origin's own reference and offset") {
+        ::ocam::test::edit(doc).modify(
+            "offset", [&](Project& p) { p.findSetup(first)->originFrom->offset = Vec3(1, 2, 3); });
+        CHECK(near(setup(first).wcs.origin, firstAt + Vec3(1, 2, 3)));
+        // Measured again (its stock goes on from the first setup's), and where it was.
+        CHECK(near(setup(second).wcs.origin, secondAt, 1e-9));
+        ::ocam::test::edit(doc).modify("part box", [&](Project& p) {
+            WcsOrigin o;
+            o.from = OriginFrom::PartBox;
+            o.box = {1, 1, 2};
+            p.findSetup(first)->originFrom = o;
+        });
+        CHECK(near(setup(first).wcs.origin, Vec3(kLength / 2, kWidth / 2, kHeight)));
+    }
+    SECTION("the part's placement") {
+        ::ocam::test::edit(doc).modify("moved", [&](Project& p) {
+            for (ModelEntry& m : p.models) {
+                m.placement.origin += Vec3(10, 0, 0);
+            }
+        });
+        CHECK(near(setup(first).wcs.origin, firstAt + Vec3(10, 0, 0)));
+        CHECK(near(setup(first).wcs.origin, measured(first), 1e-9));
+        CHECK(near(setup(second).wcs.origin, measured(second), 1e-9));
+    }
+    SECTION("the WCS axes") {
+        ::ocam::test::edit(doc).modify("turn over", [&](Project& p) {
+            Setup& s = *p.findSetup(first);
+            WcsOrientation o;
+            o.mode = OrientationMode::XZ;
+            o.z = pickAlong(-Vec3::UnitZ());
+            o.first = pickAlong(Vec3::UnitX());
+            const Frame f = orientedAxes(o, s.wcs);
+            s.wcs.xAxis = f.xAxis;
+            s.wcs.zAxis = f.zAxis;
+            s.orientation = o;
+        });
+        CHECK_FALSE(near(setup(first).wcs.origin, firstAt, 1e-3));
+        CHECK(near(setup(first).wcs.origin, measured(first), 1e-9));
+    }
+    SECTION("an origin set where it is not measured is measured again") {
+        ::ocam::test::edit(doc).modify(
+            "set", [&](Project& p) { p.findSetup(first)->wcs.origin.x() += 7; });
+        CHECK(near(setup(first).wcs.origin, firstAt, 1e-9));
+        CHECK(setup(first).wcs.origin != firstAt + Vec3(7, 0, 0));
+    }
+}
+
+TEST_CASE("a lathe setup's origin follows the cuts of the setup its stock goes on from (#205)",
+          "[document][wcs][lathe]") {
+    // chuck_project: a shaft turned on a lathe, held in a chuck. A second side carries over what
+    // the first left (DL-0044), flipped, its origin at the chuck's box: the chuck closes on the
+    // carried stock, so the first side's operations are inputs of that origin.
+    Document doc = Document::open(kFixtures / "chuck_project.ocam");
+    const Uuid first = doc.project().setups.front().id;
+    Uuid second;
+    ::ocam::test::edit(doc).modify("Second side", [&](Project& p) {
+        Setup two = *p.findSetup(first);
+        two.id = Uuid::generate();
+        two.name = "Second side";
+        two.operations.clear();
+        two.stock.kind = StockKind::FromSetup;
+        two.stock.sourceSetup = first;
+        two.wcs.origin -= 80.0 * two.wcs.zAxis;
+        two.wcs.zAxis = -two.wcs.zAxis;
+        WcsOrigin o;
+        o.from = OriginFrom::FixtureBox;
+        o.box = {1, 1, 2};
+        two.originFrom = o;
+        p.setups.push_back(two);
+        second = two.id;
+    });
+    auto origin = [&] {
+        return doc.project().findSetup(second)->wcs.origin;
+    };
+    REQUIRE(resolveWcsOrigin(doc, *doc.project().findSetup(second)));
+    const Vec3 before = origin();
+    // Without the first side's facing, the carried stock is longer where the chuck holds it.
+    ::ocam::test::edit(doc).modify("Without facing", [&](Project& p) {
+        for (Operation& op : p.findSetup(first)->operations) {
+            op.enabled = op.type != "turn_face";
+        }
+    });
+    CHECK(near(origin(), *resolveWcsOrigin(doc, *doc.project().findSetup(second)), 1e-9));
+    CHECK_FALSE(near(origin(), before, 1e-6));
 }
 
 TEST_CASE("X along a picked straight edge, Z from a picked face", "[document][wcs]") {

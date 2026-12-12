@@ -38,6 +38,10 @@ Setup setupFromJson(const Json& json);
 /// leaves them as written.
 Json operationToJson(const Operation& op);
 Operation operationFromJson(const Json& json);
+/// A pattern folder's pattern as project.json holds it (picked shapes as references), and back
+/// (DL-0121). patternFromJson throws what parsing a project file throws for it.
+Json patternToJson(const OperationPattern& pattern);
+OperationPattern patternFromJson(const Json& json);
 /// One boundary sketch as project.json holds it, and back (DL-0105).
 Json sketchToJson(const Sketch& sketch);
 Sketch sketchFromJson(const Json& json);

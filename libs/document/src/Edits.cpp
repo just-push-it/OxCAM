@@ -12,6 +12,7 @@
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/GeometryIds.hpp"
 #include "ocam/document/HoleSelection.hpp"
+#include "ocam/document/Patterns.hpp"
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Stock.hpp"
@@ -2516,7 +2517,203 @@ Json folderResult(const Document& doc, const Uuid& setupId, const Uuid& folderId
             j["parent"] = parent->name;
         }
     }
+    if (folder->pattern) {
+        j["pattern"] = queries::patternJson(doc, *folder->pattern);
+    }
     return j;
+}
+
+/// A geometry id or one of `keywords` (as they are written).
+bool isKeyword(const Json& v, std::initializer_list<std::string_view> keywords) {
+    return v.is_string() && std::find(keywords.begin(), keywords.end(),
+                                      std::string_view(v.get<std::string>())) != keywords.end();
+}
+
+int countArg(const Json& v, std::string_view command, const std::string& path) {
+    if (!v.is_number_integer() || v.get<long long>() < 1 || v.get<long long>() > 10000) {
+        refuse(command, path, "a count must be a whole number from 1 to 10000");
+    }
+    return v.get<int>();
+}
+
+double numberArgOf(const Json& v, std::string_view command, const std::string& path) {
+    if (!v.is_number()) {
+        refuse(command, path, "must be a number");
+    }
+    return v.get<double>();
+}
+
+bool flagArg(const Json& v, std::string_view command, const std::string& path) {
+    if (!v.is_boolean()) {
+        refuse(command, path, "must be true or false");
+    }
+    return v.get<bool>();
+}
+
+PatternDirection directionArg(const Document& doc, const Json& v, PatternDirection d,
+                              std::string_view command, const std::string& path) {
+    if (!v.is_object()) {
+        refuse(command, path, "a direction is an object: {axis, flip, count, spacing, spacing_is}");
+    }
+    for (const auto& [key, value] : v.items()) {
+        const std::string at = path + "/" + key;
+        if (key == "axis") {
+            if (isKeyword(value, {"x", "y", "z"})) {
+                d.axis = *parsePatternAxis(value.get<std::string>());
+                d.shape.reset();
+            } else {
+                d.axis = PatternAxis::Picked;
+                d.shape = shapeRefFromId(doc, value, command, at);
+                if (d.shape->type == cad::SubShapeType::Vertex) {
+                    refuse(command, at,
+                           "a direction is a WCS axis (x, y, z), a straight edge or "
+                           "a flat face");
+                }
+            }
+        } else if (key == "flip") {
+            d.flip = flagArg(value, command, at);
+        } else if (key == "count") {
+            d.count = countArg(value, command, at);
+        } else if (key == "spacing") {
+            d.spacing = numberArgOf(value, command, at);
+        } else if (key == "spacing_is") {
+            const auto spacing =
+                value.is_string() ? parsePatternSpacing(value.get<std::string>()) : std::nullopt;
+            if (!spacing) {
+                refuse(command, at, "spacing_is is between or total");
+            }
+            d.spacingIs = *spacing;
+        } else {
+            refuse(command, at, fmt::format("a direction has no '{}'", key));
+        }
+    }
+    return d;
+}
+
+/// A pattern folder's pattern (DL-0121) from a command's `pattern`, over `was` (the folder's,
+/// when it has one of the same type): what is not given stays as it was, or a new pattern's.
+OperationPattern patternArg(const Document& doc, const Setup& setup, const Json& v,
+                            const std::optional<OperationPattern>& was, std::string_view command,
+                            const std::string& path) {
+    if (!v.is_object()) {
+        refuse(command, path, "a pattern is an object (see describe_command)");
+    }
+    if (const machine::Machine* m = findMachineFor(doc.project(), setup); m && m->isLathe()) {
+        refuse(command, path,
+               fmt::format("setup '{}' is on a lathe: patterns are for mills (a 3-axis or a "
+                           "4th-axis mill) for now",
+                           setup.name));
+    }
+    OperationPattern p;
+    if (v.contains("type")) {
+        const auto kind = v.at("type").is_string()
+                              ? parsePatternKind(v.at("type").get<std::string>())
+                              : std::nullopt;
+        if (!kind) {
+            refuse(command, path + "/type", "type is linear or circular");
+        }
+        if (was && was->kind == *kind) {
+            p = *was;
+        }
+        p.kind = *kind;
+    } else if (was) {
+        p = *was;
+    } else {
+        refuse(command, path + "/type", "give the pattern's type: linear or circular");
+    }
+    for (const auto& [key, value] : v.items()) {
+        const std::string at = path + "/" + key;
+        const bool linear = p.kind == PatternKind::Linear;
+        const auto only = [&](bool forLinear) {
+            if (forLinear != linear) {
+                refuse(command, at, fmt::format("a {} pattern has no '{}'", toString(p.kind), key));
+            }
+        };
+        if (key == "type") {
+            continue;
+        }
+        if (key == "direction1") {
+            only(true);
+            p.first = directionArg(doc, value, p.first, command, at);
+        } else if (key == "direction2") {
+            only(true);
+            if (value.is_null() || (value.is_object() && value.empty())) {
+                p.second.reset();
+            } else {
+                PatternDirection base;
+                base.axis = PatternAxis::Y;
+                p.second = directionArg(doc, value, p.second.value_or(base), command, at);
+            }
+        } else if (key == "axis") {
+            only(false);
+            if (isKeyword(value, {"z", "rotary"})) {
+                p.axis = *parseCircularAxis(value.get<std::string>());
+                p.axisShape.reset();
+            } else {
+                p.axis = CircularAxis::Picked;
+                p.axisShape = shapeRefFromId(doc, value, command, at);
+                if (p.axisShape->type == cad::SubShapeType::Vertex) {
+                    refuse(command, at,
+                           "the axis is z, rotary, a cylindrical face or a circular "
+                           "edge");
+                }
+            }
+        } else if (key == "centre" || key == "center") {
+            only(false);
+            if (!value.is_array() || value.size() < 2 || value.size() > 3 ||
+                !std::all_of(value.begin(), value.end(),
+                             [](const Json& c) { return c.is_number(); })) {
+                refuse(command, at, "the centre is [x, y] or [x, y, z] in the setup's WCS (mm)");
+            }
+            p.centre = Vec3(value[0].get<double>(), value[1].get<double>(),
+                            value.size() > 2 ? value[2].get<double>() : 0.0);
+        } else if (key == "count") {
+            only(false);
+            p.count = countArg(value, command, at);
+        } else if (key == "angle") {
+            only(false);
+            p.angle = numberArgOf(value, command, at);
+        } else if (key == "equal_spacing") {
+            only(false);
+            p.equalSpacing = flagArg(value, command, at);
+        } else if (key == "direction") {
+            only(false);
+            if (!isKeyword(value, {"clockwise", "anticlockwise"})) {
+                refuse(command, at, "direction is clockwise or anticlockwise");
+            }
+            p.clockwise = value.get<std::string>() == "clockwise";
+        } else if (key == "skip") {
+            if (!value.is_array() || !std::all_of(value.begin(), value.end(), [](const Json& n) {
+                    return n.is_number_integer();
+                })) {
+                refuse(command, at, "skip is a list of instance numbers (2, 3, ...)");
+            }
+            std::set<int> numbers;
+            for (const Json& n : value) {
+                numbers.insert(n.get<int>());
+            }
+            p.skip.assign(numbers.begin(), numbers.end());
+        } else if (key == "order") {
+            const auto order =
+                value.is_string() ? parsePatternOrder(value.get<std::string>()) : std::nullopt;
+            if (!order) {
+                refuse(command, at, "order is by_operation or by_instance");
+            }
+            p.order = *order;
+        } else {
+            refuse(command, at, fmt::format("a pattern has no '{}'", key));
+        }
+    }
+    if (const std::string problem = patternProblem(p); !problem.empty()) {
+        refuse(command, path, problem);
+    }
+    // Picked shapes are checked for their kind now, not first when generating.
+    try {
+        (void)patternAxes(doc, setup, p);
+    } catch (const Error& e) {
+        refuse(command, path, e.what());
+    }
+    return p;
 }
 
 } // namespace
@@ -2531,6 +2728,10 @@ Json folderAdd(Document& doc, const Json& args) {
                       : freeFolderName(setup, [](int n) {
                             return n == 1 ? std::string("Folder") : fmt::format("Folder {}", n);
                         });
+    if (args.contains("pattern")) {
+        folder.pattern =
+            patternArg(doc, setup, args.at("pattern"), std::nullopt, command, "/pattern");
+    }
     // What it groups: operations and folders of the setup.
     std::vector<Uuid> items;
     for (const char* key : {"operations", "folders"}) {
@@ -2634,6 +2835,36 @@ Json folderRename(Document& doc, const Json& args) {
         if (Setup* s = pr.findSetup(setupId)) {
             if (OperationFolder* f = findFolder(*s, id)) {
                 f->name = name;
+            }
+        }
+    });
+    return folderResult(doc, setupId, id);
+}
+
+Json folderSet(Document& doc, const Json& args) {
+    constexpr std::string_view command = "folder.set";
+    const FolderIn in = findFolderArg(doc.project(), args.at("folder"), command, "/folder");
+    if (!args.contains("name") && !args.contains("pattern")) {
+        refuse(command, "/pattern", "give name or pattern");
+    }
+    const std::string name =
+        args.contains("name") ? nameArg(args.at("name"), command, "/name") : in.folder->name;
+    std::optional<OperationPattern> pattern = in.folder->pattern;
+    if (args.contains("pattern")) {
+        const Json& v = args.at("pattern");
+        if (v.is_null() || (v.is_object() && v.empty())) {
+            pattern.reset(); // a plain folder
+        } else {
+            pattern = patternArg(doc, *in.setup, v, in.folder->pattern, command, "/pattern");
+        }
+    }
+    const Uuid setupId = in.setup->id;
+    const Uuid id = in.folder->id;
+    DocumentEditor::modify(doc, "Change " + in.folder->name, [&](Project& pr) {
+        if (Setup* s = pr.findSetup(setupId)) {
+            if (OperationFolder* f = findFolder(*s, id)) {
+                f->name = name;
+                f->pattern = pattern;
             }
         }
     });

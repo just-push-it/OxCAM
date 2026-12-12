@@ -12,6 +12,7 @@ ocam_add_library(document
         src/DovetailBlank.cpp
         src/FixtureHits.cpp
         src/Folders.cpp
+        src/Patterns.cpp
         src/Formulas.cpp
         src/Generate.cpp
         src/GeometryIds.cpp

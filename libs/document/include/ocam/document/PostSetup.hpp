@@ -67,6 +67,10 @@ struct ToolChangeEstimate {
 /// estimating time.
 ToolChangeEstimate toolChangeEstimate(const Project& project, const Setup& setup,
                                       const std::function<bool(const Operation&)>& counted = {});
+/// The same, with the operations in pattern folders at every instance in the order they are
+/// machined (machiningSteps, DL-0121): a pattern ordered by instance changes tools at each.
+ToolChangeEstimate toolChangeEstimate(const Document& doc, const Setup& setup,
+                                      const std::function<bool(const Operation&)>& counted = {});
 
 /// Where a setup without a placement sits on the machine, as setups sat before placements
 /// existed and as the setup's properties show it: the work on the end of the table chain
@@ -168,8 +172,12 @@ struct OperationIndex {
 
 /// Throws Error(InvalidArgument) with a user-facing message when the machine cannot reach the
 /// orientation (or, with the setup's work offset, the setup's own 3+2 index).
+/// `instance` moves the operation to an instance of its pattern folders (DL-0121): its frame
+/// is the operation's moved by it (a copy turned about the 4th axis gets its own index). A copy
+/// of an operation with a work offset of its own is refused.
 OperationIndex operationIndex(const Setup& setup, const Operation& op,
-                              const machine::Machine& machine);
+                              const machine::Machine& machine,
+                              const Transform3& instance = Transform3::Identity());
 
 /// A setup lowered to the NC intermediate representation (before formatting): the input of
 /// built-in and external post processors (see post::toJson(NcProgram)).

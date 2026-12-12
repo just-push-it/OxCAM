@@ -61,7 +61,11 @@ SimulationOptions sourceOptions(const SimulationOptions& options);
 
 struct OperationSimulation {
     Uuid operationId;
+    /// Its name; at a copy of a pattern (DL-0121) with the instance: "Drill (instance 3)".
     std::string name;
+    /// At a copy of a pattern: what moves instance 1 there, in the setup's WCS (the identity for
+    /// instance 1 and outside any pattern). `toolpath` is the copy's.
+    Transform3 instance = Transform3::Identity();
     /// stockInputKeys for the stock after it: what it and the operations before it depend on.
     std::string inputKey;
     /// WCS, as generated but with canned cycles expanded into their moves, so playback shows
