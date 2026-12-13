@@ -267,16 +267,50 @@ std::optional<std::vector<Polyline>> runsAround(const Polyline& path, const geom
         return std::nullopt;
     }
     std::vector<std::vector<Vec2>> runs = geom2d::clipPaths({pts}, room, false, {tol});
-    // Cut open, a loop's stretch over its start comes back as its last and first: one stretch.
+    // Cut open, a loop's stretch over its start comes back as two pieces, one from the start
+    // and one to it, in no promised order: found by their ends and made one stretch.
     const double join = 10.0 * tol;
-    if (path.isClosed() && runs.size() > 1 && (runs.front().front() - pts.front()).norm() < join &&
-        (runs.back().back() - pts.front()).norm() < join) {
-        std::vector<Vec2>& last = runs.back();
-        last.insert(last.end(), runs.front().begin() + 1, runs.front().end());
-        runs.erase(runs.begin());
+    if (path.isClosed() && runs.size() > 1) {
+        const auto atStart = [&](const Vec2& q) {
+            return (q - pts.front()).norm() < join;
+        };
+        const auto from = std::find_if(runs.begin(), runs.end(),
+                                       [&](const auto& run) { return atStart(run.front()); });
+        const auto to = std::find_if(runs.begin(), runs.end(),
+                                     [&](const auto& run) { return atStart(run.back()); });
+        if (from != runs.end() && to != runs.end() && from != to) {
+            to->insert(to->end(), from->begin() + 1, from->end());
+            runs.erase(from);
+        }
     }
+    // In the order the path runs (as Clipper does not promise one): by where each starts along it.
+    std::vector<double> at{0.0};
+    for (std::size_t k = 1; k < pts.size(); ++k) {
+        at.push_back(at.back() + (pts[k] - pts[k - 1]).norm());
+    }
+    const auto along = [&](const Vec2& q) {
+        double best = std::numeric_limits<double>::infinity();
+        double s = 0.0;
+        for (std::size_t k = 1; k < pts.size(); ++k) {
+            const Vec2 ab = pts[k] - pts[k - 1];
+            const double l2 = ab.squaredNorm();
+            const double t = l2 > 0.0 ? std::clamp((q - pts[k - 1]).dot(ab) / l2, 0.0, 1.0) : 0.0;
+            const double d = (pts[k - 1] + t * ab - q).norm();
+            if (d < best) {
+                best = d;
+                s = at[k - 1] + t * std::sqrt(l2);
+            }
+        }
+        return s;
+    };
+    std::vector<std::pair<double, std::size_t>> order;
+    for (std::size_t k = 0; k < runs.size(); ++k) {
+        order.emplace_back(runs[k].empty() ? 0.0 : along(runs[k].front()), k);
+    }
+    std::sort(order.begin(), order.end());
     std::vector<Polyline> out;
-    for (const auto& run : runs) {
+    for (const auto& entry : order) {
+        const std::vector<Vec2>& run = runs[entry.second];
         if (run.size() >= 2 && length(run) > 2.0 * tol) {
             out.push_back(Polyline::fromPoints(run, false));
         }

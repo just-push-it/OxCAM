@@ -564,3 +564,61 @@ TEST_CASE("a single-point thread mill cuts the operation's pitch, within its ran
     p.multiForm = true;
     CHECK_THROWS_WITH(threadMill(hole, p, h.context()), ContainsSubstring("Single point"));
 }
+
+TEST_CASE("a chamfer loop cut around a keep-out: a stretch over its start is one run (#232)",
+          "[strategies][chamfer]") {
+    Harness h(tooling::makeChamferMill(1, 12.0, 0.0, degToRad(90.0), 60.0));
+    const geom2d::Regions plate{rect(0, 0, 40, 20)};
+    ChamferParams p;
+    p.width = 1.0;
+    p.tipOffset = 0.5;
+    // Straight down and in by the lead arc alone: every entry is one plunge.
+    p.verticalLeadIn = 0.0;
+    p.verticalLeadOut = 0.0;
+    // The loop starts along a long side; the tool may not go round the middle of each short
+    // side (one keep-out, then both).
+    const geom2d::Regions left{rect(-10, 7, 5, 13)};
+    const geom2d::Regions both{rect(-10, 7, 5, 13), rect(35, 7, 50, 13)};
+    const auto entries = [](const toolpath::Toolpath& tp) {
+        return std::count_if(tp.moves.begin(), tp.moves.end(), [](const toolpath::Move& m) {
+            return m.feedClass == FeedClass::Plunge;
+        });
+    };
+    // Where each stretch is cut, in order: the stretches run on round the loop.
+    const auto stretches = [](const toolpath::Toolpath& tp) {
+        std::vector<std::vector<Vec2>> out;
+        bool in = false;
+        for (const auto& m : tp.moves) {
+            const bool cut = m.feedClass == FeedClass::Cut;
+            if (cut && !in) {
+                out.emplace_back();
+            }
+            if (cut) {
+                out.back().push_back(m.end.head<2>());
+            }
+            in = cut;
+        }
+        return out;
+    };
+    const auto whole = chamfer(plate, 0.0, p, h.context());
+    REQUIRE(entries(whole) == 1);
+
+    for (const auto* keep : {&left, &both}) {
+        INFO((keep == &left ? "one keep-out" : "two keep-outs"));
+        p.keepOut = {KeepOut{[keep](double) {
+            return *keep;
+        }}};
+        const auto tp = chamfer(plate, 0.0, p, h.context());
+        const auto runs = stretches(tp);
+        // One run per gap in the loop: the stretch over the start is not cut as two.
+        CHECK(static_cast<std::size_t>(entries(tp)) == keep->size());
+        CHECK(runs.size() == keep->size());
+        // No cut within the keep-out.
+        for (const auto& run : runs) {
+            for (const Vec2& q : run) {
+                CHECK_FALSE(std::any_of(keep->begin(), keep->end(),
+                                        [&](const auto& r) { return r.contains(q, 0.0); }));
+            }
+        }
+    }
+}
