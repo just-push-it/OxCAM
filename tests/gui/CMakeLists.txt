@@ -65,10 +65,12 @@ set_tests_properties(gui.render_as_screenshot PROPERTIES
     PASS_REGULAR_EXPRESSION "render: checked"
     SKIP_REGULAR_EXPRESSION "render skipped"
     LABELS gui TIMEOUT 300)
+# The legend lists the material states alone, not the operations (#235).
 add_test(NAME gui.smoke_test_simulation
     COMMAND oxcam-gui-test --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
-            --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_sim.png)
-set_tests_properties(gui.smoke_test_simulation PROPERTIES LABELS gui TIMEOUT 300)
+            --screenshot-sim ${PROJECT_BINARY_DIR}/sample_project_sim.png --sim-legend)
+set_tests_properties(gui.smoke_test_simulation PROPERTIES
+    PASS_REGULAR_EXPRESSION "sim legend: states only" LABELS gui TIMEOUT 300)
 # The heavy simulations below run at this ray spacing, not the panel's Auto (about 1/800 of the
 # stock's size), which took minutes on CI's runners. They check that the simulation runs and
 # shows; the CLI and document tests check the simulated stock against the part.

@@ -230,14 +230,6 @@ Comparison compareToPart(const Stock& stock, const PartReference& ref) {
     return c;
 }
 
-Rgb operationColour(int index) {
-    static constexpr Rgb kPalette[] = {{66, 133, 244}, {245, 166, 35}, {155, 89, 182},
-                                       {0, 188, 212},  {233, 30, 140}, {255, 214, 0},
-                                       {121, 85, 72},  {96, 125, 139}};
-    constexpr int n = static_cast<int>(std::size(kPalette));
-    return kPalette[static_cast<std::size_t>(((index % n) + n) % n)];
-}
-
 std::vector<std::uint8_t> changedRays(const Stock& before, const Stock& after, bool topOnly) {
     const DexelGrid& a = before.grid(2);
     const DexelGrid& b = after.grid(2);
@@ -274,14 +266,14 @@ Rgb comparisonColour(double excess, double gouge, double tolerance, double exces
     };
     const double scale = std::max(excessScale, tolerance * 2.0 + 1e-9);
     if (gouge > 0.0) {
-        return mix({235, 70, 55}, {130, 0, 0}, gouge / scale);
+        return mix(kGougeColour, {110, 40, 0}, gouge / scale);
     }
     if (excess > tolerance) {
         const double t = (excess - tolerance) / (scale - tolerance);
         return t < 0.5 ? mix({240, 225, 70}, {240, 145, 45}, t * 2.0)
                        : mix({240, 145, 45}, stock, t * 2.0 - 1.0);
     }
-    return {80, 185, 95};
+    return kAtSizeColour;
 }
 
 namespace {
@@ -387,6 +379,7 @@ struct RayColours {
     const std::uint8_t* cutBy = nullptr;
     double excessScale = 2.0;
     Rgb stock = kStockColour; ///< Uncut material.
+    int current = -1;         ///< The operation shown: its cuts are highlighted.
 };
 
 /// Height (median ray top), extent and colour of one cell. `tops` is scratch space.
@@ -445,7 +438,7 @@ void computeCell(const DexelGrid& g, const RayColours& rc, CellGrid& cg, int ci,
     Cell& cell = cg.cell(ci, cj);
     cell = Cell{};
     cell.cut = cutCount > 0 && cutCount * 2 >= total;
-    cell.cutColour = cell.cut ? operationColour(lastCut - 1) : rc.stock;
+    cell.cutColour = cell.cut ? cutColour(lastCut - 1, rc.current) : rc.stock;
     if (maxGouge > 0.0) {
         std::sort(gouges.begin(), gouges.end(),
                   [](const Interval& a, const Interval& b) { return a.lo < b.lo; });
@@ -473,7 +466,7 @@ void computeCell(const DexelGrid& g, const RayColours& rc, CellGrid& cg, int ci,
     }
     if (rc.cutBy && !atSize) {
         // The top: who cut it last, or plain stock.
-        cell.colour = cutCount * 2 >= filled ? operationColour(lastCut - 1) : rc.stock;
+        cell.colour = cutCount * 2 >= filled ? cutColour(lastCut - 1, rc.current) : rc.stock;
     } else if (!compared) {
         cell.colour = rc.stock;
     } else if (excessCount * 2 >= filled) {
@@ -630,6 +623,7 @@ DisplayMesh buildDisplayMesh(const Stock& stock, const Comparison* comparison,
     if (options.cutBy && options.cutBy->size() == count) {
         rc.cutBy = options.cutBy->data();
     }
+    rc.current = options.currentOperation;
     CellGrid cg;
     cg.reset(g, options.maxCells);
     cg.colouredByCuts = rc.cutBy != nullptr;
@@ -694,6 +688,7 @@ void StockDisplay::update(const Stock& stock, const PartReference* part, int cut
             rc.tolerance = part->tolerance;
         }
         rc.cutBy = s.cutBy.data();
+        rc.current = cutting;
         return rc;
     };
     auto deviate = [&](int i, int j, std::size_t idx) {

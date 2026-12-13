@@ -127,7 +127,8 @@ The horizontal margin keeps single-ray slivers along tessellated curved walls fr
 false gouges or excess. The raw excess (stock minus part) is reported for rays beyond the
 tolerance.
 
-Colours: gouge is red, at size is green, and excess runs from yellow through orange to blue.
+Colours: gouge is red, at size is green, and excess runs from yellow through orange to blue
+(changed for #235: see *Colours by material state* below).
 
 *Amended 2026-11-01.* A gouged ray also keeps where along it the part material is missing (the
 lowest and highest Z of the eroded part minus the stock). Only the surface there is red, within
@@ -174,6 +175,37 @@ GUI picks a position (operation, move):
 
 Playing forward is therefore incremental.
 
+### Colours by material state (#235)
+
+*Amended 2026-12-13.* The display coloured the material each operation cut in that operation's
+colour, from a palette of eight that repeated, and the legend listed every operation. On a
+project of twenty operations the colours repeated, the names did too, and the states that matter
+(at size, gouge) were lost among them. The stock is now coloured by material state, the same for
+every operation, and the legend lists the states alone:
+
+| State | Colour (sRGB) | Where |
+| --- | --- | --- |
+| Uncut stock | the stock colour (196, 178, 150 by default) | boundary the first stock already had |
+| Cut | 150, 160, 178 | cut by an operation before the one shown |
+| Cut by this operation | 86, 180, 233 | cut by the operation at the playback position |
+| At size | 0, 130, 100 | within the tolerance of the part |
+| Gouge | 213, 94, 0, darker the deeper | part material cut away beyond the tolerance |
+
+What decides which cut made a surface point is unchanged (CutColours, the cut marks, the lathe
+profiles before each operation): only the colour it maps to is (`sim::cutColour(op, current)`).
+The order between states is unchanged too: a gouge shows over everything, at size over a cut, so a
+finishing pass shows its surfaces at size as it makes them, and the highlight marks material the
+operation shown removed that is not yet at size.
+The colours were chosen against simulated protan, deutan and tritan vision (Machado, Oliveira and
+Fernandes 2009, full severity): every pair stays at least 20 CIELAB units (ΔE76) apart in each.
+The green of before (80, 185, 95) came within 18 of the stock colour under deutan vision.
+
+Excess is not a state of its own in the legend: playback has always shown cut material by its cut,
+not by the excess left on it, so the excess scale of `comparisonColour` appears only in callers
+that build a display without cut marks. "Colour by operation" was not kept as an option: it would
+take a switch through the sim, document, view and panel layers for what the highlight of the
+current operation already shows, and it is what the issue asked to remove.
+
 ### Resuming after an edit (#198)
 
 Every stock of a setup's simulation has a key (`stockInputKeys`): the initial stock's covers the
@@ -208,6 +240,10 @@ of milliseconds against seconds per simulated operation, so it does not follow t
 - H. Müller, T. Surmann, M. Stautner, F. Albersmann, K. Weinert, *Online sculpting and
   visualization of multi-dexel volumes*, Proc. ACM Symposium on Solid Modeling and Applications,
   2003. Covers dexel grids along three axes.
+- G. M. Machado, M. M. Oliveira, L. A. F. Fernandes, *A physiologically-based model for
+  simulation of color vision deficiency*, IEEE Transactions on Visualization and Computer
+  Graphics 15(6), 2009. DOI 10.1109/TVCG.2009.113. The matrices used to check the state colours
+  (#235).
 - J. Pineda, *A parallel algorithm for polygon rasterization*, Computer Graphics (SIGGRAPH '88)
   22(4), 1988. Covers edge functions; the top-left tie rule is the common convention for shared
   edges.
