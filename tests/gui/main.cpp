@@ -12685,8 +12685,9 @@ int main(int argc, char** argv) {
                     }
                     if (parser.isSet(screenshotSim) && parser.isSet(simLegend)) {
                         // The material states, one colour each, whatever the operations (#235).
-                        auto* panel = MainWindowProbe(window).simulationPanel();
-                        const auto legend = SimulationPanelProbe(*panel).legend();
+                        const auto legend =
+                            SimulationPanelProbe(*MainWindowProbe(window).simulationPanel())
+                                .legend();
                         auto hex = [](const ocam::sim::Rgb& c) {
                             return (std::uint32_t{c[0]} << 16) | (std::uint32_t{c[1]} << 8) |
                                    std::uint32_t{c[2]};
@@ -12697,19 +12698,19 @@ int main(int argc, char** argv) {
                             {"at size", hex(ocam::sim::kAtSizeColour)},
                             {"gouge", hex(ocam::sim::kGougeColour)},
                         };
-                        bool ok = legend.size() == states.size() + 1 &&
-                                  legend.front().first == "uncut stock";
-                        for (std::size_t i = 0; ok && i < states.size(); ++i) {
-                            ok = legend[i + 1] == states[i];
+                        bool statesOnly = legend.size() == states.size() + 1 &&
+                                          legend.front().first == "uncut stock";
+                        for (std::size_t i = 0; statesOnly && i < states.size(); ++i) {
+                            statesOnly = legend[i + 1] == states[i];
                         }
                         std::set<std::uint32_t> colours;
                         for (const auto& [name, rgb] : legend) {
                             std::printf("legend: %s %06X\n", name.c_str(), rgb);
                             colours.insert(rgb);
                         }
-                        ok = ok && colours.size() == legend.size();
-                        std::printf("sim legend: %s\n", ok ? "states only" : "FAILED");
-                        if (!ok) {
+                        statesOnly = statesOnly && colours.size() == legend.size();
+                        std::printf("sim legend: %s\n", statesOnly ? "states only" : "FAILED");
+                        if (!statesOnly) {
                             QApplication::exit(21);
                             return;
                         }
