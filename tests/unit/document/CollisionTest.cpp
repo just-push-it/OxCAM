@@ -278,3 +278,165 @@ TEST_CASE("collision detection: the shank on a 4th axis is flagged against the p
         return w.find("ollision") != std::string::npos;
     }));
 }
+
+TEST_CASE("collision detection: a chamfer goes edge by edge around the holder, at two heights "
+          "(#232)",
+          "[document][generate][collisions][chamfer]") {
+    using namespace fixtures::slot_plate;
+    CancelToken cancel;
+    NullProgress progress;
+    Document doc;
+    const Uuid model =
+        ::ocam::test::edit(doc).importModel(kFixtures / "slot_plate.step", cancel, progress);
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(model);
+    // A 10 mm chamfer mill 15 mm out of a chuck with a 24 mm nose. Its tip 1 mm under the slot's
+    // floor, the nose is 6 mm under the top of the slot's walls: it must keep 13 mm from them.
+    tooling::Tool mill =
+        testing::withPreset(tooling::makeChamferMill(1, 10.0, 0.0, degToRad(90.0), 50.0));
+    mill.stickout = 15.0;
+    tooling::HolderDimensions nose;
+    nose.noseDiameter = 24.0;
+    const tooling::Holder chuck = tooling::makeHolder("ER25", nose);
+    mill.holderId = chuck.id;
+    ::ocam::test::edit(doc).modify("tool", [&](Project& p) {
+        p.tools.tools.push_back(mill);
+        p.tools.holders.push_back(chuck);
+    });
+    // The top hole's edge, the slot hole's edge and the slot floor's front edge (y 0), between
+    // the walls: two heights, two of the edges at the bottom of the slot.
+    const cad::Model& part = *doc.model(model);
+    std::vector<ShapeRef> edges;
+    for (int i = 1; i <= cad::subShapeCount(part, cad::SubShapeType::Edge); ++i) {
+        const auto sig = cad::signatureOf(part, cad::SubShapeType::Edge, i);
+        const auto onHole = [&](const double(&at)[2], double z) {
+            return std::abs(sig.centroid.z() - z) < 1e-6 &&
+                   (sig.centroid.head<2>() - Vec2(at[0], at[1])).norm() < 0.5 * kHoleDiameter;
+        };
+        const bool front = std::abs(sig.centroid.z() - kFloor) < 1e-6 &&
+                           std::abs(sig.centroid.y()) < 1e-6 &&
+                           std::abs(sig.measure - (kSlotX1 - kSlotX0)) < 1e-6;
+        if (onHole(kTopHole, kHeight) || onHole(kSlotHole, kFloor) || front) {
+            edges.push_back({model, cad::SubShapeType::Edge, i, sig});
+            if (front) {
+                edges.back().contour = 1; // an open run (DL-0109)
+            }
+        }
+    }
+    REQUIRE(edges.size() >= 3);
+    Operation op;
+    op.name = "Chamfer";
+    op.type = "chamfer2d";
+    op.toolId = mill.id;
+    op.presetId = mill.presets.front().id;
+    op.geometry = edges;
+    op.parameters = Json{{"width", 0.5}};
+    // A feed height 2 mm over the stock, under the retract height (5 mm over it).
+    op.heights.feed = {HeightRef::StockTop, 2.0, std::nullopt};
+    ::ocam::test::edit(doc).modify(
+        "op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });
+    const auto& setup = [&]() -> const Setup& {
+        return *doc.project().findSetup(setupId);
+    };
+    const auto generate = [&] {
+        return generateToolpath(doc, setup(), setup().operations.front(), cancel, progress);
+    };
+    const OperationHeightValues hv = operationHeights(doc, setup(), setup().operations.front());
+    REQUIRE(hv.feed);
+    REQUIRE(*hv.feed < hv.retract - 1.0);
+    // WCS: the stock 1 mm proud, its top corner the origin.
+    const auto modelX = [](double x) {
+        return x - 1.0;
+    };
+    const double topCut = -2.0;    // the top hole: its edge at -1, the tip 1 under it
+    const double floorCut = -22.0; // the slot's floor at -21
+
+    const toolpath::Toolpath tp = generate();
+    REQUIRE_FALSE(tp.moves.empty());
+    using toolpath::FeedClass;
+    using toolpath::MoveKind;
+    // Every stretch of the chamfer is entered as every edge is: straight down from the feed
+    // height in the open, its vertical lead-in and lead arc; and left by its lead-out. Between
+    // them the tool only rapids, and across only at the retract height: no ramp, no feed move
+    // across the part.
+    Vec3 at = tp.start;
+    FeedClass before = FeedClass::Rapid; // the class of the move before the current run
+    int entries = 0;
+    for (std::size_t i = 0; i < tp.moves.size(); ++i) {
+        const toolpath::Move& m = tp.moves[i];
+        INFO("move " << i);
+        const bool across = (m.end.head<2>() - at.head<2>()).norm() > 1e-6;
+        CHECK(m.feedClass != FeedClass::Ramp);
+        if (m.kind == MoveKind::Rapid) {
+            if (across) {
+                CHECK(m.end.z() >= hv.retract - 1e-6);
+                CHECK(at.z() >= hv.retract - 1e-6);
+            }
+        } else if (m.feedClass == FeedClass::Plunge) {
+            // Straight down, from the feed height (at every edge, the slot's too).
+            CHECK_FALSE(across);
+            CHECK(std::abs(at.z() - *hv.feed) < 1e-6);
+            CHECK(i > 0);
+            CHECK(tp.moves[i - 1].kind == MoveKind::Rapid);
+            ++entries;
+        } else if (m.feedClass == FeedClass::LeadIn) {
+            CHECK((before == FeedClass::Plunge || before == FeedClass::LeadIn));
+        } else if (m.feedClass == FeedClass::Cut) {
+            // Each run of the chamfer comes straight after its lead-in.
+            CHECK((before == FeedClass::LeadIn || before == FeedClass::Cut));
+        } else {
+            CHECK(m.feedClass == FeedClass::LeadOut);
+            CHECK((before == FeedClass::Cut || before == FeedClass::LeadOut));
+        }
+        before = m.kind == MoveKind::Rapid ? FeedClass::Rapid : m.feedClass;
+        at = m.end;
+    }
+    // The top hole, the slot hole and the stretch of the front edge clear of the walls.
+    CHECK(entries == 3);
+
+    // Both heights are cut; the slot hole all round, and the front edge only where the nose
+    // keeps 13 mm from the walls (from 43 to 77), less the leads' room at each end.
+    double frontLo = 1e9, frontHi = -1e9;
+    double holeLo = 1e9, holeHi = -1e9;
+    bool top = false;
+    for (const auto& run : toolpath::sampleRuns(tp, 0.01)) {
+        if (run.feedClass != FeedClass::Cut) {
+            continue;
+        }
+        for (const Vec3& q : run.points) {
+            top |= std::abs(q.z() - topCut) < 1e-6;
+            if (std::abs(q.z() - floorCut) > 1e-6) {
+                continue;
+            }
+            if (q.y() < 1.0) { // along the front edge (WCS y 1), outside the part
+                frontLo = std::min(frontLo, modelX(q.x()));
+                frontHi = std::max(frontHi, modelX(q.x()));
+            } else {
+                holeLo = std::min(holeLo, modelX(q.x()));
+                holeHi = std::max(holeHi, modelX(q.x()));
+            }
+        }
+    }
+    CHECK(top);
+    CHECK(holeLo < kSlotHole[0] - 2.0);
+    CHECK(holeHi > kSlotHole[0] + 2.0);
+    CHECK(frontLo > kSlotX0 + 13.0 - 1e-3);
+    CHECK(frontHi < kSlotX1 - 13.0 + 1e-3);
+    CHECK(frontHi - frontLo > 10.0);
+
+    // Without collision detection the front edge runs from wall to wall.
+    ::ocam::test::edit(doc).modify("off", [&](Project& p) {
+        p.findSetup(setupId)->operations.front().parameters["collision_detection"] = "disabled";
+    });
+    double fullLo = 1e9, fullHi = -1e9;
+    for (const auto& run : toolpath::sampleRuns(generate(), 0.01)) {
+        for (const Vec3& q : run.points) {
+            if (run.feedClass == FeedClass::Cut && std::abs(q.z() - floorCut) < 1e-6 &&
+                q.y() < 1.0) {
+                fullLo = std::min(fullLo, modelX(q.x()));
+                fullHi = std::max(fullHi, modelX(q.x()));
+            }
+        }
+    }
+    CHECK(fullLo < kSlotX0 + 1.0);
+    CHECK(fullHi > kSlotX1 - 1.0);
+}

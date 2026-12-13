@@ -2835,9 +2835,9 @@ double aboveCutter(const sim::ToolShape& shape, double holderClearance, bool che
 
 /// The strategies that plan around obstacles level by level (DL-0034): under Avoid / trim they
 /// get the places the tool may not go (levelKeepOuts), and avoidObstacles finds nothing to trim
-/// on them.
+/// on them. A chamfer cuts each edge around them, in and out by its own leads (#232).
 bool plansAroundObstacles(const std::string& type) {
-    return type == "zlevel_rough" || type == "pocket2d" || type == "flat3d";
+    return type == "zlevel_rough" || type == "pocket2d" || type == "flat3d" || type == "chamfer2d";
 }
 
 /// Under Collision detection's Avoid / trim, the places a level-based 3-axis operation's tool may
@@ -2889,14 +2889,15 @@ std::vector<strategies::KeepOut> levelKeepOuts(const Document& doc, const Setup&
 }
 
 /// How avoidObstacles enters a trimmed cut again: by the operation's entry (its Entry, else a
-/// ramp at the cutting preset's ramp angle), from its feed height (#174).
+/// ramp at the cutting preset's ramp angle), from its feed height (#174). A chamfer by a plunge:
+/// it cuts a corner off an edge in the open, which a ramp would cross the part to reach (#232).
 strategies::ReEntry reEntryOf(const Operation& op, const tooling::Tool& tool,
                               const tooling::CuttingPreset& preset, const OperationHeightValues& hv,
                               double entryTop) {
     const strategies::StrategyInfo& info = *strategies::findStrategy(op.type);
     const strategies::ParamReader reader(info, op.parameters);
     strategies::ReEntry re;
-    re.entry = strategies::EntryKind::Ramp;
+    re.entry = op.type == "chamfer2d" ? strategies::EntryKind::Plunge : strategies::EntryKind::Ramp;
     if (info.find("entry")) {
         const std::string entry = reader.choice("entry");
         re.entry = entry == "plunge"  ? strategies::EntryKind::Plunge
@@ -3646,18 +3647,25 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             tp = strategies::waterline(part, wp, cutCtx);
         }
     } else if (op.type == "chamfer2d") {
-        // One pass per height (highest first) and side, in one toolpath.
+        // One pass per height (highest first) and side, in one toolpath, each edge around where
+        // collision detection keeps the tool out (#232).
         const auto outlines = contourOutlines(doc, setup, op, ctx.chordTolerance, true);
         strategies::ChamferParams cp = strategies::chamferParams(op.parameters);
+        cp.keepOut = keepOut;
         const strategies::ContourSide operationSide = cp.side;
         const auto& closed = outlines.closed;
         // Open contours each at its own height, highest first, after the closed outlines.
         std::vector<OpenOutline> open = outlines.open;
         std::stable_sort(open.begin(), open.end(),
                          [](const OpenOutline& a, const OpenOutline& b) { return a.z > b.z; });
-        entryTop = closed.empty() ? open.front().z : closed.front().outline.z;
-        if (!closed.empty() && !open.empty()) {
-            entryTop = std::max(entryTop, open.front().z);
+        // Every edge's way down is fed below the feed height, as a trace's (stock may still
+        // stand above an edge): the lowest edge's entry sets where that applies (#232).
+        entryTop = std::numeric_limits<double>::infinity();
+        for (const ContourOutline& c : closed) {
+            entryTop = std::min(entryTop, c.outline.z);
+        }
+        for (const OpenOutline& o : open) {
+            entryTop = std::min(entryTop, o.z);
         }
         for (std::size_t k = 0; k < closed.size(); ++k) {
             cp.side = sideOf(closed[k].side, operationSide);

@@ -213,8 +213,13 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 3D roughing, pockets and flat area finishing plan each level around the fixtures and the part's
 // reach of the shank and holder, and a trimmed cut is entered again from the feed height by the
 // operation's entry (was a plunge from the retract height), or left out where the entry does not
-// fit (#174)
-inline constexpr int kToolpathRevision = 46;
+// fit (#174); 47: under Avoid / trim, a 2D chamfer plans each edge around the fixtures and the
+// part's reach of the shank and holder: an edge that runs into them is cut in the stretches
+// around them, each in and out by the chamfer's own leads, linked at the retract height; a
+// chamfer trimmed after is entered again by a plunge from the feed height (was a ramp across the
+// part), and every edge's way down is fed below the feed height (was the highest edge's only)
+// (#232)
+inline constexpr int kToolpathRevision = 47;
 
 /// A key that changes whenever anything affecting the operation's toolpath changes (operation,
 /// setup, tool, models, program version and kToolpathRevision). Used to cache generated

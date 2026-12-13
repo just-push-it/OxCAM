@@ -142,6 +142,10 @@ struct ContourParams {
     CutDirection direction = CutDirection::Climb;
     CompensationMode compensation = CompensationMode::Computer;
     ContourTabs tabs;
+    /// Where collision detection keeps the tool out (DL-0034). A pass that runs into it is cut in
+    /// the stretches around it, each entered and left by its own leads, the links at the retract
+    /// height (#232); its holding tabs are not kept there. Chamfers set it, 2D contours do not.
+    std::vector<KeepOut> keepOut;
 };
 
 /// Profiles the boundary of `shape` (outside: around it; inside: within it, including islands).
@@ -255,6 +259,8 @@ struct ChamferParams {
     std::optional<double> verticalLeadIn;
     std::optional<double> verticalLeadOut;
     CutDirection direction = CutDirection::Climb;
+    /// Where collision detection keeps the tool out: as ContourParams' (#232).
+    std::vector<KeepOut> keepOut;
 };
 
 /// Where a pointed tool must run to cut a chamfer of `width` (see DL-0014).
