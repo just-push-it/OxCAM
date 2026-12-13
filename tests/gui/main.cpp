@@ -34,7 +34,8 @@
 //   --sim-hide-machine              with --sim-position: hide the machine (saved in the settings:
 //                                   use --settings-dir)
 //   --sim-look <x,y,z>              with --screenshot-sim: look from this direction (view frame, Z
-//                                   up) and fit the view to what it shows before the screenshot
+//                                   up) and fit the view to what it shows before the screenshot;
+//                                   three numbers, not all zero (exit 2 otherwise)
 //   --screenshot-closed-sim <png>   with --screenshot-sim: close the simulation, save the 3D view
 //   --screenshot-sim-panel <png>    with --screenshot-sim: save the simulation panel, its dock
 //                                   floated at the height of a panel docked alone
@@ -8172,6 +8173,22 @@ int main(int argc, char** argv) {
                                  QStringLiteral("Project (.ocam) or STEP file."));
     parser.process(app);
     const QStringList files = parser.positionalArguments();
+    // --sim-look: three numbers, not all zero, checked before anything is simulated.
+    ocam::Vec3 simLookFrom = ocam::Vec3::Zero();
+    if (parser.isSet(simLook)) {
+        const QStringList parts = parser.value(simLook).split(QLatin1Char(','));
+        bool valid = parts.size() == 3;
+        for (int k = 0; valid && k < 3; ++k) {
+            simLookFrom[k] = parts[k].trimmed().toDouble(&valid);
+        }
+        if (!valid || !simLookFrom.allFinite() || simLookFrom.norm() < 1e-12) {
+            std::fprintf(stderr,
+                         "--sim-look needs a direction as three numbers, not all zero (x,y,z): "
+                         "got '%s'\n",
+                         parser.value(simLook).toUtf8().constData());
+            return 2;
+        }
+    }
     ocam::gui::AppOptions appOptions;
     if (parser.isSet(settingsDir)) {
         appOptions.settingsDir = parser.value(settingsDir);
@@ -12649,11 +12666,7 @@ int main(int argc, char** argv) {
                         }
                     }
                     if (parser.isSet(screenshotSim) && parser.isSet(simLook)) {
-                        const QStringList eye = parser.value(simLook).split(QLatin1Char(','));
-                        MainWindowProbe(window).view()->lookFrom(
-                            ocam::Vec3(eye.value(0).toDouble(), eye.value(1).toDouble(),
-                                       eye.value(2).toDouble()),
-                            ocam::Vec3::UnitZ());
+                        MainWindowProbe(window).view()->lookFrom(simLookFrom, ocam::Vec3::UnitZ());
                         MainWindowProbe(window).view()->fitAll();
                     }
                     if (parser.isSet(screenshotSim) &&
