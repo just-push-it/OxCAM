@@ -4325,13 +4325,22 @@ AxialLimitValues operationLimits(const Document& doc, const Setup& setup, const 
 
 std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
                                       const Operation& op) {
-    if ((op.type != "chamfer2d" && op.type != "trace2d") || op.orientation || !op.toolId) {
+    if ((op.type != "chamfer2d" && op.type != "trace2d") || !op.toolId) {
         return {};
     }
     const tooling::Tool* tool = doc.project().tools.findTool(*op.toolId);
     if (!tool) {
         return {};
     }
+    // Generated in the operation's frame (operationSetup), and so are its zones (#234).
+    const Setup inFrame = operationSetup(setup, op);
+    const Transform3 frame = operationFrame(op);
+    const auto framed = [&](std::vector<ChamferZone> zones) {
+        for (ChamferZone& z : zones) {
+            z.frame = frame;
+        }
+        return zones;
+    };
     if (op.type == "trace2d") {
         try {
             if (strategies::traceFollowsSurface(op.parameters) ||
@@ -4350,7 +4359,7 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
             }
             const double depth = r.number("depth");
             std::vector<ChamferZone> zones;
-            for (const strategies::TraceChain& c : traceChains(doc, setup, op, 1e-3)) {
+            for (const strategies::TraceChain& c : traceChains(doc, inFrame, op, 1e-3)) {
                 std::vector<Vec2> pts = c.path.discretize(1e-3);
                 if (c.path.isClosed() && !pts.empty()) {
                     pts.push_back(pts.front());
@@ -4361,7 +4370,7 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
                 zone.band = geom2d::sweep({pts}, reach, {1e-3});
                 zones.push_back(std::move(zone));
             }
-            return zones;
+            return framed(std::move(zones));
         } catch (const Error&) {
             return {}; // not generated either: nothing it cut
         }
@@ -4370,7 +4379,7 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
         const strategies::ChamferParams cp = strategies::chamferParams(op.parameters);
         const double depth = strategies::chamferGeometry(*tool, cp.width, cp.tipOffset).depth;
         std::vector<ChamferZone> zones;
-        const ContourSelection selection = contourOutlines(doc, setup, op, 1e-3, true);
+        const ContourSelection selection = contourOutlines(doc, inFrame, op, 1e-3, true);
         for (const ContourOutline& o : selection.closed) {
             zones.push_back({o.outline.regions, o.outline.z, cp.width, depth});
         }
@@ -4382,7 +4391,7 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
                               cp.width, {1e-3});
             zones.push_back(std::move(zone));
         }
-        return zones;
+        return framed(std::move(zones));
     } catch (const Error&) {
         return {}; // not generated either: nothing it cut
     }

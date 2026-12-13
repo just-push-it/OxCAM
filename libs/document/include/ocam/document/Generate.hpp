@@ -98,17 +98,20 @@ AxialLimitValues operationLimits(const Document& doc, const Setup& setup, const 
 /// count the part material a chamfer removes there as a gouge: chamfers are seldom modelled.
 /// A trace (DL-0088) is the same: an engraving's groove within the tool's reach of its edges,
 /// down by its depth.
+/// An operation with a tool orientation of its own (3+2) has its zones in its frame (#234).
 struct ChamferZone {
-    geom2d::Regions outline; ///< The selected edges at one height (setup WCS).
-    double z = 0.0;          ///< Their height.
+    geom2d::Regions outline; ///< The selected edges at one height (in `frame`).
+    double z = 0.0;          ///< Their height (in `frame`).
     double width = 0.0;      ///< Horizontal chamfer width [mm].
     double depth = 0.0;      ///< Vertical chamfer size [mm].
     /// When set, the area itself (a trace's reach about its edges), not `outline` +- `width`.
     geom2d::Regions band;
+    /// Where the zone is in the setup's WCS: the operation's frame (operationFrame), identity
+    /// for an operation without a tool orientation of its own.
+    Transform3 frame = Transform3::Identity();
 };
-/// The zones of a chamfer or trace operation; empty for other operations, for one with a tool
-/// orientation of its own, for a trace following the surface, and for one that cannot be
-/// generated.
+/// The zones of a chamfer or trace operation; empty for other operations, for a trace following
+/// the surface, and for one that cannot be generated.
 std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup, const Operation& op);
 
 /// How a 2D contour or chamfer runs along one of its selected contours (#117): the side the tool
