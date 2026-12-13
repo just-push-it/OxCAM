@@ -263,14 +263,18 @@ std::optional<std::vector<Polyline>> runsAround(const Polyline& path, const geom
     for (const auto& run : geom2d::clipPaths({pts}, keep, false, {tol})) {
         kept += length(run);
     }
-    if (kept >= length(pts) - 10.0 * tol) {
+    // Left whole when the keep-out takes nothing of it (to Clipper's precision): any stretch it
+    // takes, however short, is not cut.
+    if (kept >= length(pts) - 1e-4) {
         return std::nullopt;
     }
     std::vector<std::vector<Vec2>> runs = geom2d::clipPaths({pts}, room, false, {tol});
     // Cut open, a loop's stretch over its start comes back as two pieces, one from the start
-    // and one to it, in no promised order: found by their ends and made one stretch.
-    const double join = 10.0 * tol;
-    if (path.isClosed() && runs.size() > 1) {
+    // and one to it, in no promised order: found by their ends and made one stretch. Only when
+    // the start itself is clear of `room`, and each piece ends at it to Clipper's precision
+    // (1e-6 mm): a keep-out on the start, however small, keeps them two runs.
+    const double join = 1e-4;
+    if (path.isClosed() && runs.size() > 1 && !detail::anyContains(room, pts.front(), tol)) {
         const auto atStart = [&](const Vec2& q) {
             return (q - pts.front()).norm() < join;
         };

@@ -622,3 +622,50 @@ TEST_CASE("a chamfer loop cut around a keep-out: a stretch over its start is one
         }
     }
 }
+
+TEST_CASE("a chamfer loop cut around a keep-out: one on its start, however small, is not cut "
+          "through (#232)",
+          "[strategies][chamfer]") {
+    Harness h(tooling::makeChamferMill(1, 12.0, 0.0, degToRad(90.0), 60.0));
+    const geom2d::Regions plate{rect(0, 0, 40, 20)};
+    ChamferParams p;
+    p.width = 1.0;
+    p.tipOffset = 0.5;
+    // No leads: the tool goes straight down onto the loop's start, and the room left around a
+    // keep-out is the keep-out itself.
+    p.leadRadius = 0.0;
+    p.verticalLeadIn = 0.0;
+    p.verticalLeadOut = 0.0;
+    const auto whole = chamfer(plate, 0.0, p, h.context());
+    const auto plunge = std::find_if(whole.moves.begin(), whole.moves.end(), [](const auto& m) {
+        return m.feedClass == FeedClass::Plunge;
+    });
+    REQUIRE(plunge != whole.moves.end());
+    const Vec2 start = plunge->end.head<2>();
+
+    // A keep-out 0.01 mm across, on the start: narrower than ten chord tolerances (0.02 mm).
+    const double half = 0.005;
+    const geom2d::Regions keep{
+        rect(start.x() - half, start.y() - half, start.x() + half, start.y() + half)};
+    p.keepOut = {KeepOut{[keep](double) {
+        return keep;
+    }}};
+    const auto tp = chamfer(plate, 0.0, p, h.context());
+    // One run, from beside the keep-out round to the other side of it.
+    CHECK(std::count_if(tp.moves.begin(), tp.moves.end(), [](const toolpath::Move& m) {
+              return m.feedClass == FeedClass::Plunge;
+          }) == 1);
+    // No cut runs through it.
+    for (std::size_t k = 1; k < tp.moves.size(); ++k) {
+        if (tp.moves[k].feedClass != FeedClass::Cut) {
+            continue;
+        }
+        const Vec2 a = tp.moves[k - 1].end.head<2>();
+        const Vec2 b = tp.moves[k].end.head<2>();
+        const int n = static_cast<int>(std::ceil((b - a).norm() / 0.001)) + 1;
+        for (int i = 0; i <= n; ++i) {
+            const Vec2 q = a + (b - a) * (static_cast<double>(i) / n);
+            CHECK_FALSE(keep.front().contains(q, 0.0));
+        }
+    }
+}
