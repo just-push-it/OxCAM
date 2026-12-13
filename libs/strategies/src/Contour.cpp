@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <optional>
 
@@ -214,6 +215,152 @@ std::vector<double> levelsOrFloor(double topZ, double floorZ, double stepDown) {
         levels.push_back(floorZ);
     }
     return levels;
+}
+
+/// Where collision detection keeps the tool out at tip height `z` (DL-0034): the tool-centre
+/// regions of every keep-out, united.
+geom2d::Regions keepOutAt(const std::vector<KeepOut>& keepOut, double z,
+                          const geom2d::ClipOptions& clip) {
+    geom2d::Regions all;
+    for (const KeepOut& k : keepOut) {
+        if (k.at) {
+            all = geom2d::unite(all, k.at(z), clip);
+        }
+    }
+    return all;
+}
+
+/// Where a pass that runs into the keep-out `keep` is cut (#232): its stretches outside `room`
+/// (`keep` grown by the reach of the leads, so that they fit beside it), each the way the path
+/// runs. Unset when `keep` leaves all of it, so the pass is cut as it is. A closed loop cut open
+/// gives open stretches; the one over its start is one stretch.
+std::optional<std::vector<Polyline>> runsAround(const Polyline& path, const geom2d::Regions& keep,
+                                                const geom2d::Regions& room, double tol) {
+    if (keep.empty()) {
+        return std::nullopt;
+    }
+    const geom2d::Aabb2 box = path.bounds();
+    const bool near = std::any_of(keep.begin(), keep.end(), [&](const geom2d::Region& piece) {
+        const geom2d::Aabb2 b = piece.bounds();
+        return b.min.x() <= box.max.x() && b.max.x() >= box.min.x() && b.min.y() <= box.max.y() &&
+               b.max.y() >= box.min.y();
+    });
+    if (!near) {
+        return std::nullopt;
+    }
+    std::vector<Vec2> pts = path.discretize(tol);
+    if (path.isClosed() && !pts.empty()) {
+        pts.push_back(pts.front());
+    }
+    const auto length = [](const std::vector<Vec2>& q) {
+        double l = 0.0;
+        for (std::size_t k = 1; k < q.size(); ++k) {
+            l += (q[k] - q[k - 1]).norm();
+        }
+        return l;
+    };
+    double kept = 0.0;
+    for (const auto& run : geom2d::clipPaths({pts}, keep, false, {tol})) {
+        kept += length(run);
+    }
+    if (kept >= length(pts) - 10.0 * tol) {
+        return std::nullopt;
+    }
+    std::vector<std::vector<Vec2>> runs = geom2d::clipPaths({pts}, room, false, {tol});
+    // Cut open, a loop's stretch over its start comes back as its last and first: one stretch.
+    const double join = 10.0 * tol;
+    if (path.isClosed() && runs.size() > 1 && (runs.front().front() - pts.front()).norm() < join &&
+        (runs.back().back() - pts.front()).norm() < join) {
+        std::vector<Vec2>& last = runs.back();
+        last.insert(last.end(), runs.front().begin() + 1, runs.front().end());
+        runs.erase(runs.begin());
+    }
+    std::vector<Polyline> out;
+    for (const auto& run : runs) {
+        if (run.size() >= 2 && length(run) > 2.0 * tol) {
+            out.push_back(Polyline::fromPoints(run, false));
+        }
+    }
+    return out;
+}
+
+/// The lead sizes a pass's runs are fitted from [mm].
+struct RunLeads {
+    double radius = 0.0;    ///< Wanted horizontal arc.
+    double minRadius = 0.0; ///< Smallest arc that may be used.
+    double line = 0.0;      ///< Straight approach beyond the arc.
+    double verticalIn = 0.0;
+    double verticalOut = 0.0;
+
+    /// How far from where it meets the cut a lead reaches in plan: back along the cut by the
+    /// arc, out to the air by the arc, the line and the vertical arc.
+    double reach() const {
+        return std::hypot(radius, radius + line + std::max(verticalIn, verticalOut));
+    }
+};
+
+/// Which leads a run could not have, for the warnings.
+struct LeadsLost {
+    bool lead = false;
+    bool vertical = false;
+};
+
+/// Cuts an open run `path` of a pass at `z` as every open pass is cut: by rapid down over its
+/// lead-in to `approach(vertical)` (given the lead-in's vertical arc), in by the lead-in, along
+/// the run at the cut feed, out by the lead-out and up to `retract`. Each lead is as large as fits
+/// (halving) where `clear` holds; `air` is the air side across a direction of travel. A lead is
+/// reported lost only where `gouge` (when set, else `clear`) refuses it.
+LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const RunLeads& want,
+                 const std::function<Vec2(const Vec2&)>& air, const detail::LeadClear& clear,
+                 const detail::LeadClear& gouge, const std::function<double(double)>& approach,
+                 double retract, const Feeds& feeds, double tol) {
+    using namespace detail;
+    const Vec2 s = path.vertices().front().p;
+    const Vec2 e = path.vertices().back().p;
+    const Vec2 ts = startTangentOf(path);
+    const Vec2 te = endTangent(path);
+    const LeadEnd atIn{Vec3(s.x(), s.y(), z), ts, air(ts)};
+    const LeadEnd atOut{Vec3(e.x(), e.y(), z), te, air(te)};
+    constexpr double kOneStep = std::numeric_limits<double>::infinity();
+    const auto fitArc = [&](const LeadClear& ok) {
+        return fitLead(want.radius, want.minRadius, [&](double rh) {
+            const LeadShape h{rh, want.line, 0.0};
+            return leadFits(leadInPieces(atIn, h), true, ok, kOneStep) &&
+                   leadFits(leadOutPieces(atOut, h), false, ok, kOneStep);
+        });
+    };
+    const double rl = fitArc(clear);
+    LeadsLost lost;
+    lost.lead = rl <= 0.0 && want.radius > 1e-6 && (!gouge || fitArc(gouge) <= 0.0);
+    LeadShape in{rl, rl > 0.0 ? want.line : 0.0, 0.0};
+    LeadShape out = in;
+    // Straight on, the vertical arcs run along the path's own line: each point is tested a
+    // little towards the air.
+    const auto above = [&](const LeadClear& ok, const Vec2& n) {
+        return LeadClear([&ok, n, tol](const Vec3& q) {
+            return ok(Vec3(q.x() + 4.0 * tol * n.x(), q.y() + 4.0 * tol * n.y(), q.z()));
+        });
+    };
+    const auto fitVertical = [&](const LeadClear& ok, bool lead) {
+        const LeadEnd& at = lead ? atIn : atOut;
+        return fitLead(lead ? want.verticalIn : want.verticalOut, 1e-6, [&](double rv) {
+            LeadShape v = lead ? in : out;
+            v.vertical = rv;
+            return lead ? leadFits(leadInPieces(at, v), true, above(ok, at.side), kOneStep)
+                        : leadFits(leadOutPieces(at, v), false, above(ok, at.side), kOneStep);
+        });
+    };
+    in.vertical = fitVertical(clear, true);
+    out.vertical = fitVertical(clear, false);
+    lost.vertical = (want.verticalIn > 1e-6 && in.vertical <= 0.0 &&
+                     (!gouge || fitVertical(gouge, true) <= 0.0)) ||
+                    (want.verticalOut > 1e-6 && out.vertical <= 0.0 &&
+                     (!gouge || fitVertical(gouge, false) <= 0.0));
+    enterByLead(b, atIn, in, retract, approach(in.vertical), feeds, tol);
+    b.follow(path, z, toolpath::FeedClass::Cut, feeds.cut);
+    leaveByLead(b, atOut, out, feeds.lead, tol);
+    b.retractTo(retract);
+    return lost;
 }
 
 } // namespace
@@ -463,9 +610,20 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
         tp.warnings.push_back("the tabs reach the contour's top: nothing is cut where they are");
     }
 
+    const RunLeads runLeads{std::max(leadRadius, inControl ? 1.1 * r : 0.0),
+                            inControl ? 1.1 * r : 1e-6, p.leadLength, verticalIn, verticalOut};
+    // The air side across a direction of travel: on the right for climb, on the left for
+    // conventional (the material on the other).
+    const auto airSide = [climb](const Vec2& t) {
+        const Vec2 left(-t.y(), t.x());
+        return climb ? left : Vec2(-left);
+    };
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
         const double z = levels[li];
+        const Regions keep = keepOutAt(p.keepOut, z, clip);
+        const Regions room =
+            keep.empty() ? keep : geom2d::offset(keep, runLeads.reach() + 2.0 * tol, clip);
         for (const Loop& loop : loops) {
             if (loop.spring && li + 1 != levels.size()) {
                 continue; // the spring pass runs at the final depth only
@@ -473,6 +631,34 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
             const bool overTabs = !loop.tabSpans.empty() && z < tabTop - 1e-9;
             if (loop.allTab && z < tabTop - 1e-9) {
                 continue; // all of it is tab here
+            }
+            // Where collision detection keeps the tool out, the loop is cut in the stretches
+            // around it, each in and out by its own leads as an open pass is (#232).
+            if (const auto runs = runsAround(loop.path, keep, room, tol)) {
+                const detail::LeadClear gouge = [&](const Vec3& q) {
+                    return anyContains(loop.centreArea, q.head<2>(), tol) == loop.allowedInside;
+                };
+                const detail::LeadClear clear = [&](const Vec3& q) {
+                    return gouge(q) && !anyContains(keep, q.head<2>(), 0.0);
+                };
+                const auto approach = [&](double vertical) {
+                    return (li == 0 ? topZ : std::min(topZ, levels[li - 1] + vertical)) +
+                           ctx.heights.feedClearance;
+                };
+                for (const Polyline& run : *runs) {
+                    const LeadsLost lost = cutRun(b, run, z, runLeads, airSide, clear, gouge,
+                                                  approach, retract, ctx.feeds, tol);
+                    if (lost.lead && !warnedLead) {
+                        tp.warnings.push_back("lead-in/out removed where it would gouge the part");
+                        warnedLead = true;
+                    }
+                    if (lost.vertical && !warnedVertical) {
+                        tp.warnings.push_back(
+                            "vertical lead-in/out removed where it would gouge the part");
+                        warnedVertical = true;
+                    }
+                }
+                continue;
             }
             const Vec2 s = loop.path.vertices().front().p;
             const Vec2 t = startTangent(loop.path);
@@ -614,74 +800,52 @@ toolpath::Toolpath openContour(const OpenContour& open, double topZ, double bott
         const Vec2 left(-t.y(), t.x());
         return toolOnLeft ? left : Vec2(-left);
     };
+    const geom2d::ClipOptions clip{tol};
+    const RunLeads want{std::max(leadRadius, inControl ? 1.1 * r : 0.0), inControl ? 1.1 * r : 1e-6,
+                        p.leadLength, verticalIn, verticalOut};
     bool warnedLead = false;
     bool warnedVertical = false;
     for (std::size_t li = 0; li < levels.size(); ++li) {
         ctx.cancel.throwIfCancelled();
         const double z = levels[li];
+        const geom2d::Regions keep = keepOutAt(p.keepOut, z, clip);
+        const geom2d::Regions room =
+            keep.empty() ? keep : geom2d::offset(keep, want.reach() + 2.0 * tol, clip);
+        // Never by rapid below the material: the stock's top on the first level, below it what
+        // the level above cut, down to the top of its vertical lead-in.
+        const auto approach = [&](double vertical) {
+            return (li == 0 ? topZ : std::min(topZ, levels[li - 1] + vertical)) +
+                   ctx.heights.feedClearance;
+        };
         for (const Pass& pass : passes) {
             if (pass.spring && li + 1 != levels.size()) {
                 continue; // the spring pass runs at the final depth only
             }
-            const Vec2 s = pass.path.vertices().front().p;
-            const Vec2 e = pass.path.vertices().back().p;
-            const Vec2 ts = startTangentOf(pass.path);
-            const Vec2 te = endTangent(pass.path);
-            const detail::LeadEnd atIn{Vec3(s.x(), s.y(), z), ts, airSide(ts)};
-            const detail::LeadEnd atOut{Vec3(e.x(), e.y(), z), te, airSide(te)};
             // A lead keeps at least the pass's distance from the contour.
-            const detail::LeadClear clear = [&](const Vec3& q) {
+            const detail::LeadClear gouge = [&](const Vec3& q) {
                 return geom2d::closestPoint(contourPath, q.head<2>()).distance >=
                        pass.distance - 2.0 * tol;
             };
-            constexpr double kOneStep = std::numeric_limits<double>::infinity();
-            const double minLead = inControl ? 1.1 * r : 1e-6;
-            const double wantedLead = std::max(leadRadius, inControl ? minLead : 0.0);
-            const double rl = detail::fitLead(wantedLead, minLead, [&](double rh) {
-                const detail::LeadShape h{rh, p.leadLength, 0.0};
-                return detail::leadFits(detail::leadInPieces(atIn, h), true, clear, kOneStep) &&
-                       detail::leadFits(detail::leadOutPieces(atOut, h), false, clear, kOneStep);
-            });
-            if (rl <= 0.0 && wantedLead > 1e-6 && !warnedLead) {
-                tp.warnings.push_back("lead-in/out removed where it would gouge the part");
-                warnedLead = true;
-            }
-            detail::LeadShape in{rl, rl > 0.0 ? p.leadLength : 0.0, 0.0};
-            detail::LeadShape out = in;
-            // Straight on, the vertical arcs run along the path's own line: each point is tested
-            // a little towards the air.
-            const auto clearAbove = [&](const Vec2& n) {
-                return detail::LeadClear([&, n](const Vec3& q) {
-                    return clear(Vec3(q.x() + 4.0 * tol * n.x(), q.y() + 4.0 * tol * n.y(), q.z()));
-                });
+            // Where collision detection keeps the tool out, the pass is cut in the stretches
+            // around it, each in and out by its own leads (#232).
+            const auto runs = runsAround(pass.path, keep, room, tol);
+            const detail::LeadClear clear = [&](const Vec3& q) {
+                return gouge(q) && !anyContains(keep, q.head<2>(), 0.0);
             };
-            in.vertical = detail::fitLead(verticalIn, 1e-6, [&](double rv) {
-                detail::LeadShape v = in;
-                v.vertical = rv;
-                return detail::leadFits(detail::leadInPieces(atIn, v), true, clearAbove(atIn.side),
-                                        kOneStep);
-            });
-            out.vertical = detail::fitLead(verticalOut, 1e-6, [&](double rv) {
-                detail::LeadShape v = out;
-                v.vertical = rv;
-                return detail::leadFits(detail::leadOutPieces(atOut, v), false,
-                                        clearAbove(atOut.side), kOneStep);
-            });
-            if (((verticalIn > 1e-6 && in.vertical <= 0.0) ||
-                 (verticalOut > 1e-6 && out.vertical <= 0.0)) &&
-                !warnedVertical) {
-                tp.warnings.push_back("vertical lead-in/out removed where it would gouge the part");
-                warnedVertical = true;
+            for (const Polyline& run : runs ? *runs : std::vector<Polyline>{pass.path}) {
+                const LeadsLost lost =
+                    cutRun(b, run, z, want, airSide, runs ? clear : gouge,
+                           runs ? gouge : detail::LeadClear{}, approach, retract, ctx.feeds, tol);
+                if (lost.lead && !warnedLead) {
+                    tp.warnings.push_back("lead-in/out removed where it would gouge the part");
+                    warnedLead = true;
+                }
+                if (lost.vertical && !warnedVertical) {
+                    tp.warnings.push_back(
+                        "vertical lead-in/out removed where it would gouge the part");
+                    warnedVertical = true;
+                }
             }
-            // Never by rapid below the material: the stock's top on the first level, below it
-            // what the level above cut, down to the top of its vertical lead-in.
-            const double approachZ =
-                (li == 0 ? topZ : std::min(topZ, levels[li - 1] + in.vertical)) +
-                ctx.heights.feedClearance;
-            detail::enterByLead(b, atIn, in, retract, approachZ, ctx.feeds, tol);
-            b.follow(pass.path, z, FeedClass::Cut, ctx.feeds.cut);
-            detail::leaveByLead(b, atOut, out, ctx.feeds.lead, tol);
-            b.retractTo(retract);
         }
         ctx.progress.report(static_cast<double>(li + 1) / levels.size(), "Contour");
     }

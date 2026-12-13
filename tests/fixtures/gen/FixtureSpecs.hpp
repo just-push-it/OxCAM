@@ -73,6 +73,16 @@ inline constexpr double kLowA[2] = {50, 10}, kLowB[2] = {70, 10}, kLowBlind[2] =
 inline constexpr double kCrossX = 60, kCrossZ = 5;
 } // namespace hole_levels
 
+/// slot_plate.step: a plate with a wide slot across it (along Y, open at both sides), a through
+/// hole in the slot's floor and one in the top beside the slot: edges to chamfer at two heights,
+/// some at the bottom of the slot between its walls (#232).
+namespace slot_plate {
+inline constexpr double kLength = 120, kWidth = 40, kHeight = 30;
+inline constexpr double kSlotX0 = 30, kSlotX1 = 90, kFloor = 10; // the slot, its floor at kFloor
+inline constexpr double kHoleDiameter = 8;
+inline constexpr double kTopHole[2] = {15, 20}, kSlotHole[2] = {60, 20};
+} // namespace slot_plate
+
 /// boss_plate.step: a plate with a cylindrical boss (must not be recognized as a hole) and one
 /// small through hole.
 namespace boss_plate {

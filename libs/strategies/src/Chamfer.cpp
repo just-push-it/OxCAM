@@ -57,6 +57,7 @@ ContourParams chamferContour(const ChamferParams& p, const ChamferGeometry& g, d
     cp.verticalLeadIn = p.verticalLeadIn; // unset: the contour's, from the same tool
     cp.verticalLeadOut = p.verticalLeadOut;
     cp.direction = p.direction;
+    cp.keepOut = p.keepOut;
     return cp;
 }
 

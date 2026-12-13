@@ -578,6 +578,17 @@ TopoDS_Shape holeLevels() {
     return s;
 }
 
+TopoDS_Shape slotPlate() {
+    using namespace slot_plate;
+    TopoDS_Shape s = box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kHeight));
+    s = cut(s, box(Vec3(kSlotX0, -kOvershoot, kFloor),
+                   Vec3(kSlotX1, kWidth + kOvershoot, kHeight + kOvershoot)));
+    s = cut(s,
+            zCylinder(kTopHole[0], kTopHole[1], kHoleDiameter, -kOvershoot, kHeight + kOvershoot));
+    return cut(
+        s, zCylinder(kSlotHole[0], kSlotHole[1], kHoleDiameter, -kOvershoot, kFloor + kOvershoot));
+}
+
 TopoDS_Shape bossPlate() {
     using namespace boss_plate;
     TopoDS_Shape s = BRepPrimAPI_MakeBox(kSize, kSize, kThickness).Shape();
@@ -824,6 +835,7 @@ int main(int argc, char** argv) {
         write(holePlate(), "hole_plate.step");
         write(holeLevels(), "hole_levels.step");
         write(bossPlate(), "boss_plate.step");
+        write(slotPlate(), "slot_plate.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");
         write(boredPart(), "bored.step");
