@@ -31,6 +31,10 @@
 //                                   (Right, Left, Up, Down, Space) and check where each one goes
 //                                   (exit 14 when one does not)
 //   --machine-part <name>=<0|1>     with --screenshot-sim: hide or show a machine part (repeat)
+//   --sim-hide-machine              with --sim-position: hide the machine (saved in the settings:
+//                                   use --settings-dir)
+//   --sim-look <x,y,z>              with --screenshot-sim: look from this direction (view frame, Z
+//                                   up) and fit the view to what it shows before the screenshot
 //   --screenshot-closed-sim <png>   with --screenshot-sim: close the simulation, save the 3D view
 //   --screenshot-sim-panel <png>    with --screenshot-sim: save the simulation panel, its dock
 //                                   floated at the height of a panel docked alone
@@ -7236,6 +7240,16 @@ int main(int argc, char** argv) {
         QStringLiteral("With --screenshot-sim, show operation <op> after <move> moves."),
         QStringLiteral("op:move"));
     parser.addOption(simPosition);
+    const QCommandLineOption simHideMachine(
+        QStringLiteral("sim-hide-machine"),
+        QStringLiteral("With --sim-position, hide the machine (saved in the settings)."));
+    parser.addOption(simHideMachine);
+    const QCommandLineOption simLook(
+        QStringLiteral("sim-look"),
+        QStringLiteral("With --screenshot-sim, look from this direction (Z up) and fit the view "
+                       "before the screenshot."),
+        QStringLiteral("x,y,z"));
+    parser.addOption(simLook);
     const QCommandLineOption simBetween(
         QStringLiteral("sim-between"),
         QStringLiteral("With --sim-position <op>:0, show the machine <seconds> into its moves "
@@ -9576,6 +9590,10 @@ int main(int argc, char** argv) {
                         SimulationPanelProbe(*MainWindowProbe(window).simulationPanel())
                             .setMachinePartShown(p.left(eq).toStdString(),
                                                  p.mid(eq + 1).toInt() != 0);
+                    }
+                    if (parser.isSet(simHideMachine)) {
+                        SimulationPanelProbe(*MainWindowProbe(window).simulationPanel())
+                            .setMachineShown(false);
                     }
                     const QStringList parts = parser.value(simPosition).split(QLatin1Char(':'));
                     MainWindowProbe(window).simulationPanel()->showPosition(
@@ -12629,6 +12647,14 @@ int main(int argc, char** argv) {
                             QApplication::exit(5);
                             return;
                         }
+                    }
+                    if (parser.isSet(screenshotSim) && parser.isSet(simLook)) {
+                        const QStringList eye = parser.value(simLook).split(QLatin1Char(','));
+                        MainWindowProbe(window).view()->lookFrom(
+                            ocam::Vec3(eye.value(0).toDouble(), eye.value(1).toDouble(),
+                                       eye.value(2).toDouble()),
+                            ocam::Vec3::UnitZ());
+                        MainWindowProbe(window).view()->fitAll();
                     }
                     if (parser.isSet(screenshotSim) &&
                         !OcctViewProbe(*MainWindowProbe(window).view())
