@@ -31,11 +31,13 @@
 #include <ocam/sim/Rest.hpp>
 #include <ocam/strategies/Avoidance.hpp>
 #include <ocam/strategies/BackBore.hpp>
+#include <ocam/strategies/EdgeBreak.hpp>
 #include <ocam/strategies/MultiAxis.hpp>
 #include <ocam/strategies/Probing.hpp>
 #include <ocam/strategies/Strategies.hpp>
 #include <ocam/strategies/Surface.hpp>
 #include <ocam/strategies/Turning.hpp>
+#include <ocam/tooling/Profile.hpp>
 #include <ocam/tooling/TurningHolder.hpp>
 #include <ocam/toolpath/Smoothing.hpp>
 
@@ -4331,9 +4333,43 @@ AxialLimitValues operationLimits(const Document& doc, const Setup& setup, const 
     return limitsIn(doc, inFrame, op, lo, hi);
 }
 
+namespace {
+
+/// How far up a back-boring bar's head chamfers a hole of radius `rh` to `width` across its far
+/// side: between the heights where the head's upper flank is at rh + width and at rh.
+double backChamferDepth(const tooling::Tool& tool, double rh, double width) {
+    const tooling::ToolProfile profile = tooling::toolProfile(tool);
+    constexpr double kStep = 0.01;
+    // From the head's widest point up its flank.
+    double widest = 0.0;
+    double rMax = 0.0;
+    for (double z = 0.0; z <= profile.cuttingLength; z += kStep) {
+        const double r = tooling::profileRadiusAt(profile, z);
+        if (r > rMax + 1e-9) {
+            rMax = r;
+            widest = z;
+        }
+    }
+    std::optional<double> outer;
+    for (double z = widest; z <= profile.length; z += kStep) {
+        const double r = tooling::profileRadiusAt(profile, z);
+        if (!outer && r <= rh + width) {
+            outer = z;
+        }
+        if (r <= rh) {
+            return z - outer.value_or(widest);
+        }
+    }
+    return width; // no flank: what the strategy refuses
+}
+
+} // namespace
+
 std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
                                       const Operation& op) {
-    if ((op.type != "chamfer2d" && op.type != "trace2d") || !op.toolId) {
+    if ((op.type != "chamfer2d" && op.type != "trace2d" && op.type != "edgebreak3d" &&
+         op.type != "backbore" && op.type != "backbore_interpolated") ||
+        !op.toolId) {
         return {};
     }
     const tooling::Tool* tool = doc.project().tools.findTool(*op.toolId);
@@ -4379,6 +4415,66 @@ std::vector<ChamferZone> chamferZones(const Document& doc, const Setup& setup,
                 zones.push_back(std::move(zone));
             }
             return framed(std::move(zones));
+        } catch (const Error&) {
+            return {}; // not generated either: nothing it cut
+        }
+    }
+    if (op.type == "edgebreak3d") {
+        try {
+            // Within the break's width of its edges, and the tool's reach past it.
+            const strategies::ParamReader r(*strategies::findStrategy(op.type), op.parameters);
+            const strategies::EdgeBreakParams ep = strategies::edgeBreakParams(op.parameters);
+            ChamferZone zone;
+            zone.width = ep.width + ep.gougeTolerance;
+            for (const strategies::BreakEdge& e :
+                 breakEdgesInput(doc, inFrame, op, r.number("point_spacing"), 0.005).edges) {
+                std::vector<Vec3> line;
+                for (const strategies::EdgeSample& sample : e.samples) {
+                    line.push_back(sample.point);
+                }
+                if (e.closed && !line.empty()) {
+                    line.push_back(line.front());
+                }
+                if (e.unusable.empty() && !line.empty()) {
+                    zone.lines.push_back(std::move(line));
+                }
+            }
+            return zone.lines.empty() ? std::vector<ChamferZone>{} : framed({zone});
+        } catch (const Error&) {
+            return {}; // not generated either: nothing it cut
+        }
+    }
+    if (op.type == "backbore" || op.type == "backbore_interpolated") {
+        try {
+            const bool oriented = op.type == "backbore";
+            const strategies::BackBoreParams bp =
+                strategies::backBoreParams(op.parameters, *tool, nullptr,
+                                           oriented ? strategies::BackBoreMethod::Oriented
+                                                    : strategies::BackBoreMethod::Interpolated);
+            if (bp.feature != strategies::BackFeature::Chamfer) {
+                return {}; // a counterbore: modelled, all of it required
+            }
+            std::vector<std::string> warnings;
+            std::vector<ChamferZone> zones;
+            // A chamfer zone turned over (about X) at the far edge: up from it by its depth.
+            const Transform3 over(Eigen::AngleAxisd(kPi, Vec3::UnitX()));
+            for (const strategies::HoleTarget& h : selectedHoles(doc, inFrame, op, warnings)) {
+                if (!h.through || h.depth <= 0.0 || h.diameter <= 0.0) {
+                    continue; // skipped by the strategy too
+                }
+                const double rh = h.diameter / 2.0;
+                const double depth = oriented ? backChamferDepth(*tool, rh, bp.chamferWidth)
+                                              : bp.chamferWidth / std::tan(bp.chamferAngle);
+                const Vec3 edge = over * Vec3(h.position.x(), h.position.y(), h.topZ - h.depth);
+                ChamferZone zone;
+                zone.outline = {{geom2d::Polyline::circle(edge.head<2>(), rh), {}}};
+                zone.z = edge.z();
+                zone.width = bp.chamferWidth;
+                zone.depth = depth;
+                zone.frame = frame * over;
+                zones.push_back(std::move(zone));
+            }
+            return zones;
         } catch (const Error&) {
             return {}; // not generated either: nothing it cut
         }

@@ -14,6 +14,7 @@
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/Simulate.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/sim/Compare.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -133,6 +134,54 @@ TEST_CASE("back boring the far side of a through hole", "[document][backbore]") 
         const double ring = kPi * (6.5 * 6.5 - 5.0 * 5.0) * 3.0;
         CHECK_THAT(back.removedVolume, WithinAbs(ring, 0.1 * ring));
     }
+    SECTION("a back chamfer is not a gouge, a back counterbore still is (#234)") {
+        // A back-chamfer bar: the head's top a 90° cone down to the neck.
+        tooling::Tool cone = backBar();
+        cone.mill.tipAngle = degToRad(90.0);
+        cone = f.addTool(cone);
+        ::ocam::test::edit(f.doc).modify("chamfer instead", [&](Project& p) {
+            Operation& back = *p.findOperation(op);
+            back.toolId = cone.id;
+            back.presetId = cone.presets.front().id;
+            back.parameters = Json{{"feature", "chamfer"}, {"chamfer_width", 0.8}};
+        });
+        const Setup& setup = *f.doc.project().findSetup(f.setupId);
+        const std::vector<ChamferZone> zones =
+            chamferZones(f.doc, setup, *f.doc.project().findOperation(op));
+        REQUIRE(zones.size() == 1);
+        // The cone's flank: 0.8 mm up for 0.8 mm across.
+        CHECK_THAT(zones.front().depth, WithinAbs(0.8, 0.02));
+        // Turned over at the far edge: the chamfer goes up from it.
+        CHECK_THAT(zones.front().frame.linear().col(2).z(), WithinAbs(-1.0, 1e-12));
+        CHECK_THAT((zones.front().frame * Vec3(0.0, 0.0, zones.front().z)).z(),
+                   WithinAbs(-1.0 - kThickness, 1e-6));
+        SimulationOptions options;
+        options.resolution = 0.2;
+        const SetupSimulation sim = simulateSetup(f.doc, f.setupId, options, f.cancel, f.progress);
+        for (const OperationSimulation& os : sim.operations) {
+            INFO(os.error);
+            CHECK(os.error.empty());
+        }
+        REQUIRE(sim.comparison.has_value());
+        CHECK(sim.operations[1].removedVolume > 1.0);
+        CHECK(sim::compareToPart(sim.finalStock(), sim.part, {options.tolerance}).hasGouges());
+        CHECK_FALSE(sim.comparison->hasGouges());
+        // A counterbore is a modelled feature: what it takes is required, and still a gouge.
+        CHECK(chamferZones(f.doc, setup, *f.doc.project().findOperation(op)).size() == 1);
+        ::ocam::test::edit(f.doc).modify("counterbore", [&](Project& p) {
+            Operation& back = *p.findOperation(op);
+            back.toolId = bar.id;
+            back.presetId = bar.presets.front().id;
+            back.parameters = Json{{"depth", 3.0}};
+        });
+        CHECK(chamferZones(f.doc, *f.doc.project().findSetup(f.setupId),
+                           *f.doc.project().findOperation(op))
+                  .empty());
+        const SetupSimulation bored =
+            simulateSetup(f.doc, f.setupId, options, f.cancel, f.progress);
+        REQUIRE(bored.comparison.has_value());
+        CHECK(bored.comparison->hasGouges());
+    }
     SECTION("a bar that cannot pass is refused") {
         const Uuid tight = f.addOperation("backbore", bar, hole, Json{{"shift", 0.5}});
         CHECK_THROWS_WITH(f.generate(tight), ContainsSubstring("cannot pass through the hole"));
@@ -236,6 +285,19 @@ TEST_CASE("3D edge breaking on a sloped block with a hole", "[document][edgebrea
     CHECK(alongSlope);
     CHECK(inHole);
 
+    SECTION("the break is not a gouge (#234)") {
+        const std::vector<ChamferZone> zones = chamferZones(
+            f.doc, *f.doc.project().findSetup(f.setupId), *f.doc.project().findOperation(op));
+        REQUIRE(zones.size() == 1);
+        CHECK(zones.front().lines.size() >= 2); // the slope's edge and the rim, not the corner
+        SimulationOptions options;
+        options.resolution = 0.2;
+        const SetupSimulation sim = simulateSetup(f.doc, f.setupId, options, f.cancel, f.progress);
+        REQUIRE_FALSE(sim.hasErrors());
+        REQUIRE(sim.comparison.has_value());
+        CHECK(sim::compareToPart(sim.finalStock(), sim.part, {options.tolerance}).hasGouges());
+        CHECK_FALSE(sim.comparison->hasGouges());
+    }
     SECTION("no edges selected") {
         const Uuid none = f.addOperation("edgebreak3d", mill, {});
         CHECK_THROWS_WITH(f.generate(none), ContainsSubstring("select the edges"));

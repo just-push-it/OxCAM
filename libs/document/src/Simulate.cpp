@@ -184,12 +184,36 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
             double lo, hi;
             Transform3 toZone;
             bool upright; ///< The zone's Z is the setup's: a ray's Z only shifts in it.
+            /// A 3D edge break's edges (in the zone) and how far from them it reaches.
+            std::vector<std::vector<Vec3>> lines;
+            double reach = 0.0;
+            geom3d::Aabb3 near; ///< The lines' box grown by the reach.
             bool contains(const Vec3& p) const {
                 const Vec3 q = toZone * p;
+                if (!lines.empty()) {
+                    return near.contains(q) &&
+                           std::any_of(lines.begin(), lines.end(),
+                                       [&](const auto& line) { return withinOf(line, q); });
+                }
                 return q.z() >= lo && q.z() <= hi &&
                        std::any_of(area.begin(), area.end(), [&](const geom2d::Region& r) {
                            return r.contains(q.head<2>());
                        });
+            }
+            bool withinOf(const std::vector<Vec3>& line, const Vec3& q) const {
+                if (line.size() == 1) {
+                    return (q - line.front()).norm() <= reach;
+                }
+                for (std::size_t k = 0; k + 1 < line.size(); ++k) {
+                    const Vec3 d = line[k + 1] - line[k];
+                    const double len2 = d.squaredNorm();
+                    const double t =
+                        len2 > 0.0 ? std::clamp((q - line[k]).dot(d) / len2, 0.0, 1.0) : 0.0;
+                    if ((q - (line[k] + t * d)).norm() <= reach) {
+                        return true;
+                    }
+                }
+                return false;
             }
         };
         std::vector<Band> bands;
@@ -199,7 +223,18 @@ std::vector<sim::IntervalList> chamferedMaterial(const Document& doc, const Setu
                    z.z + margin,
                    z.frame.inverse(),
                    (z.frame.linear().col(2) - Vec3::UnitZ()).norm() < 1e-9};
-            if (!z.band.empty()) {
+            if (!z.lines.empty()) {
+                b.upright = false; // sampled along the rays
+                b.lines = z.lines;
+                b.reach = z.width + margin;
+                for (const auto& line : z.lines) {
+                    for (const Vec3& v : line) {
+                        b.near.extend(v);
+                    }
+                }
+                b.near.min -= Vec3::Constant(b.reach);
+                b.near.max += Vec3::Constant(b.reach);
+            } else if (!z.band.empty()) {
                 b.area = geom2d::offset(z.band, margin);
             } else {
                 const double reach = z.width + margin;
