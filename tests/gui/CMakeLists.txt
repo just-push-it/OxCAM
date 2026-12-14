@@ -19,6 +19,8 @@ ocam_add_executable(oxcam-gui-test
         HolderEditorCheck.hpp
         InProcessStockCheck.cpp
         InProcessStockCheck.hpp
+        LatheBlockFieldsCheck.cpp
+        LatheBlockFieldsCheck.hpp
         LibrariesMenuCheck.cpp
         LibrariesMenuCheck.hpp
         LibraryHolderCheck.cpp
@@ -972,6 +974,13 @@ add_test(NAME gui.fittings_centre_on_lathe
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings
             --screenshot-fittings ${PROJECT_BINARY_DIR}/fittings_centre_on_lathe.png
             --fitting "Live centre (generic)" --fitting-on-lathe)
+# The block editor's Tool shank and driven holder fields, and a radial milling unit's round
+# example tool (#278): LatheBlockFieldsCheck.cpp.
+add_test(NAME gui.lathe_block_fields
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-lathe_block_fields
+            --quiet-windows --lathe-block-fields-test ${PROJECT_BINARY_DIR}/lathe_block_fields)
+set_tests_properties(gui.lathe_block_fields PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "lathe block fields check: all ok")
 set_tests_properties(gui.fittings_library gui.fittings_edit gui.lathe_machine_blocks
                      gui.fittings_block_on_lathe gui.fittings_bar_block
                      gui.fittings_centre_on_lathe

@@ -6710,8 +6710,21 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
             // An operation of the setup uses it: it goes to another station, not out.
             box->setItemData(0, 0, Qt::UserRole - 1); // disabled
         }
+        // A block on the station takes the tools of its kind: live tools in a driven holder,
+        // static ones in a static holder (#278). The tool there stays, its problem said.
+        const auto blockHere =
+            std::find_if(setup.turretBlocks.begin(), setup.turretBlocks.end(),
+                         [&](const document::StationBlock& b) { return b.station == number; });
+        const document::LatheFitting* block = blockHere != setup.turretBlocks.end()
+                                                  ? doc_->project().findFitting(blockHere->block)
+                                                  : nullptr;
+        int otherKind = 0;
         for (const tooling::Tool& t : doc_->project().tools.tools) {
             const bool there = holds && here->tool == t.id;
+            if (block && !there && document::toolDriven(setup, t) != block->driven) {
+                ++otherKind;
+                continue;
+            }
             box->addItem(there && !here->used
                              ? tr("T%1  %2 (not used here)").arg(t.number).arg(qs(t.name))
                              : QStringLiteral("T%1  %2").arg(t.number).arg(qs(t.name)),
@@ -6719,6 +6732,14 @@ void PropertyPanel::buildTurret(QFormLayout* form, const Setup& setup,
             if (there) {
                 box->setCurrentIndex(box->count() - 1);
             }
+        }
+        if (otherKind > 0) {
+            box->insertSeparator(box->count());
+            box->addItem(
+                block->driven
+                    ? tr("(%n static tools: the block is a driven holder)", nullptr, otherKind)
+                    : tr("(%n live tools: the block is a static holder)", nullptr, otherKind));
+            box->setItemData(box->count() - 1, 0, Qt::UserRole - 1); // disabled
         }
         const std::optional<Uuid> current = holds ? std::optional<Uuid>(here->tool) : std::nullopt;
         connect(box, &QComboBox::activated, this,

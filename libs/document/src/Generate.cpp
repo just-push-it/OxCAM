@@ -4034,11 +4034,24 @@ std::vector<std::string> dovetailCutterWarnings(const Project& project, const Se
 
 namespace {
 
-/// The toolpath with what dovetailCutterWarnings says of its operation.
+/// On a lathe, a live tool in a static block or a still one in a driven block (#278).
+std::optional<std::string> holderWarning(const Project& project, const Setup& setup,
+                                         const Operation& op) {
+    const machine::Machine* onMachine = findMachineFor(project, setup);
+    if (!onMachine || !onMachine->isLathe()) {
+        return std::nullopt;
+    }
+    return operationHolderMismatch(project, setup, op);
+}
+
+/// The toolpath with what dovetailCutterWarnings and holderWarning say of its operation.
 toolpath::Toolpath withCutterWarnings(const Document& doc, const Setup& setup, const Operation& op,
                                       toolpath::Toolpath tp) {
     for (std::string& w : dovetailCutterWarnings(doc.project(), setup, op)) {
         tp.warnings.push_back(std::move(w));
+    }
+    if (auto w = holderWarning(doc.project(), setup, op)) {
+        tp.warnings.push_back(std::move(*w));
     }
     return tp;
 }
@@ -5055,6 +5068,11 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // Fixture hits are kept in mm and said in it when shown, so no other key changes with it.
     if (op.type == "multiaxis_finish" || op.type == "swarf5x") {
         h.update(fmt::format("unit {}|", toString(p.displayUnit)));
+    }
+    // A tool in the wrong kind of block (#278) is a warning on the toolpath; the blocks change
+    // nothing else generated, so only that warning is among the inputs.
+    if (const auto holder = holderWarning(p, setup, op)) {
+        h.update(fmt::format("holder {}|", *holder));
     }
     // Toolpath patterns (DL-0121): the copies are checked with the toolpath, so the patterns of
     // the folders it is in are among its inputs; plain folders are not. The stock an operation

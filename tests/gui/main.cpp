@@ -263,6 +263,9 @@
 //   --libraries-menu-test <dir>     with --smoke-test of the sample project: the Libraries menu,
 //                                   which was Tools, and where its entries open (#257)
 //                                   (LibrariesMenuCheck)
+//   --lathe-block-fields-test <dir> the turret block editor's Tool shank choices, its driven
+//                                   (live) holder field and the round example tool of a radial
+//                                   milling unit (#278) (LatheBlockFieldsCheck)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -374,6 +377,7 @@
 #include "HolderImportDialog.hpp"
 #include "ImportReportDialog.hpp"
 #include "InProcessStockCheck.hpp"
+#include "LatheBlockFieldsCheck.hpp"
 #include "LatheFittingsDialog.hpp"
 #include "LibrariesMenuCheck.hpp"
 #include "LibraryHolderCheck.hpp"
@@ -8036,6 +8040,13 @@ int main(int argc, char** argv) {
                        "Prints each and exits 0 when all hold."),
         QStringLiteral("file"));
     parser.addOption(fittingsEditTest);
+    const QCommandLineOption latheBlockFieldsTest(
+        QStringLiteral("lathe-block-fields-test"),
+        QStringLiteral("A radial milling unit in a block library in <dir>: the block editor's "
+                       "Tool shank choices, its driven holder field and its round example tool "
+                       "(#278). Saves the dialog to <dir>."),
+        QStringLiteral("dir"));
+    parser.addOption(latheBlockFieldsTest);
     const QCommandLineOption quietWindows(
         QStringLiteral("quiet-windows"),
         QStringLiteral("With a screenshot option: windows open off the screen and do not take the "
@@ -9189,6 +9200,10 @@ int main(int argc, char** argv) {
         std::fflush(stdout);
         setLibraryFolder(QStringLiteral("fittingLibraryFolder"), {});
         return failed == 0 ? 0 : 6;
+    }
+    if (parser.isSet(latheBlockFieldsTest)) {
+        return ocam::gui::checkLatheBlockFields(parser.value(latheBlockFieldsTest),
+                                                [&](QWidget& w) { keepAside(w); });
     }
     if (parser.isSet(fittingsEditTest)) {
         namespace cad = ocam::cad;

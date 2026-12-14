@@ -1131,6 +1131,165 @@ TEST_CASE("tools mount through the block on their station", "[document][lathe][m
     }
 }
 
+TEST_CASE("live tools sit on the axis of their block, a block driven or not",
+          "[document][lathe][machine][fitting]") {
+    // #278: a drill or a mill in a block, radial (across) or axial (along), has its axis on the
+    // block's tool mount and its tip out of it by the stickout; a live tool goes in a driven
+    // holder, a still one in a static holder.
+    ShaftOnTurret f;
+    const machine::Machine& m = machine::genericLatheTurret();
+    const auto setup = [&]() -> const Setup& {
+        return *f.doc.project().findSetup(f.setupId);
+    };
+    const auto station = [&](int number) {
+        const TurretLoad load = turretLoad(f.doc, setup(), m);
+        for (const TurretStation& s : load.stations) {
+            if (s.station == number) {
+                return s;
+            }
+        }
+        FAIL("no such station");
+        return TurretStation{};
+    };
+    const auto said = [&](std::string_view text) {
+        const TurretLoad load = turretLoad(f.doc, setup(), m);
+        for (const std::string& one : load.problems) {
+            UNSCOPED_INFO(one);
+        }
+        return std::any_of(load.problems.begin(), load.problems.end(),
+                           [&](const std::string& p) { return p.find(text) != p.npos; });
+    };
+    // A radial milling unit as the Wasino MXW20 is: the tool points out of the seat, its axis on
+    // the seat's, the nose 15 out; and an axial one, the tool along the spindle.
+    FittingPackage radial = builtinFittings()[0];
+    radial.fitting.id = Uuid::generate();
+    radial.fitting.name = "Radial milling unit";
+    radial.fitting.seat = {Vec3::Zero(), Vec3::UnitZ(), ""};
+    radial.fitting.mount = {Vec3(0.0, 0.0, 15.0), Vec3::UnitZ(), ""};
+    radial.fitting.overhang = 40.0;
+    radial.fitting.takes = LatheFitting::Takes::Round;
+    radial.fitting.squareShank.reset();
+    radial.fitting.roundBar = 20.0;
+    radial.fitting.driven = true;
+    FittingPackage axial = builtinFittings()[1];
+    axial.fitting.id = Uuid::generate();
+    axial.fitting.name = "Axial milling unit";
+    axial.fitting.driven = true;
+    f.doc.useFitting(radial);
+    f.doc.useFitting(axial);
+    tooling::Tool drill = longDrill();
+    drill.mill.fluteLength = 62.0; // the promo project's: its tip came out 31 off the axis
+    drill.live = true;
+    tooling::Tool mill =
+        testing::withPreset(tooling::makeDefaultTool(tooling::ToolType::FlatEndMill, 9));
+    mill.name = "Mill";
+    mill.mill.diameter = 5.0;
+    mill.mill.shankDiameter = 6.0;
+    mill.mill.fluteLength = 13.0; // 6.5 off
+    mill.mill.overallLength = 50.0;
+    mill.live = true;
+    const Uuid drillId = f.mount(drill, 3);
+    const Uuid millId = f.mount(mill, 9);
+    const auto blocks = [&](const Uuid& onThree, const Uuid& onNine) {
+        ::ocam::test::edit(f.doc).modify("Blocks", [&](Project& p) {
+            p.findSetup(f.setupId)->turretBlocks = {{3, onThree}, {9, onNine}};
+        });
+    };
+    /// The tool on `number`: its tip on its block's tool mount line, `overhang` beyond the mount,
+    /// and its axis (+Z of its own frame, towards its shank) back along that line.
+    const auto onAxis = [&](int number, const LatheFitting& block) {
+        const TurretStation s = station(number);
+        REQUIRE(s.block == block.id);
+        CHECK(s.overhang == Approx(block.overhang));
+        const Transform3 on = blockOnStation(block, *m.lathe, false);
+        const Vec3 d = on.linear() * block.mount.direction.normalized();
+        const Vec3 tip = on * block.mount.point + d * block.overhang;
+        CHECK((s.tipPoint - tip).norm() == Approx(0.0).margin(1e-9));
+        const std::vector<sim::TurretTool> tools =
+            turretTools(f.doc, turretLoad(f.doc, setup(), m), machine::WorkMount{});
+        const auto held = std::find_if(tools.begin(), tools.end(), [&](const sim::TurretTool& t) {
+            return t.station == number;
+        });
+        REQUIRE(held != tools.end());
+        CHECK((held->placement.translation() - tip).norm() == Approx(0.0).margin(1e-9));
+        CHECK((held->placement.linear() * Vec3::UnitZ() + d).norm() == Approx(0.0).margin(1e-9));
+    };
+    SECTION("in a radial block: the drill and the mill on its axis, across the spindle") {
+        blocks(radial.fitting.id, radial.fitting.id);
+        CHECK(station(3).across);
+        CHECK(station(9).across);
+        onAxis(3, radial.fitting);
+        onAxis(9, radial.fitting);
+        // On the spindle's plane, as the Wasino's tools are (it has no Y axis).
+        CHECK(station(3).tipPoint.y() == Approx(0.0).margin(1e-9));
+        CHECK_FALSE(said("off the spindle's centre height"));
+        CHECK_FALSE(said("static holder"));
+        CHECK_FALSE(said("driven (live) tool holder"));
+    }
+    SECTION("in an axial block: the drill and the mill on its axis, along the spindle") {
+        blocks(axial.fitting.id, axial.fitting.id);
+        CHECK_FALSE(station(3).across);
+        CHECK_FALSE(station(9).across);
+        onAxis(3, axial.fitting);
+        onAxis(9, axial.fitting);
+        CHECK_FALSE(said("static holder"));
+    }
+    SECTION("a live tool only wrapped round the work lies across: no 'along' said") {
+        // The promo project's T9: its one operation is a keyway on the cylinder.
+        ::ocam::test::edit(f.doc).modify("Keyway", [&](Project& p) {
+            Operation op;
+            op.name = "Keyway (cylindrical)";
+            op.type = "rotary_contour";
+            op.toolId = millId;
+            op.parameters = Json::object();
+            p.findSetup(f.setupId)->operations.push_back(op);
+        });
+        blocks(radial.fitting.id, radial.fitting.id);
+        CHECK(station(9).used);
+        CHECK(station(9).across);
+        CHECK_FALSE(said("'Mill' lies along the spindle"));
+        CHECK_FALSE(said("static holder"));
+    }
+    SECTION("a live tool in a static block is said, and a still one in a driven block") {
+        FittingPackage still = radial;
+        still.fitting.id = Uuid::generate();
+        still.fitting.name = "Static holder";
+        still.fitting.driven = false;
+        f.doc.useFitting(still);
+        blocks(still.fitting.id, radial.fitting.id);
+        CHECK(said("'Drill' is a live tool, and the block on station 3, 'Static holder', is a "
+                   "static holder"));
+        CHECK_FALSE(said("'Mill' is a live tool"));
+        // The drill no longer turns: a static holder is what it wants.
+        ::ocam::test::edit(f.doc).modify(
+            "Not live", [&](Project& p) { p.tools.findTool(drillId)->live = false; });
+        CHECK_FALSE(said("static holder"));
+        // The turning tool on station 1 in a driven holder.
+        ::ocam::test::edit(f.doc).modify("Turning tool in a unit", [&](Project& p) {
+            p.findSetup(f.setupId)->turretBlocks.push_back({1, radial.fitting.id});
+        });
+        CHECK(said("'Turn' does not turn (it is not a live tool), and the block on station 1, "
+                   "'Radial milling unit', is a driven (live) tool holder"));
+        // Generating says it on the operation's toolpath, so posting does too.
+        const Operation& face = setup().operations.front();
+        const auto why = operationHolderMismatch(f.doc.project(), setup(), face);
+        REQUIRE(why);
+        CHECK_THAT(*why, ContainsSubstring("driven (live) tool holder"));
+        const std::string key = toolpathInputKey(f.doc, setup(), face);
+        CancelToken cancel;
+        NullProgress progress;
+        const toolpath::Toolpath tp = generateToolpath(f.doc, setup(), face, cancel, progress);
+        CHECK(std::find(tp.warnings.begin(), tp.warnings.end(), *why) != tp.warnings.end());
+        // Out of the unit: no warning, and the toolpath's key is what it was without one.
+        ::ocam::test::edit(f.doc).modify("Out of the unit", [&](Project& p) {
+            std::erase_if(p.findSetup(f.setupId)->turretBlocks,
+                          [](const StationBlock& b) { return b.station == 1; });
+        });
+        CHECK_FALSE(operationHolderMismatch(f.doc.project(), setup(), face));
+        CHECK(toolpathInputKey(f.doc, setup(), face) != key);
+    }
+}
+
 TEST_CASE("the built-in project with blocks and a live centre",
           "[document][lathe][machine][fitting]") {
     CancelToken cancel;
@@ -1259,6 +1418,29 @@ TEST_CASE("a fitting's file, library and validation", "[document][lathe][fitting
         CHECK(now.at("takes") == "both");
         CHECK_FALSE(now.contains("square_shank"));
         CHECK_FALSE(now.contains("shank"));
+    }
+    SECTION("version 2: a block whose mount type names a milling unit is a driven holder") {
+        const auto v2 = [&](const char* mountType) {
+            Json doc = toJson(p.fitting);
+            doc["version"] = 2;
+            doc.erase("driven");
+            doc["mount_type"] = mountType;
+            return fittingFromJson(doc, "v2");
+        };
+        CHECK(v2("Wasino LJ milling unit").driven);
+        CHECK(v2("VDI 30 Live Tool").driven);
+        CHECK_FALSE(v2("Wasino LJ bolt-on").driven);
+        CHECK_FALSE(v2("VDI 40").driven);
+        // Said only when driven, and read back.
+        LatheFitting live = p.fitting;
+        live.driven = true;
+        CHECK(toJson(live).at("driven") == true);
+        CHECK_FALSE(toJson(p.fitting).contains("driven"));
+        CHECK(fittingFromJson(toJson(live), "v3").driven);
+        // The built-in examples are static holders.
+        for (const FittingPackage& b : builtinFittings()) {
+            CHECK_FALSE(b.fitting.driven);
+        }
     }
     SECTION("problems") {
         LatheFitting f = p.fitting;

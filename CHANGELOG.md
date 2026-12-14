@@ -121,6 +121,22 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Fixes
 
+- **Live tools in a radial turret block sit on its axis** (#278): a drill or an end mill in a
+  radial milling unit was placed half its flute length off the unit's axis (on the Wasino's
+  MXW20, a Ø6 drill 31 mm off and a Ø5 end mill 6.5 mm off), in the simulation, the machine
+  check and the turret preview. A round tool's tip is on its axis now, in a block or without
+  one; turning tools are unchanged. Toolpaths and programs did not use it, so they are unchanged.
+- **Turret blocks say whether they are driven (live) tool holders** (#278): the block editor has
+  **Driven (live) tool holder**, and a live tool in a static holder, or a static tool in a driven
+  one, is reported in the turret's problems and on the operation's toolpath, so generating,
+  simulating and posting say it. The turret window offers a block's station only tools of its
+  kind. Blocks saved before load as driven when their mount type names a milling unit or a live
+  tool holder, and as static otherwise (fitting file version 3).
+- The block editor's **Takes** row is **Tool shank**: **Square**, **Round** or **Square or
+  round**. Its preview draws a round tool in a radial block that takes round shanks, its tip on
+  the axis, where it drew a square turning shank (#278).
+- A live tool whose only operation is wrapped on the cylinder (a rotary contour or pocket) lies
+  across the spindle: a radial block no longer says it lies along it (#278).
 - A speed or feed set to exactly the machine's limit posts again: a live tool at the machine's
   live tool max, the spindle at its max or min, or a feed at the max feed was refused for some
   tool diameters ("live tool speed 3000 rpm is above the machine's live tool max 3000 rpm"), as
