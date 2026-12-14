@@ -301,6 +301,10 @@ private:
         QString error;
         bool pending = false;
     };
+    /// Brings the holder warning on `entry`'s path up to date with the blocks as they are now
+    /// (the blocks are not among the key's inputs). True when it changed.
+    bool refreshHolderWarning(ToolpathEntry& entry, const document::Setup& setup,
+                              const document::Operation& op);
     struct ToolpathJob {
         Uuid operationId;
         Uuid setupId;

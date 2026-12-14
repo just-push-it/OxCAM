@@ -1488,18 +1488,8 @@ void MainWindow::updateToolpaths() {
             ToolpathEntry& entry = toolpaths_[op.id];
             if (entry.key == key) {
                 // A block changed (its kind, its name) leaves the key: its warning is said anew.
-                auto holder = document::holderWarning(project, setup, op);
-                if (entry.path && !entry.pending && holder != entry.holder) {
-                    auto path = std::make_shared<toolpath::Toolpath>(*entry.path);
-                    if (entry.holder) {
-                        std::erase(path->warnings, *entry.holder);
-                    }
-                    if (holder) {
-                        path->warnings.push_back(*holder);
-                    }
-                    entry.path = std::move(path);
-                    entry.holder = std::move(holder);
-                    holdersChanged = true;
+                if (!entry.pending) {
+                    holdersChanged = refreshHolderWarning(entry, setup, op) || holdersChanged;
                 }
                 continue;
             }
@@ -1532,6 +1522,24 @@ void MainWindow::updateToolpaths() {
         panel_->refreshToolpathIssues();
         tree_->refreshStates();
     }
+}
+
+bool MainWindow::refreshHolderWarning(ToolpathEntry& entry, const document::Setup& setup,
+                                      const document::Operation& op) {
+    auto holder = document::holderWarning(doc_->project(), setup, op);
+    if (!entry.path || holder == entry.holder) {
+        return false;
+    }
+    auto path = std::make_shared<toolpath::Toolpath>(*entry.path);
+    if (entry.holder) {
+        std::erase(path->warnings, *entry.holder);
+    }
+    if (holder) {
+        path->warnings.push_back(*holder);
+    }
+    entry.path = std::move(path);
+    entry.holder = std::move(holder);
+    return true;
 }
 
 void MainWindow::startNextToolpathJob() {
@@ -1609,6 +1617,13 @@ void MainWindow::startNextToolpathJob() {
                 it->second.pending = false;
                 it->second.path = result->path;
                 it->second.holder = result->holder;
+                // The blocks as they are now, not as the job's snapshot had them.
+                const document::Setup* owner = nullptr;
+                if (const document::Operation* op =
+                        doc_->project().findOperation(job.operationId, &owner);
+                    op && owner) {
+                    (void)refreshHolderWarning(it->second, *owner, *op);
+                }
                 it->second.stats = result->stats;
                 it->second.statsRapidRate = result->statsRapidRate;
                 it->second.error = result->error;
