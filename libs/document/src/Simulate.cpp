@@ -3,6 +3,7 @@
 
 #include "ocam/document/Simulate.hpp"
 
+#include "InputKeys.hpp"
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/LatheMachine.hpp"
 #include "ocam/document/Patterns.hpp"
@@ -1109,6 +1110,7 @@ std::string keyBase(const Document& doc, const Setup& setup, const SimulationOpt
         }
     }
     subset.fittings = p.fittings;
+    leaveOutOfKey(subset); // names, comments and folders (#239)
     std::string text = fmt::format("opencam {} simulation|", kVersionString);
     text += dumpJson(toJson(subset));
     // Stock from an earlier setup: that setup's simulation (and so on up the chain).
@@ -1183,6 +1185,68 @@ std::vector<std::string> stockInputKeys(const Document& doc, const Setup& setup,
         keys.push_back(hashed(text));
     }
     return keys;
+}
+
+std::shared_ptr<const SetupSimulation>
+withCurrentNames(const Document& doc, std::shared_ptr<const SetupSimulation> simulation) {
+    const Setup* setup = simulation ? doc.project().findSetup(simulation->setupId) : nullptr;
+    if (!setup) {
+        return simulation;
+    }
+    // The names a simulation of the setup now gives its operations: as simulateSetup does, each
+    // step's (a pattern copy's with its instance), else the operation's.
+    const std::vector<MachiningStep> steps = simulatedSteps(doc, *setup, {});
+    std::vector<std::string> names;
+    names.reserve(simulation->operations.size());
+    for (std::size_t i = 0; i < simulation->operations.size(); ++i) {
+        const Uuid& id = simulation->operations[i].operationId;
+        std::string name = simulation->operations[i].name;
+        if (i < steps.size() && setup->operations[steps[i].operation].id == id) {
+            const std::string label = instanceLabel(*setup, steps[i]);
+            const std::string& own = setup->operations[steps[i].operation].name;
+            name = label.empty() ? own : fmt::format("{}, {}", own, label);
+        } else if (const Operation* op = doc.project().findOperation(id)) {
+            name = op->name;
+        }
+        names.push_back(std::move(name));
+    }
+    // A lathe's turret: its tools by station, named as turretTools names them.
+    std::vector<std::string> turret;
+    if (simulation->machine && !simulation->turretTools.empty()) {
+        try {
+            const TurretLoad load = turretLoad(doc, *setup, *simulation->machine);
+            for (const sim::TurretTool& t : simulation->turretTools) {
+                std::string name = t.name;
+                for (const TurretStation& s : load.stations) {
+                    const tooling::Tool* tool = doc.project().tools.findTool(s.tool);
+                    if (s.station == t.station && tool) {
+                        name = fmt::format("T{:02d} {}", s.station, tool->name);
+                    }
+                }
+                turret.push_back(std::move(name));
+            }
+        } catch (const Error&) {
+            turret.clear(); // keeps the names it has
+        }
+    }
+    bool same = true;
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        same = same && names[i] == simulation->operations[i].name;
+    }
+    for (std::size_t i = 0; i < turret.size(); ++i) {
+        same = same && turret[i] == simulation->turretTools[i].name;
+    }
+    if (same) {
+        return simulation;
+    }
+    auto renamed = std::make_shared<SetupSimulation>(*simulation);
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        renamed->operations[i].name = std::move(names[i]);
+    }
+    for (std::size_t i = 0; i < turret.size(); ++i) {
+        renamed->turretTools[i].name = std::move(turret[i]);
+    }
+    return renamed;
 }
 
 std::shared_ptr<const SetupSimulation>
