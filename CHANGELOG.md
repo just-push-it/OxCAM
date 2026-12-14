@@ -205,6 +205,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- The **in-process stock** is computed in the background after opening a project and after every
+  change, every setup in program order, without selecting anything. Each operation's stock shows
+  as soon as that operation is done, so the first operations show while the later ones are
+  still computed. Selecting an operation never starts or restarts the computation. A setup not
+  started yet goes first, and an edit restarts only the setups it changes, from their last
+  unchanged operation. Toolpath generation comes first: a setup waits for its toolpaths, and the
+  stock is computed at a lower priority than generation (#240)
 - Picking an **open contour**, a click on an edge away from its ends adds the edges of the
   shortest run of the model's edges that joins it to an end, and the edge clicked, in one click
   (when the contour and the edge are at one height, the shortest run at that height when there is

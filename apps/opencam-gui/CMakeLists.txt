@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 find_package(Qt6 REQUIRED COMPONENTS Network Widgets)
+# The background in-process stock runs below generation, in a TBB arena of low priority (#240).
+find_package(TBB CONFIG REQUIRED)
 
 # The application's code, as a library: oxcam-gui is main.cpp on top of it, and the GUI checks
 # (tests/gui, oxcam-gui-test) drive the same code. Test code never goes in here.
@@ -115,6 +117,7 @@ target_link_libraries(oxcam_gui_lib PUBLIC
     ocam::view
     Qt6::Network
     Qt6::Widgets
+    TBB::tbb
     ${OCAM_OCCT_MODELING_LIBS}
     TKService TKV3d TKOpenGl)
 set_target_properties(oxcam_gui_lib PROPERTIES AUTOMOC ON)

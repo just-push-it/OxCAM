@@ -250,6 +250,11 @@
 //                                   in-process stock shows only once it is fully computed:
 //                                   opening, an earlier operation changed, leaving a simulation
 //                                   (#238)
+//   --in-process-background-test    with --smoke-test of the sample project: Show Stock and
+//                                   In-Process on, nothing selected, the in-process stock is
+//                                   computed in the background without a click, operation by
+//                                   operation; selecting an operation does not restart it, and
+//                                   once complete the last one's stock shows at once (#240)
 //   --show-stock-test <step>        with --smoke-test of the dome project: View > Show Stock off
 //                                   hides its box stock, and a stock model imported from <step>
 //                                   above the part, so a height pick lands on the part; on shows
@@ -7771,6 +7776,12 @@ int main(int argc, char** argv) {
                        "is never drawn, and an operation's in-process stock shows only once it "
                        "is fully computed (#238)."));
     parser.addOption(inProcessNoBoxTestOption);
+    const QCommandLineOption inProcessBackgroundTestOption(
+        QStringLiteral("in-process-background-test"),
+        QStringLiteral("With --smoke-test of the sample project: the in-process stock is computed "
+                       "in the background without a click, operation by operation, and the last "
+                       "operation's shows at once once complete (#240)."));
+    parser.addOption(inProcessBackgroundTestOption);
     const QCommandLineOption showStockTestOption(
         QStringLiteral("show-stock-test"),
         QStringLiteral("With --smoke-test of the dome project: View > Show Stock off hides the "
@@ -9884,8 +9895,8 @@ int main(int argc, char** argv) {
                 }
                 poll->stop();
                 if (parser.isSet(reselectTest)) {
-                    // A new resolution: nothing simulated (or being prepared) matches, so the
-                    // stock of operation 0 is simulated afresh.
+                    // A new resolution: nothing simulated (or being worked out) matches, so the
+                    // stock is worked out afresh in the background (#240).
                     auto* resolution =
                         panel->findChild<QDoubleSpinBox*>(QStringLiteral("simResolution"));
                     const double fine = resolution->singleStep() * 2.0;
@@ -9894,7 +9905,7 @@ int main(int argc, char** argv) {
                         .find(QStringLiteral("view.inProcessStock"))
                         ->action->setChecked(true);
                     MainWindowProbe(window).selectOperation(0);
-                    if (!panel->busy()) {
+                    if (!SimulationPanelProbe(*panel).computingStock()) {
                         std::fprintf(stderr, "operation 0 is not being simulated\n");
                         QApplication::exit(10);
                         return;
@@ -9902,7 +9913,7 @@ int main(int argc, char** argv) {
                     auto* wait = new QTimer(&app);
                     QObject::connect(wait, &QTimer::timeout, &app, [&app, &window, panel, wait] {
                         const double reached = SimulationPanelProbe(*panel).simulationProgress();
-                        if (!panel->busy()) {
+                        if (!SimulationPanelProbe(*panel).computingStock()) {
                             wait->stop();
                             std::fprintf(stderr, "the simulation ended before it was checked\n");
                             QApplication::exit(10);
@@ -9924,7 +9935,7 @@ int main(int argc, char** argv) {
                         }
                         auto* done = new QTimer(&app);
                         QObject::connect(done, &QTimer::timeout, &app, [panel, done] {
-                            if (!panel->busy()) {
+                            if (!SimulationPanelProbe(*panel).computingStock() && !panel->busy()) {
                                 done->stop();
                                 QApplication::exit(
                                     SimulationPanelProbe(*panel).hasSimulation() ? 0 : 10);
@@ -10231,6 +10242,10 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(inProcessNoBoxTestOption)) {
                     QApplication::exit(ocam::gui::checkInProcessNoBox(window));
+                    return;
+                }
+                if (parser.isSet(inProcessBackgroundTestOption)) {
+                    QApplication::exit(ocam::gui::checkInProcessBackground(window));
                     return;
                 }
                 if (parser.isSet(showStockTestOption)) {

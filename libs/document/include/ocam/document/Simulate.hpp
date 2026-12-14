@@ -54,6 +54,13 @@ struct SimulationOptions {
     /// (initialKey), its leading operations whose stock is still the same (inputKey) are taken
     /// as they are and the simulation goes on from the last of them.
     std::shared_ptr<const SetupSimulation> resumeFrom;
+    /// Called on the simulating thread each time an operation is done, with the simulation as
+    /// far as it has got: its operations up to that one, each with its stock after it (not the
+    /// comparison with the part, the chamfered material or a lathe's machine, which come at the
+    /// end). The in-process stock shows each operation as soon as it is done (#240). Not passed
+    /// on to the simulations of the setups a stock comes from (sourceOptions), and not part of
+    /// the keys.
+    std::function<void(const SetupSimulation& sofar)> operationDone;
 };
 
 /// The options a setup's stock source is simulated with: these, for the whole setup.

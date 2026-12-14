@@ -1342,6 +1342,26 @@ TEST_CASE("a simulation goes on from the operations that did not change",
     REQUIRE(second.comparison.has_value());
     CHECK(second.comparison->excessVolume == fresh.comparison->excessVolume);
 
+    // Each operation is reported as it is done (#240), the one taken as it was included: the
+    // simulation so far has the operations up to it, each with its final stock.
+    std::vector<std::shared_ptr<const SetupSimulation>> reported;
+    SimulationOptions watched = resumed;
+    watched.operationDone = [&](const SetupSimulation& sofar) {
+        reported.push_back(std::make_shared<const SetupSimulation>(sofar));
+    };
+    const SetupSimulation third0 = simulateSetup(doc, setupId, watched, cancel, progress);
+    REQUIRE(reported.size() == 2);
+    for (std::size_t k = 0; k < reported.size(); ++k) {
+        REQUIRE(reported[k]->operations.size() == k + 1);
+        CHECK(reported[k]->initialKey == third0.initialKey);
+        CHECK(reported[k]->operations[k].inputKey == third0.operations[k].inputKey);
+        CHECK(same(reported[k]->operations[k].stockAfter, third0.operations[k].stockAfter));
+        CHECK_FALSE(reported[k]->comparison.has_value()); // the comparison comes at the end
+    }
+    CHECK(reported[0]->resumedOperations == 1);
+    // Not passed on to the simulation of a setup the stock comes from.
+    CHECK_FALSE(sourceOptions(watched).operationDone);
+
     // The facing changes: nothing after it is the same, so only the initial stock is taken.
     ::ocam::test::edit(doc).modify("facing", [&](Project& p) {
         p.findSetup(setupId)->operations[0].presetOverrides.axialDepth = 0.5;

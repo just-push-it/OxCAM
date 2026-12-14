@@ -1416,16 +1416,71 @@ void SimulationPanelProbe::setTrailLengthMm(double mm) {
 
 void SimulationPanelProbe::setResolutionMm(double mm) {
     d_.resolutionMm_ = mm;
-    const QSignalBlocker block(d_.resolution_);
-    d_.resolution_->setValue(mm / (d_.unit_ == LengthUnit::Inch ? 25.4 : 1.0));
+    {
+        const QSignalBlocker block(d_.resolution_);
+        d_.resolution_->setValue(mm / (d_.unit_ == LengthUnit::Inch ? 25.4 : 1.0));
+    }
+    d_.resolutionChanged(); // as the field does: the stock is worked out again at it
 }
 
 double SimulationPanelProbe::simulationProgress() const {
-    return d_.simRunning_ && d_.simProgress_ ? d_.simProgress_->load() : 0.0;
+    if (d_.simRunning_ && d_.simProgress_) {
+        return d_.simProgress_->load();
+    }
+    return d_.prepareRunning_ && d_.prepareProgress_ ? d_.prepareProgress_->load() : 0.0;
 }
 
 bool SimulationPanelProbe::simulating() const {
     return d_.simRunning_;
+}
+
+bool SimulationPanelProbe::computingStock() const {
+    return d_.simRunning_ || d_.computingInBackground() || !d_.prepareWaiting_.empty();
+}
+
+bool SimulationPanelProbe::backgroundRunning() const {
+    return d_.prepareRunning_;
+}
+
+std::optional<Uuid> SimulationPanelProbe::backgroundSetup() const {
+    return d_.prepareRunning_ ? std::optional<Uuid>(d_.prepareSetup_) : std::nullopt;
+}
+
+std::size_t SimulationPanelProbe::operationsReady(const Uuid& setupId) const {
+    auto doc = d_.snapshot_ ? d_.snapshot_() : nullptr;
+    const document::Setup* setup = doc ? doc->project().findSetup(setupId) : nullptr;
+    if (!setup) {
+        return 0;
+    }
+    const std::vector<std::string> keys = document::stockInputKeys(*doc, *setup, d_.baseOptions());
+    // The leading operations of a simulation whose stock is what the document gives.
+    const auto ready = [&](const document::SetupSimulation& s) {
+        std::size_t n = 0;
+        if (s.setupId != setupId || keys.empty() || s.initialKey != keys.front()) {
+            return n;
+        }
+        while (n < s.operations.size() && n + 1 < keys.size() &&
+               s.operations[n].inputKey == keys[n + 1]) {
+            ++n;
+        }
+        return n;
+    };
+    std::size_t best = 0;
+    for (const auto& r : d_.recent_) {
+        best = std::max(best, ready(*r.sim));
+    }
+    if (const auto it = d_.partials_.find(setupId); it != d_.partials_.end() && it->second) {
+        best = std::max(best, ready(*it->second));
+    }
+    return best;
+}
+
+std::optional<Uuid> SimulationPanelProbe::previewReady() const {
+    return d_.previewAt_ ? d_.previewOperation_ : std::nullopt;
+}
+
+QString SimulationPanelProbe::busyText() const {
+    return d_.previewBusyText_;
 }
 
 bool SimulationPanelProbe::suppressed() const {

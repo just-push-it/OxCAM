@@ -772,6 +772,9 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
             os.stockAfter = milled ? *milled : dexelsNow();
         }
         out.operations.push_back(std::move(os));
+        if (options.operationDone) {
+            options.operationDone(out);
+        }
     };
     // The part as it comes off: before the bar pulls that end the setup (DL-0091).
     const std::optional<Uuid> lastPull = trailingBarPull(setup);
@@ -801,6 +804,9 @@ SetupSimulation simulateLatheSetup(const Document& doc, const Setup& setup,
             }
             out.operations.push_back(std::move(os));
             out.resumedOperations = out.operations.size();
+            if (options.operationDone) {
+                options.operationDone(out);
+            }
             progress.report(f1, "Simulating");
             continue;
         }
@@ -1277,6 +1283,7 @@ SimulationOptions sourceOptions(const SimulationOptions& options) {
     SimulationOptions out = options;
     out.lastOperation.reset();
     out.resumeFrom.reset();
+    out.operationDone = nullptr; // the source's operations are not this setup's
     return out;
 }
 
@@ -1617,6 +1624,9 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
             current = os.stockAfter;
             out.operations.push_back(std::move(os));
             out.resumedOperations = out.operations.size();
+            if (options.operationDone) {
+                options.operationDone(out);
+            }
             progress.report(f1, "Simulating");
             continue;
         }
@@ -1695,6 +1705,9 @@ SetupSimulation simulateSetup(const Document& doc, const Uuid& setupId,
             os.error = e.what();
         }
         out.operations.push_back(std::move(os));
+        if (options.operationDone) {
+            options.operationDone(out);
+        }
     }
 
     out.chamfered = chamferedMaterial(doc, *setup, options, out);

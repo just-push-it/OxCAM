@@ -1258,6 +1258,14 @@ add_test(NAME gui.in_process_no_box
             --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
             --in-process-no-box-test)
 set_tests_properties(gui.in_process_no_box PROPERTIES LABELS gui TIMEOUT 900)
+# The in-process stock is computed in the background without a click, operation by operation
+# (#240): with nothing selected the operations become ready one by one, selecting one does not
+# restart the computation, and once complete the last operation's stock shows at once.
+add_test(NAME gui.in_process_background
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/in-process-background-settings
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --in-process-background-test)
+set_tests_properties(gui.in_process_background PROPERTIES LABELS gui TIMEOUT 900)
 # View > Show Stock (#163): off hides the box stock and a stock model above the part, so a height
 # pick lands on the part; on shows the stock again; the setting is remembered.
 add_test(NAME gui.show_stock
