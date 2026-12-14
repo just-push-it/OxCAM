@@ -50,6 +50,8 @@ constexpr OpName kOps[] = {
     {NcOp::BarFeeder, "bar_feeder"},
     {NcOp::SubAxis, "sub_axis"},
     {NcOp::SpindleSync, "spindle_sync"},
+    {NcOp::Stop, "stop"},
+    {NcOp::Raw, "raw"},
 };
 
 constexpr double kDeg = 180.0 / kPi;
@@ -304,6 +306,13 @@ void instructionFields(const NcInstr& i, FieldSink& sink) {
     case NcOp::Comment:
         sink.text("text", i.text);
         break;
+    case NcOp::Stop:
+        sink.boolean("optional", i.optionalStop);
+        sink.text("message", i.text);
+        break;
+    case NcOp::Raw:
+        sink.text("text", i.text);
+        break;
     case NcOp::ToolChange:
         sink.integer("tool", i.tool);
         sink.text("tool_name", i.toolName);
@@ -505,6 +514,9 @@ void instructionFields(const NcInstr& i, FieldSink& sink) {
     case NcOp::TcpOff:
         break;
     }
+    if (!i.insert.empty()) {
+        sink.text("insert", i.insert); // an NC insert's (version 10, DL-0122)
+    }
 }
 
 Json programHeaderJson(const NcProgram& program) {
@@ -638,9 +650,17 @@ NcProgram ncProgramFromJson(const Json& doc) {
                                (kPi / 180.0);
                 }
             }
+            i.insert = j.value("insert", std::string());
             switch (i.op) {
             case NcOp::Comment:
                 i.text = j.value("text", std::string());
+                break;
+            case NcOp::Stop:
+                i.optionalStop = j.at("optional").get<bool>();
+                i.text = j.value("message", std::string());
+                break;
+            case NcOp::Raw:
+                i.text = j.at("text").get<std::string>();
                 break;
             case NcOp::ToolChange:
                 i.tool = j.at("tool").get<int>();

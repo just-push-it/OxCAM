@@ -205,6 +205,18 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### UX Improvements
 
+- **G-code inserts** (DL-0122): a new **G-code** group puts something into the program between
+  two operations: an **optional stop** (M01) or **program stop** (M00) with a message for the
+  operator, a **dwell**, a **comment**, **raw G-code** written exactly as typed, or a **snippet**
+  from your library with its values filled in. Inserts move, copy and turn off like operations,
+  show what they write in the tree, and count in the cycle time (a dwell its seconds, a stop
+  0 s). After a stop the spindle and coolant are turned on again; after raw code the program also
+  goes to the Z reference and states the work offset and tool length again. **Tools > Snippet
+  Library** keeps your G-code templates (new, edit, delete, duplicate, import, export); a
+  project keeps a copy of each snippet it uses, and **Update From Library** takes a newer one. A
+  post with no handler for an insert refuses to post rather than leave it out. NC program
+  version 10 adds the `stop` and `raw` instructions. Agents: `snippet.add`, `snippet.set` and
+  `snippet.remove`, and `operation.add` with type `nc_insert` (#247)
 - The **in-process stock** is computed in the background after opening a project and after every
   change, every setup in program order, without selecting anything. Each operation's stock shows
   as soon as that operation is done, so the first operations show while the later ones are

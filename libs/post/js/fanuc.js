@@ -455,6 +455,60 @@ export class FanucMill {
                       : "X" + this.formats.dwell.format(i.seconds));
   }
 
+  // -- G-code inserts (DL-0122) ---------------------------------------------------------------
+
+  /// A program stop (M00) or optional stop (M01), its message as a comment before it. Most
+  /// controls stop the spindle and the coolant at M00, and at M01 with the optional stop switch
+  /// on: the NC program turns them on again before the next cut, and the coolant is written as
+  /// off here.
+  stop(i) {
+    this.flushPending();
+    if (i.message) {
+      out.comment(i.message);
+    }
+    out.block(i.optional ? "M01" : "M00");
+    this.coolantsOn = [];
+  }
+
+  /// Raw G-code: each line a block of its own, as typed, numbered as the post's own blocks (a line
+  /// starting with "/" as a block to skip). After it nothing is known of the control's modes, so
+  /// the safe start is written again (forgetModes).
+  raw(i) {
+    this.flushPending();
+    for (const line of i.text.split("\n")) {
+      const text = line.trim();
+      if (text === "") {
+        continue;
+      }
+      if (text.startsWith("/")) {
+        out.skippable(text.substring(1).trim());
+      } else {
+        out.block(text);
+      }
+    }
+    this.forgetModes();
+  }
+
+  /// After code the post did not write: the safe start block again (plane, units, compensation
+  /// and cycles off, absolute, feed per minute), and every modal word written again. The NC
+  /// program states the work offset, tool length, spindle and coolant before the next cut.
+  forgetModes() {
+    out.block(this.safeStart);
+    for (const [code, plane] of [["G17", "XY"], ["G18", "ZX"], ["G19", "YZ"]]) {
+      if (this.safeStart.split(" ").includes(code)) {
+        this.plane = plane;
+      }
+    }
+    this.motion = null;
+    this.axisWords.forEach((w) => w.reset());
+    Object.values(this.rotaryWords).forEach((w) => w.reset());
+    this.lastFeed = null;
+    this.inverseTimeMode = false;
+    this.activeCycle = null;
+    this.coolantsOn = [];
+    this.rpm = 0;
+  }
+
   cycle(i) {
     this.selectPlane();
     const c = i.cycle;

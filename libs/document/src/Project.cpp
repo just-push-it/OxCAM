@@ -976,6 +976,12 @@ const LatheFitting* Project::findFitting(const Uuid& wanted) const {
     return it == fittings.end() ? nullptr : &*it;
 }
 
+const Snippet* Project::findSnippet(std::string_view wanted) const {
+    auto it = std::find_if(snippets.begin(), snippets.end(),
+                           [&](const Snippet& s) { return s.id == wanted; });
+    return it == snippets.end() ? nullptr : &*it;
+}
+
 const Sketch* Project::findSketch(const Uuid& wanted) const {
     auto it = std::find_if(sketches.begin(), sketches.end(),
                            [&](const Sketch& s) { return s.id == wanted; });

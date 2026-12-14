@@ -47,6 +47,7 @@
 #include <QEvent>
 #include <QFileDialog>
 #include <QFont>
+#include <QFontDatabase>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGridLayout>
@@ -7160,8 +7161,13 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     });
     form->addRow(tr("Comment"), comment);
 
+    // A G-code insert's page is its own (issue #247): no type to change into a cutting one.
+    const bool insert = document::isNcInsert(op.type);
     auto* type = new QComboBox;
     for (const auto& [typeId, label] : operationTypes()) {
+        if (document::isNcInsert(ss(typeId))) {
+            continue;
+        }
         type->addItem(label, typeId);
         if (const auto* s = strategies::findStrategy(ss(typeId))) {
             type->setItemData(type->count() - 1,
@@ -7180,7 +7186,11 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
     if (const auto* s = strategies::findStrategy(op.type)) {
         type->setToolTip(formatToolTip(trStrategy(s->description), trStrategy(s->label)));
     }
-    form->addRow(tr("Type"), type);
+    if (insert) {
+        delete type;
+    } else {
+        form->addRow(tr("Type"), type);
+    }
 
     auto* enabled = new QCheckBox(tr("Enabled"));
     enabled->setChecked(op.enabled);
@@ -7191,6 +7201,10 @@ void PropertyPanel::buildOperation(const document::Operation& op, const Setup& s
              [&](document::Operation& o) { o.enabled = on; });
     });
     form->addRow(QString(), enabled);
+    if (insert) {
+        buildInsert(form, op);
+        return;
+    }
 
     // The rest on tabs: what cuts and how fast, what is cut, the tool's axis, the heights and the
     // strategy's own parameters.

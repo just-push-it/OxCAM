@@ -332,6 +332,8 @@ private:
                               const tooling::CuttingPreset& preset, const tooling::Tool& tool);
     /// A 2D operation's step down, under its "Multiple step downs" when that is on: the preset's
     /// axial depth (ap), changed for this operation.
+    /// A G-code insert's page (issue #247): its kind, message, time, G-code or snippet.
+    void buildInsert(QFormLayout* form, const document::Operation& op);
     void buildStepDown(QFormLayout* form, const document::Operation& op, const tooling::Tool* tool);
     /// The operation's heights (clearance, retract, feed, top, bottom): reference and offset,
     /// and under a height measured from a picked face or edge a chip naming it (#195).

@@ -7,6 +7,7 @@
 #include "ocam/document/Generate.hpp"
 #include "ocam/document/LatheMachine.hpp"
 #include "ocam/document/Patterns.hpp"
+#include "ocam/document/Snippets.hpp"
 #include "ocam/document/Wcs.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -64,6 +65,41 @@ std::string utcNow() {
     return fmt::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", static_cast<int>(date.year()),
                        static_cast<unsigned>(date.month()), static_cast<unsigned>(date.day()),
                        time.hours().count(), time.minutes().count(), time.seconds().count());
+}
+
+/// The job of an NC insert (DL-0122): no toolpath, its instruction.
+post::PostJob insertJob(const Project& project, const Setup& setup, const Operation& op,
+                        const std::string& name) {
+    const ResolvedInsert insert = resolveInsert(project, op);
+    post::PostJob job;
+    job.name = name;
+    job.comment = op.comment;
+    job.operationId = op.id.toString();
+    job.workOffset = setup.workOffset;
+    post::NcInstr i;
+    switch (insert.kind) {
+    case InsertKind::OptionalStop:
+    case InsertKind::Stop:
+        i.op = post::NcOp::Stop;
+        i.optionalStop = insert.kind == InsertKind::OptionalStop;
+        i.text = insert.message;
+        break;
+    case InsertKind::Dwell:
+        i.op = post::NcOp::Dwell;
+        i.dwell = insert.seconds;
+        break;
+    case InsertKind::Comment:
+        i.op = post::NcOp::Comment;
+        i.text = insert.message;
+        break;
+    case InsertKind::Raw:
+    case InsertKind::Snippet:
+        i.op = post::NcOp::Raw;
+        i.text = insert.text;
+        break;
+    }
+    job.insert = std::move(i);
+    return job;
 }
 
 /// Table rotary axes that do not carry the setup's work must stay at 0.
@@ -622,6 +658,11 @@ LoweredSetup lowerSetup(const Document& doc, const Uuid& setupId, const machine:
                 label.empty() ? op.name : fmt::format("{}, {}", op.name, label);
             cancel.throwIfCancelled();
             try {
+                if (isNcInsert(op.type)) {
+                    // An NC insert (DL-0122): its instruction between the operations around it.
+                    jobs.push_back(insertJob(project, *setup, op, name));
+                    continue;
+                }
                 ProgressRange range(progress, i / count, (i + 1) / count);
                 // The toolpath shown for the operation, when its inputs are unchanged. With a tool
                 // orientation of its own it is posted from its own frame (3+2: arcs and cycles
@@ -849,6 +890,7 @@ PostOutput postSetup(const Document& doc, const Uuid& setupId, const machine::Ma
         out.program = lowered.program;
         post::PostResult result = post.run(lowered.program, post.optionValues(program), cancel);
         out.gcode = std::move(result.text);
+        out.rawText = std::move(result.rawText);
         out.warnings.insert(out.warnings.end(), std::make_move_iterator(result.warnings.begin()),
                             std::make_move_iterator(result.warnings.end()));
     } catch (const OperationCancelled&) {

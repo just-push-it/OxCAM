@@ -15,6 +15,7 @@
 #include "ocam/document/Probing.hpp"
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Simulate.hpp"
+#include "ocam/document/Snippets.hpp"
 #include "ocam/document/ToolpathCache.hpp"
 #include "ocam/document/Workholding.hpp"
 
@@ -1622,7 +1623,7 @@ namespace {
 /// tool (an end mill for milling, a drill for drilling, and so on).
 bool toolSuitsType(std::string_view type, tooling::ToolType t) {
     using tooling::ToolType;
-    if (type == "spindle_transfer") { // a transfer has no tool (ADR-0007)
+    if (type == "spindle_transfer" || isNcInsert(type)) { // no tool (ADR-0007, DL-0122)
         return false;
     }
     // Probing operations take probes, and nothing else does (DL-0090).
@@ -1700,7 +1701,8 @@ bool toolSuitsType(std::string_view type, tooling::ToolType t) {
 const tooling::Tool* defaultToolFor(const Project& project, std::string_view type) {
     const auto& tools = project.tools.tools;
     const tooling::Tool* tool = nullptr;
-    if (!tools.empty() && type != "spindle_transfer") { // a transfer has no tool (ADR-0007)
+    // A transfer has no tool (ADR-0007), nor has an NC insert (DL-0122).
+    if (!tools.empty() && type != "spindle_transfer" && !isNcInsert(type)) {
         using tooling::ToolType;
         const bool probing = type.rfind("probe_", 0) == 0;
         // The first tool that suits the type, else the first of the right kind (turning or
@@ -3074,6 +3076,25 @@ void checkCollisions(const Document& doc, const Setup& owner, const Setup& setup
     }
 }
 
+/// An NC insert's toolpath (DL-0122): no tool and no motion; a dwell's time as a Dwell move, so
+/// time estimates and the simulation's timeline count it. Throws the insert's problems
+/// (resolveInsert), so the tree shows them as it shows an operation's.
+toolpath::Toolpath insertToolpath(const Project& project, const Operation& op) {
+    const ResolvedInsert insert = resolveInsert(project, op);
+    toolpath::Toolpath tp;
+    tp.operationId = op.id;
+    tp.strategy = std::string(kNcInsertType);
+    tp.coolant = tooling::Coolant::Off;
+    if (insert.kind == InsertKind::Dwell) {
+        toolpath::Move dwell;
+        dwell.kind = toolpath::MoveKind::Dwell;
+        dwell.feedClass = toolpath::FeedClass::Rapid;
+        dwell.dwell = insert.seconds;
+        tp.moves.push_back(dwell);
+    }
+    return tp;
+}
+
 /// The toolpath of `op` in its own frame. `setup` is the setup as the operation sees it
 /// (operationSetup); `owner` the setup itself, whose earlier operations rest machining
 /// simulates.
@@ -4263,6 +4284,9 @@ void checkPatternCopies(const Document& doc, const Setup& setup, const Operation
 toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& setup,
                                            const Operation& op, CancelToken& cancel,
                                            ProgressSink& progress) {
+    if (isNcInsert(op.type)) {
+        return insertToolpath(doc.project(), op);
+    }
     // A field whose formula cannot be evaluated has no value to cut with (ADR-0004, #191).
     checkFormulas(doc.project(), op);
     if (!op.orientation) {
@@ -4965,6 +4989,14 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
         subset.setups.front().operations = std::move(ops);
     }
     for (const Operation& o : subset.setups.front().operations) {
+        // An insert from a snippet: the snippet's text (DL-0122).
+        if (isNcInsert(o.type) && o.parameters.contains("snippet") &&
+            o.parameters.at("snippet").is_string()) {
+            if (const Snippet* sn = p.findSnippet(o.parameters.at("snippet").get<std::string>());
+                sn && !subset.findSnippet(sn->id)) {
+                subset.snippets.push_back(*sn);
+            }
+        }
         if (o.boundarySketch) {
             if (const Sketch* sk = p.findSketch(*o.boundarySketch);
                 sk && !subset.findSketch(sk->id)) {

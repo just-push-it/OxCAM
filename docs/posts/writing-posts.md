@@ -100,10 +100,14 @@ Then OxCAM calls one method per NC program instruction, with the instruction as 
 | `programBegin(program)` | once, first |
 | `operationBegin(op)`, `operationEnd(op)` | around each operation; `op` is `program.operations[i]` |
 | `comment`, `toolChange`, `workOffset`, `spindle`, `coolant`, `toolLength`, `rapid`, `linear`, `arc`, `dwell`, `cycle`, `cycleCancel`, `compensationOn`, `compensationOff`, `index`, `homeZ`, `tcpOff` | per instruction ([nc-program.md](nc-program.md#instructions)) |
+| `stop`, `raw` | per [G-code insert](nc-program.md#g-code-inserts) the user put between operations: a program or optional stop, and the user's own G-code to write exactly as it is |
 | `programEnd(program)` | once, last |
 
 A missing method is an error naming it, so a post written for an older OxCAM fails loudly on a
-new instruction rather than dropping it. Methods must finish before they return (no `async`).
+new instruction rather than dropping it. A program with a G-code insert whose instruction the
+post has no method for is refused before anything is posted, with the insert's name and the
+method to add ("the post has no handler 'raw' for the raw G-code of the G-code insert 'Pallet
+change': add a 'raw' method to the post, or turn the insert off"). The Fanuc base has both. Methods must finish before they return (no `async`).
 
 ## Rules posts run under
 

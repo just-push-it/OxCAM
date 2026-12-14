@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ocam::post {
@@ -102,6 +103,9 @@ struct EngineLimits {
 struct PostResult {
     std::string text;
     std::vector<std::string> warnings;
+    /// Byte ranges [first, second) of `text` the `raw` handler wrote for G-code inserts (DL-0122):
+    /// the user's own code, which verification does not read (BackplotOptions::skip).
+    std::vector<std::pair<std::size_t, std::size_t>> rawText;
 };
 
 /// A compiled post: its source, manifest and options. Cheap to copy and safe to share between

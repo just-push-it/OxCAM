@@ -138,7 +138,16 @@ BackplotResult backplot(std::string_view gcode, const BackplotOptions& options) 
     machine::IndexAngles rotary; // A B C [rad]
     Vec3 axis = Vec3::UnitZ();   // tool axis from the rotary positions
 
-    std::istringstream stream{std::string(gcode)};
+    std::string text(gcode);
+    // The user's own G-code (G-code inserts): blanked, its lines kept for the line numbers.
+    for (const auto& [from, to] : options.skip) {
+        for (std::size_t k = from; k < std::min(to, text.size()); ++k) {
+            if (text[k] != '\n') {
+                text[k] = ' ';
+            }
+        }
+    }
+    std::istringstream stream{std::move(text)};
     std::string rawLine;
     int lineNo = 0;
     while (std::getline(stream, rawLine)) {

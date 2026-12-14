@@ -813,6 +813,14 @@ bool usesHoleBottom(std::string_view type) noexcept;
 /// Whether an operation type cuts between Front and Back limits along the rotary axis
 /// (OperationLimits): the wrapped pocket and contour, and multi-axis finishing.
 bool usesAxialLimits(std::string_view type) noexcept;
+/// The operation type of an NC insert (issue #247, DL-0122): an optional stop, a program stop, a
+/// dwell, a comment or raw G-code put into the program between operations. It has no tool, no
+/// geometry and no motion.
+inline constexpr std::string_view kNcInsertType = "nc_insert";
+/// Whether an operation type is an NC insert (kNcInsertType).
+inline bool isNcInsert(std::string_view type) noexcept {
+    return type == kNcInsertType;
+}
 
 /// The heights an operation of `op.type` starts with: clearance 0.2" above the retract height,
 /// retract 0.2" above the stock top, feed at the retract height (hole operations: 2 mm above
@@ -919,6 +927,35 @@ struct ProjectPost {
     std::string source; ///< The JavaScript module.
 
     bool operator==(const ProjectPost&) const = default;
+};
+
+/// A placeholder of a snippet (DL-0122): written `{key}` in its text and filled in per insert.
+struct SnippetParameter {
+    std::string key;          ///< [A-Za-z_][A-Za-z0-9_]*
+    std::string label;        ///< Shown on the insert's page.
+    bool number = false;      ///< A number (checked as one), else any text.
+    std::string defaultValue; ///< As typed; what an insert that does not set it writes.
+
+    bool operator==(const SnippetParameter&) const = default;
+};
+
+/// A piece of G-code kept for NC inserts "from template" (DL-0122): in the user's snippet library
+/// (a folder of files, one per snippet), and copied into the project when an insert uses it, so
+/// the project posts the same anywhere (as Project::posts do).
+struct Snippet {
+    /// Its file name in the library without ".json": lower-case letters, digits, '-' and '_'.
+    std::string id;
+    std::string name;
+    std::string description;
+    std::string text; ///< The G-code, one block per line, with its placeholders.
+    std::vector<SnippetParameter> parameters;
+    /// It is for one machine or control (its codes are not common to Fanuc-style controls).
+    bool machineSpecific = false;
+    /// When it was last saved in the library (ISO 8601 UTC): a project's copy is out of date
+    /// when the library's is later.
+    std::string modified;
+
+    bool operator==(const Snippet&) const = default;
 };
 
 /// A point of a fitting's model with a direction there, picked on its B-rep or typed.
@@ -1167,6 +1204,8 @@ struct Project {
     std::vector<LatheFitting> fittings;
     /// Post processors the setups use (copies of the user's post files, DL-0039).
     std::vector<ProjectPost> posts;
+    /// Snippets the NC inserts use (copies from the user's snippet library, DL-0122).
+    std::vector<Snippet> snippets;
     std::vector<Setup> setups;
     /// Boundary sketches (DL-0105), in the project frame.
     std::vector<Sketch> sketches;
@@ -1179,6 +1218,7 @@ struct Project {
     const machine::Machine* findMachine(std::string_view machineId) const;
     const WorkholdingTemplate* findWorkholding(const Uuid& id) const;
     const LatheFitting* findFitting(const Uuid& id) const;
+    const Snippet* findSnippet(std::string_view id) const;
     Setup* findSetup(const Uuid& id);
     /// Finds an operation in any setup; also reports its setup.
     const Operation* findOperation(const Uuid& id, const Setup** setup = nullptr) const;

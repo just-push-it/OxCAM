@@ -60,6 +60,8 @@ two digits) and `{tool_name}`; names are cleaned like comments.
 | `linear` | `[G93/G94] G1 X Y Z [A B C] F`; with a thread lead `G32 X Z F<lead>`. Lathe: with the spindle stopped (a bar pull), `G98` first and feeds per minute, then `G99` when it turns again |
 | `arc` | `G2`/`G3 X Y [Z] I J F` (`I K` in G18, `J K` in G19, or `R`); a plane change writes `G17`/`G18`/`G19` |
 | `dwell` | `G4 P<ms>` or `G4 X<s>` |
+| `stop` | A [G-code insert](nc-program.md#g-code-inserts)'s stop: its `message` as a comment, then `M01` (optional) or `M00`. The coolant is taken to be off after it; the NC program states the spindle and coolant again before the next cut |
+| `raw` | A G-code insert's own G-code: each line a block, as typed, numbered as the post's blocks (`/` at the start: a block to skip), then `forgetModes()` |
 | `cycle` | first hole: `G99 G81..G86/G73/G89 X Y Z<bottom> R<retract> [Q<peck>] [P<ms>] F` (P for `dwell` and `bore_dwell`); `fine_bore` is `G76 .. Q<shift> [P<ms>]`, the shift's direction and the spindle's angle being the control's settings, so a post declares it only for a machine whose settings match the operation's (the generic posts do not: it arrives as moves with `spindle_orient`); next holes of the same cycle: `X Y`. The base declares no `cycleFeatures`: a peck or chip break with a peck reduction, a cumulative depth, a dwell or another chip break retract arrives as moves (a subclass that writes them declares them and extends `cycle`). Peck tapping (`tap_peck`, `tap_left_peck`) is `G84`/`G74` with `Q<peck>` on a mill, for a control whose peck tapping is on. A left-hand tap (`tap_left`) is `G74` on a mill; on a lathe it is the `tapLeft` option, and refused while that is empty |
 | `cycleCancel` | `G80` |
 | `compensationOn` / `compensationOff` | `G41`/`G42` + `cutterCompOffset`, or `G40`, merged into the next move |
@@ -94,6 +96,7 @@ Words are written only when their value changes (X, Y, Z, A, B, C, F, the motion
 | `feedWord(feed)` | `"F.."` when the feed changes (per revolution when `feedPerRev` and the spindle turns) |
 | `takePending()`, `flushPending()` | Takes the pending words; writes them as a block |
 | `selectPlane(plane)` | Queues `G17`/`G18`/`G19` when the plane changes |
+| `forgetModes()` | After code the post did not write (`raw`): writes `safeStart` again and forgets the motion code, the axes, the feed, the cycle, the coolants and the spindle speed, so each is written again. A subclass that keeps state of its own resets it here too |
 
 ## Overriding
 

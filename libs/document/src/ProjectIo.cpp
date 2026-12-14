@@ -5,6 +5,7 @@
 
 #include "ocam/document/Folders.hpp"
 #include "ocam/document/LatheFitting.hpp"
+#include "ocam/document/Snippets.hpp"
 #include "ocam/document/Workholding.hpp"
 
 #include <ocam/foundation/Error.hpp>
@@ -1623,6 +1624,13 @@ Json toJson(const Project& project) {
         }
         doc["posts"] = std::move(posts);
     }
+    if (!project.snippets.empty()) {
+        Json snippets = Json::array();
+        for (const Snippet& snippet : project.snippets) {
+            snippets.push_back(toJson(snippet));
+        }
+        doc["snippets"] = std::move(snippets);
+    }
     if (!project.sketches.empty()) {
         Json sketches = Json::array();
         for (const Sketch& s : project.sketches) {
@@ -1686,6 +1694,9 @@ Project projectFromJson(Json doc, std::string_view sourceName) {
         for (const Json& post : doc.value("posts", Json::array())) {
             p.posts.push_back(
                 {post.value("file", std::string()), post.at("source").get<std::string>()});
+        }
+        for (const Json& s : doc.value("snippets", Json::array())) {
+            p.snippets.push_back(snippetFromJson(s, fmt::format("{} (snippet)", sourceName)));
         }
         for (const Json& s : doc.at("setups")) {
             p.setups.push_back(setupFrom(s));

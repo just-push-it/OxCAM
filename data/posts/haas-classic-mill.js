@@ -411,6 +411,26 @@ export default class HaasClassicMill extends FanucMill {
     out.block("G4", "P" + this.seconds.format(i.seconds));
   }
 
+  // -- G-code inserts -------------------------------------------------------------------------
+
+  /// M00 or M01 with its message (cut to the control's 80 characters) before it. M00, and M01
+  /// with the optional stop switch on, stop the spindle and the coolant: the program turns them
+  /// on again before the next cut.
+  stop(i) {
+    this.flushPending();
+    if (i.message) {
+      this.note(i.message);
+    }
+    out.block(i.optional ? "M01" : "M00");
+    this.coolantState = [];
+  }
+
+  /// After raw G-code: the base's safe start, and the coolants written again when wanted.
+  forgetModes() {
+    super.forgetModes();
+    this.coolantState = [];
+  }
+
   toolLength(i) {
     super.toolLength(i);
     this.lengthCancelled = false;

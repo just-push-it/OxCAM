@@ -1,0 +1,172 @@
+// SPDX-FileCopyrightText: OxCAM contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "InsertCheck.hpp"
+
+#include "Commands.hpp"
+#include "MainWindow.hpp"
+#include "ProjectTree.hpp"
+#include "PropertyPanel.hpp"
+#include "SnippetLibrary.hpp"
+#include "probes/Probes.hpp"
+
+#include <ocam/document/PostSetup.hpp>
+#include <ocam/document/Snippets.hpp>
+#include <ocam/foundation/Cancel.hpp>
+#include <ocam/foundation/Progress.hpp>
+
+#include <QAction>
+#include <QCoreApplication>
+#include <QEvent>
+#include <QEventLoop>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QTreeWidgetItemIterator>
+#include <cstdio>
+#include <optional>
+#include <string>
+
+namespace ocam::gui {
+
+using test::MainWindowProbe;
+
+int checkInserts(MainWindow& window) {
+    MainWindowProbe probe(window);
+    int failed = 0;
+    const auto expect = [&](bool ok, const std::string& what) {
+        std::printf("%s: %s\n", what.c_str(), ok ? "ok" : "FAILED");
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    // Pages drawn again are deleted later: gone before their fields are looked for.
+    const auto settle = [] {
+        for (int i = 0; i < 10; ++i) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+    };
+    const document::Document& d = *probe.document();
+    if (d.project().setups.empty() || d.project().setups.front().operations.empty()) {
+        std::fprintf(stderr, "needs the sample project\n");
+        return 2;
+    }
+    const Uuid setupId = d.project().setups.front().id;
+    const auto operations = [&] {
+        return d.project().findSetup(setupId)->operations;
+    };
+
+    // A library of its own: a new folder gets the examples.
+    QTemporaryDir dir;
+    QSettings().setValue(QStringLiteral("snippetLibraryFolder"),
+                         dir.filePath(QStringLiteral("snippets")));
+    const auto examples = SnippetLibrary::load();
+    expect(examples.size() == document::exampleSnippets().size(),
+           "a new library has the example snippets");
+    document::Snippet probeCheck;
+    probeCheck.id = "probe-check";
+    probeCheck.name = "Probe check";
+    probeCheck.text = "(CHECK {what})\nM01";
+    probeCheck.parameters.push_back({"what", "What to check", false, "THE BORE"});
+    SnippetLibrary::save(probeCheck);
+    const std::optional<document::Snippet> saved = SnippetLibrary::find("probe-check");
+    expect(saved && saved->text == probeCheck.text, "a snippet saved in the library loads");
+    if (!saved) {
+        return failed;
+    }
+
+    // G-code > Optional stop, after the last operation.
+    probe.selectOperation(static_cast<int>(operations().size()) - 1);
+    settle();
+    const Command* stop =
+        window.commands().find(QStringLiteral("operation.nc_insert.optional_stop"));
+    expect(stop && stop->action, "the G-code menu has Optional stop");
+    if (!stop || !stop->action) {
+        return failed;
+    }
+    const std::size_t before = operations().size();
+    stop->action->trigger();
+    settle();
+    expect(operations().size() == before + 1 && document::isNcInsert(operations().back().type),
+           "Optional stop adds a G-code insert");
+    const Uuid stopId = operations().back().id;
+    bool shown = false;
+    for (QTreeWidgetItemIterator it(probe.tree()); *it; ++it) {
+        shown = shown || ((*it)->text(1) == QStringLiteral("M01") &&
+                          (*it)->text(0).startsWith(QStringLiteral("Optional stop")));
+    }
+    expect(shown, "the tree shows the insert with its summary M01");
+
+    // From the library's snippet: copied into the project, with its page.
+    probe.insertSnippet(*saved);
+    settle();
+    expect(operations().size() == before + 2, "an insert from a snippet is added");
+    const document::Operation& fromSnippet = operations().back();
+    const Uuid snippetOp = fromSnippet.id;
+    expect(d.project().findSnippet("probe-check") != nullptr,
+           "the snippet is copied into the project");
+    probe.selectOperationById(snippetOp);
+    settle();
+    PropertyPanel* panel = probe.propertyPanel();
+    auto* output = panel->findChild<QPlainTextEdit*>(QStringLiteral("insertOutput"));
+    expect(output && output->toPlainText() == QStringLiteral("(CHECK THE BORE)\nM01"),
+           "the insert's page shows its output with the default value");
+    auto* value = panel->findChild<QLineEdit*>(QStringLiteral("insertValue_what"));
+    expect(value != nullptr, "the page has the snippet's parameter");
+    if (value) {
+        value->setText(QStringLiteral("THE SLOT"));
+        emit value->editingFinished();
+        settle();
+        output = panel->findChild<QPlainTextEdit*>(QStringLiteral("insertOutput"));
+        expect(output && output->toPlainText() == QStringLiteral("(CHECK THE SLOT)\nM01"),
+               "a value typed changes the output");
+    }
+
+    // Posted: in their places, the snippet filled.
+    CancelToken cancel;
+    NullProgress progress;
+    const document::Setup& setup = *d.project().findSetup(setupId);
+    const document::PostOutput out =
+        document::postSetup(d, setupId, document::machineFor(d.project(), setup), cancel, progress);
+    for (const std::string& e : out.errors) {
+        std::printf("  post error: %s\n", e.c_str());
+    }
+    expect(out.errors.empty(), "the setup posts");
+    const std::size_t check = out.gcode.find("(CHECK THE SLOT)");
+    const std::size_t m01 =
+        check == std::string::npos ? std::string::npos : out.gcode.rfind("M01", check);
+    expect(m01 != std::string::npos && check != std::string::npos,
+           "the program has the optional stop, then the snippet's text with the value");
+    const std::size_t lastCut = out.gcode.rfind("G1 ");
+    expect(lastCut != std::string::npos && lastCut < m01,
+           "the inserts come after the last operation's cuts");
+
+    // The library's copy changed: the page offers it.
+    document::Snippet changed = *saved;
+    changed.text = "(CHECK {what} AGAIN)\nM01";
+    SnippetLibrary::save(changed);
+    probe.selectOperationById(stopId);
+    settle();
+    probe.selectOperationById(snippetOp);
+    settle();
+    auto* update = panel->findChild<QPushButton*>(QStringLiteral("insertUpdateSnippet"));
+    expect(update != nullptr, "a newer library copy is offered");
+    if (update) {
+        update->click();
+        settle();
+        const document::Snippet* inProject = d.project().findSnippet("probe-check");
+        expect(inProject && inProject->text == changed.text,
+               "Update From Library puts it in the project");
+        output = panel->findChild<QPlainTextEdit*>(QStringLiteral("insertOutput"));
+        expect(output && output->toPlainText() == QStringLiteral("(CHECK THE SLOT AGAIN)\nM01"),
+               "the output follows, with the insert's value");
+        expect(panel->findChild<QPushButton*>(QStringLiteral("insertUpdateSnippet")) == nullptr,
+               "then it is not offered any more");
+    }
+    QSettings().remove(QStringLiteral("snippetLibraryFolder"));
+    return failed;
+}
+
+} // namespace ocam::gui

@@ -36,6 +36,7 @@ ocam_add_library(document
         src/Simulate.cpp
         src/Sketch.cpp
         src/SimulationCache.cpp
+        src/Snippets.cpp
         src/StepBodies.cpp
         src/Stock.cpp
         src/ToolpathCache.cpp
@@ -56,6 +57,14 @@ ocam_add_library(document
         ocam::strategies
         miniz::miniz)
 
+ocam_embed_text(ocam_document snippetOptionalStopCheck
+                ${PROJECT_SOURCE_DIR}/data/snippets/optional-stop-check.json)
+ocam_embed_text(ocam_document snippetDwellMilliseconds
+                ${PROJECT_SOURCE_DIR}/data/snippets/dwell-milliseconds.json)
+ocam_embed_text(ocam_document snippetChipConveyorOn
+                ${PROJECT_SOURCE_DIR}/data/snippets/chip-conveyor-on.json)
+ocam_embed_text(ocam_document snippetChipConveyorOff
+                ${PROJECT_SOURCE_DIR}/data/snippets/chip-conveyor-off.json)
 ocam_embed_text(ocam_document projectSchemaV3 ${PROJECT_SOURCE_DIR}/schemas/project.v3.schema.json)
 ocam_embed_text(ocam_document fittingSchemaV2 ${PROJECT_SOURCE_DIR}/schemas/fitting.v2.schema.json)
 ocam_embed_text(ocam_document fittingRadialBlock ${PROJECT_SOURCE_DIR}/data/fittings/radial-block.step)

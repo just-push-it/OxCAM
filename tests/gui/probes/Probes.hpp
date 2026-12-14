@@ -196,6 +196,9 @@ public:
     /// Regenerates the setup's toolpaths, as its right-click menu does.
     void regenerateToolpaths(const Uuid& setupId);
     void selectOperationById(const Uuid& id);
+    /// Adds a G-code insert of `snippet` to the current setup, as Insert in the snippet picker
+    /// does (issue #247).
+    void insertSnippet(const document::Snippet& snippet);
     /// Fills `menu` as a right-click on the project tree's selection does (#194); its actions
     /// do what the menu's do. False when there is no menu.
     bool contextMenu(QMenu& menu, const Selection& selection);

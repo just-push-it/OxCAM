@@ -1118,6 +1118,32 @@ std::vector<StrategyInfo> buildStrategies() {
            {},
            "Pause after the sub-spindle's chuck closes; 0 = none"}}});
 
+    // An NC insert (issue #247, DL-0122): something put into the program between operations. No
+    // tool, no geometry, no motion. Its texts (message, raw G-code, snippet and its values) are
+    // in the parameter object too, edited on its own page (document/Snippets.hpp).
+    all.push_back({"nc_insert",
+                   "G-code insert",
+                   {choice("kind", "Kind",
+                           {{"optional_stop", "Optional stop (M01)"},
+                            {"stop", "Program stop (M00)"},
+                            {"dwell", "Dwell"},
+                            {"comment", "Comment or message"},
+                            {"raw", "Raw G-code"},
+                            {"snippet", "From a snippet"}},
+                           "optional_stop",
+                           "What the insert puts into the program between the operation before "
+                           "it and the one after it"),
+                    when({"seconds",
+                          "Seconds",
+                          ParamKind::Time,
+                          1.0,
+                          0.0,
+                          100000.0,
+                          {},
+                          {},
+                          "How long the machine pauses"},
+                         "kind", {"dwell"})}});
+
     // Multi-axis (phase 9).
     all.push_back(
         {"rotary_pocket",
@@ -1281,7 +1307,7 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
     // On a lathe (the panel shows them there only), how a live tool goes around what it cuts.
     for (StrategyInfo& s : all) {
         if (s.id.starts_with("turn_") || s.id == "bar_pull" || s.id == "spindle_transfer" ||
-            s.id == "drill" || s.id == "tap" || s.id == "rotary_pocket" ||
+            s.id == "nc_insert" || s.id == "drill" || s.id == "tap" || s.id == "rotary_pocket" ||
             s.id == "rotary_contour" || s.id == "multiaxis_finish" || s.id == "swarf5x") {
             continue;
         }
@@ -1368,7 +1394,8 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
     // Collision detection on every milling operation (DL-0114); turning keeps clear of the chuck
     // as it always has.
     for (StrategyInfo& s : all) {
-        if (s.id.starts_with("turn_") || s.id == "bar_pull" || s.id == "spindle_transfer") {
+        if (s.id.starts_with("turn_") || s.id == "bar_pull" || s.id == "spindle_transfer" ||
+            s.id == "nc_insert") {
             continue;
         }
         auto collision = collisionParams();
@@ -1432,6 +1459,9 @@ std::vector<StrategyInfo> finishStrategies(std::vector<StrategyInfo> all) {
         {"spindle_transfer", "Hands the part to the sub-spindle: its chuck comes up and closes on "
                              "the part, the spindles synchronised or stopped, for a part-off "
                              "under grip or the main chuck opening."},
+        {"nc_insert", "Puts something into the program between two operations: an optional "
+                      "stop (M01), a program stop (M00) with a message, a dwell, a comment, raw "
+                      "G-code written as typed, or a snippet from the snippet library."},
         {"rotary_pocket", "Clears pockets wrapped around a turned part with the 4th axis, or a "
                           "lathe's C axis with a live tool, turning "
                           "the part under the tool."},

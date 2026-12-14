@@ -137,12 +137,21 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
             cycleActive = false;
         }
     };
+    // After an NC insert's stop or raw G-code (DL-0122) the spindle, coolant and live tool may be
+    // anything: the next of each is stated, whatever it is.
+    bool coolantKnown = true;
+    bool spindleKnown = true;
+    bool liveKnown = true;
+    // After raw G-code nothing is known: Z goes home before the next approach, which sets the
+    // work offset and the tool length again.
+    bool stateUnknown = false;
     auto setCoolant = [&](tooling::CoolantSet c) {
-        if (c != currentCoolant) {
+        if (c != currentCoolant || !coolantKnown) {
             NcInstr i = instr(NcOp::Coolant);
             i.coolant = c;
             program.instrs.push_back(i);
             currentCoolant = c;
+            coolantKnown = true;
         }
     };
     double currentLive = 0.0;
@@ -150,7 +159,9 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
     std::optional<toolpath::ArcPlane> currentMilling;
     auto setLive = [&](double s, bool tapping = false,
                        std::optional<toolpath::ArcPlane> milling = std::nullopt) {
-        if (s != currentLive || tapping != currentTapping || milling != currentMilling) {
+        if (s != currentLive || tapping != currentTapping || milling != currentMilling ||
+            !liveKnown) {
+            liveKnown = true;
             // A plane's codes go with the tool: off first if only they change.
             if (currentLive > 0.0 && s > 0.0) {
                 NcInstr off = instr(NcOp::LiveTool);
@@ -172,7 +183,9 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
     bool onSub = false; // the work is on the sub-spindle (ADR-0007)
     auto setSpindle = [&](double s, double css = 0.0, double maxSpindle = 0.0,
                           bool reverse = false) {
-        if (s != currentSpindle || css != currentCss || reverse != currentReverse) {
+        if (s != currentSpindle || css != currentCss || reverse != currentReverse ||
+            !spindleKnown) {
+            spindleKnown = true;
             NcInstr i = instr(NcOp::Spindle);
             i.sub = onSub;
             i.spindle = s;
@@ -188,7 +201,44 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
 
     std::optional<toolpath::SpindleTransfer> handedOver; // the last transfer, for its Z2
     bool synchronised = false;
-    for (const PostJob& job : jobs) {
+    // The last job that is not an NC insert: inserts after it come after the program's cutting.
+    std::size_t lastWork = 0;
+    for (std::size_t k = 0; k < jobs.size(); ++k) {
+        if (!jobs[k].insert) {
+            lastWork = k + 1;
+        }
+    }
+    for (std::size_t jobIndex = 0; jobIndex < jobs.size(); ++jobIndex) {
+        const PostJob& job = jobs[jobIndex];
+        // An NC insert (DL-0122): its instruction, between the last operation's retract and the
+        // next one's approach. It changes no feed or speed.
+        if (job.insert) {
+            stopCycle();
+            if (jobIndex >= lastWork) {
+                // After the last operation: the machine stops as at the program's end first.
+                setCoolant(tooling::Coolant::Off);
+                setLive(0.0);
+                setSpindle(0.0);
+            }
+            NcInstr i = *job.insert;
+            i.insert = job.name;
+            program.instrs.push_back(std::move(i));
+            if (job.insert->op == NcOp::Stop || job.insert->op == NcOp::Raw) {
+                // M00, and M01 with the switch on, stop the spindle and the coolant on most
+                // controls, and raw G-code may do anything: the next operation states them.
+                coolantKnown = false;
+                spindleKnown = false;
+                liveKnown = !options.latheApproach; // a mill has no live tool to state
+            }
+            if (job.insert->op == NcOp::Raw) {
+                stateUnknown = true;
+                currentOffset = -1;
+                currentIndex.reset();
+                lastEnd.reset();
+                needToolLength = true;
+            }
+            continue;
+        }
         // The transfer to the sub-spindle (ADR-0007): Z2 and the spindles, no tool.
         if (const auto& t = job.path.transfer) {
             NcOperation operation;
@@ -352,6 +402,7 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
         linkFrom.index = currentIndex;
         linkFrom.end = lastEnd;
         linkFrom.positioned = positioned;
+        linkFrom.unknown = stateUnknown;
         machine::LinkTo linkTo;
         linkTo.tool = path.toolNumber;
         linkTo.index = startRotary;
@@ -362,6 +413,7 @@ NcProgram lower(const std::vector<PostJob>& jobs, std::string programName, int p
         rules.indexAtHome = options.indexAtHome;
         rules.latheApproach = options.latheApproach;
         const std::vector<machine::LinkStep> link = machine::operationLink(linkFrom, linkTo, rules);
+        stateUnknown = false;
         const bool toolChange = machine::changesTool(link);
         if (toolChange) {
             setCoolant(tooling::Coolant::Off);

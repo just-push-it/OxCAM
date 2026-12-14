@@ -1,0 +1,12 @@
+{
+  "format": "oxcam-snippet",
+  "version": 1,
+  "name": "Dwell (G4 P, milliseconds)",
+  "description": "A pause of a number of milliseconds, as Fanuc-style mills read G4 P without a decimal point. Some controls read P in seconds or take X: check your manual.",
+  "text": "G4 P{milliseconds}",
+  "parameters": [
+    { "key": "milliseconds", "label": "Milliseconds", "type": "number", "default": "1000" }
+  ],
+  "machine_specific": true,
+  "modified": "2026-12-14T00:00:00Z"
+}

@@ -1,4 +1,4 @@
-# The NC program (version 9)
+# The NC program (version 10)
 
 What every post receives: a setup's toolpaths, solved against the machine and sequenced into
 typed instructions. It contains no G-code. In a post it is `this.program` (without its
@@ -26,7 +26,7 @@ lowered by `post::lower` and `document::lowerSetup`; the JSON fields are written
 
 | Field | Content |
 |---|---|
-| `format`, `version` | `"oxcam-ncprogram"`, 9 (files of versions 1 to 8 are still read) |
+| `format`, `version` | `"oxcam-ncprogram"`, 10 (files of versions 1 to 9 are still read) |
 | `units` | `{ length: "mm", feed: "mm/min", spindle: "rev/min", time: "s", angle: "deg" }` |
 | `name`, `number` | "*project* *setup*"; 1000 + the setup's index |
 | `project`, `setup` | Names |
@@ -91,6 +91,8 @@ Each has `op`; the handler is its camelCase name.
 | `linear` | `x`, `y`, `z`, `feed`, `feed_class`; optional `pitch` (thread lead, mm/rev), `inverse_time`; multi-axis `axes`, `a`, `b`, `c` | Feed move. |
 | `arc` | `x`, `y`, `z` (end), `cx`, `cy`, `cz` (absolute centre), `clockwise`, `feed`, `feed_class`; `plane`: `"ZX"`/`"YZ"` (absent: XY) | Circular or helical move from the previous position; within the post's `arcs` declarations. |
 | `dwell` | `seconds` | Pause. |
+| `stop` | `optional`, `message` | Version 10: a program stop (M00), or an optional stop (M01) with `optional`. `message`, when not empty, is what the operator is to do, for a comment before it. Only a [G-code insert](#g-code-inserts) makes one. |
+| `raw` | `text` | Version 10: the user's own G-code, one block per line, to write exactly as it is. Only a [G-code insert](#g-code-inserts) makes one. |
 | `cycle` | `x`, `y`, `z`, `cycle` | One hole of a canned cycle the post takes. |
 | `cycle_cancel` (`cycleCancel`) | | After a run of holes. |
 | `compensation_on` (`compensationOn`) | `side` (`"left"`/`"right"`), `tool` | Cutter compensation starts on the next linear move (which moves in XY). |
@@ -148,6 +150,36 @@ A live tool's operation has `spindle` 0 and `live_tool` before its first `index`
 `live_tool` 0 first, as does a tool change. After the last operation: `coolant` off, `live_tool` 0, `spindle` 0. Header, safe start, return home and
 program end are the post's. Spindle, coolant, tool, work offset and rotary position appear only
 when they change.
+
+## G-code inserts
+
+Version 10 (issue #247, DL-0122). A G-code insert is something the user puts into the program
+between two operations: an optional or program stop, a dwell, a comment, raw G-code, or a snippet
+from their library (raw G-code with its values filled in). It is not an operation of the program:
+no `operation_begin`, no tool, no entry in `operations`. It is one instruction, at its place
+between the `operation_end` of the operation before it and the `operation_begin` of the next,
+carrying `insert`, the insert's name:
+
+| Insert | Instruction |
+|---|---|
+| Optional stop, program stop | `stop` (`optional`, `message`) |
+| Dwell | `dwell` (`seconds`) |
+| Comment or message | `comment` (`text`) |
+| Raw G-code, snippet | `raw` (`text`) |
+
+Around it:
+
+- a canned cycle is cancelled before it, as the next operation would;
+- after the last cutting operation, coolant off and spindle stop come before it;
+- after a `stop` or a `raw`, the spindle, the coolant and a lathe's live tool are stated again by
+  the next operation, even when they did not change: an operator may have stopped them, and raw
+  code may have changed them;
+- after a `raw`, the program does not know the work offset, the rotary position, the tool length
+  or where the tool is: the next operation states the work offset and the index again, and goes
+  to the machine's Z reference (`home_z`) before it comes down with `tool_length`.
+
+A post that has no handler for an insert's instruction refuses to post, naming the insert and the
+handler to add (`stop`, `raw`); `comment` and `dwell` are handled by every post that cuts.
 
 ## Coolant
 
