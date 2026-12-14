@@ -54,7 +54,9 @@ TurretLoad turretLoad(const Document& doc, const Setup& setup, const machine::Ma
                       const std::map<Uuid, int>* quadrants = nullptr);
 
 /// Whether `tool` turns in `setup`, as a live tool: an enabled operation of the setup with it
-/// drives it (liveDrive); when none uses it (it rides along), its own Live setting says.
+/// drives it (liveDrive), so a driven holder is what it wants even where another operation
+/// leaves it still. When none uses it (it rides along): a hole tool's Live setting says; a
+/// milling cutter turns; a turning tool, a bar puller or a probe does not.
 bool toolDriven(const Setup& setup, const tooling::Tool& tool);
 
 /// A tool that turns (`driven`) or not, in `block` on `station`: one sentence when the block is
@@ -63,9 +65,10 @@ bool toolDriven(const Setup& setup, const tooling::Tool& tool);
 std::optional<std::string> holderMismatch(const LatheFitting& block, int station,
                                           const tooling::Tool& tool, bool driven);
 
-/// holderMismatch for an operation of a lathe setup: its tool (driven as liveDrive says of the
-/// operation) in the block on its tool's station. None without a tool, a block there, or a
-/// mismatch. Generating says it on the operation's toolpath, and posting with it.
+/// holderMismatch for an operation of a lathe setup: its tool (driven as toolDriven says, as the
+/// turret judges it) in the block on its tool's station. None without a tool, a block there, or
+/// a mismatch. The operation's toolpath says it each time it is handed out (not kept with it),
+/// so generating and posting say it.
 std::optional<std::string> operationHolderMismatch(const Project& project, const Setup& setup,
                                                    const Operation& op);
 

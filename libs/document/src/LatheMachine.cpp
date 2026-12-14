@@ -177,7 +177,31 @@ bool toolDriven(const Setup& setup, const tooling::Tool& tool) {
             used = true;
         }
     }
-    return !used && tool.live;
+    if (used) {
+        return false;
+    }
+    // Riding along: what the tool is. A hole tool (a drill, a tap, a reamer, a boring bar) can
+    // cut standing still on the spindle's axis, and its Live setting says; a milling cutter
+    // always turns on a lathe; a turning tool, a bar puller or a probe never does.
+    using tooling::ToolType;
+    switch (tool.type) {
+    case ToolType::Drill:
+    case ToolType::SpotDrill:
+    case ToolType::CenterDrill:
+    case ToolType::Reamer:
+    case ToolType::BoringBar:
+    case ToolType::Tap:
+        return tool.live;
+    case ToolType::Probe:
+    case ToolType::TurningInsert:
+    case ToolType::GroovingInsert:
+    case ToolType::ThreadingInsert:
+    case ToolType::PartingInsert:
+    case ToolType::BarPuller:
+        return false;
+    default:
+        return true;
+    }
 }
 
 std::optional<std::string> holderMismatch(const LatheFitting& block, int station,
@@ -204,7 +228,10 @@ std::optional<std::string> operationHolderMismatch(const Project& project, const
     for (const StationBlock& b : setup.turretBlocks) {
         if (b.station == tool->number) {
             const LatheFitting* block = project.findFitting(b.block);
-            return block ? holderMismatch(*block, b.station, *tool, liveDrive(op)) : std::nullopt;
+            // Judged by the tool, as the turret is: a tool some operation drives wants a driven
+            // holder, which also holds it for an operation that leaves it still.
+            return block ? holderMismatch(*block, b.station, *tool, toolDriven(setup, *tool))
+                         : std::nullopt;
         }
     }
     return std::nullopt;

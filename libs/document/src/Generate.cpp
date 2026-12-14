@@ -4044,14 +4044,26 @@ std::optional<std::string> holderWarning(const Project& project, const Setup& se
     return operationHolderMismatch(project, setup, op);
 }
 
-/// The toolpath with what dovetailCutterWarnings and holderWarning say of its operation.
+/// A toolpath as handed out, with holderWarning added (#278). The blocks are not among the
+/// toolpath's inputs (nothing generated depends on them), so the warning is said each time
+/// it is handed out, never kept with it: it follows the blocks and the names as they are now.
+std::shared_ptr<const toolpath::Toolpath>
+withHolderWarning(const Document& doc, const Setup& setup, const Operation& op,
+                  std::shared_ptr<const toolpath::Toolpath> path) {
+    auto w = holderWarning(doc.project(), setup, op);
+    if (!w) {
+        return path;
+    }
+    auto copy = std::make_shared<toolpath::Toolpath>(*path);
+    copy->warnings.push_back(std::move(*w));
+    return copy;
+}
+
+/// The toolpath with what dovetailCutterWarnings says of its operation.
 toolpath::Toolpath withCutterWarnings(const Document& doc, const Setup& setup, const Operation& op,
                                       toolpath::Toolpath tp) {
     for (std::string& w : dovetailCutterWarnings(doc.project(), setup, op)) {
         tp.warnings.push_back(std::move(w));
-    }
-    if (auto w = holderWarning(doc.project(), setup, op)) {
-        tp.warnings.push_back(std::move(*w));
     }
     return tp;
 }
@@ -4324,7 +4336,12 @@ toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const O
 
 toolpath::Toolpath generateToolpath(const Document& doc, const Setup& setup, const Operation& op,
                                     CancelToken& cancel, ProgressSink& progress) {
-    return toolpathInWcs(generateToolpathInFrame(doc, setup, op, cancel, progress), op);
+    toolpath::Toolpath tp =
+        toolpathInWcs(generateToolpathInFrame(doc, setup, op, cancel, progress), op);
+    if (auto w = holderWarning(doc.project(), setup, op)) {
+        tp.warnings.push_back(std::move(*w));
+    }
+    return tp;
 }
 
 OperationHeightValues operationHeights(const Document& doc, const Setup& setup,
@@ -5069,11 +5086,6 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     if (op.type == "multiaxis_finish" || op.type == "swarf5x") {
         h.update(fmt::format("unit {}|", toString(p.displayUnit)));
     }
-    // A tool in the wrong kind of block (#278) is a warning on the toolpath; the blocks change
-    // nothing else generated, so only that warning is among the inputs.
-    if (const auto holder = holderWarning(p, setup, op)) {
-        h.update(fmt::format("holder {}|", *holder));
-    }
     // Toolpath patterns (DL-0121): the copies are checked with the toolpath, so the patterns of
     // the folders it is in are among its inputs; plain folders are not. The stock an operation
     // works on holds the copies of the operations before it, so their patterns count too.
@@ -5125,7 +5137,7 @@ cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& 
     if (auto path = cache.findOrBegin(op.id, key, cancel)) {
         progress.report(1.0, "Cached");
         checkCoolant(onMachine, op, path->coolant);
-        return path;
+        return withHolderWarning(doc, setup, op, std::move(path));
     }
     std::shared_ptr<const toolpath::Toolpath> path;
     try {
@@ -5137,7 +5149,7 @@ cachedToolpathInFrame(const Document& doc, const Setup& setup, const Operation& 
     }
     cache.finish(op.id, key, path);
     checkCoolant(onMachine, op, path->coolant);
-    return path;
+    return withHolderWarning(doc, setup, op, std::move(path));
 }
 
 void checkCoolant(const machine::Machine& machine, const Operation& op,
