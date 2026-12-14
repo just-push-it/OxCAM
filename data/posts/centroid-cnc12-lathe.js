@@ -225,6 +225,16 @@ export default class CentroidCnc12Lathe extends FanucLathe {
     this.position.x = target.x;
   }
 
+  /// The user's live-tap blocks take X as the program does: the base writes {x} (and a radial
+  /// tap's {r}) as a diameter, so radius mode halves them [LM 9.3.2].
+  liveTap(i) {
+    if (!this.radiusX) {
+      super.liveTap(i);
+      return;
+    }
+    super.liveTap({ ...i, x: i.x / 2, r_plane: i.radial ? i.r_plane / 2 : i.r_plane });
+  }
+
   dwell(i) {
     this.flushPending();
     out.block("G4", "P" + this.seconds.format(i.seconds));

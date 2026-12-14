@@ -76,7 +76,7 @@ machines do not describe; the post is for 3 axes and A only.
 
 The manifest declares `drill`, `dwell`, `peck`, `chip_break`, `tap`, `tap_left`, `bore` and
 `bore_dwell`. OxCAM writes the other cycles, and these with settings CNC12's cycles do not
-take, as moves.
+take, as moves, except peck tapping, `fine_bore` and `back_bore`, which are refused (below).
 
 | Cycle | Output | Source |
 |---|---|---|
@@ -159,7 +159,9 @@ writes its moves and says the check is not made; a cycle that sets a work offset
   right-hand, CNC12's start-up mode) after it (LM 10.18). With the *rigid tapping* option,
   `Q<lead>` on the tapping line.
 
-Other drilling, boring and reaming on the axis is posted as moves.
+Other drilling, boring and reaming on the axis is posted as moves. A fine bore is refused
+before the post on a lathe (it needs an oriented spindle stop), so the post never writes M19,
+a machine macro that takes no angle (LM 10.16).
 
 **Live tooling.** The lathe manual documents the C axis (M51, M50) but no code for the driven
 tool: machines do that with their own macros. A live tool operation is refused until you set

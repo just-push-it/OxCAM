@@ -26,7 +26,8 @@
 //     with a dwell, a reduction or a cumulative depth are posted as moves.
 //   - G84 (G74 left hand) taps with F (and S) for a floating holder; with rigid tapping on the
 //     control, Q is the lead and is not modal, so it is written on every hole [MM 12.30, 12.36].
-//     No peck tapping, G86, G87 or G76 with a shift the post can see: those are posted as moves.
+//     No G86: bore_stop is posted as moves. No peck tapping, and no G76 or G87 with an angle
+//     the post can write (M19 takes none [MM 13.16]): peck taps, fine and back bores are refused.
 //   - M6 returns Z home and stops the spindle and coolant itself [MM 13.9]; G43 H applies the
 //     length offset [MM 12.16].
 //   - Work offsets: G54-G59, and the optional G54 P1-P12 (WCS 7-18) [MM 12.22].

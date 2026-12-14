@@ -368,6 +368,14 @@ TEST_CASE("Centroid CNC12 lathe: a live tap is the machine's blocks, never G84",
     REQUIRE(tapped.ok());
     CHECK_THAT(tapped.gcode, ContainsSubstring("\nM202 X24. Z-10. C270. R2. S531 F1.\n"));
     CHECK(tapped.gcode.find("G84") == std::string::npos);
+
+    // In radius mode the blocks take X as a radius, as every other X of the program.
+    program["xMode"] = "radius";
+    const PostOutput radius = postSetup(doc, setup.id, machine, lathePost(), cancel, progress,
+                                        Json{{"program", program}});
+    INFO((radius.errors.empty() ? std::string() : radius.errors.front()));
+    REQUIRE(radius.ok());
+    CHECK_THAT(radius.gcode, ContainsSubstring("\nM202 X12. Z-10. C270. R2. S531 F1.\n"));
 }
 
 TEST_CASE("Centroid CNC12 mill: a bore that orients the spindle is refused",
@@ -382,4 +390,19 @@ TEST_CASE("Centroid CNC12 mill: a bore that orients the spindle is refused",
         postSetup(doc, setup.id, machineFor(doc.project(), setup), millPost(), cancel, progress);
     REQUIRE_FALSE(out.ok());
     CHECK_THAT(out.errors.front(), ContainsSubstring("M19"));
+}
+
+TEST_CASE("Centroid CNC12 lathe: a bore that orients the spindle is refused",
+          "[document][post][centroid]") {
+    // A lathe has no oriented spindle stop: OxCAM refuses it before the post, so the post never
+    // has to write M19 (a machine macro with no angle [LM 10.16]).
+    const Document doc = withOperation("bored_project.ocam", "Drill",
+                                       [](Operation& op) { op.parameters["cycle"] = "fine_bore"; });
+    const Setup& setup = doc.project().setups.front();
+    CancelToken cancel;
+    NullProgress progress;
+    const PostOutput out =
+        postSetup(doc, setup.id, machineFor(doc.project(), setup), lathePost(), cancel, progress);
+    REQUIRE_FALSE(out.ok());
+    CHECK_THAT(out.errors.front(), ContainsSubstring("oriented stop"));
 }
