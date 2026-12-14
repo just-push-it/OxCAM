@@ -73,3 +73,28 @@ user and from the queue, and can cut on a toolpath that is about to be replaced.
   are generated in setup order but do not wait.
 - Operations in later setups that carry the stock from this one are ordered by setup, not
   waited on across setups.
+
+## Sharing with the displayed in-process stock (#240)
+
+The GUI works out every setup's in-process stock in the background (#240) for display, and rest
+machining works out its own (`stockBeforeOperation`). They simulate the same toolpaths, so we
+checked whether one can take the other's work. For now they share nothing:
+
+- **Rest stock from the display stock.** It would match only in a narrow case: the setup's own
+  stock (not one carried from an earlier setup), the operation in the setup's frame (no
+  orientation), `rest_resolution` and the simulation's ray spacing both automatic (or equal), and
+  no probe among the earlier operations. Even then the stocks are built differently. The display
+  uses tri-dexels and resamples an earlier setup's final stock (`sim::resampleStock`). The rest
+  stock uses Z dexels only, re-cuts the earlier setups on its own grid (`carryEarlierSetups`)
+  and runs a probe with no trigger allowance. A toolpath built on a different stock can change,
+  so this needs a check that the two give the same Z dexels bit for bit, and a
+  `kToolpathRevision` bump if any toolpath moves. The timing also works against it: generation
+  comes first, and the display stock of a setup starts only once its toolpaths are generated,
+  so it is rarely there when a rest operation needs it.
+- **Display stock from the rest checkpoints.** These hold Z dexels only, with no collisions,
+  machine moves or tool shapes. The display needs tri-dexels for its walls and the collision
+  results for its list, so it would have to simulate the operations again anyway.
+
+What would make sharing worth it: a single-dexel view of a tri-dexel stock that is proven
+identical on the Z grid, used by `stockBeforeOperation` when frame, resolution and source match,
+and only after the display stock of those operations is complete.

@@ -305,9 +305,6 @@ private:
     bool jobRunning_ = false;
     ToolpathJob runningJob_;
     std::shared_ptr<CancelToken> jobCancel_;
-    /// A project was opened: once its toolpaths are generated, its setups' in-process stock is
-    /// worked out in the background (SimulationPanel::prepareSetups).
-    bool prepareOnOpen_ = false;
 
     std::unique_ptr<document::Document> doc_;
     /// part.ocam.lock while the document's file is open here (ADR-0010 section 3): oxcam-cli

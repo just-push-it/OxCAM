@@ -1304,7 +1304,6 @@ void MainWindow::setDocument(std::unique_ptr<document::Document> doc) {
     });
     panel_->setDocument(doc_.get());
     turretWindow_->setDocument(doc_.get());
-    prepareOnOpen_ = !doc_->project().setups.empty();
     holdLock();
     tree_->clear(); // a new document starts with a fully expanded tree
     view_->setModels({});
@@ -1486,15 +1485,18 @@ void MainWindow::updateToolpaths() {
 }
 
 void MainWindow::startNextToolpathJob() {
-    if (!jobRunning_ && jobs_.empty() && prepareOnOpen_ && doc_) {
-        // A project just opened has its toolpaths: work out every setup's in-process stock in
-        // the background (from the local simulation cache when it has them).
-        prepareOnOpen_ = false;
-        std::vector<Uuid> setups;
-        for (const auto& setup : doc_->project().setups) {
-            setups.push_back(setup.id);
+    if (doc_) {
+        // Every setup's in-process stock is worked out in the background until it is complete
+        // (#240), after opening and after every change. Generation comes first: a setup whose
+        // toolpaths are being generated waits for them.
+        std::set<Uuid> waiting;
+        for (const ToolpathJob& j : jobs_) {
+            waiting.insert(j.setupId);
         }
-        simPanel_->prepareSetups(setups);
+        if (jobRunning_) {
+            waiting.insert(runningJob_.setupId);
+        }
+        simPanel_->computeInBackground(waiting);
     }
     if (jobRunning_ || jobs_.empty()) {
         return;
@@ -2412,7 +2414,7 @@ void MainWindow::updateStockPreview() {
         return;
     }
     simPanel_->previewOperation(owner->id, s.id);
-    if (simPanel_->busy()) {
+    if (simPanel_->previewWaiting()) {
         statusBar()->showMessage(
             tr("Simulating the stock up to %1…")
                 .arg(QString::fromStdString(doc_->project().findOperation(s.id)->name)));

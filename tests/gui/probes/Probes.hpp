@@ -554,6 +554,20 @@ public:
     double simulationProgress() const;
     /// Whether a simulation runs (not a playback frame being computed).
     bool simulating() const;
+    /// Whether the in-process stock is being worked out or waits to be: the user's simulation,
+    /// the background computation (#240), setups queued for it or waiting for their toolpaths.
+    bool computingStock() const;
+    /// Whether a background computation of the in-process stock runs, and of which setup.
+    bool backgroundRunning() const;
+    std::optional<Uuid> backgroundSetup() const;
+    /// How many of the setup's operations (from the first) have their in-process stock ready:
+    /// a whole simulation's, or the operations done so far of the one being worked out.
+    std::size_t operationsReady(const Uuid& setupId) const;
+    /// The operation the preview has its stock ready for (being drawn or shown), if any.
+    std::optional<Uuid> previewReady() const;
+    /// What the view says over the in-process stock while it is worked out ("Updating…"), or
+    /// empty.
+    QString busyText() const;
     bool hasSimulation() const;
     /// The in-process stock is held off the view while a pick waits (#150).
     bool suppressed() const;

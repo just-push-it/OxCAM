@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The stock with View > In-Process Stock on (#238): the initial stock box is never drawn, and the
-// view shows the selected operation's in-process stock only once it is fully computed.
+// view shows the selected operation's in-process stock only once it is fully computed. It is
+// computed in the background, operation by operation, without a click (#240).
 
 #pragma once
 
@@ -21,5 +22,17 @@ class MainWindow;
 /// - In-Process off: the box is drawn.
 /// Returns the exit code: 0 when every check passed; each check is printed.
 int checkInProcessNoBox(MainWindow& window);
+
+/// --in-process-background-test (#240), on the sample project with View > Show Stock and
+/// In-Process on: the in-process stock is computed in the background without a click, and each
+/// operation's stock is ready as soon as it is done. The setup selected, no operation:
+/// - a computation runs, and the operations become ready one by one (an operation is ready while
+///   the ones after it are still computed);
+/// - selecting an operation part way neither starts nor restarts it; one not done yet waits for
+///   it ("Updating…");
+/// - once complete, selecting the last operation shows its stock at once: ready on selection,
+///   drawn with no "Updating…" and no computation started.
+/// Returns the exit code: 0 when every check passed; each check is printed.
+int checkInProcessBackground(MainWindow& window);
 
 } // namespace ocam::gui

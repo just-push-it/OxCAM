@@ -17,6 +17,7 @@
 
 #include <QElapsedTimer>
 #include <QStringList>
+#include <QThread>
 #include <QWidget>
 #include <atomic>
 #include <deque>
@@ -24,6 +25,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 class QCheckBox;
@@ -35,13 +37,13 @@ class QListWidget;
 class QProgressBar;
 class QPushButton;
 class QSlider;
-class QThread;
 class QTimer;
 class QToolButton;
 
 namespace ocam::gui {
 
 class InFlightSimulations;
+struct PartialSlot;
 class UnitSpinBox;
 class FoldSection;
 struct StockSourceContext;
@@ -71,22 +73,33 @@ public:
     /// left it), else the end.
     void simulate(const Uuid& setupId, std::optional<Uuid> lastOperation = std::nullopt,
                   std::optional<Uuid> startAt = std::nullopt, std::size_t startMove = 0);
-    /// Shows the in-process stock after an operation (and everything before it), using a
-    /// simulation already computed when it is still valid. The stock shows even with the dock
-    /// hidden until stopPreview().
+    /// Shows the in-process stock after an operation (and everything before it) once it is
+    /// computed (#238): from a simulation still valid for it, or the background computation's
+    /// operations done so far (#240). It never starts or restarts a computation: the setup, when
+    /// still to be done, only goes first in the background queue. The stock shows even with the
+    /// dock hidden until stopPreview().
     void previewOperation(const Uuid& setupId, const Uuid& operationId);
     void stopPreview();
     bool previewing() const noexcept { return previewActive_; }
     /// The setup that the Simulate button runs.
     void setCurrentSetup(const std::optional<Uuid>& setupId);
-    /// Works out these setups' whole simulations in the background, one at a time (from the
-    /// local simulation cache when it has them), so their operations' in-process stock shows at
-    /// once. A simulation the user asks for comes first; one of a setup being prepared is not
-    /// started again but waited for.
-    void prepareSetups(const std::vector<Uuid>& setupIds);
-    /// True while setups are being prepared.
-    bool preparing() const noexcept { return prepareRunning_ || !prepareQueue_.empty(); }
-    /// The document changed: the shown simulation may no longer match it.
+    /// Works out the in-process stock of every setup of the document in the background, in
+    /// program order, until each is complete (#240): one setup at a time, from the local
+    /// simulation cache when it has it, going on from its operations whose stock did not change
+    /// (#198) and publishing each operation as it is done. `waiting`: setups whose toolpaths are
+    /// still being generated; they and the setups whose stock comes from them start once called
+    /// again without them, so generation comes first. A computation still valid goes on; one the
+    /// document changed under is stopped (markStale) and goes on from what it had done. A
+    /// simulation the user asks for comes first; one of a setup being worked out is waited for.
+    void computeInBackground(const std::set<Uuid>& waiting);
+    /// True while the in-process stock of a setup is being worked out or waits to be.
+    bool computingInBackground() const noexcept {
+        return prepareRunning_ || !prepareQueue_.empty();
+    }
+    /// The in-process stock preview waits for its operation's stock, which is being worked out.
+    bool previewWaiting() const;
+    /// The document changed: the shown simulation may no longer match it, and a background
+    /// computation it invalidates stops.
     void markStale();
     /// The setup's toolpaths are being generated again (Regenerate Toolpaths): forgets its
     /// simulations and those of the setups whose stock comes from it, and empties the local
@@ -142,10 +155,15 @@ private:
         bool operator==(const Position&) const = default;
     };
 
-    template <typename Work, typename Done> void runInBackground(Work work, Done done);
+    template <typename Work, typename Done>
+    void runInBackground(Work work, Done done,
+                         QThread::Priority priority = QThread::InheritPriority);
 
     void cancelSimulation();
-    void simulationDone(std::shared_ptr<const document::SetupSimulation> sim, const QString& error);
+    /// Makes `sim` the simulation shown (`error` when there is none). `showEnd`: playback shows
+    /// its end (else the caller shows a position).
+    void simulationDone(std::shared_ptr<const document::SetupSimulation> sim, const QString& error,
+                        bool showEnd = true);
     void rebuildControls();
     void operationChanged(int index);
     void sliderChanged(int value);
@@ -246,9 +264,10 @@ private:
     bool previewActive_ = false;
     std::optional<Uuid> previewOperation_;
     Uuid previewSetup_; ///< The setup of previewOperation_.
-    /// The preview's operation in sim_ whose stock is ready (#238): only the frame at its end
-    /// goes into the view while the dock is hidden. Unset: nothing is ready for it, no stock shows.
-    std::optional<int> previewIndex_;
+    /// Where in sim_ the preview's stock is, when it is ready (#238): only that frame (the end of
+    /// an operation, or the initial stock for a disabled operation before any enabled one) goes
+    /// into the view while the dock is hidden. Unset: nothing is ready for it, no stock shows.
+    std::optional<Position> previewAt_;
     /// What the simulation puts in the view now: nothing, the end of an operation for the preview,
     /// or a playback frame (the dock shown).
     enum class ViewFrame { None, Preview, Playback };
@@ -260,10 +279,15 @@ private:
     /// Whether a frame of `sim` at `at` may go into the view: any while the dock shows; for the
     /// preview, the end of its operation when it is ready.
     bool frameWanted(const document::SetupSimulation* sim, const Position& at) const;
-    /// sim_ is of `setup` and its stock after `operationId` is still what the document gives
-    /// (only operations after it changed), though sim_ as a whole is not (#238).
-    bool operationUnchanged(const document::Document& doc, const document::Setup& setup,
-                            const Uuid& operationId) const;
+    /// Shows the preview's stock from the best simulation that has it as the document gives it
+    /// (a whole one first, then the operations done so far of one being worked out; only whole
+    /// ones while the dock shows, or with `wholeOnly`). False when none has it yet. A simulation
+    /// whose later operations changed still has the stock of those before them (#238).
+    bool showPreviewStock(bool wholeOnly = false);
+    /// A simulation of the setup changed (a whole one done, operations done so far): the
+    /// preview's stock shows when it was waiting for it, or from the whole one instead of one
+    /// done so far.
+    void updatePreviewStock(const Uuid& setupId);
     /// The operation whose start the simulation asked for shows when done (simulate()).
     std::optional<Uuid> startAt_;
     std::size_t startMove_ = 0;            ///< With startAt_: how many of its moves to show done.
@@ -271,14 +295,10 @@ private:
     void updateSceneShown();
     void updatePreviewBusy();
     QString previewBusyText_;
-    /// sim_ still matches the document (with the options it was computed with).
-    bool simulationValid(const document::Document& doc, const document::Setup& setup) const;
-    /// Shows the end of operation `operationId` of sim_ (false when sim_ does not have it) and
-    /// makes it the preview's (previewIndex_). A disabled operation that sim_ was simulated up to
-    /// shows the end of the last operation before it.
-    bool showOperationEnd(const Uuid& operationId);
 
     std::shared_ptr<const document::SetupSimulation> sim_;
+    /// sim_ has only the operations done so far of a simulation being worked out (#240).
+    bool simPartial_ = false;
     /// Recent simulations, latest first: going back to a setup (or an operation it reaches)
     /// shows its simulation at once while nothing it depends on changed.
     struct Recent {
@@ -305,10 +325,30 @@ private:
                       std::shared_ptr<StockSourceContext>& context) const;
     void rememberSources(StockSourceContext& context);
     static constexpr std::size_t kRecent = 6;
-    // Background preparation (prepareSetups): the setups still to do, the one running and its
-    // cancel token and progress. When the user asks for the setup being prepared, the panel
-    // takes it over (adopted) and shows it when it is done.
+    // Background in-process stock (computeInBackground): the setups still to do, the one running
+    // and its cancel token and progress. When the user asks for the setup being worked out, the
+    // panel takes it over (adopted) and shows it when it is done.
     std::deque<Uuid> prepareQueue_;
+    /// Setups whose toolpaths are being generated: they wait (computeInBackground).
+    std::set<Uuid> prepareWaiting_;
+    /// Per setup, the operations done so far of its latest background computation, until it is
+    /// whole (#240): shown as each is done, and what a computation stopped goes on from.
+    std::map<Uuid, std::shared_ptr<const document::SetupSimulation>> partials_;
+    /// Where the running computation leaves its operations done so far, taken every
+    /// prepareTimer_ tick (takePartial).
+    std::shared_ptr<PartialSlot> prepareSlot_;
+    std::uint64_t prepareEpoch_ = 0; ///< simulationEpoch when the running computation began.
+    QTimer* prepareTimer_ = nullptr;
+    void takePartial();
+    /// Fills the background queue again: every setup of the document in program order that is
+    /// not complete and not being worked out, the preview's first when it is to be done.
+    void queueSetups();
+    /// The current key of a setup's whole simulation (what hasValidWhole compares).
+    std::string wholeKey(const document::Document& doc, const document::Setup& setup) const;
+    /// Stops the running background computation when the document no longer gives its key.
+    void stopInvalidPrepare();
+    /// The ray spacing changed (resolutionMm_): every stock is another one, worked out again.
+    void resolutionChanged();
     bool prepareRunning_ = false;
     Uuid prepareSetup_;
     std::string prepareKey_;
@@ -321,10 +361,9 @@ private:
     bool hasValidWhole(const document::Document& doc, const document::Setup& setup) const;
     void remember(Recent entry);
     /// Makes a recent simulation of `setup` that is still valid the current one: the one
-    /// computed up to `lastOperation`, or with `reaching` set any that has that operation (then
-    /// shown at its end). False when there is none.
+    /// computed up to `lastOperation`. False when there is none.
     bool showRecent(const document::Document& doc, const document::Setup& setup,
-                    const std::optional<Uuid>& lastOperation, const std::optional<Uuid>& reaching);
+                    const std::optional<Uuid>& lastOperation);
     Transform3 wcsToProject_ = Transform3::Identity();
     bool stale_ = false;
 
