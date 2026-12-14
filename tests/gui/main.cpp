@@ -2102,13 +2102,14 @@ void projectViewTest(ocam::gui::MainWindow& window, const QString& png) {
         if (!timed.match(item->text(0)).hasMatch()) {
             fail(QStringLiteral("the tree shows \"%1\", not the name and time").arg(item->text(0)));
         }
-        // The setup: its name and its operations' total time.
+        // The setup: its name and its operations' total time, then how far its in-process stock
+        // has got while it is computed in the background (#251: " · stock 1/3").
         const QTreeWidgetItem* setupItem = item->parent();
         const ocam::document::Setup* owner = nullptr;
         p.findOperation(op->id, &owner);
         const QRegularExpression total(
             QRegularExpression::escape(owner ? QString::fromStdString(owner->name) : QString()) +
-            QStringLiteral(R"( \(\d+:\d\d\)$)"));
+            QStringLiteral(R"( \(\d+:\d\d\)( · stock \d+/\d+)?$)"));
         if (!setupItem || !total.match(setupItem->text(0)).hasMatch()) {
             fail(QStringLiteral("the setup shows \"%1\", not the name and total time")
                      .arg(setupItem ? setupItem->text(0) : QString()));
